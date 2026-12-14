@@ -33,6 +33,49 @@ def fixture():
 
 class ImmediateOracleTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_tool_stdout_cannot_become_comparison_evidence(self):
+        import json
+        import sys
+
+        # A real subprocess inherits OS descriptors, unlike redirect_stdout().
+        # Wrap each real tool with a deliberately noisy child process.
+        script = '''
+import json, subprocess, sys
+from check_immediate_bytes import verify
+forms = json.load(sys.stdin)
+real_run = subprocess.run
+calls = 0
+def run(command, **kwargs):
+    global calls
+    calls += 1
+    if calls not in (1, 2, int(sys.argv[1])):
+        return real_run(command, **kwargs)
+    wrapper = "import os,sys; print('tool chatter',flush=True); "
+    wrapper += "sys.exit(7)" if calls == int(sys.argv[1]) else "os.execvp(sys.argv[1],sys.argv[1:])"
+    return real_run([sys.executable, '-c', wrapper, *map(str,command)], **kwargs)
+subprocess.run = run
+verify(forms)
+'''
+        for fail_at in (0, 3, 4):
+            with self.subTest(fail_at=fail_at):
+                flags = ["-O"] if not __debug__ else []
+                result = subprocess.run([sys.executable, *flags, "-c", script, str(fail_at)],
+                                        cwd=Path(__file__).resolve().parent,
+                                        input=json.dumps(fixture()), text=True,
+                                        capture_output=True, timeout=90)
+                if fail_at:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("CalledProcessError", result.stderr)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    with contextlib.redirect_stdout(io.StringIO()) as expected:
+                        verify(fixture())
+                    self.assertEqual(result.stdout, expected.getvalue())
+                    self.assertEqual(len(result.stdout.splitlines()), 28)
+                self.assertEqual(result.stderr.splitlines().count("tool chatter"), 3 if fail_at else 2)
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_late_byte_mismatch_withholds_all_evidence(self):
         real_run = subprocess.run
         for case in (2, 14, 28):
