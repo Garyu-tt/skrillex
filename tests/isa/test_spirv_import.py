@@ -210,6 +210,31 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(parse_json_bytes(canonical_json_bytes(value), "roundtrip.json"), expected)
 
 
+    def test_raw_utf8_scalar_boundaries_and_clean_retry(self) -> None:
+        # Invalid raw bytes must fail before JSON interpretation, even when
+        # the surrounding JSON would be valid with a replacement character.
+        for invalid in (
+            b"\x80", b"\xc0\xaf", b"\xe0\x80\xaf", b"\xf0\x80\x80\xaf",
+            b"\xc2", b"\xe2\x82", b"\xf0\x9f\x98", b"\xed\xa0\x80",
+            b"\xed\xbf\xbf", b"\xf4\x90\x80\x80", b"\xff",
+        ):
+            for data in (b'"' + invalid + b'"', b'{"' + invalid + b'":0}',
+                         b'{"values":["' + invalid + b'"]}'):
+                with self.subTest(data=data):
+                    with self.assertRaisesRegex(
+                        SpirvFormatError, "bytes.json: grammar is not UTF-8"
+                    ):
+                        parse_json_bytes(data, "bytes.json")
+                    self.assertEqual(parse_json_bytes(b'{"ok":1}', "retry.json"), {"ok": 1})
+        for codepoint in (0x7f, 0x80, 0x7ff, 0x800, 0xd7ff, 0xe000,
+                          0xffff, 0x10000, 0x10ffff):
+            scalar = chr(codepoint)
+            raw = scalar.encode("utf-8")
+            with self.subTest(codepoint=codepoint):
+                self.assertEqual(parse_json_bytes(b'{"' + raw + b'":["' + raw + b'"]}',
+                                                  "scalar.json"), {scalar: [scalar]})
+
+
 class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = FIXTURE.read_bytes()
