@@ -3,10 +3,11 @@
 import os, subprocess, tempfile, pathlib
 base=pathlib.Path(__file__).resolve().parent
 for version in ['check_linux_direct_native_replay']:
-    for scenario in ['valid','kernel-error','initramfs-error','report-error','wrong-digest','directory-race','file-race','existing']:
+    for scenario in ['valid','kernel-error','initramfs-error','report-error','wrong-digest','directory-race','file-race','existing','dangling-symlink','symlink-race']:
         with tempfile.TemporaryDirectory() as td:
             d=pathlib.Path(td); bin=d/'bin'; bin.mkdir(); out=d/'result'; kernel=d/'kernel'; init=d/'initramfs'; kernel.touch(); init.touch()
             if scenario=='existing': out.write_text('existing')
+            if scenario=='dangling-symlink': out.symlink_to(d/'target'/'result'); (d/'target').mkdir()
             def stub(name,script):
                 p=bin/name;p.write_text('#!/bin/sh\nset -eu\n'+script);p.chmod(0o755)
             stub('sha256sum', '''case "${1##*/}" in
@@ -21,7 +22,7 @@ if [ "$SCENARIO" = "$kind-error" ]; then exit 9; fi
 ''')
             stub('cc-stub', 'exit 0\n')
             stub('qemu-stub', '''head -c 348 /dev/zero > "$4"
-case "$SCENARIO" in directory-race) mkdir "$RESULT";; file-race) printf 'raced' > "$RESULT";; esac
+case "$SCENARIO" in directory-race) mkdir "$RESULT";; file-race) printf 'raced' > "$RESULT";; symlink-race) ln -s "${RESULT}.missing" "$RESULT";; esac
 ''')
             # qemu arguments: executable, kernel, initramfs, report
             env=dict(os.environ,PATH=str(bin)+':'+os.environ['PATH'],CROSS_CC='cc-stub',QEMU_AARCH64='qemu-stub',SCENARIO=scenario,RESULT=str(out))
@@ -29,6 +30,7 @@ case "$SCENARIO" in directory-race) mkdir "$RESULT";; file-race) printf 'raced' 
             if scenario=='valid': ok=p.returncode==0 and out.is_file() and out.stat().st_size==348
             elif scenario=='directory-race': ok=p.returncode!=0 and out.is_dir() and not list(out.iterdir())
             elif scenario in ['file-race','existing']: ok=p.returncode!=0 and out.read_text()==('raced' if scenario=='file-race' else 'existing')
+            elif scenario in ['dangling-symlink','symlink-race']: ok=p.returncode!=0 and out.is_symlink() and not out.exists()
             else: ok=p.returncode!=0 and not out.exists()
             print(version,scenario,'PASS' if ok else 'FAIL',p.returncode)
             if not ok: raise AssertionError((scenario,p.stdout,p.stderr))
