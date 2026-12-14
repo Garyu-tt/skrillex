@@ -68,6 +68,39 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_bound_total_uncompressed_contents(self):
+        # The budget includes the checksum manifest itself and every report.
+        limit = 512 * 1024
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            report = "RELOCATIONS.txt"
+            other_bytes = sum(len(data) for name, data in files.items() if name != report)
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for total in (limit - 1, limit, limit + 1):
+                    with self.subTest(closed=closed, method=method, total=total):
+                        contents = dict(files)
+                        contents[report] = b"x" * (total - other_bytes)
+                        contents["SHA256SUMS"] = "".join(
+                            f"{sha256(data)}  {name}\n" for name, data in sorted(contents.items())
+                            if name != "SHA256SUMS"
+                        ).encode("ascii")
+                        stream = io.BytesIO()
+                        with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                            for name, data in contents.items():
+                                bundle.writestr(name, data)
+                        archive = stream.getvalue()
+                        self.assertLess(len(archive), 1024 * 1024)
+                        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                            self.assertEqual(sum(item.file_size for item in bundle.infolist()), total)
+                        if total > limit:
+                            with self.assertRaisesRegex(ValueError, "archive contents exceed the diagnostic size limit"):
+                                verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
+                        else:
+                            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                    built_commit=BUILT, closed=closed), digest)
+
     def test_both_profiles_require_local_crc_without_data_descriptor(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
