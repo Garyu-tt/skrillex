@@ -301,3 +301,26 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_every_operand_layout_is_checked(self):
+        from copy import deepcopy
+        for opcode in range(4):
+            for position in range(3):
+                for other in range(4):
+                    if other == opcode:
+                        continue
+                    with self.subTest(opcode=opcode, position=position, other=other):
+                        catalog = forms()
+                        good = catalog[opcode]["operands"][0]
+                        bad = catalog[other]["operands"][0]
+                        layouts = [deepcopy(good) for _ in range(3)]
+                        layouts[position] = deepcopy(bad)
+                        catalog[opcode]["operands"] = layouts
+                        with patch("check_moffs_bytes.subprocess.run") as run:
+                            with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
+                                verify(catalog)
+                            run.assert_not_called()
+        catalog = forms()
+        for form in catalog:
+            form["operands"] *= 3
+        verify(catalog)
