@@ -193,6 +193,10 @@ def render_summary(
     source = _object(catalog["source"], "catalog.source")
     grammar = _object(catalog["grammar"], "catalog.grammar")
     statistics = _object(catalog["statistics"], "catalog.statistics")
+    instructions = catalog.get("instructions")
+    declared = statistics.get("instructions")
+    if not isinstance(instructions, list) or type(declared) is not int or declared != len(instructions):
+        raise SpirvFormatError("catalog.statistics.instructions must match the instruction count")
     classes = _object(statistics["instruction_classes"], "statistics.instruction_classes")
     versions = _object(statistics["instruction_versions"], "statistics.instruction_versions")
     top_classes = sorted(
