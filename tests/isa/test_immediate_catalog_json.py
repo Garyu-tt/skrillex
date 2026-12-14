@@ -42,3 +42,20 @@ class ImmediateCatalogJsonTests(unittest.TestCase):
                 "forms": [{"id": "one"}, {"id": "two"}],
                 "metadata": [None, True, False, 0, "NaN"],
             })
+
+    def test_overflowing_numbers_fail_at_every_depth(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.json"
+            for number in (b"1e309", b"-1e309", b"1.5E+400", b"-1.5E400"):
+                for template in (b'{"forms": [], "metadata": %s}',
+                                 b'{"forms": [{"metadata": [%s]}]}'):
+                    with self.subTest(number=number, template=template):
+                        path.write_bytes(template % number)
+                        with self.assertRaisesRegex(ValueError, "non-finite JSON number"):
+                            load_catalog(path)
+
+    def test_finite_decimal_numbers_are_preserved(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.json"
+            path.write_bytes(b'{"forms": [], "metadata": [1e308, -1e308, 1.25, -0.5, 1e-300]}')
+            self.assertEqual(load_catalog(path)["metadata"], [1e308, -1e308, 1.25, -0.5, 1e-300])
