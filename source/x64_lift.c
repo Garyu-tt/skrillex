@@ -569,12 +569,14 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         ((opcode == 0x22 || opcode == 0x33) && !operand16 && segment == SKR_X64_ADDRESS_FLAT) ||
         ((adc_modrm || sbb_modrm || sub_modrm) && (opcode & 2u));
     const int qword_memory_or = opcode == 0x09 && (rex & 8u);
+    const int qword_memory_and = system_mode && !locked && opcode == 0x21 && (rex & 8u) &&
+                                 segment == SKR_X64_ADDRESS_FLAT;
     /* Linux per-CPU flags use a GS RIP-relative dword OR. */
     const int gs_dword_or = system_mode && opcode == 0x09 && segment == SKR_X64_ADDRESS_GS &&
                             !operand16 && !(rex & 8u);
     const int gs_qword_add = system_mode && opcode == 0x01 && segment == SKR_X64_ADDRESS_GS &&
                              !locked && !operand16 && (rex & 8u);
-    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or || gs_dword_or ||
+    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or || qword_memory_and || gs_dword_or ||
         ((adc_modrm || sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
