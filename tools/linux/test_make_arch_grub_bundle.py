@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import argparse
 import hashlib
+import os
+import subprocess
+import sys
 from pathlib import Path
 import shutil
 import tempfile
@@ -119,6 +122,42 @@ class StagedInputTests(unittest.TestCase):
                         grub.assert_not_called()
                         self.assertFalse(args.output.exists())
                     self.assertEqual(list(root.glob(".skrillex-grub-*")), [])
+
+
+class KernelInputTests(unittest.TestCase):
+    def test_kernel_path_type(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            valid = root / 'kernel'
+            header = bytearray(0x238)
+            header[0x1fe:0x200] = b'\x55\xaa'
+            header[0x202:0x206] = b'HdrS'
+            header[0x206:0x208] = b'\x0c\x02'
+            header[0x211] = header[0x236] = 1
+            valid.write_bytes(header)
+            paths = [(valid, True), (root, False), (root / 'missing', False)]
+            if hasattr(os, 'mkfifo'):
+                fifo = root / 'fifo'
+                os.mkfifo(fifo)
+                paths.append((fifo, False))
+                link = root / 'fifo-link'
+                link.symlink_to(fifo)
+                paths.append((link, False))
+                good_link = root / 'kernel-link'
+                good_link.symlink_to(valid)
+                paths.append((good_link, True))
+            for path, accepted in paths:
+                with self.subTest(path=path.name):
+                    code = ('from pathlib import Path; from make_arch_grub_bundle import require_x64_bzimage; '
+                            'import sys; require_x64_bzimage(Path(sys.argv[1]))')
+                    cmd = [sys.executable] + (['-O'] if sys.flags.optimize else []) + ['-c', code, str(path)]
+                    result = subprocess.run(cmd, cwd=Path(__file__).resolve().parent,
+                                            capture_output=True, text=True, timeout=10)
+                    if accepted:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn('must be a regular file', result.stderr)
 
 
 if __name__ == "__main__":
