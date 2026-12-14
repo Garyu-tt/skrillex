@@ -68,6 +68,68 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_consistent_local_sizes(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for force_zip64 in (False, True):
+                    for stream_type in (io.BytesIO, NonSeekable):
+                        stream = stream_type()
+                        with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                            for name, data in files.items():
+                                with bundle.open(name, "w", force_zip64=force_zip64) as out:
+                                    out.write(data)
+                        archive = stream.getvalue()
+                        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                built_commit=BUILT, closed=closed), digest)
+                        if stream_type is NonSeekable:
+                            continue
+                        with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                            for item in bundle.infolist():
+                                offset = item.header_offset
+                                self.assertFalse(item.flag_bits & 8)
+                                if force_zip64:
+                                    self.assertEqual(struct.unpack_from("<II", archive, offset + 18),
+                                                     (0xffffffff, 0xffffffff))
+                                    name_len, = struct.unpack_from("<H", archive, offset + 26)
+                                    extra = offset + 30 + name_len
+                                    self.assertEqual(struct.unpack_from("<HH", archive, extra), (1, 16))
+                                    # A remaining 32-bit size, if present, must agree too.
+                                    for field, actual in ((18, item.compress_size), (22, item.file_size)):
+                                        with self.subTest(closed=closed, method=method, member=item.filename,
+                                                          mixed_field=field):
+                                            mixed = bytearray(archive)
+                                            struct.pack_into("<I", mixed, offset + field, actual)
+                                            self.assertEqual(verify(mixed, sha256(mixed), HEAD,
+                                                                    built_commit=BUILT, closed=closed), digest)
+                                            struct.pack_into("<I", mixed, offset + field, actual ^ 1)
+                                            with self.assertRaisesRegex(ValueError, "diagnostic ZIP local size"):
+                                                verify(mixed, sha256(mixed), HEAD,
+                                                       built_commit=BUILT, closed=closed)
+                                    mutations = (("<Q", extra + 4, item.file_size ^ 1),
+                                                 ("<Q", extra + 12, item.compress_size ^ 1),
+                                                 ("<H", extra, 2), ("<H", extra + 2, 15))
+                                else:
+                                    mutations = (("<I", offset + 18, item.compress_size ^ 1),
+                                                 ("<I", offset + 22, item.file_size ^ 1))
+                                for fmt, pos, value in mutations:
+                                    with self.subTest(closed=closed, method=method, force_zip64=force_zip64,
+                                                      member=item.filename, offset=pos):
+                                        damaged = bytearray(archive)
+                                        struct.pack_into(fmt, damaged, pos, value)
+                                        with self.assertRaisesRegex(ValueError, "diagnostic ZIP local size"):
+                                            verify(damaged, sha256(damaged), HEAD,
+                                                   built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_local_crc_without_data_descriptor(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
