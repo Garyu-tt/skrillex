@@ -1632,20 +1632,39 @@ static void verify_scalar_shift_capacity(const UsirProgram *program,
     SkrAarch64EmitResult query, result;
     assert(size > 0 && size <= sizeof guarded - 2 && size % 4 == 0);
     assert(skr_aarch64_emit(program, NULL, 0, &query) == SKR_AARCH64_EMIT_OK);
+    assert(query.status == SKR_AARCH64_EMIT_OK);
     assert(query.code_size == size && query.instruction_count == size / 4);
+    assert(query.failing_instruction == SIZE_MAX && query.failing_opcode == USIR_OP_INVALID);
+    assert(query.error[0] == '\0');
     for (size_t capacity = 0; capacity < size; ++capacity) {
         memset(guarded, 0xa5, sizeof guarded);
         assert(skr_aarch64_emit(program, guarded + 1, capacity, &result) ==
                SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+        assert(result.status == SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
         assert(result.code_size == size && result.instruction_count == size / 4);
+        assert(result.failing_instruction == SIZE_MAX && result.failing_opcode == USIR_OP_INVALID);
+        assert(result.error[0] != '\0');
         for (size_t j = 0; j < sizeof guarded; ++j) assert(guarded[j] == 0xa5);
     }
     memset(guarded, 0xa5, sizeof guarded);
     assert(skr_aarch64_emit(program, guarded + 1, size, &result) == SKR_AARCH64_EMIT_OK);
+    assert(result.status == SKR_AARCH64_EMIT_OK);
     assert(result.code_size == size && result.instruction_count == size / 4);
+    assert(result.failing_instruction == SIZE_MAX && result.failing_opcode == USIR_OP_INVALID);
+    assert(result.error[0] == '\0');
     assert(memcmp(guarded + 1, expected, size) == 0);
     assert(guarded[0] == 0xa5);
     for (size_t j = size + 1; j < sizeof guarded; ++j) assert(guarded[j] == 0xa5);
+    /* The optional result pointer must not change status or emitted bytes. */
+    memset(guarded, 0x5a, sizeof guarded);
+    assert(skr_aarch64_emit(program, NULL, 0, NULL) == SKR_AARCH64_EMIT_OK);
+    assert(skr_aarch64_emit(program, guarded + 1, size - 1, NULL) ==
+           SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    for (size_t j = 0; j < sizeof guarded; ++j) assert(guarded[j] == 0x5a);
+    assert(skr_aarch64_emit(program, guarded + 1, size, NULL) == SKR_AARCH64_EMIT_OK);
+    assert(memcmp(guarded + 1, expected, size) == 0);
+    assert(guarded[0] == 0x5a);
+    for (size_t j = size + 1; j < sizeof guarded; ++j) assert(guarded[j] == 0x5a);
 }
 
 static void scalar_literal_shifts(void) {
