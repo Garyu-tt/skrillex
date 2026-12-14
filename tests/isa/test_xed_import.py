@@ -253,5 +253,38 @@ class CatalogAndCoverageTests(unittest.TestCase):
             validate_support(self.catalog, support, REPO_ROOT)
 
 
+    def test_schema_version_must_be_an_exact_integer(self) -> None:
+        support = empty_support()
+        for record in (self.catalog, support):
+            for version in (True, False, 1.0, "1", None, 2, 0):
+                with self.subTest(version=version, record=record is support):
+                    record["schema_version"] = version
+                    try:
+                        with self.assertRaisesRegex(XedFormatError, "schema version 1"):
+                            validate_support(self.catalog, support, REPO_ROOT)
+                    finally:
+                        record["schema_version"] = 1
+        self.assertEqual(validate_support(self.catalog, support, REPO_ROOT)["decode"]["missing"], 3)
+
+    def test_evidence_kind_alone_is_not_evidence(self) -> None:
+        form_id = self.catalog["forms"][0]["id"]
+        support = empty_support()
+        claim = {stage: missing_stage() for stage in ("decode", "semantics", "translation", "verification")}
+        support["forms"] = {form_id: claim}
+        for state in ("partial", "verified"):
+            for kind in ("test", "code", "command", "hardware", "external"):
+                for detail in ("", " ", "\t\r\n"):
+                    with self.subTest(state=state, kind=kind, detail=detail):
+                        claim["decode"] = {"state": state, "evidence": [kind + ":" + detail]}
+                        with self.assertRaisesRegex(XedFormatError, "non-empty detail"):
+                            validate_support(self.catalog, support, REPO_ROOT)
+        for kind in ("test", "code", "command", "hardware", "external"):
+            with self.subTest(kind=kind):
+                state = "verified" if kind in ("test", "hardware") else "partial"
+                detail = "tests/isa/test_xed_import.py" if kind in ("test", "code") else "synthetic evidence fixture"
+                claim["decode"] = {"state": state, "evidence": [kind + ":" + detail]}
+                self.assertEqual(validate_support(self.catalog, support, REPO_ROOT)["decode"][state], 1)
+
+
 if __name__ == "__main__":
     unittest.main()
