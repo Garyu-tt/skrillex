@@ -40,4 +40,18 @@ coherency and SMPEN behavior still require separate hardware qualification.
 
 ## R28: diagnostic per-call instrumentation
 
-Build the hosted regression with `SKR_FIXED_PROFILE_FLAGS=-DSKR_X64_NATIVE_PROFILE=1 sh tests/check_x64_native_fixed_cache.sh`. The macro is an opt-in diagnostic C ABI and must be identical in all translation units. Per-call results expose native-path hit/miss attempts, successful emitter outputs and bytes, replaced occupied slots, actual full cache-maintenance calls and same-PE ISB calls, plus the published slot count and resident code bytes under the exclusive lease. A rejected lease or a reference call has available=0. Gauges are not cumulative. Slot capacity remains 128 x 64 KiB. Timing and firmware transport are not provided yet. Existing production runtime variants and report ABI are unchanged; the instrumented hosted results are not a Tegra qualification.
+Build the hosted regression with `SKR_FIXED_PROFILE_FLAGS=-DSKR_X64_NATIVE_PROFILE=1 sh tests/check_x64_native_fixed_cache.sh`. The macro is an opt-in diagnostic C ABI and must be identical in all translation units. Per-call results expose native-path hit/miss attempts, successful emitter outputs and bytes, replaced occupied slots, actual full cache-maintenance calls and same-PE ISB calls, plus the published slot count and resident code bytes under the exclusive lease. A rejected lease or a reference call has available=0. Gauges are not cumulative. Slot capacity remains 128 x 64 KiB. This hosted per-call interface does not provide hardware timing or firmware transport. Existing production runtime variants and report ABI are unchanged; the instrumented hosted results are not a Tegra qualification.
+
+## Separate timed candidate
+
+The ELF4 workflow also builds `cache-native-timed` as an independent
+AArch64 bare-metal diagnostic image. It measures lift, emit, cache
+synchronization, and translated execution separately. The ARM counter
+ticks include instrumentation overhead; they are not wall time or CPU
+utilization. Reversed timestamps or saturating counters invalidate the
+timing totals.
+
+CI uploads this image as `native-timed-unqualified`. A successful build
+and matching hashes do not qualify it on Switch, authorize firmware
+deployment, or demonstrate a GRUB or Linux boot. The ordinary Native V4
+and Fixed128 builds retain their separate artifacts.
