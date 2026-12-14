@@ -68,6 +68,52 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_bind_every_required_build_metadata_field(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()
+                         if name != "SHA256SUMS"}
+            records = files["BUILD_INFO.txt"].decode("utf-8").splitlines()
+            self.assertEqual({line.split("=", 1)[0] for line in records}, {
+                "SOURCE_HEAD", "TARGET", "CORE", "FORMAT", "ENTRY",
+                "LINUX_HOST_WITNESS", "HARDWARE", "BUILT_COMMIT",
+            })
+
+            def repack(lines):
+                payloads = {**files, "BUILD_INFO.txt": ("\n".join(lines) + "\n").encode()}
+                payloads["SHA256SUMS"] = "".join(
+                    f"{sha256(data)}  {name}\n" for name, data in sorted(payloads.items())
+                ).encode()
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+                    for name, data in payloads.items():
+                        bundle.writestr(name, data)
+                return stream.getvalue()
+
+            for lines in (records, list(reversed(records)), records + ["EXTRA_NOTE=fixture"]):
+                archive = repack(lines)
+                self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                        built_commit=BUILT, closed=closed), digest)
+            for index, record in enumerate(records):
+                key, value = record.split("=", 1)
+                others = records[:index] + records[index + 1:]
+                missing_error = ("invalid build metadata: " if key == "BUILT_COMMIT"
+                                 else "unexpected build metadata: ") + key
+                wrong = "2" * 40 if key in ("SOURCE_HEAD", "BUILT_COMMIT") else value + "_wrong"
+                for case, lines, error in (
+                    ("missing", others, missing_error),
+                    ("wrong", others + [key + "=" + wrong], "unexpected build metadata: " + key),
+                    ("duplicate", records + [record], "invalid or duplicate build metadata"),
+                    ("conflicting duplicate", [key + "=" + wrong] + records,
+                     "invalid or duplicate build metadata"),
+                ):
+                    with self.subTest(closed=closed, field=key, case=case):
+                        archive = repack(lines)
+                        with self.assertRaisesRegex(ValueError, error):
+                            verify(archive, sha256(archive), HEAD,
+                                   built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
