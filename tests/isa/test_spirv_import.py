@@ -294,6 +294,15 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         saved = target.read_bytes()
         run("--output", directory, 2)
         run("--output", blocker / "child", 2)
+        import os
+        if hasattr(os, "mkfifo"):
+            fifo = root / "summary.fifo"
+            os.mkfifo(fifo)
+            # Do not let a regression block the test process on opening a FIFO.
+            with patch.object(Path, "write_bytes", side_effect=AssertionError("nonregular output opened")):
+                run("--output", fifo, 2)
+                run("--check", fifo, 2)
+            self.assertTrue(fifo.is_fifo())
         original_read = Path.read_bytes
 
         def read_bytes(path: Path) -> bytes:
