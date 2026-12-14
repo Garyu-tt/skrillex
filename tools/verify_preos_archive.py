@@ -143,15 +143,20 @@ def _verify_closed_symbols(obj):
                     raise ValueError("invalid closed ELF symbol extent")
 
 
-def check_extra_framing(extra, diagnostic):
+def check_extra_framing(extra, diagnostic, *, unique_zip64=False):
     pos = 0
+    seen_zip64 = False
     while pos < len(extra):
         if len(extra) - pos < 4:
             raise ValueError(diagnostic)
-        _, length = struct.unpack_from("<HH", extra, pos)
+        tag, length = struct.unpack_from("<HH", extra, pos)
         pos += 4
         if length > len(extra) - pos:
             raise ValueError(diagnostic)
+        if unique_zip64 and tag == 1:
+            if seen_zip64:
+                raise ValueError("duplicate diagnostic ZIP central ZIP64 extra field")
+            seen_zip64 = True
         pos += length
 
 
@@ -204,7 +209,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
         boundaries = dict(zip(offsets, offsets[1:] + [bundle.start_dir]))
         for item in infos:
             # zipfile can ignore a trailing 1–3 bytes in central extra data.
-            check_extra_framing(item.extra, "invalid diagnostic ZIP central extra field")
+            check_extra_framing(item.extra, "invalid diagnostic ZIP central extra field",
+                                unique_zip64=True)
             if item.is_dir() or item.flag_bits & 1:
                 raise ValueError("expected unencrypted diagnostic members")
             # ZIP names alone do not establish a regular-file entry. Permit
