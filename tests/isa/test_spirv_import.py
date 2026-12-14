@@ -501,6 +501,59 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "escapes the repository"):
             validate_support(self.catalog, support, REPO_ROOT)
 
+ 
+class SpirvRegularJsonTests(unittest.TestCase):
+    def test_regular_json_and_nonregular_inputs(self) -> None:
+        import os
+        from tools.isa.spirv_model import load_json
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in ("catalog", "support"):
+                path = root / name
+                path.write_bytes(b'{"valid":true}')
+                self.assertEqual(load_json(path), {"valid": True})
+                link = root / (name + "-link")
+                try:
+                    link.symlink_to(path)
+                except (OSError, NotImplementedError):
+                    pass
+                else:
+                    self.assertEqual(load_json(link), {"valid": True})
+                with self.assertRaisesRegex(SpirvFormatError, "expected a regular JSON file"):
+                    load_json(root)
+                if hasattr(os, "mkfifo"):
+                    fifo = root / (name + "-fifo")
+                    os.mkfifo(fifo)
+                    with self.assertRaisesRegex(SpirvFormatError, "expected a regular JSON file"):
+                        load_json(fifo)
+                self.assertEqual(load_json(path), {"valid": True})
+
+    @unittest.skipUnless(sys.platform != "win32", "POSIX FIFO replacement")
+    def test_fifo_replacement_before_open(self) -> None:
+        import os
+        import stat
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.json"
+            path.write_bytes(b'{"valid":true}')
+            actual_open = os.open
+
+            def swap(path_arg, flags):
+                path.unlink()
+                os.mkfifo(path)
+                return actual_open(path_arg, flags)
+
+            with patch.object(os, "open", swap):
+                with self.assertRaisesRegex(SpirvFormatError, "expected a regular JSON file"):
+                    load_json(path)
+            self.assertTrue(stat.S_ISFIFO(path.stat().st_mode))
+            path.unlink()
+            path.write_bytes(b'{"valid":true}')
+            self.assertEqual(load_json(path), {"valid": True})
+
 
 if __name__ == "__main__":
     unittest.main()
