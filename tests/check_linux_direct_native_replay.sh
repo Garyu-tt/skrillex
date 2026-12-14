@@ -46,13 +46,21 @@ check_sha() {
         exit 3
     fi
 }
-check_sha "$kernel" d540850bfbf1beba3ded6b2965b9d0249b23fbcb3e90e7dc0845ac7ad86bc861
-check_sha "$initramfs" 1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40
 cd "$(dirname "$0")/.."
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
+# Verify private snapshots, then give the verifier those same paths. The
+# caller may otherwise change an input while the compiler is running.
+require_regular_file "$kernel"
+require_regular_file "$initramfs"
+cat -- "$kernel" > "$tmp/kernel"
+cat -- "$initramfs" > "$tmp/initramfs"
+kernel="$tmp/kernel"
+initramfs="$tmp/initramfs"
+check_sha "$kernel" d540850bfbf1beba3ded6b2965b9d0249b23fbcb3e90e7dc0845ac7ad86bc861
+check_sha "$initramfs" 1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40
 "${CROSS_CC:-aarch64-linux-gnu-gcc}" -Iinclude -O2 -std=c11 -Wall -Wextra -Werror \
     -D_GNU_SOURCE -include tests/x64_native_borrowed_config.h \
     -DSKR_LINUX_DIRECT_NATIVE=1 -ffreestanding -fno-builtin \
