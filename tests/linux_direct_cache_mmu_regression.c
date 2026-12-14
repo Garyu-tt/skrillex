@@ -225,6 +225,20 @@ static void verify_layout_rejections(void) {
         &tables, TABLE_ADDRESS, native_spans, 5));
 }
 
+/* Both profiles share the six-page table placement contract. Neither
+ * may use the shared mailbox/STOP page for translation-table storage. */
+static void verify_table_placement(void) {
+    for (size_t page = 0; page < 512; ++page) {
+        const uint64_t address = RUNTIME_ADDRESS + page * UINT64_C(0x1000);
+        /* Pages 0 and 1 intersect the mailbox; pages 507..511 overflow. */
+        const int expected = page >= 2 && page <= 506;
+        assert(skr_linux_direct_cache_mmu_build(
+            &tables, address, valid_spans, 4) == expected);
+        assert(skr_linux_direct_cache_mmu_build_profile15(
+            &tables, address, profile15_spans, 5) == expected);
+    }
+}
+
 int main(void) {
     assert(SKR_LINUX_DIRECT_PROGRESS_CACHE_MMU_BEGIN == 17);
     assert(SKR_LINUX_DIRECT_PROGRESS_CACHE_MMU_READY == 18);
@@ -237,6 +251,7 @@ int main(void) {
     verify_exact_profile14_map();
     verify_exact_profile15_map();
     verify_layout_rejections();
+    verify_table_placement();
     puts("Linux direct A57 EL3 cache/MMU table builder: PASS");
     return 0;
 }
