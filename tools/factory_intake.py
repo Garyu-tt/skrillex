@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import math
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -76,8 +77,18 @@ def read_batch(path):
     return requests
 
 
+def git_env():
+    """Ignore caller repository/config selectors for read-only factory intake."""
+    env = {key: value for key, value in os.environ.items()
+           if not key.upper().startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+               GIT_NO_REPLACE_OBJECTS="1")
+    return env
+
+
 def git(path, *args):
-    return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
+    return subprocess.check_output(["git", "-C", str(path), *args],
+                                   text=True, env=git_env()).strip()
 
 
 def helper_index(cov):
@@ -329,13 +340,14 @@ def audit(root, archive, registry, helper=None, artifact=None, batch=None, all_h
         validate_requests(requests)
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
-        subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
+        subprocess.run(["git", "init", "--bare", "-q", "--template=", tmp],
+                       check=True, env=git_env())
         git(tmp, "bundle", "verify", str(bundle.resolve()))
         git(tmp, "bundle", "unbundle", str(bundle.resolve()))
         commit = registry["source_commit"]
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
         require(int(git(tmp, "rev-list", "--count", commit)) == history_count, "source history")
-        paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit]).decode("utf-8", errors="surrogateescape").split(chr(0))
+        paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit], env=git_env()).decode("utf-8", errors="surrogateescape").split(chr(0))
         paths = [path for path in paths if path]
         artifact_matches = lookup_artifact(artifact, paths) if artifact is not None else None
     families = []
