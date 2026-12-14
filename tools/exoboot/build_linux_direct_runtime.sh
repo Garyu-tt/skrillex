@@ -11,8 +11,6 @@ objcopy=${OBJCOPY:-aarch64-linux-gnu-objcopy}
 nm=${NM:-aarch64-linux-gnu-nm}
 readelf=${READELF:-aarch64-linux-gnu-readelf}
 
-mkdir -p "$out"
-
 image=linux-direct-elf4
 # Only the selected variant may set these internal compiler inputs.
 progress_define=""
@@ -55,6 +53,9 @@ case "$variant" in
         exit 2
         ;;
 esac
+
+# Refuse invalid modes before touching the output path.
+mkdir -p "$out"
 
 if [ "$requested_variant" = cache-native-live ]; then
     image=linux-direct-elf4-native-live
