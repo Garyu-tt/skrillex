@@ -7,6 +7,7 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -100,6 +101,10 @@ def validate_support(
             value = source.get(key)
             if not isinstance(value, str) or not value.strip():
                 raise XedFormatError(f"{where}.{key} must be non-empty text")
+            if key == "name" and value != "intel-xed":
+                raise XedFormatError(f"{where}.name must be intel-xed")
+            if key == "revision" and not re.fullmatch(r"[0-9a-f]{40}", value):
+                raise XedFormatError(f"{where}.revision must be a lowercase 40-digit Git SHA")
         if support_source.get(key) != catalog_source.get(key):
             raise XedFormatError(f"support catalog_source.{key} does not match catalog")
     raw_forms = catalog.get("forms")
