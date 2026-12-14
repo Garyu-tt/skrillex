@@ -71,3 +71,50 @@ class SpirvCliRegularTests(unittest.TestCase):
                     self.assertIn("regular file", errors.getvalue())
                     target.unlink()
                     target.write_bytes(original)
+
+    @unittest.skipUnless(os.name == "posix" and hasattr(os, "mkfifo"),
+                         "requires POSIX symlinks and FIFO")
+    def test_symlink_target_type_and_recovery(self):
+        import socket
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / "catalog.json"
+            module = root / "module.spv"
+            catalog_bytes = b'{"instructions": []}'
+            module_bytes = struct.pack("<5I", MAGIC, 0x00010600, 0, 1, 0)
+            catalog.write_bytes(catalog_bytes)
+            module.write_bytes(module_bytes)
+            fifo = root / "fifo"
+            os.mkfifo(fifo)
+            endpoint = root / "socket"
+            with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+                server.bind(str(endpoint))
+                server.listen(1)
+                for regular in (catalog, module):
+                    alias = root / "input-link"
+                    def run():
+                        cat = alias if regular == catalog else catalog
+                        mod = alias if regular == module else module
+                        return subprocess.run([sys.executable, "-m", "tools.isa.spirv_decode",
+                                               "--catalog", str(cat), str(mod)],
+                                              capture_output=True, text=True, timeout=5)
+                    for target in (fifo, root, endpoint, root / "missing"):
+                        with self.subTest(input=regular.name, target=target.name):
+                            alias.symlink_to(target)
+                            bad = run()
+                            self.assertEqual(bad.returncode, 1, bad.stderr)
+                            self.assertEqual(bad.stdout, "")
+                            self.assertIn("SPIR-V decode error:", bad.stderr)
+                            self.assertNotIn("Traceback", bad.stderr)
+                            if target.exists():
+                                self.assertIn("regular file", bad.stderr)
+                            self.assertTrue(alias.is_symlink())
+                            alias.unlink()
+                            alias.symlink_to(regular)
+                            good = run()
+                            self.assertEqual(good.returncode, 0, good.stderr)
+                            self.assertEqual(json.loads(good.stdout)["instructions"], [])
+                            self.assertTrue(alias.is_symlink())
+                            alias.unlink()
+                            self.assertEqual(catalog.read_bytes(), catalog_bytes)
+                            self.assertEqual(module.read_bytes(), module_bytes)
