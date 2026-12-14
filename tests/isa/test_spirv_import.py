@@ -229,6 +229,35 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         )
         self.assertEqual(counts["decode"]["missing"], 2)
 
+    def test_coverage_requires_canonical_numeric_instruction_identity(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        for opcode in (True, False, 5.0, "5", None, -1, 65536, [], {}):
+            with self.subTest(opcode=opcode):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["instructions"][1]["opcode"] = opcode
+                with self.assertRaisesRegex(SpirvFormatError, "opcode must be a 16-bit unsigned integer"):
+                    validate_support(catalog, support, REPO_ROOT)
+        catalog = copy.deepcopy(self.catalog)
+        del catalog["instructions"][1]["opcode"]
+        with self.assertRaisesRegex(SpirvFormatError, "opcode must be a 16-bit unsigned integer"):
+            validate_support(catalog, support, REPO_ROOT)
+        for identity in ("", "spirv:opcode:05", "spirv:opcode:6", "OpSyntheticAdd",
+                         "spirv:opcode:+5", "spirv:opcode:5\n"):
+            with self.subTest(identity=identity):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["instructions"][1]["id"] = identity
+                with self.assertRaisesRegex(SpirvFormatError, "id does not match opcode"):
+                    validate_support(catalog, support, REPO_ROOT)
+        for opcode in (5, 65535):
+            catalog = copy.deepcopy(self.catalog)
+            catalog["instructions"][1].update(opcode=opcode, id=f"spirv:opcode:{opcode}")
+            counts = validate_support(catalog, support, REPO_ROOT)
+            self.assertEqual(counts["decode"]["missing"], 2)
+        catalog = copy.deepcopy(self.catalog)
+        catalog["instructions"].append(copy.deepcopy(catalog["instructions"][1]))
+        with self.assertRaisesRegex(SpirvFormatError, "duplicate instruction ID"):
+            validate_support(catalog, support, REPO_ROOT)
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
