@@ -99,10 +99,37 @@ static void test_initialization_contract(void) {
     assert(uart.tx_total == 1 && uart.tx_dropped == 1 && !uart.tx_length);
 }
 
+static void test_saturating_transcript_counters(void) {
+    uint8_t transcript[2] = {0xa5, 0x5a};
+    SkrX64Uart16550 uart;
+    assert(skr_x64_uart16550_init(&uart, transcript, 1));
+    /* Seed the diagnostic counters near rollover; no long-running guest needed. */
+    uart.tx_total = UINT64_MAX - 1;
+    uart.tx_dropped = UINT64_MAX - 2;
+    write_port(&uart, 0, 0xff);
+    assert(uart.tx_total == UINT64_MAX);
+    assert(uart.tx_dropped == UINT64_MAX - 2);
+    assert(uart.tx_length == 1 && transcript[0] == 0xff && transcript[1] == 0x5a);
+    write_port(&uart, 0, 0x00);
+    assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == UINT64_MAX - 1);
+    write_port(&uart, 0, 0x41);
+    assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == UINT64_MAX);
+    write_port(&uart, 0, 0x42);
+    assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == UINT64_MAX);
+    assert(uart.tx_length == 1 && transcript[0] == 0xff && transcript[1] == 0x5a);
+    /* DLAB accesses must not append or increment even at saturation. */
+    write_port(&uart, 3, 0x80);
+    write_port(&uart, 0, 0x33);
+    assert(uart.dll == 0x33 && uart.tx_length == 1);
+    assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == UINT64_MAX);
+    assert(transcript[0] == 0xff && transcript[1] == 0x5a);
+}
+
 int main(void) {
     test_polling_console();
     test_divisor_and_atomic_faults();
     test_initialization_contract();
+    test_saturating_transcript_counters();
     puts("x86 COM1 16550 polling console and bounded transcript: PASS");
     return 0;
 }
