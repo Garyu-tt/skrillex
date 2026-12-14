@@ -463,5 +463,47 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(inventory("HEAD"), expected["HEAD"])
 
 
+    def test_modified_renames_ignore_local_and_inline_limits(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            def inventory():
+                return json.loads(subprocess.check_output([sys.executable, str(AUDIT)], cwd=root, env=env))
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "user.name", "Original")
+            for n in range(5):
+                (root / f"old{n}.txt").write_text("".join(f"{n} line {i}\n" for i in range(100)), encoding="utf-8")
+            git("add", "--", ".")
+            git("commit", "-qm", "original")
+            git("config", "user.name", "Renamer")
+            for n in range(5):
+                git("mv", "--", f"old{n}.txt", f"new{n}.txt")
+                with (root / f"new{n}.txt").open("a", encoding="utf-8") as handle:
+                    handle.write("new line\n")
+            git("add", "--", ".")
+            git("commit", "-qm", "modified renames")
+            git("config", "diff.renameLimit", "0")
+            expected = inventory()
+            self.assertEqual(len(expected["files"]), 5)
+            for record in expected["files"]:
+                self.assertEqual(record["git_authors"], ["Original <fixture@example.invalid>", "Renamer <fixture@example.invalid>"])
+            for limit in ("1", "2"):
+                with self.subTest(local=limit):
+                    git("config", "diff.renameLimit", limit)
+                    self.assertEqual(inventory(), expected)
+                    self.assertEqual(git("config", "diff.renameLimit").strip(), limit.encode())
+            git("config", "diff.renameLimit", "0")
+            env.update(GIT_CONFIG_COUNT="1", GIT_CONFIG_KEY_0="diff.renameLimit", GIT_CONFIG_VALUE_0="1")
+            self.assertEqual(inventory(), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
