@@ -840,15 +840,18 @@ static void x87_compare_condition_fixture(void) {
    else if(forms[i].opcode==0xdc){double operand=2.0;memcpy(code+8,&operand,8);}
    else code[8]=2;
   }
-  for(unsigned top=0;top<8;top++)for(int sign=-1;sign<=1;sign++){
+  for(unsigned top=0;top<8;top++)for(int sign=-1;sign<=1;sign++)
+  for(unsigned seed=0;seed<16;seed++)for(unsigned sticky=0;sticky<4;sticky++){
    r[0]=base+8; ip=base; fault=0; fp_top=top; fp_mask=255;
-   fp_status=0x4720; /* all condition bits set, plus precision sticky bit */
+   /* All prior condition combinations; independently preserve modeled PE/ZE. */
+   const unsigned sticky_bits=((sticky&1u)?0x20u:0u)|((sticky&2u)?0x04u:0u);
+   fp_status=((seed&7u)<<8)|((seed&8u)<<11)|sticky_bits;
    fp_put(0,(double)sign+(memory?2.0:0.0)); fp_put(1,0.0);
    assert(step()&&!fault);
    assert(step()&&!fault&&ip==base+4);
    unsigned expected_top=(top+forms[i].pops)&7;
    unsigned relation=sign<0?0x100u:sign==0?0x4000u:0u;
-   assert((r[0]&0xffffu)==((expected_top<<11)|relation|0x20u));
+   assert((r[0]&0xffffu)==((expected_top<<11)|relation|sticky_bits));
    assert((r[0]&0xffff0000u)==((base+8)&0xffff0000u));
    unsigned expected_mask=255;
    for(unsigned pop=0;pop<forms[i].pops;pop++)expected_mask&=~(1u<<((top+pop)&7));
