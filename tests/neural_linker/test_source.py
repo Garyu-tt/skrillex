@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 from copy import deepcopy
+import json
 import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import unittest
+from unittest.mock import patch
 
 from tools.neural_linker.source import (
     SourceCertificateError,
@@ -190,6 +193,50 @@ class SourceBoundaryTests(unittest.TestCase):
         self.assertEqual(completed.returncode, 1)
         self.assertEqual(completed.stdout, b"")
         self.assertEqual(completed.stderr, b"")
+
+    def test_real_subprocess_binary_request_and_deferred_boundary(self):
+        source = bytes(range(256)) * 3 + bytes(range(192))
+        pc = 0x123456789abcdef0
+        expected = b"SKRNSRC1" + struct.pack("<QI", pc, len(source)) + source
+        valid = {"format": "skrillex.x64-neural-source-certificate.v1",
+                 "status": "deferred", "reason": "partial-input",
+                 "lift_status": "unsupported", "lift_end": 0,
+                 "bytes_consumed": 0, "needs_more": 0, "stop_offset": 0,
+                 "failing_usir_instruction": None}
+        output = json.dumps(valid).encode("utf-8")
+        padded = output + b" " * (65536 - len(output))
+        cases = ((2, output, b"", None),
+                 (2, padded, b"", None),
+                 (2, padded + b" ", b"", "invalid size"),
+                 (2, output, b"diagnostic", "unexpected diagnostics"),
+                 (0, output, b"", "failed closed"),
+                 (1, output, b"", "failed closed"),
+                 (2, output + b"{}", b"", "invalid JSON"),
+                 (2, b"", b"", "invalid size"))
+        real_run = subprocess.run
+        for rc, stdout, stderr, diagnostic in cases:
+            with self.subTest(rc=rc, size=len(stdout), diagnostic=diagnostic):
+                # Substitute only the executable's implementation, not process I/O.
+                # Use compact generators rather than command-line literals for padding.
+                script = (
+                    "import sys\n"
+                    f"if sys.stdin.buffer.read() != {expected!r}: sys.exit(19)\n"
+                    "sys.stdout.buffer.write("
+                    f"{stdout.rstrip(b' ')!r} + b' ' * {len(stdout) - len(stdout.rstrip(b' '))})\n"
+                    f"sys.stderr.buffer.write({stderr!r})\n"
+                    f"sys.exit({rc})\n"
+                )
+                def launch(argv, **kwargs):
+                    self.assertEqual(argv, [str(Path(sys.executable).resolve())])
+                    result = real_run([*argv, "-c", script], **kwargs)
+                    self.assertEqual(result.returncode, rc, "child rejected binary request")
+                    return result
+                with patch.object(subprocess, "run", side_effect=launch):
+                    if diagnostic is None:
+                        self.assertEqual(probe_x64_source(source, pc, sys.executable), valid)
+                    else:
+                        with self.assertRaisesRegex(SourceCertificateError, diagnostic):
+                            probe_x64_source(source, pc, sys.executable)
 
 
 if __name__ == "__main__":
