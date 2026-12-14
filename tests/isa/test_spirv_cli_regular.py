@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import errno
 import json
 import os
 from pathlib import Path
@@ -9,7 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-from tools.isa.spirv_decode import MAGIC, main
+from tools.isa.spirv_decode import MAGIC, main, read_regular_input
 
 
 class SpirvCliRegularTests(unittest.TestCase):
@@ -71,3 +72,39 @@ class SpirvCliRegularTests(unittest.TestCase):
                     self.assertIn("regular file", errors.getvalue())
                     target.unlink()
                     target.write_bytes(original)
+
+    def test_bounded_read_and_descriptor_cleanup(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.bin"
+            data = bytes(range(64))
+            path.write_bytes(data)
+            real_open = os.open
+            opened = []
+
+            def track_open(*args, **kwargs):
+                fd = real_open(*args, **kwargs)
+                opened.append(fd)
+                return fd
+
+            def closed():
+                self.assertEqual(len(opened), 1)
+                fd = opened.pop()
+                with self.assertRaises(OSError) as error:
+                    os.fstat(fd)
+                self.assertEqual(error.exception.errno, errno.EBADF)
+
+            with patch("tools.isa.spirv_decode.os.open", side_effect=track_open):
+                for limit in (0, 1, 63, 64, 65):
+                    with self.subTest(limit=limit):
+                        self.assertEqual(read_regular_input(path, limit), data[:limit + 1])
+                        closed()
+                for operation in ("fstat", "fdopen"):
+                    with self.subTest(operation=operation):
+                        with patch("tools.isa.spirv_decode.os." + operation,
+                                   side_effect=OSError(errno.EIO, "injected failure")):
+                            with self.assertRaises(OSError) as error:
+                                read_regular_input(path, 8)
+                        self.assertEqual(error.exception.errno, errno.EIO)
+                        closed()
+                        self.assertEqual(read_regular_input(path, 8), data[:9])
+                        closed()
