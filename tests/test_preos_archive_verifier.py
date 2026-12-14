@@ -68,6 +68,32 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_local_crc_without_descriptor(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for force_zip64 in (False, True):
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                        for name, data in files.items():
+                            with bundle.open(name, "w", force_zip64=force_zip64) as member:
+                                member.write(data)
+                    archive = stream.getvalue()
+                    self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                            built_commit=BUILT, closed=closed), digest)
+                    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                        for item in bundle.infolist():
+                            with self.subTest(closed=closed, method=method,
+                                              zip64=force_zip64, member=item.filename):
+                                self.assertFalse(item.flag_bits & 8)
+                                damaged = bytearray(archive)
+                                struct.pack_into("<I", damaged, item.header_offset + 14, item.CRC ^ 1)
+                                with self.assertRaisesRegex(ValueError, "inconsistent diagnostic ZIP local CRC"):
+                                    verify(damaged, sha256(damaged), HEAD,
+                                           built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
