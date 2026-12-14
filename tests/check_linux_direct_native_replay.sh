@@ -14,7 +14,8 @@ if [ -e "$report" ]; then
     exit 2
 fi
 check_sha() {
-    actual=$(sha256sum "$1" | cut -d ' ' -f1)
+    actual=$(sha256sum "$1")
+    actual=${actual%% *}
     if [ "$actual" != "$2" ]; then
         echo "SHA256 mismatch: $1" >&2
         exit 3
@@ -46,6 +47,6 @@ check_sha "$tmp/report.bin" 464171e68d8448b8ce83a977a40541b572dae334b0a43f05610e
 out_tmp=$(mktemp "$(dirname "$report")/.native-report.XXXXXX")
 trap 'rm -rf "$tmp"; rm -f "$out_tmp"' EXIT
 cp "$tmp/report.bin" "$out_tmp"
-ln "$out_tmp" "$report"
+ln -T -- "$out_tmp" "$report"
 echo "PASS: pinned native AArch64 replay (hosted, not Tegra EL3)"
 sha256sum "$report"
