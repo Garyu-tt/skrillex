@@ -233,5 +233,28 @@ class LinuxDirectVariantEnvironmentTest(unittest.TestCase):
                     self.assertEqual(str(ROOT / 'tools/exoboot/linux_direct_cache_mmu.c') in args, mmu)
 
 
+class LinuxDirectFlagExpansionTest(unittest.TestCase):
+    def test_cppflags_are_split_without_pathname_expansion(self):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            compiler = directory / 'cc'
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 73\n')
+            compiler.chmod(0o700)
+            env = {**os.environ, 'CC': str(compiler),
+                   'CPPFLAGS': '-DVALUE=* -DSELECT=[ab] -DSINGLE=?'}
+            for name in ('-DVALUE=one', '-DVALUE=two', '-DSELECT=a', '-DSINGLE=x'):
+                (directory / name).touch()
+            for variant in ('standard', 'progress', 'cache-mmu',
+                            'cache-native', 'cache-native-fixed'):
+                with self.subTest(variant=variant):
+                    result = subprocess.run(
+                        ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'),
+                         str(directory / 'out'), variant], cwd=directory,
+                        env=env, capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, 73, result.stderr)
+                    self.assertEqual(result.stdout.splitlines()[:3],
+                                     ['-DVALUE=*', '-DSELECT=[ab]', '-DSINGLE=?'])
+
+
 if __name__ == "__main__":
     unittest.main()
