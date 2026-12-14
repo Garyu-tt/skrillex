@@ -200,5 +200,37 @@ exit 73
                     self.assertIn(str(repo / 'source/block_cache.c'), args)
 
 
+class LinuxDirectVariantEnvironmentTest(unittest.TestCase):
+    def test_variant_selection_ignores_inherited_internal_state(self):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            stub = directory / 'cc'
+            stub.write_text('''#!/bin/sh
+printf '%s\\n' "$@" > "$ARG_LOG"
+exit 73
+''', encoding='utf-8')
+            stub.chmod(0o700)
+            log = directory / 'args'
+            env = {**os.environ, 'CC': str(stub), 'CPPFLAGS': '-DUSER_FLAG=1',
+                   'ARG_LOG': str(log)}
+            variants = ('standard', 'progress', 'cache-mmu', 'cache-native',
+                        'cache-native-fixed')
+            def arguments(variant, extra):
+                result = subprocess.run(
+                    ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'),
+                     str(directory / 'out'), variant], env={**env, **extra},
+                    capture_output=True, text=True, timeout=10, check=False)
+                self.assertEqual(result.returncode, 73, result.stderr)
+                return log.read_bytes()
+            clean = dict.fromkeys(('progress_define', 'cache_mmu_define',
+                                   'native_define', 'cache_mmu_source'), '')
+            poisoned = {name: 'inherited-' + name for name in clean}
+            for variant in variants:
+                with self.subTest(variant=variant):
+                    expected = arguments(variant, clean)
+                    self.assertIn(b'-DUSER_FLAG=1\n', expected)
+                    self.assertEqual(arguments(variant, poisoned), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
