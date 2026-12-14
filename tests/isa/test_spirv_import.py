@@ -229,6 +229,22 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         )
         self.assertEqual(counts["decode"]["missing"], 2)
 
+    def test_coverage_rejects_whitespace_only_source_url(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        for url in (" ", "\t", "\r\n", "\u2003", "\u00a0", "", None, 7):
+            with self.subTest(url=url):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["source"]["url"] = url
+                with self.assertRaisesRegex(SpirvFormatError, r"catalog\.source\.url"):
+                    validate_support(catalog, support, REPO_ROOT)
+        for url in (self.source["url"], "https://example.org/mirror"):
+            with self.subTest(url=url):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["source"]["url"] = url
+                counts = validate_support(catalog, support, REPO_ROOT)
+                self.assertEqual(counts["decode"]["missing"], 2)
+                self.assertEqual(catalog["source"]["url"], url)
+
     def test_coverage_requires_canonical_numeric_instruction_identity(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         for opcode in (True, False, 5.0, "5", None, -1, 65536, [], {}):
