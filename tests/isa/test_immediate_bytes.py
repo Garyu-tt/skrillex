@@ -33,6 +33,40 @@ def fixture():
 
 class ImmediateOracleTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_cleanup_failure_withholds_all_comparison_evidence(self):
+        import tempfile
+        real_directory = tempfile.TemporaryDirectory
+        paths, calls = [], []
+        real_run = subprocess.run
+        failure = OSError("injected temporary-directory cleanup failure")
+
+        class FailingCleanup(real_directory):
+            def __exit__(self, exc_type, exc, tb):
+                super().__exit__(exc_type, exc, tb)
+                paths.append(Path(self.name))
+                if exc_type is None:
+                    raise failure
+
+        def run(command, **kwargs):
+            calls.append(command[0])
+            return real_run(command, **kwargs)
+
+        with patch("check_immediate_bytes.tempfile.TemporaryDirectory", FailingCleanup), \
+                patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                contextlib.redirect_stdout(io.StringIO()) as output:
+            with self.assertRaises(OSError) as caught:
+                verify(fixture())
+        self.assertIs(caught.exception, failure)
+        self.assertEqual(calls, ["as", "objcopy"] * 28)
+        self.assertEqual(output.getvalue(), "")
+        self.assertEqual(len(paths), 1)
+        self.assertFalse(paths[0].exists())
+        with contextlib.redirect_stdout(io.StringIO()) as recovered:
+            verify(fixture())
+        self.assertEqual(len(recovered.getvalue().splitlines()), 28)
+
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_late_byte_mismatch_withholds_all_evidence(self):
         real_run = subprocess.run
         for case in (2, 14, 28):
