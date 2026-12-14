@@ -12,6 +12,7 @@ from __future__ import annotations
 from collections import Counter
 import hashlib
 import json
+import math
 from pathlib import Path, PurePosixPath
 import re
 from typing import Any
@@ -43,6 +44,13 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     return result
 
 
+def _finite_json_float(value: str) -> float:
+    result = float(value)
+    if not math.isfinite(result):
+        raise SpirvFormatError("non-finite JSON numeric value")
+    return result
+
+
 def parse_json_bytes(data: bytes, source: str) -> object:
     try:
         text = data.decode("utf-8")
@@ -53,11 +61,14 @@ def parse_json_bytes(data: bytes, source: str) -> object:
             text,
             object_pairs_hook=_unique_object,
             parse_constant=_reject_json_constant,
+            parse_float=_finite_json_float,
         )
     except json.JSONDecodeError as error:
         raise SpirvFormatError(f"{source}: invalid JSON: {error}") from error
     except SpirvFormatError:
         raise
+    except RecursionError as error:
+        raise SpirvFormatError(f"{source}: JSON nesting exceeds decoder limit") from error
     except ValueError as error:
         raise SpirvFormatError(f"{source}: invalid JSON numeric value") from error
 
