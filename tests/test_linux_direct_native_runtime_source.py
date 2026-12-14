@@ -313,12 +313,15 @@ exec "$REAL_GREP" "$@"
         live = "1d6529f6ab67fa009cf55bf983806748eee04e61ff5a29a63809a91f0e39c530"
         terminal = "bfb110761c61edf4eecc09a7b470040e9e8704d3c3967026eb0de6009142e493"
         stub = r'''set -eu
-stat() { printf '%s\n' "$BYTES"; }
+stat() {
+ printf '%s\n' "$BYTES"
+ if [ "$CASE" = fail-stat ]; then return 9; fi
+}
 sha256sum() {
  case "$1" in
-  *native-timed.bin) printf '%s  %s\n' "$TIMED" "$1";;
-  *native-live.bin) printf '%s  %s\n' "$LIVE" "$1";;
-  *native-profile.bin) printf '%s  %s\n' "$TERMINAL" "$1";;
+  *native-timed.bin) printf '%s  %s\n' "$TIMED" "$1"; if [ "$CASE" = fail-timed ]; then return 9; fi;;
+  *native-live.bin) printf '%s  %s\n' "$LIVE" "$1"; if [ "$CASE" = fail-live ]; then return 9; fi;;
+  *native-profile.bin) printf '%s  %s\n' "$TERMINAL" "$1"; if [ "$CASE" = fail-terminal ]; then return 9; fi;;
   *) return 8;;
  esac
 }
@@ -333,6 +336,10 @@ sha256sum() {
             ("size", "a" * 64, "2097151", True, False),
             ("manifest", "a" * 64, "2097152", False, False),
         )
+        # Correct-looking partial output must not mask a nonzero tool status.
+        cases += tuple((case, "a" * 64, "2097152", True, False) for case in
+                       ("fail-stat", "fail-timed", "fail-live", "fail-terminal",
+                        "wrong-live", "wrong-terminal"))
         for name, digest, size, manifest, expected in cases:
             with self.subTest(case=name), tempfile.TemporaryDirectory() as root:
                 target = Path(root) / "build/timed"
@@ -341,7 +348,9 @@ sha256sum() {
                 (target / "SHA256SUMS.linux-direct-elf4-native-timed.txt").write_bytes(
                     f"variant cache-native-timed\nimage-bytes {size}\nimage-sha256 {manifest_digest}\n".encode("ascii")
                 )
-                env = dict(os.environ, BYTES=size, TIMED=digest, LIVE=live, TERMINAL=terminal)
+                env = dict(os.environ, CASE=name, BYTES=size, TIMED=digest,
+                           LIVE="c" * 64 if name == "wrong-live" else live,
+                           TERMINAL="d" * 64 if name == "wrong-terminal" else terminal)
                 result = subprocess.run(["bash", "-c", stub + block], cwd=root, env=env,
                                         capture_output=True, text=True, timeout=5)
                 self.assertEqual(result.returncode == 0, expected, result.stdout + result.stderr)
