@@ -276,6 +276,45 @@ class VerifyPreOSArchive(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "checksums must cover every diagnostic member"):
                 verify(archive, sha256(archive), HEAD, built_commit=BUILT, closed=closed)
 
+    def test_both_profiles_require_unique_complete_build_metadata(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            lines = files["BUILD_INFO.txt"].decode("ascii").splitlines()
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                def repack(records):
+                    contents = dict(files)
+                    contents["BUILD_INFO.txt"] = ("\n".join(records) + "\n").encode("ascii")
+                    contents["SHA256SUMS"] = "".join(
+                        f"{sha256(value)}  {name}\n" for name, value in sorted(contents.items())
+                        if name != "SHA256SUMS").encode("ascii")
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                        for name, value in contents.items():
+                            bundle.writestr(name, value)
+                    return stream.getvalue()
+
+                archive = repack(list(reversed(lines)))
+                self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                        built_commit=BUILT, closed=closed), digest)
+                for index, line in enumerate(lines):
+                    key, value = line.split("=", 1)
+                    others = lines[:index] + lines[index + 1:]
+                    missing = ("invalid build metadata: BUILT_COMMIT" if key == "BUILT_COMMIT"
+                               else f"unexpected build metadata: {key}")
+                    wrong = "4" * 40 if key == "BUILT_COMMIT" else value + "_WRONG"
+                    for case, records, error in (
+                        ("missing", others, missing),
+                        ("duplicate", lines + [line], "invalid or duplicate build metadata"),
+                        ("wrong", others + [f"{key}={wrong}"], f"unexpected build metadata: {key}"),
+                    ):
+                        with self.subTest(closed=closed, method=method, key=key, case=case):
+                            archive = repack(records)
+                            with self.assertRaisesRegex(ValueError, error):
+                                verify(archive, sha256(archive), HEAD,
+                                       built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_elf_header_and_no_program_table(self):
         for closed in (False, True):
             for ehsize, phoff, phnum in ((64, 0, 0), (0, 0, 0), (63, 0, 0),
