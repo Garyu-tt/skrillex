@@ -564,5 +564,48 @@ class SpirvRegularJsonTests(unittest.TestCase):
             self.assertEqual(load_json(path), {"valid": True})
 
 
+    def test_json_descriptor_cleanup_on_failure_and_recovery(self) -> None:
+        import errno
+        import os
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.json"
+            path.write_bytes(b'{"valid":true}')
+            actual_open, actual_close = os.open, os.close
+            for stage in ("fstat", "fdopen", "parse", "success"):
+                with self.subTest(stage=stage):
+                    opened, closed = [], []
+
+                    def tracked_open(*args, **kwargs):
+                        fd = actual_open(*args, **kwargs)
+                        opened.append(fd)
+                        return fd
+
+                    def tracked_close(fd):
+                        actual_close(fd)
+                        closed.append(fd)
+
+                    path.write_bytes(b'{"x":1,"x":2}' if stage == "parse" else b'{"valid":true}')
+                    with patch.object(os, "open", tracked_open), patch.object(os, "close", tracked_close):
+                        if stage in ("fstat", "fdopen"):
+                            with patch.object(os, stage, side_effect=OSError(errno.EIO, "injected failure")):
+                                with self.assertRaisesRegex(SpirvFormatError, "cannot read .*injected failure"):
+                                    load_json(path)
+                        elif stage == "parse":
+                            with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
+                                load_json(path)
+                        else:
+                            self.assertEqual(load_json(path), {"valid": True})
+                    self.assertEqual(len(opened), 1)
+                    self.assertEqual(closed, opened)
+                    with self.assertRaises(OSError) as error:
+                        os.fstat(opened[0])
+                    self.assertEqual(error.exception.errno, errno.EBADF)
+                    path.write_bytes(b'{"valid":true}')
+                    self.assertEqual(load_json(path), {"valid": True})
+
+
 if __name__ == "__main__":
     unittest.main()
