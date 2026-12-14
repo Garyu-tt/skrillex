@@ -867,8 +867,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                                    decoded.width == 32 && segment == SKR_X64_ADDRESS_FLAT && !locked;
         const int memory_or = (opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32) ||
                               dword_or_imm32;
+        const int qword_add_imm32 = system_mode && !locked && opcode == 0x81 && decoded.width == 64 &&
+                                    group == 0 && to_memory && segment == SKR_X64_ADDRESS_FLAT;
         const int rmw_group = adc || sbb || byte_and || byte_memory_sub || byte_memory_or || byte_memory_add_or_xor ||
-                              (opcode == 0x83 && (group == 0 || group == 5)) || locked_qword_add_immediate ||
+                              (opcode == 0x83 && (group == 0 || group == 5)) || locked_qword_add_immediate || qword_add_imm32 ||
                               memory_and || memory_or;
         if (!test_group && (to_memory || operand16 || opcode == 0x80) &&
             group != 7 && !rmw_group && !byte_register_or_xor && !word_register_logical)
@@ -904,7 +906,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.segment = (uint8_t)segment;
             decoded.memory_access.is_store = rmw_group;
             decoded.memory_access.is_read_modify_write = rmw_group;
-            decoded.memory_access.is_ram_only = (uint8_t)(dword_and_imm32 || dword_or_imm32 || locked_qword_add_immediate);
+            decoded.memory_access.is_ram_only = (uint8_t)(dword_and_imm32 || dword_or_imm32 ||
+                                                          locked_qword_add_immediate || qword_add_imm32);
             decoded.memory_access.is_read_only_alu = !rmw_group;
             decoded.alu_uses_immediate = 1;
         } else {
