@@ -3,6 +3,8 @@
 """Build a guest x86-64 GRUB EFI boot tree from Arch Linux boot files."""
 import argparse
 import hashlib
+import os
+import stat
 import re
 from pathlib import Path
 import shutil
@@ -44,10 +46,27 @@ def grub_config(root, iso_id=None):
     )
 
 
+def open_regular(path):
+    if not path.is_file():
+        raise ValueError(f"{path} must be a regular file")
+    # On POSIX a concurrent replacement with a FIFO must not block open().
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError(f"{path} must be a regular file")
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def copy_regular(source, destination):
+    with open_regular(source) as src, destination.open("xb") as dst:
+        shutil.copyfileobj(src, dst)
+
+
 def require_x64_bzimage(kernel):
-    if not kernel.is_file():
-        raise ValueError(f"{kernel} must be a regular file")
-    with kernel.open("rb") as stream:
+    with open_regular(kernel) as stream:
         header = stream.read(0x238)
     if (len(header) != 0x238 or header[0x1fe:0x200] != b"\x55\xaa"
             or header[0x202:0x206] != b"HdrS"
@@ -75,8 +94,8 @@ def build(args):
         config = root / "skrillex-grub.cfg"
         config.write_text(grub_config(args.root_partuuid, args.archiso_search_uuid), encoding="ascii")
         (root / "skrillex-arch.tag").write_text("Skrillex Arch guest ESP\n", encoding="ascii")
-        shutil.copyfile(args.kernel, root / "vmlinuz-linux")
-        shutil.copyfile(args.initramfs, root / "initramfs-linux.img")
+        copy_regular(args.kernel, root / "vmlinuz-linux")
+        copy_regular(args.initramfs, root / "initramfs-linux.img")
         # Validate the staged bytes as the source may change during copying.
         require_x64_bzimage(root / "vmlinuz-linux")
         if not (root / "initramfs-linux.img").stat().st_size:
