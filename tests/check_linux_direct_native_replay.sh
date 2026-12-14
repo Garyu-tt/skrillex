@@ -8,8 +8,16 @@ if [ "$#" -ne 3 ]; then
 fi
 kernel=$(realpath "$1")
 initramfs=$(realpath "$2")
-report=$(realpath -m "$3")
-if [ -e "$report" ]; then
+# Canonicalize the parent only: resolving the final name would follow a
+# dangling symlink and publish to its target instead of refusing the path.
+report_name=${3##*/}
+if [ -z "$report_name" ]; then
+    echo "Report must name a file: $3" >&2
+    exit 2
+fi
+report_dir=$(realpath -m -- "$(dirname -- "$3")")
+report="${report_dir%/}/$report_name"
+if [ -e "$report" ] || [ -L "$report" ]; then
     echo "Refusing to replace existing report: $report" >&2
     exit 2
 fi
