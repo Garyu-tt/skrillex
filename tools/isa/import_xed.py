@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 from pathlib import Path
+import re
 import subprocess
 import sys
 
@@ -28,16 +29,31 @@ except ImportError:  # Direct execution: python tools/isa/import_xed.py
 
 
 def _git_revision(root: Path) -> str | None:
+    # A plain source snapshot may live inside a different Git worktree.
+    # Only metadata at the selected XED root can identify its revision.
+    try:
+        (root / ".git").lstat()
+    except FileNotFoundError:
+        return None
+    except OSError as error:
+        raise XedFormatError(f"{root}: cannot inspect XED Git metadata: {error}") from error
     try:
         result = subprocess.run(
-            ["git", "-C", str(root), "rev-parse", "HEAD"],
+            ["git", "-C", str(root), "rev-parse", "--show-toplevel", "HEAD"],
             check=True,
             capture_output=True,
             text=True,
+            encoding="utf-8",
         )
-    except (OSError, subprocess.CalledProcessError):
-        return None
-    return result.stdout.strip().lower()
+        lines = result.stdout.splitlines()
+        if len(lines) != 2 or Path(lines[0]).resolve() != root.resolve():
+            raise XedFormatError(f"{root}: Git worktree root does not match XED root")
+        revision = lines[1]
+        if not re.fullmatch(r"[0-9a-f]{40}", revision):
+            raise XedFormatError(f"{root}: invalid XED Git HEAD revision")
+        return revision
+    except (OSError, subprocess.CalledProcessError, UnicodeError, RuntimeError) as error:
+        raise XedFormatError(f"{root}: cannot verify XED Git revision: {error}") from error
 
 
 def _write_or_check(data: bytes, output: Path | None, check: Path | None) -> None:
