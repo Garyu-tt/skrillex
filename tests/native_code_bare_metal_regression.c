@@ -107,6 +107,79 @@ static void test_invocation_status_commit(void) {
     callback_original = NULL;
 }
 
+/* Reuse the same prepared handle and machine across a pair of calls. */
+static UsirStatus advance_candidate(UsirMachine *candidate) {
+    assert(candidate != callback_original);
+    ++callback_calls;
+    ++candidate->registers[0];
+    candidate->next_pc += 4;
+    ++candidate->memory[0];
+    return callback_status;
+}
+
+static void test_repeated_prepared_invocation(void) {
+    SkrNativeMachineFunction callback = advance_candidate;
+    SkrNativeCode handle = {.allocation_size = 4};
+    _Static_assert(sizeof callback == sizeof handle.executable,
+                   "function and object pointers must have equal size");
+    memcpy(&handle.executable, &callback, sizeof callback);
+    unsigned char handle_before[sizeof handle];
+    memcpy(handle_before, &handle, sizeof handle);
+    const UsirStatus statuses[] = {
+        USIR_STATUS_OK, USIR_STATUS_OUT_OF_MEMORY, USIR_STATUS_INVALID_PROGRAM,
+        USIR_STATUS_UNSUPPORTED, USIR_STATUS_MEMORY_FAULT,
+        USIR_STATUS_UNDEFINED_VALUE, USIR_STATUS_NO_TERMINATOR,
+        (UsirStatus)(USIR_STATUS_NO_TERMINATOR + 1), (UsirStatus)-1
+    };
+    const size_t count = sizeof statuses / sizeof statuses[0];
+    for (size_t first = 0; first < count; ++first) {
+        for (size_t second = 0; second < count; ++second) {
+            for (unsigned mode = 0; mode < 4; ++mode) {
+                uint8_t memory[] = {0x11, 0x22};
+                UsirMachine machine = {.memory = memory, .memory_size = sizeof memory,
+                                       .next_pc = 0x8000, .memory_base = 0x1000};
+                machine.registers[0] = 10;
+                machine.registers[1] = 0x9876;
+                callback_original = &machine;
+                callback_calls = 0;
+                synced_code = NULL;
+                synced_size = 0;
+                SkrNativeCodeResult result;
+                memset(&result, 0xff, sizeof result);
+                unsigned committed = 0;
+                const size_t sequence[] = {first, second};
+                for (unsigned step = 0; step < 2; ++step) {
+                    const size_t index = sequence[step];
+                    const int valid = index < 7;
+                    const SkrNativeCodeStatus expected = valid ? SKR_NATIVE_CODE_OK : SKR_NATIVE_CODE_INVALID_RETURN;
+                    unsigned char before[sizeof machine];
+                    memcpy(before, &machine, sizeof machine);
+                    callback_status = statuses[index];
+                    SkrNativeCodeResult *diagnostics = mode & (1u << step) ? NULL : &result;
+                    assert(skr_native_code_execute_prepared_machine(&handle, &machine, diagnostics) == expected);
+                    if (valid) ++committed;
+                    else assert(!memcmp(before, &machine, sizeof machine));
+                    assert(callback_calls == step + 1);
+                    assert(machine.registers[0] == 10u + committed);
+                    assert(machine.next_pc == 0x8000u + 4u * committed);
+                    assert(machine.registers[1] == 0x9876 && machine.memory == memory);
+                    assert(machine.memory_size == sizeof memory && machine.memory_base == 0x1000);
+                    assert(memory[0] == 0x12u + step && memory[1] == 0x22);
+                    assert(!memcmp(handle_before, &handle, sizeof handle));
+                    assert(!synced_code && !synced_size);
+                    if (diagnostics) {
+                        assert(result.status == expected && result.executed == 1);
+                        assert(result.machine_status == statuses[index] && result.allocation_size == 4);
+                        assert(result.capability == SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE);
+                        assert(!result.platform_error);
+                    }
+                }
+            }
+        }
+    }
+    callback_original = NULL;
+}
+
 int main(void) {
     assert(skr_native_code_capability() ==
            SKR_NATIVE_CODE_CAPABILITY_BARE_METAL_AARCH64_IN_PLACE);
@@ -256,5 +329,6 @@ int main(void) {
         assert(!synced_code && !synced_size);
     }
     test_invocation_status_commit();
+    test_repeated_prepared_invocation();
     return 0;
 }
