@@ -205,9 +205,12 @@ def validate_x64_deferred(raw: object, source_size: int) -> dict[str, Any]:
 def validate_x64_certificate(raw: object, x86_bytes: bytes,
                              guest_pc: int) -> dict[str, Any]:
     _validate_source_input(x86_bytes, guest_pc)
-    if (type(raw) is not dict or set(raw) != {"format", "status", "certificate"} or
+    if (type(raw) is not dict or
+            any(type(key) is not str for key in raw) or
+            set(raw) != {"format", "status", "certificate"} or
+            type(raw["format"]) is not str or
             raw["format"] != SOURCE_CERTIFICATE_FORMAT or
-            raw["status"] != "certified"):
+            type(raw["status"]) is not str or raw["status"] != "certified"):
         raise SourceCertificateError("source certificate envelope is invalid")
     certificate = raw["certificate"]
     if type(certificate) is not dict or set(certificate) != _CERTIFICATE_FIELDS:
