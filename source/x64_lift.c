@@ -590,12 +590,16 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int qword_memory_or = opcode == 0x09 && (rex & 8u);
     const int qword_memory_and = system_mode && !locked && opcode == 0x21 && (rex & 8u) &&
                                  segment == SKR_X64_ADDRESS_FLAT;
+    /* Early Ubuntu init uses a flat unprefixed dword OR to RAM. */
+    const int flat_dword_or = system_mode && opcode == 0x09 && !rex && !operand16 &&
+                              !locked && segment == SKR_X64_ADDRESS_FLAT;
     /* Linux per-CPU flags use a GS RIP-relative dword OR. */
     const int gs_dword_or = system_mode && opcode == 0x09 && segment == SKR_X64_ADDRESS_GS &&
                             !operand16 && !(rex & 8u);
     const int gs_qword_add = system_mode && opcode == 0x01 && segment == SKR_X64_ADDRESS_GS &&
                              !locked && !operand16 && (rex & 8u);
-    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or || qword_memory_and || gs_dword_or ||
+    const int register_source_rmw = opcode == 0x01 || opcode == 0x08 || word_memory_alu || qword_memory_or || qword_memory_and ||
+        flat_dword_or || gs_dword_or ||
         ((adc_modrm || sbb_modrm || sub_modrm) && !(opcode & 2u));
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     const int test_group = opcode == 0xf6 || opcode == 0xf7;
@@ -1061,7 +1065,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.width = (uint8_t)(decoded.width / 8);
             decoded.memory_access.is_store = !compare && (opcode & 2u) == 0;
             decoded.memory_access.is_read_modify_write = (uint8_t)register_source_rmw;
-            decoded.memory_access.is_ram_only = (uint8_t)(gs_dword_or || gs_qword_add);
+            decoded.memory_access.is_ram_only = (uint8_t)(flat_dword_or || gs_dword_or || gs_qword_add);
             decoded.memory_access.is_read_only_alu = (uint8_t)(compare || register_destination_alu);
             decoded.memory_access.data_register = (uint8_t)reg;
             decoded.memory_access.segment = (uint8_t)segment;
