@@ -303,5 +303,67 @@ exec "$REAL_GREP" "$@"
                             self.assertEqual(out.read_bytes(), b"keep")
 
 
+    @unittest.skipUnless(shutil.which("bash"), "Bash workflow regression")
+    def test_workflow_binary_inspection_is_fail_closed(self):
+        block = self.workflow.split('          for candidate in "$elf"', 1)[1].split('          tables=$(', 1)[0]
+        block = '          for candidate in "$elf"' + block
+        stub = '''#!/bin/sh
+case "$1" in
+-u) [ "$CASE" != undefined ] || echo ' U missing'
+    [ "$CASE" != fail-u ] || exit 9;;
+-a) case "$CASE" in
+    allocator) echo '000 T malloc';;
+    partial-a) echo '000 T harmless'; exit 9;;
+    esac;;
+-rW) case "$CASE" in
+    relocation) echo R_AARCH64_ABS64;;
+    partial-r) echo 'innocuous'; exit 9;;
+    esac;;
+-hW) [ "$CASE" != bad-entry ] || exit 0
+    printf 'Entry point address: 0x0\\n'
+    [ "$CASE" != partial-h ] || exit 9
+    if [ "$CASE" = long-header ]; then yes trailing | head -n 30000; fi;;
+-n) case "$CASE" in
+    missing-end) :;;
+    oversized-end) echo '00100000 T __runtime_end';;
+    partial-n) echo '00000010 T __runtime_end'; exit 9;;
+    *) echo '00000010 T __runtime_end';;
+    esac;;
+esac
+exit 0
+'''
+        cases = ("clean", "long-header", "undefined", "fail-u", "allocator",
+                 "partial-a", "relocation", "partial-r", "bad-entry", "partial-h",
+                 "missing-end", "oversized-end", "partial-n", "grep-symbol", "grep-reloc")
+        with tempfile.TemporaryDirectory() as directory:
+            for name in ("aarch64-linux-gnu-nm", "aarch64-linux-gnu-readelf"):
+                tool = Path(directory) / name
+                tool.write_text(stub, encoding="ascii")
+                tool.chmod(0o755)
+            grep = Path(directory) / "grep"
+            grep.write_text('''#!/bin/sh
+case "$CASE:$2" in
+    grep-symbol:*malloc*|grep-reloc:*R_AARCH64_*) exit 2;;
+esac
+exec "$REAL_GREP" "$@"
+''', encoding="ascii")
+            grep.chmod(0o755)
+            for case in cases:
+                with self.subTest(case=case):
+                    env = dict(os.environ, CASE=case, REAL_GREP=shutil.which("grep"),
+                               PATH=directory + os.pathsep + os.environ["PATH"],
+                               elf="standard", progress_elf="progress",
+                               cache_elf="cache", native_elf="native")
+                    result = subprocess.run(["bash", "-euo", "pipefail", "-c",
+                                             block + '\nprintf "accepted\\n"\n'],
+                                            env=env, capture_output=True, text=True, timeout=10)
+                    if case in ("clean", "long-header"):
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("accepted", result.stdout)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertNotIn("accepted", result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
