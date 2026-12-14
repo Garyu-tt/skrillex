@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Compare catalog immediate widths and wire order with GNU as in three modes."""
 import json
+import math
 from pathlib import Path
 import subprocess
 import sys
@@ -206,10 +207,17 @@ def _reject_constant(value):
     raise ValueError(f"invalid JSON constant: {value}")
 
 
+def _finite_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError(f"non-finite JSON number: {value}")
+    return number
+
+
 def load_catalog(path):
     """Reject ambiguous source evidence before verifying any instruction bytes."""
     return json.loads(Path(path).read_bytes(), object_pairs_hook=_unique_object,
-                      parse_constant=_reject_constant)
+                      parse_constant=_reject_constant, parse_float=_finite_float)
 
 
 if __name__ == "__main__":
