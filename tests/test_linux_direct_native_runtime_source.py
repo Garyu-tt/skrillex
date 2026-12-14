@@ -131,6 +131,41 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
 
 
     @unittest.skipUnless(os.name == "posix", "POSIX shell regression")
+    def test_native_source_paths_preserve_compiler_argument_boundaries(self):
+        # Stop at a recording compiler; no cross-compilation or image is needed.
+        variants = ("standard", "progress", "cache-mmu", "cache-native",
+                    "cache-native-fixed", "cache-native-profile",
+                    "cache-native-live", "cache-native-timed")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            compiler = root / "record compiler"
+            compiler.write_text('#!/bin/sh\nprintf \'%s\\0\' "$@"\nexit 77\n')
+            compiler.chmod(0o755)
+            env = dict(os.environ, CC=str(compiler), CPPFLAGS="")
+            for key in ("native_sources", "native_define", "progress_define",
+                        "cache_mmu_define", "cache_mmu_source"):
+                env.pop(key, None)
+            for name in ("plain", "checkout [with spaces]"):
+                repo = root / name
+                script = repo / "tools/exoboot/build_linux_direct_runtime.sh"
+                script.parent.mkdir(parents=True)
+                script.write_text(self.script, encoding="utf-8")
+                for variant in variants:
+                    with self.subTest(checkout=name, variant=variant):
+                        result = subprocess.run(
+                            ["sh", str(script), str(repo / "output"), variant],
+                            cwd=repo, env=env, capture_output=True, timeout=5,
+                        )
+                        self.assertEqual(result.returncode, 77, result.stderr)
+                        args = result.stdout.decode().split("\0")[:-1]
+                        actual = [arg for arg in args if arg.endswith(
+                            ("/aarch64_emit.c", "/native_code.c"))]
+                        expected = [str(repo / "source" / file) for file in
+                                    ("aarch64_emit.c", "native_code.c")]
+                        self.assertEqual(actual, expected if
+                                         variant.startswith("cache-native") else [])
+
+    @unittest.skipUnless(os.name == "posix", "POSIX shell regression")
     def test_binary_inspection_rejects_failed_and_partial_tools(self):
         # Exercise the actual inspector commands without cross-compilation.
         block = self.script.split('undefined=$(', 1)[1].split(
