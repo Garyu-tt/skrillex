@@ -1,5 +1,7 @@
 """Source policy for the isolated profile15 bare-metal native runtime."""
 from pathlib import Path
+import subprocess
+import textwrap
 import unittest
 
 
@@ -79,6 +81,45 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
         self.assertLess(runtime.rindex("publish_profile(mailbox"), runtime.rindex("publish_and_clean_stop(mailbox)"))
         self.assertIn("!skr_linux_direct_report_passed(report)", runtime)
         self.assertIn("native-profile-unqualified", self.workflow)
+
+    def test_profile_candidate_inspection_fails_closed(self):
+        step = self.workflow.split(
+            "      - name: Build distinct instrumented runtime candidate\n", 1
+        )[1].split("\n      - ", 1)[0]
+        body = textwrap.dedent(step.split("        run: |\n", 1)[1])
+        stubs = r'''
+sh() { [[ "$1" == tools/exoboot/build_linux_direct_runtime.sh && "$mode" != build_fail ]]; }
+stat() {
+  case "$mode" in
+    wrong_size) echo 2097151;;
+    stat_fail) echo 2097152; return 7;;
+    *) echo 2097152;;
+  esac
+}
+sha256sum() {
+  case "$mode" in
+    same) echo '2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077  image';;
+    malformed) echo 'not-a-digest  image';;
+    empty) :;;
+    uppercase) printf '%064d  image\n' 0 | tr 0 A;;
+    short) echo '1234  image';;
+    fail) printf '%064d  image\n' 1; return 9;;
+    *) printf '%064d  image\n' 1;;
+  esac
+}
+'''
+        for mode in ("valid", "same", "wrong_size", "stat_fail", "malformed",
+                     "empty", "uppercase", "short", "fail", "build_fail"):
+            with self.subTest(mode=mode):
+                result = subprocess.run(
+                    ["bash", "--noprofile", "--norc", "-c",
+                     "mode=$1\n" + stubs + "\n" + body, "profile-test", mode],
+                    capture_output=True, text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode == 0, mode == "valid",
+                                 result.stdout + result.stderr)
+                if mode == "valid":
+                    self.assertEqual(result.stdout, "0" * 63 + "1  image\n")
 
     def test_native_backend_and_mmu_share_exact_arena_geometry(self):
         self.assertIn("SKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u",
