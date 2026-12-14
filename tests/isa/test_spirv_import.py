@@ -177,6 +177,21 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("does not imply shader validation", summary)
         self.assertIn("| Semantics | 2 | 0 | 0 | 0 | 0 |", summary)
 
+    def test_schema_version_requires_exact_json_integer(self) -> None:
+        for target in ("catalog", "support"):
+            for version in (True, False, 1.0, 0.0, 2, 0, "1", None, [], {}):
+                with self.subTest(target=target, version=version):
+                    catalog = copy.deepcopy(self.catalog)
+                    support = empty_support(str(self.source["grammar_sha256"]))
+                    (catalog if target == "catalog" else support)["schema_version"] = version
+                    reason = "catalog must" if target == "catalog" else "support overlay must"
+                    with self.assertRaisesRegex(SpirvFormatError, reason):
+                        validate_support(catalog, support, REPO_ROOT)
+        counts = validate_support(
+            self.catalog, empty_support(str(self.source["grammar_sha256"])), REPO_ROOT
+        )
+        self.assertEqual(counts["decode"]["missing"], 2)
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
@@ -218,6 +233,34 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         counts = validate_support(self.catalog, support, REPO_ROOT)
         self.assertEqual(counts["decode"]["verified"], 1)
         self.assertEqual(counts["semantics"]["missing"], 2)
+
+    def test_evidence_requires_nonempty_detail(self) -> None:
+        for kind in ("hardware", "command", "external", "test", "code"):
+            for detail in ("", " ", "\t", "\u2003"):
+                support = empty_support(str(self.source["grammar_sha256"]))
+                support["forms"] = {"spirv:opcode:5": {
+                    **{stage: missing_stage() for stage in
+                       ("validation", "semantics", "translation", "verification")},
+                    "decode": {"state": "verified" if kind == "hardware" else "partial",
+                               "evidence": [kind + ":" + detail]},
+                }}
+                with self.subTest(kind=kind, detail=repr(detail)):
+                    with self.assertRaisesRegex(SpirvFormatError, "evidence detail must not be empty"):
+                        validate_support(self.catalog, support, REPO_ROOT)
+        for kind, detail in (("hardware", "board log"), ("command", "python test.py"),
+                             ("external", "https://example.org"),
+                             ("test", "tests/isa/test_spirv_import.py::fixture"),
+                             ("code", "tools/isa/spirv_model.py")):
+            support = empty_support(str(self.source["grammar_sha256"]))
+            state = "verified" if kind == "hardware" else "partial"
+            support["forms"] = {"spirv:opcode:5": {
+                **{stage: missing_stage() for stage in
+                   ("validation", "semantics", "translation", "verification")},
+                "decode": {"state": state, "evidence": [kind + ":" + detail]},
+            }}
+            with self.subTest(kind=kind):
+                counts = validate_support(self.catalog, support, REPO_ROOT)
+                self.assertEqual(counts["decode"][state], 1)
 
     def test_evidence_path_cannot_escape_repository(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
