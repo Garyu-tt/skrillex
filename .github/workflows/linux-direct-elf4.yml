@@ -130,7 +130,7 @@ jobs:
               exit 1
             fi
             aarch64-linux-gnu-readelf -hW "$candidate" |
-              grep -Eq 'Entry point address:[[:space:]]+0x0$'
+              grep -E 'Entry point address:[[:space:]]+0x0$' >/dev/null
             end=$(aarch64-linux-gnu-nm -n "$candidate" |
               awk '$3 == "__runtime_end" { print "0x" $1 }')
             test -n "$end"
@@ -145,7 +145,7 @@ jobs:
           test -n "$native_tables"
           test "$((native_tables & 0xfff))" -eq 0
           aarch64-linux-gnu-nm -a "$native_elf" |
-            grep -Eq '[[:space:]]skr_native_code_execute_machine$'
+            grep -E '[[:space:]]skr_native_code_execute_machine$' >/dev/null
           grep -Fq 'runtime code/data overlaps the bounded stack guard' \
             tools/exoboot/linux_direct_runtime.ld
 
