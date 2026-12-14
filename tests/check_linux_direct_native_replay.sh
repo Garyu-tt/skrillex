@@ -30,7 +30,14 @@ if [ -e "$report" ] || [ -L "$report" ]; then
     echo "Refusing to replace existing report: $report" >&2
     exit 2
 fi
+require_regular_file() {
+    if [ ! -f "$1" ]; then
+        echo "Expected regular file: $1" >&2
+        exit 3
+    fi
+}
 check_sha() {
+    require_regular_file "$1"
     # Read the bytes via stdin: GNU sha256sum escapes some filenames in its output.
     actual=$(sha256sum < "$1")
     actual=${actual%% *}
@@ -58,6 +65,7 @@ trap 'exit 143' TERM
     -o "$tmp/native-replay"
 timeout "${REPLAY_TIMEOUT:-120}" "${QEMU_AARCH64:-qemu-aarch64}" \
     "$tmp/native-replay" "$kernel" "$initramfs" "$tmp/report.bin"
+require_regular_file "$tmp/report.bin"
 test "$(wc -c < "$tmp/report.bin")" -eq 348
 check_sha "$tmp/report.bin" 464171e68d8448b8ce83a977a40541b572dae334b0a43f05610e67cfa05815b2
 # Only a verified report is published. A hard link fails if destination exists;
