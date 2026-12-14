@@ -1732,8 +1732,77 @@ static void scalar_literal_shifts(void) {
     }
 }
 
+/* High-bit counts must be normalized only to the declared USIR width,
+ * never to the eventual 8-bit literal table or A64 masked count. */
+static void scalar_literal_shift_high_counts(void) {
+    const UsirOpcode ops[] = {USIR_OP_SHL, USIR_OP_LSHR, USIR_OP_ASHR};
+    const struct { uint64_t raw; unsigned count32, count64; } cases[] = {
+        {UINT64_C(0x100), UINT32_MAX, UINT32_MAX},
+        {UINT64_C(0x101), UINT32_MAX, UINT32_MAX},
+        {UINT64_C(0x80000000), UINT32_MAX, UINT32_MAX},
+        {UINT64_C(0x100000000), 0, UINT32_MAX},
+        {UINT64_C(0x100000001), 1, UINT32_MAX},
+        {UINT64_C(0x10000001f), 31, UINT32_MAX},
+        {UINT64_C(0x100000020), UINT32_MAX, UINT32_MAX},
+        {UINT64_C(0x8000000000000000), 0, UINT32_MAX},
+        {UINT64_C(0x8000000000000001), 1, UINT32_MAX},
+        {UINT64_MAX, UINT32_MAX, UINT32_MAX},
+        {31, 31, 31}, {63, UINT32_MAX, 63}
+    };
+    for (unsigned bits = 32; bits <= 64; bits *= 2) {
+        UsirType type = usir_type_integer(bits);
+        for (unsigned op = 0; op < 3; ++op) {
+            for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+                unsigned count = bits == 32 ? cases[i].count32 : cases[i].count64;
+                UsirProgram program;
+                usir_program_init(&program);
+                UsirValue value = constant(&program, type, UINT64_C(0x8000000180000000));
+                UsirValue shift = constant(&program, type, cases[i].raw);
+                finish(&program, binary(&program, ops[op], type, value, shift));
+                uint8_t code[64];
+                memset(code, 0xa5, sizeof code);
+                SkrAarch64EmitResult result, probe;
+                UsirMachine machine = {0};
+                uint64_t reference = 0;
+                UsirStatus expected = usir_execute(&program, &machine, &reference);
+                SkrAarch64EmitStatus status = skr_aarch64_emit(&program, code, sizeof code, &result);
+                assert(result.status == status);
+                if (count == UINT32_MAX) {
+                    assert(expected == USIR_STATUS_UNDEFINED_VALUE);
+                    assert(status == SKR_AARCH64_EMIT_UNSUPPORTED_FORM);
+                    assert(result.failing_instruction == 2 && result.failing_opcode == ops[op]);
+                    assert(skr_aarch64_emit(&program, NULL, 0, &probe) == status);
+                    assert(probe.status == status && probe.failing_instruction == 2 &&
+                           probe.failing_opcode == ops[op]);
+                    for (size_t j = 0; j < sizeof code; ++j) assert(code[j] == 0xa5);
+                } else {
+                    assert(status == SKR_AARCH64_EMIT_OK && expected == USIR_STATUS_OK);
+                    assert(result.code_size >= 12 && result.code_size <= sizeof code &&
+                           result.code_size % 4 == 0);
+                    uint32_t word = read_le32(code + result.code_size - 12);
+                    assert((word & UINT32_C(0xffc003ff)) ==
+                           ((bits == 32 ? UINT32_C(0x53000023) : UINT32_C(0xd3400023)) ^
+                            (op == 2 ? UINT32_C(0x40000000) : 0)));
+                    assert(((word >> 16) & 63) == (op == 0 ? (-count & (bits - 1)) : count));
+                    assert(((word >> 10) & 63) == (op == 0 ? bits - count - 1 : bits - 1));
+#ifdef SKR_TEST_A57_SHIFT_ORACLE
+                    size_t index = (bits == 32 ? 0u : 96u) + op * bits + count;
+                    assert(word == read_le32(skr_a57_shift_words[index]));
+#endif
+#if defined(__aarch64__) && defined(__linux__)
+                    assert(execute_generated(code, result.code_size) == reference);
+#endif
+                    verify_scalar_shift_capacity(&program, code, result.code_size);
+                }
+                usir_program_free(&program);
+            }
+        }
+    }
+}
+
 int main(void) {
     scalar_literal_shifts();
+    scalar_literal_shift_high_counts();
     scalar_i32_fixture();
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);
