@@ -340,14 +340,31 @@ sha256sum() {
         cases += tuple((case, "a" * 64, "2097152", True, False) for case in
                        ("fail-stat", "fail-timed", "fail-live", "fail-terminal",
                         "wrong-live", "wrong-terminal"))
+        cases += tuple((case, "a" * 64, "2097152", True, False) for case in
+                       ("wrong-variant", "wrong-size", "missing-size", "duplicate-digest",
+                        "extra-line", "no-final-newline", "crlf", "missing-file"))
         for name, digest, size, manifest, expected in cases:
             with self.subTest(case=name), tempfile.TemporaryDirectory() as root:
                 target = Path(root) / "build/timed"
                 target.mkdir(parents=True)
                 manifest_digest = digest if manifest else "b" * 64
-                (target / "SHA256SUMS.linux-direct-elf4-native-timed.txt").write_bytes(
-                    f"variant cache-native-timed\nimage-bytes {size}\nimage-sha256 {manifest_digest}\n".encode("ascii")
-                )
+                payload = f"variant cache-native-timed\nimage-bytes {size}\nimage-sha256 {manifest_digest}\n"
+                if name == "wrong-variant":
+                    payload = payload.replace("cache-native-timed", "cache-native-live")
+                elif name == "wrong-size":
+                    payload = payload.replace("2097152", "2097151")
+                elif name == "missing-size":
+                    payload = payload.replace("image-bytes 2097152\n", "")
+                elif name == "duplicate-digest":
+                    payload += "image-sha256 " + digest + "\n"
+                elif name == "extra-line":
+                    payload += "extra\n"
+                elif name == "no-final-newline":
+                    payload = payload.rstrip("\n")
+                elif name == "crlf":
+                    payload = payload.replace("\n", "\r\n")
+                if name != "missing-file":
+                    (target / "SHA256SUMS.linux-direct-elf4-native-timed.txt").write_bytes(payload.encode("ascii"))
                 env = dict(os.environ, CASE=name, BYTES=size, TIMED=digest,
                            LIVE="c" * 64 if name == "wrong-live" else live,
                            TERMINAL="d" * 64 if name == "wrong-terminal" else terminal)
