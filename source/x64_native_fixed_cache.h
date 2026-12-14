@@ -5,6 +5,9 @@
 #include "skrillex/x64_lift.h"
 #include "skrillex/x64_run.h"
 #include <string.h>
+#ifdef SKR_X64_NATIVE_PROFILE
+#include "skrillex/native_profile_bus.h"
+#endif
 
 /* Internal, arena-leased metadata. A hit always compares a fresh executable
  * view; neither guest physical addresses nor hashes establish identity.
@@ -20,9 +23,17 @@ typedef struct SkrX64FixedCacheLease { unsigned busy; } SkrX64FixedCacheLease;
 typedef struct SkrX64FixedCacheSession {
     uintptr_t arena;
     SkrX64FixedCacheLease call;
+#ifdef SKR_X64_NATIVE_PROFILE
+    SkrNativeProfileTotals totals;
+#endif
 } SkrX64FixedCacheSession;
 int skr_x64_fixed_session_begin(SkrX64FixedCacheSession *session);
 int skr_x64_fixed_session_end(SkrX64FixedCacheSession *session);
+#ifdef SKR_X64_NATIVE_PROFILE
+/* Snapshot only from the current owner, never concurrently with a run. */
+size_t skr_x64_fixed_session_profile(SkrX64FixedCacheSession *session,
+                                     uint8_t *out,size_t cap);
+#endif
 SkrX64RunStatus skr_x64_fixed_session_run(SkrX64FixedCacheSession *session,
     const SkrMachine *machine, const SkrX64MmuConfig *paging,
     const SkrX64SystemConfig *system, uint64_t code_start, size_t code_size,

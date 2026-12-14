@@ -121,9 +121,45 @@ int skr_x64_fixed_session_begin(SkrX64FixedCacheSession *session)
     memset(borrowed_slots, 0, sizeof borrowed_slots);
     session->arena = arena;
     session->call.busy = 0;
+#ifdef SKR_X64_NATIVE_PROFILE
+    session->totals = (SkrNativeProfileTotals){0};
+#endif
     __atomic_store_n(&borrowed_owner, session, __ATOMIC_RELEASE);
     return 1;
 }
+
+#ifdef SKR_X64_NATIVE_PROFILE
+size_t skr_x64_fixed_session_profile(SkrX64FixedCacheSession *session,
+                                     uint8_t *out,size_t cap)
+{
+    if (!session || !out || cap < SKR_PROFILE_WIRE_BYTES ||
+        __atomic_load_n(&borrowed_owner,__ATOMIC_ACQUIRE)!=session ||
+        !skr_x64_fixed_cache_acquire(&session->call))
+        return 0;
+    size_t n=0;
+    if (__atomic_load_n(&borrowed_owner,__ATOMIC_ACQUIRE)==session)
+        n=skr_profile_encode(&session->totals,out,cap);
+    skr_x64_fixed_cache_release(&session->call);
+    return n;
+}
+
+static void accumulate_profile(SkrNativeProfileTotals *t,const SkrX64RunResult *r)
+{
+    const SkrX64NativeProfile *p=&r->native_profile;
+#define ADD(field,value) skr_profile_add(&t->field,(value),&t->flags)
+    ADD(calls,1); ADD(retired,r->instructions);
+    ADD(native_blocks,r->native_blocks); ADD(cache_hits,r->cache_hits);
+    ADD(hit_attempts,p->hit_attempts); ADD(miss_attempts,p->miss_attempts);
+    ADD(emitted_blocks,p->emitted_blocks); ADD(emitted_bytes,p->emitted_bytes);
+    ADD(replaced_slots,p->replaced_slots); ADD(full_syncs,p->full_syncs);
+    ADD(short_syncs,p->short_syncs);
+#undef ADD
+    t->occupied_slots=p->occupied_slots;
+    t->resident_code_bytes=p->resident_code_bytes;
+    if(t->occupied_slots>t->peak_slots)t->peak_slots=t->occupied_slots;
+    if(t->resident_code_bytes>t->peak_code_bytes)t->peak_code_bytes=t->resident_code_bytes;
+}
+#endif
 
 int skr_x64_fixed_session_end(SkrX64FixedCacheSession *session)
 {
@@ -2116,6 +2152,8 @@ done:
             ++result->native_profile.occupied_slots;
             result->native_profile.resident_code_bytes += borrowed[i].code_size;
         }
+        if(session_call)
+            accumulate_profile(&space->fixed_session->totals,result);
     }
 #endif
     if (session_call)
