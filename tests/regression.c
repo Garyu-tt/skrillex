@@ -935,4 +935,42 @@ static void x87_fidiv_memory_fixture(void){
  memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
  memset(r,0,sizeof r);image=NULL;size=0;fault=0;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();stack_forms_fixture();tsc_fixture();user_window_fixture();launch_identity_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+/* Nonzero guest ranges must fit wholly within one mapped region. Exercise
+ * boundary addresses and lengths that would wrap a 32-bit offset sum. */
+static void guest_range_boundary_fixture(void){
+ uint8_t local_image[64];
+ uint8_t *saved_image=image,*saved_stack=stack,*saved_heap=heap;
+ uint32_t saved_base=base,saved_size=size;
+ int saved_fault=fault;
+ image=local_image;base=0x400000u;size=sizeof local_image;
+ stack=malloc(STACKSIZE);heap=malloc(HEAPSIZE);
+ assert(stack&&heap);
+ const struct {uint32_t start,extent;uint8_t *host;} regions[]={
+  {base,size,image},{BASESTACK,STACKSIZE,stack},
+  {HEAPBASE,HEAPSIZE,heap},{TEBBASE,sizeof teb,teb}
+ };
+ const unsigned widths[]={1,2,4,8,16,UINT_MAX};
+ for(unsigned k=0;k<sizeof regions/sizeof regions[0];k++){
+  uint32_t start=regions[k].start,extent=regions[k].extent,end=start+extent;
+  const uint32_t addresses[]={start-1,start,start+1,end-16,end-8,end-4,end-2,end-1,end,end+1};
+  for(unsigned i=0;i<sizeof addresses/sizeof addresses[0];i++)
+  for(unsigned j=0;j<sizeof widths/sizeof widths[0];j++){
+   uint32_t a=addresses[i];unsigned n=widths[j];
+   int valid=a>=start&&a<end&&n<=end-a;
+   fault=0;
+   uint8_t *actual=ptr(a,n);
+   assert(actual==(valid?regions[k].host+(a-start):NULL));
+   assert(fault==!valid);
+  }
+ }
+ free(stack);free(heap);
+ image=stack=heap=NULL;
+ for(unsigned k=0;k<3;k++){
+  fault=0;
+  assert(!ptr(regions[k].start,1)&&fault);
+ }
+ fault=0;assert(ptr(TEBBASE,1)==teb&&!fault);
+ image=saved_image;stack=saved_stack;heap=saved_heap;
+ base=saved_base;size=saved_size;fault=saved_fault;
+}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());guest_range_boundary_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();stack_forms_fixture();tsc_fixture();user_window_fixture();launch_identity_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
