@@ -121,6 +121,30 @@ static void verify_metadata_boundaries(void) {
     assert(!entry.code_size && !skr_x64_fixed_cache_match(&entry,pc,bytes,window,3,0));
     puts("fixed metadata limit/window boundaries PASS");
 }
+/* A fresh executable view must match every byte, even beyond bytes_consumed. */
+static void verify_full_window_identity(void) {
+    static SkrX64FixedCacheEntry slots[SKR_X64_FIXED_CACHE_SLOTS];
+    uint8_t victim[SKR_X64_FIXED_CACHE_SETS] = {0};
+    uint8_t bytes[SKR_X64_FIXED_CACHE_WINDOW], changed[sizeof bytes];
+    const uint64_t pc = UINT64_C(0x100000000);
+    const size_t set = skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS;
+    SkrX64FixedCacheEntry *first = slots + 2 * set, *second = first + 1;
+    const SkrX64LiftResult lift = {.end = SKR_X64_LIFT_RETURN, .instruction_count = 1, .bytes_consumed = 1};
+    int hit;
+    for (size_t i = 0; i < sizeof bytes; ++i) bytes[i] = (uint8_t)i;
+    memcpy(changed, bytes, sizeof bytes);
+    skr_x64_fixed_cache_publish(first, pc, bytes, sizeof bytes, 2, 0, &lift, 4);
+    for (size_t i = 0; i < sizeof bytes; ++i) {
+        changed[i] ^= 1;
+        assert(skr_x64_fixed_cache_select(slots, victim, pc, changed, sizeof changed, 2, 0, &hit) == second && !hit);
+        skr_x64_fixed_cache_publish(second, pc, changed, sizeof changed, 2, 0, &lift, 4);
+        assert(skr_x64_fixed_cache_select(slots, victim, pc, changed, sizeof changed, 2, 0, &hit) == second && hit);
+        assert(skr_x64_fixed_cache_select(slots, victim, pc, bytes, sizeof bytes, 2, 0, &hit) == first && hit);
+        skr_x64_fixed_cache_publish(second, pc, changed, sizeof changed, 2, 0, &lift, 0);
+        changed[i] ^= 1;
+    }
+    puts("full-window per-byte identity PASS");
+}
 #endif
 
 int main(void) {
@@ -128,6 +152,7 @@ int main(void) {
     verify_metadata_identity();
     verify_set_isolation();
     verify_metadata_boundaries();
+    verify_full_window_identity();
 #endif
     static const uint8_t loop[] = {0xb9,10,0,0,0,0x31,0xc0,
         0x83,0xc0,1,0xff,0xc9,0x75,0xf9,0xc3};
