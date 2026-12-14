@@ -33,6 +33,44 @@ def fixture():
 
 class ImmediateOracleTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_late_tool_exception_withholds_evidence_and_allows_retry(self):
+        real_run = subprocess.run
+        with contextlib.redirect_stdout(io.StringIO()) as baseline:
+            verify(fixture())
+        self.assertEqual(len(baseline.getvalue().splitlines()), 28)
+        for tool in ("as", "objcopy"):
+            for case in (2, 14, 28):
+                for error in (subprocess.TimeoutExpired, subprocess.CalledProcessError):
+                    with self.subTest(tool=tool, case=case, error=error.__name__):
+                        calls, paths = [], []
+
+                        def run(command, **kwargs):
+                            name = command[0]
+                            calls.append(name)
+                            path = Path(command[3] if name == "as" else command[-1])
+                            paths.append(path)
+                            self.assertIs(kwargs.get("check"), True)
+                            self.assertEqual(kwargs.get("timeout"), 15)
+                            if name == tool and calls.count(name) == case:
+                                path.write_bytes(b"partial")
+                                if error is subprocess.TimeoutExpired:
+                                    raise error(command, kwargs["timeout"])
+                                raise error(2, command)
+                            return real_run(command, **kwargs)
+
+                        with patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                                contextlib.redirect_stdout(io.StringIO()) as output:
+                            with self.assertRaises(error):
+                                verify(fixture())
+                        self.assertEqual(calls, ["as", "objcopy"] * (case - 1) +
+                                         (["as"] if tool == "as" else ["as", "objcopy"]))
+                        self.assertEqual(output.getvalue(), "")
+                        self.assertTrue(all(not path.parent.exists() for path in paths))
+                        with contextlib.redirect_stdout(io.StringIO()) as retry:
+                            verify(fixture())
+                        self.assertEqual(retry.getvalue(), baseline.getvalue())
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_late_byte_mismatch_withholds_all_evidence(self):
         real_run = subprocess.run
         for case in (2, 14, 28):
