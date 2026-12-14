@@ -156,13 +156,25 @@ fi
 python3 - "$out" "$image" "$variant" <<'PY'
 from hashlib import sha256
 from pathlib import Path
+import os
+import stat
 import sys
 
 out = Path(sys.argv[1])
 image = sys.argv[2]
 variant = sys.argv[3]
-raw = (out / f"{image}.bin").read_bytes()
 expected = 0x200000
+# Open without following links or blocking on a non-regular output.
+fd = os.open(out / f"{image}.bin", os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+with os.fdopen(fd, "rb") as binary:
+    info = os.fstat(binary.fileno())
+    if not stat.S_ISREG(info.st_mode):
+        raise SystemExit("raw runtime is not a regular file")
+    if info.st_size != expected:
+        raise SystemExit(
+            f"raw runtime is {info.st_size} bytes; exact 2 MiB slot is required"
+        )
+    raw = binary.read(expected + 1)
 if len(raw) != expected:
     raise SystemExit(
         f"raw runtime is {len(raw)} bytes; exact 2 MiB slot is required"
