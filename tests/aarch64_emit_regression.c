@@ -1667,6 +1667,31 @@ static void verify_scalar_shift_capacity(const UsirProgram *program,
     for (size_t j = size + 1; j < sizeof guarded; ++j) assert(guarded[j] == 0x5a);
 }
 
+/* Refusal must take precedence over output capacity, and never publish bytes. */
+static void verify_scalar_shift_refusal(const UsirProgram *program,
+                                        UsirOpcode opcode) {
+    uint8_t guarded[66];
+    SkrAarch64EmitResult baseline, probe;
+    memset(&baseline, 0x5a, sizeof baseline);
+    assert(skr_aarch64_emit(program, NULL, 0, &baseline) == SKR_AARCH64_EMIT_UNSUPPORTED_FORM);
+    assert(baseline.status == SKR_AARCH64_EMIT_UNSUPPORTED_FORM);
+    assert(baseline.code_size == 0 && baseline.instruction_count == 0);
+    assert(baseline.failing_instruction == program->instruction_count - 2);
+    assert(baseline.failing_opcode == opcode && baseline.error[0] != '\0');
+    assert(skr_aarch64_emit(program, NULL, 0, NULL) == baseline.status);
+    for (size_t capacity = 0; capacity <= sizeof guarded - 2; ++capacity) {
+        memset(guarded, 0xa5, sizeof guarded);
+        memset(&probe, 0x5a, sizeof probe);
+        assert(skr_aarch64_emit(program, guarded + 1, capacity, &probe) == baseline.status);
+        assert(probe.status == baseline.status && probe.code_size == 0 && probe.instruction_count == 0);
+        assert(probe.failing_instruction == baseline.failing_instruction && probe.failing_opcode == opcode);
+        assert(strcmp(probe.error, baseline.error) == 0);
+        for (size_t j = 0; j < sizeof guarded; ++j) assert(guarded[j] == 0xa5);
+        assert(skr_aarch64_emit(program, guarded + 1, capacity, NULL) == baseline.status);
+        for (size_t j = 0; j < sizeof guarded; ++j) assert(guarded[j] == 0xa5);
+    }
+}
+
 static void scalar_literal_shifts(void) {
     const UsirOpcode operations[] = {USIR_OP_SHL, USIR_OP_LSHR, USIR_OP_ASHR};
     const uint64_t values[] = {0, 1, UINT64_MAX, UINT64_C(0x8000000180000000),
@@ -1718,6 +1743,7 @@ static void scalar_literal_shifts(void) {
                         assert(status == SKR_AARCH64_EMIT_UNSUPPORTED_FORM);
                         assert(result.status == status);
                         assert(result.failing_opcode == operations[op]);
+                        verify_scalar_shift_refusal(&program, operations[op]);
                         SkrAarch64EmitResult probe;
                         assert(skr_aarch64_emit(&program, NULL, 0, &probe) == status);
                         assert(probe.status == result.status);
@@ -1771,6 +1797,7 @@ static void scalar_literal_shift_high_counts(void) {
                     assert(expected == USIR_STATUS_UNDEFINED_VALUE);
                     assert(status == SKR_AARCH64_EMIT_UNSUPPORTED_FORM);
                     assert(result.failing_instruction == 2 && result.failing_opcode == ops[op]);
+                    verify_scalar_shift_refusal(&program, ops[op]);
                     assert(skr_aarch64_emit(&program, NULL, 0, &probe) == status);
                     assert(probe.status == status && probe.failing_instruction == 2 &&
                            probe.failing_opcode == ops[op]);
