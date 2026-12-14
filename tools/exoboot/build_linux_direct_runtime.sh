@@ -1,5 +1,6 @@
 #!/bin/sh
-set -eu
+# Split flag lists on whitespace, never on matching filenames.
+set -euf
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 out=${1:-"$repo/build/linux-direct-runtime"}
