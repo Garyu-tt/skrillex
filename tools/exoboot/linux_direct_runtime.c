@@ -152,6 +152,41 @@ static void clear_progress(RuntimeProgress *context) {
                      SKR_LINUX_DIRECT_PROGRESS_WORDS * sizeof(uint32_t));
 }
 
+#ifdef SKR_X64_NATIVE_PROFILE_LIVE
+_Static_assert(SKR_LD_LIVE_OFFSET>=SKR_LD_PROFILE_OFFSET+SKR_LD_PROFILE_WORDS*4u,
+               "live profile overlaps terminal receipt");
+_Static_assert(SKR_LD_LIVE_OFFSET+SKR_LD_LIVE_WORDS*4u<=0x1000u,
+               "live profile exceeds mailbox");
+_Static_assert(SKR_LD_LIVE_WORDS==44u,"live profile wire size");
+void skr_linux_direct_live_observe(void *opaque,const uint8_t *profile,
+                                   size_t capacity,uint32_t generation)
+{
+    RuntimeProgress *context=opaque;
+    if(!context || !profile || capacity!=SKR_PROFILE_WIRE_BYTES || generation!=1)
+        return;
+    volatile uint32_t *dst=context->mailbox+SKR_LD_LIVE_OFFSET/4u;
+    uint32_t previous=dst[0];
+    if((previous&1u)||previous>UINT32_MAX-2u)return;
+    uint64_t ticks,frequency;
+    __asm__ volatile("isb\n\tmrs %0, cntpct_el0" : "=r"(ticks) :: "memory");
+    __asm__ volatile("mrs %0, cntfrq_el0" : "=r"(frequency));
+    if(!frequency||frequency>UINT32_MAX)return;
+    uint32_t record[SKR_LD_LIVE_WORDS]={previous+2u,SKR_LD_LIVE_MAGIC,1,
+        SKR_LD_LIVE_WORDS,generation,(uint32_t)ticks,(uint32_t)(ticks>>32),(uint32_t)frequency};
+    for(unsigned i=0;i<SKR_PROFILE_WIRE_BYTES;i++)
+        record[8+i/4]|=(uint32_t)profile[i]<<(8u*(i%4));
+    record[43]=skr_linux_direct_report_crc32c(record,43);
+    /* Dedicated Normal NC page. Reader must independently establish cache
+     * visibility and observe two identical complete even-sequence records. */
+    dst[0]=previous+1u;
+    barrier();
+    for(unsigned i=1;i<SKR_LD_LIVE_WORDS;i++)dst[i]=record[i];
+    barrier();
+    dst[0]=record[0];
+    barrier();
+}
+#endif
+
 static void publish_progress(void *opaque,
                              const SkrLinuxDirectProgress *progress) {
     RuntimeProgress *context = opaque;

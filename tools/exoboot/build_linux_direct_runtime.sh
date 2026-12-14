@@ -4,6 +4,8 @@ set -eu
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 out=${1:-"$repo/build/linux-direct-runtime"}
 variant=${2:-standard}
+requested_variant="$variant"
+if [ "$variant" = cache-native-live ]; then variant=cache-native-profile; fi
 cc=${CC:-aarch64-linux-gnu-gcc}
 objcopy=${OBJCOPY:-aarch64-linux-gnu-objcopy}
 nm=${NM:-aarch64-linux-gnu-nm}
@@ -46,6 +48,12 @@ case "$variant" in
         exit 2
         ;;
 esac
+
+if [ "$requested_variant" = cache-native-live ]; then
+    image=linux-direct-elf4-native-live
+    fixed_cache_define="$fixed_cache_define -DSKR_X64_NATIVE_PROFILE_LIVE=1"
+    variant="$requested_variant"
+fi
 
 if [ -n "${native_define:-}" ]; then
     defines="${progress_define:-}
