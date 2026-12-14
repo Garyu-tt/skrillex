@@ -544,6 +544,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     /* Ubuntu per-CPU byte compare/exchange uses an unlocked GS memory operand. */
     const int gs_byte_compare_exchange = system_mode && !locked && !operand16 &&
                                          segment == SKR_X64_ADDRESS_GS && secondary == 0xb0;
+    /* The pinned Ubuntu kernel uses a qword GS RIP-relative compare/exchange. */
+    const int gs_qword_compare_exchange = system_mode && !locked && !operand16 && (rex & 8u) &&
+                                          segment == SKR_X64_ADDRESS_GS && secondary == 0xb1;
     const int locked_add_exchange = locked && secondary == 0xc1;
     const int memory_bit_modify = system_mode &&
         ((!locked && (secondary == 0xab || secondary == 0xb3 || secondary == 0xbb)) ||
@@ -623,7 +626,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !cmov &&
          !extend_move && !multiply_immediate && !multiply_register && !gs_dword_or && !gs_qword_add &&
-         !gs_byte_compare_exchange && opcode != 0xff) ||
+         !gs_byte_compare_exchange && !gs_qword_compare_exchange && opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !sbb_accumulator && !adc_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x25 && opcode != 0x3d &&
@@ -641,11 +644,14 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     decoded.width = byte_operand ? 8 : rex & 8u ? 64 : operand16 ? 16 : 32;
     unsigned reg_extension = (rex & 4u) << 1;
     unsigned rm_extension = (rex & 1u) << 3;
-    if (locked_compare_exchange || gs_byte_compare_exchange || locked_add_exchange ||
+    if (locked_compare_exchange || gs_byte_compare_exchange || gs_qword_compare_exchange ||
+        locked_add_exchange ||
         memory_bit_modify || memory_bit_test) {
         ++position; /* Two-byte memory opcode. */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
+        if (gs_qword_compare_exchange && (modrm & 0xc7u) != 0x05u)
+            return DECODE_UNSUPPORTED;
         if ((modrm >> 6) == 3u) {
             /* The qualified register forms are qword BT and unlocked BTS. */
             const int set_bit = system_mode && !locked && !operand16 && secondary == 0xab;
@@ -665,12 +671,14 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.is_store = !memory_bit_test;
             decoded.memory_access.is_read_modify_write = !memory_bit_test;
             decoded.memory_access.is_read_only_alu = memory_bit_test;
-            if (gs_byte_compare_exchange) {
+            if (gs_byte_compare_exchange || gs_qword_compare_exchange) {
                 decoded.memory_access.segment = (uint8_t)segment;
                 decoded.memory_access.is_ram_only = 1;
-                decoded.source_shift = byte_register_shift(&decoded.source, rex);
+                if (gs_byte_compare_exchange)
+                    decoded.source_shift = byte_register_shift(&decoded.source, rex);
             }
-            decoded.compare_exchange = locked_compare_exchange || gs_byte_compare_exchange;
+            decoded.compare_exchange = locked_compare_exchange || gs_byte_compare_exchange ||
+                                       gs_qword_compare_exchange;
             decoded.add_exchange = locked_add_exchange;
             if (memory_bit_modify || memory_bit_test) {
                 decoded.memory_access.is_bit_string = 1;

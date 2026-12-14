@@ -1006,6 +1006,40 @@ static void check_system_locked_qword_add_imm8(UsirProgram *program) {
            !result.memory_access.is_read_only_alu);
 }
 
+static void check_system_gs_qword_cmpxchg(UsirProgram *program) {
+    const uint8_t exact[] = {0x65, 0x48, 0x0f, 0xb1, 0x35, 0xa2, 0x7e, 0xbd, 0x7e};
+    const uint64_t rip = UINT64_C(0xffffffff81458afd);
+    SkrX64LiftResult result;
+    for (size_t n = 1; n < sizeof exact; ++n) {
+        assert(skr_x64_lift_system_block(exact, n, rip, 1, program, &result) == USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && !result.instruction_count);
+    }
+    assert(skr_x64_lift_block(exact, sizeof exact, rip, program, &result) == USIR_STATUS_UNSUPPORTED);
+    assert(skr_x64_lift_system_block(exact, sizeof exact, rip, 1, program, &result) == USIR_STATUS_OK);
+    assert(result.instruction_count == 1 && result.bytes_consumed == sizeof exact);
+    const SkrX64MemoryAccess *a = &result.memory_access;
+    assert(a->segment == SKR_X64_ADDRESS_GS && a->width == 8 && a->is_store &&
+           a->is_read_modify_write && a->is_ram_only && !a->is_read_only_alu);
+    assert(a->base_register == SKR_X64_NO_ADDRESS_REGISTER &&
+           a->index_register == SKR_X64_NO_ADDRESS_REGISTER &&
+           a->displacement == rip + sizeof exact + UINT64_C(0x7ebd7ea2));
+
+    static const uint8_t rejected[][10] = {
+        {0x64, 0x48, 0x0f, 0xb1, 0x35}, /* FS */
+        {0x65, 0x40, 0x0f, 0xb1, 0x35}, /* dword */
+        {0xf0, 0x65, 0x48, 0x0f, 0xb1, 0x35}, /* LOCK GS */
+        {0x65, 0x48, 0x0f, 0xb1, 0xf5}, /* register */
+        {0x65, 0x48, 0x0f, 0xb1, 0x75}, /* register-based memory */
+        {0x65, 0x48, 0x0f, 0xb1, 0x34, 0x25}, /* absolute SIB */
+        {0x48, 0x0f, 0xb1, 0x35} /* flat unlocked */
+    };
+    for (size_t n = 0; n < sizeof rejected / sizeof rejected[0]; ++n) {
+        assert(skr_x64_lift_system_block(rejected[n], sizeof rejected[n], rip, 1, program, &result)
+               == USIR_STATUS_UNSUPPORTED);
+        assert(!result.needs_more && !result.instruction_count);
+    }
+}
+
 static void check_system_flat_dword_or(UsirProgram *program) {
     const uint8_t code[] = {0x09, 0x08};
     const uint64_t pc = UINT64_C(0xffffffff811c11bb);
@@ -1254,6 +1288,7 @@ int main(void) {
     check_system_qword_bts_register(&program);
     check_system_qword_rol_cl(&program);
     check_system_flat_dword_or(&program);
+    check_system_gs_qword_cmpxchg(&program);
     check_system_locked_qword_add_imm8(&program);
     check_system_instruction_decode(&program);
     check_system_word_immediate_move_decode(&program);
