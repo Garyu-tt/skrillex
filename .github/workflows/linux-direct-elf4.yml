@@ -79,6 +79,9 @@ jobs:
           ld_banner=${ld_version%%$'\n'*}
           [[ "$ld_banner" =~ [[:space:]]2[.]46([.][0-9]+)*$ ]]
 
+      - name: Check Profile15 native runtime compile contracts
+        run: make check-linux-direct-native-runtime-contracts
+
       - name: Build and inspect every 2 MiB runtime
         shell: bash
         run: |
