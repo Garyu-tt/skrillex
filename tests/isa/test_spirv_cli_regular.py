@@ -71,3 +71,48 @@ class SpirvCliRegularTests(unittest.TestCase):
                     self.assertIn("regular file", errors.getvalue())
                     target.unlink()
                     target.write_bytes(original)
+
+
+    def test_cli_entrypoints_preserve_framing_and_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog, module = root / "catalog.json", root / "module.spv"
+            catalog.write_text(json.dumps({"instructions": [
+                {"opcode": 7, "id": "spirv:opcode:7", "opname": "OpSynthetic"}
+            ]}), encoding="utf-8")
+            repo = Path(__file__).resolve().parents[2]
+            flags = ["-O"] if sys.flags.optimize else []
+            for entry in (["-m", "tools.isa.spirv_decode"],
+                          [str(repo / "tools/isa/spirv_decode.py")]):
+                for prefix, byte_order in (("<", "little"), (">", "big")):
+                    with self.subTest(entry=entry, byte_order=byte_order):
+                        words = (MAGIC, 0x00010600, 0xFEDCBA98, 13, 0,
+                                 0x00020007, 0xFFFFFFFF, 0x0001FFFF)
+                        good = struct.pack(prefix + "8I", *words)
+                        def run():
+                            return subprocess.run([sys.executable, *flags, *entry,
+                                "--catalog", str(catalog), str(module)], cwd=repo,
+                                capture_output=True, text=True, timeout=10)
+                        for invalid, reason in (
+                            (good[:19], "complete five-word header"),
+                            (struct.pack(prefix + "8I", *words[:4], 1, *words[5:]), "zero schema"),
+                        ):
+                            module.write_bytes(invalid)
+                            bad = run()
+                            self.assertEqual(bad.returncode, 1, bad.stderr)
+                            self.assertEqual(bad.stdout, "")
+                            self.assertIn(reason, bad.stderr)
+                            module.write_bytes(good)
+                            result = run()
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            self.assertEqual(result.stderr, "")
+                            self.assertEqual(json.loads(result.stdout), {
+                                "byte_order": byte_order, "version_major": 1,
+                                "version_minor": 6, "generator": 0xFEDCBA98,
+                                "id_bound": 13, "instructions": [
+                                    {"byte_offset": 20, "word_count": 2, "opcode": 7,
+                                     "catalog_id": "spirv:opcode:7", "opname": "OpSynthetic",
+                                     "operand_words": [0xFFFFFFFF]},
+                                    {"byte_offset": 28, "word_count": 1, "opcode": 65535,
+                                     "catalog_id": None, "opname": None, "operand_words": []},
+                                ]})
