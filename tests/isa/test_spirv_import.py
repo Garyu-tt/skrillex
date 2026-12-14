@@ -359,6 +359,61 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         run(summary, 0)
         self.assertEqual(summary.read_bytes(), rendered)
 
+    def test_coverage_cli_rejects_nonregular_output_paths(self) -> None:
+        import os
+        import stat
+        import subprocess
+        import sys
+
+        root = Path(self.temp.name)
+        catalog_path = root / "regular-catalog.json"
+        support_path = root / "regular-support.json"
+        catalog_path.write_bytes(canonical_json_bytes(self.catalog))
+        support_path.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+        originals = {path: path.read_bytes() for path in (catalog_path, support_path)}
+        args = [sys.executable, str(REPO_ROOT / "tools/isa/spirv_coverage.py"),
+                "--catalog", str(catalog_path), "--support", str(support_path),
+                "--repo-root", str(REPO_ROOT), "--output"]
+        directory = root / "output-directory"
+        directory.mkdir()
+        marker = directory / "marker"
+        marker.write_bytes(b"preserve")
+        targets = [directory]
+        if hasattr(os, "mkfifo"):
+            fifo = root / "output-fifo"
+            os.mkfifo(fifo)
+            targets.append(fifo)
+        missing = root / "missing-output"
+        for name, destination in (("dangling-output", missing), ("loop-output", root / "loop-output")):
+            link = root / name
+            try:
+                link.symlink_to(destination)
+            except (OSError, NotImplementedError):
+                continue
+            targets.append(link)
+        for target in targets:
+            with self.subTest(target=target.name):
+                result = subprocess.run(args + [str(target)], capture_output=True, timeout=15)
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(b"output must be a regular file", result.stderr)
+                self.assertEqual(result.stdout, b"")
+                if target.is_symlink():
+                    self.assertTrue(target.is_symlink())
+                elif target != directory:
+                    self.assertTrue(stat.S_ISFIFO(target.stat().st_mode))
+        self.assertFalse(missing.exists())
+        self.assertEqual(marker.read_bytes(), b"preserve")
+        for path, original in originals.items():
+            self.assertEqual(path.read_bytes(), original)
+        output = root / "regular-output.md"
+        result = subprocess.run(args + [str(output)], capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        expected = output.read_bytes()
+        output.write_bytes(b"stale")
+        result = subprocess.run(args + [str(output)], capture_output=True, timeout=15)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(output.read_bytes(), expected)
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
