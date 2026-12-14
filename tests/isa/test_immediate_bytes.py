@@ -12,22 +12,30 @@ from check_immediate_bytes import verify
 
 
 def fixture():
-    def pattern(*widths, opcode=None):
-        result = {"explicit_immediate_reads": [
-            {"slot": slot, "bits_by_operand_size": dict(zip(("16", "32", "64"), width))}
-            for slot, width in enumerate(widths)]}
+    # Explicit independent source rules, not inferred from encoded widths.
+    def pattern(*entries, opcode=None):
+        result = {"raw": " ".join(rule for rule, _ in entries),
+                  "explicit_immediate_reads": [
+                      {"rule": rule, "slot": slot,
+                       "bits_by_operand_size": dict(zip(("16", "32", "64"), width))}
+                      for slot, (rule, width) in enumerate(entries)]}
         if opcode is not None:
             result["literal_bytes"] = [opcode]
         return result
 
     return [
-        {"id": "xed:ddb3af822c76b8b42791b6e0", "patterns": [pattern((16, 16, 16), (8, 8, 8))]},
-        {"id": "xed:f2dfcdd356a9c8ae6853a054", "patterns": [pattern((8, 8, 8))]},
-        *[{"id": identity, "patterns": [pattern((8, 8, 8), (8, 8, 8), opcode="0X78"),
-                                        pattern(opcode="0X79")]}
+        {"id": "xed:ddb3af822c76b8b42791b6e0", "patterns": [
+            pattern(("UIMM16()", (16, 16, 16)), ("UIMM8_1()", (8, 8, 8)))]},
+        {"id": "xed:f2dfcdd356a9c8ae6853a054", "patterns": [
+            pattern(("SIMM8()", (8, 8, 8)))]},
+        *[{"id": identity, "patterns": [
+            pattern(("UIMM8()", (8, 8, 8)), ("UIMM8_1()", (8, 8, 8)), opcode="0X78"),
+            pattern(opcode="0X79")]}
           for identity in ("xed:42e563b4bc23173c0de8b984", "xed:09604643ad8f89f0062cf2df")],
-        {"id": "xed:3eca9bc104bb2460c15e4586", "patterns": [pattern((16, 32, 32))]},
-        {"id": "xed:ebf56a9239ada55dd87525e9", "patterns": [pattern((16, 32, 64))]},
+        {"id": "xed:3eca9bc104bb2460c15e4586", "patterns": [
+            pattern(("SIMMz()", (16, 32, 32)))]},
+        {"id": "xed:ebf56a9239ada55dd87525e9", "patterns": [
+            pattern(("UIMMv()", (16, 32, 64)))]},
     ]
 
 
@@ -43,7 +51,7 @@ class ImmediateOracleTests(unittest.TestCase):
                             read["bits_by_operand_size"][size] = width
                             with patch("check_immediate_bytes.subprocess.run") as run, \
                                     contextlib.redirect_stdout(io.StringIO()) as output:
-                                with self.assertRaisesRegex(ValueError, "invalid SSE4a immediate width map"):
+                                with self.assertRaisesRegex(ValueError, "wrong immediate layout"):
                                     verify(forms)
                             run.assert_not_called()
                             self.assertEqual(output.getvalue(), "")
@@ -51,7 +59,7 @@ class ImmediateOracleTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_late_byte_mismatch_withholds_all_evidence(self):
         real_run = subprocess.run
-        for case in (2, 14, 28):
+        for case in (2, 14, 28, 49):
             with self.subTest(case=case):
                 calls = []
 
@@ -129,12 +137,12 @@ class ImmediateOracleTests(unittest.TestCase):
     def test_valid_catalog_and_noninteger_slots(self):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(fixture())
-        self.assertEqual(len(output.getvalue().splitlines()), 28)
+        self.assertEqual(len(output.getvalue().splitlines()), 49)
         for slot, invalid in ((0, False), (1, True), (0, 0.0), (1, 1.0)):
             with self.subTest(slot=slot, invalid=invalid):
                 forms = fixture()
                 forms[0]["patterns"][0]["explicit_immediate_reads"][slot]["slot"] = invalid
-                with self.assertRaisesRegex(ValueError, "wrong immediate slots"):
+                with self.assertRaisesRegex(ValueError, "wrong immediate layout"):
                     verify(forms)
 
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
@@ -145,12 +153,12 @@ class ImmediateOracleTests(unittest.TestCase):
                 forms = fixture()
                 forms[0]["patterns"][0]["explicit_immediate_reads"][slot]["bits_by_operand_size"]["16"] = invalid
                 with contextlib.redirect_stdout(io.StringIO()) as output:
-                    with self.assertRaisesRegex(ValueError, "invalid encoded immediate width"):
+                    with self.assertRaisesRegex(ValueError, "wrong immediate layout"):
                         verify(forms)
                 self.assertEqual(output.getvalue(), "")
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(fixture())
-        self.assertEqual(len(output.getvalue().splitlines()), 28)
+        self.assertEqual(len(output.getvalue().splitlines()), 49)
 
     def test_tool_timeout_aborts_and_cleans_outputs(self):
         for failing_tool in ("as", "objcopy"):
@@ -227,7 +235,7 @@ class ImmediateOracleTests(unittest.TestCase):
                 pattern["literal_bytes"].insert(0, "0X0F")
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(forms)
-        self.assertEqual(len(output.getvalue().splitlines()), 28)
+        self.assertEqual(len(output.getvalue().splitlines()), 49)
 
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_raw_comparison_reads_only_expected_length_plus_one(self):
@@ -280,7 +288,7 @@ class ImmediateOracleTests(unittest.TestCase):
                         forms = fixture()
                         forms[index]["patterns"][0]["explicit_immediate_reads"][slot]["bits_by_operand_size"] = invalid
                         with contextlib.redirect_stdout(io.StringIO()):
-                            with self.assertRaisesRegex(ValueError, "invalid encoded immediate width"):
+                            with self.assertRaisesRegex(ValueError, "wrong immediate layout"):
                                 verify(forms)
 
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
