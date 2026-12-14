@@ -164,6 +164,37 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
                     self.assertIn("-DSKR_TEST_CALLER_FLAG=1", plain.stdout.splitlines())
                     self.assertEqual(inherited.stdout.splitlines(), plain.stdout.splitlines())
 
+    @unittest.skipUnless(os.name == "posix", "POSIX shell regression")
+    def test_builder_cppflags_are_not_pathname_patterns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            compiler = base / "fake-cc"
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 99\n')
+            compiler.chmod(0o700)
+            clean, dirty = base / "clean", base / "dirty"
+            clean.mkdir()
+            dirty.mkdir()
+            for name in ("-DSKR_TEST_GLOB=alpha", "-DSKR_TEST_GLOB=beta",
+                         "-DSKR_TEST_QUESTION=x", "-DSKR_TEST_BRACKET=a"):
+                (dirty / name).touch()
+            flags = ("-DSKR_TEST_GLOB=*", "-DSKR_TEST_QUESTION=?",
+                     "-DSKR_TEST_BRACKET=[ab]", "-DSKR_TEST_NORMAL=1")
+            env = dict(os.environ, CC=str(compiler), CPPFLAGS=" ".join(flags))
+            script = ROOT / "tools/exoboot/build_linux_direct_runtime.sh"
+            for variant in ("standard", "progress", "cache-mmu", "cache-native",
+                            "cache-native-fixed", "cache-native-profile",
+                            "cache-native-live", "cache-native-timed"):
+                with self.subTest(variant=variant):
+                    command = ["sh", str(script), str(base / "out"), variant]
+                    results = [subprocess.run(command, cwd=cwd, env=env,
+                                              capture_output=True, text=True,
+                                              timeout=10) for cwd in (clean, dirty)]
+                    for result in results:
+                        self.assertEqual(result.returncode, 99, result.stderr)
+                    argv = results[0].stdout.splitlines()
+                    self.assertEqual(argv[:len(flags)], list(flags))
+                    self.assertEqual(results[1].stdout.splitlines(), argv)
+
     def test_binary_inspection_rejects_failed_and_partial_tools(self):
         # Exercise the actual inspector commands without cross-compilation.
         block = self.script.split('undefined=$(', 1)[1].split(
