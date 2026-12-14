@@ -32,6 +32,27 @@ def fixture():
 
 
 class ImmediateOracleTests(unittest.TestCase):
+    def test_invalid_catalog_identity_refused_before_assembly(self):
+        for bad in (None, False, 0, 1.5, "", " ", [], {}):
+            for position in (0, 6):
+                with self.subTest(bad=bad, position=position):
+                    forms = fixture()
+                    forms.insert(position, {"id": bad, "patterns": []})
+                    with patch("check_immediate_bytes.subprocess.run") as run, \
+                            contextlib.redirect_stdout(io.StringIO()) as output:
+                        with self.assertRaisesRegex(ValueError, "invalid catalog form ID"):
+                            verify(forms)
+                    run.assert_not_called()
+                    self.assertEqual(output.getvalue(), "")
+        for bad in ({}, None, [], {"patterns": []}):
+            with self.subTest(form=bad):
+                with patch("check_immediate_bytes.subprocess.run") as run, \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    with self.assertRaisesRegex(ValueError, "invalid catalog form ID"):
+                        verify(fixture() + [bad])
+                run.assert_not_called()
+                self.assertEqual(output.getvalue(), "")
+
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_success_evidence_exact_rows_under_catalog_permutations(self):
         # The printed rows bind execution mode, assembly, form identity and
