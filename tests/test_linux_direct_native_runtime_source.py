@@ -1,5 +1,6 @@
 """Source policy for the isolated profile15 bare-metal native runtime."""
 from pathlib import Path
+from hashlib import sha256
 import os
 import subprocess
 import tempfile
@@ -231,6 +232,61 @@ class LinuxDirectVariantEnvironmentTest(unittest.TestCase):
                     self.assertEqual('-DSKR_LINUX_DIRECT_PROGRESS=1' in args, variant != 'standard')
                     self.assertEqual('-DSKR_X64_NATIVE_FIXED_CACHE=1' in args, variant == 'cache-native-fixed')
                     self.assertEqual(str(ROOT / 'tools/exoboot/linux_direct_cache_mmu.c') in args, mmu)
+
+
+class LinuxDirectReceiptRetryTest(unittest.TestCase):
+    def test_failed_rebuild_invalidates_only_selected_variant_receipt(self):
+        variants = {
+            'standard': 'SHA256SUMS.linux-direct.txt',
+            'progress': 'SHA256SUMS.linux-direct-elf4-progress.txt',
+            'cache-mmu': 'SHA256SUMS.linux-direct-elf4-cache-v3.txt',
+            'cache-native': 'SHA256SUMS.linux-direct-elf4-native-v4.txt',
+            'cache-native-fixed': 'SHA256SUMS.linux-direct-elf4-native-fixed-cache.txt',
+        }
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            out = directory / 'out'
+            out.mkdir()
+            stub = directory / 'tool'
+            stub.write_text('''#!/bin/sh
+case "${0##*/}" in
+  cc) [ "$SCENARIO" != compile-error ] || exit 7; for last do :; done; : > "$last" ;;
+  nm) [ "$SCENARIO" != inspect-error ] || exit 7
+      if [ "$1" = -n ]; then echo '00000000 T _start'; fi ;;
+  readelf) : ;;
+  objcopy) [ "$SCENARIO" != copy-error ] || exit 7
+      for last do :; done
+      if [ "$SCENARIO" = wrong-size ]; then : > "$last"; else
+          dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null
+      fi ;;
+esac
+''', encoding='utf-8')
+            stub.chmod(0o700)
+            env = {**os.environ, 'CPPFLAGS': ''}
+            for name in ('cc', 'nm', 'readelf', 'objcopy'):
+                tool = directory / name
+                tool.symlink_to(stub)
+                env[name.upper()] = str(tool)
+            digest = sha256(bytes(2097152)).hexdigest()
+            for variant, receipt in variants.items():
+                for scenario in ('compile-error', 'inspect-error', 'copy-error', 'wrong-size', 'valid'):
+                    with self.subTest(variant=variant, scenario=scenario):
+                        for other in variants.values():
+                            (out / other).write_text('previous receipt\n', encoding='ascii')
+                        result = subprocess.run(
+                            ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'), str(out), variant],
+                            env={**env, 'SCENARIO': scenario}, capture_output=True, text=True, timeout=20)
+                        if scenario == 'valid':
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            prefix = '' if variant == 'standard' else f'variant {variant}\n'
+                            self.assertEqual((out / receipt).read_text(encoding='ascii'),
+                                             f'{prefix}image-bytes 2097152\nimage-sha256 {digest}\n')
+                        else:
+                            self.assertNotEqual(result.returncode, 0, result.stdout)
+                            self.assertFalse((out / receipt).exists())
+                        for other in variants.values():
+                            if other != receipt:
+                                self.assertEqual((out / other).read_text(encoding='ascii'), 'previous receipt\n')
 
 
 if __name__ == "__main__":
