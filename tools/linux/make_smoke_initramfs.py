@@ -94,6 +94,11 @@ def main():
                 pass  # Distinct paths may not exist yet.
         if same_output:
             parser.error("output and --init-elf must be different files")
+    # Reject deterministic directory errors before either output is modified.
+    # This is a preflight, not an atomic two-file transaction.
+    for output in (args.output, args.init_elf):
+        if output is not None and output.is_dir():
+            parser.error(f"output destination must not be a directory: {output}")
     init = make_init()
     archive = (make_pinned_profile14_initramfs(init) if args.pinned_profile14
                else make_initramfs(init))
