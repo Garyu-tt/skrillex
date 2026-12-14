@@ -7,7 +7,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shlex
 import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -34,6 +33,45 @@ def regular_dependency(name):
         raise ValueError("non-regular or symlink dependency " + name)
     return path
 
+def dependency_names(deps):
+    # Compiler -MM emits Make syntax, not shell syntax. In particular,
+    # quotes are literal and backslashes before ordinary bytes survive.
+    _, sep, rest = deps.replace("\\\n", " ").partition(":")
+    if not sep:
+        raise ValueError("missing compiler dependency target")
+    names, word = [], []
+    i = 0
+    while i < len(rest):
+        c = rest[i]
+        if c == "\\":
+            start = i
+            while i < len(rest) and rest[i] == "\\":
+                i += 1
+            count = i - start
+            if i < len(rest) and rest[i] in " \t" and count % 2:
+                word.extend(["\\" * (count // 2), rest[i]])
+                i += 1
+            elif i < len(rest) and rest[i] == "#":
+                word.extend(["\\" * (count - 1), "#"])
+                i += 1
+            else:
+                word.append("\\" * count)
+            continue
+        if c in " \t\n":
+            if word:
+                names.append("".join(word))
+                word.clear()
+        elif c == "$" and rest[i:i+2] == "$":
+            word.append("$")
+            i += 1
+        else:
+            word.append(c)
+        i += 1
+    if word:
+        names.append("".join(word))
+    return names
+
+
 def closure():
     # Use the same source list as the existing AMD64 regression build.
     sources = run("make", "-s", "-f", "Makefile", "-f", "-",
@@ -45,9 +83,7 @@ def closure():
     for source in sources:
         regular_dependency(source)
         deps = run("cc", "-std=c11", "-Iinclude", "-MM", source)
-        deps = deps.replace("\\\n", " ").split(":", 1)[1]
-        # Compiler dependency output uses Make escaping, including $$ for a literal $.
-        paths.update(name.replace("$$", "$") for name in shlex.split(deps))
+        paths.update(dependency_names(deps))
     return sorted(paths)
 
 def matches_revision_bytes(revision, name, data):
