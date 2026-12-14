@@ -227,5 +227,42 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(inventory(original), expected)
 
 
+    def test_spdx_marker_does_not_consume_next_line(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "user.name", "Fixture")
+            cases = {
+                "lf.txt": (b"SPDX-License-Identifier:\nMIT\n", []),
+                "crlf.txt": (b"SPDX-License-Identifier: \t\r\nMIT\r\n", []),
+                "cr.txt": (b"SPDX-License-Identifier:\rMIT\r", []),
+                "blank.txt": (b"SPDX-License-Identifier:\n\nMIT\n", []),
+                "empty.txt": (b"SPDX-License-Identifier: \t", []),
+                "valid.txt": (b"SPDX-License-Identifier: \tMIT\r\n", ["MIT"]),
+                "mixed.txt": (b"SPDX-License-Identifier:\nnot a license\n"
+                              b"SPDX-License-Identifier: Apache-2.0 OR MIT\n",
+                              ["Apache-2.0 OR MIT"]),
+            }
+            for path, (data, _) in cases.items():
+                (root / path).write_bytes(data)
+            git("add", "--", ".")
+            git("commit", "-qm", "fixture")
+            report = json.loads(subprocess.check_output([sys.executable, str(AUDIT)], cwd=root, env=env))
+            records = {item["path"]: item for item in report["files"]}
+            self.assertEqual(set(records), set(cases))
+            for path, (_, expected) in cases.items():
+                with self.subTest(path=path):
+                    self.assertEqual(records[path]["spdx"], expected)
+                    self.assertEqual(records[path]["review"], "unverified")
+
+
 if __name__ == "__main__":
     unittest.main()
