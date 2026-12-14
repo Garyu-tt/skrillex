@@ -208,6 +208,51 @@ class BitwiseTests(unittest.TestCase):
             with self.subTest(graph=bad), self.assertRaises(RewriteError):
                 parse_graph(bad)
 
+    def test_propose_refuses_input_aliases(self):
+        for kind in ("same", "normalized", "source_symlink", "output_symlink", "hardlink", "directory_symlink"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                source = root / "graph.json"
+                source.write_text(json.dumps(DISTRIBUTED), encoding="utf-8")
+                original = source.read_bytes()
+                input_path = source
+                output = source
+                if kind == "normalized":
+                    sub = root / "sub"
+                    sub.mkdir()
+                    output = sub / ".." / source.name
+                elif kind == "source_symlink":
+                    input_path = root / "input.json"
+                    input_path.symlink_to(source)
+                elif kind == "output_symlink":
+                    output = root / "output.json"
+                    output.symlink_to(source)
+                elif kind == "hardlink":
+                    output = root / "output.json"
+                    output.hardlink_to(source)
+                elif kind == "directory_symlink":
+                    real = root / "real"
+                    real.mkdir()
+                    source = real / "graph.json"
+                    input_path.rename(source)
+                    input_path = source
+                    alias = root / "alias"
+                    alias.symlink_to(real, target_is_directory=True)
+                    output = alias / source.name
+                before = set(root.rglob("*"))
+                errors = StringIO()
+                with contextlib.redirect_stderr(errors), contextlib.redirect_stdout(StringIO()):
+                    self.assertEqual(main(["propose", str(input_path), "--out", str(output)]), 1)
+                self.assertIn("must not alias", errors.getvalue())
+                self.assertEqual(source.read_bytes(), original)
+                self.assertTrue(input_path.samefile(output))
+                self.assertEqual(set(root.rglob("*")), before)
+                distinct = root / "record.json"
+                with contextlib.redirect_stdout(StringIO()):
+                    self.assertEqual(main(["propose", str(input_path), "--out", str(distinct)]), 0)
+                    self.assertEqual(main(["verify", str(distinct)]), 0)
+                self.assertEqual(source.read_bytes(), original)
+
     def test_cli_malformed_and_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "graph.json"
