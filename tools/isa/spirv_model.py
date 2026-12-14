@@ -54,7 +54,9 @@ def parse_json_bytes(data: bytes, source: str) -> object:
             object_pairs_hook=_unique_object,
             parse_constant=_reject_json_constant,
         )
-    except json.JSONDecodeError as error:
+    except SpirvFormatError:
+        raise
+    except ValueError as error:
         raise SpirvFormatError(f"{source}: invalid JSON: {error}") from error
 
 
