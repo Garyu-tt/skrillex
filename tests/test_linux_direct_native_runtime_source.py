@@ -166,5 +166,39 @@ esac
                         self.assertFalse(receipt.exists())
 
 
+class LinuxDirectSourceArgvTest(unittest.TestCase):
+    def test_native_paths_are_separate_compiler_arguments(self):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            repo = directory / 'checkout [with space]'
+            script = repo / 'tools/exoboot/build_linux_direct_runtime.sh'
+            script.parent.mkdir(parents=True)
+            script.write_bytes((ROOT / 'tools/exoboot/build_linux_direct_runtime.sh').read_bytes())
+            stub = directory / 'cc'
+            stub.write_text('''#!/bin/sh
+printf '%s\\n' "$@" > "$ARG_LOG"
+exit 73
+''', encoding='utf-8')
+            stub.chmod(0o700)
+            log = directory / 'args'
+            for variant in ('standard', 'progress', 'cache-mmu', 'cache-native',
+                            'cache-native-fixed'):
+                with self.subTest(variant=variant):
+                    result = subprocess.run(
+                        ['sh', str(script), str(directory / 'out'), variant],
+                        env={**os.environ, 'CC': str(stub), 'CPPFLAGS': '',
+                             'ARG_LOG': str(log)}, capture_output=True,
+                        text=True, timeout=10, check=False)
+                    self.assertEqual(result.returncode, 73, result.stderr)
+                    args = log.read_text().splitlines()
+                    expected = [str(repo / 'source' / name) for name in
+                                ('aarch64_emit.c', 'native_code.c')]
+                    actual = [arg for arg in args if arg.endswith(
+                        ('/aarch64_emit.c', '/native_code.c'))]
+                    self.assertEqual(actual, expected if variant.startswith('cache-native') else [])
+                    self.assertIn(str(repo / 'source/usir.c'), args)
+                    self.assertIn(str(repo / 'source/block_cache.c'), args)
+
+
 if __name__ == "__main__":
     unittest.main()
