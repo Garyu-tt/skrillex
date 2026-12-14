@@ -175,6 +175,21 @@ jobs:
           path: build/live/linux-direct-elf4-native-live.bin
           if-no-files-found: error
 
+      - name: Build distinct timed native candidate
+        run: |
+          set -eu
+          cc -Iinclude -std=c11 -Wall -Wextra -Werror -fsanitize=undefined tests/native_stage_clock.c -o /tmp/stage-clock
+          /tmp/stage-clock
+          sh tools/exoboot/build_linux_direct_runtime.sh build/timed cache-native-timed
+          test "$(stat -c %s build/timed/linux-direct-elf4-native-timed.bin)" -eq 2097152
+          test "$(sha256sum build/live/linux-direct-elf4-native-live.bin | cut -d ' ' -f1)" = 1d6529f6ab67fa009cf55bf983806748eee04e61ff5a29a63809a91f0e39c530
+          sha256sum build/timed/linux-direct-elf4-native-timed.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-timed-unqualified
+          path: build/timed/linux-direct-elf4-native-timed.bin
+          if-no-files-found: error
+
       - name: Run report, CRC, input ABI and reference-only regressions
         shell: bash
         run: |

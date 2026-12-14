@@ -124,7 +124,13 @@ static SkrNativeCodeStatus open_code(const uint8_t *code, size_t code_size,
                                      SkrNativeCodeResult *result) {
     if (!bare_metal_span_valid(code, code_size))
         return fail_result(result, SKR_NATIVE_CODE_PROTECTION_FAILED, 0);
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    uint64_t sync_start=skr_stage_now();
+#endif
     SKR_NATIVE_CODE_BARE_METAL_SYNC(code, code_size);
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    skr_stage_record(&result->stages,SKR_STAGE_SYNC,sync_start,skr_stage_now());
+#endif
 #ifdef SKR_X64_NATIVE_PROFILE
     ++result->full_syncs;
 #endif
@@ -229,7 +235,13 @@ static SkrNativeCodeStatus invoke_code(const SkrNativeCode *prepared,
     memcpy(&function, &prepared->executable, sizeof function);
     result->allocation_size = prepared->allocation_size;
     UsirMachine candidate = *machine;
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    uint64_t exec_start=skr_stage_now();
+#endif
     const UsirStatus returned = function(&candidate);
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    skr_stage_record(&result->stages,SKR_STAGE_EXECUTE,exec_start,skr_stage_now());
+#endif
     result->executed = 1;
     result->machine_status = returned;
     if ((unsigned)returned > (unsigned)USIR_STATUS_NO_TERMINATOR)
@@ -321,7 +333,13 @@ SkrNativeCodeStatus skr_native_code_execute_fixed_hit(
         return skr_native_code_execute_machine(code, size, machine, result);
 #if defined(__aarch64__)
     /* Context synchronization remains mandatory, even on a cache hit. */
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    uint64_t sync_start=skr_stage_now();
+#endif
     __asm__ volatile("isb" ::: "memory");
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    skr_stage_record(&result->stages,SKR_STAGE_SYNC,sync_start,skr_stage_now());
+#endif
 #ifdef SKR_X64_NATIVE_PROFILE
     ++result->short_syncs;
 #endif

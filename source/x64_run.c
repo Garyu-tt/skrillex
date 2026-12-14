@@ -123,6 +123,9 @@ int skr_x64_fixed_session_begin(SkrX64FixedCacheSession *session)
     session->call.busy = 0;
 #ifdef SKR_X64_NATIVE_PROFILE
     session->totals = (SkrNativeProfileTotals){0};
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    session->stages=(SkrStageClock){0};
+#endif
 #endif
     __atomic_store_n(&borrowed_owner, session, __ATOMIC_RELEASE);
     return 1;
@@ -142,6 +145,18 @@ size_t skr_x64_fixed_session_profile(SkrX64FixedCacheSession *session,
     skr_x64_fixed_cache_release(&session->call);
     return n;
 }
+
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+int skr_x64_fixed_session_timing(SkrX64FixedCacheSession *s,SkrStageClock *out)
+{
+    if(!s||!out||__atomic_load_n(&borrowed_owner,__ATOMIC_ACQUIRE)!=s||
+       !skr_x64_fixed_cache_acquire(&s->call))return 0;
+    int ok=__atomic_load_n(&borrowed_owner,__ATOMIC_ACQUIRE)==s;
+    if(ok)*out=s->stages;
+    skr_x64_fixed_cache_release(&s->call);
+    return ok;
+}
+#endif
 
 static void accumulate_profile(SkrNativeProfileTotals *t,const SkrX64RunResult *r)
 {
@@ -1787,9 +1802,15 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                    && !borrowed_hit
 #endif
         ) {
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+            uint64_t lift_start=skr_stage_now();
+#endif
             result->ir_status = space->system
                 ? skr_x64_lift_system_block(key.source, key.source_size, pc, limit, &program, &lift)
                 : skr_x64_lift_block_limit(key.source, key.source_size, pc, limit, &program, &lift);
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+            if(mode==SKR_X64_RUN_NATIVE)skr_stage_record(&result->native_profile.stages,SKR_STAGE_LIFT,lift_start,skr_stage_now());
+#endif
             if (result->ir_status != USIR_STATUS_OK) {
                 result->stop_opcode = lift.stop_opcode;
                 if (fetch_short && lift.needs_more) {
@@ -1935,8 +1956,14 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 if (be->code_size) ++result->native_profile.replaced_slots;
 #endif
                 be->code_size = 0;
-                if (skr_aarch64_emit_machine(&program, slot, X64_CODE_CAPACITY,
-                                             &emission) != SKR_AARCH64_EMIT_OK) {
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+                uint64_t emit_start=skr_stage_now();
+#endif
+                const int emit_ok=skr_aarch64_emit_machine(&program,slot,X64_CODE_CAPACITY,&emission)==SKR_AARCH64_EMIT_OK;
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+                skr_stage_record(&result->native_profile.stages,SKR_STAGE_EMIT,emit_start,skr_stage_now());
+#endif
+                if (!emit_ok) {
                     status = SKR_X64_RUN_TRANSLATION_FAILED;
                     goto finish;
                 }
@@ -1965,6 +1992,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #ifdef SKR_X64_NATIVE_PROFILE
             result->native_profile.full_syncs += execution.full_syncs;
             result->native_profile.short_syncs += execution.short_syncs;
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+            skr_stage_merge(&result->native_profile.stages,&execution.stages);
+#endif
 #endif
 #else
             if (skr_aarch64_emit_machine(&program, scratch,
@@ -2152,8 +2182,12 @@ done:
             ++result->native_profile.occupied_slots;
             result->native_profile.resident_code_bytes += borrowed[i].code_size;
         }
-        if(session_call)
+        if(session_call){
             accumulate_profile(&space->fixed_session->totals,result);
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+            skr_stage_merge(&space->fixed_session->stages,&result->native_profile.stages);
+#endif
+        }
     }
 #endif
     if (session_call)
