@@ -52,14 +52,21 @@ class LicenseAudit(unittest.TestCase):
                 git("add", "--", "./:literal.txt")
                 git("commit", "-qm", "colon name")
                 expected[":literal.txt"] = ["Colon <fixture@example.invalid>"]
-            report = json.loads(subprocess.check_output([sys.executable, str(AUDIT)], cwd=root, env=env))
-            records = {item["path"]: item for item in report["files"]}
-            self.assertEqual(set(records), set(expected))
-            for path, authors in expected.items():
-                with self.subTest(path=path):
-                    self.assertEqual(records[path]["git_authors"], authors)
-                    self.assertEqual(records[path]["review"], "unverified")
-            self.assertEqual(report["revision"], git("rev-parse", "HEAD").decode().strip())
+            # Caller pathspec defaults must not override literal per-file attribution.
+            for setting in (None, "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS",
+                            "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"):
+                with self.subTest(setting=setting):
+                    audit_env = dict(env)
+                    if setting is not None:
+                        audit_env[setting] = "1"
+                    report = json.loads(subprocess.check_output([sys.executable, str(AUDIT)], cwd=root, env=audit_env))
+                    records = {item["path"]: item for item in report["files"]}
+                    self.assertEqual(set(records), set(expected))
+                    for path, authors in expected.items():
+                        with self.subTest(path=path):
+                            self.assertEqual(records[path]["git_authors"], authors)
+                            self.assertEqual(records[path]["review"], "unverified")
+                    self.assertEqual(report["revision"], git("rev-parse", "HEAD").decode().strip())
 
 
 if __name__ == "__main__":
