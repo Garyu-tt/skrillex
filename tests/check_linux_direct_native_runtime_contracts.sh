@@ -49,4 +49,22 @@ fi
 grep -F "native cache/MMU runtime requires the bare-metal backend" \
     "$tmp/missing-backend.log" >/dev/null
 
+if compile -DSKR_NATIVE_CODE_BARE_METAL=1 \
+        -DSKR_NATIVE_CODE_BARE_METAL_BYTES=0x800000u \
+        >"$tmp/missing-base.log" 2>&1; then
+    echo "native runtime compiled without fixed backend base" >&2
+    exit 1
+fi
+grep -F "the native cache/MMU runtime requires a fixed backend base" \
+    "$tmp/missing-base.log" >/dev/null
+
+if compile -DSKR_NATIVE_CODE_BARE_METAL=1 \
+        -DSKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u \
+        >"$tmp/missing-size.log" 2>&1; then
+    echo "native runtime compiled without fixed backend bytes" >&2
+    exit 1
+fi
+grep -F "the native cache/MMU runtime requires fixed backend bytes" \
+    "$tmp/missing-size.log" >/dev/null
+
 echo "Linux direct native runtime compile contracts: PASS"
