@@ -2,6 +2,8 @@
 import hashlib
 import importlib.util
 import io
+import os
+import shutil
 from pathlib import Path
 import struct
 import subprocess
@@ -1550,6 +1552,67 @@ class Profile14CompressionTests(unittest.TestCase):
                                      "Profile 14 artifact refused: ZIP LZMA end marker required")
                 nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
                 central += 46 + nl + el + cl
+
+
+
+@unittest.skipUnless(os.name == "posix" and shutil.which("bash") and shutil.which("grep"),
+                     "requires Bash and grep")
+class Profile14InspectorTests(unittest.TestCase):
+    def test_inspectors_fail_closed(self):
+        workflow = (SCRIPT.parents[2] / ".github/workflows/linux-direct-elf4.yml").read_text()
+        block = workflow.split('test "$(stat -c %s "$raw")" -eq 2097152\n', 1)[1].split(
+            "          grep -Fq 'runtime code/data overlaps", 1)[0]
+        block = 'set -euo pipefail\nelf=dummy.elf\n' + block + '\necho accepted\n'
+        scripts = {
+            "aarch64-linux-gnu-nm": """#!/bin/sh
+case "$1:$CASE" in
+-u:undefined) echo ' U missing';;
+-u:fail-u) exit 9;;
+-a:allocator) echo '000 T malloc';;
+-a:fail-a) exit 9;;
+-a:partial-a) echo '000 T harmless'; exit 9;;
+-n:large) echo '00100000 T __runtime_end';;
+-n:fail-n) echo '00000010 T __runtime_end'; exit 9;;
+-n:*) echo '00000010 T __runtime_end';;
+esac
+""",
+            "aarch64-linux-gnu-readelf": """#!/bin/sh
+case "$1:$CASE" in
+-rW:relocation) echo 'R_AARCH64_ABS64';;
+-rW:fail-r) exit 9;;
+-rW:partial-r) echo harmless; exit 9;;
+-hW:bad-entry) echo 'Entry point address: 0x1';;
+-hW:fail-h) echo 'Entry point address: 0x0'; exit 9;;
+-hW:*) echo 'Entry point address: 0x0';;
+esac
+""",
+            "grep": """#!/bin/sh
+case "$CASE:$2" in
+grep-a:*malloc*|grep-r:*R_AARCH64_*) exit 2;;
+esac
+exec "$REAL_GREP" "$@"
+""",
+        }
+        cases = ("clean", "undefined", "fail-u", "allocator", "fail-a",
+                 "partial-a", "relocation", "fail-r", "partial-r", "bad-entry",
+                 "fail-h", "large", "fail-n", "grep-a", "grep-r")
+        with tempfile.TemporaryDirectory() as directory:
+            for name, script in scripts.items():
+                tool = Path(directory) / name
+                tool.write_text(script, encoding="utf-8")
+                tool.chmod(0o755)
+            for case in cases:
+                with self.subTest(case=case):
+                    env = dict(os.environ, CASE=case, REAL_GREP=shutil.which("grep"),
+                               PATH=directory + os.pathsep + os.environ["PATH"])
+                    result = subprocess.run(["bash", "-c", block], env=env,
+                                            capture_output=True, text=True, timeout=5)
+                    if case == "clean":
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("accepted", result.stdout)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertNotIn("accepted", result.stdout)
 
 
 if __name__ == "__main__":
