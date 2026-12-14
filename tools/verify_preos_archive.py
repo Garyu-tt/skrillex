@@ -188,6 +188,35 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
                 crc, = struct.unpack_from("<I", archive, offset + 14)
                 if crc != item.CRC:
                     raise ValueError("inconsistent diagnostic ZIP local CRC")
+                # Local sizes are authoritative only when no data descriptor follows.
+                # Resolve ZIP64 sentinels using the local extra field (uncompressed first).
+                compressed, uncompressed = struct.unpack_from("<II", archive, offset + 18)
+                if 0xffffffff in (compressed, uncompressed):
+                    name_len, extra_len = struct.unpack_from("<HH", archive, offset + 26)
+                    pos = offset + 30 + name_len
+                    end = pos + extra_len
+                    sizes = None
+                    while pos < end:
+                        if end > len(archive) or end - pos < 4:
+                            raise ValueError("invalid diagnostic ZIP local size extra field")
+                        kind, length = struct.unpack_from("<HH", archive, pos)
+                        pos += 4
+                        if length > end - pos:
+                            raise ValueError("invalid diagnostic ZIP local size extra field")
+                        if kind == 1:
+                            # Unlike a central ZIP64 extra field, a local one carries both sizes.
+                            if sizes is not None or length != 16:
+                                raise ValueError("invalid diagnostic ZIP local size ZIP64 field")
+                            sizes = struct.unpack_from("<QQ", archive, pos)
+                        pos += length
+                    if sizes is None:
+                        raise ValueError("missing diagnostic ZIP local size ZIP64 field")
+                    if (uncompressed not in (0xffffffff, sizes[0]) or
+                            compressed not in (0xffffffff, sizes[1])):
+                        raise ValueError("inconsistent diagnostic ZIP local sizes")
+                    uncompressed, compressed = sizes
+                if (compressed, uncompressed) != (item.compress_size, item.file_size):
+                    raise ValueError("inconsistent diagnostic ZIP local sizes")
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
