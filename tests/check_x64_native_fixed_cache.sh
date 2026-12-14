@@ -40,18 +40,26 @@ done
 build "$tmp/bounds" tests/x64_native_fixed_cache_bounds.c
 timeout 20 "$qemu" "$tmp/bounds"
 
+# Check command exit status before parsing its output; a successful cut or
+# test must never hide failure of an evidence producer.
+verify_sha256() {
+    checksum=$(sha256sum < "$1") || return 1
+    actual=${checksum%% *}
+    test "$actual" = "$2"
+}
 if [ "$#" -eq 2 ]; then
-    test "$(sha256sum "$1" | cut -d ' ' -f1)" = \
+    verify_sha256 "$1" \
       d540850bfbf1beba3ded6b2965b9d0249b23fbcb3e90e7dc0845ac7ad86bc861
-    test "$(sha256sum "$2" | cut -d ' ' -f1)" = \
+    verify_sha256 "$2" \
       1d4f46893301bd15c214524dab0e44c33d79cf549bc0bb14711ab2224b548d40
     build "$tmp/replay" -DSKR_LINUX_DIRECT_NATIVE=1 -DSKR_LINUX_DIRECT_STACK_AUDIT=1 \
         -Wl,--wrap=malloc,--wrap=calloc,--wrap=realloc \
         tools/linux/linux_direct_elf4_verify.c tests/x64_native_fixed_cache_arena.c \
         source/linux_direct.c source/linux_direct_runtime_abi.c source/linux_bzimage.c
     timeout "${REPLAY_TIMEOUT:-120}" "$qemu" "$tmp/replay" "$1" "$2" "$tmp/report.bin"
-    test "$(wc -c < "$tmp/report.bin")" -eq 348
-    test "$(sha256sum "$tmp/report.bin" | cut -d ' ' -f1)" = \
+    report_size=$(wc -c < "$tmp/report.bin")
+    test "$report_size" -eq 348
+    verify_sha256 "$tmp/report.bin" \
       464171e68d8448b8ce83a977a40541b572dae334b0a43f05610e67cfa05815b2
     echo "Pinned hosted Native fixed cache replay PASS (not Tegra qualification)"
 fi
