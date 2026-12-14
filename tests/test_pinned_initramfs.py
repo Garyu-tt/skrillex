@@ -256,5 +256,51 @@ class PinnedInitramfsTests(unittest.TestCase):
                         else:
                             self.assertFalse(other.exists())
 
+
+    @unittest.skipUnless(os.name == "posix", "POSIX special file regression")
+    def test_nonregular_destinations_refused_before_writing(self):
+        import socket
+        for pinned in (False, True):
+            for existing in (False, True):
+                for side in ("archive", "elf"):
+                    for kind in ("fifo", "fifo-link", "socket"):
+                        with self.subTest(pinned=pinned, existing=existing, side=side, kind=kind), tempfile.TemporaryDirectory() as directory:
+                            base = Path(directory)
+                            archive, elf = base / "archive", base / "elf"
+                            bad, other = (archive, elf) if side == "archive" else (elf, archive)
+                            sock = None
+                            try:
+                                if kind == "fifo":
+                                    os.mkfifo(bad)
+                                elif kind == "fifo-link":
+                                    os.mkfifo(base / "pipe")
+                                    bad.symlink_to("pipe")
+                                else:
+                                    sock = socket.socket(socket.AF_UNIX)
+                                    sock.bind(str(bad))
+                                if existing:
+                                    other.write_bytes(b"previous output")
+                                before = bad.lstat()
+                                args = ["make_smoke_initramfs", str(archive), "--init-elf", str(elf)]
+                                if pinned:
+                                    args.append("--pinned-profile14")
+                                stderr = io.StringIO()
+                                # Guard against hanging on FIFO writes if the preflight regresses.
+                                with patch("sys.argv", args), redirect_stderr(stderr), patch.object(Path, "write_bytes", side_effect=AssertionError("unexpected write")) as write:
+                                    with self.assertRaises(SystemExit) as raised:
+                                        smoke.main()
+                                    self.assertEqual(raised.exception.code, 2)
+                                    write.assert_not_called()
+                                self.assertIn("must be a regular file", stderr.getvalue())
+                                self.assertEqual((bad.lstat().st_mode, bad.lstat().st_ino),
+                                                 (before.st_mode, before.st_ino))
+                                if existing:
+                                    self.assertEqual(other.read_bytes(), b"previous output")
+                                else:
+                                    self.assertFalse(other.exists())
+                            finally:
+                                if sock is not None:
+                                    sock.close()
+
 if __name__ == "__main__":
     unittest.main()
