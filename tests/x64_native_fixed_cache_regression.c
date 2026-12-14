@@ -121,6 +121,37 @@ static void verify_metadata_boundaries(void) {
     assert(!entry.code_size && !skr_x64_fixed_cache_match(&entry,pc,bytes,window,3,0));
     puts("fixed metadata limit/window boundaries PASS");
 }
+/* Reuse a way for a shorter window at a colliding high address. Neither the
+ * previous identity nor stale bytes beyond the new window may affect hits. */
+static void verify_metadata_republication(void) {
+    static SkrX64FixedCacheEntry slots[SKR_X64_FIXED_CACHE_SLOTS];
+    uint8_t victim[SKR_X64_FIXED_CACHE_SETS] = {0};
+    const uint64_t pc = UINT64_C(0x100000), high = pc + (UINT64_C(1) << 40);
+    const size_t set = skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS;
+    assert(skr_x64_fixed_cache_index(high) % SKR_X64_FIXED_CACHE_SETS == set);
+    SkrX64FixedCacheEntry *first = slots + 2 * set, *second = first + 1;
+    const uint8_t old[] = {0x90, 0xc3, 0xaa, 0xbb}, other[] = {0x91, 0xc3};
+    const uint8_t fresh[] = {0x90, 0xc3, 0xcc, 0xdd};
+    const SkrX64LiftResult lift = {.end = SKR_X64_LIFT_RETURN, .instruction_count = 2};
+    int hit = -1;
+    skr_x64_fixed_cache_publish(first,pc,old,sizeof old,3,0,&lift,4);
+    skr_x64_fixed_cache_touch(slots,victim,first);
+    skr_x64_fixed_cache_publish(second,pc,other,sizeof other,3,0,&lift,8);
+    skr_x64_fixed_cache_touch(slots,victim,second);
+    assert(skr_x64_fixed_cache_select(slots,victim,high,fresh,2,3,1,&hit)==first && !hit);
+    skr_x64_fixed_cache_publish(first,high,fresh,2,3,1,&lift,12);
+    skr_x64_fixed_cache_touch(slots,victim,first);
+    assert(first->code_size==12 && first->available==2 && victim[set]==1);
+    assert(skr_x64_fixed_cache_select(slots,victim,high,fresh,2,3,1,&hit)==first && hit);
+    assert(skr_x64_fixed_cache_select(slots,victim,high,old,2,3,1,&hit)==first && hit);
+    assert(!skr_x64_fixed_cache_match(first,high,fresh,sizeof fresh,3,1));
+    assert(!skr_x64_fixed_cache_match(first,high,fresh,2,3,0));
+    assert(!skr_x64_fixed_cache_match(first,pc,fresh,2,3,1));
+    assert(skr_x64_fixed_cache_select(slots,victim,pc,old,sizeof old,3,0,&hit)==second && !hit);
+    assert(skr_x64_fixed_cache_select(slots,victim,pc,other,sizeof other,3,0,&hit)==second && hit);
+    assert(second->code_size==8 && victim[set]==1);
+    puts("two-way replacement republishes exact window and identity PASS");
+}
 #endif
 
 int main(void) {
@@ -128,6 +159,7 @@ int main(void) {
     verify_metadata_identity();
     verify_set_isolation();
     verify_metadata_boundaries();
+    verify_metadata_republication();
 #endif
     static const uint8_t loop[] = {0xb9,10,0,0,0,0x31,0xc0,
         0x83,0xc0,1,0xff,0xc9,0x75,0xf9,0xc3};
