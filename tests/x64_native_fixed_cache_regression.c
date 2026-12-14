@@ -121,6 +121,51 @@ static void verify_metadata_boundaries(void) {
     assert(!entry.code_size && !skr_x64_fixed_cache_match(&entry,pc,bytes,window,3,0));
     puts("fixed metadata limit/window boundaries PASS");
 }
+/* Exercise actual publication, eviction and refill against a tiny independent
+ * two-way model. A failed publication must not displace the other way. */
+static void verify_metadata_replacement_trace(void) {
+    static SkrX64FixedCacheEntry slots[SKR_X64_FIXED_CACHE_SLOTS];
+    uint8_t victim[SKR_X64_FIXED_CACHE_SETS] = {0};
+    unsigned resident[SKR_X64_FIXED_CACHE_SETS][2] = {{0}};
+    unsigned recent[SKR_X64_FIXED_CACHE_SETS] = {0};
+    uint64_t pcs[SKR_X64_FIXED_CACHE_SETS] = {0};
+    const SkrX64LiftResult lift = {.end=SKR_X64_LIFT_INSTRUCTION_LIMIT,.instruction_count=1};
+    uint32_t seed = UINT32_C(0x8934b7e1);
+    for (uint64_t pc=0x100000; pc<0x102000; pc+=2) {
+        size_t set=skr_x64_fixed_cache_index(pc)%SKR_X64_FIXED_CACHE_SETS;
+        if (!pcs[set]) pcs[set]=pc;
+    }
+    for (unsigned i=0;i<4096;++i) {
+        seed=seed*UINT32_C(1664525)+UINT32_C(1013904223);
+        size_t set=(seed>>16)%SKR_X64_FIXED_CACHE_SETS;
+        unsigned key=1+((seed>>24)%5);
+        const uint8_t bytes[]={(uint8_t)key,0xc3};
+        int hit=-1;
+        assert(pcs[set]);
+        int expected_hit=resident[set][0]==key || resident[set][1]==key;
+        unsigned way=resident[set][0]==key?0:resident[set][1]==key?1:
+            !resident[set][0]?0:!resident[set][1]?1:(recent[set]^1u);
+        SkrX64FixedCacheEntry *entry=skr_x64_fixed_cache_select(slots,victim,
+            pcs[set],bytes,sizeof bytes,1,0,&hit);
+        assert(hit==expected_hit && entry==slots+2*set+way);
+        if (!hit) {
+            int success=(seed&7u)!=0;
+            skr_x64_fixed_cache_publish(entry,pcs[set],bytes,sizeof bytes,1,0,&lift,success?4:0);
+            resident[set][way]=success?key:0;
+        }
+        if (resident[set][way]) {
+            skr_x64_fixed_cache_touch(slots,victim,entry);
+            recent[set]=way;
+        }
+        for(size_t s=0;s<SKR_X64_FIXED_CACHE_SETS;++s)
+            for(unsigned w=0;w<2;++w) {
+                const SkrX64FixedCacheEntry *actual=slots+2*s+w;
+                assert(!!actual->code_size==!!resident[s][w]);
+                if(resident[s][w]) assert(actual->pc==pcs[s] && actual->bytes[0]==resident[s][w]);
+            }
+    }
+    puts("two-way metadata replacement trace PASS");
+}
 #endif
 
 int main(void) {
@@ -128,6 +173,7 @@ int main(void) {
     verify_metadata_identity();
     verify_set_isolation();
     verify_metadata_boundaries();
+    verify_metadata_replacement_trace();
 #endif
     static const uint8_t loop[] = {0xb9,10,0,0,0,0x31,0xc0,
         0x83,0xc0,1,0xff,0xc9,0x75,0xf9,0xc3};
