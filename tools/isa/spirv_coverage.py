@@ -323,6 +323,9 @@ def main(argv: list[str] | None = None) -> int:
             if not target.is_file() or target.read_bytes() != rendered:
                 raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
         else:
+            # Refuse special files and dangling links before alias resolution or writes.
+            if (target.exists() or target.is_symlink()) and not target.is_file():
+                raise SpirvFormatError("SPIR-V coverage output must be a regular file")
             reject_output_alias(target, (args.catalog, args.support))
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(rendered)
