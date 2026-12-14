@@ -162,6 +162,19 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (size >= 2 && code[0] == 0x48 && code[1] == 0xcf)
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_IRETQ, .length = 2};
 
+    /* Linux emits a single CS prefix on a direct near CALL. It changes
+     * instruction length, not the displacement or checked stack semantics. */
+    if (code[0] == 0x2e) {
+        if (size == 1) goto incomplete;
+        if (code[1] == 0xe8) {
+            if (size < 6) goto incomplete;
+            return (SkrX64SystemInstruction){
+                .opcode = SKR_X64_SYSTEM_CALL_NEAR, .length = 6,
+                .immediate = sign_extend(read_le(code + 2, 4), 32)};
+        }
+        return decoded;
+    }
+
     /* CET/IBT is disabled in this system profile. The DS/NOTRACK
      * prefix on near indirect CALL/JMP therefore retains ordinary semantics. */
     const int notrack = code[0] == 0x3e;
