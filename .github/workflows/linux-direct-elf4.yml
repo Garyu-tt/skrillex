@@ -2,7 +2,7 @@ name: Linux direct ELF4 runtime
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, feat/fixed128-instrumentation-r28]
     paths:
       - '.github/workflows/linux-direct-elf4.yml'
       - 'Makefile'
