@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 from pathlib import Path
+import shutil
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -76,6 +77,48 @@ class GrubOutputTests(unittest.TestCase):
                 self.assertEqual(list(root.glob(".skrillex-grub-*")), [])
                 self.assertEqual(initramfs.read_bytes(), b"synthetic initramfs")
                 self.assertEqual(kernel.read_bytes(), header)
+
+
+class StagedInputTests(unittest.TestCase):
+    def test_copied_boot_inputs_are_validated_before_grub(self):
+        for mode in ("kernel", "initramfs", "valid"):
+            with self.subTest(mode=mode), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                kernel = root / "kernel"
+                header = bytearray(0x238)
+                header[0x1fe:0x200] = b"\x55\xaa"
+                header[0x202:0x206] = b"HdrS"
+                header[0x206:0x208] = b"\x0c\x02"
+                header[0x211] = header[0x236] = 1
+                kernel.write_bytes(header)
+                initramfs = root / "initramfs"
+                initramfs.write_bytes(b"synthetic initramfs")
+                args = argparse.Namespace(kernel=kernel, initramfs=initramfs,
+                    output=root / "output", root_partuuid="12345678-1234-1234-1234-123456789abc",
+                    archiso_search_uuid=None, grub_directory=None,
+                    grub_mkstandalone="mkstandalone", grub_script_check="script-check")
+                original_copy = shutil.copyfile
+                def copy(source, destination):
+                    if (mode == "kernel" and source == kernel) or (mode == "initramfs" and source == initramfs):
+                        source.write_bytes(b"")
+                    return original_copy(source, destination)
+                def run(command, *, check):
+                    self.assertTrue(check)
+                    if command[0] == "mkstandalone":
+                        boot = Path(next(x.split("=", 1)[1] for x in command if x.startswith("--output=")))
+                        boot.write_bytes(b"synthetic EFI")
+                with patch("shutil.copyfile", side_effect=copy), patch("subprocess.run", side_effect=run) as grub:
+                    if mode == "valid":
+                        build(args)
+                        self.assertEqual((args.output / "vmlinuz-linux").read_bytes(), header)
+                        self.assertEqual((args.output / "initramfs-linux.img").read_bytes(), b"synthetic initramfs")
+                        self.assertEqual(grub.call_count, 2)
+                    else:
+                        with self.assertRaises(ValueError):
+                            build(args)
+                        grub.assert_not_called()
+                        self.assertFalse(args.output.exists())
+                    self.assertEqual(list(root.glob(".skrillex-grub-*")), [])
 
 
 if __name__ == "__main__":
