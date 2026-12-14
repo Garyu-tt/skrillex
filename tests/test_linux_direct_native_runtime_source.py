@@ -231,6 +231,40 @@ exec "$REAL_GREP" "$@"
                         self.assertNotEqual(result.returncode, 0)
                         self.assertNotIn("accepted", result.stdout)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX shell regression")
+    def test_builder_preserves_source_paths_with_spaces(self):
+        # Compare the actual compiler argv in two relocated checkout roots.
+        with tempfile.TemporaryDirectory() as tmp:
+            directory = Path(tmp)
+            compiler = directory / "fake-cc"
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 99\n')
+            compiler.chmod(0o700)
+            env = dict(os.environ, CC=str(compiler), CPPFLAGS="-DSKR_TEST_CALLER_FLAG=1")
+            roots = [directory / "repo", directory / "repo [x] with spaces"]
+            relative = Path("tools/exoboot/build_linux_direct_runtime.sh")
+            for root in roots:
+                script = root / relative
+                script.parent.mkdir(parents=True)
+                shutil.copyfile(ROOT / relative, script)
+            for variant in ("standard", "progress", "cache-mmu", "cache-native",
+                            "cache-native-fixed", "cache-native-profile",
+                            "cache-native-live", "cache-native-timed"):
+                with self.subTest(variant=variant):
+                    normalized = []
+                    for root in roots:
+                        result = subprocess.run(
+                            ["sh", str(root / relative), str(directory / "out"), variant],
+                            env=env, capture_output=True, text=True, timeout=5,
+                        )
+                        self.assertEqual(result.returncode, 99, result.stderr)
+                        args = result.stdout.splitlines()
+                        self.assertIn("-DSKR_TEST_CALLER_FLAG=1", args)
+                        for name in ("aarch64_emit.c", "native_code.c"):
+                            expected = str(root / "source" / name)
+                            self.assertEqual(args.count(expected), int(variant.startswith("cache-native")))
+                        normalized.append([arg.replace(str(root), "<repo>") for arg in args])
+                    self.assertEqual(normalized[0], normalized[1])
+
 
 if __name__ == "__main__":
     unittest.main()
