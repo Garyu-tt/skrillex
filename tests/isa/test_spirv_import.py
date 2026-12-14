@@ -14,7 +14,7 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-from tools.isa.spirv_coverage import render_summary, validate_support
+from tools.isa.spirv_coverage import _evidence, render_summary, validate_support
 from tools.isa.spirv_model import (
     SpirvFormatError,
     build_catalog,
@@ -235,6 +235,22 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         }
         with self.assertRaisesRegex(SpirvFormatError, "escapes the repository"):
             validate_support(self.catalog, support, REPO_ROOT)
+
+
+class EvidenceDetailTests(unittest.TestCase):
+    def test_payload(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve()
+            (root / 'fixture.py').write_text('pass\n', encoding='utf-8')
+            for kind in ('command', 'hardware', 'external', 'test', 'code'):
+                for suffix in ('', ' ', '\t', '\n', '\u2003'):
+                    with self.subTest(kind=kind, suffix=suffix):
+                        with self.assertRaisesRegex(SpirvFormatError, 'non-empty detail'):
+                            _evidence([kind + ':' + suffix], 'decode', root)
+            for item in ('command:make check', 'hardware:lab report 42',
+                         'external:report 42', 'test:fixture.py::case', 'code:fixture.py'):
+                with self.subTest(item=item):
+                    self.assertEqual(_evidence([' ' + item + ' '], 'decode', root), [item])
 
 
 if __name__ == "__main__":
