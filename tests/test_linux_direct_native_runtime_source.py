@@ -348,5 +348,52 @@ sha256sum() {
                 self.assertEqual("image-sha256 " in result.stdout, expected)
 
 
+    @unittest.skipUnless(shutil.which("bash"), "Bash workflow regression")
+    def test_workflow_binary_inspection_fails_closed(self):
+        # Execute the actual workflow checks, separately from builder checks.
+        start = self.workflow.index('undefined=$(aarch64-linux-gnu-nm -u "$candidate")')
+        end = self.workflow.index('aarch64-linux-gnu-readelf -hW "$candidate"', start)
+        block = self.workflow[start:end]
+        stub = r'''set -euo pipefail
+candidate='test image.elf'
+aarch64-linux-gnu-nm() {
+ case "$1:$CASE" in
+  -u:undefined) echo ' U missing';;
+  -u:fail-u|-a:fail-a) return 9;;
+  -a:partial-a) echo '000 T harmless'; return 9;;
+  -a:hosted) echo '000 T malloc';;
+  -a:optimizer) echo '000 T skr_usir_fold_constants';;
+  -a:large) for ((i=0;i<20000;i++)); do echo '000 T harmless'; done; echo '000 T malloc';;
+ esac
+}
+aarch64-linux-gnu-readelf() {
+ case "$CASE" in
+  relocation) echo 'R_AARCH64_ABS64';;
+  fail-r) return 9;;
+  partial-r) echo 'partial output'; return 9;;
+ esac
+}
+grep() {
+ case "$CASE:$2" in
+  grep-symbol:*malloc*|grep-relocation:*R_AARCH64_*) return 2;;
+ esac
+ command grep "$@"
+}
+'''
+        cases = ("clean", "undefined", "fail-u", "hosted", "optimizer",
+                 "fail-a", "partial-a", "relocation", "fail-r", "partial-r",
+                 "grep-symbol", "grep-relocation", "large")
+        for case in cases:
+            with self.subTest(case=case):
+                result = subprocess.run(
+                    ["bash", "-c", stub + block + '\nprintf "accepted\\n"\n'],
+                    env=dict(os.environ, CASE=case), capture_output=True,
+                    text=True, timeout=10,
+                )
+                self.assertEqual(result.returncode == 0, case == "clean",
+                                 result.stdout + result.stderr)
+                self.assertEqual("accepted" in result.stdout, case == "clean")
+
+
 if __name__ == "__main__":
     unittest.main()
