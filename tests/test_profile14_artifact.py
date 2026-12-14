@@ -1595,6 +1595,42 @@ class Profile14CompressionTests(unittest.TestCase):
             central += 46 + nl + el + cl
 
 
+    @unittest.skipUnless(importlib.util.find_spec("lzma") is not None, "LZMA unavailable")
+    def test_lzma_eos_flag_disagreement_precedes_framing_and_decode(self):
+        from lzma import LZMAError
+
+        original, names = fixture(zipfile.ZIP_LZMA)
+        control = self.run_cli(original)
+        self.assertEqual(control.returncode, 0, control.stderr)
+        self.assertEqual(control.stderr, "")
+        with zipfile.ZipFile(io.BytesIO(original)) as archive:
+            items = archive.infolist()
+            central = archive.start_dir
+        first = items[0]
+        self.assertEqual(first.filename, names[0])
+        corrupt = bytearray(original)
+        nl, el = struct.unpack_from("<HH", corrupt, first.header_offset + 26)
+        corrupt[first.header_offset + 30 + nl + el + 4] = 0xff
+        with zipfile.ZipFile(io.BytesIO(corrupt)) as archive:
+            with self.assertRaises(LZMAError):
+                archive.read(first.filename)
+        for item in items:
+            self.assertTrue(item.flag_bits & 2)
+            self.assertEqual(original[central:central + 4], b"PK\x01\x02")
+            for label, base in (("valid", original), ("invalid-first-payload", corrupt)):
+                for side, offset in (("local", item.header_offset + 6), ("central", central + 8)):
+                    with self.subTest(target=item.filename, base=label, side=side):
+                        raw = bytearray(base)
+                        struct.pack_into("<H", raw, offset, item.flag_bits & ~2)
+                        result = self.run_cli(raw)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertEqual(result.stderr.strip(),
+                                         "Profile 14 artifact refused: ZIP flags mismatch")
+            nl, el, cl = struct.unpack_from("<HHH", original, central + 28)
+            central += 46 + nl + el + cl
+
+
     def test_unsupported_compression_method_preflight(self):
         original, names = fixture(zipfile.ZIP_DEFLATED)
         control = self.run_cli(original)
