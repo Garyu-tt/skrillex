@@ -14,7 +14,11 @@ if [ -e "$report" ]; then
     exit 2
 fi
 check_sha() {
-    actual=$(sha256sum "$1" | cut -d ' ' -f1)
+    if ! actual=$(sha256sum "$1"); then
+        echo "SHA256 calculation failed: $1" >&2
+        exit 3
+    fi
+    actual=${actual%% *}
     if [ "$actual" != "$2" ]; then
         echo "SHA256 mismatch: $1" >&2
         exit 3
