@@ -200,5 +200,35 @@ class PinnedInitramfsTests(unittest.TestCase):
                         self.assertEqual(sorted(p.name for p in Path(directory).iterdir()),
                                          ["archive", "elf"] if existing else [])
 
+    def test_pinned_base64_rejects_ignored_characters_before_writing(self):
+        import binascii
+        encoded = smoke._PINNED_PROFILE14
+        pinned = smoke.make_pinned_profile14_initramfs(smoke.make_init())
+        for extra in (" ", "\n", "!", "\t"):
+            malformed = encoded[:8] + extra + encoded[8:]
+            # A permissive decoder would silently recover the qualified bytes.
+            self.assertEqual(smoke.base64.b64decode(malformed), pinned)
+            for existing in (False, True):
+                for emit_elf in (False, True):
+                    with self.subTest(extra=extra, existing=existing, emit_elf=emit_elf), tempfile.TemporaryDirectory() as directory:
+                        archive, elf = Path(directory) / "archive", Path(directory) / "elf"
+                        if existing:
+                            archive.write_bytes(b"previous archive")
+                            elf.write_bytes(b"previous ELF")
+                        args = ["make_smoke_initramfs", str(archive), "--pinned-profile14"]
+                        if emit_elf:
+                            args += ["--init-elf", str(elf)]
+                        with patch.object(smoke, "_PINNED_PROFILE14", malformed), patch("sys.argv", args):
+                            with self.assertRaises(binascii.Error):
+                                smoke.main()
+                        if existing:
+                            self.assertEqual(archive.read_bytes(), b"previous archive")
+                            self.assertEqual(elf.read_bytes(), b"previous ELF")
+                        else:
+                            self.assertFalse(archive.exists())
+                            self.assertFalse(elf.exists())
+                        self.assertEqual(sorted(p.name for p in Path(directory).iterdir()),
+                                         ["archive", "elf"] if existing else [])
+
 if __name__ == "__main__":
     unittest.main()
