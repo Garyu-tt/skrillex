@@ -68,6 +68,43 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_non_descriptor_local_sizes(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for force_zip64 in (False, True):
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w", compression=compression) as bundle:
+                        for name, data in files.items():
+                            with bundle.open(name, "w", force_zip64=force_zip64) as member:
+                                member.write(data)
+                    archive = stream.getvalue()
+                    self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                            built_commit=BUILT, closed=closed), digest)
+                    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                        for item in bundle.infolist():
+                            self.assertFalse(item.flag_bits & 8)
+                            offset = item.header_offset
+                            if force_zip64:
+                                name_len, = struct.unpack_from("<H", archive, offset + 26)
+                                extra = offset + 30 + name_len
+                                self.assertEqual(struct.unpack_from("<HH", archive, extra), (1, 16))
+                                fields = ((extra + 4, "<Q"), (extra + 12, "<Q"))
+                            else:
+                                fields = ((offset + 18, "<I"), (offset + 22, "<I"))
+                            for pos, fmt in fields:
+                                with self.subTest(closed=closed, compression=compression,
+                                                  zip64=force_zip64, member=item.filename, pos=pos):
+                                    damaged = bytearray(archive)
+                                    value, = struct.unpack_from(fmt, damaged, pos)
+                                    struct.pack_into(fmt, damaged, pos, value ^ 1)
+                                    with self.assertRaisesRegex(
+                                            ValueError, "inconsistent diagnostic ZIP local sizes"):
+                                        verify(damaged, sha256(damaged), HEAD,
+                                               built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_local_crc_without_data_descriptor(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
