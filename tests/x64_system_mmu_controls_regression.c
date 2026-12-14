@@ -618,6 +618,51 @@ static void verify_byte_and_ram(SkrX64RunMode mode) {
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
 }
 
+static void verify_byte_shr_one_ram(SkrX64RunMode mode) {
+    static const uint8_t code[] = {0xd0, 0x6e, 0x19};
+    const uint64_t address = DATA_VA + PAGE_SIZE - 1;
+    const uint64_t rip = CODE_VA + AND_BYTE_MEMORY;
+    const uint64_t read_only = DATA_PA | PTE_PRESENT;
+    const uint64_t writable = read_only | PTE_WRITE;
+    const struct { uint8_t before, after; uint64_t flags; } cases[] = {
+        {0x81, 0x40, 0x801}, {0x01, 0x00, 0x45}, {0xb0, 0x58, 0x800}
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    memcpy(fixture.control + AND_BYTE_MEMORY, code, sizeof code);
+    write64(machine, leaf_address(USER_DATA_VA), 0);
+    write64(machine, leaf_address(DATA_VA), read_only);
+    fixture.data[PAGE_SIZE - 1] = cases[0].before;
+    uint8_t expected[PAGE_SIZE];
+    memcpy(expected, fixture.data, sizeof expected);
+    SkrX64SystemState before = initial_state(0, rip);
+    before.registers[6] = address - 0x19;
+    before.rflags = ALU_INITIAL_RFLAGS;
+    SkrX64SystemState state = before;
+    assert(verify_page_fault(&fixture, &state, address,
+                             SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE, mode) == 1);
+    assert(state.defined_flags == before.defined_flags);
+    assert(!memcmp(fixture.data, expected, sizeof expected));
+    assert(read64(machine, leaf_address(DATA_VA)) == read_only);
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        fixture.data[PAGE_SIZE - 1] = cases[i].before;
+        write64(machine, leaf_address(DATA_VA), writable);
+        state = before;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + sizeof code);
+        assert(result.memory_width == 1 && result.memory_address == address);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert_byte_logic_flags(&state, cases[i].flags);
+        expected[PAGE_SIZE - 1] = cases[i].after;
+        assert(!memcmp(fixture.data, expected, sizeof expected));
+        assert(read64(machine, leaf_address(DATA_VA)) == (writable | PTE_ACCESSED | PTE_DIRTY));
+        assert(read64(machine, leaf_address(USER_DATA_VA)) == 0 && fixture.user_data[0] == 0x5a);
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+    }
+}
+
 static int observe_and_mmio_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
     unsigned *calls = context;
     (void)offset;
@@ -3543,6 +3588,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_byte_and_registers(mode);
     verify_word_register_and_imm8(mode);
     verify_byte_and_ram(mode);
+    verify_byte_shr_one_ram(mode);
     verify_byte_and_mmio(mode);
     verify_register_xor_memory(mode);
     verify_register_byte_and_memory(mode);
@@ -3603,6 +3649,7 @@ int main(void) {
     puts("AMD64 System CR4 readback, persistence and precise rejections: PASS");
     puts("AMD64 CS-prefixed register XOR, instruction length and split fetch: PASS");
     puts("AMD64 byte AND immediate, precise RAM RMW and MMIO suppression: PASS");
+    puts("AMD64 byte SHR by one, flags and checked single-byte write: PASS");
     puts("AMD64 byte AND from read-only RAM, flags and partial register preservation: PASS");
     puts("AMD64 register XOR from checked read-only RAM, flags and precise faults: PASS");
     puts("AMD64 byte register OR, precise RAM RMW and MMIO suppression: PASS");
