@@ -208,3 +208,31 @@ class MoffsOracleTests(unittest.TestCase):
                                 verify(catalog)
                             run.assert_not_called()
         verify(forms())
+
+    def test_mixed_catalog_validates_non_moffs_rows_in_any_order(self):
+        def mixed():
+            catalog = forms()
+            # Ordinary immediate-bearing MOV and ADD forms must not be mistaken
+            # for absolute-offset MOV, even when mixed with the four candidates.
+            for index, (iclass, opcode) in enumerate((("MOV", "0xb8"), ("ADD", "0x05"))):
+                catalog.insert(2 * index, {"id": f"ordinary-{iclass}", "iclass": iclass,
+                    "operands": [], "patterns": [{"tokens": [opcode, "SIMMz()"],
+                        "literal_bytes": [opcode], "explicit_immediate_reads": ["SIMMz()"],
+                        "moffs_bits_by_address_size": None}]})
+            return catalog
+
+        for reverse in (False, True):
+            catalog = mixed()
+            if reverse:
+                catalog.reverse()
+            verify(catalog)
+            for index in (i for i, row in enumerate(catalog) if row["id"].startswith("ordinary-")):
+                with self.subTest(reverse=reverse, identity=catalog[index]["id"]):
+                    bad = mixed()
+                    if reverse:
+                        bad.reverse()
+                    bad[index]["patterns"][0]["tokens"].append("MEMDISPv()")
+                    with patch("check_moffs_bytes.subprocess.run") as run:
+                        with self.assertRaisesRegex(ValueError, "moffs token/width mismatch"):
+                            verify(bad)
+                        run.assert_not_called()
