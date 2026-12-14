@@ -121,6 +121,40 @@ static void verify_metadata_boundaries(void) {
     assert(!entry.code_size && !skr_x64_fixed_cache_match(&entry,pc,bytes,window,3,0));
     puts("fixed metadata limit/window boundaries PASS");
 }
+/* The same low 32-bit PC and byte view may belong to unrelated guest code.
+ * Exercise both ways of every set, including eviction and a high-half PC. */
+static void verify_full_width_pc_identity(void) {
+    static SkrX64FixedCacheEntry slots[SKR_X64_FIXED_CACHE_SLOTS];
+    uint8_t victim[SKR_X64_FIXED_CACHE_SETS] = {0};
+    const uint8_t bytes[] = {0x90, 0xc3};
+    const SkrX64LiftResult lift = {.end = SKR_X64_LIFT_INSTRUCTION_LIMIT, .instruction_count = 1};
+    for (size_t set = 0; set < SKR_X64_FIXED_CACHE_SETS; ++set) {
+        const uint64_t low = UINT64_C(0x100000) + 2 * set;
+        const uint64_t pcs[] = {low, low + UINT64_C(0x100000000), low | UINT64_C(0xffff800000000000)};
+        SkrX64FixedCacheEntry *pair = slots + 2 * set;
+        int hit = -1;
+        for (unsigned i = 0; i < 3; ++i)
+            assert(skr_x64_fixed_cache_index(pcs[i]) % SKR_X64_FIXED_CACHE_SETS == set);
+        for (unsigned way = 0; way < 2; ++way) {
+            SkrX64FixedCacheEntry *entry = skr_x64_fixed_cache_select(slots,victim,pcs[way],bytes,sizeof bytes,1,0,&hit);
+            assert(entry == pair + way && !hit);
+            skr_x64_fixed_cache_publish(entry,pcs[way],bytes,sizeof bytes,1,0,&lift,4);
+            skr_x64_fixed_cache_touch(slots,victim,entry);
+        }
+        const unsigned keep = (unsigned)(set & 1u);
+        for (unsigned way = 0; way < 2; ++way)
+            assert(skr_x64_fixed_cache_select(slots,victim,pcs[way],bytes,sizeof bytes,1,0,&hit) == pair + way && hit);
+        skr_x64_fixed_cache_touch(slots,victim,pair + keep);
+        SkrX64FixedCacheEntry *entry = skr_x64_fixed_cache_select(slots,victim,pcs[2],bytes,sizeof bytes,1,0,&hit);
+        assert(entry == pair + (keep ^ 1u) && !hit);
+        skr_x64_fixed_cache_publish(entry,pcs[2],bytes,sizeof bytes,1,0,&lift,4);
+        assert(skr_x64_fixed_cache_select(slots,victim,pcs[2],bytes,sizeof bytes,1,0,&hit) == entry && hit);
+        assert(skr_x64_fixed_cache_select(slots,victim,pcs[keep],bytes,sizeof bytes,1,0,&hit) == pair + keep && hit);
+        (void)skr_x64_fixed_cache_select(slots,victim,pcs[keep ^ 1u],bytes,sizeof bytes,1,0,&hit);
+        assert(!hit);
+    }
+    puts("full-width PC identity across all sets PASS");
+}
 #endif
 
 int main(void) {
@@ -128,6 +162,7 @@ int main(void) {
     verify_metadata_identity();
     verify_set_isolation();
     verify_metadata_boundaries();
+    verify_full_width_pc_identity();
 #endif
     static const uint8_t loop[] = {0xb9,10,0,0,0,0x31,0xc0,
         0x83,0xc0,1,0xff,0xc9,0x75,0xf9,0xc3};
