@@ -11,15 +11,14 @@ objcopy=${OBJCOPY:-aarch64-linux-gnu-objcopy}
 nm=${NM:-aarch64-linux-gnu-nm}
 readelf=${READELF:-aarch64-linux-gnu-readelf}
 
-mkdir -p "$out"
-
 image=linux-direct-elf4
 fixed_cache_define=""
 progress_define=""
 cache_mmu_define=""
 native_define=""
 cache_mmu_source=""
-native_sources=""
+native_emit_source=""
+native_code_source=""
 case "$variant" in
     standard) ;;
     progress)
@@ -38,7 +37,8 @@ case "$variant" in
         cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
         native_define=-DSKR_LINUX_DIRECT_NATIVE=1
         cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
-        native_sources="$repo/source/aarch64_emit.c $repo/source/native_code.c"
+        native_emit_source="$repo/source/aarch64_emit.c"
+        native_code_source="$repo/source/native_code.c"
         if [ "$variant" = cache-native-fixed ] || [ "$variant" = cache-native-profile ]; then
             image=linux-direct-elf4-native-fixed-cache
             fixed_cache_define="-DSKR_X64_NATIVE_FIXED_CACHE=1 -mno-outline-atomics"
@@ -59,6 +59,15 @@ if [ "$requested_variant" = cache-native-live ]; then
     fixed_cache_define="$fixed_cache_define -DSKR_X64_NATIVE_PROFILE_LIVE=1"
     variant="$requested_variant"
 fi
+
+# Remove only the selected variant's previous receipt before starting a build.
+mkdir -p "$out"
+if [ "$variant" = standard ]; then
+    receipt=SHA256SUMS.linux-direct.txt
+else
+    receipt="SHA256SUMS.$image.txt"
+fi
+rm -f -- "$out/$receipt"
 
 if [ -n "${native_define:-}" ]; then
     defines="${progress_define:-}
@@ -105,7 +114,8 @@ fi
   "$repo/source/linux_direct_runtime_abi.c" \
   "$repo/source/linux_bzimage.c" \
   "$repo/source/usir.c" \
-  ${native_sources:-} \
+  ${native_emit_source:+"$native_emit_source"} \
+  ${native_code_source:+"$native_code_source"} \
   "$repo/source/block_cache.c" \
   "$repo/source/x64_lift.c" \
   "$repo/source/x64_run.c" \
