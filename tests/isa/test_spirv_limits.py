@@ -49,3 +49,22 @@ class SpirvDecodeLimitTests(unittest.TestCase):
                     decode_module(data[:-4], {})
                 with self.assertRaisesRegex(SpirvFormatError, "byte limit"):
                     decode_module(data + struct.pack(prefix + "I", 0x00010000), {})
+
+    def test_late_invalid_word_counts_report_exact_offsets_and_recover(self):
+        for prefix in ("<", ">"):
+            for preceding in (0, 1, 7, 31):
+                data = module(prefix=prefix) + struct.pack(prefix + "3I", 0x00031234, 0xFFFFFFFF, 0x80000000) * preceding
+                for count in (0, 2, 65535):
+                    with self.subTest(prefix=prefix, preceding=preceding, count=count):
+                        tail = struct.pack(prefix + "I", (count << 16) | 0xABCD)
+                        with self.assertRaisesRegex(SpirvFormatError,
+                                                    rf"word count {count} at byte {len(data)}$"):
+                            decode_module(data + tail, {})
+                        valid = data + struct.pack(prefix + "I", 0x0001ABCD)
+                        result = decode_module(valid, {})
+                        self.assertEqual(len(result.instructions), preceding + 1)
+                        last = result.instructions[-1]
+                        self.assertEqual((last.byte_offset, last.word_count, last.opcode, last.operand_words),
+                                         (len(data), 1, 0xABCD, ()))
+                        for ins in result.instructions[:-1]:
+                            self.assertEqual(ins.operand_words, (0xFFFFFFFF, 0x80000000))
