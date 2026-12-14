@@ -121,6 +121,44 @@ static void verify_metadata_boundaries(void) {
     assert(!entry.code_size && !skr_x64_fixed_cache_match(&entry,pc,bytes,window,3,0));
     puts("fixed metadata limit/window boundaries PASS");
 }
+/* Publication must retain its own lift metadata even when the caller reuses
+ * the result object for another translation in the same cache set. */
+static void verify_lift_snapshot(void) {
+    static SkrX64FixedCacheEntry slots[SKR_X64_FIXED_CACHE_SLOTS];
+    uint8_t victim[SKR_X64_FIXED_CACHE_SETS] = {0};
+    const uint64_t pc = UINT64_C(0x100000000);
+    const uint8_t mem[] = {0x48, 0x89, 0x08}, reg[] = {0x90, 0x90};
+    const size_t set = skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS;
+    SkrX64FixedCacheEntry *first = slots + 2 * set, *second = first + 1;
+    for (int system = 0; system <= 1; ++system) {
+        memset(slots, 0, sizeof slots);
+        SkrX64LiftResult lift = {.status = USIR_STATUS_OK,
+            .end = SKR_X64_LIFT_MEMORY_INSTRUCTION, .bytes_consumed = 3,
+            .instruction_count = 1, .stop_offset = 0, .stop_opcode = 0x48,
+            .fallthrough_pc = pc + 3, .branch_pc = pc + 3,
+            .memory_access = {.base_register = 0, .index_register = SKR_X64_NO_ADDRESS_REGISTER,
+                .width = 8, .is_store = 1, .data_register = 1}};
+        skr_x64_fixed_cache_publish(first,pc,mem,sizeof mem,4,system,&lift,8);
+        lift = (SkrX64LiftResult){.status = USIR_STATUS_OK,
+            .end = SKR_X64_LIFT_INSTRUCTION_LIMIT, .bytes_consumed = 2,
+            .instruction_count = 2, .stop_offset = 2,
+            .fallthrough_pc = pc + 2, .branch_pc = pc + 2};
+        skr_x64_fixed_cache_publish(second,pc,reg,sizeof reg,2,system,&lift,12);
+        memset(&lift, 0, sizeof lift);
+        int hit = -1;
+        assert(skr_x64_fixed_cache_select(slots,victim,pc,mem,sizeof mem,2,system,&hit)==first && hit);
+        assert(first->lift.status==USIR_STATUS_OK && first->lift.end==SKR_X64_LIFT_MEMORY_INSTRUCTION);
+        assert(first->lift.bytes_consumed==3 && first->lift.instruction_count==1 && first->lift.stop_opcode==0x48);
+        assert(first->lift.fallthrough_pc==pc+3 && first->lift.branch_pc==pc+3);
+        assert(first->lift.memory_access.width==8 && first->lift.memory_access.is_store==1);
+        assert(first->lift.memory_access.base_register==0 && first->lift.memory_access.index_register==SKR_X64_NO_ADDRESS_REGISTER && first->lift.memory_access.data_register==1);
+        assert(skr_x64_fixed_cache_select(slots,victim,pc,reg,sizeof reg,2,system,&hit)==second && hit);
+        assert(second->lift.end==SKR_X64_LIFT_INSTRUCTION_LIMIT && second->lift.instruction_count==2);
+        assert(second->lift.bytes_consumed==2 && second->lift.stop_offset==2 && second->lift.memory_access.width==0);
+        assert(!skr_x64_fixed_cache_match(second,pc,reg,sizeof reg,3,system));
+    }
+    puts("two-way independent lift metadata snapshot PASS");
+}
 #endif
 
 int main(void) {
@@ -128,6 +166,7 @@ int main(void) {
     verify_metadata_identity();
     verify_set_isolation();
     verify_metadata_boundaries();
+    verify_lift_snapshot();
 #endif
     static const uint8_t loop[] = {0xb9,10,0,0,0,0x31,0xc0,
         0x83,0xc0,1,0xff,0xc9,0x75,0xf9,0xc3};
