@@ -170,6 +170,53 @@ class SourceBoundaryTests(unittest.TestCase):
         for size in (1, 960):
             self.assertEqual(validate_x64_deferred(raw, size), raw)
 
+    def test_direct_deferred_identity_requires_builtin_strings(self):
+        class Plain(str):
+            pass
+
+        class Hooked(str):
+            __hash__ = str.__hash__
+
+            def __eq__(self, other):
+                raise AssertionError("text equality invoked")
+
+            def __ne__(self, other):
+                raise AssertionError("text inequality invoked")
+
+            def __len__(self):
+                raise AssertionError("text length invoked")
+
+        class Impostor:
+            def __ne__(self, other):
+                raise AssertionError("object inequality invoked")
+
+        raw = {"format": "skrillex.x64-neural-source-certificate.v1",
+               "status": "deferred", "reason": "partial-input",
+               "lift_status": "unsupported", "lift_end": 0,
+               "bytes_consumed": 0, "needs_more": 0, "stop_offset": 0,
+               "failing_usir_instruction": None}
+        for field in ("format", "status", "reason", "lift_status"):
+            for invalid in (Plain(raw[field]), Hooked(raw[field]), Impostor(),
+                            None, True, 1, b"text", ""):
+                with self.subTest(field=field, invalid_type=type(invalid)):
+                    changed = {**raw, field: invalid}
+                    with self.assertRaisesRegex(SourceCertificateError, "identity is invalid"):
+                        validate_x64_deferred(changed, 1)
+        for field in raw:
+            for key_type in (Plain, Hooked):
+                with self.subTest(key=field, key_type=key_type):
+                    changed = dict(raw)
+                    value = changed.pop(field)
+                    changed[key_type(field)] = value
+                    with self.assertRaisesRegex(SourceCertificateError, "unknown fields"):
+                        validate_x64_deferred(changed, 1)
+        for field in ("reason", "lift_status"):
+            with self.subTest(field=field):
+                self.assertEqual(validate_x64_deferred({**raw, field: "x" * 96}, 1)[field], "x" * 96)
+                with self.assertRaisesRegex(SourceCertificateError, "identity is invalid"):
+                    validate_x64_deferred({**raw, field: "x" * 97}, 1)
+        self.assertEqual(validate_x64_deferred(raw, 1), raw)
+
     def test_next_pc_must_remain_representable(self):
         maximum = (1 << 64) - 1
         last_valid_pc = maximum - len(ABSORPTION)
