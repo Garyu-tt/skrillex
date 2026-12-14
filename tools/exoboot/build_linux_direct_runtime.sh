@@ -12,6 +12,12 @@ readelf=${READELF:-aarch64-linux-gnu-readelf}
 mkdir -p "$out"
 
 image=linux-direct-elf4
+# Variant selectors are internal, not environment configuration.
+progress_define=""
+cache_mmu_define=""
+native_define=""
+cache_mmu_source=""
+native_sources=""
 fixed_cache_define=""
 case "$variant" in
     standard) ;;
