@@ -6,7 +6,9 @@ from __future__ import annotations
 
 import argparse
 from collections import Counter
+import os
 from pathlib import Path
+import stat
 import sys
 
 try:
@@ -320,8 +322,16 @@ def main(argv: list[str] | None = None) -> int:
         target = args.check or args.output
         assert target is not None
         if args.check:
-            if not target.is_file() or target.read_bytes() != rendered:
+            if not target.is_file():
                 raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
+            # Read only the expected bytes and one trailing byte; inspect the
+            # opened descriptor so a FIFO substituted after is_file cannot block.
+            with open(target, "rb", opener=lambda path, flags: os.open(
+                    path, flags | getattr(os, "O_NONBLOCK", 0))) as stream:
+                if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                    raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
+                if stream.read(len(rendered) + 1) != rendered:
+                    raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
         else:
             # Refuse special files and dangling links before alias resolution or writes.
             if (target.exists() or target.is_symlink()) and not target.is_file():
