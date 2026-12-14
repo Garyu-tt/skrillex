@@ -13,6 +13,11 @@ mkdir -p "$out"
 
 image=linux-direct-elf4
 fixed_cache_define=""
+# These are internal variant selectors, not environment overrides.
+progress_define=""
+cache_mmu_define=""
+native_define=""
+cache_mmu_source=""
 # Preserve native source paths as individual arguments, including spaces.
 set --
 case "$variant" in
