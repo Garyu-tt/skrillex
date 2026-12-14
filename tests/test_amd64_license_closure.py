@@ -436,7 +436,10 @@ class MakeDollarClosureTests(unittest.TestCase):
 class MakeLiteralClosureTests(unittest.TestCase):
     @unittest.skipUnless(os.name == 'posix', 'POSIX filenames')
     def test_compiler_dependency_names_are_not_shell_words(self):
-        names = ["it's.h", 'double"quote.h', "pair'quoted'.h", 'hash#.h', 'cost$ space.h', 'colon:.h', 'ordinary.h']
+        names = ["it's.h", 'double"quote.h', "pair'quoted'.h", 'hash#.h',
+                 'cost$ space.h', 'colon:.h', 'ordinary.h',
+                 'quoted"pair".h', "quoted' space'.h", 'quoted" space".h',
+                 "quoted'$ space'.h", 'quoted"$$ space".h']
         macros = subprocess.check_output(['cc', '-dM', '-E', '-x', 'c', '-'], input=b'')
         if b'#define __GNUC__ ' in macros and b'#define __clang__ ' not in macros:
             names += ['back\\slash.h', 'back\\ space.h', 'back\\#.h', 'tab\tfile.h']
