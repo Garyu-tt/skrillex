@@ -1723,8 +1723,64 @@ static void scalar_literal_shifts(void) {
     }
 }
 
+/* The immediate is stored as uint64_t even for i32. Its upper word must
+ * be discarded only for i32, never for i64 (where these counts are undefined).
+ * Check actual emission, not just interpreter results. */
+static void scalar_literal_count_upper_word(void) {
+    const UsirOpcode operations[] = {USIR_OP_SHL, USIR_OP_LSHR, USIR_OP_ASHR};
+    const uint64_t upper[] = {UINT64_C(0x100000000), UINT64_C(0x8000000000000000),
+                              UINT64_C(0xffffffff00000000)};
+    const unsigned counts[] = {0, 1, 31, 32, 63, 64};
+    for (unsigned bits = 32; bits <= 64; bits *= 2) {
+        UsirType type = usir_type_integer(bits);
+        for (size_t op = 0; op < sizeof operations / sizeof operations[0]; ++op)
+            for (size_t hi = 0; hi < sizeof upper / sizeof upper[0]; ++hi)
+                for (size_t c = 0; c < sizeof counts / sizeof counts[0]; ++c) {
+                    unsigned low = counts[c];
+                    UsirProgram program;
+                    usir_program_init(&program);
+                    UsirValue value = constant(&program, type, UINT64_C(0x8000000180000001));
+                    UsirValue shift = constant(&program, type, upper[hi] | low);
+                    finish(&program, binary(&program, operations[op], type, value, shift));
+                    uint8_t code[64];
+                    memset(code, 0xa5, sizeof code);
+                    SkrAarch64EmitResult result, probe;
+                    UsirMachine machine = {0};
+                    uint64_t reference = 0;
+                    UsirStatus expected = usir_execute(&program, &machine, &reference);
+                    SkrAarch64EmitStatus status = skr_aarch64_emit(&program, code, sizeof code, &result);
+                    assert(skr_aarch64_emit(&program, NULL, 0, &probe) == status);
+                    if (bits == 32 && low < 32) {
+                        assert(expected == USIR_STATUS_OK && status == SKR_AARCH64_EMIT_OK);
+                        assert(result.code_size >= 12 && result.code_size <= sizeof code &&
+                               result.code_size % 4 == 0 && probe.code_size == result.code_size);
+                        uint32_t word = read_le32(code + result.code_size - 12);
+#ifdef SKR_TEST_A57_SHIFT_ORACLE
+                        assert(word == read_le32(skr_a57_shift_words[op * 32 + low]));
+#endif
+                        assert((word & UINT32_C(0xffc003ff)) ==
+                               (UINT32_C(0x53000023) ^ (op == 2 ? UINT32_C(0x40000000) : 0)));
+                        assert(((word >> 16) & 63) == (op == 0 ? (-low & 31u) : low));
+                        assert(((word >> 10) & 63) == (op == 0 ? 31u - low : 31u));
+#if defined(__aarch64__) && defined(__linux__)
+                        assert(execute_generated(code, result.code_size) == reference);
+#endif
+                    } else {
+                        assert(expected == USIR_STATUS_UNDEFINED_VALUE);
+                        assert(status == SKR_AARCH64_EMIT_UNSUPPORTED_FORM);
+                        assert(result.code_size == 0 && probe.code_size == 0);
+                        assert(result.failing_opcode == operations[op] &&
+                               probe.failing_opcode == operations[op]);
+                        for (size_t j = 0; j < sizeof code; ++j) assert(code[j] == 0xa5);
+                    }
+                    usir_program_free(&program);
+                }
+    }
+}
+
 int main(void) {
     scalar_literal_shifts();
+    scalar_literal_count_upper_word();
     scalar_i32_fixture();
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);
