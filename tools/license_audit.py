@@ -7,7 +7,7 @@ import json
 import re
 import subprocess
 
-SPDX = re.compile(r"SPDX-License-Identifier:\s*([^\r\n*<>]+)")
+SPDX = re.compile(r"SPDX-License-Identifier:[ \t]*([^\r\n*<>]+)")
 NOTICE = re.compile(r"(?im)^.*(?:copyright\b|\(c\)\s*\d{4}).*$")
 
 def git(*args):
