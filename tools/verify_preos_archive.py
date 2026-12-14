@@ -143,6 +143,22 @@ def _verify_closed_symbols(obj):
                     raise ValueError("invalid closed ELF symbol extent")
 
 
+def check_data_descriptor(archive, item, boundary):
+    offset = item.header_offset
+    compressed, uncompressed, name_len, extra_len = struct.unpack_from("<IIHH", archive, offset + 18)
+    zip64 = (0xffffffff in (compressed, uncompressed) or
+             max(item.compress_size, item.file_size) >= 0xffffffff)
+    expected = struct.pack("<IQQ" if zip64 else "<III",
+                           item.CRC, item.compress_size, item.file_size)
+    start = offset + 30 + name_len + extra_len + item.compress_size
+    end = min(boundary, len(archive))
+    if start + len(expected) <= end:
+        actual = archive[start:min(end, start + len(expected) + 4)]
+        if actual.startswith(expected) or actual == b"PK\x07\x08" + expected:
+            return
+    raise ValueError("inconsistent diagnostic ZIP data descriptor")
+
+
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
     object_name = CLOSED_OBJECT if closed else OBJECT
     payloads = (PAYLOADS - {OBJECT}) | {object_name}
@@ -163,6 +179,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             raise ValueError("unexpected or duplicate archive members")
         if sum(i.file_size for i in infos) > MAX_CONTENTS:
             raise ValueError("archive contents exceed the diagnostic size limit")
+        offsets = sorted(item.header_offset for item in infos)
+        boundaries = dict(zip(offsets, offsets[1:] + [bundle.start_dir]))
         for item in infos:
             if item.is_dir() or item.flag_bits & 1:
                 raise ValueError("expected unencrypted diagnostic members")
@@ -183,8 +201,10 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             if flags != item.flag_bits or method != item.compress_type:
                 raise ValueError("inconsistent diagnostic ZIP local header")
             # When bit 3 is clear, the local CRC is authoritative too. ZIP64
-            # changes size fields, not CRC. Descriptor-mode CRC is deferred.
-            if not flags & 8:
+            # changes size fields, not CRC. Streaming entries use a descriptor.
+            if flags & 8:
+                check_data_descriptor(archive, item, boundaries[offset])
+            else:
                 crc, = struct.unpack_from("<I", archive, offset + 14)
                 if crc != item.CRC:
                     raise ValueError("inconsistent diagnostic ZIP local CRC")
