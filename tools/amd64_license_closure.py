@@ -61,7 +61,7 @@ def dependency_names(deps):
             if word:
                 names.append("".join(word))
                 word.clear()
-        elif c == "$" and rest[i:i+2] == "$":
+        elif c == "$" and rest[i:i+2] == "$$":
             word.append("$")
             i += 1
         else:
