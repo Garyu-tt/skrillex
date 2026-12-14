@@ -323,6 +323,13 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "propose":
+            # Never replace the source graph with its proof, including aliases.
+            try:
+                aliases_input = args.out.samefile(args.graph)
+            except FileNotFoundError:
+                aliases_input = False
+            if aliases_input:
+                raise RewriteError("output aliases the input graph")
             record = propose_rewrite(parse_graph(read_json(args.graph)))
             if record is None:
                 print("no verified improvement within the candidate bounds")
