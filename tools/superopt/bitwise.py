@@ -319,6 +319,21 @@ def write_record(path: Path, record: object) -> None:
             temp.unlink(missing_ok=True)
 
 
+def _require_distinct_output(source: Path, output: Path) -> None:
+    """Do not replace the input graph through a stable path or inode alias."""
+    try:
+        if source.resolve() == output.resolve():
+            raise RewriteError("rewrite output must not alias the input graph")
+    except RuntimeError as error:
+        raise RewriteError("cannot resolve rewrite input/output paths") from error
+    try:
+        aliases = source.samefile(output)
+    except FileNotFoundError:
+        aliases = False
+    if aliases:
+        raise RewriteError("rewrite output must not alias the input graph")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     subs = parser.add_subparsers(dest="command", required=True)
@@ -330,6 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         if args.command == "propose":
+            _require_distinct_output(args.graph, args.out)
             record = propose_rewrite(parse_graph(read_json(args.graph)))
             if record is None:
                 print("no verified improvement within the candidate bounds")
