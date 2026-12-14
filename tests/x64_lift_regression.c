@@ -1015,7 +1015,7 @@ static void check_system_flat_dword_or(UsirProgram *program) {
     assert(result.needs_more && !result.instruction_count);
     assert(skr_x64_lift_block(code, sizeof code, pc, program, &result) ==
            USIR_STATUS_UNSUPPORTED);
-    const uint8_t rejected[][3] = {{0xf0, 0x09, 0x08}, {0x64, 0x09, 0x08}, {0x40, 0x09, 0x08}};
+    const uint8_t rejected[][3] = {{0xf0, 0x09, 0x08}, {0x64, 0x09, 0x08}, {0xf3, 0x09, 0x08}};
     for (size_t i = 0; i < sizeof rejected / sizeof rejected[0]; ++i) {
         assert(skr_x64_lift_system_block(rejected[i], sizeof rejected[i], pc, 1, program,
                                          &result) == USIR_STATUS_UNSUPPORTED);
@@ -1027,6 +1027,22 @@ static void check_system_flat_dword_or(UsirProgram *program) {
     assert(result.memory_access.width == 4 && result.memory_access.is_store &&
            result.memory_access.is_read_modify_write && result.memory_access.is_ram_only &&
            !result.memory_access.is_read_only_alu && result.memory_access.data_register == 1);
+    const uint8_t replay[] = {0x41, 0x09, 0x44, 0x24, 0x28};
+    const uint64_t replay_pc = UINT64_C(0xffffffff811cc49a);
+    for (size_t n = 1; n < sizeof replay; ++n) {
+        assert(skr_x64_lift_system_block(replay, n, replay_pc, 1, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && !result.instruction_count);
+    }
+    assert(skr_x64_lift_block(replay, sizeof replay, replay_pc, program, &result) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(skr_x64_lift_system_block(replay, sizeof replay, replay_pc, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.instruction_count == 1 && result.bytes_consumed == sizeof replay);
+    assert(result.memory_access.width == 4 && result.memory_access.is_store &&
+           result.memory_access.is_read_modify_write && result.memory_access.is_ram_only &&
+           !result.memory_access.is_read_only_alu && result.memory_access.data_register == 0 &&
+           result.memory_access.base_register == 12);
 }
 
 static void check_system_qword_rol_cl(UsirProgram *program) {

@@ -1111,6 +1111,81 @@ static void verify_memory_byte_register_or(SkrX64RunMode mode) {
     }
 }
 
+static void verify_memory_rex_dword_or(SkrX64RunMode mode) {
+    const uint8_t replay[] = {0x41, 0x09, 0x44, 0x24, 0x28}; /* OR [R12+0x28],EAX */
+    const uint64_t rip = CODE_VA + OR_BYTE_MEMORY;
+    const uint64_t address = DATA_VA + DATA_OFFSET, slot = DATA_PA + DATA_OFFSET;
+    const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const uint64_t before = UINT64_C(0xfedcba9800000001);
+    const uint64_t after = before | UINT64_C(0x80000002);
+    const uint64_t canary = UINT64_C(0x1122334455667788);
+    Fixture f;
+    init_fixture(&f);
+    SkrMachine *m = &f.machine;
+    for (unsigned k = 0; k <= 8; ++k) {
+        const unsigned rex = k == 8 ? 0 : k;
+        const uint8_t indexed[] = {(uint8_t)(0x40 | rex), 0x09, 0x54, 0x4c, 0x28};
+        memcpy(f.control + OR_BYTE_MEMORY, k == 8 ? replay : indexed, sizeof replay);
+        write64(m, leaf_address(DATA_VA), leaf);
+        write64(m, slot, before);
+        write64(m, slot + 8, canary);
+        SkrX64SystemState initial = initial_state(0, rip);
+        initial.rflags = ALU_INITIAL_RFLAGS;
+        const unsigned base = k == 8 || (rex & 1u) ? 12u : 4u;
+        const unsigned index = rex & 2u ? 9u : 1u;
+        const unsigned data = k == 8 ? 0u : (rex & 4u ? 10u : 2u);
+        initial.registers[base] = address - 0x28;
+        if (k != 8) {
+            initial.registers[index] = 3;
+            initial.registers[base] -= 2 * initial.registers[index];
+        }
+        initial.registers[data] = UINT64_C(0x9876321180000002);
+        SkrX64SystemState state = initial;
+        SkrX64RunResult result;
+        assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + sizeof replay &&
+               result.memory_address == address && result.memory_width == 4);
+        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+        assert(read64(m, slot) == after && read64(m, slot + 8) == canary);
+        assert_byte_logic_flags(&state, 0x84);
+        assert(read64(m, leaf_address(DATA_VA)) == (leaf | PTE_ACCESSED | PTE_DIRTY));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    /* The exact R12 encoding must preserve both pages before the write preflight succeeds. */
+    memcpy(f.control + OR_BYTE_MEMORY, replay, sizeof replay);
+    const uint64_t split = USER_DATA_VA - 2;
+    const uint64_t low = UINT64_C(0x0001a5a5a5a5a5a5), high = UINT64_C(0x5a5a5a5a5a5a0004);
+    const uint64_t low_slot = DATA_PA + PAGE_SIZE - 8;
+    const uint64_t high_leaf = USER_DATA_PA | PTE_PRESENT;
+    write64(m, leaf_address(DATA_VA), leaf);
+    write64(m, leaf_address(USER_DATA_VA), high_leaf);
+    write64(m, low_slot, low);
+    write64(m, USER_DATA_PA, high);
+    SkrX64SystemState initial = initial_state(0, rip);
+    initial.registers[12] = split - 0x28;
+    initial.registers[0] = UINT64_C(0x9badbfff80010002);
+    initial.rflags = ALU_INITIAL_RFLAGS;
+    SkrX64SystemState state = initial;
+    assert(verify_page_fault(&f, &state, USER_DATA_VA, SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE,
+                             mode) == 4);
+    assert(state.defined_flags == initial.defined_flags);
+    assert(read64(m, low_slot) == low && read64(m, USER_DATA_PA) == high);
+    assert(read64(m, leaf_address(DATA_VA)) == leaf);
+    assert(read64(m, leaf_address(USER_DATA_VA)) == high_leaf);
+
+    write64(m, leaf_address(USER_DATA_VA), high_leaf | PTE_WRITE);
+    state = initial;
+    SkrX64RunResult result;
+    assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && result.memory_address == split &&
+           result.memory_width == 4 && state.rip == rip + sizeof replay);
+    assert(read64(m, low_slot) == UINT64_C(0x0003a5a5a5a5a5a5));
+    assert(read64(m, USER_DATA_PA) == UINT64_C(0x5a5a5a5a5a5a8005));
+    assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+    assert_byte_logic_flags(&state, 0x84);
+}
+
 static void verify_memory_flat_dword_or(SkrX64RunMode mode) {
     const uint8_t opcode[] = {0x09, 0x08}; /* OR [RAX],ECX */
     const uint64_t rip = CODE_VA + OR_BYTE_MEMORY;
@@ -4025,6 +4100,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_byte_immediate_xor(mode);
     verify_memory_byte_immediate_add(mode);
     verify_memory_flat_dword_or(mode);
+    verify_memory_rex_dword_or(mode);
     verify_memory_qword_register_logic(mode, 0);
     verify_memory_qword_register_logic(mode, 1);
     verify_locked_memory_byte_or(mode);
@@ -4089,6 +4165,7 @@ int main(void) {
     puts("AMD64 System qword BTS register: 320 bit/flags cases and alias: PASS");
     puts("AMD64 System qword ROL CL: 3072 bit/flag cases and alias: PASS");
     puts("AMD64 System flat dword OR: split RAM, precise faults and no MMIO: PASS");
+    puts("AMD64 System REX dword OR: B/R/X selectors, pinned R12 form and checked split RAM: PASS");
     puts("AMD64 System LOCK ADD qword imm8: sign extension, checked split RAM and no MMIO: PASS");
     puts("AMD64 byte AND from read-only RAM, flags and partial register preservation: PASS");
     puts("AMD64 register XOR from checked read-only RAM, flags and precise faults: PASS");
