@@ -188,6 +188,38 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
                 crc, = struct.unpack_from("<I", archive, offset + 14)
                 if crc != item.CRC:
                     raise ValueError("inconsistent diagnostic ZIP local CRC")
+                compressed, uncompressed, name_len, extra_len = struct.unpack_from("<IIHH", archive, offset + 18)
+                expected = (item.file_size, item.compress_size)
+                sizes = [uncompressed, compressed]
+                if 0xffffffff in sizes:
+                    pos = offset + 30 + name_len
+                    end = pos + extra_len
+                    if end > len(archive):
+                        raise ValueError("invalid diagnostic ZIP64 local sizes")
+                    found = False
+                    while pos < end:
+                        if end - pos < 4:
+                            raise ValueError("invalid diagnostic ZIP64 local sizes")
+                        tag, length = struct.unpack_from("<HH", archive, pos)
+                        pos += 4
+                        if length > end - pos:
+                            raise ValueError("invalid diagnostic ZIP64 local sizes")
+                        if tag == 1:
+                            if found:
+                                raise ValueError("invalid diagnostic ZIP64 local sizes")
+                            found = True
+                            cursor = pos
+                            for index, size in enumerate(sizes):
+                                if size == 0xffffffff:
+                                    if cursor + 8 > pos + length:
+                                        raise ValueError("invalid diagnostic ZIP64 local sizes")
+                                    sizes[index], = struct.unpack_from("<Q", archive, cursor)
+                                    cursor += 8
+                        pos += length
+                    if not found:
+                        raise ValueError("invalid diagnostic ZIP64 local sizes")
+                if tuple(sizes) != expected:
+                    raise ValueError("inconsistent diagnostic ZIP local sizes")
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
