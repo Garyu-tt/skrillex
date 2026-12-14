@@ -254,6 +254,41 @@ class LicenseAudit(unittest.TestCase):
                     self.assertEqual(report["files"][0]["git_authors"], expected)
                     self.assertEqual(report["revision"], ref)
 
+    def test_root_author_is_not_hidden_by_git_log_config(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "user.name", "Initial")
+            (root / "source.txt").write_text("first\n", encoding="utf-8")
+            (root / "root-only.txt").write_text("root\n", encoding="utf-8")
+            git("add", "--", ".")
+            git("commit", "-qm", "root")
+            git("config", "user.name", "Second")
+            (root / "source.txt").write_text("second\n", encoding="utf-8")
+            git("add", "--", "source.txt")
+            git("commit", "-qm", "second")
+            ref = git("rev-parse", "HEAD").decode().strip()
+            expected = {"root-only.txt": ["Initial <fixture@example.invalid>"],
+                        "source.txt": ["Initial <fixture@example.invalid>", "Second <fixture@example.invalid>"]}
+            for setting in ("true", "false"):
+                with self.subTest(setting=setting):
+                    git("config", "log.showRoot", setting)
+                    raw = git("log", "--follow", "-z", "--format=%an", ref, "--", "source.txt")
+                    self.assertEqual(raw, b"Second\0Initial\0" if setting == "true" else b"Second\0")
+                    report = json.loads(subprocess.check_output(
+                        [sys.executable, str(AUDIT), "--ref", ref], cwd=root, env=env))
+                    self.assertEqual({item["path"]: item["git_authors"] for item in report["files"]}, expected)
+                    self.assertEqual(report["revision"], ref)
+                    self.assertEqual(git("config", "log.showRoot").decode().strip(), setting)
+
 
 if __name__ == "__main__":
     unittest.main()
