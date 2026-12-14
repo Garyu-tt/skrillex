@@ -145,13 +145,18 @@ def _verify_closed_symbols(obj):
 
 def check_extra_framing(extra, diagnostic):
     pos = 0
+    seen_zip64 = False
     while pos < len(extra):
         if len(extra) - pos < 4:
             raise ValueError(diagnostic)
-        _, length = struct.unpack_from("<HH", extra, pos)
+        tag, length = struct.unpack_from("<HH", extra, pos)
         pos += 4
         if length > len(extra) - pos:
             raise ValueError(diagnostic)
+        if tag == 1:
+            if seen_zip64:
+                raise ValueError(diagnostic + ": duplicate ZIP64")
+            seen_zip64 = True
         pos += length
 
 
