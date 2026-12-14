@@ -54,7 +54,7 @@ def audit(ref):
                           "--format=%an <%ae>",
                           commit, "--", path)
             record["git_authors"] = sorted(set(authors.decode(
-                "utf-8", "replace").splitlines()))
+                "utf-8", "replace").split("\n")[:-1]))
         result.append(record)
     return {"revision": commit, "files": result,
             "warning": "Git metadata and SPDX strings do not establish copyright ownership."}
