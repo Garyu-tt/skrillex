@@ -318,3 +318,68 @@ class ImmediateOracleTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "invalid immediate read records"):
                             verify(forms)
                     run.assert_not_called()
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_late_tool_errors_withhold_all_evidence(self):
+        real_run = subprocess.run
+        for tool in ("as", "objcopy"):
+            for case in (2, 28):
+                for error in (subprocess.CalledProcessError, subprocess.TimeoutExpired):
+                    with self.subTest(tool=tool, case=case, error=error.__name__):
+                        calls, paths = [], []
+
+                        def run(command, **kwargs):
+                            current = command[0]
+                            calls.append(current)
+                            path = Path(command[3] if current == "as" else command[-1])
+                            paths.append(path)
+                            if current == tool and calls.count(tool) == case:
+                                path.write_bytes(b"partial")
+                                if error is subprocess.CalledProcessError:
+                                    raise error(7, command)
+                                raise error(command, kwargs["timeout"])
+                            return real_run(command, **kwargs)
+
+                        with patch("check_immediate_bytes.subprocess.run", side_effect=run), \
+                                contextlib.redirect_stdout(io.StringIO()) as output:
+                            with self.assertRaises(error):
+                                verify(fixture())
+                        self.assertEqual(calls, ["as", "objcopy"] * (case - 1) +
+                                         (["as"] if tool == "as" else ["as", "objcopy"]))
+                        self.assertEqual(output.getvalue(), "")
+                        self.assertTrue(all(not path.parent.exists() for path in paths))
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_cleanup_failure_withholds_all_evidence(self):
+        import tempfile
+        real_directory = tempfile.TemporaryDirectory
+        real_run = subprocess.run
+        for fail_cleanup in (False, True):
+            with self.subTest(fail_cleanup=fail_cleanup):
+                calls, paths = [], []
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    class ObservedDirectory(real_directory):
+                        def __exit__(self, *args):
+                            self_test.assertEqual(output.getvalue(), "")
+                            result = super().__exit__(*args)
+                            if fail_cleanup:
+                                raise OSError("injected cleanup failure")
+                            return result
+
+                    self_test = self
+
+                    def run(command, **kwargs):
+                        calls.append(command[0])
+                        paths.append(Path(command[3] if command[0] == "as" else command[-1]))
+                        return real_run(command, **kwargs)
+
+                    with patch("check_immediate_bytes.tempfile.TemporaryDirectory", ObservedDirectory), \
+                            patch("check_immediate_bytes.subprocess.run", side_effect=run):
+                        if fail_cleanup:
+                            with self.assertRaisesRegex(OSError, "injected cleanup failure"):
+                                verify(fixture())
+                        else:
+                            verify(fixture())
+                self.assertEqual(calls, ["as", "objcopy"] * 28)
+                self.assertTrue(all(not path.parent.exists() for path in paths))
+                self.assertEqual(len(output.getvalue().splitlines()), 0 if fail_cleanup else 28)
