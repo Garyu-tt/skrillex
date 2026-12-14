@@ -7,6 +7,8 @@ import io
 import os
 from pathlib import Path
 import struct
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -349,22 +351,39 @@ class SpirvComputeTranslationTests(unittest.TestCase):
             output.write_text("old glsl", encoding="utf-8")
             os.mkfifo(module)
             argv = [str(module), "--glsl", str(output), "--spirv-val", "spirv-val"]
-            with mock.patch.object(spirv_compute, "_run") as runner:
-                with redirect_stderr(io.StringIO()) as errors:
-                    self.assertEqual(spirv_compute.main(argv), 1)
-                self.assertIn("regular file", errors.getvalue())
-                with mock.patch.object(Path, "is_file", return_value=True), \
-                        redirect_stderr(io.StringIO()) as errors:
-                    self.assertEqual(spirv_compute.main(argv), 1)
-                self.assertIn("regular file", errors.getvalue())
-                runner.assert_not_called()
-                self.assertEqual(output.read_text(encoding="utf-8"), "old glsl")
-                module.unlink()
-                module.write_bytes(fixture_module())
-                with redirect_stdout(io.StringIO()):
-                    self.assertEqual(spirv_compute.main(argv), 0)
-                runner.assert_called_once()
-                self.assertIn("spirv_output.words", output.read_text(encoding="utf-8"))
+            # A broken reader can block indefinitely on a FIFO with no writer.
+            # Bound both the direct and simulated path-race regression externally.
+            probe = """
+from contextlib import nullcontext
+from pathlib import Path
+import sys
+from unittest import mock
+from tools.shader import spirv_compute
+race = sys.argv[1] == "race"
+patch = mock.patch.object(Path, "is_file", return_value=True) if race else nullcontext()
+with patch, mock.patch.object(spirv_compute, "_run") as runner:
+    status = spirv_compute.main(sys.argv[2:])
+    runner.assert_not_called()
+raise SystemExit(status)
+"""
+            for variant in ("direct", "race"):
+                with self.subTest(variant=variant):
+                    result = subprocess.run(
+                        [sys.executable, "-c", probe, variant, *argv],
+                        cwd=Path(__file__).resolve().parents[2],
+                        capture_output=True, text=True, timeout=10, check=False)
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn("regular file", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(output.read_text(encoding="utf-8"), "old glsl")
+            module.unlink()
+            module.write_bytes(fixture_module())
+            with mock.patch.object(spirv_compute, "_run") as runner, \
+                    redirect_stdout(io.StringIO()):
+                self.assertEqual(spirv_compute.main(argv), 0)
+            runner.assert_called_once()
+            self.assertIn("spirv_output.words", output.read_text(encoding="utf-8"))
 
     def test_cli_refuses_directory_before_validation(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
