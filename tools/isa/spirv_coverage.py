@@ -320,7 +320,12 @@ def main(argv: list[str] | None = None) -> int:
         target = args.check or args.output
         assert target is not None
         if args.check:
-            if not target.is_file() or target.read_bytes() != rendered:
+            if not target.is_file():
+                raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
+            # Only the expected report and one trailing byte are needed.
+            with target.open("rb") as stream:
+                actual = stream.read(len(rendered) + 1)
+            if actual != rendered:
                 raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
         else:
             # Refuse special files and dangling links before alias resolution or writes.
