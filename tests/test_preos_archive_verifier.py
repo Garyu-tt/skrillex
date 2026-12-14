@@ -293,6 +293,23 @@ class VerifyPreOSArchive(unittest.TestCase):
                     _verify_closed_symbols(obj)
         _verify_closed_symbols(elf_fixture(with_symbols=True))
 
+    def test_closed_symbol_reserved_index_domain(self):
+        # Only ABS and COMMON are supported outside the actual section table.
+        # SHN_XINDEX and processor/OS-reserved indices are not this profile's ABI.
+        original = elf_fixture(with_symbols=True)
+        shoff, = struct.unpack_from("<Q", original, 40)
+        symoff, = struct.unpack_from("<Q", original, shoff + 3 * 64 + 24)
+        for index in (0, 1, 4, 0xfefe, 0xfeff, *range(0xff00, 0x10000)):
+            with self.subTest(index=index):
+                obj = bytearray(original)
+                struct.pack_into("<H", obj, symoff + 24 + 6, index)
+                if index in (1, 0xfff1, 0xfff2):
+                    _verify_closed_symbols(obj)
+                else:
+                    error = "undefined symbol" if index == 0 else "unsupported symbol section index"
+                    with self.assertRaisesRegex(ValueError, error):
+                        _verify_closed_symbols(obj)
+
     def test_closed_section_name_table_index(self):
         for index in (0, 2, 1, 3, 4, 0xffff):
             with self.subTest(index=index):
