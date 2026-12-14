@@ -54,13 +54,37 @@ static void verify_fixed_session(void)
     assert(skr_x64_fixed_session_run(&session,&fixture.machine,&fixture.config,
         &system,CODE_VA,PAGE,&state,1,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(state.registers[0]==77 && result.cache_hits==1);
+#ifdef SKR_X64_NATIVE_PROFILE
+    uint8_t wire[SKR_PROFILE_WIRE_BYTES+1];
+    memset(wire,0xa5,sizeof wire);
+    assert(!skr_x64_fixed_session_profile(&stranger,wire,sizeof wire));
+    assert(!skr_x64_fixed_session_profile(&session,wire,SKR_PROFILE_WIRE_BYTES-1));
+    assert(wire[0]==0xa5);
+    assert(skr_x64_fixed_session_profile(&session,wire,sizeof wire)==SKR_PROFILE_WIRE_BYTES);
+    assert(wire[0]==0x53 && wire[1]==0x46 && wire[2]==0x50 && wire[3]==0x31);
+    assert(wire[4]==1 && wire[8]==136 && wire[136]==0xa5);
+    assert(wire[16]==130 && wire[24]==130 && wire[32]==130);
+    assert(wire[40]==128 && wire[48]==128 && wire[56]==2);
+    assert(wire[64]==2 && wire[80]==1 && wire[88]==2 && wire[96]==128);
+    assert(wire[104]==1 && wire[120]==1);
+    assert(skr_x64_fixed_cache_acquire(&session.call));
+    assert(!skr_x64_fixed_session_profile(&session,wire,sizeof wire));
+    skr_x64_fixed_cache_release(&session.call);
+#endif
     assert(skr_x64_fixed_session_end(&session));
+#ifdef SKR_X64_NATIVE_PROFILE
+    assert(!skr_x64_fixed_session_profile(&session,wire,sizeof wire));
+#endif
     assert(!skr_x64_fixed_session_end(&session));
     state=initial;
     assert(skr_x64_fixed_session_run(&session,&fixture.machine,&fixture.config,
         &system,CODE_VA,PAGE,&state,1,&result)==SKR_X64_RUN_EXECUTION_FAILED);
     assert(!result.instructions);
     assert(skr_x64_fixed_session_begin(&stranger));
+#ifdef SKR_X64_NATIVE_PROFILE
+    assert(skr_x64_fixed_session_profile(&stranger,wire,sizeof wire)==SKR_PROFILE_WIRE_BYTES);
+    for(unsigned i=12;i<SKR_PROFILE_WIRE_BYTES;i++)assert(wire[i]==0);
+#endif
     state=initial;
     assert(skr_x64_fixed_session_run(&stranger,&fixture.machine,&fixture.config,
         &system,CODE_VA,PAGE,&state,1,&result)==SKR_X64_RUN_BUDGET_EXHAUSTED);
