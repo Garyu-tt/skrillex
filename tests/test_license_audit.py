@@ -226,6 +226,34 @@ class LicenseAudit(unittest.TestCase):
                         git("config", "--unset", "i18n.logOutputEncoding")
             self.assertEqual(inventory(original), expected)
 
+    def test_author_boundaries_and_encoding_together(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            names = ["\u00c9lodie\u2028Research", "Second\u0085Author", "Ordinary"]
+            for index, name in enumerate(names):
+                git("config", "user.name", name)
+                (root / "source.txt").write_text(f"revision {index}\n", encoding="utf-8")
+                git("add", "--", "source.txt")
+                git("commit", "-qm", f"revision {index}")
+            ref = git("rev-parse", "HEAD").decode().strip()
+            expected = sorted(f"{name} <fixture@example.invalid>" for name in names)
+            for encoding in ("UTF-8", "ISO-8859-1"):
+                with self.subTest(encoding=encoding):
+                    git("config", "i18n.logOutputEncoding", encoding)
+                    report = json.loads(subprocess.check_output(
+                        [sys.executable, str(AUDIT), "--ref", ref], cwd=root, env=env))
+                    self.assertEqual(report["files"][0]["git_authors"], expected)
+                    self.assertEqual(report["revision"], ref)
+
 
 if __name__ == "__main__":
     unittest.main()
