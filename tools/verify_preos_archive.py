@@ -5,6 +5,7 @@
 import argparse
 import hashlib
 import io
+import os
 from pathlib import Path
 import re
 import stat
@@ -314,6 +315,22 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
     return hashes[object_name]
 
 
+def _open_regular_archive(path, flags):
+    # Preserve ordinary symlinks to regular archives, but refuse special files.
+    # On POSIX, nonblocking open also prevents a FIFO substituted after stat
+    # from hanging before the descriptor's type can be checked.
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        raise ValueError("expected a regular diagnostic archive file")
+    fd = os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("expected a regular diagnostic archive file")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("zip", type=Path, metavar="ZIP")
@@ -324,7 +341,7 @@ def main():
                         help="select the separate closed AMD64-only plain-RAM A57 archive")
     args = parser.parse_args()
     try:
-        with args.zip.open("rb") as source:
+        with open(args.zip, "rb", opener=_open_regular_archive) as source:
             digest = verify(source.read(MAX_ZIP + 1), args.sha256, args.source_head,
                             built_commit=args.built_commit, closed=args.closed)
     except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile) as error:
