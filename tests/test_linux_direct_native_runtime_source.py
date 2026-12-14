@@ -33,7 +33,7 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
         self.assertNotIn("SKR_X64_RUN_REFERENCE, &result", self.runner)
 
     def test_native_variant_is_heapless_borrowed_and_not_reference_only(self):
-        case = self.script.split("cache-native|cache-native-fixed)", 1)[1].split(";;", 1)[0]
+        case = self.script.split("cache-native|cache-native-fixed|cache-native-profile)", 1)[1].split(";;", 1)[0]
         self.assertIn("image=linux-direct-elf4-native-v4", case)
         self.assertIn("native_define=-DSKR_LINUX_DIRECT_NATIVE=1", case)
         self.assertIn("linux_direct_cache_mmu.c", case)
@@ -57,14 +57,28 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
 
     def test_fixed_cache_variant_is_explicit_and_separate(self):
         self.assertIn('fixed_cache_define=""', self.script)
-        case = self.script.split("cache-native|cache-native-fixed)", 1)[1].split(";;", 1)[0]
+        case = self.script.split("cache-native|cache-native-fixed|cache-native-profile)", 1)[1].split(";;", 1)[0]
         self.assertEqual(case.count("-DSKR_X64_NATIVE_FIXED_CACHE=1"), 1)
-        branch = case.split('if [ "$variant" = cache-native-fixed ]; then', 1)[1].split("\n        fi", 1)[0]
+        branch = case.split('if [ "$variant" = cache-native-fixed ] || [ "$variant" = cache-native-profile ]; then', 1)[1].split("\n        fi", 1)[0]
         self.assertIn("image=linux-direct-elf4-native-fixed-cache", branch)
         self.assertIn("-DSKR_X64_NATIVE_FIXED_CACHE=1", branch)
         self.assertIn("-mno-outline-atomics", branch)
         self.assertIn("sh tests/check_x64_native_fixed_cache.sh", self.workflow)
         self.assertIn("2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077", self.workflow)
+
+    def test_profile_variant_is_explicit_and_terminal_extension_is_separate(self):
+        case = self.script.split("cache-native|cache-native-fixed|cache-native-profile)", 1)[1].split(";;", 1)[0]
+        profile = case.split('if [ "$variant" = cache-native-profile ]; then', 1)[1].split("\n        fi", 1)[0]
+        self.assertEqual(case.count("-DSKR_X64_NATIVE_PROFILE=1"), 1)
+        self.assertIn("image=linux-direct-elf4-native-profile", profile)
+        self.assertIn("-DSKR_X64_NATIVE_PROFILE=1", profile)
+        self.assertIn("SKR_LD_PROFILE_OFFSET 0x400u", self.header)
+        self.assertIn("SKR_LD_PROFILE_WORDS 40u", self.header)
+        self.assertIn("SKR_LINUX_DIRECT_STOP_WORD = 136", self.header)
+        runtime = (ROOT / "tools/exoboot/linux_direct_runtime.c").read_text()
+        self.assertLess(runtime.rindex("publish_profile(mailbox"), runtime.rindex("publish_and_clean_stop(mailbox)"))
+        self.assertIn("!skr_linux_direct_report_passed(report)", runtime)
+        self.assertIn("native-profile-unqualified", self.workflow)
 
     def test_native_backend_and_mmu_share_exact_arena_geometry(self):
         self.assertIn("SKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u",
