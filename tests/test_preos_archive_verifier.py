@@ -68,6 +68,35 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_distinguish_pinned_and_unpinned_built_commit(self):
+        valid = "abcdef0123456789abcdef0123456789abcdef01"
+        invalid = (None, "", valid[:-1], valid + "0", valid.upper(),
+                   "g" + valid[1:], " " + valid[1:], valid[:-1] + " ")
+        for closed in (False, True):
+            for built in invalid:
+                archive, _ = fixture(built=built, closed=closed)
+                for expected in (None, BUILT):
+                    with self.subTest(closed=closed, built=built, expected=expected):
+                        with self.assertRaisesRegex(ValueError, "^invalid build metadata: BUILT_COMMIT$"):
+                            verify(archive, sha256(archive), HEAD,
+                                   built_commit=expected, closed=closed)
+            for built in (valid, BUILT):
+                archive, digest = fixture(built=built, closed=closed)
+                for expected in (None, built):
+                    with self.subTest(closed=closed, built=built, expected=expected):
+                        self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                                built_commit=expected, closed=closed), digest)
+                with self.subTest(closed=closed, built=built, expected=HEAD):
+                    with self.assertRaisesRegex(ValueError, "^unexpected build metadata: BUILT_COMMIT$"):
+                        verify(archive, sha256(archive), HEAD,
+                               built_commit=HEAD, closed=closed)
+            archive, _ = fixture(closed=closed)
+            for expected in invalid[1:]:
+                with self.subTest(closed=closed, invalid_expected=expected):
+                    with self.assertRaisesRegex(ValueError, "^expected built commit must be a full Git SHA$"):
+                        verify(archive, sha256(archive), HEAD,
+                               built_commit=expected, closed=closed)
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
