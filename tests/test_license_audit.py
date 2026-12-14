@@ -62,5 +62,57 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(report["revision"], git("rev-parse", "HEAD").decode().strip())
 
 
+    def test_annotated_tag_pins_bytes_paths_and_author_history(self):
+        import hashlib
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "tag.gpgsign", "false")
+            git("config", "user.name", "Original")
+            old = b"# SPDX-License-Identifier: MIT\noriginal\n"
+            new = b"# SPDX-License-Identifier: BSD-2-Clause\nchanged\n"
+            file = root / "source.txt"
+            file.write_bytes(old)
+            git("add", "--", "source.txt")
+            git("commit", "-qm", "original")
+            revision = git("rev-parse", "HEAD").decode().strip()
+            blob = git("rev-parse", "HEAD:source.txt").decode().strip()
+            git("tag", "-a", "release-fixture", "-m", "release")
+            git("config", "user.name", "Later")
+            file.write_bytes(new)
+            (root / "later.txt").write_bytes(b"later\n")
+            git("add", "--", ".")
+            git("commit", "-qm", "later")
+            file.write_bytes(b"uncommitted\n")
+            for ref in (revision, "release-fixture"):
+                with self.subTest(ref=ref):
+                    report = json.loads(subprocess.check_output(
+                        [sys.executable, str(AUDIT), "--ref", ref], cwd=root, env=env))
+                    self.assertEqual(report["revision"], revision)
+                    self.assertEqual(len(report["files"]), 1)
+                    item = report["files"][0]
+                    self.assertEqual(item["path"], "source.txt")
+                    self.assertEqual(item["object"], blob)
+                    self.assertEqual(item["sha256"], hashlib.sha256(old).hexdigest())
+                    self.assertEqual(item["bytes"], len(old))
+                    self.assertEqual(item["spdx"], ["MIT"])
+                    self.assertEqual(item["git_authors"], ["Original <fixture@example.invalid>"])
+                    self.assertEqual(item["review"], "unverified")
+            head = json.loads(subprocess.check_output([sys.executable, str(AUDIT)], cwd=root, env=env))
+            records = {item["path"]: item for item in head["files"]}
+            self.assertEqual(set(records), {"source.txt", "later.txt"})
+            self.assertEqual(records["source.txt"]["sha256"], hashlib.sha256(new).hexdigest())
+            self.assertEqual(records["source.txt"]["git_authors"],
+                             ["Later <fixture@example.invalid>", "Original <fixture@example.invalid>"])
+
+
 if __name__ == "__main__":
     unittest.main()
