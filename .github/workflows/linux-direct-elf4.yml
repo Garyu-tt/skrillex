@@ -13,6 +13,13 @@ on:
       - 'tests/linux_direct_cache_mmu_regression.c'
       - 'tests/test_linux_direct_progress_source.py'
       - 'tests/test_linux_direct_cache_mmu_source.py'
+      - 'tests/check_linux_direct_native_replay.sh'
+      - 'tests/check_linux_direct_native_runtime_contracts.sh'
+      - 'tests/linux_direct_native_replay_arena.c'
+      - 'tests/linux_direct_native_report_regression.c'
+      - 'tests/test_linux_direct_native_runtime_source.py'
+      - 'tests/test_pinned_initramfs.py'
+      - 'tests/x64_native_borrowed_config.h'
       - 'tests/x64_paged_regression.c'
       - 'tests/x64_native_fixed_cache*'
       - 'tests/check_x64_native_fixed_cache.sh'
@@ -31,6 +38,13 @@ on:
       - 'tests/linux_direct_cache_mmu_regression.c'
       - 'tests/test_linux_direct_progress_source.py'
       - 'tests/test_linux_direct_cache_mmu_source.py'
+      - 'tests/check_linux_direct_native_replay.sh'
+      - 'tests/check_linux_direct_native_runtime_contracts.sh'
+      - 'tests/linux_direct_native_replay_arena.c'
+      - 'tests/linux_direct_native_report_regression.c'
+      - 'tests/test_linux_direct_native_runtime_source.py'
+      - 'tests/test_pinned_initramfs.py'
+      - 'tests/x64_native_borrowed_config.h'
       - 'tests/x64_paged_regression.c'
       - 'tests/x64_native_fixed_cache*'
       - 'tests/check_x64_native_fixed_cache.sh'
@@ -73,7 +87,8 @@ jobs:
             linux-direct-runtime-cache-v3 linux-direct-runtime-native-v4
           elf=build/linux-direct-runtime/linux-direct-elf4.elf
           raw=build/linux-direct-runtime/linux-direct-elf4.bin
-          test "$(stat -c %s "$raw")" -eq 2097152
+          bytes=$(stat -c %s "$raw")
+          test "$bytes" -eq 2097152
           standard_sha=$(sha256sum "$raw" | awk '{print $1}')
           test "$standard_sha" = \
             70cfe0f3896bd819ea04165d2196bbe4f6db4b926559a72d920ac00c20a1511f
@@ -81,7 +96,8 @@ jobs:
             build/linux-direct-runtime/SHA256SUMS.linux-direct.txt
           progress_elf=build/linux-direct-runtime-progress/linux-direct-elf4-progress.elf
           progress_raw=build/linux-direct-runtime-progress/linux-direct-elf4-progress.bin
-          test "$(stat -c %s "$progress_raw")" -eq 2097152
+          bytes=$(stat -c %s "$progress_raw")
+          test "$bytes" -eq 2097152
           progress_sha=$(sha256sum "$progress_raw" | awk '{print $1}')
           test "$progress_sha" = \
             f14742d0fb014d0a3486f9ed3d4cf4c3136b5c98a6f9d579dc34e2207a52ecb6
@@ -92,7 +108,8 @@ jobs:
             build/linux-direct-runtime-progress/SHA256SUMS.linux-direct-elf4-progress.txt
           cache_elf=build/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.elf
           cache_raw=build/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.bin
-          test "$(stat -c %s "$cache_raw")" -eq 2097152
+          bytes=$(stat -c %s "$cache_raw")
+          test "$bytes" -eq 2097152
           cache_sha=$(sha256sum "$cache_raw" | awk '{print $1}')
           test "$cache_sha" = \
             fc396a9f7adae01b340dcc32c765ae4bb3ac599532fc4bd2a507ca361226a90e
@@ -104,7 +121,8 @@ jobs:
             build/linux-direct-runtime-cache-v3/SHA256SUMS.linux-direct-elf4-cache-v3.txt
           native_elf=build/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.elf
           native_raw=build/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.bin
-          test "$(stat -c %s "$native_raw")" -eq 2097152
+          bytes=$(stat -c %s "$native_raw")
+          test "$bytes" -eq 2097152
           native_sha=$(sha256sum "$native_raw" | awk '{print $1}')
           test "$native_sha" = \
             537173a33d6d8e349a04346a0859a56e4350d7c004362de8043fcd6db87649c2
@@ -163,7 +181,8 @@ jobs:
           cc -Iinclude -std=c11 -Wall -Wextra -Werror -pedantic -fsanitize=undefined tests/x64_native_fixed_cache_profile_bus.c -o /tmp/profile-bus
           /tmp/profile-bus
           sh tools/exoboot/build_linux_direct_runtime.sh build/linux-direct-runtime-native-fixed-cache cache-native-fixed
-          test "$(stat -c %s build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin)" -eq 2097152
+          bytes=$(stat -c %s build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin)
+          test "$bytes" -eq 2097152
           fixed_sha=$(sha256sum build/linux-direct-runtime-native-fixed-cache/linux-direct-elf4-native-fixed-cache.bin | cut -d ' ' -f1)
           test "$fixed_sha" = \
             2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
@@ -173,7 +192,8 @@ jobs:
         run: |
           set -euo pipefail
           sh tools/exoboot/build_linux_direct_runtime.sh build/profile cache-native-profile
-          test "$(stat -c %s build/profile/linux-direct-elf4-native-profile.bin)" -eq 2097152
+          bytes=$(stat -c %s build/profile/linux-direct-elf4-native-profile.bin)
+          test "$bytes" -eq 2097152
           profile_sha=$(sha256sum build/profile/linux-direct-elf4-native-profile.bin | cut -d ' ' -f1)
           [[ "$profile_sha" =~ ^[0-9a-f]{64}$ ]]
           test "$profile_sha" != 2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
