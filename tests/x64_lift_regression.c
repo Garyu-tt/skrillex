@@ -989,6 +989,25 @@ static void check_system_qword_add_ram_plan(UsirProgram *program) {
            access->is_store && access->is_read_modify_write && access->is_ram_only);
 }
 
+static void check_cs_direct_call_decode(void) {
+    const uint8_t call[] = {0x2e, 0xe8, 0xfc, 0xff, 0xff, 0xff};
+    const uint64_t pc = UINT64_C(0xffffffff8110aa22);
+    for (size_t n = 1; n < sizeof call; ++n) {
+        const SkrX64SystemInstruction decoded = skr_x64_decode_system(call, n, pc);
+        assert(decoded.incomplete && decoded.opcode == SKR_X64_SYSTEM_NONE);
+    }
+    const SkrX64SystemInstruction decoded = skr_x64_decode_system(call, sizeof call, pc);
+    assert(decoded.opcode == SKR_X64_SYSTEM_CALL_NEAR && !decoded.incomplete &&
+           decoded.length == sizeof call && decoded.immediate == UINT64_C(0xfffffffffffffffc));
+    const uint8_t rejected[][4] = {{0x2e, 0xff, 0xd0}, {0x2e, 0x2e, 0xe8},
+                                    {0x2e, 0x48, 0xe8}, {0x2e, 0x66, 0xe8}};
+    for (size_t i = 0; i < sizeof rejected / sizeof rejected[0]; ++i) {
+        const SkrX64SystemInstruction other =
+            skr_x64_decode_system(rejected[i], sizeof rejected[i], pc);
+        assert(other.opcode == SKR_X64_SYSTEM_NONE && !other.incomplete);
+    }
+}
+
 int main(void) {
     UsirProgram program;
     usir_program_init(&program);
@@ -1008,6 +1027,7 @@ int main(void) {
     check_segment_overrides(&program);
     check_system_qword_add_ram_plan(&program);
     check_system_instruction_decode(&program);
+    check_cs_direct_call_decode();
     check_string_move_decode(&program);
     check_endbr64_decode(&program);
     check_pop_decode(&program);

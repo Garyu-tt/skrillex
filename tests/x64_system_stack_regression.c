@@ -402,12 +402,18 @@ static void verify_unhandled_fault(const SkrX64SystemState *state, const SkrX64R
 }
 
 static void verify_push_call_write_faults(SkrX64RunMode mode) {
-    const struct { unsigned instruction, target; uint64_t value; } cases[] = {
-        {PUSH_IMM8, 2, UINT64_C(0xffffffffffffff80)}, {CALL, SUBROUTINE, CODE_VA + CALL_RETURN}
+    const struct { unsigned instruction, target; uint64_t value; int cs_prefix; } cases[] = {
+        {PUSH_IMM8, 2, UINT64_C(0xffffffffffffff80), 0},
+        {CALL, SUBROUTINE, CODE_VA + CALL_RETURN, 0},
+        {CALL, SUBROUTINE, CODE_VA + CALL + 6, 1}
     };
     for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
         Fixture fixture;
         init_fixture(&fixture);
+        if (cases[sample].cs_prefix) {
+            const uint8_t code[] = {0x2e, 0xe8, SUBROUTINE - CALL - 6, 0, 0, 0};
+            memcpy(fixture.code + CALL, code, sizeof code);
+        }
         const SkrMachine *machine = &fixture.machine;
         const uint64_t rip = CODE_VA + cases[sample].instruction;
         const uint64_t rsp = STACK_VA1 + 4;
@@ -438,6 +444,12 @@ static void verify_push_call_write_faults(SkrX64RunMode mode) {
                (STACK_PA0 | STACK_LEAF | PTE_ACCESSED | PTE_DIRTY));
         assert(read_le(machine, leaf_address(STACK_VA1), 8) ==
                (STACK_PA1 | STACK_LEAF | PTE_ACCESSED | PTE_DIRTY));
+        if (cases[sample].cs_prefix) {
+            assert(run(&fixture, &state, 2, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 2 && state.rip == cases[sample].value);
+            assert(state.registers[10] == cases[sample].value && state.registers[4] == rsp);
+            assert(state.rflags == RFLAGS);
+        }
     }
 }
 
