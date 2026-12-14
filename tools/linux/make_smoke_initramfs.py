@@ -85,8 +85,15 @@ def main():
     parser.add_argument("--pinned-profile14", action="store_true",
                         help="emit the exact qualified Profile14/15 archive")
     args = parser.parse_args()
-    if args.init_elf and args.init_elf.resolve() == args.output.resolve():
-        parser.error("output and --init-elf must be different files")
+    if args.init_elf:
+        same_output = args.init_elf.resolve() == args.output.resolve()
+        if not same_output:
+            try:
+                same_output = args.init_elf.samefile(args.output)
+            except FileNotFoundError:
+                pass  # Distinct paths may not exist yet.
+        if same_output:
+            parser.error("output and --init-elf must be different files")
     init = make_init()
     archive = (make_pinned_profile14_initramfs(init) if args.pinned_profile14
                else make_initramfs(init))

@@ -1,6 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 import gzip
 import hashlib
+import io
+from contextlib import redirect_stderr
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -29,6 +33,27 @@ class PinnedInitramfsTests(unittest.TestCase):
         init = smoke.make_init()
         self.assertEqual(gzip.decompress(smoke.make_initramfs(init)),
                          smoke.make_archive(init))
+
+    def test_same_file_is_refused_before_writing(self):
+        for options in ([], ["--pinned-profile14"]):
+            with self.subTest(options=options):
+                args = ["make_smoke_initramfs", "archive", "--init-elf", "elf"] + options
+                with patch("sys.argv", args), patch.object(Path, "samefile", return_value=True), \
+                     patch.object(Path, "write_bytes") as write, redirect_stderr(io.StringIO()):
+                    with self.assertRaises(SystemExit) as raised:
+                        smoke.main()
+                    self.assertEqual(raised.exception.code, 2)
+                    write.assert_not_called()
+
+    def test_distinct_new_outputs_keep_pinned_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            archive, elf = base / "archive", base / "elf"
+            args = ["make_smoke_initramfs", str(archive), "--init-elf", str(elf), "--pinned-profile14"]
+            with patch("sys.argv", args):
+                smoke.main()
+            self.assertEqual(elf.read_bytes(), smoke.make_init())
+            self.assertEqual(archive.read_bytes(), smoke.make_pinned_profile14_initramfs(smoke.make_init()))
 
 
 if __name__ == "__main__":
