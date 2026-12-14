@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from contextlib import redirect_stderr, redirect_stdout
 import io
+import os
 from pathlib import Path
 import struct
 import tempfile
@@ -336,6 +337,47 @@ class SpirvComputeTranslationTests(unittest.TestCase):
             self.assertEqual(status, 1)
             self.assertEqual(glsl.read_text(encoding="utf-8"), "old glsl")
             self.assertEqual(dksh.read_bytes(), b"old dksh")
+
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"),
+                         "requires POSIX FIFO support")
+    def test_cli_refuses_fifo_before_validation_and_after_path_race(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            module = root / "input.spv"
+            output = root / "output.glsl"
+            output.write_text("old glsl", encoding="utf-8")
+            os.mkfifo(module)
+            argv = [str(module), "--glsl", str(output), "--spirv-val", "spirv-val"]
+            with mock.patch.object(spirv_compute, "_run") as runner:
+                with redirect_stderr(io.StringIO()) as errors:
+                    self.assertEqual(spirv_compute.main(argv), 1)
+                self.assertIn("regular file", errors.getvalue())
+                with mock.patch.object(Path, "is_file", return_value=True), \
+                        redirect_stderr(io.StringIO()) as errors:
+                    self.assertEqual(spirv_compute.main(argv), 1)
+                self.assertIn("regular file", errors.getvalue())
+                runner.assert_not_called()
+                self.assertEqual(output.read_text(encoding="utf-8"), "old glsl")
+                module.unlink()
+                module.write_bytes(fixture_module())
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(spirv_compute.main(argv), 0)
+                runner.assert_called_once()
+                self.assertIn("spirv_output.words", output.read_text(encoding="utf-8"))
+
+    def test_cli_refuses_directory_before_validation(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            output = root / "output.glsl"
+            with mock.patch.object(spirv_compute, "_run") as runner, \
+                    redirect_stderr(io.StringIO()) as errors:
+                status = spirv_compute.main(
+                    [str(root), "--glsl", str(output), "--spirv-val", "spirv-val"])
+            self.assertEqual(status, 1)
+            self.assertIn("regular file", errors.getvalue())
+            runner.assert_not_called()
+            self.assertFalse(output.exists())
 
 
 if __name__ == "__main__":
