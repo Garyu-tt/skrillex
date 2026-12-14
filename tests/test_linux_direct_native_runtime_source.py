@@ -232,5 +232,38 @@ exec "$REAL_GREP" "$@"
                         self.assertNotIn("accepted", result.stdout)
 
 
+
+    @unittest.skipUnless(os.name == "posix", "POSIX shell regression")
+    def test_native_source_paths_keep_argument_boundaries(self):
+        # A checkout path can contain whitespace and shell glob characters.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "checkout [with spaces]"
+            script = root / "tools" / "exoboot" / "build_linux_direct_runtime.sh"
+            script.parent.mkdir(parents=True)
+            shutil.copyfile(ROOT / "tools/exoboot/build_linux_direct_runtime.sh", script)
+            compiler = Path(tmp) / "fake cc"
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 99\n')
+            compiler.chmod(0o700)
+            env = dict(os.environ, CC=str(compiler), CPPFLAGS="-DSKR_TEST_CALLER_FLAG=1",
+                       native_sources="/stale/native.c")
+            expected = [str(root / "source/aarch64_emit.c"),
+                        str(root / "source/native_code.c")]
+            for variant in ("standard", "progress", "cache-mmu", "cache-native",
+                            "cache-native-fixed", "cache-native-profile",
+                            "cache-native-live", "cache-native-timed"):
+                with self.subTest(variant=variant):
+                    result = subprocess.run(
+                        ["sh", str(script), str(Path(tmp) / "out"), variant],
+                        env=env, capture_output=True, text=True, timeout=5,
+                    )
+                    self.assertEqual(result.returncode, 99, result.stderr)
+                    args = result.stdout.splitlines()
+                    actual = [arg for arg in args if
+                              arg.endswith(("/aarch64_emit.c", "/native_code.c"))]
+                    self.assertEqual(actual, expected if variant.startswith("cache-native") else [])
+                    self.assertIn("-DSKR_TEST_CALLER_FLAG=1", args)
+                    self.assertNotIn("/stale/native.c", args)
+
+
 if __name__ == "__main__":
     unittest.main()
