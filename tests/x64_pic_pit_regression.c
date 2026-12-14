@@ -323,11 +323,44 @@ static void test_pit_channel2_atomic_rejections(void) {
     assert(pit.channel2.write_phase == 1 && pit.channel2.null_count);
 }
 
+/* Large explicit tick counts must stay bounded and never wrap diagnostics. */
+static void test_pit_large_tick_budget(void) {
+    static const uint32_t divisors[] = {2, 3, 65536};
+    for (unsigned mode = 2; mode <= 3; ++mode) {
+        for (unsigned i = 0; i < sizeof divisors / sizeof divisors[0]; ++i) {
+            const uint32_t divisor = divisors[i];
+            SkrX64Pit8254 pit;
+            skr_x64_pit8254_init(&pit);
+            pit.reload = pit.counter = divisor;
+            pit.mode = (uint8_t)mode;
+            pit.armed = 1;
+            pit.channel2 = (SkrX64Pit8254Channel){
+                .reload = 5, .counter = 5, .armed = 1, .gate = 1
+            };
+            const uint64_t count = UINT64_MAX / divisor;
+            const uint32_t remaining = divisor - (uint32_t)(UINT64_MAX % divisor);
+            assert(skr_x64_pit8254_advance(&pit, NULL, UINT64_MAX) == count);
+            assert(pit.expirations == count && pit.counter == remaining);
+            assert(pit.channel2.counter == 0 && !pit.channel2.armed && pit.channel2.output);
+            assert(pit.output == (mode == 2 ? remaining != 1 :
+                divisor - remaining < (divisor + 1) / 2));
+            pit.expirations = UINT64_MAX - 1;
+            assert(skr_x64_pit8254_advance(&pit, NULL, remaining) == 1);
+            assert(pit.expirations == UINT64_MAX && pit.counter == divisor);
+            assert(skr_x64_pit8254_advance(&pit, NULL, (uint64_t)divisor * 2) == 2);
+            assert(pit.expirations == UINT64_MAX && pit.counter == divisor);
+            assert(!skr_x64_pit8254_advance(&pit, NULL, 0));
+            assert(pit.expirations == UINT64_MAX && pit.counter == divisor);
+        }
+    }
+}
+
 int main(void) {
     test_transactional_master();
     test_priority_and_cascade();
     test_level_and_rejections();
     test_pit_channel0();
+    test_pit_large_tick_budget();
     test_pit_channel2_gate_output();
     test_pit_channel2_latch_readback();
     test_pit_channel2_atomic_rejections();
