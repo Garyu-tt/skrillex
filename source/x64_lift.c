@@ -552,7 +552,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int locked_bit_immediate = locked && system_mode && (rex & 8u) && secondary == 0xba;
     const int locked_byte_immediate = locked && opcode == 0x80;
     const int locked_dword_add_immediate = locked && opcode == 0x83 && !(rex & 8u);
-    const int locked_qword_add_immediate = system_mode && locked && opcode == 0x81 && (rex & 8u);
+    const int locked_qword_add_immediate = system_mode && locked &&
+                                           (opcode == 0x81 || opcode == 0x83) && (rex & 8u);
     if (locked && (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
                    (opcode != 0x01 && opcode != 0xff && !locked_compare_exchange && !locked_add_exchange &&
                     !memory_bit_modify && !locked_bit_immediate &&
