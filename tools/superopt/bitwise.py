@@ -311,7 +311,7 @@ def read_json(path: Path) -> object:
         data = source.read(MAX_JSON_BYTES + 1)
     if len(data) > MAX_JSON_BYTES:
         raise RewriteError("input exceeds the JSON size limit")
-    return json.loads(data, object_pairs_hook=_unique_pairs,
+    return json.loads(data.decode("utf-8"), object_pairs_hook=_unique_pairs,
                       parse_constant=_reject_json_constant,
                       parse_int=_bounded_json_int, parse_float=_reject_json_float)
 
