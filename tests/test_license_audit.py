@@ -129,6 +129,8 @@ class LicenseAudit(unittest.TestCase):
             original = git("rev-parse", "HEAD")
             original_blob = git("rev-parse", "HEAD:source.txt")
             expected = inventory(original)
+            git("tag", "-a", "original-tag", "-m", "original tag", original)
+            self.assertEqual(inventory("original-tag"), expected)
             git("config", "user.name", "Replacement")
             path.write_text("SPDX-License-Identifier: GPL-2.0-only\n", encoding="utf-8")
             git("commit", "-qam", "replacement")
@@ -140,6 +142,7 @@ class LicenseAudit(unittest.TestCase):
                     try:
                         self.assertEqual(git("cat-file", "-p", old), git("cat-file", "-p", new))
                         self.assertEqual(inventory(original), expected)
+                        self.assertEqual(inventory("original-tag"), expected)
                     finally:
                         git("replace", "-d", old)
             self.assertNotEqual(inventory(replacement), expected)
