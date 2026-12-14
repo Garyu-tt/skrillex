@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Exercise license inventory author attribution on real Git history."""
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -60,6 +61,55 @@ class LicenseAudit(unittest.TestCase):
                     self.assertEqual(records[path]["git_authors"], authors)
                     self.assertEqual(records[path]["review"], "unverified")
             self.assertEqual(report["revision"], git("rev-parse", "HEAD").decode().strip())
+
+
+    def test_annotated_tag_inventory_is_independent_of_later_worktree_and_history(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "tag.gpgsign", "false")
+            git("config", "user.name", "Original")
+            payloads = {"text.c": b"// SPDX-License-Identifier: MIT\n",
+                        "blob.bin": b"\x00SPDX-License-Identifier: MIT\n"}
+            for path, data in payloads.items():
+                (root / path).write_bytes(data)
+            git("add", "--", ".")
+            git("commit", "-qm", "original")
+            revision = git("rev-parse", "HEAD").decode().strip()
+            git("tag", "-a", "candidate", "-m", "candidate")
+            git("config", "user.name", "Later")
+            (root / "text.c").write_bytes(b"// SPDX-License-Identifier: GPL-3.0-only\n")
+            (root / "blob.bin").unlink()
+            (root / "later.txt").write_bytes(b"later\n")
+            git("add", "-A", "--", ".")
+            git("commit", "-qm", "later")
+            (root / "text.c").write_bytes(b"uncommitted\n")
+            for ref in ("candidate", revision):
+                with self.subTest(ref=ref):
+                    result = json.loads(subprocess.check_output(
+                        [sys.executable, str(AUDIT), "--ref", ref], cwd=root, env=env))
+                    self.assertEqual(result["revision"], revision)
+                    records = {item["path"]: item for item in result["files"]}
+                    self.assertEqual(set(records), set(payloads))
+                    for path, data in payloads.items():
+                        record = records[path]
+                        self.assertEqual(record["bytes"], len(data))
+                        self.assertEqual(record["sha256"], hashlib.sha256(data).hexdigest())
+                        self.assertEqual(record["object"], git("rev-parse", revision + ":" + path).decode().strip())
+                        self.assertEqual(record["git_authors"], ["Original <fixture@example.invalid>"])
+                        self.assertEqual(record["review"], "unverified")
+                    self.assertEqual(records["text.c"]["spdx"], ["MIT"])
+                    self.assertTrue(records["blob.bin"]["binary"])
+                    self.assertNotIn("spdx", records["blob.bin"])
+                    self.assertNotIn("notices", records["blob.bin"])
 
 
 if __name__ == "__main__":
