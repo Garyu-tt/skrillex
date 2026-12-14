@@ -210,6 +210,42 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(parse_json_bytes(canonical_json_bytes(value), "roundtrip.json"), expected)
 
 
+    def test_duplicate_json_key_diagnostics_are_safe_text(self) -> None:
+        import json
+
+        keys = ("\ud800", "\udfff", "x\nline", "\r", "\x1b", "\u202e",
+                "é", "\U0001f600", "normal", "a'b", "\\n")
+        for key in keys:
+            token = json.dumps(key).encode("ascii")
+            obj = b"{" + token + b":0," + token + b":1}"
+            for data in (obj, b"[" + obj + b"]", b'{"nested":' + obj + b"}"):
+                with self.subTest(key=repr(key), data=data):
+                    with self.assertRaises(SpirvFormatError) as raised:
+                        parse_json_bytes(data, "duplicate.json")
+                    message = str(raised.exception)
+                    self.assertEqual(message, f"duplicate JSON object key: {key!r}")
+                    message.encode("utf-8")
+                    for character in ("\n", "\r", "\x1b", "\u202e"):
+                        self.assertNotIn(character, message)
+            if key not in ("\ud800", "\udfff"):
+                self.assertEqual(parse_json_bytes(json.dumps({key: 1}).encode("ascii"),
+                                                  "valid.json"), {key: 1})
+
+    def test_duplicate_aliases_and_distinct_scalars(self):
+        import json
+
+        for key in ('é','\U0001f600','a'):
+            raw=json.dumps(key,ensure_ascii=False).encode('utf-8')
+            escaped=(json.dumps(key).encode('ascii') if key!='a' else br'"\u0061"')
+            for first,second in ((raw,escaped),(escaped,raw)):
+                for wrap in (lambda x:x, lambda x:b'{"nested":['+x+b']}'):
+                    with self.assertRaises(SpirvFormatError) as e:
+                        parse_json_bytes(wrap(b'{'+first+b':0,'+second+b':1}'),'alias.json')
+                    self.assertEqual(str(e.exception),f'duplicate JSON object key: {key!r}')
+        self.assertEqual(parse_json_bytes(br'{"\u00e9":1,"e\u0301":2}', 'distinct.json'),{'é':1,'e\u0301':2})
+        self.assertEqual(parse_json_bytes(br'[{"\u0061":1},{"a":2}]','distinct.json'),[{'a':1},{'a':2}])
+
+
 class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = FIXTURE.read_bytes()
