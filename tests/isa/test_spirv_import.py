@@ -294,14 +294,15 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         saved = target.read_bytes()
         run("--output", directory, 2)
         run("--output", blocker / "child", 2)
-        original_read = Path.read_bytes
+        from tools.isa import spirv_coverage
+        original_open = open
 
-        def read_bytes(path: Path) -> bytes:
+        def checked_open(path: Path, *args, **kwargs):
             if path == target:
                 raise PermissionError("injected check read failure")
-            return original_read(path)
+            return original_open(path, *args, **kwargs)
 
-        with patch.object(Path, "read_bytes", read_bytes):
+        with patch.object(spirv_coverage, "open", checked_open, create=True):
             run("--check", target, 2)
         self.assertEqual(target.read_bytes(), saved)
         self.assertEqual(blocker.read_bytes(), b"untouched")
