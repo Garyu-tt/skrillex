@@ -303,7 +303,51 @@ static void check_index_rollover(void) {
     assert(calls == UINT32_C(65536) + SIZE);
 }
 
+static void check_available_flags(void) {
+    SkrMachine machine = {0};
+    SkrVirtioSplit queue;
+    uint8_t descriptors[16] = {0}, available[6] = {0}, used[12];
+    const uint8_t completed[12] = {0, 0, 1, 0};
+    const SkrVirtioSplitLayout layout = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, 1};
+    assert(skr_machine_map_ram(&machine, DESC_ADDRESS, descriptors,
+                               sizeof descriptors, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, AVAIL_ADDRESS, available,
+                               sizeof available, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, USED_ADDRESS, used,
+                               sizeof used, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    for (uint32_t flags = 0; flags <= UINT16_MAX; ++flags) {
+        unsigned calls = 0;
+        int interrupt = -1;
+        memset(used, 0x7d, sizeof used);
+        assert(skr_virtio_split_init(&queue, &machine, layout) == SKR_VIRTIO_SPLIT_OK);
+        put(available, 2, flags);
+        put(available + 2, 2, 1);
+        if (flags > 1) {
+            uint8_t before[sizeof used], offered[sizeof available];
+            memcpy(before, used, sizeof before);
+            memcpy(offered, available, sizeof offered);
+            assert(skr_virtio_split_service(&queue, empty_request, &calls, &interrupt) ==
+                   SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(calls == 0 && interrupt == 0 && queue.completed == 0);
+            assert(!memcmp(used, before, sizeof used));
+            assert(!memcmp(available, offered, sizeof available));
+            /* Repair only the reserved bits; retry the exact same offered chain. */
+            put(available, 2, flags & 1u);
+        }
+        assert(skr_virtio_split_service(&queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && interrupt == !(flags & 1u) && queue.completed == 1);
+        assert(!memcmp(used, completed, sizeof used));
+        assert(get(available, 2) == (flags & 1u) && get(available + 2, 2) == 1);
+        assert(skr_virtio_split_service(&queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 1 && interrupt == 0 && queue.completed == 1);
+        assert(!memcmp(used, completed, sizeof used));
+    }
+}
+
 int main(void) {
+    check_available_flags();
     check_normal_and_backpressure();
     check_layout();
     check_malformed_chain();
