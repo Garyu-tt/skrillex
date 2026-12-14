@@ -563,9 +563,15 @@ static void verify_system_qword_btr_immediate(SkrX64RunMode mode) {
             const uint8_t code[] = {(uint8_t)(0x48 | (reg >> 3)), 0x0f, 0xba,
                                     (uint8_t)(0xf0 | (reg & 7u)), indices[i]};
             memcpy(fixture.control + AND_BYTE_MEMORY, code, sizeof code);
-            for (unsigned set = 0; set < 2; ++set) {
+            /* Exercise both initial CF and ZF independently of the selected bit.
+             * ALU_INITIAL_RFLAGS already contains both, so clear them first. */
+            for (unsigned sample = 0; sample < 8; ++sample) {
+                const unsigned set = sample & 1u;
+                const unsigned prior_carry = (sample >> 1) & 1u;
+                const unsigned prior_zero = (sample >> 2) & 1u;
                 SkrX64SystemState initial = initial_state(0, rip);
-                initial.rflags = ALU_INITIAL_RFLAGS | UINT64_C(0x40) | (set ? 0 : carry);
+                initial.rflags = (ALU_INITIAL_RFLAGS & ~(carry | UINT64_C(0x40))) |
+                                 (prior_carry ? carry : 0) | (prior_zero ? UINT64_C(0x40) : 0);
                 initial.registers[reg] = set ? data | bit : data & ~bit;
                 SkrX64SystemState state = initial;
                 SkrX64RunResult result;
@@ -3830,7 +3836,7 @@ int main(void) {
     puts("AMD64 System MOV imm16: all 16 lanes and flags preserved: PASS");
     puts("AMD64 System RIP-relative word AND: split RAM and precise refusal: PASS");
     puts("AMD64 System legacy byte ADD: 256 register/flags cases: PASS");
-    puts("AMD64 System qword BTR immediate: 320 bit/flags cases: PASS");
+    puts("AMD64 System qword BTR immediate: 1280 bit/flags cases: PASS");
     puts("AMD64 byte AND from read-only RAM, flags and partial register preservation: PASS");
     puts("AMD64 register XOR from checked read-only RAM, flags and precise faults: PASS");
     puts("AMD64 byte register OR, precise RAM RMW and MMIO suppression: PASS");
