@@ -103,13 +103,18 @@ class VerifyPreOSArchive(unittest.TestCase):
                                         self.assertEqual(struct.unpack_from("<II", archive,
                                                                             item.header_offset + 18),
                                                          (0xffffffff, 0xffffffff))
-                                    damaged = bytearray(archive)
-                                    struct.pack_into("<I", damaged,
-                                                     item.header_offset + 14, item.CRC ^ 1)
-                                    with self.assertRaisesRegex(
-                                            ValueError, "inconsistent diagnostic ZIP local CRC"):
-                                        verify(damaged, sha256(damaged), HEAD,
-                                               built_commit=BUILT, closed=closed)
+                                    # Zero is only a valid placeholder when bit 3 is set;
+                                    # for a genuinely empty member it is the actual CRC.
+                                    for crc in sorted({item.CRC ^ 1, item.CRC ^ 0x80000000,
+                                                       0, 0xffffffff} - {item.CRC}):
+                                        with self.subTest(local_crc=crc):
+                                            damaged = bytearray(archive)
+                                            struct.pack_into("<I", damaged,
+                                                             item.header_offset + 14, crc)
+                                            with self.assertRaisesRegex(
+                                                    ValueError, "inconsistent diagnostic ZIP local CRC"):
+                                                verify(damaged, sha256(damaged), HEAD,
+                                                       built_commit=BUILT, closed=closed)
 
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
