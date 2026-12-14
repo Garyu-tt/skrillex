@@ -52,13 +52,18 @@ jobs:
           persist-credentials: false
 
       - name: Install AArch64 build and user-emulation tools
+        shell: bash
         run: |
+          set -euo pipefail
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
             build-essential binutils-aarch64-linux-gnu gcc-aarch64-linux-gnu \
             libc6-dev-arm64-cross qemu-user
-          test "$(aarch64-linux-gnu-gcc -dumpfullversion | cut -d. -f1)" = 15
-          aarch64-linux-gnu-ld --version | head -1 | grep -F '2.46'
+          gcc_version=$(aarch64-linux-gnu-gcc -dumpfullversion)
+          [[ "$gcc_version" =~ ^15([.][0-9]+)*$ ]]
+          ld_version=$(aarch64-linux-gnu-ld --version)
+          ld_banner=${ld_version%%$'\n'*}
+          [[ "$ld_banner" =~ [[:space:]]2[.]46([.][0-9]+)*$ ]]
 
       - name: Build and inspect every 2 MiB runtime
         shell: bash
