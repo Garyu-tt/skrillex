@@ -581,6 +581,39 @@ static void verify_word_register_and_imm8(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_word_move_immediate(SkrX64RunMode mode) {
+    static const uint16_t values[] = {0, 0x2400, 0x8000, 0xffff};
+    const uint64_t rip = CODE_VA + AND_BYTE_MEMORY;
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64SystemState initial = initial_state(0, rip);
+    for (unsigned reg = 0; reg < 16; ++reg)
+        initial.registers[reg] = UINT64_C(0x112233445566a5a5) + ((uint64_t)reg << 32);
+    initial.rflags = ALU_INITIAL_RFLAGS;
+    for (unsigned reg = 0; reg < 16; ++reg) {
+        for (unsigned i = 0; i < sizeof values / sizeof values[0]; ++i) {
+            uint8_t code[5] = {0x66};
+            unsigned length = 1;
+            if (reg >= 8) code[length++] = 0x41;
+            code[length++] = (uint8_t)(0xb8 + (reg & 7u));
+            code[length++] = (uint8_t)values[i];
+            code[length++] = (uint8_t)(values[i] >> 8);
+            memcpy(fixture.control + AND_BYTE_MEMORY, code, length);
+            SkrX64SystemState state = initial;
+            SkrX64RunResult result;
+            assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+                   SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == rip + length && !result.memory_width);
+            for (unsigned which = 0; which < 16; ++which)
+                assert(state.registers[which] == (which == reg
+                    ? (initial.registers[which] & ~UINT64_C(0xffff)) | values[i]
+                    : initial.registers[which]));
+            assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+        }
+    }
+}
+
 static void verify_byte_and_ram(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -3588,6 +3621,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_byte_and_registers(mode);
     verify_word_register_and_imm8(mode);
     verify_byte_and_ram(mode);
+    verify_system_word_move_immediate(mode);
     verify_byte_shr_one_ram(mode);
     verify_byte_and_mmio(mode);
     verify_register_xor_memory(mode);
@@ -3650,6 +3684,7 @@ int main(void) {
     puts("AMD64 CS-prefixed register XOR, instruction length and split fetch: PASS");
     puts("AMD64 byte AND immediate, precise RAM RMW and MMIO suppression: PASS");
     puts("AMD64 byte SHR by one, flags and checked single-byte write: PASS");
+    puts("AMD64 System MOV imm16: all 16 lanes and flags preserved: PASS");
     puts("AMD64 byte AND from read-only RAM, flags and partial register preservation: PASS");
     puts("AMD64 register XOR from checked read-only RAM, flags and precise faults: PASS");
     puts("AMD64 byte register OR, precise RAM RMW and MMIO suppression: PASS");
