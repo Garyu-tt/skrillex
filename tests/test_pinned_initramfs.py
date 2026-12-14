@@ -164,5 +164,41 @@ class PinnedInitramfsTests(unittest.TestCase):
                 self.assertTrue(elf.is_symlink())
                 self.assertFalse(archive.samefile(elf))
 
+    def test_pinned_identity_failure_precedes_any_output_write(self):
+        init = smoke.make_init()
+        pinned = smoke.make_pinned_profile14_initramfs(init)
+        # Gzip MTIME is outside the compressed CPIO payload and its CRC.
+        changed = bytearray(pinned)
+        changed[4] ^= 1
+        self.assertEqual(len(changed), len(pinned))
+        self.assertEqual(gzip.decompress(changed), gzip.decompress(pinned))
+        self.assertNotEqual(hashlib.sha256(changed).digest(), hashlib.sha256(pinned).digest())
+        encoded = smoke.base64.b64encode(changed).decode("ascii")
+        for fault, message in (("identity", "identity mismatch"),
+                               ("source", "differs from current CPIO source")):
+            for existing in (False, True):
+                for emit_elf in (False, True):
+                    with self.subTest(fault=fault, existing=existing, emit_elf=emit_elf), tempfile.TemporaryDirectory() as directory:
+                        archive, elf = Path(directory) / "archive", Path(directory) / "elf"
+                        if existing:
+                            archive.write_bytes(b"previous archive")
+                            elf.write_bytes(b"previous ELF")
+                        args = ["make_smoke_initramfs", str(archive), "--pinned-profile14"]
+                        if emit_elf:
+                            args += ["--init-elf", str(elf)]
+                        replacement = (patch.object(smoke, "_PINNED_PROFILE14", encoded)
+                                       if fault == "identity" else patch.object(smoke, "make_init", return_value=init + b"x"))
+                        with replacement, patch("sys.argv", args):
+                            with self.assertRaisesRegex(ValueError, message):
+                                smoke.main()
+                        if existing:
+                            self.assertEqual(archive.read_bytes(), b"previous archive")
+                            self.assertEqual(elf.read_bytes(), b"previous ELF")
+                        else:
+                            self.assertFalse(archive.exists())
+                            self.assertFalse(elf.exists())
+                        self.assertEqual(sorted(p.name for p in Path(directory).iterdir()),
+                                         ["archive", "elf"] if existing else [])
+
 if __name__ == "__main__":
     unittest.main()
