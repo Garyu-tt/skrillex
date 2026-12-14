@@ -287,6 +287,14 @@ SkrLinuxDirectStatus skr_linux_direct_elf4_progress(
 #define SKR_LD_PROFILE_OFFSET 0x400u
 #define SKR_LD_PROFILE_WORDS 40u
 #define SKR_LD_PROFILE_MAGIC UINT32_C(0x3150444c)
+#ifdef SKR_X64_NATIVE_PROFILE_LIVE
+#define SKR_LD_LIVE_OFFSET 0x500u
+#define SKR_LD_LIVE_WORDS 44u
+#define SKR_LD_LIVE_MAGIC UINT32_C(0x3156504c)
+/* Single producer, invoked only at completed runner boundaries. */
+void skr_linux_direct_live_observe(void *context,const uint8_t *profile,
+                                   size_t capacity,uint32_t generation);
+#endif
 SkrLinuxDirectStatus skr_linux_direct_elf4_profile(
     const SkrLinuxDirectInputs *inputs,SkrLinuxDirectReport *report,
     SkrLinuxDirectProgressObserver observer,void *observer_context,

@@ -162,6 +162,19 @@ jobs:
             build/profile/SHA256SUMS.linux-direct-elf4-native-profile.txt
           if-no-files-found: error
 
+      - name: Build separate live-boundary telemetry candidate
+        run: |
+          set -eu
+          sh tools/exoboot/build_linux_direct_runtime.sh build/live cache-native-live
+          test "$(stat -c %s build/live/linux-direct-elf4-native-live.bin)" -eq 2097152
+          sha256sum build/live/linux-direct-elf4-native-live.bin
+          test "$(sha256sum build/profile/linux-direct-elf4-native-profile.bin | cut -d ' ' -f1)" = bfb110761c61edf4eecc09a7b470040e9e8704d3c3967026eb0de6009142e493
+      - uses: actions/upload-artifact@v4
+        with:
+          name: native-live-unqualified
+          path: build/live/linux-direct-elf4-native-live.bin
+          if-no-files-found: error
+
       - name: Run report, CRC, input ABI and reference-only regressions
         shell: bash
         run: |

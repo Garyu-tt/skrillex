@@ -614,6 +614,13 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
 #endif
         retired += result.instructions;
         exception_entries += result.exception_entries;
+#ifdef SKR_X64_NATIVE_PROFILE_LIVE
+        if (profile && observer_context && (calls==1 || !(calls&255u))) {
+            uint8_t sample[SKR_PROFILE_WIRE_BYTES];
+            if(skr_x64_fixed_session_profile(&fixed_session,sample,sizeof sample)==sizeof sample)
+                skr_linux_direct_live_observe(observer_context,sample,sizeof sample,inputs->generation);
+        }
+#endif
 #ifdef SKR_LINUX_DIRECT_PROGRESS
         /* After the coarse call, profile14 intentionally uses budget-one
          * calls. Journal at most every 256 returns to avoid thousands of
@@ -654,8 +661,14 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
     }
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
 #if defined(SKR_X64_NATIVE_PROFILE) && defined(SKR_LINUX_DIRECT_PROGRESS)
-    if(profile && capacity>=SKR_PROFILE_WIRE_BYTES)
+    if(profile && capacity>=SKR_PROFILE_WIRE_BYTES) {
+#ifdef SKR_X64_NATIVE_PROFILE_LIVE
+        if(skr_x64_fixed_session_profile(&fixed_session,profile,capacity)==SKR_PROFILE_WIRE_BYTES && observer_context)
+            skr_linux_direct_live_observe(observer_context,profile,SKR_PROFILE_WIRE_BYTES,inputs->generation);
+#else
         (void)skr_x64_fixed_session_profile(&fixed_session,profile,capacity);
+#endif
+    }
 #endif
     if (!skr_x64_fixed_session_end(&fixed_session)) {
         finish_report(report, SKR_LINUX_DIRECT_RUNNER_STOP, SKR_LINUX_DIRECT_STOP_RUNNER);
