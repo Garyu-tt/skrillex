@@ -446,7 +446,7 @@ esac
                 ("readelf", "#!/bin/sh\nexit 0\n"),
                 ("objcopy", "#!/usr/bin/env python3\nimport os, sys\nfrom pathlib import Path\n"
                  "mode = os.environ['COPY_MODE']\n"
-                 "if mode == 'missing': sys.exit(0)\n"
+                 "if mode in ('missing', 'stale'): sys.exit(0)\n"
                  "size = {'short': 2097151, 'long': 2097153}.get(mode, 2097152)\n"
                  "Path(sys.argv[-1]).write_bytes(b'X' * size)\n"
                  "sys.exit(7 if mode == 'failed' else 0)\n"),
@@ -460,12 +460,16 @@ esac
             digest = sha256(b"X" * 2097152).hexdigest()
             script = ROOT / "tools/exoboot/build_linux_direct_runtime.sh"
             for variant, image, receipt in variants:
-                for mode in ("good", "short", "long", "failed", "missing"):
+                for mode in ("good", "short", "long", "failed", "missing", "stale"):
                     with self.subTest(variant=variant, mode=mode):
                         out = root / (variant + "-" + mode)
                         out.mkdir()
-                        for _, _, name in variants:
+                        for _, other_image, name in variants:
                             (out / name).write_bytes(b"stale")
+                            if other_image != image:
+                                (out / (other_image + ".bin")).write_bytes(b"other")
+                        if mode == "stale":
+                            (out / (image + ".bin")).write_bytes(b"Y" * 2097152)
                         result = subprocess.run(
                             ["sh", str(script), str(out), variant],
                             env={**env, "COPY_MODE": mode}, capture_output=True,
@@ -481,9 +485,12 @@ esac
                             self.assertNotEqual(result.returncode, 0, result.stdout)
                             self.assertFalse((out / receipt).exists())
                             self.assertNotIn("image-sha256", result.stdout)
-                        for _, _, name in variants:
+                        if mode == "stale":
+                            self.assertFalse((out / (image + ".bin")).exists())
+                        for _, other_image, name in variants:
                             if name != receipt:
                                 self.assertEqual((out / name).read_bytes(), b"stale")
+                                self.assertEqual((out / (other_image + ".bin")).read_bytes(), b"other")
 
 
 if __name__ == "__main__":
