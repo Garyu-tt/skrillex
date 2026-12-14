@@ -331,3 +331,35 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_symbolic_tool_output_is_not_fresh_regular_evidence(self):
+        import os
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        if os.name != "posix":
+            self.skipTest("requires POSIX symbolic links")
+        real_run = subprocess.run
+        for fail_at in (1, 2, 79, 80):
+            with self.subTest(fail_at=fail_at), tempfile.TemporaryDirectory() as outside:
+                target = Path(outside) / "foreign"
+                commands, directories = [], set()
+                def run(args, **kwargs):
+                    result = real_run(args, **kwargs)
+                    commands.append(args[0])
+                    output = Path(args[-2] if args[0] == "as" else args[-1])
+                    directories.add(output.parent)
+                    if len(commands) == fail_at:
+                        output.rename(target)
+                        output.symlink_to(target)
+                    return result
+                tool = "as" if fail_at % 2 else "objcopy"
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaisesRegex(ValueError, f"{tool} produced symbolic output"):
+                        verify(forms())
+                self.assertEqual(commands, (["as", "objcopy"] * 40)[:fail_at])
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+                self.assertTrue(target.is_file())
+                self.assertGreater(target.stat().st_size, 0)
+        verify(forms())
