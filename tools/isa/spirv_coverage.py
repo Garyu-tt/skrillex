@@ -103,6 +103,11 @@ def validate_support(
         instruction_id = instruction.get("id")
         if not isinstance(instruction_id, str) or instruction_id in instructions:
             raise SpirvFormatError(f"invalid or duplicate instruction ID {instruction_id!r}")
+        opcode = instruction.get("opcode")
+        if type(opcode) is not int or not 0 <= opcode <= 0xFFFF:
+            raise SpirvFormatError(f"catalog.instructions[{index}].opcode must be a 16-bit unsigned integer")
+        if instruction_id != f"spirv:opcode:{opcode}":
+            raise SpirvFormatError(f"catalog.instructions[{index}].id does not match opcode")
         if instruction.get("state") != "catalogued":
             raise SpirvFormatError(f"{instruction_id}: imported instruction must be catalogued")
         instructions[instruction_id] = instruction
