@@ -46,8 +46,14 @@ def closure():
         regular_dependency(source)
         deps = run("cc", "-std=c11", "-Iinclude", "-MM", source)
         deps = deps.replace("\\\n", " ").split(":", 1)[1]
-        # Compiler dependency output uses Make escaping, including $$ for a literal $.
-        paths.update(name.replace("$$", "$") for name in shlex.split(deps))
+        # Compiler dependency output uses Make escaping, not shell quoting.
+        # Preserve literal quotes in filenames, while retaining escaped spaces,
+        # hashes and doubled dollars from the existing dependency parser.
+        lexer = shlex.shlex(deps, posix=True)
+        lexer.whitespace_split = True
+        lexer.commenters = ""
+        lexer.quotes = ""
+        paths.update(name.replace("$$", "$") for name in lexer)
     return sorted(paths)
 
 def matches_revision_bytes(revision, name, data):
