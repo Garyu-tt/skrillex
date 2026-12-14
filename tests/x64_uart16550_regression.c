@@ -99,7 +99,42 @@ static void test_initialization_contract(void) {
     assert(uart.tx_total == 1 && uart.tx_dropped == 1 && !uart.tx_length);
 }
 
+
+static void test_init_overlap_boundaries(void) {
+    struct {
+        uint8_t left[16];
+        SkrX64Uart16550 uart;
+        uint8_t right[16];
+    } fixture;
+    uint8_t *object = (uint8_t *)&fixture;
+    size_t start = (size_t)((uint8_t *)&fixture.uart - object);
+    size_t end = start + sizeof fixture.uart;
+    unsigned accepted = 0, rejected = 0;
+    for (size_t offset = 0; offset < sizeof fixture; ++offset) {
+        for (size_t length = 1; length <= sizeof fixture - offset; ++length) {
+            memset(&fixture, 0xa5, sizeof fixture);
+            unsigned overlap = offset < end && start < offset + length;
+            unsigned ok = (unsigned)skr_x64_uart16550_init(&fixture.uart, object + offset, length);
+            assert(ok == !overlap);
+            if (overlap) {
+                ++rejected;
+                for (size_t i = 0; i < sizeof fixture; ++i) assert(object[i] == 0xa5);
+            } else {
+                ++accepted;
+                assert(fixture.uart.dll == 1 && fixture.uart.tx_data == object + offset);
+                assert(fixture.uart.tx_capacity == length && !fixture.uart.tx_length);
+                assert(!fixture.uart.tx_total && !fixture.uart.tx_dropped);
+                for (size_t i = 0; i < sizeof fixture; ++i)
+                    if (i < start || i >= end) assert(object[i] == 0xa5);
+            }
+        }
+    }
+    assert(accepted && rejected);
+    printf("UART initialization: %u accepted / %u rejected\n", accepted, rejected);
+}
+
 int main(void) {
+    test_init_overlap_boundaries();
     test_polling_console();
     test_divisor_and_atomic_faults();
     test_initialization_contract();
