@@ -6,7 +6,7 @@ import subprocess
 import tempfile
 
 script = Path(__file__).resolve().with_name('check_linux_direct_native_replay.sh')
-for scenario in ('regular', 'corrupt-copy', 'short-copy', 'copy-failure', 'final-hash-failure', 'destination-race'):
+for scenario in ('regular', 'corrupt-copy', 'short-copy', 'copy-failure', 'final-hash-failure', 'final-hash-mismatch', 'destination-race'):
     with tempfile.TemporaryDirectory() as td:
         root = Path(td)
         bin_dir = root / 'bin'
@@ -25,8 +25,14 @@ for scenario in ('regular', 'corrupt-copy', 'short-copy', 'copy-failure', 'final
         stub('sha256sum', '''#!/usr/bin/env python3
 import hashlib, os, sys
 from pathlib import Path
-if len(sys.argv) > 1 and os.environ['SCENARIO'] == 'final-hash-failure':
+counter = Path(os.environ['HASH_COUNTER'])
+count = int(counter.read_text()) + 1 if counter.exists() else 1
+counter.write_text(str(count))
+if count == 5 and os.environ['SCENARIO'] == 'final-hash-failure':
     sys.exit(9)
+if count == 5 and os.environ['SCENARIO'] == 'final-hash-mismatch':
+    print('0' * 64, ' -')
+    sys.exit(0)
 data = Path(sys.argv[1]).read_bytes() if len(sys.argv) > 1 else sys.stdin.buffer.read()
 pinned = {
     b'k': 'd540850bfbf1beba3ded6b2965b9d0249b23fbcb3e90e7dc0845ac7ad86bc861',
@@ -49,7 +55,7 @@ fi
 ''')
         env = dict(os.environ, PATH=str(bin_dir) + ':' + os.environ['PATH'],
                    CROSS_CC='cc-stub', QEMU_AARCH64='qemu-stub', SCENARIO=scenario,
-                   REPORT_PATH=str(report), TMPDIR=td)
+                   REPORT_PATH=str(report), TMPDIR=td, HASH_COUNTER=str(root / 'hash-count'))
         result = subprocess.run(['sh', str(script), str(kernel), str(initramfs), str(report)],
                                 env=env, capture_output=True, text=True, timeout=10)
         passed = 'PASS:' in result.stdout
@@ -62,6 +68,8 @@ fi
             ok = result.returncode == 8 and not passed and not os.path.lexists(report)
         elif scenario == 'final-hash-failure':
             ok = result.returncode == 9 and not passed and report.read_bytes() == bytes(348)
+        elif scenario == 'final-hash-mismatch':
+            ok = result.returncode == 3 and not passed and 'SHA256 mismatch:' in result.stderr
         else:
             ok = result.returncode != 0 and not passed and report.read_bytes() == b'existing'
         print(scenario, 'PASS' if ok and cleaned else 'FAIL', result.returncode)
