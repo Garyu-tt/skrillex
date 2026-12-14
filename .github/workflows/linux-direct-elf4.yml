@@ -95,8 +95,8 @@ jobs:
           standard_sha=$(sha256sum "$raw" | awk '{print $1}')
           test "$standard_sha" = \
             70cfe0f3896bd819ea04165d2196bbe4f6db4b926559a72d920ac00c20a1511f
-          grep -Fx "image-sha256 $standard_sha" \
-            build/linux-direct-runtime/SHA256SUMS.linux-direct.txt
+          printf 'image-bytes %s\nimage-sha256 %s\n' "$bytes" "$standard_sha" |
+            cmp -s - build/linux-direct-runtime/SHA256SUMS.linux-direct.txt
           progress_elf=build/linux-direct-runtime-progress/linux-direct-elf4-progress.elf
           progress_raw=build/linux-direct-runtime-progress/linux-direct-elf4-progress.bin
           bytes=$(stat -c %s "$progress_raw")
@@ -105,10 +105,8 @@ jobs:
           test "$progress_sha" = \
             f14742d0fb014d0a3486f9ed3d4cf4c3136b5c98a6f9d579dc34e2207a52ecb6
           test "$progress_sha" != "$standard_sha"
-          grep -Fx 'variant progress' \
-            build/linux-direct-runtime-progress/SHA256SUMS.linux-direct-elf4-progress.txt
-          grep -Fx "image-sha256 $progress_sha" \
-            build/linux-direct-runtime-progress/SHA256SUMS.linux-direct-elf4-progress.txt
+          printf 'variant %s\nimage-bytes %s\nimage-sha256 %s\n' progress "$bytes" "$progress_sha" |
+            cmp -s - build/linux-direct-runtime-progress/SHA256SUMS.linux-direct-elf4-progress.txt
           cache_elf=build/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.elf
           cache_raw=build/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.bin
           bytes=$(stat -c %s "$cache_raw")
@@ -118,10 +116,8 @@ jobs:
             fc396a9f7adae01b340dcc32c765ae4bb3ac599532fc4bd2a507ca361226a90e
           test "$cache_sha" != "$standard_sha"
           test "$cache_sha" != "$progress_sha"
-          grep -Fx 'variant cache-mmu' \
-            build/linux-direct-runtime-cache-v3/SHA256SUMS.linux-direct-elf4-cache-v3.txt
-          grep -Fx "image-sha256 $cache_sha" \
-            build/linux-direct-runtime-cache-v3/SHA256SUMS.linux-direct-elf4-cache-v3.txt
+          printf 'variant %s\nimage-bytes %s\nimage-sha256 %s\n' cache-mmu "$bytes" "$cache_sha" |
+            cmp -s - build/linux-direct-runtime-cache-v3/SHA256SUMS.linux-direct-elf4-cache-v3.txt
           native_elf=build/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.elf
           native_raw=build/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.bin
           bytes=$(stat -c %s "$native_raw")
@@ -132,10 +128,8 @@ jobs:
           test "$native_sha" != "$standard_sha"
           test "$native_sha" != "$progress_sha"
           test "$native_sha" != "$cache_sha"
-          grep -Fx 'variant cache-native' \
-            build/linux-direct-runtime-native-v4/SHA256SUMS.linux-direct-elf4-native-v4.txt
-          grep -Fx "image-sha256 $native_sha" \
-            build/linux-direct-runtime-native-v4/SHA256SUMS.linux-direct-elf4-native-v4.txt
+          printf 'variant %s\nimage-bytes %s\nimage-sha256 %s\n' cache-native "$bytes" "$native_sha" |
+            cmp -s - build/linux-direct-runtime-native-v4/SHA256SUMS.linux-direct-elf4-native-v4.txt
           for candidate in "$elf" "$progress_elf" "$cache_elf" "$native_elf"; do
             undefined=$(aarch64-linux-gnu-nm -u "$candidate")
             test -z "$undefined"
