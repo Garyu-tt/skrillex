@@ -392,3 +392,23 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_malformed_operand_structure_fails_before_assembler(self):
+        from copy import deepcopy
+        for opcode in range(4):
+            malformed = [None, {}, "bad", 1, [], [None], [{}], [{"items": None}],
+                         [{"items": {}}], [{"items": "bad"}], [{"items": [None]}],
+                         [{"items": [{}]}], [{"items": [{"slot": 1}]}],
+                         [{"items": [{"slot": ""}]}]]
+            for field in ("expression", "access", "qualifiers"):
+                layout = deepcopy(forms()[opcode]["operands"])
+                del layout[0]["items"][0][field]
+                malformed.append(layout)
+            for bad in malformed:
+                with self.subTest(opcode=opcode, operands=bad):
+                    catalog = forms()
+                    catalog[opcode]["operands"] = bad
+                    with patch("check_moffs_bytes.subprocess.run") as run:
+                        with self.assertRaises(ValueError):
+                            verify(catalog)
+                        run.assert_not_called()
