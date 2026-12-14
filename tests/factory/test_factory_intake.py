@@ -1314,3 +1314,51 @@ class EvidenceFileEncoding(unittest.TestCase):
                     path.write_bytes(valid)
                     self.assertEqual(read(path), expected)
                     self.assertEqual(path.read_bytes(), valid)
+
+
+class IntakeGitIsolation(unittest.TestCase):
+    def test_ambient_git_environment_cannot_redirect_archive(self):
+        import os
+        import subprocess
+        from tools.factory_intake import git, git_environment, git_output, init_archive_repo
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source, other, dest = (root / name for name in ("source", "other", "destination"))
+            for repo, name in ((source, "source.txt"), (other, "other.txt")):
+                repo.mkdir()
+                subprocess.run(["git", "init", "-q", "--template=", str(repo)],
+                               check=True, env=git_environment())
+                (repo / name).write_text(name, encoding="utf-8")
+                git(repo, "add", name)
+                git(repo, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                    "commit", "-qm", "fixture")
+            commit = git(source, "rev-parse", "HEAD")
+            other_head = git(other, "rev-parse", "HEAD")
+            self.assertNotEqual(commit, other_head)
+            other_config = (other / ".git" / "config").read_bytes()
+            bundle = root / "fixture.bundle"
+            git(source, "bundle", "create", str(bundle), "HEAD")
+            bad_config = root / "malformed.cfg"
+            bad_config.write_text("[invalid\n", encoding="utf-8")
+            attacks = (
+                {"GIT_DIR": str(other / ".git"), "GIT_WORK_TREE": str(other)},
+                {"GIT_CONFIG_GLOBAL": str(bad_config), "GIT_CONFIG_SYSTEM": str(bad_config)},
+                {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "invalid", "GIT_CONFIG_VALUE_0": "x"},
+            )
+            for i, inherited in enumerate(attacks):
+                with self.subTest(inherited=inherited), patch.dict(os.environ, inherited):
+                    target = dest / str(i)
+                    target.parent.mkdir(exist_ok=True)
+                    self.assertEqual(git(source, "rev-parse", "HEAD"), commit)
+                    init_archive_repo(target)
+                    git(target, "bundle", "verify", str(bundle))
+                    git(target, "bundle", "unbundle", str(bundle))
+                    self.assertEqual(git(target, "rev-parse", commit + "^{tree}"),
+                                     git(source, "rev-parse", "HEAD^{tree}"))
+                    self.assertEqual(git_output(target, "ls-tree", "-r", "--name-only", "-z", commit,
+                                                text=False), b"source.txt\x00")
+                    self.assertTrue((target / "objects").is_dir())
+                    self.assertTrue(all(os.environ[k] == v for k, v in inherited.items()))
+                self.assertEqual(git(other, "rev-parse", "HEAD"), other_head)
+                self.assertEqual((other / ".git" / "config").read_bytes(), other_config)
+                self.assertEqual((other / "other.txt").read_text(encoding="utf-8"), "other.txt")
