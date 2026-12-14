@@ -576,6 +576,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int sub_modrm = opcode >= 0x28 && opcode <= 0x2b;
     const int xor_modrm = opcode == 0x31 || opcode == 0x33;
     const int byte_or = opcode == 0x08 || opcode == 0x0a;
+    /* The Ubuntu early-init stop uses the unprefixed register form 00 /r. */
+    const int byte_register_add = system_mode && opcode == 0x00 && !operand16 && !rex &&
+                                  !locked && segment == SKR_X64_ADDRESS_FLAT;
     const int word_memory_alu = (opcode == 0x01 || opcode == 0x09) && operand16 && !(rex & 8u);
     const int register_destination_alu =
         opcode == 0x03 || opcode == 0x0b || opcode == 0x23 ||
@@ -604,7 +607,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int word_register_immediate = system_mode && operand16 && !(rex & 8u) &&
                                         opcode >= 0xb8 && opcode <= 0xbf;
     const int byte_operand =
-        gs_byte_compare_exchange || byte_register_immediate || byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
+        gs_byte_compare_exchange || byte_register_immediate || byte_register_add || byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
         opcode == 0x10 || opcode == 0x12 || opcode == 0x14 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
         opcode == 0x20 || opcode == 0x22 || opcode == 0x28 || opcode == 0x2a ||
@@ -1016,7 +1019,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.immediate = immediate;
         }
     } else if (move ||
-               (decoded.operation = register_alu(opcode)) != USIR_OP_INVALID) {
+               (decoded.operation = byte_register_add ? USIR_OP_IADD : register_alu(opcode)) != USIR_OP_INVALID) {
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
         unsigned rm = (modrm & 7u) | rm_extension;
