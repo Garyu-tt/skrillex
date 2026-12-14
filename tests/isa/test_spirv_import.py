@@ -186,6 +186,33 @@ class SpirvGrammarTests(unittest.TestCase):
         self.assertEqual(parse_json_bytes(b"[[0]]", "valid.json"), [[0]])
 
 
+    def test_json_float_boundary_preserves_finite_values(self) -> None:
+        import math
+
+        maximum = sys.float_info.max
+        smallest = math.ulp(0.0)
+        for token, expected in (
+            (b"1.7976931348623157e308", maximum),
+            (b"-1.7976931348623157e308", -maximum),
+            (b"5e-324", smallest),
+            (b"-5e-324", -smallest),
+            (b"0.0", 0.0),
+            (b"-0.0", -0.0),
+            (b"1e-9999", 0.0),
+            (b"-1e-9999", -0.0),
+        ):
+            with self.subTest(token=token):
+                value = parse_json_bytes(b'{"value":[' + token + b']}', "finite.json")["value"][0]
+                self.assertIs(type(value), float)
+                self.assertEqual(value, expected)
+                self.assertEqual(math.copysign(1.0, value), math.copysign(1.0, expected))
+        for token in (b"1.7976931348623159e308", b"-1.7976931348623159e308"):
+            with self.subTest(token=token):
+                with self.assertRaisesRegex(SpirvFormatError, "non-finite JSON numeric value"):
+                    parse_json_bytes(b'{"value":[' + token + b']}', "overflow.json")
+        self.assertEqual(parse_json_bytes(b"[1.0, 2]", "retry.json"), [1.0, 2])
+
+
 class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = FIXTURE.read_bytes()
