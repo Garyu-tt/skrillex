@@ -55,8 +55,13 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--init-elf", type=Path, help="optionally emit the same /init as an ELF file")
     args = parser.parse_args()
-    if args.init_elf and args.init_elf.resolve() == args.output.resolve():
-        parser.error("output and --init-elf must be different files")
+    if args.init_elf:
+        # resolve() catches path and symlink aliases, but not existing hard links.
+        same_path = args.init_elf.resolve() == args.output.resolve()
+        same_inode = (args.init_elf.exists() and args.output.exists()
+                      and args.init_elf.samefile(args.output))
+        if same_path or same_inode:
+            parser.error("output and --init-elf must be different files")
     init = make_init()
     args.output.write_bytes(make_initramfs(init))
     if args.init_elf:
