@@ -606,6 +606,42 @@ class SpirvRegularJsonTests(unittest.TestCase):
                     path.write_bytes(b'{"valid":true}')
                     self.assertEqual(load_json(path), {"valid": True})
 
+    def test_json_stream_read_failure_closes_stream_and_descriptor(self) -> None:
+        import errno
+        import os
+        from unittest.mock import Mock, patch
+        from tools.isa.spirv_model import load_json
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "catalog.json"
+            path.write_bytes(b'{"valid":true}')
+            actual_fdopen, actual_close = os.fdopen, os.close
+            streams, descriptors, closed = [], [], []
+            read = Mock(side_effect=OSError(errno.EIO, "injected read failure"))
+
+            def fail_read(fd, *args, **kwargs):
+                stream = actual_fdopen(fd, *args, **kwargs)
+                streams.append(stream)
+                descriptors.append(fd)
+                stream.read = read
+                return stream
+
+            def tracked_close(fd):
+                actual_close(fd)
+                closed.append(fd)
+
+            with patch.object(os, "fdopen", fail_read), patch.object(os, "close", tracked_close):
+                with self.assertRaisesRegex(SpirvFormatError, "cannot read .*injected read failure"):
+                    load_json(path)
+            read.assert_called_once_with()
+            self.assertEqual(len(streams), 1)
+            self.assertTrue(streams[0].closed)
+            self.assertEqual(closed, descriptors)
+            with self.assertRaises(OSError) as error:
+                os.fstat(descriptors[0])
+            self.assertEqual(error.exception.errno, errno.EBADF)
+            self.assertEqual(load_json(path), {"valid": True})
+
 
 if __name__ == "__main__":
     unittest.main()
