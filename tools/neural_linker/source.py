@@ -178,13 +178,16 @@ def certify_x64_source(x86_bytes: bytes, guest_pc: int,
 def validate_x64_deferred(raw: object, source_size: int) -> dict[str, Any]:
     if type(source_size) is not int or not 1 <= source_size <= SOURCE_BYTE_LIMIT:
         raise SourceCertificateError("deferred source size is outside the supported range")
-    if type(raw) is not dict or set(raw) != _DEFERRED_FIELDS:
+    if (type(raw) is not dict or
+            any(type(key) is not str for key in raw) or
+            set(raw) != _DEFERRED_FIELDS):
         raise SourceCertificateError("deferred source result has unknown fields")
-    if (raw["format"] != SOURCE_CERTIFICATE_FORMAT or
+    if (any(type(raw[field]) is not str for field in
+            ("format", "status", "reason", "lift_status")) or
+            raw["format"] != SOURCE_CERTIFICATE_FORMAT or
             raw["status"] != "deferred" or
-            not isinstance(raw["reason"], str) or not raw["reason"] or
+            not raw["reason"] or
             len(raw["reason"]) > 96 or
-            not isinstance(raw["lift_status"], str) or
             not raw["lift_status"] or len(raw["lift_status"]) > 96):
         raise SourceCertificateError("deferred source identity is invalid")
     _bounded_int(raw["lift_end"], "lift_end", 255)
