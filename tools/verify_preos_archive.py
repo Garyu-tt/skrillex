@@ -143,6 +143,22 @@ def _verify_closed_symbols(obj):
                     raise ValueError("invalid closed ELF symbol extent")
 
 
+def _verify_data_descriptor(archive, item, offset, limit):
+    # The local header determines the descriptor width, even for small ZIP64 members.
+    compressed, uncompressed, name_len, extra_len = struct.unpack_from("<IIHH", archive, offset + 18)
+    start = offset + 30 + name_len + extra_len + item.compress_size
+    fmt = "<IQQ" if 0xffffffff in (compressed, uncompressed) else "<III"
+    size = struct.calcsize(fmt)
+    expected = (item.CRC, item.compress_size, item.file_size)
+    # The signature is optional and can also be the CRC of an unsigned descriptor.
+    candidates = [start]
+    if archive[start:start + 4] == b"PK\x07\x08":
+        candidates.append(start + 4)
+    if not any(pos + size <= limit and struct.unpack_from(fmt, archive, pos) == expected
+               for pos in candidates):
+        raise ValueError("inconsistent diagnostic ZIP data descriptor")
+
+
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
     object_name = CLOSED_OBJECT if closed else OBJECT
     payloads = (PAYLOADS - {OBJECT}) | {object_name}
@@ -163,6 +179,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             raise ValueError("unexpected or duplicate archive members")
         if sum(i.file_size for i in infos) > MAX_CONTENTS:
             raise ValueError("archive contents exceed the diagnostic size limit")
+        offsets = sorted(i.header_offset for i in infos)
+        limits = dict(zip(offsets, offsets[1:] + [bundle.start_dir]))
         for item in infos:
             if item.is_dir() or item.flag_bits & 1:
                 raise ValueError("expected unencrypted diagnostic members")
@@ -187,6 +205,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             local_crc, = struct.unpack_from("<I", archive, offset + 14)
             if not flags & 8 and local_crc != item.CRC:
                 raise ValueError("inconsistent diagnostic ZIP local CRC")
+            if flags & 8:
+                _verify_data_descriptor(archive, item, offset, limits[offset])
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
