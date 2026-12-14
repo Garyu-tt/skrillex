@@ -131,6 +131,39 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
 
 
     @unittest.skipUnless(os.name == "posix", "POSIX shell regression")
+    def test_builder_ignores_inherited_internal_variant_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            dir_path = Path(tmp)
+            compiler = dir_path / "fake-cc"
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 99\n')
+            compiler.chmod(0o700)
+            dirty = {
+                "progress_define": "-DSTALE_PROGRESS",
+                "cache_mmu_define": "-DSTALE_MMU",
+                "native_define": "-DSTALE_NATIVE",
+                "cache_mmu_source": "/stale/cache_mmu.c",
+                "native_sources": "/stale/native.c",
+                "fixed_cache_define": "-DSTALE_FIXED",
+            }
+            clean = {k: v for k, v in os.environ.items() if k not in dirty}
+            clean.update(CC=str(compiler), CPPFLAGS="-DSKR_TEST_CALLER_FLAG=1")
+            for variant in ("standard", "progress", "cache-mmu", "cache-native",
+                            "cache-native-fixed", "cache-native-profile",
+                            "cache-native-live", "cache-native-timed"):
+                with self.subTest(variant=variant):
+                    command = ["sh", str(ROOT / "tools/exoboot/build_linux_direct_runtime.sh"),
+                               str(dir_path / "out"), variant]
+                    plain = subprocess.run(command, env=clean, capture_output=True,
+                                           text=True, check=False)
+                    inherited = subprocess.run(
+                        command, env={**clean, **dirty}, capture_output=True,
+                        text=True, check=False,
+                    )
+                    self.assertEqual(plain.returncode, 99, plain.stderr)
+                    self.assertEqual(inherited.returncode, 99, inherited.stderr)
+                    self.assertIn("-DSKR_TEST_CALLER_FLAG=1", plain.stdout.splitlines())
+                    self.assertEqual(inherited.stdout.splitlines(), plain.stdout.splitlines())
+
     def test_binary_inspection_rejects_failed_and_partial_tools(self):
         # Exercise the actual inspector commands without cross-compilation.
         block = self.script.split('undefined=$(', 1)[1].split(
