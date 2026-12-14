@@ -128,6 +128,26 @@ class CatalogAndCoverageTests(unittest.TestCase):
         self.assertIn("| Decode | 3 | 0 | 0 | 0 | 0 |", rendered)
         self.assertIn("Cataloguing an XED entry does not prove", rendered)
 
+    def test_catalog_and_overlay_require_canonical_source_identity(self) -> None:
+        valid = {"name": "intel-xed", "revision": REVISION}
+        for key, values in (
+            ("name", ["INTEL-XED", "intel-xed ", "other"]),
+            ("revision", ["a"*39, "a"*41, "A"*40, "g"*40, "a"*40+"\n", " a"*20]),
+        ):
+            for value in values:
+                bad = {**valid, key: value}
+                for left, right in ((bad, bad), (bad, valid), (valid, bad)):
+                    with self.subTest(key=key, value=value, left=left, right=right):
+                        catalog = {**self.catalog, "source": {**self.catalog["source"], **left}}
+                        support = {**empty_support(), "catalog_source": right}
+                        with self.assertRaises(XedFormatError):
+                            validate_support(catalog, support, REPO_ROOT)
+        for revision in ("0"*39+"1", REVISION, "f"*40):
+            source = {**valid, "revision": revision}
+            catalog = {**self.catalog, "source": {**self.catalog["source"], **source}}
+            support = {**empty_support(), "catalog_source": source}
+            self.assertEqual(validate_support(catalog, support, REPO_ROOT)["decode"]["missing"], 3)
+
     def test_unknown_form_claim_is_rejected(self) -> None:
         support = empty_support()
         support["forms"] = {"xed:does-not-exist": {}}
