@@ -56,6 +56,10 @@ def parse_json_bytes(data: bytes, source: str) -> object:
         )
     except json.JSONDecodeError as error:
         raise SpirvFormatError(f"{source}: invalid JSON: {error}") from error
+    except SpirvFormatError:
+        raise
+    except ValueError as error:
+        raise SpirvFormatError(f"{source}: invalid JSON numeric value") from error
 
 
 def load_json(path: Path) -> object:
