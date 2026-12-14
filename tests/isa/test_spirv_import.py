@@ -346,5 +346,50 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             validate_support(self.catalog, support, REPO_ROOT)
 
 
+    def test_stage_prerequisite_matrix_and_exact_counts(self) -> None:
+        from itertools import product
+
+        stages = ("decode", "validation", "semantics", "translation", "verification")
+        states = ("missing", "partial", "implemented_unverified", "verified", "unsupported_by_design")
+        accepted = refused = 0
+        for combination in product(range(5), repeat=5):
+            d, v, s, t, f = combination
+            support = empty_support(str(self.source["grammar_sha256"]))
+            claim = {}
+            for stage, index in zip(stages, combination):
+                record = {"state": states[index], "evidence": []}
+                if index in (1, 2):
+                    record["evidence"] = ["command:synthetic matrix fixture"]
+                elif index == 3:
+                    record["evidence"] = ["hardware:synthetic matrix fixture"]
+                elif index == 4:
+                    record["rationale"] = "synthetic matrix fixture"
+                claim[stage] = record
+            support["forms"] = {"spirv:opcode:5": claim}
+            before = copy.deepcopy(support)
+            with self.subTest(combination=combination):
+                if 1 <= v <= 3 and d in (0, 4):
+                    reason = "validation cannot be implemented"
+                elif 1 <= t <= 3 and any(x in (0, 4) for x in (d, v, s)):
+                    reason = "translation requires decode"
+                elif f == 3 and (d, v, s, t) != (3, 3, 3, 3):
+                    reason = "full verification requires every preceding stage"
+                else:
+                    reason = None
+                if reason:
+                    with self.assertRaisesRegex(SpirvFormatError, reason):
+                        validate_support(self.catalog, support, REPO_ROOT)
+                    refused += 1
+                else:
+                    counts = validate_support(self.catalog, support, REPO_ROOT)
+                    for stage, index in zip(stages, combination):
+                        self.assertEqual({state: counts[stage][state] for state in states},
+                                         {state: int(state == "missing") + int(state == states[index])
+                                          for state in states})
+                    accepted += 1
+                self.assertEqual(support, before)
+        self.assertEqual((accepted, refused), (1085, 2040))
+
+
 if __name__ == "__main__":
     unittest.main()
