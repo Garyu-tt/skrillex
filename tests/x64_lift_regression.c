@@ -977,6 +977,35 @@ static void check_rejected(UsirProgram *program) {
     assert(!program->instruction_count && !program->value_count);
 }
 
+static void check_system_locked_qword_add_imm8(UsirProgram *program) {
+    const uint8_t code[] = {0xf0, 0x48, 0x83, 0x47, 0x48, 0x01};
+    const uint64_t pc = UINT64_C(0xffffffff811ee789);
+    SkrX64LiftResult result;
+    for (size_t n = 1; n < sizeof code; ++n) {
+        assert(skr_x64_lift_system_block(code, n, pc, 1, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && !result.instruction_count);
+    }
+    assert(skr_x64_lift_block(code, sizeof code, pc, program, &result) ==
+           USIR_STATUS_UNSUPPORTED);
+    const struct { uint8_t code[7]; size_t length; } rejected[] = {
+        {{0xf0, 0x48, 0x83, 0xc7, 0x01}, 5},
+        {{0xf0, 0x48, 0x83, 0x6f, 0x48, 0x01}, 6},
+        {{0xf0, 0x66, 0x48, 0x83, 0x47, 0x48, 0x01}, 7},
+        {{0xf0, 0x65, 0x48, 0x83, 0x47, 0x48, 0x01}, 7}
+    };
+    for (size_t n = 0; n < sizeof rejected / sizeof rejected[0]; ++n) {
+        assert(skr_x64_lift_system_block(rejected[n].code, rejected[n].length,
+                                         pc, 1, program, &result) == USIR_STATUS_UNSUPPORTED);
+        assert(!result.needs_more && !result.instruction_count);
+    }
+    assert(skr_x64_lift_system_block(code, sizeof code, pc, 1, program, &result) == USIR_STATUS_OK);
+    assert(result.instruction_count == 1 && result.bytes_consumed == sizeof code);
+    assert(result.memory_access.width == 8 && result.memory_access.is_store &&
+           result.memory_access.is_read_modify_write && result.memory_access.is_ram_only &&
+           !result.memory_access.is_read_only_alu);
+}
+
 static void check_system_flat_dword_or(UsirProgram *program) {
     const uint8_t code[] = {0x09, 0x08};
     const uint64_t pc = UINT64_C(0xffffffff811c11bb);
@@ -1209,6 +1238,7 @@ int main(void) {
     check_system_qword_bts_register(&program);
     check_system_qword_rol_cl(&program);
     check_system_flat_dword_or(&program);
+    check_system_locked_qword_add_imm8(&program);
     check_system_instruction_decode(&program);
     check_system_word_immediate_move_decode(&program);
     check_cs_direct_call_decode();
