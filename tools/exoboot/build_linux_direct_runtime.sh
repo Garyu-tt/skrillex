@@ -151,6 +151,8 @@ if printf '%s\n' "$relocations" |
     exit 1
 fi
 
+# Do not certify a previous binary if conversion succeeds without writing output.
+rm -f -- "$out/$image.bin"
 "$objcopy" -O binary "$out/$image.elf" "$out/$image.bin"
 
 python3 - "$out" "$image" "$variant" <<'PY'
