@@ -258,6 +258,59 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "duplicate instruction ID"):
             validate_support(catalog, support, REPO_ROOT)
 
+
+    def test_coverage_cli_reports_output_and_check_io_errors(self) -> None:
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+        from tools.isa.spirv_coverage import main as coverage_main
+
+        root = Path(self.temp.name)
+        catalog_path = root / "catalog.json"
+        support_path = root / "support.json"
+        catalog_path.write_bytes(canonical_json_bytes(self.catalog))
+        support_path.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+        base = ["--catalog", str(catalog_path), "--support", str(support_path),
+                "--repo-root", str(REPO_ROOT)]
+        blocker = root / "not-a-directory"
+        blocker.write_bytes(b"untouched")
+        directory = root / "directory"
+        directory.mkdir()
+        target = root / "summary.md"
+
+        def run(flag: str, path: Path, expected: int) -> None:
+            out, err = StringIO(), StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                result = coverage_main(base + [flag, str(path)])
+            self.assertEqual(result, expected, err.getvalue())
+            if expected:
+                self.assertEqual(out.getvalue(), "")
+                self.assertTrue(err.getvalue().startswith("error:"), err.getvalue())
+            else:
+                self.assertIn("Validated", out.getvalue())
+                self.assertEqual(err.getvalue(), "")
+
+        run("--output", target, 0)
+        saved = target.read_bytes()
+        run("--output", directory, 2)
+        run("--output", blocker / "child", 2)
+        original_read = Path.read_bytes
+
+        def read_bytes(path: Path) -> bytes:
+            if path == target:
+                raise PermissionError("injected check read failure")
+            return original_read(path)
+
+        with patch.object(Path, "read_bytes", read_bytes):
+            run("--check", target, 2)
+        self.assertEqual(target.read_bytes(), saved)
+        self.assertEqual(blocker.read_bytes(), b"untouched")
+        run("--check", target, 0)
+        new_target = root / "new" / "summary.md"
+        run("--output", new_target, 0)
+        run("--check", new_target, 0)
+        self.assertEqual(new_target.read_bytes(), saved)
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
