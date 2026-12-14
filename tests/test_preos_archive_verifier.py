@@ -69,6 +69,68 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_exact_deflate_stream(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+
+            def make(target, suffix=b""):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+                    for name, data in files.items():
+                        if name != target:
+                            bundle.writestr(name, data)
+                    bundle.writestr(target, files[target] + suffix)
+                return bytearray(stream.getvalue())
+
+            def locate(data, target):
+                with zipfile.ZipFile(io.BytesIO(data)) as bundle:
+                    item = bundle.getinfo(target)
+                    start = cursor = bundle.start_dir
+                    for entry in bundle.infolist():
+                        if entry.filename == target:
+                            break
+                        nl, el, cl = struct.unpack_from("<HHH", data, cursor + 28)
+                        cursor += 46 + nl + el + cl
+                    return item, start, cursor
+
+            for target, payload in files.items():
+                valid = make(target)
+                self.assertEqual(verify(valid, sha256(valid), HEAD,
+                                        built_commit=BUILT, closed=closed), digest)
+                for kind in ("output", "trailing", "truncated"):
+                    with self.subTest(closed=closed, target=target, kind=kind):
+                        if kind == "output":
+                            damaged = make(target, b"hidden suffix")
+                            item, _, cursor = locate(damaged, target)
+                            crc = zlib.crc32(payload)
+                            struct.pack_into("<I", damaged, item.header_offset + 14, crc)
+                            struct.pack_into("<I", damaged, item.header_offset + 22, len(payload))
+                            struct.pack_into("<I", damaged, cursor + 16, crc)
+                            struct.pack_into("<I", damaged, cursor + 24, len(payload))
+                        else:
+                            damaged = bytearray(valid)
+                            item, start, cursor = locate(damaged, target)
+                            # Target is the last local entry; only central offsets move.
+                            if kind == "trailing":
+                                suffix = b"junk"
+                                delta = len(suffix)
+                                damaged[start:start] = suffix
+                            else:
+                                delta = -1
+                                del damaged[start-1:start]
+                            struct.pack_into("<I", damaged, item.header_offset + 18,
+                                             item.compress_size + delta)
+                            struct.pack_into("<I", damaged, cursor + delta + 20,
+                                             item.compress_size + delta)
+                            struct.pack_into("<I", damaged, len(damaged) - 6, start + delta)
+                        if kind != "truncated":
+                            with zipfile.ZipFile(io.BytesIO(damaged)) as bundle:
+                                self.assertEqual(bundle.read(target), payload)
+                        with self.assertRaisesRegex(ValueError, "diagnostic ZIP DEFLATE stream"):
+                            verify(damaged, sha256(damaged), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_reject_hidden_suffix_in_stored_members(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
