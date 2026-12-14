@@ -1958,12 +1958,13 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 be->code_size = 0;
 #ifdef SKR_X64_NATIVE_PROFILE_TIMED
                 uint64_t emit_start=skr_stage_now();
-#endif
                 const int emit_ok=skr_aarch64_emit_machine(&program,slot,X64_CODE_CAPACITY,&emission)==SKR_AARCH64_EMIT_OK;
-#ifdef SKR_X64_NATIVE_PROFILE_TIMED
                 skr_stage_record(&result->native_profile.stages,SKR_STAGE_EMIT,emit_start,skr_stage_now());
-#endif
                 if (!emit_ok) {
+#else
+                if (skr_aarch64_emit_machine(&program, slot, X64_CODE_CAPACITY,
+                                             &emission) != SKR_AARCH64_EMIT_OK) {
+#endif
                     status = SKR_X64_RUN_TRANSLATION_FAILED;
                     goto finish;
                 }
@@ -2182,12 +2183,15 @@ done:
             ++result->native_profile.occupied_slots;
             result->native_profile.resident_code_bytes += borrowed[i].code_size;
         }
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
         if(session_call){
             accumulate_profile(&space->fixed_session->totals,result);
-#ifdef SKR_X64_NATIVE_PROFILE_TIMED
             skr_stage_merge(&space->fixed_session->stages,&result->native_profile.stages);
-#endif
         }
+#else
+        if(session_call)
+            accumulate_profile(&space->fixed_session->totals,result);
+#endif
     }
 #endif
     if (session_call)
