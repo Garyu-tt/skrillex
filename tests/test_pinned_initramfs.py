@@ -2,6 +2,7 @@
 import gzip
 import hashlib
 import io
+import os
 from contextlib import redirect_stderr
 from pathlib import Path
 import tempfile
@@ -54,6 +55,47 @@ class PinnedInitramfsTests(unittest.TestCase):
                 smoke.main()
             self.assertEqual(elf.read_bytes(), smoke.make_init())
             self.assertEqual(archive.read_bytes(), smoke.make_pinned_profile14_initramfs(smoke.make_init()))
+
+
+    @unittest.skipUnless(os.name == "posix", "real POSIX filesystem aliases")
+    def test_real_output_aliases_preserve_existing_bytes(self):
+        for options in ([], ["--pinned-profile14"]):
+            for alias_kind in ("same", "hardlink", "symlink"):
+                with self.subTest(options=options, alias_kind=alias_kind):
+                    with tempfile.TemporaryDirectory() as directory:
+                        archive = Path(directory) / "archive"
+                        archive.write_bytes(b"original contents")
+                        elf = Path(directory) / "elf"
+                        if alias_kind == "same":
+                            elf = archive
+                        elif alias_kind == "hardlink":
+                            os.link(archive, elf)
+                        else:
+                            elf.symlink_to(archive)
+                        args = ["make_smoke_initramfs", str(archive), "--init-elf", str(elf)] + options
+                        with patch("sys.argv", args), redirect_stderr(io.StringIO()):
+                            with self.assertRaises(SystemExit) as raised:
+                                smoke.main()
+                        self.assertEqual(raised.exception.code, 2)
+                        self.assertEqual(archive.read_bytes(), b"original contents")
+                        self.assertEqual(elf.read_bytes(), b"original contents")
+                        self.assertTrue(elf.samefile(archive))
+
+    def test_distinct_existing_outputs_are_replaced(self):
+        for options in ([], ["--pinned-profile14"]):
+            with self.subTest(options=options), tempfile.TemporaryDirectory() as directory:
+                archive, elf = Path(directory) / "archive", Path(directory) / "elf"
+                archive.write_bytes(b"old archive")
+                elf.write_bytes(b"old elf")
+                args = ["make_smoke_initramfs", str(archive), "--init-elf", str(elf)] + options
+                with patch("sys.argv", args):
+                    smoke.main()
+                init = smoke.make_init()
+                self.assertEqual(elf.read_bytes(), init)
+                self.assertEqual(gzip.decompress(archive.read_bytes()), smoke.make_archive(init))
+                if options:
+                    self.assertEqual(archive.read_bytes(), smoke.make_pinned_profile14_initramfs(init))
+                self.assertFalse(archive.samefile(elf))
 
 
 if __name__ == "__main__":
