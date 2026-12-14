@@ -475,5 +475,62 @@ class MakeLiteralClosureTests(unittest.TestCase):
                 self.assertTrue(record['matches_revision_bytes'])
 
 
+
+class WrappedMakeClosureTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'POSIX filenames')
+    def test_wrapped_compiler_closure_keeps_all_header_identities(self):
+        macros = subprocess.check_output(['cc', '-dM', '-E', '-x', 'c', '-'], input=b'')
+        if b'#define __GNUC__ ' not in macros or b'#define __clang__ ' in macros:
+            self.skipTest('GCC dependency wrapping and backslash spelling')
+        names = [
+            'long-prefix-' + 'a' * 52 + '$.h',
+            'back' + '\\' * 2 + ' space.h',
+            'back' + '\\' * 3 + '#.h',
+            'back' + '\\' * 2 + '\tfile.h',
+            'quote\'and$.h',
+            'ordinary.h',
+        ]
+        for ordered in (names, list(reversed(names))):
+            with self.subTest(order=ordered[0]), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+                env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=str(root / 'no-config'))
+                def git(*args):
+                    return subprocess.check_output(['git', *args], cwd=root, env=env, timeout=20)
+                for folder in ('tools', 'source', 'include'):
+                    (root / folder).mkdir()
+                script = root / 'tools/amd64_license_closure.py'
+                shutil.copyfile(AUDIT, script)
+                (root / 'Makefile').write_text('X64_TEST = source/x64_run.c\n', encoding='utf-8')
+                (root / 'source/x64_run.c').write_text(''.join('#include <' + name + '>\n' for name in ordered), encoding='utf-8')
+                expected = {}
+                for index, name in enumerate(names):
+                    actual = f'// SPDX-License-Identifier: MIT\n// fixture {index}\n'.encode()
+                    (root / 'include' / name).write_bytes(actual)
+                    expected['include/' + name] = hashlib.sha256(actual).hexdigest()
+                    decoy = name.replace('\\', '').replace("'", '').replace('
+    unittest.main()
+, '$')
+                    if decoy != name:
+                        (root / 'include' / decoy).write_bytes(b'// SPDX-License-Identifier: GPL-3.0-only\n')
+                git('init', '-q')
+                git('config', 'user.name', 'Fixture')
+                git('config', 'user.email', 'fixture@example.invalid')
+                git('config', 'commit.gpgsign', 'false')
+                git('add', '--', 'source', 'include', 'Makefile')
+                git('commit', '-qm', 'baseline')
+                deps = subprocess.check_output(['cc', '-std=c11', '-Iinclude', '-MM', 'source/x64_run.c'], cwd=root, env=env, timeout=20)
+                self.assertGreaterEqual(deps.count(b'\\\n'), 2, deps)
+                result = subprocess.run([sys.executable, str(script)], cwd=root, env=env,
+                                        capture_output=True, timeout=20)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                records = {r['path']: r for r in json.loads(result.stdout)['files']}
+                self.assertEqual(set(records), {'source/x64_run.c', *expected})
+                for path, digest in expected.items():
+                    self.assertEqual(records[path]['sha256'], digest)
+                    self.assertEqual(records[path]['spdx'], ['MIT'])
+                    self.assertTrue(records[path]['matches_revision_bytes'])
+
+
 if __name__ == "__main__":
     unittest.main()
