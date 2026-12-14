@@ -71,3 +71,48 @@ class SpirvCliRegularTests(unittest.TestCase):
                     self.assertIn("regular file", errors.getvalue())
                     target.unlink()
                     target.write_bytes(original)
+
+    def test_cli_catalog_byte_boundary_and_oversize_module_retry(self):
+        import contextlib
+        import io
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / "catalog.json"
+            module = root / "module.spv"
+            prefix = b'{"instructions": []}'
+            header = struct.pack("<5I", MAGIC, 0x00010600, 0, 1, 0)
+            limit = 16 * 1024 * 1024
+            exact = prefix + b" " * (limit - len(prefix))
+            module.write_bytes(header)
+
+            def run():
+                output, errors = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(output), contextlib.redirect_stderr(errors):
+                    status = main(["--catalog", str(catalog), str(module)])
+                return status, output.getvalue(), errors.getvalue()
+
+            def accepted():
+                status, output, errors = run()
+                self.assertEqual(status, 0, errors)
+                self.assertEqual(errors, "")
+                self.assertEqual(json.loads(output)["instructions"], [])
+
+            def refused(reason):
+                status, output, errors = run()
+                self.assertEqual(status, 1, errors)
+                self.assertEqual(output, "")
+                self.assertIn(reason, errors)
+
+            catalog.write_bytes(exact)
+            accepted()
+            for oversized in (exact + b" ", b"!" + exact):
+                catalog.write_bytes(oversized)
+                refused("catalog exceeds the decoder byte limit")
+                catalog.write_bytes(exact)
+                accepted()
+            catalog.write_bytes(prefix)
+            with module.open("r+b") as stream:
+                stream.truncate(4 * 1024 * 1024 + 1)
+            refused("module exceeds the decoder byte limit")
+            module.write_bytes(header)
+            accepted()
