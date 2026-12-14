@@ -10,9 +10,9 @@ from pathlib import Path
 import sys
 
 try:
-    from .spirv_model import SpirvFormatError, load_json
+    from .spirv_model import SpirvFormatError, load_json, require_source_lock
 except ImportError:  # Direct execution: python tools/isa/spirv_coverage.py
-    from spirv_model import SpirvFormatError, load_json  # type: ignore[no-redef]
+    from spirv_model import SpirvFormatError, load_json, require_source_lock  # type: ignore[no-redef]
 
 
 STAGES = ("decode", "validation", "semantics", "translation", "verification")
@@ -84,7 +84,7 @@ def validate_support(
         isinstance(note, str) and note.strip() for note in notes
     ):
         raise SpirvFormatError("support.notes must be a list of non-empty strings")
-    catalog_source = _object(catalog.get("source"), "catalog.source")
+    catalog_source = require_source_lock(catalog.get("source"), Path("catalog.source"))
     support_source = _object(support.get("catalog_source"), "support.catalog_source")
     if set(support_source) != {"name", "revision", "grammar_sha256"}:
         raise SpirvFormatError(
