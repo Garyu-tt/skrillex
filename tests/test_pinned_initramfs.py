@@ -200,5 +200,41 @@ class PinnedInitramfsTests(unittest.TestCase):
                         self.assertEqual(sorted(p.name for p in Path(directory).iterdir()),
                                          ["archive", "elf"] if existing else [])
 
+    def test_newc_wire_contract(self):
+        init = smoke.make_init()
+        for label, archive in (
+            ("normal", smoke.make_initramfs(init)),
+            ("pinned", smoke.make_pinned_profile14_initramfs(init)),
+        ):
+            with self.subTest(stream=label):
+                data = gzip.decompress(archive)
+                offset = 0
+                # Literal newc expectations; do not call the archive writer as oracle.
+                for name, fields, payload in (
+                    (b"dev\0", (1, 0o40755, 0, 0, 2, 0, 0, 0, 0, 0, 0, 4, 0), b""),
+                    (b"dev/console\0", (2, 0o20600, 0, 0, 1, 0, 0, 0, 0, 5, 1, 12, 0), b""),
+                    (b"init\0", (3, 0o100755, 0, 0, 1, 0, len(init), 0, 0, 0, 0, 5, 0), init),
+                    (b"TRAILER!!!\0", (0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 11, 0), b""),
+                ):
+                    self.assertEqual(offset % 4, 0)
+                    header = data[offset:offset + 110]
+                    self.assertEqual(len(header), 110)
+                    self.assertEqual(header[:6], b"070701")
+                    actual = tuple(int(header[i:i + 8], 16) for i in range(6, 110, 8))
+                    self.assertEqual(actual, fields, name)
+                    offset += 110
+                    self.assertEqual(data[offset:offset + len(name)], name)
+                    offset += len(name)
+                    padding = (-offset) % 4
+                    self.assertEqual(data[offset:offset + padding], bytes(padding))
+                    offset += padding
+                    self.assertEqual(data[offset:offset + len(payload)], payload)
+                    offset += len(payload)
+                    padding = (-offset) % 4
+                    self.assertEqual(data[offset:offset + padding], bytes(padding))
+                    offset += padding
+                self.assertEqual(offset, len(data))
+
+
 if __name__ == "__main__":
     unittest.main()
