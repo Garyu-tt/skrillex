@@ -199,5 +199,44 @@ exec "$REAL_GREP" "$@"
                         self.assertNotIn("accepted", result.stdout)
 
 
+    @unittest.skipUnless(os.name == "posix" and shutil.which("bash"),
+                         "Bash workflow regression")
+    def test_timed_candidate_must_differ_from_all_pinned_variants(self):
+        stage = self.workflow.split("- name: Build distinct timed native candidate", 1)[1]
+        stage = stage.split("- uses: actions/upload-artifact", 1)[0]
+        block = 'timed_image=' + stage.split('timed_image=', 1)[1]
+        fixed = "2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077"
+        live = "1d6529f6ab67fa009cf55bf983806748eee04e61ff5a29a63809a91f0e39c530"
+        terminal = "bfb110761c61edf4eecc09a7b470040e9e8704d3c3967026eb0de6009142e493"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            timed = root / "build/timed"
+            timed.mkdir(parents=True)
+            tool = root / "sha256sum"
+            tool.write_text('''#!/bin/sh
+case "$1" in
+*timed*) digest=$TIMED;;
+*live*) digest=$LIVE;;
+*profile*) digest=$TERMINAL;;
+*) exit 9;;
+esac
+printf '%s  %s\\n' "$digest" "$1"
+''', encoding="utf-8")
+            tool.chmod(0o755)
+            (timed / "linux-direct-elf4-native-timed.bin").write_bytes(b"\0" * 2097152)
+            for digest in ("a" * 64, fixed, live, terminal):
+                with self.subTest(digest=digest):
+                    (timed / "SHA256SUMS.linux-direct-elf4-native-timed.txt").write_text(
+                        f"variant cache-native-timed\nimage-bytes 2097152\nimage-sha256 {digest}\n",
+                        encoding="utf-8",
+                    )
+                    env = dict(os.environ, PATH=directory + os.pathsep + os.environ["PATH"],
+                               TIMED=digest, LIVE=live, TERMINAL=terminal)
+                    result = subprocess.run(["bash", "-ec", block], cwd=root, env=env,
+                                            capture_output=True, text=True, timeout=5)
+                    self.assertEqual(result.returncode == 0, digest == "a" * 64,
+                                     result.stdout + result.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()
