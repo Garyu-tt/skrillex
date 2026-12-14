@@ -324,6 +324,8 @@ def main(argv: list[str] | None = None) -> int:
                 raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
         else:
             reject_output_alias(target, (args.catalog, args.support))
+            if target.exists() and not target.is_file():
+                raise SpirvFormatError(f"SPIR-V coverage output is not a regular file: {target}")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(rendered)
     except (SpirvFormatError, KeyError, TypeError, ValueError, OSError) as error:
