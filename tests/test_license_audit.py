@@ -146,5 +146,51 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(inventory(original), expected)
 
 
+    @unittest.skipUnless(os.name == "posix", "requires a POSIX verifier fixture")
+    def test_inventory_does_not_invoke_signature_verifier(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args, input=None):
+                return subprocess.check_output(["git", *args], cwd=root, env=env, input=input)
+
+            def inventory():
+                return json.loads(subprocess.check_output(
+                    [sys.executable, str(AUDIT)], cwd=root, env=env))
+
+            git("init", "-q")
+            git("config", "user.name", "Original")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            (root / "source.txt").write_text("synthetic\n", encoding="utf-8")
+            git("add", "--", "source.txt")
+            git("commit", "-qm", "initial")
+            # A synthetic signature header is sufficient; no key or real signature is needed.
+            commit = git("cat-file", "commit", "HEAD").replace(
+                b"\n\n", b"\ngpgsig -----BEGIN PGP SIGNATURE-----\n synthetic\n -----END PGP SIGNATURE-----\n\n", 1)
+            signed = git("hash-object", "-t", "commit", "-w", "--stdin", input=commit).decode().strip()
+            git("update-ref", "HEAD", signed)
+            marker = root / "called"
+            verifier = root / "verifier"
+            verifier.write_text("#!/bin/sh\n: > called\n", encoding="utf-8")
+            verifier.chmod(0o700)
+            git("config", "gpg.program", str(verifier))
+            git("config", "log.showSignature", "true")
+            # Positive control: the Git setting really invokes the fixture verifier.
+            git("log", "-1", "--format=%aN <%aE>")
+            self.assertTrue(marker.exists())
+            marker.unlink()
+            report = inventory()
+            self.assertFalse(marker.exists())
+            self.assertEqual(report["revision"], signed)
+            self.assertEqual(report["files"][0]["git_authors"], ["Original <fixture@example.invalid>"])
+            self.assertEqual(git("config", "--get", "log.showSignature").strip(), b"true")
+            git("config", "log.showSignature", "false")
+            self.assertEqual(inventory(), report)
+            self.assertFalse(marker.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
