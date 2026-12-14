@@ -102,6 +102,36 @@ class SourceBoundaryTests(unittest.TestCase):
             with self.subTest(data=data):
                 self.assertEqual(_decode_result(data), expected)
 
+    def test_source_json_output_byte_boundary(self):
+        limit = 64 * 1024
+        for unit in (b"x", "é".encode("utf-8"), "😀".encode("utf-8")):
+            for delta in (-1, 0, 1):
+                size = limit + delta
+                count, remainder = divmod(size - len(b'{"value":""}'), len(unit))
+                payload = unit * count + b"x" * remainder
+                data = b'{"value":"' + payload + b'"}'
+                with self.subTest(unit=unit, delta=delta):
+                    self.assertEqual(len(data), size)
+                    if delta <= 0:
+                        self.assertEqual(_decode_result(data),
+                                         {"value": payload.decode("utf-8")})
+                    else:
+                        with self.assertRaisesRegex(SourceCertificateError, "invalid size"):
+                            _decode_result(data)
+        for data in (b"", b"\xff" * (limit + 1)):
+            with self.subTest(size=len(data)):
+                with self.assertRaisesRegex(SourceCertificateError, "invalid size"):
+                    _decode_result(data)
+
+    def test_source_json_duplicate_decoded_keys(self):
+        for data in (b'{"x":1,"x":2}', b'{"x":1,"\\u0078":2}',
+                     b'{"outer":[{"x":1,"\\u0078":2}]}'):
+            with self.subTest(data=data):
+                with self.assertRaisesRegex(SourceCertificateError, "duplicate source JSON key x"):
+                    _decode_result(data)
+        self.assertEqual(_decode_result(b'{"x":1,"outer":{"x":2}}'),
+                         {"x": 1, "outer": {"x": 2}})
+
     def test_direct_certificate_validation_checks_source_input(self):
         guest_pc = 0x1000
         valid = probe_x64_source(ABSORPTION, guest_pc, CERTIFIER)
