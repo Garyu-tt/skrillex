@@ -273,6 +273,33 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(actual, expected)
             self.assertFalse(marker.exists(), "author inventory must not invoke signature verification")
 
+    def test_author_records_preserve_unicode_line_separators(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            names = ["Ordinary", "A\u0085B", "C\u2028D", "E\u2029F", "Ordinary"]
+            for index, name in enumerate(names):
+                git("config", "user.name", name)
+                (root / "source.txt").write_text(f"content {index}\n", encoding="utf-8")
+                git("add", "--", "source.txt")
+                git("commit", "-qm", f"revision {index}")
+            expected = sorted({f"{name} <fixture@example.invalid>" for name in names})
+            # Prove Git really preserves the separators in the author names.
+            raw = git("log", "-z", "--format=%an <%ae>", "--", "source.txt")
+            self.assertEqual(raw.split(b"\0")[:-1], [
+                f"{name} <fixture@example.invalid>".encode("utf-8") for name in reversed(names)])
+            report = json.loads(subprocess.check_output(
+                [sys.executable, str(AUDIT)], cwd=root, env=env))
+            self.assertEqual(report["files"][0]["git_authors"], expected)
+
 
 if __name__ == "__main__":
     unittest.main()
