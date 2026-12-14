@@ -14,6 +14,7 @@ from copy import deepcopy
 import json
 import os
 from pathlib import Path
+import stat
 from tempfile import NamedTemporaryFile
 import time
 from typing import Iterable
@@ -205,8 +206,17 @@ def _fsync_directory(path: Path) -> None:
 
 def _read_factory(path: Path) -> dict:
     try:
-        with path.open("rb") as stream:
-            data = stream.read(FACTORY_STATE_BYTE_LIMIT + 1)
+        if not stat.S_ISREG(path.stat().st_mode):
+            raise LinkerError("factory state must be a regular file")
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        descriptor = os.open(path, flags)
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise LinkerError("factory state must be a regular file")
+            with os.fdopen(descriptor, "rb", closefd=False) as stream:
+                data = stream.read(FACTORY_STATE_BYTE_LIMIT + 1)
+        finally:
+            os.close(descriptor)
     except OSError as error:
         raise LinkerError(f"cannot read factory state: {error}") from error
     if len(data) > FACTORY_STATE_BYTE_LIMIT:
