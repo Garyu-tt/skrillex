@@ -99,10 +99,73 @@ static void test_initialization_contract(void) {
     assert(uart.tx_total == 1 && uart.tx_dropped == 1 && !uart.tx_length);
 }
 
+/* Seed near overflow so the test does not require billions of writes. */
+static void test_counter_saturation(void) {
+    uint8_t guarded[3] = {0x11, 0xcc, 0x22};
+    SkrX64Uart16550 uart;
+    assert(skr_x64_uart16550_init(&uart, guarded + 1, 1));
+    write_port(&uart, 0, 'A');
+    assert(uart.tx_length == 1 && guarded[1] == 'A');
+    uart.tx_total = UINT64_MAX - 1;
+    uart.tx_dropped = UINT64_MAX - 2;
+    for (unsigned i = 0; i < 3; ++i) {
+        write_port(&uart, 0, 'B');
+        const uint64_t dropped = i == 0 ? UINT64_MAX - 1 : UINT64_MAX;
+        assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == dropped);
+        assert(uart.tx_length == 1 && guarded[1] == 'A');
+        assert(guarded[0] == 0x11 && guarded[2] == 0x22);
+    }
+    write_port(&uart, 3, 0x80);
+    write_port(&uart, 0, 0xff);
+    assert(read_port(&uart, 0) == 0xff);
+    assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == UINT64_MAX);
+    assert(uart.tx_length == 1 && guarded[1] == 'A');
+    assert(guarded[0] == 0x11 && guarded[2] == 0x22);
+
+    assert(skr_x64_uart16550_init(&uart, NULL, 0));
+    uart.tx_total = UINT64_MAX - 1;
+    uart.tx_dropped = UINT64_MAX - 1;
+    for (unsigned i = 0; i < 2; ++i) {
+        write_port(&uart, 0, 'X');
+        assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == UINT64_MAX);
+        assert(uart.tx_length == 0);
+    }
+}
+
+/* The polling-only model keeps divisor registers separate from interrupt
+ * enable, and exposes only its documented register bit masks. */
+static void test_register_masks(void) {
+    SkrX64Uart16550 uart;
+    assert(skr_x64_uart16550_init(&uart, NULL, 0));
+    for (unsigned byte = 0; byte <= UINT8_MAX; ++byte) {
+        write_port(&uart, 3, 0);
+        write_port(&uart, 1, (uint8_t)byte);
+        write_port(&uart, 2, (uint8_t)byte);
+        write_port(&uart, 4, (uint8_t)byte);
+        write_port(&uart, 7, (uint8_t)byte);
+        assert(read_port(&uart, 1) == byte % 16);
+        assert(read_port(&uart, 2) == (byte % 2 ? 0xc1 : 0x01));
+        assert(uart.fcr == (byte & 0xc9u));
+        assert(read_port(&uart, 4) == byte % 32);
+        assert(read_port(&uart, 7) == byte);
+        write_port(&uart, 3, 0x80);
+        write_port(&uart, 0, (uint8_t)(255 - byte));
+        write_port(&uart, 1, (uint8_t)byte);
+        assert(read_port(&uart, 0) == 255 - byte);
+        assert(read_port(&uart, 1) == byte);
+        write_port(&uart, 3, 0);
+        assert(read_port(&uart, 1) == byte % 16);
+        assert(read_port(&uart, 0) == 0);
+        assert(uart.tx_total == 0 && uart.tx_dropped == 0 && uart.tx_length == 0);
+    }
+}
+
 int main(void) {
     test_polling_console();
     test_divisor_and_atomic_faults();
     test_initialization_contract();
+    test_counter_saturation();
+    test_register_masks();
     puts("x86 COM1 16550 polling console and bounded transcript: PASS");
     return 0;
 }
