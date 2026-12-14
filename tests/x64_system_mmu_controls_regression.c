@@ -3423,7 +3423,13 @@ static void verify_gs_qword_cmpxchg(SkrX64RunMode mode) {
     const struct { uint64_t acc, prior, flags; } cases[] = {
         {UINT64_C(0xfedcba9876543210), UINT64_C(0xfedcba9876543210), 0x44u},
         {UINT64_C(0x7fffffffffffffff), UINT64_C(0x8000000000000000), 0x885u},
-        {0, 1, 0x95u}
+        {0, 1, 0x95u},
+        /* Independent x86-64 CMPXCHGQ flag oracles: reverse signed overflow,
+           odd parity, cross-dword borrow and a full-width sign bit. */
+        {UINT64_C(0x8000000000000000), 1, 0x814u},
+        {2, 1, 0},
+        {UINT64_C(0x100000000), 1, 0x14u},
+        {UINT64_C(0x8000000000000001), 1, 0x84u}
     };
     Fixture f;
     init_fixture(&f);
