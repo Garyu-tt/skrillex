@@ -439,7 +439,8 @@ class MakeLiteralClosureTests(unittest.TestCase):
         names = ["it's.h", 'double"quote.h', "pair'quoted'.h", 'hash#.h',
                  'cost$ space.h', 'colon:.h', 'ordinary.h',
                  'quoted"pair".h', "quoted' space'.h", 'quoted" space".h',
-                 "quoted'$ space'.h", 'quoted"$$ space".h']
+                 "quoted'$ space'.h", 'quoted"$ space".h',
+                 "a'b' $#.h", "ordinary $#.h"]
         macros = subprocess.check_output(['cc', '-dM', '-E', '-x', 'c', '-'], input=b'')
         if b'#define __GNUC__ ' in macros and b'#define __clang__ ' not in macros:
             names += ['back\\slash.h', 'back\\ space.h', 'back\\#.h', 'tab\tfile.h']
@@ -467,7 +468,7 @@ class MakeLiteralClosureTests(unittest.TestCase):
                 git('config', 'commit.gpgsign', 'false')
                 git('add', '--', 'source', 'include', 'Makefile')
                 git('commit', '-qm', 'baseline')
-                result = subprocess.run([sys.executable, str(script)], cwd=root, env=env,
+                result = subprocess.run([sys.executable, *(["-O"] if sys.flags.optimize else []), str(script)], cwd=root, env=env,
                                         capture_output=True, timeout=20)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 records = {r['path']: r for r in json.loads(result.stdout)['files']}
