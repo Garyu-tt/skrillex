@@ -33,6 +33,32 @@ def fixture():
 
 class ImmediateOracleTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_raw_open_failure_withholds_all_evidence_and_cleans(self):
+        real_open = Path.open
+        for case in (1, 14, 28):
+            with self.subTest(case=case):
+                paths = []
+
+                def open_raw(path, *args, **kwargs):
+                    if path.name == "fixture.bin":
+                        paths.append(path)
+                        if len(paths) == case:
+                            self.assertTrue(path.is_file())
+                            raise OSError("injected raw open failure")
+                    return real_open(path, *args, **kwargs)
+
+                with patch.object(Path, "open", open_raw), \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    with self.assertRaisesRegex(OSError, "injected raw open failure"):
+                        verify(fixture())
+                self.assertEqual(len(paths), case)
+                self.assertEqual(output.getvalue(), "")
+                self.assertTrue(all(not path.parent.exists() for path in paths))
+                with contextlib.redirect_stdout(io.StringIO()) as retry:
+                    verify(fixture())
+                self.assertEqual(len(retry.getvalue().splitlines()), 28)
+
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_late_byte_mismatch_withholds_all_evidence(self):
         real_run = subprocess.run
         for case in (2, 14, 28):
