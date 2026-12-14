@@ -51,6 +51,42 @@ class BitwiseTests(unittest.TestCase):
         self.assertGreater(model.score(_features(parse_graph(FACTORED))),
                            model.score(_features(parse_graph(DISTRIBUTED))))
 
+    def test_candidate_bank_matches_independent_boolean_and_cost_oracles(self):
+        for inputs in ((), ("z",), ("z", "a"), ("z", "a", "m")):
+            candidates = candidate_graphs(inputs)
+            self.assertTrue(candidates)
+            for index, candidate in enumerate(candidates):
+                with self.subTest(inputs=inputs, candidate=index):
+                    self.assertEqual(candidate.inputs, inputs)
+                    self.assertEqual(parse_graph(candidate.as_json()), candidate)
+                    reachable = set()
+
+                    def evaluate(node_index, assignment):
+                        op, operand, *rest = candidate.nodes[node_index]
+                        if op == "INPUT":
+                            return assignment[operand]
+                        if op == "CONST":
+                            return operand == "ones"
+                        reachable.add(node_index)
+                        left = evaluate(operand, assignment)
+                        right = evaluate(rest[0], assignment)
+                        if op == "IAND":
+                            return left and right
+                        if op == "IOR":
+                            return left or right
+                        self.assertEqual(op, "IXOR")
+                        return left != right
+
+                    expected = 0
+                    for row in range(2 ** len(inputs)):
+                        assignment = {name: bool((row // (2 ** i)) % 2)
+                                      for i, name in enumerate(inputs)}
+                        if evaluate(candidate.output, assignment):
+                            expected += 2 ** row
+                    self.assertEqual(truth_table(candidate), expected)
+                    self.assertEqual(direct_instruction_count(candidate), len(reachable))
+                    self.assertLessEqual(len(reachable), 3)
+
     def test_propose_and_roundtrip(self):
         before = parse_graph(DISTRIBUTED)
         record = propose_rewrite(before)
