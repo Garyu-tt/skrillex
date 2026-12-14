@@ -6,6 +6,7 @@ import struct
 import sys
 import unittest
 import zipfile
+import zlib
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from tools.verify_preos_archive import CLOSED_OBJECT, OBJECT, PAYLOADS, _verify_closed_symbols, sha256, verify
@@ -68,6 +69,45 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_hidden_suffix_in_stored_members(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for target, payload in files.items():
+                for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                        for name, data in files.items():
+                            suffix = (b"hidden suffix" if name == target and
+                                      method == zipfile.ZIP_STORED else b"")
+                            bundle.writestr(name, data + suffix)
+                    damaged = bytearray(stream.getvalue())
+                    with zipfile.ZipFile(io.BytesIO(damaged)) as bundle:
+                        item = bundle.getinfo(target)
+                        cursor = bundle.start_dir
+                        for entry in bundle.infolist():
+                            if entry.filename == target:
+                                break
+                            nl, el, cl = struct.unpack_from("<HHH", damaged, cursor + 28)
+                            cursor += 46 + nl + el + cl
+                    with self.subTest(closed=closed, member=target, method=method):
+                        if method == zipfile.ZIP_DEFLATED:
+                            self.assertEqual(verify(damaged, sha256(damaged), HEAD,
+                                                    built_commit=BUILT, closed=closed), digest)
+                            continue
+                        # Keep both header CRCs and decoded lengths consistent with
+                        # the original prefix; compressed length still covers the suffix.
+                        crc = zlib.crc32(payload)
+                        struct.pack_into("<I", damaged, item.header_offset + 14, crc)
+                        struct.pack_into("<I", damaged, item.header_offset + 22, len(payload))
+                        struct.pack_into("<I", damaged, cursor + 16, crc)
+                        struct.pack_into("<I", damaged, cursor + 24, len(payload))
+                        with zipfile.ZipFile(io.BytesIO(damaged)) as bundle:
+                            self.assertEqual(bundle.read(target), payload)
+                        with self.assertRaisesRegex(ValueError, "inconsistent diagnostic ZIP stored sizes"):
+                            verify(damaged, sha256(damaged), HEAD, built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_central_extra_framing(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
