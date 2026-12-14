@@ -270,6 +270,28 @@ class BitwiseTests(unittest.TestCase):
                 self.assertEqual(read_json(source), {"value": value})
             self.assertEqual(verify_record(read_json(record)), valid)
 
+    def test_json_requires_utf8_without_bom(self):
+        text = '{"name":"é","value":255}'
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'input.json'
+            for encoding in ('utf-8-sig', 'utf-16', 'utf-16-le', 'utf-16-be',
+                             'utf-32', 'utf-32-le', 'utf-32-be'):
+                with self.subTest(encoding=encoding):
+                    path.write_bytes(text.encode(encoding))
+                    with self.assertRaises(ValueError):
+                        read_json(path)
+            for invalid in (b'{"name":"\xff"}', b'{"name":"\xc3"}', b'{"name":"\xed\xa0\x80"}'):
+                with self.subTest(invalid=invalid):
+                    path.write_bytes(invalid)
+                    with self.assertRaises(ValueError):
+                        read_json(path)
+            payload = text.encode('utf-8')
+            path.write_bytes(payload + b' ' * (MAX_JSON_BYTES - len(payload)))
+            self.assertEqual(read_json(path), {'name': 'é', 'value': 255})
+            path.write_bytes(payload + b' ' * (MAX_JSON_BYTES - len(payload) + 1))
+            with self.assertRaisesRegex(ValueError, 'size limit'):
+                read_json(path)
+
     def test_cli_malformed_and_verified(self):
         with tempfile.TemporaryDirectory() as directory:
             source = Path(directory) / "graph.json"
