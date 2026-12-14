@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 
@@ -11,7 +12,13 @@ SPDX = re.compile(r"SPDX-License-Identifier:\s*([^\r\n*<>]+)")
 NOTICE = re.compile(r"(?im)^.*(?:copyright\b|\(c\)\s*\d{4}).*$")
 
 def git(*args):
-    return subprocess.check_output(["git", *args])
+    # Explicit literal pathspec magic must not be disabled or augmented by
+    # ambient Git pathspec defaults. Preserve all unrelated environment values.
+    pathspec_defaults = {"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS",
+                         "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"}
+    env = {key: value for key, value in os.environ.items()
+           if key.upper() not in pathspec_defaults}
+    return subprocess.check_output(["git", *args], env=env)
 
 def audit(ref):
     # ``^0`` peels an annotated tag to a commit just like ``^{commit}``, but
