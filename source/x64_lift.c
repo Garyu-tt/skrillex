@@ -21,6 +21,7 @@ typedef enum InstructionKind {
     X64_BIT_TEST_IMMEDIATE,
     X64_BIT_TEST_REGISTER,
     X64_BIT_TEST_SET_IMMEDIATE,
+    X64_BIT_TEST_RESET_IMMEDIATE,
     X64_BIT_SCAN_FORWARD,
     X64_BIT_SCAN_REVERSE,
     X64_SIGN_ACCUMULATOR_PAIR,
@@ -734,8 +735,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.operation = extension == 5u ? USIR_OP_IOR :
                                 extension == 7u ? USIR_OP_IXOR : USIR_OP_IAND;
         } else {
-            if (extension != 4u && extension != 5u) return DECODE_UNSUPPORTED;
-            decoded.kind = extension == 4u ? X64_BIT_TEST_IMMEDIATE : X64_BIT_TEST_SET_IMMEDIATE;
+            if (extension == 6u && system_mode && decoded.width == 64 && !operand16) {
+                decoded.kind = X64_BIT_TEST_RESET_IMMEDIATE;
+            } else {
+                if (extension != 4u && extension != 5u) return DECODE_UNSUPPORTED;
+                decoded.kind = extension == 4u ? X64_BIT_TEST_IMMEDIATE : X64_BIT_TEST_SET_IMMEDIATE;
+            }
             decoded.source = (modrm & 7u) | rm_extension;
         }
         if (position == size) return DECODE_INCOMPLETE;
@@ -1728,9 +1733,13 @@ static int lift_bit_test_immediate(UsirProgram *program, const DecodedInstructio
     UsirValue bit = usir_emit_value(program, USIR_OP_EXTRACT_BIT, usir_type_integer(1),
                                     &source, 1, instruction->immediate, 0);
     if (!emit_bit_test_flags(program, bit)) return 0;
-    if (instruction->kind == X64_BIT_TEST_SET_IMMEDIATE) {
-        UsirValue mask = constant(program, width, UINT64_C(1) << instruction->immediate);
-        UsirValue value = binary(program, USIR_OP_IOR, width, source, mask);
+    if (instruction->kind == X64_BIT_TEST_SET_IMMEDIATE ||
+        instruction->kind == X64_BIT_TEST_RESET_IMMEDIATE) {
+        const int reset = instruction->kind == X64_BIT_TEST_RESET_IMMEDIATE;
+        const uint64_t selected = UINT64_C(1) << instruction->immediate;
+        UsirValue mask = constant(program, width, reset ? ~selected : selected);
+        UsirValue value = binary(program, reset ? USIR_OP_IAND : USIR_OP_IOR,
+                                 width, source, mask);
         return write_move_register(program, width, reg, 0, value);
     }
     return 1;
@@ -1979,6 +1988,7 @@ static int lift_register_effect(UsirProgram *program,
         return lift_bit_test_register(program, instruction);
     case X64_BIT_TEST_IMMEDIATE:
     case X64_BIT_TEST_SET_IMMEDIATE:
+    case X64_BIT_TEST_RESET_IMMEDIATE:
         return lift_bit_test_immediate(program, instruction);
     case X64_BIT_SCAN_FORWARD:
     case X64_BIT_SCAN_REVERSE:
