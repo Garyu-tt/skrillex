@@ -547,6 +547,53 @@ static void verify_byte_and_registers(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_qword_bts_register(SkrX64RunMode mode) {
+    const uint64_t indices[] = {0, 1, 31, 32, 62, 63, 64, 127, 128, UINT64_MAX};
+    const uint64_t rip = CODE_VA + AND_BYTE_MEMORY;
+    const uint64_t data = UINT64_C(0xa5c3e2f010203040);
+    const uint64_t undefined =
+        (UINT64_C(1) << USIR_FLAG_PARITY) | (UINT64_C(1) << USIR_FLAG_AUXILIARY) |
+        (UINT64_C(1) << USIR_FLAG_SIGN) | (UINT64_C(1) << USIR_FLAG_OVERFLOW);
+    Fixture fixture;
+    init_fixture(&fixture);
+    for (unsigned dst = 0; dst < 16; ++dst) {
+        const unsigned idx = (dst + 9u) & 15u;
+        for (size_t i = 0; i < sizeof indices / sizeof indices[0]; ++i) {
+            const uint64_t bit = UINT64_C(1) << (indices[i] & 63u);
+            const uint8_t code[] = {
+                (uint8_t)(0x48 | (dst >> 3) | ((idx >> 3) << 2)),
+                0x0f, 0xab, (uint8_t)(0xc0 | ((idx & 7u) << 3) | (dst & 7u))
+            };
+            memcpy(fixture.control + AND_BYTE_MEMORY, code, sizeof code);
+            for (unsigned set = 0; set < 2; ++set) {
+                SkrX64SystemState initial = initial_state(0, rip);
+                initial.rflags = ALU_INITIAL_RFLAGS | UINT64_C(0x40) | (set ? 0 : 1u);
+                initial.registers[idx] = indices[i];
+                initial.registers[dst] = set ? data | bit : data & ~bit;
+                SkrX64SystemState state = initial;
+                SkrX64RunResult result;
+                assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+                       SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == rip + sizeof code &&
+                       !result.memory_width);
+                for (unsigned reg = 0; reg < 16; ++reg)
+                    assert(state.registers[reg] == (reg == dst ? data | bit : initial.registers[reg]));
+                assert((state.rflags & UINT64_C(0x643)) ==
+                       ((initial.rflags & UINT64_C(0x642)) | set));
+                assert(state.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~undefined));
+                if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+            }
+        }
+    }
+    const uint8_t same[] = {0x4d, 0x0f, 0xab, 0xc9}; /* BTS R9,R9 */
+    memcpy(fixture.control + AND_BYTE_MEMORY, same, sizeof same);
+    SkrX64SystemState state = initial_state(0, rip);
+    state.registers[9] = 65;
+    SkrX64RunResult result;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.registers[9] == 67 && !(state.rflags & 1u));
+}
+
 static void verify_system_qword_btr_immediate(SkrX64RunMode mode) {
     const uint8_t indices[] = {0, 1, 31, 32, 62, 63, 64, 127, 128, 255};
     const uint64_t rip = CODE_VA + AND_BYTE_MEMORY;
@@ -1755,7 +1802,7 @@ static void verify_memory_bit_set(SkrX64RunMode mode) {
     fixture.data[DATA_OFFSET + 7] = prior_byte;
 
     const uint8_t rejected[][5] = {
-        {0x48, 0x0f, 0xab, 0xc3}, /* Register destination. */
+        {0x0f, 0xab, 0xc3},       /* Dword register destination. */
         {0xf0, 0x0f, 0xab, 0x03}, /* LOCK dword BTS. */
         {0xf0, 0x0f, 0xb3, 0x03}  /* LOCK dword BTR. */
     };
@@ -3761,6 +3808,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_byte_and_registers(mode);
     verify_system_legacy_byte_add(mode);
     verify_system_qword_btr_immediate(mode);
+    verify_system_qword_bts_register(mode);
     verify_word_register_and_imm8(mode);
     verify_byte_and_ram(mode);
     verify_system_word_move_immediate(mode);
@@ -3831,6 +3879,7 @@ int main(void) {
     puts("AMD64 System RIP-relative word AND: split RAM and precise refusal: PASS");
     puts("AMD64 System legacy byte ADD: 256 register/flags cases: PASS");
     puts("AMD64 System qword BTR immediate: 320 bit/flags cases: PASS");
+    puts("AMD64 System qword BTS register: 320 bit/flags cases and alias: PASS");
     puts("AMD64 byte AND from read-only RAM, flags and partial register preservation: PASS");
     puts("AMD64 register XOR from checked read-only RAM, flags and precise faults: PASS");
     puts("AMD64 byte register OR, precise RAM RMW and MMIO suppression: PASS");

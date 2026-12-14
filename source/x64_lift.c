@@ -20,6 +20,7 @@ typedef enum InstructionKind {
     X64_MULTIPLY_REGISTER,
     X64_BIT_TEST_IMMEDIATE,
     X64_BIT_TEST_REGISTER,
+    X64_BIT_TEST_SET_REGISTER,
     X64_BIT_TEST_SET_IMMEDIATE,
     X64_BIT_TEST_RESET_IMMEDIATE,
     X64_BIT_SCAN_FORWARD,
@@ -640,10 +641,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) == 3u) {
-            /* The qualified decompressor form is only BT r64,r64. Keep the
-             * architecturally different dword/word forms fail-closed. */
-            if (!memory_bit_test || decoded.width != 64) return DECODE_UNSUPPORTED;
-            decoded.kind = X64_BIT_TEST_REGISTER;
+            /* The qualified register forms are qword BT and unlocked BTS. */
+            const int set_bit = system_mode && !locked && !operand16 && secondary == 0xab;
+            if ((!memory_bit_test && !set_bit) || decoded.width != 64)
+                return DECODE_UNSUPPORTED;
+            decoded.kind = set_bit ? X64_BIT_TEST_SET_REGISTER : X64_BIT_TEST_REGISTER;
             decoded.source = (modrm & 7u) | rm_extension;
             decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
         } else {
@@ -1722,7 +1724,12 @@ static int lift_bit_test_register(UsirProgram *program,
                                   constant(program, 64, 1), shift);
     const UsirValue selected = binary(program, USIR_OP_IAND, 64, source, mask);
     const UsirValue bit = binary(program, USIR_OP_ICMP_EQ, 1, selected, mask);
-    return bit && emit_bit_test_flags(program, bit);
+    if (!bit || !emit_bit_test_flags(program, bit)) return 0;
+    if (instruction->kind == X64_BIT_TEST_SET_REGISTER) {
+        const UsirValue value = binary(program, USIR_OP_IOR, 64, source, mask);
+        return set_register(program, instruction->source, value);
+    }
+    return 1;
 }
 
 static int lift_bit_test_immediate(UsirProgram *program, const DecodedInstruction *instruction) {
@@ -1985,6 +1992,7 @@ static int lift_register_effect(UsirProgram *program,
         return lift_multiply(program, instruction,
                              read_register(program, instruction->width, instruction->source));
     case X64_BIT_TEST_REGISTER:
+    case X64_BIT_TEST_SET_REGISTER:
         return lift_bit_test_register(program, instruction);
     case X64_BIT_TEST_IMMEDIATE:
     case X64_BIT_TEST_SET_IMMEDIATE:
