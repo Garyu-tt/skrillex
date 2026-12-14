@@ -68,6 +68,49 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_reject_duplicate_central_zip64(self):
+        from unittest.mock import patch
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                stream = io.BytesIO()
+                with patch.object(zipfile, "ZIP64_LIMIT", 1):
+                    with zipfile.ZipFile(stream, "w") as bundle:
+                        # A nonempty first member guarantees a ZIP64 central field;
+                        # later empty members still have a ZIP64 header offset.
+                        for name, data in sorted(files.items(), key=lambda pair: not pair[1]):
+                            info = zipfile.ZipInfo(name)
+                            info.compress_type = method
+                            info.extra = struct.pack("<HHQQ", 0xcafe, 16, 123, 456)
+                            with bundle.open(info, "w", force_zip64=True) as member:
+                                member.write(data)
+                raw = stream.getvalue()
+                self.assertEqual(verify(raw, sha256(raw), HEAD,
+                                        built_commit=BUILT, closed=closed), digest)
+                with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                    cursor = bundle.start_dir
+                    for item in bundle.infolist():
+                        self.assertEqual(raw[cursor:cursor + 4], b"PK\x01\x02")
+                        nl, el, cl = struct.unpack_from("<HHH", raw, cursor + 28)
+                        start = cursor + 46 + nl
+                        tag, length = struct.unpack_from("<HH", raw, start)
+                        self.assertEqual(tag, 1)
+                        second = start + 4 + length
+                        self.assertEqual(struct.unpack_from("<HH", raw, second), (0xcafe, 16))
+                        with self.subTest(closed=closed, method=method, member=item.filename):
+                            damaged = bytearray(raw)
+                            struct.pack_into("<H", damaged, second, 1)
+                            with zipfile.ZipFile(io.BytesIO(damaged)) as read:
+                                self.assertEqual(read.read(item.filename), files[item.filename])
+                            with self.assertRaisesRegex(
+                                    ValueError, "duplicate diagnostic ZIP central ZIP64 extra field"):
+                                verify(damaged, sha256(damaged), HEAD,
+                                       built_commit=BUILT, closed=closed)
+                        cursor += 46 + nl + el + cl
+
     def test_both_profiles_require_central_extra_framing(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)
