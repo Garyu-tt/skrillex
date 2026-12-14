@@ -2550,6 +2550,46 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
     }
 }
 
+static void verify_f3_scan_truncation(void) {
+    const uint8_t variants[][6] = {
+        {0xf3, 0x0f, 0xbc, 0xc9},
+        {0xf3, 0x48, 0x0f, 0xbc, 0xc9},
+        {0xf3, 0x66, 0x0f, 0xbc, 0xc9},
+        {0x66, 0xf3, 0x0f, 0xbc, 0xc9},
+        {0xf3, 0x66, 0x4d, 0x0f, 0xbc, 0xc9},
+        {0x66, 0xf3, 0x4d, 0x0f, 0xbc, 0xc9}
+    };
+    const size_t lengths[] = {4, 5, 5, 5, 6, 6};
+    const uint64_t rip = CODE_VA + BOOT_ENTRY_OFFSET + 0x30;
+    UsirProgram program;
+    usir_program_init(&program);
+    for (unsigned system = 0; system < 2; ++system) {
+        for (unsigned reverse = 0; reverse < 2; ++reverse) {
+            for (size_t sample = 0; sample < sizeof lengths / sizeof lengths[0]; ++sample) {
+                uint8_t bytes[6];
+                memcpy(bytes, variants[sample], sizeof bytes);
+                const size_t full = lengths[sample];
+                bytes[full - 2] = reverse ? 0xbd : 0xbc;
+                for (size_t n = 1; n <= full; ++n) {
+                    SkrX64LiftResult lift;
+                    UsirStatus status = system ? skr_x64_lift_system_block(bytes, n, rip, 1, &program, &lift) :
+                                                 skr_x64_lift_block(bytes, n, rip, &program, &lift);
+                    if (n < full) {
+                        assert(status == USIR_STATUS_UNSUPPORTED && lift.needs_more);
+                        assert(!lift.instruction_count && !lift.bytes_consumed && !program.instruction_count);
+                        assert(lift.fallthrough_pc == rip);
+                    } else {
+                        assert(status == USIR_STATUS_OK && !lift.needs_more);
+                        assert(lift.instruction_count == 1 && lift.bytes_consumed == full);
+                        assert(lift.fallthrough_pc == rip + full && program.instruction_count);
+                    }
+                }
+            }
+        }
+    }
+    usir_program_free(&program);
+}
+
 static void verify_rip_relative_memory_inc_dec(SkrX64RunMode mode) {
     const uint64_t pointer = CODE_VA + 0xf4000;
     const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
@@ -3394,6 +3434,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_accumulator_al_or_immediate(mode);
     verify_register_bit_scan(mode);
     verify_f3_register_scans(mode);
+    verify_f3_scan_truncation();
     verify_rip_relative_memory_inc_dec(mode);
     verify_split_memory_inc_dec(mode, 0);
     verify_memory_inc_dec_aliases(mode, 0);
