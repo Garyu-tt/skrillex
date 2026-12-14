@@ -977,6 +977,32 @@ static void check_rejected(UsirProgram *program) {
     assert(!program->instruction_count && !program->value_count);
 }
 
+static void check_system_legacy_byte_add(UsirProgram *program) {
+    static const uint8_t code[][2] = {{0x00, 0xcb}, {0x00, 0xef}};
+    static const uint8_t outside[][3] = {
+        {0x00, 0x0b}, {0x02, 0xcb}, {0x66, 0x00, 0xcb},
+        {0x40, 0x00, 0xcb}, {0xf0, 0x00, 0xcb}, {0x65, 0x00, 0xcb}
+    };
+    const uint64_t pc = UINT64_C(0xffffffff821de63d);
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_system_block(code[0], 1, pc, 1, program, &result) ==
+           USIR_STATUS_UNSUPPORTED && result.needs_more && !result.instruction_count);
+    for (size_t i = 0; i < sizeof outside / sizeof outside[0]; ++i) {
+        assert(skr_x64_lift_system_block(outside[i], sizeof outside[i], pc, 1,
+                                         program, &result) == USIR_STATUS_UNSUPPORTED);
+        assert(!result.needs_more && !result.instruction_count);
+    }
+    for (size_t i = 0; i < sizeof code / sizeof code[0]; ++i) {
+        assert(skr_x64_lift_block(code[i], sizeof code[i], pc, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(!result.needs_more && !result.instruction_count);
+        assert(skr_x64_lift_system_block(code[i], sizeof code[i], pc, 1, program, &result) ==
+               USIR_STATUS_OK);
+        assert(result.instruction_count == 1 && result.bytes_consumed == sizeof code[i] &&
+               !result.memory_access.width);
+    }
+}
+
 static void check_system_rip_word_and_ram_plan(UsirProgram *program) {
     const uint8_t code[] = {0x66, 0x81, 0x25, 0x41, 0xee, 0xb0, 0xff, 0x00, 0x40};
     const uint64_t pc = UINT64_C(0xffffffff83b00fde);
@@ -1078,6 +1104,7 @@ int main(void) {
     check_segment_overrides(&program);
     check_system_qword_add_ram_plan(&program);
     check_system_rip_word_and_ram_plan(&program);
+    check_system_legacy_byte_add(&program);
     check_system_instruction_decode(&program);
     check_system_word_immediate_move_decode(&program);
     check_cs_direct_call_decode();

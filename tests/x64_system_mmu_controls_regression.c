@@ -547,6 +547,51 @@ static void verify_byte_and_registers(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_legacy_byte_add(SkrX64RunMode mode) {
+    static const uint8_t patterns[][8] = {
+        {0x7f,0x01,0x80,0xff,0x0f,0x10,0x00,0x80},
+        {0xff,0x01,0x7f,0x80,0x01,0xff,0x10,0x0f},
+        {0x80,0x80,0x00,0x7f,0xff,0x01,0x80,0xff},
+        {0x00,0x00,0xff,0x01,0x80,0x7f,0x01,0x7f},
+    };
+    const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+    const uint64_t rip = CODE_VA + AND_BYTE_MEMORY;
+    Fixture fixture;
+    init_fixture(&fixture);
+    for (unsigned sample = 0; sample < sizeof patterns / sizeof patterns[0]; ++sample) {
+        SkrX64SystemState initial = initial_state(0, rip);
+        initial.rflags = ALU_INITIAL_RFLAGS;
+        for (unsigned r = 0; r < 4; ++r)
+            initial.registers[r] = UINT64_C(0x1122334455660000) | patterns[sample][r] |
+                                   ((uint64_t)patterns[sample][r + 4] << 8);
+        for (unsigned src = 0; src < 8; ++src) {
+            for (unsigned dst = 0; dst < 8; ++dst) {
+                const uint8_t code[] = {0x00, (uint8_t)(0xc0 | (src << 3) | dst)};
+                memcpy(fixture.control + AND_BYTE_MEMORY, code, sizeof code);
+                const unsigned left = patterns[sample][dst];
+                const unsigned right = patterns[sample][src];
+                const unsigned sum = left + right, value = sum & 0xff;
+                const unsigned shift = dst < 4 ? 0 : 8;
+                unsigned odd = 0;
+                for (unsigned n = 0; n < 8; ++n) odd ^= (value >> n) & 1;
+                const uint64_t flags = (sum > 0xff ? 1u : 0u) | (!odd ? 4u : 0u) |
+                    ((left ^ right ^ value) & 0x10) | (!value ? 0x40u : 0u) |
+                    (value & 0x80) | ((~(left ^ right) & (left ^ value) & 0x80) ? 0x800u : 0u);
+                SkrX64SystemState state = initial;
+                SkrX64RunResult result;
+                assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == rip + sizeof code && !result.memory_width);
+                for (unsigned r = 0; r < 16; ++r)
+                    assert(state.registers[r] == (r == (dst & 3)
+                        ? (initial.registers[r] & ~(UINT64_C(0xff) << shift)) | ((uint64_t)value << shift)
+                        : initial.registers[r]));
+                assert(state.rflags == (preserved | flags) && state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+                if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+            }
+        }
+    }
+}
+
 static void verify_word_register_and_imm8(SkrX64RunMode mode) {
     static const struct {
         uint8_t code[5];
@@ -3676,6 +3721,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_user_cannot_bypass_write_protect(mode);
     verify_cs_padded_register_xor(mode);
     verify_byte_and_registers(mode);
+    verify_system_legacy_byte_add(mode);
     verify_word_register_and_imm8(mode);
     verify_byte_and_ram(mode);
     verify_system_word_move_immediate(mode);
@@ -3744,6 +3790,7 @@ int main(void) {
     puts("AMD64 byte SHR by one, flags and checked single-byte write: PASS");
     puts("AMD64 System MOV imm16: all 16 lanes and flags preserved: PASS");
     puts("AMD64 System RIP-relative word AND: split RAM and precise refusal: PASS");
+    puts("AMD64 System legacy byte ADD: 256 register/flags cases: PASS");
     puts("AMD64 byte AND from read-only RAM, flags and partial register preservation: PASS");
     puts("AMD64 register XOR from checked read-only RAM, flags and precise faults: PASS");
     puts("AMD64 byte register OR, precise RAM RMW and MMIO suppression: PASS");
