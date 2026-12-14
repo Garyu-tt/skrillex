@@ -345,7 +345,7 @@ sha256sum() {
                     self.assertEqual("upload-ready" in result.stdout, label == "pinned")
 
     @unittest.skipUnless(shutil.which("bash"), "Bash workflow regression")
-    def test_timed_candidate_must_differ_from_pinned_native_variants(self):
+    def test_timed_candidate_must_match_exoboot_pin(self):
         # Execute the actual post-build workflow block with synthetic inspector results.
         block = self.workflow.split("Build distinct timed native candidate", 1)[1]
         block = 'timed_image=' + block.split('          timed_image=', 1)[1].split('      - uses:', 1)[0]
@@ -353,6 +353,7 @@ sha256sum() {
         native_v4 = "537173a33d6d8e349a04346a0859a56e4350d7c004362de8043fcd6db87649c2"
         live = "1d6529f6ab67fa009cf55bf983806748eee04e61ff5a29a63809a91f0e39c530"
         terminal = "bfb110761c61edf4eecc09a7b470040e9e8704d3c3967026eb0de6009142e493"
+        timed = "ec7f392411fddfecade3e280ab75f665ffefd5aad5cb470e05c3f2c9406cd62c"
         stub = r'''set -eu
 stat() {
  printf '%s\n' "$BYTES"
@@ -368,17 +369,18 @@ sha256sum() {
 }
 '''
         cases = (
-            ("distinct", "a" * 64, "2097152", True, True),
+            ("pinned", timed, "2097152", True, True),
+            ("wrong-valid", "a" * 64, "2097152", True, False),
             ("fixed", fixed, "2097152", True, False),
             ("native-v4", native_v4, "2097152", True, False),
             ("live", live, "2097152", True, False),
             ("terminal", terminal, "2097152", True, False),
             ("malformed", "xyz", "2097152", True, False),
-            ("size", "a" * 64, "2097151", True, False),
-            ("manifest", "a" * 64, "2097152", False, False),
+            ("size", timed, "2097151", True, False),
+            ("manifest", timed, "2097152", False, False),
         )
         # Correct-looking partial output must not mask a nonzero tool status.
-        cases += tuple((case, "a" * 64, "2097152", True, False) for case in
+        cases += tuple((case, timed, "2097152", True, False) for case in
                        ("fail-stat", "fail-timed", "fail-live", "fail-terminal",
                         "wrong-live", "wrong-terminal"))
         for name, digest, size, manifest, expected in cases:

@@ -251,7 +251,9 @@ jobs:
           timed_sha=${timed_sum%% *}
           live_sha=${live_sum%% *}
           terminal_sha=${terminal_sum%% *}
-          printf '%s\n' "$timed_sha" | grep -Eq '^[a-f0-9]{64}$'
+          # Match the distinct timed asset accepted by Exoboot.
+          test "$timed_sha" = \
+            ec7f392411fddfecade3e280ab75f665ffefd5aad5cb470e05c3f2c9406cd62c
           test "$live_sha" = 1d6529f6ab67fa009cf55bf983806748eee04e61ff5a29a63809a91f0e39c530
           test "$terminal_sha" = bfb110761c61edf4eecc09a7b470040e9e8704d3c3967026eb0de6009142e493
           test "$timed_sha" != "$live_sha"
