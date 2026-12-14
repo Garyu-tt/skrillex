@@ -301,3 +301,29 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_every_operand_alternative_is_validated(self):
+        from copy import deepcopy
+        for index in range(4):
+            for position in range(3):
+                for defect in ("empty", "reversed", "duplicate"):
+                    with self.subTest(index=index, position=position, defect=defect):
+                        catalog = forms()
+                        valid = catalog[index]["operands"][0]
+                        alternatives = [deepcopy(valid) for _ in range(3)]
+                        items = alternatives[position]["items"]
+                        if defect == "empty":
+                            items.clear()
+                        elif defect == "reversed":
+                            items.reverse()
+                        else:
+                            items.append(deepcopy(items[0]))
+                        catalog[index]["operands"] = alternatives
+                        with patch("check_moffs_bytes.subprocess.run") as run:
+                            with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
+                                verify(catalog)
+                            run.assert_not_called()
+        catalog = forms()
+        for form in catalog:
+            form["operands"] *= 3
+        verify(catalog)
