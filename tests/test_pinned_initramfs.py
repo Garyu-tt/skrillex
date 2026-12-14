@@ -2,6 +2,7 @@
 import gzip
 import hashlib
 import io
+import os
 from contextlib import redirect_stderr
 from pathlib import Path
 import tempfile
@@ -55,6 +56,54 @@ class PinnedInitramfsTests(unittest.TestCase):
             self.assertEqual(elf.read_bytes(), smoke.make_init())
             self.assertEqual(archive.read_bytes(), smoke.make_pinned_profile14_initramfs(smoke.make_init()))
 
+
+    @unittest.skipUnless(os.name == "posix", "POSIX link regression")
+    def test_real_output_aliases_preserve_existing_bytes(self):
+        for pinned in (False, True):
+            for alias_kind in ("same", "hardlink", "symlink"):
+                with self.subTest(pinned=pinned, alias_kind=alias_kind), tempfile.TemporaryDirectory() as directory:
+                    archive = Path(directory) / "archive"
+                    original = b"existing output must survive\x00\xff"
+                    archive.write_bytes(original)
+                    elf = Path(directory) / "elf"
+                    if alias_kind == "same":
+                        elf = archive
+                    elif alias_kind == "hardlink":
+                        elf.hardlink_to(archive)
+                    else:
+                        elf.symlink_to(archive.name)
+                    before = archive.stat()
+                    args = ["make_smoke_initramfs", str(archive), "--init-elf", str(elf)]
+                    if pinned:
+                        args.append("--pinned-profile14")
+                    stderr = io.StringIO()
+                    with patch("sys.argv", args), redirect_stderr(stderr):
+                        with self.assertRaises(SystemExit) as raised:
+                            smoke.main()
+                    self.assertEqual(raised.exception.code, 2)
+                    self.assertIn("output and --init-elf must be different files", stderr.getvalue())
+                    self.assertEqual(archive.read_bytes(), original)
+                    self.assertEqual(elf.read_bytes(), original)
+                    self.assertEqual(archive.stat().st_ino, before.st_ino)
+                    self.assertTrue(archive.samefile(elf))
+                    self.assertEqual(elf.is_symlink(), alias_kind == "symlink")
+
+    def test_distinct_existing_outputs_are_not_mistaken_for_aliases(self):
+        for pinned in (False, True):
+            with self.subTest(pinned=pinned), tempfile.TemporaryDirectory() as directory:
+                archive, elf = Path(directory) / "archive", Path(directory) / "elf"
+                archive.write_bytes(b"same contents")
+                elf.write_bytes(b"same contents")
+                args = ["make_smoke_initramfs", str(archive), "--init-elf", str(elf)]
+                if pinned:
+                    args.append("--pinned-profile14")
+                with patch("sys.argv", args):
+                    smoke.main()
+                init = smoke.make_init()
+                self.assertEqual(elf.read_bytes(), init)
+                expected = smoke.make_pinned_profile14_initramfs(init) if pinned else smoke.make_initramfs(init)
+                self.assertEqual(archive.read_bytes(), expected)
+                self.assertFalse(archive.samefile(elf))
 
 if __name__ == "__main__":
     unittest.main()
