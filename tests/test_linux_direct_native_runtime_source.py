@@ -166,5 +166,49 @@ esac
                         self.assertFalse(receipt.exists())
 
 
+
+class LinuxDirectVariantEnvironmentTest(unittest.TestCase):
+    def test_variant_arguments_ignore_inherited_internal_selectors(self):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            stub = directory / 'tool'
+            stub.write_text('''#!/bin/sh
+case "${0##*/}" in
+  cc) printf '%s\\n' "$@" > "$ARG_LOG"; for last do :; done; : > "$last" ;;
+  nm) if [ "$1" = -n ]; then echo '00000000 T _start'; fi ;;
+  readelf) : ;;
+  objcopy) for last do :; done; dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+esac
+''', encoding='utf-8')
+            stub.chmod(0o700)
+            env = {**os.environ, 'CPPFLAGS': '', 'ARG_LOG': str(directory / 'args')}
+            for name in ('cc', 'nm', 'readelf', 'objcopy'):
+                tool = directory / name
+                tool.symlink_to(stub)
+                env[name.upper()] = str(tool)
+            inherited = dict(progress_define='-DUNEXPECTED_PROGRESS=1',
+                             cache_mmu_define='-DUNEXPECTED_CACHE=1',
+                             native_define='-DUNEXPECTED_NATIVE=1',
+                             cache_mmu_source='unexpected-cache.c',
+                             native_sources='unexpected-native.c',
+                             fixed_cache_define='-DUNEXPECTED_FIXED=1')
+            for variant in ('standard', 'progress', 'cache-mmu', 'cache-native', 'cache-native-fixed'):
+                with self.subTest(variant=variant):
+                    snapshots = []
+                    out = directory / variant
+                    for dirty in (False, True):
+                        build_env = {k: v for k, v in env.items() if k not in inherited}
+                        if dirty:
+                            build_env.update(inherited)
+                        result = subprocess.run(
+                            ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'), str(out), variant],
+                            env=build_env, capture_output=True, text=True, timeout=20)
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        snapshots.append(Path(env['ARG_LOG']).read_text().splitlines())
+                    self.assertEqual(snapshots[0], snapshots[1])
+                    self.assertEqual('-DSKR_X64_NATIVE_FIXED_CACHE=1' in snapshots[1], variant == 'cache-native-fixed')
+                    self.assertEqual('-DSKR_X64_REFERENCE_ONLY=1' in snapshots[1], variant in ('standard', 'progress', 'cache-mmu'))
+
+
 if __name__ == "__main__":
     unittest.main()
