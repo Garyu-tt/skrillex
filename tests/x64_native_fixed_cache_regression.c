@@ -121,6 +121,29 @@ static void verify_metadata_boundaries(void) {
     assert(!entry.code_size && !skr_x64_fixed_cache_match(&entry,pc,bytes,window,3,0));
     puts("fixed metadata limit/window boundaries PASS");
 }
+/* Each byte in the published executable view participates in identity.
+ * A caller-owned buffer can change after publication without changing the snapshot. */
+static void verify_metadata_byte_snapshot(void) {
+    SkrX64FixedCacheEntry entry = {0};
+    uint8_t bytes[SKR_X64_FIXED_CACHE_WINDOW], original[sizeof bytes];
+    const uint64_t pc = UINT64_C(0x100000000);
+    const SkrX64LiftResult lift = {.end = SKR_X64_LIFT_RETURN, .instruction_count = 1};
+    for (size_t i = 0; i < sizeof bytes; ++i) bytes[i] = (uint8_t)(i * 37u + 11u);
+    memcpy(original, bytes, sizeof bytes);
+    for (int system = 0; system <= 1; ++system) {
+        skr_x64_fixed_cache_publish(&entry,pc,bytes,sizeof bytes,2,system,&lift,4);
+        assert(skr_x64_fixed_cache_match(&entry,pc,original,sizeof original,2,system));
+        assert(!skr_x64_fixed_cache_match(&entry,pc,original,sizeof original,2,system ^ 1));
+        for (size_t i = 0; i < sizeof bytes; ++i) {
+            bytes[i] ^= 0x80u;
+            assert(!skr_x64_fixed_cache_match(&entry,pc,bytes,sizeof bytes,2,system));
+            assert(skr_x64_fixed_cache_match(&entry,pc,original,sizeof original,2,system));
+            bytes[i] ^= 0x80u;
+        }
+        assert(skr_x64_fixed_cache_match(&entry,pc,bytes,sizeof bytes,2,system));
+    }
+    puts("fixed metadata full byte snapshot PASS");
+}
 #endif
 
 int main(void) {
@@ -128,6 +151,7 @@ int main(void) {
     verify_metadata_identity();
     verify_set_isolation();
     verify_metadata_boundaries();
+    verify_metadata_byte_snapshot();
 #endif
     static const uint8_t loop[] = {0xb9,10,0,0,0,0x31,0xc0,
         0x83,0xc0,1,0xff,0xc9,0x75,0xf9,0xc3};
