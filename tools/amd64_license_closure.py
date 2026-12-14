@@ -29,6 +29,23 @@ def closure():
         paths.update(shlex.split(deps))
     return sorted(paths)
 
+def author_history(name):
+    # Git config and Unicode line separators must not alter record boundaries.
+    raw = subprocess.check_output([
+        "git", "log", "--follow", "--no-show-signature", "--encoding=UTF-8",
+        "-z", "--format=%H%x00%aN", "--", name])
+    if not raw:
+        return [], None
+    fields = raw.split(b"\0")
+    if fields[-1] != b"" or (len(fields)-1) % 2:
+        raise ValueError("malformed Git author history")
+    commits = fields[:-1:2]
+    if any(not re.fullmatch(rb"[0-9a-f]{40}|[0-9a-f]{64}", oid) for oid in commits):
+        raise ValueError("malformed Git commit identity")
+    authors = sorted({field.decode("utf-8") for field in fields[1:-1:2]})
+    return authors, commits[-1].decode("ascii")
+
+
 def inventory():
     records = []
     for name in closure():
@@ -43,11 +60,11 @@ def inventory():
                   if (m := re.match(r"^\s*(?:/\*+|//|\*|#|<!--)\s*SPDX-License-Identifier:\s*(.*?)\s*(?:\*/|-->)?\s*$", line))]
         notices = [line.strip() for line in lines
                    if re.search(r"(?i)copyright|SPDX-FileCopyrightText|derived from|adapted from|copied from", line)][:30]
-        history = run("git", "log", "--follow", "--format=%H%x09%aN", "--", name).splitlines()
+        authors, oldest = author_history(name)
         records.append({"path":name, "sha256":hashlib.sha256(data).hexdigest(),
                         "spdx":grants, "notices":notices,
-                        "authors":sorted({x.split("\t",1)[1] for x in history}),
-                        "oldest_visible_commit":history[-1].split("\t")[0] if history else None,
+                        "authors":authors,
+                        "oldest_visible_commit":oldest,
                         "review":"unverified"})
     return {"revision":run("git","rev-parse","HEAD").strip(),"files":records,
             "scope":"X64_TEST local source/header closure; excludes system libraries, generated inputs and release-specific link dependencies",
