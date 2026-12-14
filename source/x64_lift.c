@@ -601,6 +601,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int extend_accumulator = opcode == 0x98;
     const int sign_accumulator_pair = opcode == 0x99;
     const int byte_register_immediate = opcode >= 0xb0 && opcode <= 0xb7;
+    const int word_register_immediate = system_mode && operand16 && !(rex & 8u) &&
+                                        opcode >= 0xb8 && opcode <= 0xbf;
     const int byte_operand =
         gs_byte_compare_exchange || byte_register_immediate || byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
         opcode == 0x10 || opcode == 0x12 || opcode == 0x14 ||
@@ -615,7 +617,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          opcode != 0xa9 && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !sbb_accumulator && !adc_accumulator &&
          !cmov && !setcc && !long_nop && !extend_move && !cmp_al && opcode != 0x25 && opcode != 0x3d &&
          !xor_modrm && !bit_test_immediate && !memory_bit_modify && !memory_bit_test && !bit_scan_forward && !bit_scan_reverse &&
-         !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
+         !byte_or && !word_memory_alu && !byte_register_immediate && !word_register_immediate &&
+         !extend_accumulator &&
          !sign_accumulator_pair && !(byte_swap && (rex & 8u)) &&
          !(opcode == 0x90 && !rex) && opcode != 0xc1 &&
          !(system_mode && opcode == 0xd1 &&

@@ -1008,6 +1008,23 @@ static void check_cs_direct_call_decode(void) {
     }
 }
 
+static void check_system_word_immediate_move_decode(UsirProgram *program) {
+    const uint8_t guest[] = {0x66, 0x41, 0xbe, 0x00, 0x24};
+    const uint64_t pc = UINT64_C(0xffffffff83b00fd9);
+    SkrX64LiftResult result;
+    for (size_t n = 1; n < sizeof guest; ++n) {
+        assert(skr_x64_lift_system_block(guest, n, pc, 1, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && !result.instruction_count && !program->instruction_count);
+    }
+    assert(skr_x64_lift_block(guest, sizeof guest, pc, program, &result) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(!result.needs_more && !result.instruction_count);
+    assert(skr_x64_lift_system_block(guest, sizeof guest, pc, 1, program, &result) == USIR_STATUS_OK);
+    assert(result.instruction_count == 1 && result.bytes_consumed == sizeof guest &&
+           !result.memory_access.width);
+}
+
 int main(void) {
     UsirProgram program;
     usir_program_init(&program);
@@ -1027,6 +1044,7 @@ int main(void) {
     check_segment_overrides(&program);
     check_system_qword_add_ram_plan(&program);
     check_system_instruction_decode(&program);
+    check_system_word_immediate_move_decode(&program);
     check_cs_direct_call_decode();
     check_string_move_decode(&program);
     check_endbr64_decode(&program);
