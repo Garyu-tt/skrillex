@@ -530,5 +530,63 @@ class WrappedMakeClosureTests(unittest.TestCase):
                     self.assertTrue(records[path]['matches_revision_bytes'])
 
 
+
+class TrailingBackslashClosureTests(unittest.TestCase):
+    @unittest.skipUnless(os.name == 'posix', 'POSIX filenames')
+    def test_terminal_backslash_and_ambiguous_dependency_separator(self):
+        macros = subprocess.check_output(['cc', '-dM', '-E', '-x', 'c', '-'], input=b'')
+        if b'#define __GNUC__ ' not in macros or b'#define __clang__ ' in macros:
+            self.skipTest('GCC literal trailing backslash spelling')
+        for count in (1, 2, 3):
+            for ambiguous in (False, True):
+                if ambiguous and count % 2 == 0:
+                    continue
+                with self.subTest(count=count, ambiguous=ambiguous), tempfile.TemporaryDirectory() as directory:
+                    root = Path(directory)
+                    env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_')}
+                    env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=str(root / 'no-config'))
+                    def git(*args):
+                        return subprocess.check_output(['git', *args], cwd=root, env=env, timeout=20)
+                    for folder in ('tools', 'source', 'include'):
+                        (root / folder).mkdir()
+                    script = root / 'tools/amd64_license_closure.py'
+                    shutil.copyfile(AUDIT, script)
+                    (root / 'Makefile').write_text('X64_TEST = source/x64_run.c\n', encoding='utf-8')
+                    name = 'terminal' + '\\' * count
+                    actual = b'// SPDX-License-Identifier: MIT\n'
+                    (root / 'include' / name).write_bytes(actual)
+                    (root / 'include' / name[:-1]).write_bytes(b'// SPDX-License-Identifier: GPL-3.0-only\n')
+                    src = '#include <' + name + '>\n'
+                    if ambiguous:
+                        src += '#include <other.h>\n'
+                        (root / 'include/other.h').write_bytes(b'// SPDX-License-Identifier: BSD-2-Clause\n')
+                        decoy = root / 'include' / ('terminal' + '\\' * (count // 2) + ' include/other.h')
+                        decoy.parent.mkdir()
+                        decoy.write_bytes(b'// SPDX-License-Identifier: GPL-3.0-only\n')
+                    (root / 'source/x64_run.c').write_text(src, encoding='utf-8')
+                    git('init', '-q')
+                    git('config', 'user.name', 'Fixture')
+                    git('config', 'user.email', 'fixture@example.invalid')
+                    git('config', 'commit.gpgsign', 'false')
+                    git('add', '--', 'source', 'include', 'Makefile')
+                    git('commit', '-qm', 'baseline')
+                    deps = subprocess.check_output(['cc', '-std=c11', '-Iinclude', '-MM', 'source/x64_run.c'], cwd=root, env=env, timeout=20)
+                    self.assertIn(os.fsencode('include/' + name) + (b' include/other.h\n' if ambiguous else b'\n'), deps)
+                    result = subprocess.run([sys.executable, str(script)], cwd=root, env=env,
+                                            capture_output=True, timeout=20)
+                    if ambiguous:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(result.stdout, b'')
+                        self.assertIn(b'ambiguous compiler dependency separator', result.stderr)
+                    else:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        records = {r['path']: r for r in json.loads(result.stdout)['files']}
+                        self.assertEqual(set(records), {'source/x64_run.c', 'include/' + name})
+                        record = records['include/' + name]
+                        self.assertEqual(record['sha256'], hashlib.sha256(actual).hexdigest())
+                        self.assertEqual(record['spdx'], ['MIT'])
+                        self.assertTrue(record['matches_revision_bytes'])
+
+
 if __name__ == "__main__":
     unittest.main()
