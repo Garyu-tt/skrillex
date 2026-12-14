@@ -370,6 +370,36 @@ class VerifyPreOSArchive(unittest.TestCase):
                     with self.assertRaisesRegex(ArchiveAccess, "archive length requested"):
                         verify(archive, digest, HEAD, built_commit=built, closed=closed)
 
+    def test_archive_size_and_digest_precede_zip_open(self):
+        from unittest.mock import patch
+
+        class ArchiveOpen(Exception):
+            pass
+
+        # Independent literal limit; do not derive the oracle from MAX_ZIP.
+        limit = 1024 * 1024
+        for closed in (False, True):
+            for size in (0, limit - 1, limit, limit + 1):
+                archive = b"x" * size
+                digest = sha256(archive)
+                for matching in (False, True):
+                    expected = digest if matching else ("0" if digest[0] != "0" else "1") + digest[1:]
+                    with self.subTest(closed=closed, size=size, matching=matching):
+                        with patch("tools.verify_preos_archive.sha256", wraps=sha256) as hashed, \
+                             patch("tools.verify_preos_archive.zipfile.ZipFile", side_effect=ArchiveOpen) as opened:
+                            if size <= limit and matching:
+                                with self.assertRaises(ArchiveOpen):
+                                    verify(archive, expected, HEAD, built_commit=BUILT, closed=closed)
+                                opened.assert_called_once()
+                            else:
+                                with self.assertRaisesRegex(ValueError, "archive size or SHA-256"):
+                                    verify(archive, expected, HEAD, built_commit=BUILT, closed=closed)
+                                opened.assert_not_called()
+                            if size > limit:
+                                hashed.assert_not_called()
+                            else:
+                                hashed.assert_called_once_with(archive)
+
     def test_expected_build_commit(self):
         archive, digest = fixture()
         self.assertEqual(verify(archive, sha256(archive), HEAD, built_commit=BUILT), digest)
