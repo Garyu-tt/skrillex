@@ -7,7 +7,35 @@ import sys
 import tempfile
 
 
+# Deliberately independent of xed_model: equal-width rules can have different
+# meanings, and the assembler fixtures cover only a small catalog subset.
+_DIRECT_READS = frozenset({
+    "UIMM8()", "UIMM8_1()", "SIMM8()", "SE_IMM8()",
+    "UIMM16()", "UIMM32()", "UIMMv()", "SIMMz()",
+})
+
+
+def validate_read_provenance(forms):
+    """Check the ordered source-rule identity of every encoding alternative."""
+    for form in forms:
+        for index, pattern in enumerate(form["patterns"]):
+            expected = [token for token in pattern["raw"].split() if token in _DIRECT_READS]
+            reads = pattern["explicit_immediate_reads"]
+            if (not isinstance(reads, list)
+                    or any(not isinstance(read, dict) for read in reads)
+                    or [read.get("rule") for read in reads] != expected):
+                raise ValueError(f"{form['id']} alternative {index}: wrong immediate source rules")
+
+
+def encode_immediate(value, read, bits):
+    width = read["bits_by_operand_size"][str(bits)]
+    if type(width) is not int or width not in (8, 16, 32, 64):
+        raise ValueError(f"invalid encoded immediate width: {width!r}")
+    return value.to_bytes(width // 8, "little", signed=value < 0)
+
+
 def verify(forms):
+    validate_read_provenance(forms)
     by_id = {form["id"]: form for form in forms}
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
@@ -41,6 +69,15 @@ def verify(forms):
                     value = 0x123456789abcdef0
                 cases.append(("xed:ebf56a9239ada55dd87525e9", f"mov ${value},%{reg}",
                               bits, prefix + "b8", [value]))
+                # Exercise a set high bit in every encoded immediate width:
+                # negative ADD uses a sign-extended imm32 in 64-bit mode,
+                # while MOV with a high unsigned bit needs the full width.
+                negative = -0x2345 if bits == 16 else -0x12345678
+                high = {16: 0xfedc, 32: 0xfedcba98, 64: 0xfedcba9876543210}[bits]
+                cases.append(("xed:3eca9bc104bb2460c15e4586", f"add ${negative},%{reg}",
+                              bits, prefix + "05", [negative]))
+                cases.append(("xed:ebf56a9239ada55dd87525e9", f"mov ${high},%{reg}",
+                              bits, prefix + "b8", [high]))
             for identity, asm, bits, head, values in cases:
                 subprocess.run(["as", "--64", "-o", obj, "-"], check=True, text=True,
                                input=f".text\n.code{mode}\n{asm}\n")
@@ -55,7 +92,7 @@ def verify(forms):
                 if [r["slot"] for r in reads] != list(range(len(values))):
                     raise ValueError(f"{asm}: wrong immediate slots")
                 expected = bytes.fromhex(head) + b"".join(
-                    value.to_bytes(r["bits_by_operand_size"][str(bits)] // 8, "little", signed=value < 0)
+                    encode_immediate(value, r, bits)
                     for r, value in zip(reads, values))
                 if expected != raw.read_bytes():
                     raise ValueError(f".code{mode} {asm}: catalog expects {expected.hex()}, "
