@@ -9,14 +9,16 @@ import tempfile
 
 # Deliberately independent of xed_model: equal-width rules can have different
 # meanings, and the assembler fixtures cover only a small catalog subset.
-_DIRECT_READS = frozenset({
-    "UIMM8()", "UIMM8_1()", "SIMM8()", "SE_IMM8()",
-    "UIMM16()", "UIMM32()", "UIMMv()", "SIMMz()",
-})
+_DIRECT_READS = {
+    "UIMM8()": (0, (8, 8, 8)), "UIMM8_1()": (1, (8, 8, 8)),
+    "SIMM8()": (0, (8, 8, 8)), "SE_IMM8()": (0, (8, 8, 8)),
+    "UIMM16()": (0, (16, 16, 16)), "UIMM32()": (0, (32, 32, 32)),
+    "UIMMv()": (0, (16, 32, 64)), "SIMMz()": (0, (16, 32, 32)),
+}
 
 
 def validate_read_provenance(forms):
-    """Check the ordered source-rule identity of every encoding alternative."""
+    """Check source-rule identity and exact layouts of every encoding alternative."""
     for form in forms:
         for index, pattern in enumerate(form["patterns"]):
             expected = [token for token in pattern["raw"].split() if token in _DIRECT_READS]
@@ -25,6 +27,15 @@ def validate_read_provenance(forms):
                     or any(not isinstance(read, dict) for read in reads)
                     or [read.get("rule") for read in reads] != expected):
                 raise ValueError(f"{form['id']} alternative {index}: wrong immediate source rules")
+            for rule, read in zip(expected, reads):
+                slot, sizes = _DIRECT_READS[rule]
+                widths = read.get("bits_by_operand_size")
+                expected_widths = dict(zip(("16", "32", "64"), sizes))
+                if (type(read.get("slot")) is not int or read["slot"] != slot
+                        or not isinstance(widths, dict)
+                        or any(type(width) is not int for width in widths.values())
+                        or widths != expected_widths):
+                    raise ValueError(f"{form['id']} alternative {index}: wrong immediate layout for {rule}")
 
 
 def encode_immediate(value, read, bits):
