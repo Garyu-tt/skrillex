@@ -6,6 +6,9 @@
 #include "skrillex/aarch64_emit.h"
 #include "skrillex/x86_lift.h"
 
+#ifdef NDEBUG
+#error "AArch64 emitter regressions require active assertions"
+#endif
 #include <assert.h>
 #include <stdio.h>
 #include <stdlib.h>
