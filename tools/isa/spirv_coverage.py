@@ -317,6 +317,9 @@ def main(argv: list[str] | None = None) -> int:
             if not target.is_file() or target.read_bytes() != rendered:
                 raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
         else:
+            # Do not overwrite the authoritative catalog or support overlay.
+            if target.exists() and any(target.samefile(source) for source in (args.catalog, args.support)):
+                raise SpirvFormatError("output must not alias the catalog or support input")
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(rendered)
     except (SpirvFormatError, KeyError, TypeError, ValueError, OSError) as error:
