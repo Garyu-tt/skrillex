@@ -40,6 +40,7 @@ A record stores both DAGs, the target cost model, the packed truth table, the
 row count and both instruction counts. Row `i` assigns input `j` according to
 bit `j` of `i`. Each load and write verifies graph structure, input order,
 equivalence and the stored proof values again. Failed proposals produce no
-new record. The tool runs offline independently of the C executor. This
+new record. The output must not identify the input graph file, including
+hard-link and symbolic-link aliases; use a separate proof destination. The tool runs offline independently of the C executor. This
 format excludes memory, flags, traps, side effects and any rule that depends
 on known values outside the declared expression.
