@@ -55,8 +55,11 @@ trap 'exit 143' TERM
 # caller may otherwise change an input while the compiler is running.
 require_regular_file "$kernel"
 require_regular_file "$initramfs"
-cat -- "$kernel" > "$tmp/kernel"
-cat -- "$initramfs" > "$tmp/initramfs"
+# GNU dd opens the source without following a replacement symlink or
+# blocking on a FIFO substituted after the regular-file check. The private
+# snapshot still has to match the pinned digest before use.
+dd if="$kernel" of="$tmp/kernel" iflag=nofollow,nonblock status=none
+dd if="$initramfs" of="$tmp/initramfs" iflag=nofollow,nonblock status=none
 kernel="$tmp/kernel"
 initramfs="$tmp/initramfs"
 check_sha "$kernel" d540850bfbf1beba3ded6b2965b9d0249b23fbcb3e90e7dc0845ac7ad86bc861
