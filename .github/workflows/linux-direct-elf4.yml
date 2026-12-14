@@ -13,6 +13,7 @@ on:
       - 'tests/linux_direct_cache_mmu_regression.c'
       - 'tests/test_linux_direct_progress_source.py'
       - 'tests/test_linux_direct_cache_mmu_source.py'
+      - 'tests/test_linux_direct_native_runtime_source.py'
       - 'tests/x64_paged_regression.c'
       - 'tests/x64_native_fixed_cache*'
       - 'tests/check_x64_native_fixed_cache.sh'
@@ -31,6 +32,7 @@ on:
       - 'tests/linux_direct_cache_mmu_regression.c'
       - 'tests/test_linux_direct_progress_source.py'
       - 'tests/test_linux_direct_cache_mmu_source.py'
+      - 'tests/test_linux_direct_native_runtime_source.py'
       - 'tests/x64_paged_regression.c'
       - 'tests/x64_native_fixed_cache*'
       - 'tests/check_x64_native_fixed_cache.sh'
@@ -157,12 +159,18 @@ jobs:
             2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
 
       - name: Build distinct instrumented runtime candidate
+        shell: bash
         run: |
-          set -eu
+          set -euo pipefail
           sh tools/exoboot/build_linux_direct_runtime.sh build/profile cache-native-profile
-          test "$(stat -c %s build/profile/linux-direct-elf4-native-profile.bin)" -eq 2097152
-          test "$(sha256sum build/profile/linux-direct-elf4-native-profile.bin | cut -d ' ' -f1)" != 2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
-          sha256sum build/profile/linux-direct-elf4-native-profile.bin
+          profile_raw=build/profile/linux-direct-elf4-native-profile.bin
+          profile_size=$(stat -c %s "$profile_raw")
+          test "$profile_size" -eq 2097152
+          profile_checksum=$(sha256sum "$profile_raw")
+          profile_sha=${profile_checksum%% *}
+          [[ "$profile_sha" =~ ^[0-9a-f]{64}$ ]]
+          test "$profile_sha" != 2d12fcc95237fa0367f076b502cf586d37bd3f64de3abd12465e0f2f9802a077
+          printf '%s\n' "$profile_checksum"
       - uses: actions/upload-artifact@v4
         with:
           name: native-profile-unqualified
