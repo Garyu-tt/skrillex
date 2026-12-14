@@ -66,6 +66,23 @@ class XedParserTests(unittest.TestCase):
         self.assertEqual(add["operands"][0]["items"][0]["access"], "rw")
         self.assertEqual(add["flags"][0]["actions"][0], {"name": "OF", "action": "mod"})
 
+    def test_operand_access_is_exact_and_keeps_qualifier_order(self):
+        from tools.isa.xed_model import _parse_operand
+
+        for slot in ('REG0', 'MEM0', 'IMM1', 'RELBR', 'AGEN', 'PTR'):
+            for access in ('r', 'w', 'rw', 'rcw', 'crw', 'cw', 'rw_extra', 'RW'):
+                for explicit in (False, True):
+                    with self.subTest(slot=slot, access=access, explicit=explicit):
+                        expression = 'EXPR' if explicit else slot
+                        token = (slot + '=' if explicit else '') + expression + ':v:' + access + ':SUPP'
+                        actual = _parse_operand(token)['items']
+                        self.assertEqual(actual, [{
+                            'slot': slot, 'expression': expression,
+                            'qualifiers': ['v', access, 'SUPP'],
+                            'access': access if access not in ('rw_extra', 'RW') else None,
+                        }])
+        self.assertIsNone(_parse_operand('REG0=rw:v:SUPP')['items'][0]['access'])
+
     def test_moffs_is_exact_and_local_to_each_alternative(self):
         text = ("{\nICLASS: EXAMPLE\n"
                 "PATTERN: 0xA1 MEMDISPv()\n"
