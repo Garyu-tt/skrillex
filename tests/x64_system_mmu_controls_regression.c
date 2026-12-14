@@ -2199,6 +2199,63 @@ static void verify_locked_memory_add_immediate(SkrX64RunMode mode) {
     assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
 }
 
+static void verify_rip_word_and_imm16(SkrX64RunMode mode) {
+    uint8_t code[] = {0x66, 0x81, 0x25, 0, 0, 0, 0, 0, 0x40};
+    const uint64_t rip = CODE_VA + ADD_WORD_MEMORY;
+    const uint64_t address = USER_DATA_VA - 1;
+    const uint32_t displacement = (uint32_t)(address - (rip + sizeof code));
+    const uint64_t low_slot = DATA_PA + PAGE_SIZE - 8;
+    const uint64_t low_initial = UINT64_C(0xffa5a5a5a5a5a5a5);
+    const uint64_t high_initial = UINT64_C(0x5a5a5a5a5a5a5a7f);
+    const uint64_t low_leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const uint64_t high_leaf = USER_DATA_PA | PTE_PRESENT;
+    const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+    const uint64_t logical_flags = SKR_X64_SYSTEM_DEFINED_FLAGS & ~(UINT64_C(1) << USIR_FLAG_AUXILIARY);
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    for (unsigned i = 0; i < 4; ++i)
+        code[3 + i] = (uint8_t)(displacement >> (8 * i));
+    memcpy(fixture.control + ADD_WORD_MEMORY, code, sizeof code);
+    write64(machine, leaf_address(DATA_VA), low_leaf);
+    write64(machine, low_slot, low_initial);
+    write64(machine, USER_DATA_PA, high_initial);
+    SkrX64SystemState before = initial_state(0, rip);
+    before.rflags = ALU_INITIAL_RFLAGS;
+    for (unsigned present = 0; present < 2; ++present) {
+        const uint64_t denied = present ? high_leaf : 0;
+        write64(machine, leaf_address(USER_DATA_VA), denied);
+        SkrX64SystemState state = before;
+        const uint32_t fault = SKR_X64_MMU_PF_WRITE | (present ? SKR_X64_MMU_PF_PRESENT : 0);
+        assert(verify_page_fault(&fixture, &state, USER_DATA_VA, fault, mode) == 2);
+        assert(state.defined_flags == before.defined_flags);
+        assert(read64(machine, low_slot) == low_initial && read64(machine, USER_DATA_PA) == high_initial);
+        assert(read64(machine, leaf_address(DATA_VA)) == low_leaf);
+        assert(read64(machine, leaf_address(USER_DATA_VA)) == denied);
+    }
+    for (unsigned nonzero = 0; nonzero < 2; ++nonzero) {
+        code[8] = nonzero ? 0x40 : 0;
+        memcpy(fixture.control + ADD_WORD_MEMORY, code, sizeof code);
+        write64(machine, leaf_address(DATA_VA), low_leaf);
+        write64(machine, leaf_address(USER_DATA_VA), high_leaf | PTE_WRITE);
+        write64(machine, low_slot, low_initial);
+        write64(machine, USER_DATA_PA, high_initial);
+        SkrX64SystemState state = before;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + sizeof code);
+        assert(result.memory_address == address && result.memory_width == 2 && !result.mmio_accesses);
+        assert(state.rflags == (preserved | (nonzero ? UINT64_C(4) : UINT64_C(0x44))));
+        assert(state.defined_flags == logical_flags);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(read64(machine, low_slot) == UINT64_C(0x00a5a5a5a5a5a5a5));
+        assert(read64(machine, USER_DATA_PA) == (UINT64_C(0x5a5a5a5a5a5a5a00) | code[8]));
+        assert(read64(machine, leaf_address(DATA_VA)) == (low_leaf | PTE_ACCESSED | PTE_DIRTY));
+        assert(read64(machine, leaf_address(USER_DATA_VA)) == (high_leaf | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+}
+
 static void verify_unlocked_qword_add_imm32(SkrX64RunMode mode) {
     uint8_t code[] = {0x49, 0x81, 0x46, 0x08, 0x00, 0x20, 0x00, 0x00};
     const uint64_t rip = CODE_VA + ADD_WORD_MEMORY;
@@ -3644,6 +3701,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_split_word_memory_register_add(mode);
     verify_locked_memory_add_immediate(mode);
     verify_unlocked_qword_add_imm32(mode);
+    verify_rip_word_and_imm16(mode);
     verify_locked_memory_register_add(mode);
     verify_split_locked_memory_register_add(mode);
     verify_register_adc_immediate_dword(mode);
@@ -3685,6 +3743,7 @@ int main(void) {
     puts("AMD64 byte AND immediate, precise RAM RMW and MMIO suppression: PASS");
     puts("AMD64 byte SHR by one, flags and checked single-byte write: PASS");
     puts("AMD64 System MOV imm16: all 16 lanes and flags preserved: PASS");
+    puts("AMD64 System RIP-relative word AND: split RAM and precise refusal: PASS");
     puts("AMD64 byte AND from read-only RAM, flags and partial register preservation: PASS");
     puts("AMD64 register XOR from checked read-only RAM, flags and precise faults: PASS");
     puts("AMD64 byte register OR, precise RAM RMW and MMIO suppression: PASS");

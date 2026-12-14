@@ -896,8 +896,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                                            !operand16 && segment == SKR_X64_ADDRESS_FLAT;
         const int dword_and_imm32 = system_mode && opcode == 0x81 && group == 4 && to_memory &&
                                     decoded.width == 32 && segment == SKR_X64_ADDRESS_FLAT && !locked;
+        /* Ubuntu early init uses an unlocked flat RIP-relative word AND. */
+        const int rip_word_and_imm16 = system_mode && opcode == 0x81 && modrm == 0x25 &&
+                                      decoded.width == 16 && !rex && !locked &&
+                                      segment == SKR_X64_ADDRESS_FLAT;
         const int memory_and = (opcode == 0x83 && group == 4 && to_memory && decoded.width >= 32) ||
-                               dword_and_imm32;
+                               dword_and_imm32 || rip_word_and_imm16;
         const int dword_or_imm32 = system_mode && opcode == 0x81 && group == 1 && to_memory &&
                                    decoded.width == 32 && segment == SKR_X64_ADDRESS_FLAT && !locked;
         const int memory_or = (opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32) ||
@@ -942,7 +946,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.is_store = rmw_group;
             decoded.memory_access.is_read_modify_write = rmw_group;
             decoded.memory_access.is_ram_only = (uint8_t)(dword_and_imm32 || dword_or_imm32 ||
-                                                          locked_qword_add_immediate || qword_add_imm32);
+                                                          locked_qword_add_immediate || qword_add_imm32 ||
+                                                          rip_word_and_imm16);
             decoded.memory_access.is_read_only_alu = !rmw_group;
             decoded.alu_uses_immediate = 1;
         } else {
