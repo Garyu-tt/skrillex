@@ -977,6 +977,31 @@ static void check_rejected(UsirProgram *program) {
     assert(!program->instruction_count && !program->value_count);
 }
 
+static void check_system_qword_bts_register(UsirProgram *program) {
+    const uint8_t code[] = {0x49, 0x0f, 0xab, 0xd1};
+    const uint64_t pc = UINT64_C(0xffffffff821c38be);
+    SkrX64LiftResult result;
+    for (size_t n = 1; n < sizeof code; ++n) {
+        assert(skr_x64_lift_system_block(code, n, pc, 1, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && !result.instruction_count && !program->instruction_count);
+    }
+    assert(skr_x64_lift_block(code, sizeof code, pc, program, &result) == USIR_STATUS_UNSUPPORTED);
+    const uint8_t rejected[][5] = {
+        {0xf0, 0x49, 0x0f, 0xab, 0xd1}, {0x0f, 0xab, 0xd1},
+        {0x66, 0x49, 0x0f, 0xab, 0xd1}, {0x49, 0x0f, 0xb3, 0xd1},
+        {0x49, 0x0f, 0xbb, 0xd1}
+    };
+    for (size_t i = 0; i < sizeof rejected / sizeof rejected[0]; ++i) {
+        assert(skr_x64_lift_system_block(rejected[i], sizeof rejected[i], pc, 1, program,
+                                         &result) == USIR_STATUS_UNSUPPORTED);
+        assert(!result.needs_more && !result.instruction_count);
+    }
+    assert(skr_x64_lift_system_block(code, sizeof code, pc, 1, program, &result) == USIR_STATUS_OK);
+    assert(result.instruction_count == 1 && result.bytes_consumed == sizeof code &&
+           !result.memory_access.width);
+}
+
 static void check_system_qword_btr_immediate(UsirProgram *program) {
     const uint8_t code[] = {0x48, 0x0f, 0xba, 0xf2, 0x3f};
     const uint64_t pc = UINT64_C(0xffffffff821c3729);
@@ -1131,6 +1156,7 @@ int main(void) {
     check_system_rip_word_and_ram_plan(&program);
     check_system_legacy_byte_add(&program);
     check_system_qword_btr_immediate(&program);
+    check_system_qword_bts_register(&program);
     check_system_instruction_decode(&program);
     check_system_word_immediate_move_decode(&program);
     check_cs_direct_call_decode();
