@@ -466,6 +466,11 @@ esac
                         out.mkdir()
                         for _, _, name in variants:
                             (out / name).write_bytes(b"stale")
+                        # A successful no-op converter must not re-certify an old image.
+                        (out / (image + ".bin")).write_bytes(b"S" * 2097152)
+                        for _, other_image, _ in variants:
+                            if other_image != image:
+                                (out / (other_image + ".bin")).write_bytes(b"other")
                         result = subprocess.run(
                             ["sh", str(script), str(out), variant],
                             env={**env, "COPY_MODE": mode}, capture_output=True,
@@ -481,9 +486,10 @@ esac
                             self.assertNotEqual(result.returncode, 0, result.stdout)
                             self.assertFalse((out / receipt).exists())
                             self.assertNotIn("image-sha256", result.stdout)
-                        for _, _, name in variants:
+                        for _, other_image, name in variants:
                             if name != receipt:
                                 self.assertEqual((out / name).read_bytes(), b"stale")
+                                self.assertEqual((out / (other_image + ".bin")).read_bytes(), b"other")
 
 
 if __name__ == "__main__":
