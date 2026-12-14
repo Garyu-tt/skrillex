@@ -121,6 +121,40 @@ static void verify_metadata_boundaries(void) {
     assert(!entry.code_size && !skr_x64_fixed_cache_match(&entry,pc,bytes,window,3,0));
     puts("fixed metadata limit/window boundaries PASS");
 }
+/* Session ownership is by object identity, not by a copied arena address.
+ * A refused end during an active call must leave the arena leased. */
+static void verify_session_lease_lifecycle(void) {
+    SkrX64FixedCacheSession first = {0}, second = {.arena = 1, .call = {1}};
+    assert(!skr_x64_fixed_session_begin(NULL));
+    assert(!skr_x64_fixed_session_end(NULL));
+    assert(!skr_x64_fixed_session_end(&first));
+    assert(skr_x64_fixed_session_begin(&first));
+    const uintptr_t arena = first.arena;
+    assert(arena && !first.call.busy);
+    assert(!skr_x64_fixed_session_begin(&first));
+    assert(!skr_x64_fixed_session_begin(&second));
+    assert(second.arena == 1 && second.call.busy == 1);
+    SkrX64FixedCacheSession copy = first;
+    assert(!skr_x64_fixed_session_end(&copy));
+    assert(copy.arena == arena && !copy.call.busy);
+    assert(skr_x64_fixed_cache_acquire(&first.call));
+    assert(!skr_x64_fixed_session_end(&first));
+    assert(first.arena == arena && first.call.busy == 1);
+    assert(!skr_x64_fixed_session_begin(&second));
+    skr_x64_fixed_cache_release(&first.call);
+    assert(skr_x64_fixed_session_end(&first));
+    assert(!first.arena && !first.call.busy);
+    assert(!skr_x64_fixed_session_end(&first));
+    assert(skr_x64_fixed_session_begin(&second));
+    assert(second.arena == arena && !second.call.busy);
+    assert(!skr_x64_fixed_session_end(&first));
+    assert(!skr_x64_fixed_session_begin(&first));
+    assert(skr_x64_fixed_session_end(&second));
+    assert(!second.arena && !second.call.busy);
+    assert(skr_x64_fixed_session_begin(&first));
+    assert(skr_x64_fixed_session_end(&first));
+    puts("fixed session lease lifecycle PASS");
+}
 #endif
 
 int main(void) {
@@ -128,6 +162,7 @@ int main(void) {
     verify_metadata_identity();
     verify_set_isolation();
     verify_metadata_boundaries();
+    verify_session_lease_lifecycle();
 #endif
     static const uint8_t loop[] = {0xb9,10,0,0,0,0x31,0xc0,
         0x83,0xc0,1,0xff,0xc9,0x75,0xf9,0xc3};
