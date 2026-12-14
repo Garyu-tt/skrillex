@@ -32,6 +32,43 @@ def fixture():
 
 
 class ImmediateOracleTests(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
+    def test_success_evidence_exact_rows_under_catalog_permutations(self):
+        # The printed rows bind execution mode, assembly, form identity and
+        # independently known bytes. A mere line count misses swapped fields.
+        ids = ["xed:ddb3af822c76b8b42791b6e0", "xed:f2dfcdd356a9c8ae6853a054",
+               "xed:42e563b4bc23173c0de8b984", "xed:09604643ad8f89f0062cf2df",
+               "xed:3eca9bc104bb2460c15e4586", "xed:ebf56a9239ada55dd87525e9"]
+        common = [("enter $0x1234,$0x17", 0, "c8341217"), ("push $-7", 1, "6af9")]
+        sse = [("extrq $3,$7,%xmm1", 2, "660f78c10703"),
+               ("insertq $3,$7,%xmm1,%xmm2", 3, "f20f78d10703"),
+               ("extrq %xmm1,%xmm2", 2, "660f79d1"),
+               ("insertq %xmm1,%xmm2", 3, "f20f79d1")]
+        narrow = [("add $9029,%ax", 4, "054523"), ("mov $9029,%ax", 5, "b84523")]
+        wide = [("add $305419896,%eax", 4, "0578563412"),
+                ("mov $305419896,%eax", 5, "b878563412")]
+        qword = [("add $305419896,%rax", 4, "480578563412"),
+                 ("mov $1311768467463790320,%rax", 5, "48b8f0debc9a78563412")]
+        prefix66 = lambda rows: [(asm, index, "66" + raw) for asm, index, raw in rows]
+        expected = []
+        for mode, rows in ((16, common + narrow + prefix66(wide)),
+                           (32, common + sse + prefix66(narrow) + wide),
+                           (64, common + sse + prefix66(narrow) + wide + qword)):
+            expected.extend(f"{mode} {asm} {ids[index]} {raw}" for asm, index, raw in rows)
+        self.assertEqual(len(expected), 28)
+        for reverse_forms in (False, True):
+            for reverse_alternatives in (False, True):
+                with self.subTest(forms=reverse_forms, alternatives=reverse_alternatives):
+                    forms = fixture()
+                    if reverse_forms:
+                        forms.reverse()
+                    if reverse_alternatives:
+                        for form in forms:
+                            form["patterns"].reverse()
+                    with contextlib.redirect_stdout(io.StringIO()) as output:
+                        verify(forms)
+                    self.assertEqual(output.getvalue(), "\n".join(expected) + "\n")
+
     def test_non_sse4a_exact_width_maps_preflight(self):
         for index, slot in ((0, 0), (0, 1), (1, 0), (4, 0), (5, 0)):
             for size in ("16", "32", "64"):
