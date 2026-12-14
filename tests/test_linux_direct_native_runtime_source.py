@@ -1,5 +1,9 @@
 """Source policy for the isolated profile15 bare-metal native runtime."""
 from pathlib import Path
+import os
+import shutil
+import subprocess
+import tempfile
 import unittest
 
 
@@ -124,6 +128,75 @@ class LinuxDirectNativeRuntimeSourceTest(unittest.TestCase):
         ):
             self.assertIn(symbol, self.script)
             self.assertIn(symbol, self.workflow)
+
+
+    @unittest.skipUnless(os.name == "posix", "POSIX shell regression")
+    def test_binary_inspection_rejects_failed_and_partial_tools(self):
+        # Exercise the actual inspector commands without cross-compilation.
+        block = self.script.split('undefined=$(', 1)[1].split(
+            '"$objcopy" -O binary', 1
+        )[0]
+        block = 'undefined=$(' + block + '\nprintf "accepted\\n"\n'
+        stub = """#!/bin/sh
+case "$1" in
+-u) [ "$CASE" != undefined ] || echo ' U missing'
+    [ "$CASE" != fail-u ] || exit 9;;
+-a) case "$CASE" in
+    allocator) echo '000 T malloc';;
+    optimizer) echo '000 T skr_usir_fold_constants';;
+    fail-a) exit 9;;
+    partial-a) echo '000 T harmless'; exit 9;;
+    esac;;
+-n) case "$CASE" in
+    bad-entry) echo '100 T _start';;
+    partial-n) echo '000 T _start'; exit 9;;
+    fail-n) exit 9;;
+    *) echo '000 T _start';;
+    esac;;
+-rW) case "$CASE" in
+    relocation) echo R_AARCH64_ABS64;;
+    fail-r) exit 9;;
+    partial-r) echo 'partial innocuous output'; exit 9;;
+    esac;;
+esac
+exit 0
+"""
+        cases = (
+            "clean", "undefined", "fail-u", "allocator", "optimizer",
+            "fail-a", "partial-a", "bad-entry", "partial-n", "fail-n",
+            "relocation", "fail-r", "partial-r",
+            "grep-allocator", "grep-optimizer", "grep-relocation",
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            inspector = Path(directory) / "inspect tool"
+            inspector.write_text(stub, encoding="utf-8")
+            inspector.chmod(0o755)
+            grep = Path(directory) / "grep"
+            grep.write_text("""#!/bin/sh
+case "$CASE:$2" in
+    grep-allocator:*malloc*|grep-optimizer:*skr_usir*|grep-relocation:*R_AARCH64_*) exit 2;;
+esac
+exec "$REAL_GREP" "$@"
+""", encoding="utf-8")
+            grep.chmod(0o755)
+            real_grep = shutil.which("grep")
+            self.assertIsNotNone(real_grep)
+            for case in cases:
+                with self.subTest(case=case):
+                    env = dict(os.environ, CASE=case, nm=str(inspector),
+                               readelf=str(inspector), out=directory,
+                               image="test", REAL_GREP=real_grep,
+                               PATH=directory + os.pathsep + os.environ["PATH"])
+                    result = subprocess.run(
+                        ["sh", "-ec", block], env=env,
+                        capture_output=True, text=True, timeout=5,
+                    )
+                    if case == "clean":
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertIn("accepted", result.stdout)
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertNotIn("accepted", result.stdout)
 
 
 if __name__ == "__main__":
