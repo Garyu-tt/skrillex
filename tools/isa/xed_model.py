@@ -360,6 +360,7 @@ def normalize_record(record: XedRecord, revision: str) -> dict[str, object] | No
 def discover_instruction_files(xed_root: Path, scope: str) -> list[Path]:
     """Resolve authoritative ``dec-instructions`` entries from XED configs."""
 
+    xed_root = xed_root.resolve()
     datafiles = xed_root / "datafiles"
     if not datafiles.is_dir():
         raise XedFormatError(f"XED datafiles directory not found: {datafiles}")
@@ -397,6 +398,7 @@ def build_catalog(
 ) -> dict[str, object]:
     """Build a deterministic catalog and merge exact duplicate records."""
 
+    xed_root = xed_root.resolve()
     revision = str(source["revision"])
     instruction_files = discover_instruction_files(xed_root, scope)
     by_id: dict[str, dict[str, object]] = {}
