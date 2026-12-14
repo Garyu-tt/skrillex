@@ -977,6 +977,40 @@ static void check_rejected(UsirProgram *program) {
     assert(!program->instruction_count && !program->value_count);
 }
 
+static void check_system_rip_word_and_ram_plan(UsirProgram *program) {
+    const uint8_t code[] = {0x66, 0x81, 0x25, 0x41, 0xee, 0xb0, 0xff, 0x00, 0x40};
+    const uint64_t pc = UINT64_C(0xffffffff83b00fde);
+    SkrX64LiftResult result;
+    for (size_t n = 1; n < sizeof code; ++n) {
+        assert(skr_x64_lift_system_block(code, n, pc, 1, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && !result.instruction_count && !program->instruction_count);
+    }
+    assert(skr_x64_lift_block(code, sizeof code, pc, program, &result) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(!result.needs_more && !result.instruction_count);
+    const uint8_t rejected[][10] = {
+        {0xf0, 0x66, 0x81, 0x25, 0, 0, 0, 0, 0, 0}, /* LOCK outside scope */
+        {0x65, 0x66, 0x81, 0x25, 0, 0, 0, 0, 0, 0}, /* GS outside scope */
+        {0x66, 0x81, 0x60, 0, 0, 0},               /* base-relative outside scope */
+        {0x66, 0x81, 0x0d, 0, 0, 0, 0, 0, 0},      /* RIP-relative OR outside scope */
+    };
+    for (size_t i = 0; i < sizeof rejected / sizeof rejected[0]; ++i) {
+        assert(skr_x64_lift_system_block(rejected[i], sizeof rejected[i], pc, 1,
+                                         program, &result) == USIR_STATUS_UNSUPPORTED);
+        assert(!result.needs_more && !result.instruction_count);
+    }
+    assert(skr_x64_lift_system_block(code, sizeof code, pc, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.instruction_count == 1 && result.bytes_consumed == sizeof code);
+    const SkrX64MemoryAccess *access = &result.memory_access;
+    assert(access->width == 2 && access->segment == SKR_X64_ADDRESS_FLAT &&
+           access->base_register == SKR_X64_NO_ADDRESS_REGISTER &&
+           access->index_register == SKR_X64_NO_ADDRESS_REGISTER &&
+           access->displacement == UINT64_C(0xffffffff8360fe28) &&
+           access->is_store && access->is_read_modify_write && access->is_ram_only);
+}
+
 static void check_system_qword_add_ram_plan(UsirProgram *program) {
     const uint8_t code[] = {0x49, 0x81, 0x46, 0x08, 0x00, 0x20, 0x00, 0x00};
     const uint64_t pc = UINT64_C(0x140000003);
@@ -1043,6 +1077,7 @@ int main(void) {
     check_narrow_register_immediates(&program);
     check_segment_overrides(&program);
     check_system_qword_add_ram_plan(&program);
+    check_system_rip_word_and_ram_plan(&program);
     check_system_instruction_decode(&program);
     check_system_word_immediate_move_decode(&program);
     check_cs_direct_call_decode();
