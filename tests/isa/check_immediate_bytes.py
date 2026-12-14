@@ -193,5 +193,24 @@ def verify(forms):
         print(mode, asm, identity, expected.hex())
 
 
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate JSON member: {key!r}")
+        result[key] = value
+    return result
+
+
+def _reject_constant(value):
+    raise ValueError(f"invalid JSON constant: {value}")
+
+
+def load_catalog(path):
+    """Reject ambiguous source evidence before verifying any instruction bytes."""
+    return json.loads(Path(path).read_bytes(), object_pairs_hook=_unique_object,
+                      parse_constant=_reject_constant)
+
+
 if __name__ == "__main__":
-    verify(json.loads(Path(sys.argv[1]).read_bytes())["forms"])
+    verify(load_catalog(sys.argv[1])["forms"])
