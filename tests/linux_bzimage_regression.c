@@ -468,6 +468,44 @@ static void verify_invalid_zero_page_map(void) {
     expect_zero_page_failure(file, HEADER_END, sizeof file, no_ram, 2, invalid);
 }
 
+
+static void verify_late_e820_failure_atomicity(void) {
+    uint8_t file[IMAGE_BYTES];
+    make_image(file, EXPLICIT_SETUP_SECTORS);
+    put_le(file + INITRD_ADDRESS_MAX, UINT32_MAX, 4);
+    const SkrLinuxBzImageOptions options = {.initrd_address = 0x1000, .initrd_size = 1};
+    SkrLinuxE820Entry entries[SKR_LINUX_E820_MAX_ENTRIES];
+    for (size_t i = 0; i < SKR_LINUX_E820_MAX_ENTRIES; ++i)
+        entries[i] = (SkrLinuxE820Entry){.address = (i + 1) * UINT64_C(0x1000),
+                                       .size = 0x1000, .type = SKR_LINUX_E820_RAM};
+    uint8_t expected[SKR_LINUX_BOOT_PARAMS_BYTES], page[sizeof expected], before[sizeof expected];
+    const size_t count = SKR_LINUX_E820_MAX_ENTRIES;
+    assert(skr_linux_bzimage_build_zero_page_options(file, HEADER_END, sizeof file,
+               entries, count, &options, expected) == SKR_LINUX_BZIMAGE_OK);
+    assert(expected[E820_COUNT] == count);
+    assert(get_le32(expected + INITRD_ADDRESS) == options.initrd_address);
+    assert(get_le32(expected + INITRD_SIZE) == options.initrd_size);
+    /* Even after the initrd is fully covered, validate every later record. */
+    for (size_t i = 1; i < count; ++i) {
+        const SkrLinuxE820Entry valid = entries[i];
+        for (unsigned fault = 0; fault < 3; ++fault) {
+            entries[i] = valid;
+            if (fault == 0) entries[i].size = 0;
+            if (fault == 1) --entries[i].address;
+            if (fault == 2) entries[i].type = UINT32_MAX;
+            memset(before, (int)(i ^ (fault * 0x55u)), sizeof before);
+            memcpy(page, before, sizeof page);
+            assert(skr_linux_bzimage_build_zero_page_options(file, HEADER_END, sizeof file,
+                       entries, count, &options, page) == SKR_LINUX_BZIMAGE_INVALID_ARGUMENT);
+            assert(memcmp(page, before, sizeof page) == 0);
+        }
+        entries[i] = valid;
+        assert(skr_linux_bzimage_build_zero_page_options(file, HEADER_END, sizeof file,
+                   entries, count, &options, page) == SKR_LINUX_BZIMAGE_OK);
+        assert(memcmp(page, expected, sizeof page) == 0);
+    }
+}
+
 int main(void) {
     verify_modern_layout();
     verify_header_extent_and_absent_payload();
@@ -479,6 +517,7 @@ int main(void) {
     verify_adjacent_initrd_ram();
     verify_invalid_initrd_options();
     verify_invalid_zero_page_map();
+    verify_late_e820_failure_atomicity();
     puts("Linux x86-64 bzImage inspection, E820 and low initrd: PASS");
     return 0;
 }
