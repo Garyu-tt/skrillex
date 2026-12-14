@@ -32,7 +32,10 @@ def audit(ref):
             data = git("cat-file", "blob", oid)
             record["sha256"] = hashlib.sha256(data).hexdigest()
             record["bytes"] = len(data)
-            if b"\0" not in data:
+            if mode == "120000":
+                # The blob is a link target, not the contents of a source file.
+                record["symlink"] = True
+            elif b"\0" not in data:
                 source = data.decode("utf-8", "replace")
                 record["spdx"] = sorted(set(
                     value.strip().rstrip("-").strip()
