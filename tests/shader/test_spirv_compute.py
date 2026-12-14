@@ -338,5 +338,36 @@ class SpirvComputeTranslationTests(unittest.TestCase):
             self.assertEqual(dksh.read_bytes(), b"old dksh")
 
 
+
+class LiteralStringTests(unittest.TestCase):
+    def test_literal_string_word_boundaries_and_following_operands(self):
+        for prefix in (0, 1, 2, 3, 4, 7, 8):
+            for suffix in ("", "é", "€", "😀"):
+                value = "x" * prefix + suffix
+                payload = value.encode("utf-8") + b"\0"
+                padded = payload + bytes(-len(payload) % 4)
+                words = tuple(int.from_bytes(padded[i:i+4], "little")
+                              for i in range(0, len(padded), 4))
+                with self.subTest(value=value):
+                    self.assertEqual(spirv_compute._literal_string(
+                        (0xffffffff,) + words + (0x12345678,), 1),
+                        (value, 1 + len(words)))
+
+    def test_literal_string_rejects_bad_padding_encoding_and_termination(self):
+        cases = ((b"a\0b\0", "nonzero padding"),
+                 (b"\0\0\0x", "nonzero padding"),
+                 (b"\xc0\xaf\0\0", "not UTF-8"),
+                 (b"\xed\xa0\x80\0", "not UTF-8"),
+                 (b"abc\xe2\x82\0\0\0", "not UTF-8"),
+                 (b"abcdefgh", "not null terminated"),
+                 (b"", "not null terminated"))
+        for payload, message in cases:
+            words = tuple(int.from_bytes(payload[i:i+4], "little")
+                          for i in range(0, len(payload), 4))
+            with self.subTest(payload=payload):
+                with self.assertRaisesRegex(spirv_compute.TranslationError, message):
+                    spirv_compute._literal_string((0xffffffff,) + words, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
