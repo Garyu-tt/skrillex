@@ -29,6 +29,7 @@ typedef enum InstructionKind {
     X64_BYTE_SWAP,
     X64_NEGATE,
     X64_SHIFT,
+    X64_ROTATE_LEFT_CL,
     X64_ROTATE_LEFT_IMMEDIATE,
     X64_ROTATE_RIGHT_IMMEDIATE,
     X64_SET_DIRECTION,
@@ -858,6 +859,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         }
         const unsigned operation = modrm & 0xf8u;
         decoded.destination = (modrm & 7u) | rm_extension;
+        if (system_mode && opcode == 0xd3 && operation == 0xc0u &&
+            decoded.width == 64 && !operand16 && !locked && segment == SKR_X64_ADDRESS_FLAT) {
+            decoded.kind = X64_ROTATE_LEFT_CL;
+            goto complete;
+        }
         if ((opcode == 0xc1 || (system_mode && opcode == 0xd1 && decoded.width == 64)) &&
             (operation == 0xc0u || operation == 0xc8u)) {
             decoded.kind = operation == 0xc0u ? X64_ROTATE_LEFT_IMMEDIATE : X64_ROTATE_RIGHT_IMMEDIATE;
@@ -1912,6 +1918,33 @@ static int lift_shift(UsirProgram *program, const DecodedInstruction *instructio
     return set_register(program, dest, shifted);
 }
 
+static int lift_rotate_left_cl(UsirProgram *program, const DecodedInstruction *instruction) {
+    const unsigned dest = instruction->destination;
+    const UsirType i1 = usir_type_integer(1);
+    const UsirValue old = read_register(program, 64, dest);
+    const UsirValue zero = constant(program, 64, 0);
+    const UsirValue one = constant(program, 64, 1);
+    const UsirValue mask = constant(program, 64, 63);
+    const UsirValue count = binary(program, USIR_OP_IAND, 64, read_register(program, 64, 1), mask);
+    const UsirValue reverse = binary(program, USIR_OP_IAND, 64,
+                                     binary(program, USIR_OP_ISUB, 64, zero, count), mask);
+    const UsirValue left = binary(program, USIR_OP_SHL, 64, old, count);
+    const UsirValue right = binary(program, USIR_OP_LSHR, 64, old, reverse);
+    const UsirValue value = binary(program, USIR_OP_IOR, 64, left, right);
+    const UsirValue nonzero = binary(program, USIR_OP_ICMP_ULT, 1, zero, count);
+    const UsirValue single = binary(program, USIR_OP_ICMP_EQ, 1, count, one);
+    const UsirValue multiple = binary(program, USIR_OP_ICMP_ULT, 1, one, count);
+    const UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &value, 1, 0, 0);
+    const UsirValue sign = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &value, 1, 63, 0);
+    const UsirValue overflow = binary(program, USIR_OP_IXOR, 1, sign, carry);
+    return value && nonzero && single && multiple && carry && overflow &&
+           set_flag_when(program, nonzero, USIR_FLAG_CARRY, carry) &&
+           set_flag_when(program, single, USIR_FLAG_OVERFLOW, overflow) &&
+           usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG_IF, &multiple, 1,
+                            0, USIR_FLAG_OVERFLOW) == USIR_STATUS_OK &&
+           set_register(program, dest, value);
+}
+
 static int lift_rotate_immediate(UsirProgram *program, const DecodedInstruction *instruction) {
     const unsigned width = instruction->width;
     const int rightward = instruction->kind == X64_ROTATE_RIGHT_IMMEDIATE;
@@ -2036,6 +2069,8 @@ static int lift_register_effect(UsirProgram *program,
     }
     case X64_SHIFT:
         return lift_shift(program, instruction);
+    case X64_ROTATE_LEFT_CL:
+        return lift_rotate_left_cl(program, instruction);
     case X64_ROTATE_LEFT_IMMEDIATE:
     case X64_ROTATE_RIGHT_IMMEDIATE:
         return lift_rotate_immediate(program, instruction);

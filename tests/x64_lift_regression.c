@@ -977,6 +977,33 @@ static void check_rejected(UsirProgram *program) {
     assert(!program->instruction_count && !program->value_count);
 }
 
+static void check_system_qword_rol_cl(UsirProgram *program) {
+    const uint8_t encoding[] = {0x48, 0xd3, 0xc0};
+    const uint64_t pc = UINT64_C(0xffffffff812d0bf7);
+    SkrX64LiftResult result;
+    for (size_t n = 1; n < sizeof encoding; ++n) {
+        assert(skr_x64_lift_system_block(encoding, n, pc, 1, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && !result.instruction_count && !program->instruction_count);
+    }
+    assert(skr_x64_lift_block(encoding, sizeof encoding, pc, program, &result) ==
+           USIR_STATUS_UNSUPPORTED);
+    const struct { uint8_t code[4]; size_t length; } refused[] = {
+        {{0xf0, 0x48, 0xd3, 0xc0}, 4}, {{0x66, 0x48, 0xd3, 0xc0}, 4},
+        {{0xd3, 0xc0}, 2}, {{0x66, 0xd3, 0xc0}, 3}, {{0x48, 0xd3, 0xc8}, 3},
+        {{0x48, 0xd3, 0x00}, 3}, {{0x65, 0x48, 0xd3, 0xc0}, 4}
+    };
+    for (size_t n = 0; n < sizeof refused / sizeof refused[0]; ++n) {
+        assert(skr_x64_lift_system_block(refused[n].code, refused[n].length,
+                                         pc, 1, program, &result) == USIR_STATUS_UNSUPPORTED);
+        assert(!result.needs_more && !result.instruction_count && !program->instruction_count);
+    }
+    assert(skr_x64_lift_system_block(encoding, sizeof encoding, pc, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.instruction_count == 1 && result.bytes_consumed == sizeof encoding &&
+           !result.memory_access.width);
+}
+
 static void check_system_qword_bts_register(UsirProgram *program) {
     const uint8_t code[] = {0x49, 0x0f, 0xab, 0xd1};
     const uint64_t pc = UINT64_C(0xffffffff821c38be);
@@ -1157,6 +1184,7 @@ int main(void) {
     check_system_legacy_byte_add(&program);
     check_system_qword_btr_immediate(&program);
     check_system_qword_bts_register(&program);
+    check_system_qword_rol_cl(&program);
     check_system_instruction_decode(&program);
     check_system_word_immediate_move_decode(&program);
     check_cs_direct_call_decode();
