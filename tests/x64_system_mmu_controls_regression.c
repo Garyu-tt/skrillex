@@ -3412,6 +3412,95 @@ static void verify_gs_byte_cmpxchg(SkrX64RunMode mode) {
     puts("AMD64 System GS byte CMPXCHG, lanes and flags: PASS");
 }
 
+static void verify_gs_qword_cmpxchg(SkrX64RunMode mode) {
+    const uint8_t exact[] = {0x65, 0x48, 0x0f, 0xb1, 0x35, 0xa2, 0x7e, 0xbd, 0x7e};
+    const uint64_t rip = CODE_VA + OR_BYTE_MEMORY;
+    const uint64_t offset = rip + sizeof exact + UINT64_C(0x7ebd7ea2);
+    const uint64_t addr = DATA_VA + DATA_OFFSET, slot = DATA_PA + DATA_OFFSET;
+    const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
+    const uint64_t canary = UINT64_C(0x1122334455667788);
+    const uint64_t flags_base = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+    const struct { uint64_t acc, prior, flags; } cases[] = {
+        {UINT64_C(0xfedcba9876543210), UINT64_C(0xfedcba9876543210), 0x44u},
+        {UINT64_C(0x7fffffffffffffff), UINT64_C(0x8000000000000000), 0x885u},
+        {0, 1, 0x95u}
+    };
+    Fixture f;
+    init_fixture(&f);
+    SkrMachine *m = &f.machine;
+    memcpy(f.control + OR_BYTE_MEMORY, exact, sizeof exact);
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        write64(m, leaf_address(DATA_VA), leaf);
+        write64(m, slot, cases[i].prior);
+        write64(m, slot + 8, canary);
+        SkrX64SystemState initial = initial_state(0, rip);
+        initial.segment_bases.gs = addr - offset;
+        initial.registers[0] = cases[i].acc;
+        initial.registers[6] = STORED_DATA;
+        uint64_t expected[16];
+        memcpy(expected, initial.registers, sizeof expected);
+        expected[0] = cases[i].prior;
+        SkrX64SystemState state = initial;
+        SkrX64RunResult result;
+        assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + sizeof exact &&
+               result.memory_address == addr && result.memory_width == 8);
+        assert(!memcmp(state.registers, expected, sizeof expected));
+        assert(state.rflags == (flags_base | cases[i].flags));
+        assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(read64(m, slot) == (i ? cases[i].prior : STORED_DATA) && read64(m, slot + 8) == canary);
+        assert(read64(m, leaf_address(DATA_VA)) == (leaf | PTE_ACCESSED | PTE_DIRTY));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    const uint64_t split = USER_DATA_VA - 4, lo = DATA_PA + PAGE_SIZE - 8;
+    const uint64_t lo_prior = UINT64_C(0x76543211a5a5a5a5), hi_prior = UINT64_C(0x5a5a5a5afedcba98);
+    const uint64_t second = USER_DATA_PA | PTE_PRESENT;
+    write64(m, leaf_address(DATA_VA), leaf);
+    write64(m, leaf_address(USER_DATA_VA), second);
+    write64(m, lo, lo_prior);
+    write64(m, USER_DATA_PA, hi_prior);
+    SkrX64SystemState initial = initial_state(0, rip);
+    initial.segment_bases.gs = split - offset;
+    initial.registers[0] = UINT64_C(0xfedcba9876543210); /* mismatch must preflight a write */
+    initial.registers[6] = STORED_DATA;
+    SkrX64SystemState state = initial;
+    assert(verify_page_fault(&f, &state, USER_DATA_VA, SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_WRITE,
+                             mode) == 8);
+    assert(read64(m, lo) == lo_prior && read64(m, USER_DATA_PA) == hi_prior);
+    assert(read64(m, leaf_address(DATA_VA)) == leaf &&
+           read64(m, leaf_address(USER_DATA_VA)) == second);
+    const uint64_t mmio = UINT64_C(0x860000000);
+    const uint64_t mmio_leaf = mmio | PTE_PRESENT | PTE_WRITE;
+    unsigned calls = 0;
+    assert(skr_machine_map_mmio(m, mmio, PAGE_SIZE, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
+                               &calls, observe_and_mmio_read, observe_and_mmio_write) == SKR_MACHINE_OK);
+    write64(m, leaf_address(USER_DATA_VA), mmio_leaf);
+    state = initial;
+    SkrX64RunResult result;
+    assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_address == USER_DATA_VA &&
+           result.memory_width == 8 && !result.instructions && !result.mmio_accesses && !calls);
+    assert(state.rip == rip && state.rflags == initial.rflags &&
+           state.defined_flags == initial.defined_flags);
+    assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+    assert(read64(m, lo) == lo_prior && read64(m, USER_DATA_PA) == hi_prior);
+    assert(read64(m, leaf_address(DATA_VA)) == leaf &&
+           read64(m, leaf_address(USER_DATA_VA)) == mmio_leaf);
+
+    write64(m, leaf_address(USER_DATA_VA), second | PTE_WRITE);
+    state = initial;
+    state.registers[0] = UINT64_C(0xfedcba9876543211);
+    assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && result.memory_address == split && result.memory_width == 8);
+    assert(state.registers[0] == UINT64_C(0xfedcba9876543211));
+    assert(read64(m, lo) == ((STORED_DATA << 32) | (lo_prior & UINT64_C(0xffffffff))));
+    assert(read64(m, USER_DATA_PA) == ((hi_prior & UINT64_C(0xffffffff00000000)) | (STORED_DATA >> 32)));
+    assert(read64(m, leaf_address(DATA_VA)) == (leaf | PTE_ACCESSED | PTE_DIRTY) &&
+           read64(m, leaf_address(USER_DATA_VA)) == (second | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
+    puts("AMD64 System GS RIP-relative qword CMPXCHG, exact replay and fault preflight: PASS");
+}
+
 static void verify_locked_cmpxchg_memory(SkrX64RunMode mode) {
     const uint64_t pointer = DATA_VA + DATA_OFFSET;
     const uint64_t other = USER_DATA_VA + DATA_OFFSET;
@@ -4131,6 +4220,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_locked_memory_inc_dec(mode);
     verify_locked_cmpxchg_memory(mode);
     verify_gs_byte_cmpxchg(mode);
+    verify_gs_qword_cmpxchg(mode);
     verify_gs_byte_cmpxchg_faults(mode);
     verify_locked_cmpxchg_dword_memory(mode);
     verify_locked_cmpxchg_dword_split(mode);
