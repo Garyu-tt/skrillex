@@ -312,6 +312,68 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         run("--check", new_target, 0)
         self.assertEqual(new_target.read_bytes(), saved)
 
+    def test_coverage_check_reads_only_expected_report_plus_one_byte(self) -> None:
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+        from tools.isa import spirv_coverage
+        coverage_main = spirv_coverage.main
+
+        root = Path(self.temp.name)
+        catalog_path = root / "bounded-catalog.json"
+        support_path = root / "bounded-support.json"
+        target = root / "bounded-summary.md"
+        catalog_path.write_bytes(canonical_json_bytes(self.catalog))
+        support_path.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+        base = ["--catalog", str(catalog_path), "--support", str(support_path),
+                "--repo-root", str(REPO_ROOT)]
+        with redirect_stdout(StringIO()):
+            self.assertEqual(coverage_main(base + ["--output", str(target)]), 0)
+        rendered = target.read_bytes()
+        original_open = open
+        reads = []
+
+        class MeteredStream:
+            def __init__(self, stream):
+                self.stream = stream
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *args):
+                self.stream.close()
+
+            def fileno(self):
+                return self.stream.fileno()
+
+            def read(self, size=-1):
+                reads.append(size)
+                return self.stream.read(size)
+
+        def open_file(path, *args, **kwargs):
+            stream = original_open(path, *args, **kwargs)
+            return MeteredStream(stream) if path == target else stream
+
+        cases = ((rendered, 0), (rendered[:-1], 2),
+                 (b"!" + rendered[1:], 2), (rendered + b"x", 2),
+                 (rendered + b"x" * (16 * 1024 * 1024), 2))
+        for data, expected in cases:
+            with self.subTest(size=len(data), expected=expected):
+                target.write_bytes(data)
+                reads.clear()
+                out, err = StringIO(), StringIO()
+                with patch.object(spirv_coverage, "open", open_file, create=True), redirect_stdout(out), redirect_stderr(err):
+                    result = coverage_main(base + ["--check", str(target)])
+                self.assertEqual(result, expected, err.getvalue())
+                self.assertEqual(reads, [len(rendered) + 1])
+                self.assertEqual(target.read_bytes(), data)
+                if expected:
+                    self.assertEqual(out.getvalue(), "")
+                    self.assertIn("summary is stale", err.getvalue())
+                else:
+                    self.assertIn("Validated", out.getvalue())
+                    self.assertEqual(err.getvalue(), "")
+
     def test_coverage_cli_preserves_catalog_and_support_output_aliases(self) -> None:
         import os
         from contextlib import redirect_stdout, redirect_stderr
