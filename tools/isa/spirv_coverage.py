@@ -366,7 +366,11 @@ def reject_output_alias(target: Path, inputs: tuple[Path, ...]) -> None:
             resolved_source = source.resolve()
         except (OSError, ValueError, RuntimeError) as error:
             raise SpirvFormatError("SPIR-V coverage input path cannot be resolved") from error
-        if resolved_target == resolved_source or (target.exists() and target.samefile(source)):
+        try:
+            aliases = resolved_target == resolved_source or (target.exists() and target.samefile(source))
+        except (OSError, ValueError, RuntimeError) as error:
+            raise SpirvFormatError("SPIR-V coverage output/input identity cannot be checked") from error
+        if aliases:
             raise SpirvFormatError(f"SPIR-V coverage output aliases input: {source}")
 
 
