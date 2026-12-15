@@ -265,6 +265,24 @@ class VerifyPreOSArchive(unittest.TestCase):
                         self.assertEqual(verify(archive, sha256(archive), HEAD,
                                                 built_commit=BUILT, closed=closed), digest)
 
+    def test_regular_header_identity_and_truncation(self):
+        original = elf_fixture()
+        archive, digest = fixture(object_override=original)
+        self.assertEqual(verify(archive, sha256(archive), HEAD, built_commit=BUILT), digest)
+        for offset in (*range(7), *range(16, 32)):
+            for bit in range(8):
+                with self.subTest(offset=offset, bit=bit):
+                    obj = bytearray(original)
+                    obj[offset] ^= 1 << bit
+                    archive, _ = fixture(object_override=obj)
+                    with self.assertRaisesRegex(ValueError, "expected an AArch64 ELF64"):
+                        verify(archive, sha256(archive), HEAD, built_commit=BUILT)
+        for length in range(64):
+            with self.subTest(length=length):
+                archive, _ = fixture(object_override=original[:length])
+                with self.assertRaisesRegex(ValueError, "expected an AArch64 ELF64"):
+                    verify(archive, sha256(archive), HEAD, built_commit=BUILT)
+
     def test_good(self):
         archive, digest = fixture()
         self.assertEqual(verify(archive, sha256(archive), HEAD), digest)
