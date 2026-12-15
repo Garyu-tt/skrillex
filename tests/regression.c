@@ -827,9 +827,31 @@ static void rep_scas_restart_fixture(void){
  * without NaN conversion or a denormal load. The host stack remains balanced. */
 static uint64_t native_x87_sign(uint64_t input,unsigned abs_op){
  double src,dst;uint64_t result;memcpy(&src,&input,sizeof src);
- if(abs_op)__asm__ volatile("fldl %1; fabs; fstpl %0" : "=m"(dst) : "m"(src) : "st");
- else __asm__ volatile("fldl %1; fchs; fstpl %0" : "=m"(dst) : "m"(src) : "st");
+ _Alignas(16) unsigned char saved[512];
+ #define SIGN_VALUE(insn) __asm__ volatile( \
+  "fxsave (%[saved]); fninit; fldl %[src]; " insn "; fstpl %[dst]; fxrstor (%[saved])" \
+  : [dst] "=m"(dst) : [saved] "r"(saved),[src] "m"(src) : "memory","st")
+ if(abs_op)SIGN_VALUE("fabs");else SIGN_VALUE("fchs");
+ #undef SIGN_VALUE
  memcpy(&result,&dst,sizeof result);return result;
+}
+static void native_x87_sign_preserves_caller(void){
+ const uint64_t sign=UINT64_C(1)<<63,input=UINT64_C(0x3ff0000000000000);
+ _Alignas(16) unsigned char saved[512],seed[512],before[512],after[512];
+ for(unsigned op=0;op<2;op++)for(unsigned top=0;top<8;top++){
+  const uint16_t topseed=(uint16_t)(top<<11);
+  /* Seed a full x87 stack: an unisolated FLD would overflow it. */
+  __asm__ volatile("fxsave (%[saved]); fninit; fld1; fld1; fld1; fld1; fld1; fld1; fld1; fld1; fxsave (%[seed]); "
+   "orw $0x0200,2(%[seed]); orw %w[top],2(%[seed]); fxrstor (%[seed]); fxsave (%[before])"
+   : : [saved] "r"(saved),[seed] "r"(seed),[before] "r"(before),[top] "r"(topseed) : "memory","cc","st");
+  uint64_t result=native_x87_sign(input|sign,op);
+  __asm__ volatile("fxsave (%[after]); fxrstor (%[saved])" : : [after] "r"(after),[saved] "r"(saved) : "memory","st");
+  assert(result==input);
+  /* Compare defined x87 control/status/tag bytes and 80-bit register payloads,
+   * not FIP/FDP, reserved padding or compiler-owned SIMD registers. */
+  assert(!memcmp(before,after,5));
+  for(unsigned k=0;k<8;k++)assert(!memcmp(before+32+16*k,after+32+16*k,10));
+ }
 }
 /* Independently seed the architectural C1 bit, then observe it before
  * any store/pop can overwrite status. Restore the caller's FPU state. */
@@ -853,6 +875,9 @@ static void native_x87_sign_c1(uint64_t input,unsigned abs_op,unsigned c1,unsign
 }
 #endif
 static void x87_sign_fixture(void){
+#if defined(__x86_64__) && (defined(__GNUC__) || defined(__clang__))
+ native_x87_sign_preserves_caller();
+#endif
  const uint64_t sign=UINT64_C(1)<<63;
  const uint64_t magnitudes[]={0,1,UINT64_C(0x0010000000000000),UINT64_C(0x3ff0000000000000),UINT64_C(0x7fefffffffffffff),
   UINT64_C(0x7ff0000000000000),UINT64_C(0x7ff8000000001234),UINT64_C(0x7ff0000000005678)};
