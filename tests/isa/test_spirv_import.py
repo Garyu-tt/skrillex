@@ -418,6 +418,29 @@ class SpirvGrammarTests(unittest.TestCase):
                         with self.assertRaisesRegex(SpirvFormatError, "duplicate qualified enumerant name"):
                             normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
 
+    def test_qualified_enumerant_collision_diagnostic_is_bounded(self) -> None:
+        for char in ("a", "\n", "\U000e0001", "😀"):
+            for length in (1, 59, 60, 61, 62, 200):
+                value = char * length
+                key = f"A.B.{value}"
+                expected = repr(key[:64])
+                if len(key) > 64:
+                    expected += f"... ({len(key)} characters)"
+                first = {"category": "ValueEnum", "kind": "A",
+                         "enumerants": [{"enumerant": f"B.{value}", "value": 1}]}
+                second = {"category": "ValueEnum", "kind": "A.B",
+                          "enumerants": [{"enumerant": value, "value": 1}]}
+                for reverse in (False, True):
+                    raw = copy.deepcopy(self.raw)
+                    raw["operand_kinds"].extend([second, first] if reverse else [first, second])
+                    with self.subTest(char=repr(char), length=length, reverse=reverse):
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                        message = str(caught.exception)
+                        self.assertEqual(message, "duplicate qualified enumerant name: " + expected)
+                        self.assertTrue(message.isprintable())
+                        message.encode("utf-8")
+
     def test_capabilities_come_only_from_exact_capability_kind(self) -> None:
         for is_alias in (False, True):
             for prepend in (False, True):
