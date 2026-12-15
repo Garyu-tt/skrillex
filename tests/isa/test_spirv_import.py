@@ -69,6 +69,32 @@ class SpirvGrammarTests(unittest.TestCase):
         )
 
 
+    def test_summary_rejects_inconsistent_distribution_identity(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        expected = render_summary(self.catalog, support, counts)
+        for field in ("instruction_classes", "instruction_versions"):
+            for mutation in ("rename", "move", "zero"):
+                with self.subTest(field=field, mutation=mutation):
+                    catalog = copy.deepcopy(self.catalog)
+                    distribution = catalog["statistics"][field]
+                    key = next(key for key, value in distribution.items() if value > 0)
+                    fake = "__synthetic_unknown__"
+                    self.assertNotIn(fake, distribution)
+                    if mutation == "rename":
+                        distribution[fake] = distribution.pop(key)
+                    elif mutation == "move":
+                        distribution[key] -= 1
+                        distribution[fake] = 1
+                    else:
+                        distribution[fake] = 0
+                    self.assertEqual(sum(distribution.values()), catalog["statistics"]["instructions"])
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        render_summary(catalog, support, counts)
+                    self.assertEqual(str(caught.exception),
+                                     f"statistics.{field} must match catalog instructions")
+                    self.assertEqual(render_summary(self.catalog, support, counts), expected)
+
     def test_summary_rejects_inconsistent_inventory_totals(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         counts = validate_support(self.catalog, support, REPO_ROOT)
