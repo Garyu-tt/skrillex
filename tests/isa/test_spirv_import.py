@@ -69,6 +69,33 @@ class SpirvGrammarTests(unittest.TestCase):
         )
 
 
+    def test_summary_rejects_inconsistent_inventory_totals(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        expected = render_summary(self.catalog, support, counts)
+        for field in ("instruction_classes", "instruction_versions"):
+            for delta in (-1, 1):
+                with self.subTest(field=field, delta=delta):
+                    catalog = copy.deepcopy(self.catalog)
+                    distribution = catalog["statistics"][field]
+                    key = next(key for key, value in distribution.items() if value > 0)
+                    distribution[key] += delta
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        render_summary(catalog, support, counts)
+                    self.assertEqual(str(caught.exception),
+                                     f"statistics.{field} total must match statistics.instructions")
+                    self.assertEqual(render_summary(self.catalog, support, counts), expected)
+        catalog = copy.deepcopy(self.catalog)
+        catalog["statistics"]["instructions"] += 1
+        for field in ("instruction_classes", "instruction_versions"):
+            distribution = catalog["statistics"][field]
+            distribution[next(iter(distribution))] += 1
+        with self.assertRaises(SpirvFormatError) as caught:
+            render_summary(catalog, support, counts)
+        self.assertEqual(str(caught.exception),
+                         "coverage decode total must match statistics.instructions")
+        self.assertEqual(render_summary(self.catalog, support, counts), expected)
+
     def test_summary_rejects_noncanonical_inventory_counts(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         counts = validate_support(self.catalog, support, REPO_ROOT)
