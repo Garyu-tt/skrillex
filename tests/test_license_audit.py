@@ -422,5 +422,45 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(json.loads(restored.stdout), expected)
 
 
+    def test_annotated_tag_literal_paths_and_ambient_pathspec_defaults(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            nested = root / 'nested'
+            nested.mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith('GIT_')}
+            env.update(GIT_CONFIG_NOSYSTEM='1', GIT_CONFIG_GLOBAL=str(root / 'no-config'))
+            def git(*args):
+                return subprocess.check_output(['git', *args], cwd=root, env=env)
+            git('init', '-q')
+            git('config', 'user.email', 'fixture@example.invalid')
+            git('config', 'user.name', 'Original')
+            git('config', 'commit.gpgsign', 'false')
+            git('config', 'tag.gpgSign', 'false')
+            (nested / 'old.txt').write_text('SPDX-License-Identifier: MIT\n', encoding='utf-8')
+            (nested / 'a1.txt').write_text('decoy\n', encoding='utf-8')
+            git('add', '-A'); git('commit', '-qm', 'original')
+            git('config', 'user.name', 'Renamer')
+            (nested / 'old.txt').rename(nested / 'a[1].txt')
+            git('add', '-A'); git('commit', '-qm', 'rename')
+            git('tag', '-a', 'snapshot', '-m', 'fixture')
+            revision = git('rev-parse', 'HEAD').decode().strip()
+            git('config', 'user.name', 'Later')
+            (nested / 'a1.txt').write_text('later\n', encoding='utf-8')
+            git('commit', '-qam', 'later')
+            git('config', 'log.showRoot', 'false')
+            (root / '.mailmap').write_text('Alias <alias@example.invalid> <fixture@example.invalid>\n', encoding='utf-8')
+            def inventory(extra):
+                return json.loads(subprocess.check_output([sys.executable, str(AUDIT), '--ref', 'snapshot'], cwd=nested, env={**env, **extra}))
+            expected = inventory({})
+            self.assertEqual(expected['revision'], revision)
+            records = {row['path']: row for row in expected['files']}
+            self.assertEqual(set(records), {'nested/a[1].txt', 'nested/a1.txt'})
+            self.assertEqual(records['nested/a[1].txt']['git_authors'], ['Original <fixture@example.invalid>', 'Renamer <fixture@example.invalid>'])
+            self.assertEqual(records['nested/a1.txt']['git_authors'], ['Original <fixture@example.invalid>'])
+            for key in ('GIT_LITERAL_PATHSPECS', 'GIT_GLOB_PATHSPECS', 'GIT_NOGLOB_PATHSPECS', 'GIT_ICASE_PATHSPECS'):
+                with self.subTest(key=key):
+                    self.assertEqual(inventory({key:'1'}), expected)
+
+
 if __name__ == "__main__":
     unittest.main()
