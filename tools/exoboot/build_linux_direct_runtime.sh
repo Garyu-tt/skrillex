@@ -219,6 +219,12 @@ for name in names:
         continue
     if not stat.S_ISREG(mode):
         raise SystemExit(f"nonregular runtime publication destination: {destination}")
+# Invalidate the old receipt only after validation, before any artifact changes.
+# A failed replacement can leave mixed artifacts, but never an old success receipt.
+try:
+    (publish / receipt).unlink()
+except FileNotFoundError:
+    pass
 for name in names:
     os.replace(out / name, publish / name)
 print(f"image-bytes {len(raw)}")
