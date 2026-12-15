@@ -394,5 +394,45 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertEqual(_read_input(path, 4, kind), original)
 
 
+    def test_input_reader_refuses_growth_beyond_limit_during_read(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                original = b"abcd"
+                path.write_bytes(original)
+                fdopen = os.fdopen
+                descriptors = []
+                requests = []
+
+                class GrowBeforeRead:
+                    def __init__(self, fd, *args, **kwargs):
+                        descriptors.append(fd)
+                        self.stream = fdopen(fd, *args, **kwargs)
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *args):
+                        self.stream.close()
+
+                    def read(self, count):
+                        requests.append(count)
+                        with path.open("ab") as writer:
+                            writer.write(b"efgh")
+                        return self.stream.read(count)
+
+                with patch.object(os, "fdopen", side_effect=GrowBeforeRead):
+                    with self.assertRaisesRegex(
+                            SpirvFormatError, f"SPIR-V {kind} exceeds the decoder byte limit"):
+                        _read_input(path, len(original), kind)
+                self.assertEqual(requests, [len(original) + 1])
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertEqual(path.read_bytes(), original + b"efgh")
+                path.write_bytes(original)
+                self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
