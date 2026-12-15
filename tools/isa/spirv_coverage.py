@@ -84,6 +84,26 @@ def _reject_unknown_instruction_ids(claims: dict[str, object], instructions: dic
         raise SpirvFormatError(f"support overlay references unknown instruction IDs: {', '.join(labels)}")
 
 
+def _reject_unexpected_fields(value: dict[str, object], allowed: set[str], message: str) -> None:
+    unexpected: list[str] = []
+    count = 0
+    for key in value:
+        if not isinstance(key, str):
+            raise SpirvFormatError(f"{message}: expected string keys")
+        if key in allowed:
+            continue
+        count += 1
+        if len(unexpected) < 8 or key < unexpected[-1]:
+            insort(unexpected, key)
+            if len(unexpected) > 8:
+                unexpected.pop()
+    if count:
+        labels = [_diagnostic_label(key) if key else repr(key) for key in unexpected]
+        if count > 8:
+            labels.append(f"... ({count - 8} more fields)")
+        raise SpirvFormatError(f"{message}: {', '.join(labels)}")
+
+
 def validate_support(
     catalog: dict[str, object],
     support: dict[str, object],
@@ -96,11 +116,7 @@ def validate_support(
     if type(support.get("schema_version")) is not int or support.get("schema_version") != 1 or support.get("architecture") != "spirv":
         raise SpirvFormatError("support overlay must use SPIR-V schema version 1")
     allowed_top = {"schema_version", "architecture", "catalog_source", "forms", "notes"}
-    unexpected_top = sorted(set(support) - allowed_top)
-    if unexpected_top:
-        raise SpirvFormatError(
-            f"support overlay has unexpected fields: {', '.join(unexpected_top)}"
-        )
+    _reject_unexpected_fields(support, allowed_top, "support overlay has unexpected fields")
     notes = support.get("notes", [])
     if not isinstance(notes, list) or not all(
         isinstance(note, str) and note.strip() for note in notes
@@ -139,22 +155,14 @@ def validate_support(
     counts = {stage: Counter({"missing": len(instructions)}) for stage in STAGES}
     for instruction_id, raw_claim in sorted(claims.items()):
         claim = _object(raw_claim, f"support.forms.{instruction_id}")
-        unexpected = sorted(set(claim) - set(STAGES) - {"comment"})
-        if unexpected:
-            raise SpirvFormatError(
-                f"{instruction_id}: unexpected support fields: {', '.join(unexpected)}"
-            )
+        _reject_unexpected_fields(claim, set(STAGES) | {"comment"}, f"{instruction_id}: unexpected support fields")
         absent = [stage for stage in STAGES if stage not in claim]
         if absent:
             raise SpirvFormatError(f"{instruction_id}: missing stages: {', '.join(absent)}")
         states: dict[str, str] = {}
         for stage in STAGES:
             stage_claim = _object(claim[stage], f"{instruction_id}.{stage}")
-            extra = sorted(set(stage_claim) - {"state", "evidence", "rationale"})
-            if extra:
-                raise SpirvFormatError(
-                    f"{instruction_id}.{stage}: unexpected fields: {', '.join(extra)}"
-                )
+            _reject_unexpected_fields(stage_claim, {"state", "evidence", "rationale"}, f"{instruction_id}.{stage}: unexpected fields")
             state = stage_claim.get("state")
             if not isinstance(state, str) or state not in STATES:
                 if isinstance(state, str):
