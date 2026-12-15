@@ -2509,14 +2509,16 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                 code[n++] = (uint8_t)(0xc0 | ((dst & 7) << 3) | (src & 7));
                 code[n] = 0xf4;
                 const uint64_t mask = UINT64_MAX >> (64 - bits);
-                /* Zero, two distinct bits, and single bits at both width boundaries. */
-                for (unsigned pattern = 0; pattern < 4; ++pattern) {
+                /* Keep boundary coverage for every pair; sweep interior single bits on
+                 * one distinct pair and one alias per prefix variant. */
+                const unsigned patterns = (omit_rex ? pair < 2 : pair == 0 || pair == 16) ? bits + 2 : 4;
+                for (unsigned pattern = 0; pattern < patterns; ++pattern) {
                     const unsigned nonzero = pattern != 0;
                     SkrX64SystemState state = initial_state(0, rip);
                     const unsigned low = src % (bits / 2), high = bits - 1 - low;
                     const uint64_t operand = pattern == 0 ? 0 : pattern == 1 ?
                         (UINT64_C(1) << low) | (UINT64_C(1) << high) :
-                        pattern == 2 ? UINT64_C(1) : UINT64_C(1) << (bits - 1);
+                        UINT64_C(1) << (pattern == 3 ? bits - 1 : pattern == 2 ? 0 : pattern - 3);
                     /* Assign destination first so an alias retains the input. */
                     state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
                     state.registers[src] = ~mask | operand;
@@ -2526,7 +2528,7 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                     memcpy(expected, state.registers, sizeof expected);
                     if (nonzero) {
                         uint64_t keep = bits == 16 ? expected[dst] & ~mask : 0;
-                        const unsigned scan = pattern == 2 ? 0 : pattern == 3 ? bits - 1 : reverse ? high : low;
+                        const unsigned scan = pattern >= 2 ? (pattern == 3 ? bits - 1 : pattern == 2 ? 0 : pattern - 3) : reverse ? high : low;
                         expected[dst] = keep | scan;
                     }
                     SkrX64RunResult result;
