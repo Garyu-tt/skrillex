@@ -604,7 +604,7 @@ def normalize_grammar(
         _check_keys(item, {"tag"}, {"heading"}, where)
         tag = _require_string(item["tag"], f"{where}.tag")
         if tag in printing_tags:
-            raise SpirvFormatError(f"{where}: duplicate printing-class tag {tag}")
+            raise SpirvFormatError(f"{where}: duplicate printing-class tag {_diagnostic_label(tag)}")
         printing_tags.add(tag)
         heading = None
         if "heading" in item:
@@ -621,7 +621,7 @@ def normalize_grammar(
     for operand_kind in operand_kinds:
         kind = str(operand_kind["kind"])
         if kind in kind_by_name:
-            raise SpirvFormatError(f"duplicate operand kind: {kind}")
+            raise SpirvFormatError(f"duplicate operand kind: {_diagnostic_label(kind)}")
         kind_by_name[kind] = operand_kind
         seen_values: set[int] = set()
         local_names: dict[str, dict[str, object]] = {}
@@ -629,7 +629,7 @@ def normalize_grammar(
             numeric_value = int(enumerant["numeric_value"])
             if numeric_value in seen_values:
                 raise SpirvFormatError(
-                    f"operand kind {kind} has duplicate numeric value {numeric_value}; use aliases"
+                    f"operand kind {_diagnostic_label(kind)} has duplicate numeric value {numeric_value}; use aliases"
                 )
             seen_values.add(numeric_value)
             target = {
@@ -682,7 +682,7 @@ def normalize_grammar(
         )
         if instruction["class"] not in printing_tags:
             raise SpirvFormatError(
-                f"{instruction['opname']}: unknown printing class {instruction['class']}"
+                f"{_diagnostic_label(str(instruction['opname']))}: unknown printing class {_diagnostic_label(str(instruction['class']))}"
             )
 
     def validate_descriptor(descriptor: dict[str, object], where: str) -> None:

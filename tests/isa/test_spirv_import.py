@@ -69,6 +69,48 @@ class SpirvGrammarTests(unittest.TestCase):
         )
 
 
+    def test_duplicate_kind_and_printing_class_diagnostics_are_bounded(self) -> None:
+        values = ["Ordinary", "日本語", "x\nline", "\u202e", "\x00"]
+        values.extend(char * size for char in ("a", "\n", "\U000e0001", "😀") for size in (63, 64, 65, 200))
+        for value in values:
+            prefix = value[:64]
+            rendered = prefix if prefix.isprintable() else repr(prefix)
+            if len(value) > 64:
+                rendered += f"... ({len(value)} characters)"
+            for target in ("duplicate-kind", "duplicate-value", "duplicate-class", "unknown-class", "unknown-opname"):
+                raw = copy.deepcopy(self.raw)
+                if target == "duplicate-kind":
+                    item = {"category": "Id", "kind": value}
+                    raw["operand_kinds"].extend([item, copy.deepcopy(item)])
+                    expected = f"duplicate operand kind: {rendered}"
+                elif target == "duplicate-value":
+                    raw["operand_kinds"].append({
+                        "category": "ValueEnum", "kind": value,
+                        "enumerants": [{"enumerant": "First", "value": 1},
+                                       {"enumerant": "Second", "value": 1}],
+                    })
+                    expected = f"operand kind {rendered} has duplicate numeric value 1; use aliases"
+                elif target == "duplicate-class":
+                    index = len(raw["instruction_printing_class"])
+                    raw["instruction_printing_class"].extend([{"tag": value}, {"tag": value}])
+                    expected = f"instruction_printing_class[{index + 1}]: duplicate printing-class tag {rendered}"
+                else:
+                    instruction = raw["instructions"][1]
+                    if target == "unknown-class":
+                        instruction["class"] = value
+                        expected = f"{instruction['opname']}: unknown printing class {rendered}"
+                    else:
+                        instruction["opname"] = value
+                        instruction["class"] = "Missing"
+                        expected = f"{rendered}: unknown printing class Missing"
+                with self.subTest(target=target, value=repr(value)):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    message = str(caught.exception)
+                    self.assertEqual(message, expected)
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+
     def test_unknown_capability_diagnostics_are_bounded(self) -> None:
         for target in ("instruction", "enumerant"):
             for names in (["z", "a", "Shader"], ["Shader", "x\nline", "\u202e", "日本語"]):
