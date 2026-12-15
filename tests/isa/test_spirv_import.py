@@ -247,6 +247,30 @@ class SpirvGrammarTests(unittest.TestCase):
         self.assertIsNot(result["source"], source)
         self.assertIn("\U0001f600".encode("utf-8"), canonical_json_bytes(result))
 
+    def test_source_lock_name_diagnostic_is_bounded_before_io(self) -> None:
+        from unittest.mock import patch
+
+        values = ["", "other", "\ud800", "x\nline"]
+        values.extend(char * size for char in ("a", "\n", "\U000e0001", "😀")
+                      for size in (63, 64, 65, 200))
+        values.extend([None, True, 1, ["x" * 20000], {"bad": "x" * 20000}])
+        for value in values:
+            with self.subTest(value_type=type(value).__name__,
+                              size=len(value) if isinstance(value, str) else None):
+                with patch.object(Path, "is_file", side_effect=AssertionError("unexpected IO")):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        build_catalog(Path("unused"), {**self.source, "name": value})
+                if isinstance(value, str):
+                    expected = repr(value[:64])
+                    if len(value) > 64:
+                        expected += f"... ({len(value)} characters)"
+                else:
+                    expected = "(expected string)"
+                message = str(caught.exception)
+                self.assertEqual(message, "source lock: unsupported source name " + expected)
+                self.assertTrue(message.isprintable())
+                message.encode("utf-8")
+
     def test_direct_source_lock_rejects_invalid_unicode_before_io(self) -> None:
         from unittest.mock import patch
 
