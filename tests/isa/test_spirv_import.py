@@ -1661,6 +1661,37 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
                 counts = validate_support(self.catalog, support, root)
                 self.assertEqual(counts["decode"]["partial"], 1)
 
+    def test_evidence_path_resolution_errors_are_bounded(self) -> None:
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "valid.txt").write_text("evidence", encoding="utf-8")
+            support = empty_support(str(self.source["grammar_sha256"]))
+            claim = {stage: missing_stage() for stage in
+                     ("validation", "semantics", "translation", "verification")}
+            support["forms"] = {"spirv:opcode:5": claim}
+            relative = "x\n" + "y" * 200
+            label = repr(relative[:64]) + f"... ({len(relative)} characters)"
+            for kind in ("test", "code"):
+                claim["decode"] = {"state": "partial", "evidence": [kind + ":" + relative]}
+                for method in ("resolve", "is_file"):
+                    for error_type in (OSError, ValueError, RuntimeError):
+                        with self.subTest(kind=kind, method=method, error=error_type):
+                            with patch.object(Path, method, side_effect=error_type("raw\n" * 1000)):
+                                with self.assertRaises(SpirvFormatError) as caught:
+                                    validate_support(self.catalog, support, root)
+                            self.assertEqual(str(caught.exception),
+                                             f"spirv:opcode:5.decode: evidence path cannot be resolved: {label}")
+                            self.assertTrue(str(caught.exception).isprintable())
+                claim["decode"]["evidence"] = [kind + ":a\x00b"]
+                with self.assertRaises(SpirvFormatError) as caught:
+                    validate_support(self.catalog, support, root)
+                self.assertEqual(str(caught.exception),
+                                 "spirv:opcode:5.decode: evidence path cannot be resolved: " + repr("a\x00b"))
+                claim["decode"]["evidence"] = [kind + ":valid.txt"]
+                self.assertEqual(validate_support(self.catalog, support, root)["decode"]["partial"], 1)
+
     def test_evidence_path_cannot_escape_repository(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {
