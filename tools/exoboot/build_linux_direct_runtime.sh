@@ -237,6 +237,12 @@ if len(raw) != expected:
     raise SystemExit(
         f"raw runtime is {len(raw)} bytes; exact 2 MiB slot is required"
     )
+# The linker reserves 0x1000..0x1fff for the mailbox and emits a zero
+# sentinel at the final slot byte. Check the actual objcopy result as well.
+if any(raw[0x1000:0x2000]):
+    raise SystemExit("raw runtime overlaps reserved mailbox page")
+if raw[-1] != 0:
+    raise SystemExit("raw runtime has nonzero slot end sentinel")
 digest = sha256(raw).hexdigest()
 receipt = "SHA256SUMS.linux-direct.txt" if variant == "standard" else \
     f"SHA256SUMS.{image}.txt"
