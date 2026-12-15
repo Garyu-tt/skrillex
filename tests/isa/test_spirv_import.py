@@ -1394,7 +1394,7 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         run("--check", new_target, 0)
         self.assertEqual(new_target.read_bytes(), saved)
 
-    def test_coverage_alias_resolution_runtime_error_is_reported(self) -> None:
+    def test_coverage_alias_resolution_errors_are_reported(self) -> None:
         from unittest.mock import patch
         from tools.isa.spirv_coverage import reject_output_alias
 
@@ -1405,24 +1405,28 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             source.write_bytes(b"preserve")
         resolve = Path.resolve
         for failed in (target, *sources):
-            def resolve_one(path, *args, **kwargs):
-                if path == failed:
-                    raise RuntimeError("injected symlink loop")
-                return resolve(path, *args, **kwargs)
+            for error_type in (RuntimeError, OSError, ValueError):
+                error = error_type("injected resolution failure\n" + "x" * 10000)
 
-            with self.subTest(path=failed.name):
-                with patch.object(Path, "resolve", resolve_one):
-                    with self.assertRaises(SpirvFormatError) as caught:
-                        reject_output_alias(target, sources)
-                    kind = "output" if failed == target else "input"
-                    self.assertEqual(
-                        str(caught.exception),
-                        f"SPIR-V coverage {kind} path cannot be resolved",
-                    )
-                reject_output_alias(target, sources)
-                self.assertFalse(target.exists())
-                for source in sources:
-                    self.assertEqual(source.read_bytes(), b"preserve")
+                def resolve_one(path, *args, **kwargs):
+                    if path == failed:
+                        raise error
+                    return resolve(path, *args, **kwargs)
+
+                with self.subTest(path=failed.name, error_type=error_type.__name__):
+                    with patch.object(Path, "resolve", resolve_one):
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            reject_output_alias(target, sources)
+                        kind = "output" if failed == target else "input"
+                        self.assertEqual(
+                            str(caught.exception),
+                            f"SPIR-V coverage {kind} path cannot be resolved",
+                        )
+                        self.assertIs(caught.exception.__cause__, error)
+                    reject_output_alias(target, sources)
+                    self.assertFalse(target.exists())
+                    for source in sources:
+                        self.assertEqual(source.read_bytes(), b"preserve")
         for source in sources:
             with self.assertRaisesRegex(SpirvFormatError, "output aliases input"):
                 reject_output_alias(source, sources)
