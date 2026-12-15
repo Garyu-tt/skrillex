@@ -348,6 +348,14 @@ def _provenance(source: dict[str, object], pointer: str) -> dict[str, object]:
     }
 
 
+def _bounded_name_diagnostic(value: str) -> str:
+    prefix = value[:64]
+    rendered = prefix if prefix.isprintable() else repr(prefix)
+    if len(value) > 64:
+        rendered += f"... ({len(value)} characters)"
+    return rendered
+
+
 def _normalize_enumerant(
     value: object,
     kind: str,
@@ -374,7 +382,7 @@ def _normalize_enumerant(
     name = _require_string(enumerant["enumerant"], f"{where}.enumerant")
     aliases = _optional_string_list(enumerant, "aliases", where)
     if name in aliases:
-        rendered = name if name.isprintable() else repr(name)
+        rendered = _bounded_name_diagnostic(name)
         raise SpirvFormatError(f"{where}.aliases repeats canonical name {rendered}")
     raw_value, numeric_value = _numeric_enumerant(enumerant["value"], f"{where}.value")
     parameters = (
@@ -416,7 +424,7 @@ def _normalize_operand_kind(
     )
     category = _require_string(operand_kind["category"], f"{where}.category")
     if category not in _OPERAND_CATEGORIES:
-        rendered = category if category.isprintable() else repr(category)
+        rendered = _bounded_name_diagnostic(category)
         raise SpirvFormatError(f"{where}.category is unknown: {rendered}")
     kind = _require_string(operand_kind["kind"], f"{where}.kind")
     bases = (
@@ -474,7 +482,7 @@ def _normalize_instruction(
     opname = _require_string(instruction["opname"], f"{where}.opname")
     aliases = _optional_string_list(instruction, "aliases", where)
     if opname in aliases:
-        rendered = opname if opname.isprintable() else repr(opname)
+        rendered = _bounded_name_diagnostic(opname)
         raise SpirvFormatError(f"{where}.aliases repeats canonical name {rendered}")
     opcode = _require_integer(instruction["opcode"], f"{where}.opcode", 0xFFFF)
     operands = (
