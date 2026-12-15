@@ -117,6 +117,9 @@ def _read_json_bytes(path: Path) -> bytes:
             fields = ("st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
             if any(getattr(opened, field) != getattr(finished, field) for field in fields):
                 raise SpirvFormatError(f"JSON file changed during read: {path}")
+            current = path.stat()
+            if any(getattr(finished, field) != getattr(current, field) for field in fields):
+                raise SpirvFormatError(f"JSON pathname changed during read: {path}")
         finally:
             os.close(fd)
         return data
