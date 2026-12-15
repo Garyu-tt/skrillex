@@ -273,6 +273,14 @@ def render_summary(
     for stage, row in counts.items():
         if sum(row.values()) != instruction_count:
             raise SpirvFormatError(f"coverage {stage} total must match statistics.instructions")
+    raw_instructions = catalog["instructions"]
+    for field, key, distribution in (
+        ("instruction_classes", "class", classes),
+        ("instruction_versions", "version", versions),
+    ):
+        expected = Counter(str(item[key]) for item in raw_instructions)
+        if dict(distribution) != dict(expected):
+            raise SpirvFormatError(f"statistics.{field} must match catalog instructions")
     lines = [
         "# Generated SPIR-V core grammar inventory and coverage",
         "",
