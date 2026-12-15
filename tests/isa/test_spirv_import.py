@@ -69,6 +69,42 @@ class SpirvGrammarTests(unittest.TestCase):
         )
 
 
+    def test_summary_rejects_malformed_stage_count_rows(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        expected = render_summary(self.catalog, support, counts)
+        total = self.catalog["statistics"]["instructions"]
+        for stage in counts:
+            for row in (
+                {"missing": total + 1, "verified": -1},
+                {"missing": total - 1, "verified": True},
+                {"missing": total - 1, "verified": 1.0},
+                {"missing": total - 1, "unknown": 1},
+                {"missing": total, "unknown": 0},
+                {"missing": total, "verified": "0"},
+                [],
+            ):
+                with self.subTest(stage=stage, row=row):
+                    forged = copy.deepcopy(counts)
+                    forged[stage] = row
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        render_summary(self.catalog, support, forged)
+                    self.assertIn(f"coverage {stage}", str(caught.exception))
+                    self.assertEqual(render_summary(self.catalog, support, counts), expected)
+        for mutation in ("missing", "extra"):
+            with self.subTest(mutation=mutation):
+                forged = copy.deepcopy(counts)
+                if mutation == "missing":
+                    del forged["decode"]
+                else:
+                    forged["invented"] = {"missing": total}
+                with self.assertRaisesRegex(SpirvFormatError, "exactly the implementation stages"):
+                    render_summary(self.catalog, support, forged)
+                self.assertEqual(render_summary(self.catalog, support, counts), expected)
+        self.assertEqual(render_summary(self.catalog, support,
+                                        {stage: dict(row) for stage, row in counts.items()}),
+                         expected)
+
     def test_summary_rejects_malformed_distribution_record_labels(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         counts = validate_support(self.catalog, support, REPO_ROOT)
