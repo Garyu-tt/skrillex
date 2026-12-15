@@ -140,12 +140,16 @@ case "${0##*/}" in
       -n:*) echo '00000000 T _start' ;;
     esac ;;
   readelf) case "$1:$SCENARIO" in
-      -hW:header-error) echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; exit 7 ;;
-      -hW:header-missing) echo '  Machine: AArch64' ;;
-      -hW:header-machine) echo '  Machine: Advanced Micro Devices X86-64'; echo '  Entry point address: 0x0' ;;
+      -hW:header-error) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; exit 7 ;;
+      -hW:header-missing) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64' ;;
+      -hW:header-machine) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: Advanced Micro Devices X86-64'; echo '  Entry point address: 0x0' ;;
       -hW:header-machine-missing) echo '  Entry point address: 0x0' ;;
-      -hW:header-nonzero) echo '  Machine: AArch64'; echo '  Entry point address: 0x4' ;;
-      -hW:*) echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
+      -hW:header-nonzero) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64'; echo '  Entry point address: 0x4' ;;
+      -hW:header-class) echo '  Class: ELF32'; echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
+      -hW:header-class-missing) echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
+      -hW:header-data) echo '  Class: ELF64'; echo "  Data: 2's complement, big endian"; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
+      -hW:header-data-missing) echo '  Class: ELF64'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
+      -hW:*) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -rW:relocation-error) exit 7 ;;
       -rW:relocation) echo 'R_AARCH64_ABS64' ;;
     esac ;;
@@ -162,6 +166,8 @@ esac
                           'local-entry': 3, 'local-decoy': 3,
                           'header-error': 4, 'header-missing': 4, 'header-nonzero': 4,
                           'header-machine': 4, 'header-machine-missing': 4,
+                          'header-class': 4, 'header-class-missing': 4,
+                          'header-data': 4, 'header-data-missing': 4,
                           'relocation-error': 5, 'relocation': 5, 'valid': 6}
             for name in ('cc', 'nm', 'readelf', 'objcopy'):
                 tool = directory / name
@@ -171,7 +177,9 @@ esac
                              'relocation-error', 'undefined', 'allocator',
                              'optimizer', 'bad-entry', 'local-entry', 'local-decoy',
                              'header-error', 'header-missing', 'header-nonzero',
-                             'header-machine', 'header-machine-missing', 'relocation', 'valid'):
+                             'header-machine', 'header-machine-missing',
+                             'header-class', 'header-class-missing', 'header-data',
+                             'header-data-missing', 'relocation', 'valid'):
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
                     log.write_text('')
@@ -192,6 +200,10 @@ esac
                         self.assertNotEqual(result.returncode, 0, result.stdout)
                         self.assertFalse(raw.exists())
                         self.assertFalse(receipt.exists())
+                        if scenario in ('header-class', 'header-class-missing'):
+                            self.assertIn('ELF class is not ELF64', result.stderr)
+                        if scenario in ('header-data', 'header-data-missing'):
+                            self.assertIn('ELF data encoding is not little endian', result.stderr)
 
 
 class LinuxDirectSourceArgvTest(unittest.TestCase):
@@ -327,7 +339,7 @@ case "${0##*/}" in
         rm "${last%.elf}.map"; ln "$TARGET" "${last%.elf}.map"
       fi ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
-  readelf) [ "$1" != -hW ] || { echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; } ;;
+  readelf) [ "$1" != -hW ] || { echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; } ;;
   objcopy) [ "$SCENARIO" != missing-bin ] || exit 0
       for last do :; done
       case "$SCENARIO" in
@@ -430,7 +442,7 @@ case "${0##*/}" in
       done
       printf elf > "$last" ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
-  readelf) [ "$1" != -hW ] || { echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; } ;;
+  readelf) [ "$1" != -hW ] || { echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; } ;;
   objcopy) for last do :; done
       dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
 esac
@@ -491,7 +503,7 @@ case "${0##*/}" in
       done
       printf elf > "$last" ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
-  readelf) [ "$1" != -hW ] || { echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; } ;;
+  readelf) [ "$1" != -hW ] || { echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; } ;;
   objcopy) for last do :; done
       dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
 esac
