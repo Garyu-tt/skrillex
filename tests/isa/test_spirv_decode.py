@@ -811,6 +811,27 @@ class SpirvEscapedChunkTests(unittest.TestCase):
         self.assertEqual(_encode_module(small), json.dumps(asdict(small), ensure_ascii=True))
 
 
+    def test_multi_slice_ascii_escape_boundaries(self):
+        for length in (4095, 4096, 4097, 8193):
+            with self.subTest(length=length):
+                name = ("Op" + ('x\n\"\\\u00e9\U0001f600\ud800' * 1200))[:length]
+                decoded = decode_module(module(0x00010013),
+                                        {19: ("spirv:opcode:19", name)})
+                expected = json.dumps(asdict(decoded), ensure_ascii=True)
+                with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", len(expected)):
+                    with patch.object(json, "dumps", wraps=json.dumps) as slices:
+                        self.assertEqual(_encode_module(decoded), expected)
+                    self.assertEqual(
+                        [len(call.args[0]) for call in slices.call_args_list],
+                        [min(4096, length - i) for i in range(0, length, 4096)])
+                    self.assertTrue(all(call.kwargs == {"ensure_ascii": True}
+                                        for call in slices.call_args_list))
+                with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", len(expected) - 1):
+                    with self.assertRaisesRegex(SpirvFormatError, "JSON output byte limit"):
+                        _encode_module(decoded)
+                self.assertEqual(_encode_module(decoded), expected)
+
+
 class SpirvMixedOutputTests(unittest.TestCase):
     def test_mixed_instruction_payload_exact_budget(self):
         for prefix in ("<", ">"):
