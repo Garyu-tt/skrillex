@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import argparse
 from dataclasses import asdict, dataclass
+import io
 import json
 import os
 from pathlib import Path
@@ -24,6 +25,8 @@ HEADER_BYTES = 20
 MAX_MODULE_BYTES = 4 * 1024 * 1024
 MAX_CATALOG_BYTES = 16 * 1024 * 1024
 MAX_INSTRUCTIONS = 100_000
+# Limit the ASCII JSON payload (excluding the final newline), not just inputs.
+MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -148,6 +151,18 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
         os.close(fd)
 
 
+def _encode_module(module: Module) -> str:
+    # ASCII JSON: character count is also the encoded byte count.
+    with io.StringIO() as output:
+        size = 0
+        for chunk in json.JSONEncoder(ensure_ascii=True).iterencode(asdict(module)):
+            size += len(chunk)
+            if size > MAX_OUTPUT_BYTES:
+                raise SpirvFormatError("SPIR-V module exceeds the decoder JSON output byte limit")
+            output.write(chunk)
+        return output.getvalue()
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path, required=True)
@@ -158,7 +173,7 @@ def main(argv: list[str] | None = None) -> int:
         opcodes = catalog_opcodes(parse_json_bytes(catalog, str(args.catalog)))
         data = _read_input(args.module, MAX_MODULE_BYTES, "module")
         module = decode_module(data, opcodes)
-        print(json.dumps(asdict(module), ensure_ascii=True))
+        print(_encode_module(module))
     except (OSError, RecursionError, SpirvFormatError) as error:
         print(f"SPIR-V decode error: {error}", file=sys.stderr)
         return 1
