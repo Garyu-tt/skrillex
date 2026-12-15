@@ -161,7 +161,9 @@ case "${0##*/}" in
       -hW:header-type-description) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Shared object file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -hW:header-type-missing) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -hW:*) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
-      -rW:relocation-error) exit 7 ;;
+      -rW:relocation-error) echo 'There are no relocations in this file.'; exit 7 ;;
+      -rW:relocation-warning) echo 'There are no relocations in this file.'; echo 'readelf: Warning: truncated table' >&2 ;;
+      -rW:relocation-stderr-only) echo 'There are no relocations in this file.' >&2 ;;
       -rW:relocation) echo 'R_AARCH64_ABS64' ;;
       -rW:relocation-unknown) echo 'unrecognized: 123' ;;
       -rW:relocation-relr) echo '3 offsets' ;;
@@ -190,7 +192,8 @@ esac
                           'header-type-suffix': 4, 'header-type-prefix': 4, 'header-type-description': 4,
                           'relocation-error': 5, 'relocation': 5,
                           'relocation-unknown': 5, 'relocation-relr': 5,
-                          'relocation-empty': 5, 'relocation-mixed': 5, 'valid': 6}
+                          'relocation-empty': 5, 'relocation-mixed': 5,
+                          'relocation-warning': 5, 'relocation-stderr-only': 5, 'valid': 6}
             for name in ('cc', 'nm', 'readelf', 'objcopy'):
                 tool = directory / name
                 tool.symlink_to(stub)
@@ -205,7 +208,8 @@ esac
                              'header-data-missing', 'header-type', 'header-type-dyn', 'header-type-missing',
                              'header-type-suffix', 'header-type-prefix', 'header-type-description',
                              'relocation', 'relocation-unknown', 'relocation-relr',
-                             'relocation-empty', 'relocation-mixed', 'valid'):
+                             'relocation-empty', 'relocation-mixed', 'relocation-warning',
+                             'relocation-stderr-only', 'valid'):
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
                     previous = {}
@@ -249,6 +253,10 @@ esac
                             self.assertIn('ELF data encoding is not little endian', result.stderr)
                         if scenario.startswith('header-type'):
                             self.assertIn('ELF type is not executable', result.stderr)
+                        if scenario == 'relocation-error':
+                            self.assertIn('relocation inspection failed', result.stderr)
+                        if scenario in ('relocation-warning', 'relocation-stderr-only'):
+                            self.assertIn('relocation inspection reported diagnostics', result.stderr)
 
 
 class LinuxDirectSourceArgvTest(unittest.TestCase):
