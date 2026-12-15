@@ -116,6 +116,9 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
             raise SpirvFormatError(f"SPIR-V {kind} must be a regular file")
         if (initial.st_dev, initial.st_ino) != (opened.st_dev, opened.st_ino):
             raise SpirvFormatError(f"SPIR-V {kind} changed before reading")
+        if (initial.st_size, initial.st_mtime_ns, initial.st_ctime_ns) != (
+                opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns):
+            raise SpirvFormatError(f"SPIR-V {kind} changed before reading")
         if opened.st_size > limit:
             raise SpirvFormatError(f"SPIR-V {kind} exceeds the decoder byte limit")
         with os.fdopen(fd, "rb", closefd=False) as stream:
