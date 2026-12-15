@@ -194,17 +194,21 @@ def _check_keys(
     if missing:
         raise SpirvFormatError(f"{where} is missing fields: {', '.join(missing)}")
     if unexpected:
-        # Limit both the number of labels and each label before rendering it.
-        labels = []
-        for key in unexpected[:8]:
-            prefix = key[:64]
-            label = prefix if prefix and prefix.isprintable() else repr(prefix)
-            if len(key) > 64:
-                label += f"... ({len(key)} characters)"
-            labels.append(label)
-        if len(unexpected) > 8:
-            labels.append(f"... ({len(unexpected) - 8} more fields)")
-        raise SpirvFormatError(f"{where} has unexpected fields: {', '.join(labels)}")
+        raise SpirvFormatError(f"{where} has unexpected fields: {_render_labels(unexpected)}")
+
+
+def _render_labels(names: list[str], noun: str = "fields") -> str:
+    # Limit both the number of labels and each label before rendering it.
+    labels = []
+    for key in names[:8]:
+        prefix = key[:64]
+        label = prefix if prefix and prefix.isprintable() else repr(prefix)
+        if len(key) > 64:
+            label += f"... ({len(key)} characters)"
+        labels.append(label)
+    if len(names) > 8:
+        labels.append(f"... ({len(names) - 8} more {noun})")
+    return ', '.join(labels)
 
 
 def _string_list(value: object, where: str) -> list[str]:
@@ -212,7 +216,7 @@ def _string_list(value: object, where: str) -> list[str]:
     result = [_require_string(item, f"{where}[{index}]") for index, item in enumerate(items)]
     duplicates = sorted(name for name, count in Counter(result).items() if count > 1)
     if duplicates:
-        raise SpirvFormatError(f"{where} contains duplicates: {', '.join(duplicates)}")
+        raise SpirvFormatError(f"{where} contains duplicates: {_render_labels(duplicates, 'names')}")
     return result
 
 
