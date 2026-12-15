@@ -482,6 +482,27 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "integer or integer string"):
             _numeric_enumerant(True, "word")
 
+    def test_invalid_version_diagnostics_are_bounded(self) -> None:
+        from tools.isa.spirv_model import _version
+
+        for value in ("bad", "x" * 64, "x" * 65, "\x1b" * 4096,
+                      "\U0001f600" * 65, "1." + "9" * 5000 + "x", "1.0\n"):
+            with self.subTest(value=value[:10]):
+                label = repr(value[:64])
+                if len(value) > 64:
+                    label += f"... ({len(value)} characters)"
+                with self.assertRaises(SpirvFormatError) as raised:
+                    _version(value, "instruction.version")
+                self.assertEqual(str(raised.exception), "instruction.version has invalid SPIR-V version " + label)
+                self.assertTrue(str(raised.exception).isprintable())
+        for value in ("None", "0.0", "1.6", "10.20", "1." + "9" * 100):
+            self.assertEqual(_version(value, "instruction.version"), value)
+        for value in (None, "", 1, True):
+            with self.assertRaisesRegex(SpirvFormatError, "must be a non-empty string"):
+                _version(value, "instruction.version")
+        with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate"):
+            _version("\ud800", "instruction.version")
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
