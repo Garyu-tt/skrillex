@@ -464,5 +464,62 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
 
+    def test_input_reader_closes_on_stream_creation_failure(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                original = b"abcd"
+                path.write_bytes(original)
+                descriptors = []
+
+                def fail_stream(fd, mode, *, closefd):
+                    self.assertEqual(mode, "rb")
+                    self.assertFalse(closefd)
+                    self.assertEqual(os.fstat(fd).st_size, len(original))
+                    descriptors.append(fd)
+                    raise OSError("injected stream creation failure")
+
+                with patch.object(os, "fdopen", side_effect=fail_stream) as reader:
+                    with self.assertRaisesRegex(OSError, "injected stream creation failure"):
+                        _read_input(path, len(original), kind)
+                    reader.assert_called_once()
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(_read_input(path, len(original), kind), original)
+
+
+    def test_input_reader_faults_before_descriptor_acquisition(self):
+        for kind in ("catalog", "module"):
+            for mode in ("stat", "open"):
+                with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abcd"
+                    path.write_bytes(original)
+                    original_stat = Path.stat
+                    error = OSError("injected " + mode + " failure")
+
+                    def fail_stat(target, *args, **kwargs):
+                        if target == path and mode == "stat":
+                            raise error
+                        return original_stat(target, *args, **kwargs)
+
+                    with patch.object(Path, "stat", fail_stat), \
+                         patch.object(os, "open", side_effect=error) as opened, \
+                         patch.object(os, "fstat", wraps=os.fstat) as snapshot, \
+                         patch.object(os, "fdopen", wraps=os.fdopen) as reader, \
+                         patch.object(os, "close", wraps=os.close) as closed:
+                        with self.assertRaises(OSError) as caught:
+                            _read_input(path, len(original), kind)
+                        self.assertIs(caught.exception, error)
+                        self.assertEqual(opened.call_count, int(mode == "open"))
+                        snapshot.assert_not_called()
+                        reader.assert_not_called()
+                        closed.assert_not_called()
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
