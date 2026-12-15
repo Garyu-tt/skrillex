@@ -112,6 +112,7 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
         raise SpirvFormatError(f"SPIR-V {kind} exceeds the decoder byte limit")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
+    primary = None
     try:
         opened = os.fstat(fd)
         if not stat.S_ISREG(opened.st_mode):
@@ -141,8 +142,18 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
                 after.st_size, after.st_mtime_ns, after.st_ctime_ns):
             raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
         return data
+    except (OSError, SpirvFormatError) as error:
+        primary = error
+        raise
     finally:
-        os.close(fd)
+        try:
+            os.close(fd)
+        except OSError as cleanup:
+            if primary is not None:
+                raise SpirvFormatError(
+                    f"SPIR-V {kind}: {primary}; descriptor cleanup failed: {cleanup}"
+                ) from primary
+            raise
 
 
 def main(argv: list[str] | None = None) -> int:
