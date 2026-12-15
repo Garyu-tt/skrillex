@@ -395,6 +395,9 @@ case "${0##*/}" in
   objcopy) [ "$SCENARIO" != missing-bin ] || exit 0
       for last do :; done
       case "$SCENARIO" in
+        late-empty-elf|late-empty-map)
+          if [ "$SCENARIO" = late-empty-elf ]; then : > "$3"; else : > "${3%.elf}.map"; fi
+          dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
         undersize) dd if=/dev/zero of="$last" bs=1 count=0 seek=2097151 2>/dev/null ;;
         oversize) dd if=/dev/zero of="$last" bs=1 count=0 seek=2097153 2>/dev/null ;;
         huge-bin) dd if=/dev/zero of="$last" bs=1 count=0 seek=134217728 2>/dev/null ;;
@@ -427,7 +430,7 @@ esac
             target = directory / 'external-target'
             target.write_bytes(b'Z'*2097152)
             env['TARGET'] = str(target)
-            for scenario in ('missing-elf', 'empty-elf', 'empty-map', 'missing-bin', 'undersize', 'oversize', 'huge-bin',
+            for scenario in ('missing-elf', 'empty-elf', 'empty-map', 'late-empty-elf', 'late-empty-map', 'missing-bin', 'undersize', 'oversize', 'huge-bin',
                              'linked-elf', 'linked-map', 'linked-bin', 'fifo-bin',
                              'hardlinked-elf', 'hardlinked-map', 'hardlinked-bin',
                              'staged-receipt-link', 'staged-receipt-file', 'staged-receipt-fifo',
@@ -452,6 +455,8 @@ esac
                         self.assertNotEqual(result.returncode, 0, result.stdout)
                         if scenario in ('empty-elf', 'empty-map'):
                             self.assertIn('compiler produced empty ELF or map file', result.stderr)
+                        if scenario in ('late-empty-elf', 'late-empty-map'):
+                            self.assertIn('empty staged runtime artifact', result.stderr)
                         if scenario in ('linked-elf', 'linked-map'):
                             self.assertIn('compiler did not produce fresh ELF and map files', result.stderr)
                         if scenario in ('missing-bin', 'linked-bin', 'fifo-bin'):
