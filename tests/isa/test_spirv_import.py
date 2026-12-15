@@ -84,6 +84,23 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(result["grammar"]["magic_number"], value)
                 self.assertEqual(result["grammar"]["magic_number_numeric"], 0x07230203)
 
+    def test_malformed_magic_literal_diagnostic_is_bounded(self) -> None:
+        digest = str(self.source["grammar_sha256"])
+        for value in ("bad", "x" * 64, "x" * 65, "\u202e" * 65, "x" * 1000000):
+            with self.subTest(length=len(value), prefix=repr(value[:4])):
+                raw = copy.deepcopy(self.raw)
+                raw["magic_number"] = value
+                label = repr(value[:64])
+                if len(value) > 64:
+                    label += f"... ({len(value)} characters)"
+                with self.assertRaises(SpirvFormatError) as caught:
+                    normalize_grammar(raw, self.source, digest)
+                self.assertEqual(
+                    str(caught.exception),
+                    f"grammar.magic_number is not an integer literal: {label}",
+                )
+                self.assertNotIn("\u202e", str(caught.exception))
+
     def test_direct_grammar_rejects_unpaired_unicode_scalars(self) -> None:
         digest = str(self.source["grammar_sha256"])
         paths = [
