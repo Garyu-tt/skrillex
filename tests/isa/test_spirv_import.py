@@ -165,6 +165,30 @@ class SpirvGrammarTests(unittest.TestCase):
             deep = [deep]
         _require_unicode_scalars(deep, "fixture")
 
+    def test_unicode_scalar_scan_does_not_copy_large_strings(self) -> None:
+        import tracemalloc
+        from tools.isa.spirv_model import _require_unicode_scalars
+
+        for value in ("a" * 2_000_000, "é" * 2_000_000, "😀" * 2_000_000):
+            with self.subTest(character=value[0]):
+                if tracemalloc.is_tracing():
+                    _require_unicode_scalars(value, "fixture")
+                else:
+                    tracemalloc.start()
+                    try:
+                        _require_unicode_scalars(value, "fixture")
+                        peak = tracemalloc.get_traced_memory()[1]
+                    finally:
+                        tracemalloc.stop()
+                    self.assertLess(peak, 256 * 1024)
+        for scalar in ("\ud7ff", "\ue000", "\U0010ffff"):
+            _require_unicode_scalars(scalar, "fixture")
+        for surrogate in ("\ud800", "\udbff", "\udc00", "\udfff"):
+            for value in (surrogate, {"key": ["ok" + surrogate]}, {surrogate: "ok"}):
+                with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate"):
+                    _require_unicode_scalars(value, "fixture")
+        _require_unicode_scalars("😀", "fixture")
+
     def test_inventory_preserves_descriptors_versions_and_provenance(self) -> None:
         statistics = self.catalog["statistics"]
         self.assertEqual(statistics["instructions"], 2)
