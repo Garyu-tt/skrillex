@@ -1420,6 +1420,134 @@ class SpirvRegularJsonTests(unittest.TestCase):
 
 
 class JsonStreamCleanupTests(unittest.TestCase):
+    def test_json_final_snapshot_failure_releases_descriptor(self) -> None:
+        import os
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from tools.isa import spirv_model as model
+
+        for stage in ("descriptor", "pathname"):
+            for drift in (False, True):
+                for dual in (False, True):
+                    with self.subTest(stage=stage, drift=drift, dual=dual), tempfile.TemporaryDirectory() as root:
+                        path = Path(root) / "input.json"
+                        original = b"{}  "
+                        path.write_bytes(original)
+                        stat_path, fstat, close = Path.stat, os.fstat, os.close
+                        snapshots, acquired, closed = [], [], []
+                        primary = OSError("injected final JSON snapshot failure")
+
+                        def changed(snapshot):
+                            fields = ("st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+                            result = SimpleNamespace(**{field: getattr(snapshot, field) for field in fields})
+                            result.st_mtime_ns += 1
+                            return result
+
+                        def path_snapshot(target, *args, **kwargs):
+                            value = stat_path(target, *args, **kwargs)
+                            if target != path:
+                                return value
+                            snapshots.append("path")
+                            if stage == "pathname" and snapshots.count("path") == 2:
+                                if drift:
+                                    return changed(value)
+                                raise primary
+                            return value
+
+                        def descriptor_snapshot(fd):
+                            value = fstat(fd)
+                            snapshots.append("fd")
+                            acquired.append(fd)
+                            if stage == "descriptor" and snapshots.count("fd") == 2:
+                                if drift:
+                                    return changed(value)
+                                raise primary
+                            return value
+
+                        def close_fd(fd):
+                            closed.append(fd)
+                            close(fd)
+                            if dual:
+                                raise OSError("injected descriptor cleanup failure")
+
+                        with patch.object(Path, "stat", path_snapshot), patch.object(
+                            os, "fstat", side_effect=descriptor_snapshot
+                        ), patch.object(os, "close", side_effect=close_fd):
+                            with self.assertRaises(SpirvFormatError) as error:
+                                model._read_json_bytes(path)
+                        failure = error.exception
+                        self.assertEqual("JSON descriptor cleanup failed" in str(failure), dual)
+                        if drift:
+                            expected = "JSON file changed during read" if stage == "descriptor" else "JSON pathname changed during read"
+                            self.assertIn(expected, str(failure))
+                            if dual:
+                                self.assertIsInstance(failure.__cause__, SpirvFormatError)
+                                self.assertIn(expected, str(failure.__cause__))
+                        else:
+                            self.assertIs(failure.__cause__, primary)
+                        self.assertEqual(snapshots, ["path", "fd", "fd"] + (["path"] if stage == "pathname" else []))
+                        self.assertEqual(len(acquired), 2)
+                        self.assertEqual(acquired[0], acquired[1])
+                        self.assertEqual(closed, [acquired[0]])
+                        with self.assertRaises(OSError):
+                            os.fstat(acquired[0])
+                        self.assertEqual(path.read_bytes(), original)
+                        self.assertEqual(model._read_json_bytes(path), original)
+
+    def test_json_initial_metadata_refusal_and_cleanup(self) -> None:
+        import errno
+        import os
+        import stat
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tools.isa import spirv_model as model
+
+        fields = ("st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        for field in fields:
+            for dual in (False, True):
+                with self.subTest(field=field, dual=dual), tempfile.TemporaryDirectory() as root:
+                    path = Path(root) / "input.json"
+                    original = b"{}  "
+                    path.write_bytes(original)
+                    fstat, close = os.fstat, os.close
+                    acquired, closed = [], []
+
+                    def changed(fd):
+                        acquired.append(fd)
+                        actual = fstat(fd)
+                        values = {name: getattr(actual, name) for name in fields}
+                        values[field] = stat.S_IFDIR if field == "st_mode" else values[field] + 1
+                        return SimpleNamespace(**values)
+
+                    def tracked_close(fd):
+                        closed.append(fd)
+                        close(fd)
+                        if dual:
+                            raise OSError(errno.EIO, "injected descriptor cleanup failure")
+
+                    with patch.object(os, "fstat", side_effect=changed), patch.object(
+                        os, "close", side_effect=tracked_close
+                    ), patch.object(os, "fdopen", side_effect=AssertionError("stream acquired after refusal")) as stream:
+                        with self.assertRaises(SpirvFormatError) as failure:
+                            model._read_json_bytes(path)
+                        stream.assert_not_called()
+                    expected = (
+                        "expected a regular JSON file" if field == "st_mode" else "JSON pathname changed before read"
+                    )
+                    error = failure.exception
+                    self.assertEqual("JSON descriptor cleanup failed" in str(error), dual)
+                    if dual:
+                        error = error.__cause__
+                    self.assertIsInstance(error, SpirvFormatError)
+                    self.assertIn(expected, str(error))
+                    self.assertEqual(len(acquired), 1)
+                    self.assertEqual(acquired, closed)
+                    with self.assertRaises(OSError) as invalid:
+                        fstat(acquired[0])
+                    self.assertEqual(invalid.exception.errno, errno.EBADF)
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(model._read_json_bytes(path), original)
+
     def test_json_stream_entry_releases_descriptor(self) -> None:
         import os
         from unittest.mock import patch
