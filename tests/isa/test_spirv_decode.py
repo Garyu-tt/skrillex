@@ -173,6 +173,58 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), original)
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
+    def test_input_reader_preserves_final_snapshot_and_cleanup_errors(self):
+        for kind in ("catalog", "module"):
+            for stage in ("descriptor", "pathname"):
+                for combined in (False, True):
+                    with self.subTest(kind=kind, stage=stage, combined=combined), TemporaryDirectory() as work:
+                        path = Path(work) / kind
+                        original = b"abcd"
+                        path.write_bytes(original)
+                        fstat, path_stat, close = os.fstat, Path.stat, os.close
+                        primary = OSError("injected final snapshot failure")
+                        descriptors, paths, closed = [], [], []
+
+                        def snapshot_descriptor(fd):
+                            descriptors.append(fd)
+                            if stage == "descriptor" and len(descriptors) == 2:
+                                raise primary
+                            return fstat(fd)
+
+                        def snapshot_path(target, *args, **kwargs):
+                            if target == path:
+                                paths.append(target)
+                                if stage == "pathname" and len(paths) == 2:
+                                    raise primary
+                            return path_stat(target, *args, **kwargs)
+
+                        def close_descriptor(fd):
+                            closed.append(fd)
+                            close(fd)
+                            if combined:
+                                raise OSError("injected descriptor cleanup failure")
+
+                        with patch.object(os, "fstat", side_effect=snapshot_descriptor), \
+                                patch.object(Path, "stat", snapshot_path), \
+                                patch.object(os, "close", side_effect=close_descriptor):
+                            if combined:
+                                with self.assertRaisesRegex(SpirvFormatError,
+                                        "injected final snapshot failure.*descriptor cleanup failed: injected descriptor cleanup failure") as error:
+                                    _read_input(path, len(original), kind)
+                                self.assertIs(error.exception.__cause__, primary)
+                            else:
+                                with self.assertRaises(OSError) as error:
+                                    _read_input(path, len(original), kind)
+                                self.assertIs(error.exception, primary)
+                        self.assertEqual(len(descriptors), 2)
+                        self.assertEqual(descriptors[0], descriptors[1])
+                        self.assertEqual(len(paths), 1 if stage == "descriptor" else 2)
+                        self.assertEqual(closed, descriptors[:1])
+                        with self.assertRaises(OSError):
+                            os.fstat(closed[0])
+                        self.assertEqual(path.read_bytes(), original)
+                        self.assertEqual(_read_input(path, len(original), kind), original)
+
     def test_cli_python_optimization_matches_parent(self):
         for level in ("0", "3"):
             with self.subTest(environment_optimize=level):
