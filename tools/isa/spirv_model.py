@@ -401,7 +401,11 @@ def _normalize_operand_kind(
     )
     category = _require_string(operand_kind["category"], f"{where}.category")
     if category not in _OPERAND_CATEGORIES:
-        raise SpirvFormatError(f"{where}.category is unknown: {category}")
+        prefix = category[:64]
+        label = prefix if prefix.isprintable() else repr(prefix)
+        if len(category) > 64:
+            label += f"... ({len(category)} characters)"
+        raise SpirvFormatError(f"{where}.category is unknown: {label}")
     kind = _require_string(operand_kind["kind"], f"{where}.kind")
     bases = (
         _ordered_string_list(operand_kind["bases"], f"{where}.bases")
