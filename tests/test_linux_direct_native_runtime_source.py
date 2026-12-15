@@ -158,6 +158,11 @@ case "${0##*/}" in
       -hW:*) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -rW:relocation-error) exit 7 ;;
       -rW:relocation) echo 'R_AARCH64_ABS64' ;;
+      -rW:relocation-unknown) echo 'unrecognized: 123' ;;
+      -rW:relocation-relr) echo '3 offsets' ;;
+      -rW:relocation-empty) : ;;
+      -rW:relocation-mixed) echo 'There are no relocations in this file.'; echo 'Relocation section' ;;
+      -rW:*) echo 'There are no relocations in this file.' ;;
     esac ;;
   objcopy) for last do :; done; dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
 esac
@@ -176,7 +181,9 @@ esac
                           'header-data': 4, 'header-data-missing': 4,
                           'header-type': 4, 'header-type-dyn': 4, 'header-type-missing': 4,
                           'header-type-suffix': 4, 'header-type-prefix': 4, 'header-type-description': 4,
-                          'relocation-error': 5, 'relocation': 5, 'valid': 6}
+                          'relocation-error': 5, 'relocation': 5,
+                          'relocation-unknown': 5, 'relocation-relr': 5,
+                          'relocation-empty': 5, 'relocation-mixed': 5, 'valid': 6}
             for name in ('cc', 'nm', 'readelf', 'objcopy'):
                 tool = directory / name
                 tool.symlink_to(stub)
@@ -189,11 +196,12 @@ esac
                              'header-class', 'header-class-missing', 'header-data',
                              'header-data-missing', 'header-type', 'header-type-dyn', 'header-type-missing',
                              'header-type-suffix', 'header-type-prefix', 'header-type-description',
-                             'relocation', 'valid'):
+                             'relocation', 'relocation-unknown', 'relocation-relr',
+                             'relocation-empty', 'relocation-mixed', 'valid'):
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
                     previous = {}
-                    if scenario.startswith('header-type'):
+                    if scenario.startswith(('header-type', 'relocation')):
                         out.mkdir()
                         for name in ('linux-direct-elf4.elf', 'linux-direct-elf4.map',
                                      'linux-direct-elf4.bin', 'SHA256SUMS.linux-direct.txt'):
@@ -366,7 +374,10 @@ case "${0##*/}" in
         rm "${last%.elf}.map"; ln "$TARGET" "${last%.elf}.map"
       fi ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
-  readelf) [ "$1" != -hW ] || { echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; } ;;
+  readelf) case "$1" in
+      -hW) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
+      -rW) echo 'There are no relocations in this file.' ;;
+    esac ;;
   objcopy) [ "$SCENARIO" != missing-bin ] || exit 0
       for last do :; done
       case "$SCENARIO" in
@@ -469,7 +480,10 @@ case "${0##*/}" in
       done
       printf elf > "$last" ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
-  readelf) [ "$1" != -hW ] || { echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; } ;;
+  readelf) case "$1" in
+      -hW) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
+      -rW) echo 'There are no relocations in this file.' ;;
+    esac ;;
   objcopy) for last do :; done
       dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
 esac
@@ -530,7 +544,10 @@ case "${0##*/}" in
       done
       printf elf > "$last" ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
-  readelf) [ "$1" != -hW ] || { echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; } ;;
+  readelf) case "$1" in
+      -hW) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
+      -rW) echo 'There are no relocations in this file.' ;;
+    esac ;;
   objcopy) for last do :; done
       dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
 esac

@@ -194,14 +194,14 @@ if ! printf '%s\n' "$elf_header" |
     exit 1
 fi
 
-relocations=$("$readelf" -rW "$out/$image.elf")
-if printf '%s\n' "$relocations" |
-   grep -Eq 'R_AARCH64_[A-Z0-9_]+'; then
-    echo "freestanding runtime retained relocations" >&2
+# A successful GNU readelf in the C locale explicitly reports an empty table.
+# Unknown relocation types, RELR and incomplete output are not proof of absence.
+relocations=$(LC_ALL=C "$readelf" -rW "$out/$image.elf")
+if [ "$relocations" != "There are no relocations in this file." ] &&
+   [ "$relocations" != "
+There are no relocations in this file." ]; then
+    echo "freestanding runtime retained relocations or lacked empty relocation evidence" >&2
     printf '%s\n' "$relocations" >&2
-    exit 1
-elif [ "$?" -ne 1 ]; then
-    echo "freestanding runtime relocation inspection failed" >&2
     exit 1
 fi
 
