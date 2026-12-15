@@ -69,6 +69,37 @@ class SpirvGrammarTests(unittest.TestCase):
         )
 
 
+    def test_summary_rejects_invalid_stage_counts_even_when_totals_match(self) -> None:
+        from collections import Counter
+
+        support = empty_support(str(self.source["grammar_sha256"]))
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        expected = render_summary(self.catalog, support, counts)
+        total = self.catalog["statistics"]["instructions"]
+        self.assertGreater(total, 0)
+        for stage in counts:
+            for row, diagnostic in (
+                (Counter(missing=total + 1, verified=-1), "counts must be non-negative integers"),
+                (Counter(missing=total - 1, verified=True), "counts must be non-negative integers"),
+                (Counter(missing=total - 1, verified=1.0), "counts must be non-negative integers"),
+                (Counter(missing=total - 1, unknown=1), "must contain only known state counts"),
+            ):
+                with self.subTest(stage=stage, row=row):
+                    bad = {**counts, stage: row}
+                    self.assertEqual(sum(row.values()), total)
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        render_summary(self.catalog, support, bad)
+                    self.assertEqual(str(caught.exception), f"coverage {stage} {diagnostic}")
+                    self.assertEqual(render_summary(self.catalog, support, counts), expected)
+        for bad in (
+            {stage: row for stage, row in counts.items() if stage != "decode"},
+            {**counts, "unknown": Counter(missing=total)},
+        ):
+            with self.assertRaises(SpirvFormatError) as caught:
+                render_summary(self.catalog, support, bad)
+            self.assertEqual(str(caught.exception), "coverage must contain exactly the known stages")
+            self.assertEqual(render_summary(self.catalog, support, counts), expected)
+
     def test_summary_rejects_inconsistent_inventory_totals(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         counts = validate_support(self.catalog, support, REPO_ROOT)
