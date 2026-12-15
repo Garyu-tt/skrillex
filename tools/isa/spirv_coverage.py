@@ -11,9 +11,9 @@ from pathlib import Path
 import sys
 
 try:
-    from .spirv_model import SpirvFormatError, _diagnostic_label, load_json, require_source_lock
+    from .spirv_model import SpirvFormatError, _check_keys, _diagnostic_label, load_json, require_source_lock
 except ImportError:  # Direct execution: python tools/isa/spirv_coverage.py
-    from spirv_model import SpirvFormatError, _diagnostic_label, load_json, require_source_lock  # type: ignore[no-redef]
+    from spirv_model import SpirvFormatError, _check_keys, _diagnostic_label, load_json, require_source_lock  # type: ignore[no-redef]
 
 
 STAGES = ("decode", "validation", "semantics", "translation", "verification")
@@ -96,11 +96,7 @@ def validate_support(
     if type(support.get("schema_version")) is not int or support.get("schema_version") != 1 or support.get("architecture") != "spirv":
         raise SpirvFormatError("support overlay must use SPIR-V schema version 1")
     allowed_top = {"schema_version", "architecture", "catalog_source", "forms", "notes"}
-    unexpected_top = sorted(set(support) - allowed_top)
-    if unexpected_top:
-        raise SpirvFormatError(
-            f"support overlay has unexpected fields: {', '.join(unexpected_top)}"
-        )
+    _check_keys(support, set(), allowed_top, "support overlay")
     notes = support.get("notes", [])
     if not isinstance(notes, list) or not all(
         isinstance(note, str) and note.strip() for note in notes
@@ -139,22 +135,14 @@ def validate_support(
     counts = {stage: Counter({"missing": len(instructions)}) for stage in STAGES}
     for instruction_id, raw_claim in sorted(claims.items()):
         claim = _object(raw_claim, f"support.forms.{instruction_id}")
-        unexpected = sorted(set(claim) - set(STAGES) - {"comment"})
-        if unexpected:
-            raise SpirvFormatError(
-                f"{instruction_id}: unexpected support fields: {', '.join(unexpected)}"
-            )
+        _check_keys(claim, set(), set(STAGES) | {"comment"}, instruction_id)
         absent = [stage for stage in STAGES if stage not in claim]
         if absent:
             raise SpirvFormatError(f"{instruction_id}: missing stages: {', '.join(absent)}")
         states: dict[str, str] = {}
         for stage in STAGES:
             stage_claim = _object(claim[stage], f"{instruction_id}.{stage}")
-            extra = sorted(set(stage_claim) - {"state", "evidence", "rationale"})
-            if extra:
-                raise SpirvFormatError(
-                    f"{instruction_id}.{stage}: unexpected fields: {', '.join(extra)}"
-                )
+            _check_keys(stage_claim, set(), {"state", "evidence", "rationale"}, f"{instruction_id}.{stage}")
             state = stage_claim.get("state")
             if state not in STATES:
                 raise SpirvFormatError(f"{instruction_id}.{stage}: invalid state {state!r}")
