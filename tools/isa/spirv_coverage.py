@@ -156,8 +156,15 @@ def validate_support(
                     f"{instruction_id}.{stage}: unexpected fields: {', '.join(extra)}"
                 )
             state = stage_claim.get("state")
-            if state not in STATES:
-                raise SpirvFormatError(f"{instruction_id}.{stage}: invalid state {state!r}")
+            if not isinstance(state, str) or state not in STATES:
+                if isinstance(state, str):
+                    label = repr(state[:64])
+                    if len(state) > 64:
+                        label += f"... ({len(state)} characters)"
+                else:
+                    # Do not stringify arbitrary JSON containers or numeric values.
+                    label = f"<{type(state).__name__}>"
+                raise SpirvFormatError(f"{instruction_id}.{stage}: invalid state {label}")
             evidence = _evidence(
                 stage_claim.get("evidence"), f"{instruction_id}.{stage}", repo_root
             )
