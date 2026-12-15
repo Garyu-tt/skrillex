@@ -248,10 +248,17 @@ def _optional_string_list(value: dict[str, object], key: str, where: str) -> lis
     return _string_list(value[key], f"{where}.{key}")
 
 
+def _bounded_literal(value: str) -> str:
+    label = repr(value[:64])
+    if len(value) > 64:
+        label += f"... ({len(value)} characters)"
+    return label
+
+
 def _version(value: object, where: str) -> str:
     version = _require_string(value, where)
     if not _VERSION_RE.fullmatch(version):
-        raise SpirvFormatError(f"{where} has invalid SPIR-V version {version!r}")
+        raise SpirvFormatError(f"{where} has invalid SPIR-V version {_bounded_literal(version)}")
     return version
 
 
@@ -280,7 +287,7 @@ def _numeric_enumerant(value: object, where: str) -> tuple[object, int]:
         try:
             numeric = int(value, 0)
         except ValueError as error:
-            raise SpirvFormatError(f"{where} is not an integer literal: {value!r}") from error
+            raise SpirvFormatError(f"{where} is not an integer literal: {_bounded_literal(value)}") from error
         raw = value
     else:
         raise SpirvFormatError(f"{where} must be an integer or integer string")
