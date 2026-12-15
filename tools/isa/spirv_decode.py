@@ -132,7 +132,11 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
             with os.fdopen(fd, "rb", closefd=False) as stream:
                 try:
                     data = stream.read(limit + 1)
-                except OSError as error:
+                    if len(data) > limit:
+                        raise SpirvFormatError(f"SPIR-V {kind} exceeds the decoder byte limit")
+                    if len(data) != opened.st_size:
+                        raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
+                except (OSError, SpirvFormatError) as error:
                     read_error = error
                     raise
         except OSError as cleanup:
@@ -141,10 +145,6 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
                     f"SPIR-V {kind}: {read_error}; stream cleanup failed: {cleanup}"
                 ) from read_error
             raise
-        if len(data) > limit:
-            raise SpirvFormatError(f"SPIR-V {kind} exceeds the decoder byte limit")
-        if len(data) != opened.st_size:
-            raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
         after = os.fstat(fd)
         if (not stat.S_ISREG(after.st_mode)
                 or (after.st_dev, after.st_ino) != (opened.st_dev, opened.st_ino)):
