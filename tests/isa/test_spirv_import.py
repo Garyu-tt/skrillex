@@ -292,6 +292,46 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             self.assertEqual(load_json(path), {"x": 1})
 
     @unittest.skipUnless(sys.platform != "win32", "POSIX symlink replacement fixture")
+    def test_shared_json_loader_rechecks_initial_path_identity(self) -> None:
+        import os
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        real_open = os.open
+        for kind in ("clean", "retarget", "same-target", "replace"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                first, second, path = root / "first", root / "second", root / "input.json"
+                first.write_bytes(b'{"x":1}')
+                second.write_bytes(b'{"x":2}')
+                path.symlink_to(first)
+                descriptors = []
+
+                def opening(target, flags):
+                    if kind != "clean":
+                        path.unlink()
+                        if kind == "replace":
+                            path.write_bytes(b'{"x":3}')
+                        else:
+                            path.symlink_to(second if kind == "retarget" else first)
+                    fd = real_open(target, flags)
+                    descriptors.append(fd)
+                    return fd
+
+                with patch("tools.isa.spirv_model.os.open", opening):
+                    if kind in ("clean", "same-target"):
+                        self.assertEqual(load_json(path), {"x": 1})
+                    else:
+                        with self.assertRaisesRegex(SpirvFormatError, "pathname changed before read"):
+                            load_json(path)
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertEqual(first.read_bytes(), b'{"x":1}')
+                self.assertEqual(second.read_bytes(), b'{"x":2}')
+                self.assertEqual(load_json(path), {"x": {"retarget": 2, "replace": 3}.get(kind, 1)})
+
+    @unittest.skipUnless(sys.platform != "win32", "POSIX symlink replacement fixture")
     def test_shared_json_loader_rechecks_path_after_read(self) -> None:
         import os
         from unittest.mock import patch
