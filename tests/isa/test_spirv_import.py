@@ -69,6 +69,32 @@ class SpirvGrammarTests(unittest.TestCase):
         )
 
 
+    def test_duplicate_opcode_diagnostic_bounds_both_names(self) -> None:
+        values = ["Ordinary", "日本語", "x\nline", "\u202e", "\x00"]
+        values.extend(char * size for char in ("a", "\n", "\U000e0001", "😀")
+                      for size in (63, 64, 65, 200))
+        for value in values:
+            prefix = value[:64]
+            rendered = prefix if prefix.isprintable() else repr(prefix)
+            if len(value) > 64:
+                rendered += f"... ({len(value)} characters)"
+            for first, second, expected in (
+                (value, "OpSyntheticAdd", f"{rendered} and OpSyntheticAdd"),
+                ("OpNop", value, f"OpNop and {rendered}"),
+                (value, value, f"{rendered} and {rendered}"),
+            ):
+                raw = copy.deepcopy(self.raw)
+                raw["instructions"][0]["opcode"] = 5
+                raw["instructions"][0]["opname"] = first
+                raw["instructions"][1]["opname"] = second
+                with self.subTest(first=repr(first), second=repr(second)):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    message = str(caught.exception)
+                    self.assertEqual(message, "duplicate opcode 5: " + expected)
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+
     def test_duplicate_kind_and_printing_class_diagnostics_are_bounded(self) -> None:
         values = ["Ordinary", "日本語", "x\nline", "\u202e", "\x00"]
         values.extend(char * size for char in ("a", "\n", "\U000e0001", "😀") for size in (63, 64, 65, 200))
