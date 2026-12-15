@@ -394,5 +394,58 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertEqual(_read_input(path, 4, kind), original)
 
 
+    def test_input_reader_releases_descriptor_on_wrap_and_final_path_stat_failure(self):
+        for kind in ("catalog", "module"):
+            for mode in ("wrap", "final-stat"):
+                with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abc"
+                    path.write_bytes(original)
+                    real_open, real_close, real_fdopen = os.open, os.close, os.fdopen
+                    real_stat = Path.stat
+                    opened, closed, snapshots, wrapped = [], [], [], []
+
+                    def track_open(name, flags, *args, **kwargs):
+                        fd = real_open(name, flags, *args, **kwargs)
+                        if name == path:
+                            opened.append(fd)
+                        return fd
+
+                    def track_close(fd):
+                        real_close(fd)
+                        if fd in opened:
+                            closed.append(fd)
+
+                    def wrap(fd, *args, **kwargs):
+                        wrapped.append(fd)
+                        if mode == "wrap":
+                            raise OSError("injected descriptor wrap failure")
+                        return real_fdopen(fd, *args, **kwargs)
+
+                    def snapshot(name, *args, **kwargs):
+                        if name == path:
+                            snapshots.append(name)
+                            if mode == "final-stat" and len(snapshots) == 2:
+                                raise OSError("injected final path stat failure")
+                        return real_stat(name, *args, **kwargs)
+
+                    message = ("injected descriptor wrap failure" if mode == "wrap"
+                               else "injected final path stat failure")
+                    with patch.object(os, "open", side_effect=track_open), \
+                         patch.object(os, "close", side_effect=track_close), \
+                         patch.object(os, "fdopen", side_effect=wrap), \
+                         patch.object(Path, "stat", new=snapshot):
+                        with self.assertRaisesRegex(OSError, message):
+                            _read_input(path, len(original), kind)
+                    self.assertEqual(len(opened), 1)
+                    self.assertEqual(wrapped, opened)
+                    self.assertEqual(closed, opened)
+                    self.assertEqual(len(snapshots), 1 if mode == "wrap" else 2)
+                    with self.assertRaises(OSError):
+                        os.fstat(opened[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
