@@ -604,6 +604,7 @@ class SpirvGrammarTests(unittest.TestCase):
         import os
         from types import SimpleNamespace
         from unittest.mock import patch
+        from tools.isa import spirv_model as model
         from tools.isa.spirv_model import load_json
 
         with tempfile.TemporaryDirectory() as directory, patch(
@@ -672,21 +673,23 @@ class SpirvGrammarTests(unittest.TestCase):
                         "tools.isa.spirv_model.os.fstat", side_effect=stale_size
                     ), patch.object(os, "fdopen", side_effect=ReadWitness), patch.object(
                         os, "close", side_effect=close_witness
-                    ):
+                    ), patch.object(model, "parse_json_bytes", wraps=model.parse_json_bytes) as parser:
                         if size == reported_size:
                             self.assertEqual(load_json(path), {})
+                            parser.assert_called_once_with(payload, str(path))
                         else:
                             diagnostic = "exceeds 32 bytes" if size > 32 else "changed or was incompletely read"
                             with self.assertRaisesRegex(SpirvFormatError, diagnostic):
                                 load_json(path)
+                            parser.assert_not_called()
                     self.assertEqual(reads, [33])
                     self.assertEqual(len(acquired), 1)
                     self.assertEqual(closed, acquired)
                     with self.assertRaises(OSError):
                         original(acquired[0])
                     self.assertEqual(path.read_bytes(), payload)
-            path.write_bytes(b"{}")
-            self.assertEqual(load_json(path), {})
+                    path.write_bytes(b"{}")
+                    self.assertEqual(load_json(path), {})
 
     def test_duplicate_json_key_diagnostics_are_safe_text(self) -> None:
         import json
