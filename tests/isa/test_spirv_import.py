@@ -446,6 +446,17 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertTrue(message.isprintable())
         self.assertEqual(_string_list(["a", "b"], "aliases"), ["a", "b"])
 
+    def test_duplicate_list_selection_is_order_independent(self) -> None:
+        from tools.isa.spirv_model import _string_list
+
+        names = [f"k{i:05}" for i in range(10000)]
+        expected = "aliases contains duplicates: " + ", ".join(names[:8]) + ", ... (9992 more values)"
+        for values in (names * 2, list(reversed(names)) * 3):
+            with self.assertRaises(SpirvFormatError) as raised:
+                _string_list(values + ["a-single"], "aliases")
+            self.assertEqual(str(raised.exception), expected)
+        self.assertEqual(_string_list(names, "aliases"), names)
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
