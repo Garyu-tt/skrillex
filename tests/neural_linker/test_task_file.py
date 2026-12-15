@@ -55,7 +55,8 @@ class TaskFileTests(unittest.TestCase):
             real_open = os.open
 
             def swapped(_path, flags):
-                fd = real_open(fifo, flags)
+                self.assertTrue(flags & os.O_NONBLOCK)
+                fd = real_open(fifo, flags | os.O_NONBLOCK)
                 opened.append(fd)
                 return fd
 
