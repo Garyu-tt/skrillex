@@ -661,7 +661,7 @@ class SpirvGrammarTests(unittest.TestCase):
                 closed.append(fd)
                 close(fd)
 
-            for size in (32, 33):
+            for size in (31, 32, 33):
                 with self.subTest(size=size):
                     payload = b"{}" + b" " * (size - 2)
                     path.write_bytes(payload)
@@ -675,6 +675,9 @@ class SpirvGrammarTests(unittest.TestCase):
                     ):
                         if size == 32:
                             self.assertEqual(load_json(path), {})
+                        elif size < 32:
+                            with self.assertRaisesRegex(SpirvFormatError, "changed or was incompletely read"):
+                                load_json(path)
                         else:
                             with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
                                 load_json(path)
