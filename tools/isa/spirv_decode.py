@@ -121,6 +121,10 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
             raise SpirvFormatError(f"SPIR-V {kind} exceeds the decoder byte limit")
         if len(data) != opened.st_size:
             raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
+        after = os.fstat(fd)
+        if (after.st_size, after.st_mtime_ns, after.st_ctime_ns) != (
+                opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns):
+            raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
         return data
     finally:
         os.close(fd)

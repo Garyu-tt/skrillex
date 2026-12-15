@@ -7,9 +7,10 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from tools.isa.spirv_decode import (MAGIC, MAX_CATALOG_BYTES, MAX_MODULE_BYTES,
-                                     catalog_opcodes, decode_module)
+                                     _read_input, catalog_opcodes, decode_module)
 from tools.isa.spirv_model import SpirvFormatError
 
 
@@ -100,6 +101,45 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertIn(f"SPIR-V {kind} exceeds the decoder byte limit", result.stderr)
                 path.write_bytes(original)
             self.assertEqual(run(catalog, binary).returncode, 0)
+
+    def test_input_reader_rejects_same_length_metadata_change(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                original = b"abc"
+                path.write_bytes(original)
+                before = path.stat().st_mtime_ns
+                fdopen = os.fdopen
+                descriptors = []
+
+                class TouchAfterRead:
+                    def __init__(self, fd, *args, **kwargs):
+                        descriptors.append(fd)
+                        self.stream = fdopen(fd, *args, **kwargs)
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *args):
+                        self.stream.close()
+
+                    def read(self, count):
+                        data = self.stream.read(count)
+                        os.utime(path, ns=(1, 1))
+                        return data
+
+                with patch("tools.isa.spirv_decode.os.fdopen",
+                           side_effect=TouchAfterRead):
+                    with self.assertRaisesRegex(
+                            SpirvFormatError,
+                            f"SPIR-V {kind} changed or was incompletely read"):
+                        _read_input(path, len(original), kind)
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertNotEqual(path.stat().st_mtime_ns, before)
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(_read_input(path, len(original), kind), original)
 
 
 if __name__ == "__main__":
