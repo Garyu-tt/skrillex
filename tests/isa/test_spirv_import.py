@@ -1420,6 +1420,53 @@ class SpirvRegularJsonTests(unittest.TestCase):
 
 
 class JsonStreamCleanupTests(unittest.TestCase):
+    def test_json_stream_construction_releases_descriptor(self) -> None:
+        import os
+        from unittest.mock import patch
+        from tools.isa import spirv_model as model
+
+        for dual in (False, True):
+            for kind in (OSError, SpirvFormatError):
+                with self.subTest(dual=dual, kind=kind), tempfile.TemporaryDirectory() as root:
+                    path = Path(root) / "input.json"
+                    original = b"{}  "
+                    path.write_bytes(original)
+                    close = os.close
+                    events = []
+                    primary = kind("injected JSON stream construction failure")
+
+                    def fail_open(fd, mode, *, closefd):
+                        self.assertEqual(mode, "rb")
+                        self.assertIs(closefd, False)
+                        self.assertEqual(os.fstat(fd).st_size, len(original))
+                        events.append(("open", fd))
+                        raise primary
+
+                    def close_fd(fd):
+                        events.append(("close", fd))
+                        close(fd)
+                        if dual:
+                            raise OSError("injected descriptor cleanup failure")
+
+                    with patch.object(os, "fdopen", side_effect=fail_open), patch.object(
+                        os, "close", side_effect=close_fd
+                    ):
+                        with self.assertRaises(SpirvFormatError) as error:
+                            model._read_json_bytes(path)
+                    if dual or kind is OSError:
+                        self.assertIs(error.exception.__cause__, primary)
+                    else:
+                        self.assertIs(error.exception, primary)
+                    self.assertEqual("JSON descriptor cleanup failed" in str(error.exception), dual)
+                    self.assertNotIn("JSON stream cleanup failed", str(error.exception))
+                    self.assertEqual(len(events), 2)
+                    fd = events[0][1]
+                    self.assertEqual(events, [("open", fd), ("close", fd)])
+                    with self.assertRaises(OSError):
+                        os.fstat(fd)
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(model._read_json_bytes(path), original)
+
     def test_json_stream_entry_releases_descriptor(self) -> None:
         import os
         from unittest.mock import patch
