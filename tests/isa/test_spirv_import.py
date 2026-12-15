@@ -196,6 +196,42 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(catalog["enumerant_name_index"]["Capability.Fake.X"]["kind"],
                                  "Capability")
 
+
+    def test_enumerant_capabilities_require_exact_capability_kind(self) -> None:
+        for is_alias in (False, True):
+            for prepend in (False, True):
+                raw = copy.deepcopy(self.raw)
+                memory = next(item for item in raw["operand_kinds"] if item["kind"] == "MemoryAccess")
+                volatile = next(item for item in memory["enumerants"] if item["enumerant"] == "Volatile")
+                volatile["capabilities"] = ["Fake.X"]
+                fake = {"category": "ValueEnum", "kind": "Capability.Fake",
+                        "enumerants": [{"enumerant": "Other" if is_alias else "X",
+                                        "value": 1, "aliases": ["X"] if is_alias else []}]}
+                raw["operand_kinds"].insert(0 if prepend else len(raw["operand_kinds"]), fake)
+                with self.subTest(is_alias=is_alias, prepend=prepend):
+                    with self.assertRaisesRegex(
+                        SpirvFormatError,
+                        r"MemoryAccess\.Volatile\.capabilities: unknown capabilities: Fake\.X",
+                    ):
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+        for is_alias in (False, True):
+            raw = copy.deepcopy(self.raw)
+            memory = next(item for item in raw["operand_kinds"] if item["kind"] == "MemoryAccess")
+            volatile = next(item for item in memory["enumerants"] if item["enumerant"] == "Volatile")
+            volatile["capabilities"] = ["Fake.X"]
+            capability = next(item for item in raw["operand_kinds"] if item["kind"] == "Capability")
+            capability["enumerants"].append(
+                {"enumerant": "NewCapability" if is_alias else "Fake.X",
+                 "value": 123456, "aliases": ["Fake.X"] if is_alias else []})
+            with self.subTest(genuine_alias=is_alias):
+                catalog = normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                normalized = next(item for item in catalog["operand_kinds"] if item["kind"] == "MemoryAccess")
+                enum = next(item for item in normalized["enumerants"] if item["enumerant"] == "Volatile")
+                self.assertEqual(enum["capabilities"], ["Fake.X"])
+                self.assertEqual(catalog["enumerant_name_index"]["Capability.Fake.X"]["kind"],
+                                 "Capability")
+
+
     def test_unknown_operand_kind_is_rejected(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["operands"][0]["kind"] = "NotARealKind"
