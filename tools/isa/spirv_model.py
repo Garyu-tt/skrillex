@@ -38,6 +38,14 @@ class SpirvFormatError(ValueError):
     """Raised when a source lock or SPIR-V grammar violates the contract."""
 
 
+def _diagnostic_label(value: str, limit: int = 64) -> str:
+    prefix = value[:limit]
+    rendered = prefix if prefix.isprintable() else repr(prefix)
+    if len(value) > limit:
+        rendered += f"... ({len(value)} characters)"
+    return rendered
+
+
 def _reject_json_constant(value: str) -> None:
     raise SpirvFormatError(f"non-standard JSON constant is not allowed: {value}")
 
@@ -388,7 +396,7 @@ def _normalize_enumerant(
     name = _require_string(enumerant["enumerant"], f"{where}.enumerant")
     aliases = _optional_string_list(enumerant, "aliases", where)
     if name in aliases:
-        rendered = name if name.isprintable() else repr(name)
+        rendered = _diagnostic_label(name)
         raise SpirvFormatError(f"{where}.aliases repeats canonical name {rendered}")
     raw_value, numeric_value = _numeric_enumerant(enumerant["value"], f"{where}.value")
     parameters = (
@@ -430,7 +438,7 @@ def _normalize_operand_kind(
     )
     category = _require_string(operand_kind["category"], f"{where}.category")
     if category not in _OPERAND_CATEGORIES:
-        rendered = category if category.isprintable() else repr(category)
+        rendered = _diagnostic_label(category)
         raise SpirvFormatError(f"{where}.category is unknown: {rendered}")
     kind = _require_string(operand_kind["kind"], f"{where}.kind")
     bases = (
@@ -488,7 +496,7 @@ def _normalize_instruction(
     opname = _require_string(instruction["opname"], f"{where}.opname")
     aliases = _optional_string_list(instruction, "aliases", where)
     if opname in aliases:
-        rendered = opname if opname.isprintable() else repr(opname)
+        rendered = _diagnostic_label(opname)
         raise SpirvFormatError(f"{where}.aliases repeats canonical name {rendered}")
     opcode = _require_integer(instruction["opcode"], f"{where}.opcode", 0xFFFF)
     operands = (
@@ -527,6 +535,27 @@ def _register_aliases(
                 f"{where}: name or alias {name!r} collides with {previous['id']}"
             )
         registry[name] = target
+
+
+def _validate_capabilities(values: list[str], capability_names: set[str], where: str) -> None:
+    # Normalization has already rejected duplicate names in values.
+    unknown: list[str] = []
+    unknown_count = 0
+    for name in values:
+        if name in capability_names:
+            continue
+        unknown_count += 1
+        if len(unknown) < 8 or name < unknown[-1]:
+            insort(unknown, name)
+            if len(unknown) > 8:
+                unknown.pop()
+    if not unknown:
+        return
+
+    rendered = [_diagnostic_label(name, 64) for name in unknown]
+    if unknown_count > len(unknown):
+        rendered.append(f"... ({unknown_count - len(unknown)} more values)")
+    raise SpirvFormatError(f"{_diagnostic_label(where, 128)}: unknown capabilities: {', '.join(rendered)}")
 
 
 def normalize_grammar(
@@ -659,13 +688,17 @@ def normalize_grammar(
     def validate_descriptor(descriptor: dict[str, object], where: str) -> None:
         kind = str(descriptor["kind"])
         if kind not in kind_by_name:
-            raise SpirvFormatError(f"{where}: unknown operand kind {kind}")
+            raise SpirvFormatError(
+                f"{_diagnostic_label(where, 128)}: unknown operand kind {_diagnostic_label(kind)}"
+            )
 
     for operand_kind in operand_kinds:
         kind = str(operand_kind["kind"])
         for index, base in enumerate(operand_kind["bases"]):  # type: ignore[union-attr]
             if base not in kind_by_name:
-                raise SpirvFormatError(f"operand kind {kind}.bases[{index}]: unknown kind {base}")
+                raise SpirvFormatError(
+                    f"operand kind {_diagnostic_label(kind)}.bases[{index}]: unknown kind {_diagnostic_label(base)}"
+                )
         for enumerant in operand_kind["enumerants"]:  # type: ignore[union-attr]
             for index, parameter in enumerate(enumerant["parameters"]):
                 validate_descriptor(
@@ -680,9 +713,7 @@ def normalize_grammar(
         raise SpirvFormatError("operand kind Capability is required")
 
     def validate_capabilities(values: list[str], where: str) -> None:
-        unknown = sorted(set(values) - capability_names)
-        if unknown:
-            raise SpirvFormatError(f"{where}: unknown capabilities: {', '.join(unknown)}")
+        _validate_capabilities(values, capability_names, where)
 
     for instruction in instructions:
         validate_capabilities(

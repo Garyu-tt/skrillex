@@ -68,6 +68,50 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+
+    def test_unknown_capability_diagnostics_are_bounded(self) -> None:
+        for target in ("instruction", "enumerant"):
+            for names in (["z", "a", "Shader"], ["Shader", "x\nline", "\u202e", "日本語"]):
+                raw = copy.deepcopy(self.raw)
+                if target == "instruction":
+                    item = raw["instructions"][1]
+                    item["opname"] = "Op\nBad"
+                    where = item["opname"] + ".capabilities"
+                else:
+                    kind = next(value for value in raw["operand_kinds"] if value["kind"] == "MemoryAccess")
+                    item = kind["enumerants"][1]
+                    item["enumerant"] = "Volatile\u202e"
+                    where = kind["kind"] + "." + item["enumerant"] + ".capabilities"
+                item["capabilities"] = names
+                expected = ", ".join(name if name.isprintable() else repr(name) for name in sorted(set(names) - {"Shader"}))
+                with self.subTest(target=target, names=names), self.assertRaises(SpirvFormatError) as error:
+                    normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                self.assertEqual(str(error.exception), f"{where!r}: unknown capabilities: {expected}")
+                self.assertTrue(str(error.exception).isprintable())
+                item["capabilities"] = ["Shader"]
+                normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
+            for reverse in (False, True):
+                raw = copy.deepcopy(self.raw)
+                if target == "instruction":
+                    item = raw["instructions"][1]
+                    item["opname"] = "Op" + "\n" * 200
+                else:
+                    kind = next(value for value in raw["operand_kinds"] if value["kind"] == "MemoryAccess")
+                    item = kind["enumerants"][1]
+                    item["enumerant"] = "Volatile" + "\n" * 200
+                names = ["z" + str(i) for i in range(12)] + ["a" + "\n" * 200, "Shader"]
+                item["capabilities"] = list(reversed(names)) if reverse else names
+                with self.subTest(target=target, reverse=reverse), self.assertRaises(SpirvFormatError) as error:
+                    normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                message = str(error.exception)
+                self.assertTrue(message.isprintable())
+                self.assertLess(len(message), 1000)
+                self.assertIn("(201 characters)", message)
+                self.assertIn("z0, z1, z10, z11, z2, z3, z4, ... (5 more values)", message)
+                item["capabilities"] = ["Shader"]
+                normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
     def test_core_magic_number_must_match_spirv(self) -> None:
         for value in (0, 0x03022307, 0x07230202, 0x07230204, 0xffffffff,
                       "0x03022307", "0x07230204", "0"):
@@ -333,6 +377,49 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(catalog["enumerant_name_index"]["Capability.Fake.X"]["kind"],
                                  "Capability")
 
+    def test_unknown_kind_diagnostics_are_bounded(self) -> None:
+        values = ["Ordinary", "日本語", "x\nline", "\u202e"]
+        values.extend(char * size for char in ("a", "\n", "😀") for size in (63, 64, 65, 127, 128, 129, 200))
+
+        def label(value, limit):
+            prefix = value[:limit]
+            rendered = prefix if prefix.isprintable() else repr(prefix)
+            return rendered if len(value) <= limit else rendered + f"... ({len(value)} characters)"
+
+        for value in values:
+            for target in ("operand", "opname", "base", "composite", "parameter", "enumerant"):
+                raw = copy.deepcopy(self.raw)
+                instruction = raw["instructions"][1]
+                composite = raw["operand_kinds"][-1]
+                enumerant = raw["operand_kinds"][4]["enumerants"][1]
+                if target in ("operand", "opname"):
+                    if target == "opname":
+                        instruction["opname"] = value
+                    missing = value if target == "operand" else "Missing"
+                    instruction["operands"][0]["kind"] = missing
+                    where = f"{instruction['opname']}.operands[0]"
+                    expected = f"{label(where, 128)}: unknown operand kind {label(missing, 64)}"
+                elif target in ("base", "composite"):
+                    if target == "composite":
+                        composite["kind"] = value
+                    missing = value if target == "base" else "Missing"
+                    composite["bases"][0] = missing
+                    expected = f"operand kind {label(composite['kind'], 64)}.bases[0]: unknown kind {label(missing, 64)}"
+                else:
+                    if target == "enumerant":
+                        enumerant["enumerant"] = value
+                    missing = value if target == "parameter" else "Missing"
+                    enumerant["parameters"][0]["kind"] = missing
+                    where = f"MemoryAccess.{enumerant['enumerant']}.parameters[0]"
+                    expected = f"{label(where, 128)}: unknown operand kind {label(missing, 64)}"
+                with self.subTest(target=target, value=repr(value)):
+                    with self.assertRaises(SpirvFormatError) as error:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    message = str(error.exception)
+                    self.assertEqual(message, expected)
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+
     def test_unknown_operand_kind_is_rejected(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["operands"][0]["kind"] = "NotARealKind"
@@ -504,7 +591,9 @@ class SpirvGrammarTests(unittest.TestCase):
             _version("\ud800", "instruction.version")
 
     def test_category_and_canonical_alias_diagnostics_escape_controls(self) -> None:
-        for value in ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b", "Ordinary", "日本語"):
+        values = ["x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b", "Ordinary", "日本語"]
+        values.extend(char * size for char in ("a", "\n", "\U000e0001", "😀") for size in (63, 64, 65, 200))
+        for value in values:
             for target in ("category", "instruction", "enumerant"):
                 raw = copy.deepcopy(self.raw)
                 if target == "category":
@@ -522,7 +611,10 @@ class SpirvGrammarTests(unittest.TestCase):
                     with self.assertRaises(SpirvFormatError) as raised:
                         normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
                     message = str(raised.exception)
-                    expected = value if value.isprintable() else repr(value)
+                    prefix_value = value[:64]
+                    expected = prefix_value if prefix_value.isprintable() else repr(prefix_value)
+                    if len(value) > 64:
+                        expected += f"... ({len(value)} characters)"
                     self.assertEqual(message, prefix + expected)
                     self.assertTrue(message.isprintable())
                     message.encode("utf-8")
