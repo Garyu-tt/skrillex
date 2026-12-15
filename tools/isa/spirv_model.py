@@ -171,6 +171,8 @@ def _check_keys(
     optional: set[str],
     where: str,
 ) -> None:
+    if any(not isinstance(key, str) for key in value):
+        raise SpirvFormatError(f"{where} must contain only string keys")
     missing = sorted(required - value.keys())
     unexpected = sorted(value.keys() - required - optional)
     if missing:
@@ -697,10 +699,12 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
             f"{path}.grammar_path must select the unified core grammar, not an extended set"
         )
     _require_string(lock["url"], f"{path}.url")
+    _require_unicode_scalars(lock, str(path))
     return dict(lock)
 
 
 def build_catalog(headers_root: Path, source: dict[str, object]) -> dict[str, object]:
+    source = require_source_lock(source, Path("source lock"))
     grammar_path = headers_root.joinpath(*PurePosixPath(str(source["grammar_path"])).parts)
     if not grammar_path.is_file():
         raise SpirvFormatError(f"SPIR-V core grammar not found: {grammar_path}")

@@ -68,6 +68,52 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_direct_source_lock_rejects_invalid_unicode_before_io(self) -> None:
+        from unittest.mock import patch
+
+        for value in ("\ud800", "\udfff", "x\ud800y", "\ud83d\ude00"):
+            with self.subTest(value=repr(value)):
+                source = {**self.source, "url": value}
+                with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")), patch.object(Path, "read_bytes", side_effect=AssertionError("unexpected read")):
+                    with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate"):
+                        build_catalog(Path("unused"), source)
+
+    def test_direct_source_lock_rejects_non_string_keys(self) -> None:
+        from unittest.mock import patch
+
+        for key in (None, 0, True, b"bad", ("bad",), 1.5):
+            for extra in ({}, {"unexpected": 1}):
+                source = {**self.source, **extra, key: 1}
+                with self.subTest(key=key, extra=extra):
+                    with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")), patch.object(Path, "read_bytes", side_effect=AssertionError("unexpected read")):
+                        with self.assertRaisesRegex(SpirvFormatError, "only string keys"):
+                            build_catalog(Path("unused"), source)
+
+    def test_build_catalog_rejects_invalid_source_before_file_inspection(self) -> None:
+        from unittest.mock import patch
+
+        invalid = [
+            {**self.source, "grammar_path": path}
+            for path in ("../outside.json", "/tmp/outside.json", "other.json", None, 1, "")
+        ]
+        invalid += [
+            {**self.source, key: value}
+            for key, value in (
+                ("revision", "x"), ("grammar_sha256", "x"), ("name", "other"),
+                ("license", "other"), ("url", ""), ("unexpected", 1),
+            )
+        ]
+        invalid += [
+            {key: value for key, value in self.source.items() if key != missing}
+            for missing in self.source
+        ]
+        with tempfile.TemporaryDirectory() as directory:
+            for source in invalid:
+                with self.subTest(source=source):
+                    with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")), patch.object(Path, "read_bytes", side_effect=AssertionError("unexpected read")):
+                        with self.assertRaises(SpirvFormatError):
+                            build_catalog(Path(directory), source)
+
     def test_unicode_walk_workspace_scales_with_depth(self) -> None:
         import tracemalloc
         from tools.isa.spirv_model import _require_unicode_scalars
