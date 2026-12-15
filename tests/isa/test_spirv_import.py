@@ -391,6 +391,22 @@ class SpirvGrammarTests(unittest.TestCase):
             _check_keys({1: 2}, set(), set(), "grammar")
 
 
+    def test_unexpected_field_selection_is_order_independent(self) -> None:
+        from tools.isa.spirv_model import _check_keys
+
+        keys = [f"key{i:06}" for i in range(10000)]
+        expected = ", ".join(keys[:8]) + ", ... (9992 more fields)"
+        for order in (keys, list(reversed(keys)), keys[::2] + keys[1::2]):
+            with self.subTest(first=order[0], second=order[1]):
+                value = {"required": 1, "optional": 2, **dict.fromkeys(order, 0)}
+                with self.assertRaises(SpirvFormatError) as raised:
+                    _check_keys(value, {"required"}, {"optional"}, "grammar")
+                self.assertEqual(str(raised.exception),
+                                 f"grammar has unexpected fields: {expected}")
+                del value["required"]
+                with self.assertRaisesRegex(SpirvFormatError, "missing fields: required$"):
+                    _check_keys(value, {"required"}, {"optional"}, "grammar")
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
