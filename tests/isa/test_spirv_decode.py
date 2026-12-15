@@ -102,5 +102,33 @@ class SpirvDecodeTests(unittest.TestCase):
             self.assertEqual(run(catalog, binary).returncode, 0)
 
 
+    def test_reader_refuses_inconsistent_descriptor_size_and_closes(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tools.isa.spirv_decode import _read_input
+
+        with TemporaryDirectory() as work:
+            path = Path(work) / "input"
+            data = b"0123456789"
+            path.write_bytes(data)
+            real_stat, real_close = os.fstat, os.close
+            for kind in ("catalog", "module"):
+                for reported_size in (len(data) - 1, len(data) + 1):
+                    with self.subTest(kind=kind, reported_size=reported_size):
+                        def inconsistent_stat(fd):
+                            actual = real_stat(fd)
+                            return SimpleNamespace(st_mode=actual.st_mode, st_size=reported_size)
+                        with patch("tools.isa.spirv_decode.os.fstat", side_effect=inconsistent_stat), \
+                             patch("tools.isa.spirv_decode.os.close", wraps=real_close) as close:
+                            with self.assertRaisesRegex(SpirvFormatError, "changed or was incompletely read"):
+                                _read_input(path, 32, kind)
+                            close.assert_called_once()
+                            fd = close.call_args.args[0]
+                            with self.assertRaises(OSError):
+                                real_stat(fd)
+                        self.assertEqual(path.read_bytes(), data)
+                        self.assertEqual(_read_input(path, 32, kind), data)
+
+
 if __name__ == "__main__":
     unittest.main()
