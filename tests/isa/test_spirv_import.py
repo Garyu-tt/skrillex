@@ -639,26 +639,36 @@ class SpirvGrammarTests(unittest.TestCase):
 
             # Both metadata snapshots agree; the actual read distinguishes the cases.
             fdopen, close = os.fdopen, os.close
-            reads, acquired, closed = [], [], []
+            reads, acquired, closed, events = [], [], [], []
+            test_case = self
 
             class ReadWitness:
                 def __init__(self, fd, *args, **kwargs):
+                    test_case.assertIs(kwargs.get("closefd"), False)
                     acquired.append(fd)
+                    self.fd = fd
                     self.stream = fdopen(fd, *args, **kwargs)
 
                 def __enter__(self):
                     self.stream.__enter__()
+                    events.append("enter")
                     return self
 
                 def read(self, size=-1):
                     reads.append(size)
+                    events.append("read")
                     return self.stream.read(size)
 
                 def __exit__(self, *args):
-                    return self.stream.__exit__(*args)
+                    result = self.stream.__exit__(*args)
+                    test_case.assertTrue(self.stream.closed)
+                    original(self.fd)  # The descriptor still belongs to the caller.
+                    events.append("exit")
+                    return result
 
             def close_witness(fd):
                 closed.append(fd)
+                events.append("close")
                 close(fd)
 
             for size in (32, 33):
@@ -668,6 +678,7 @@ class SpirvGrammarTests(unittest.TestCase):
                     reads.clear()
                     acquired.clear()
                     closed.clear()
+                    events.clear()
                     with patch.object(Path, "stat", stale_path), patch(
                         "tools.isa.spirv_model.os.fstat", side_effect=stale_size
                     ), patch.object(os, "fdopen", side_effect=ReadWitness), patch.object(
@@ -681,6 +692,7 @@ class SpirvGrammarTests(unittest.TestCase):
                     self.assertEqual(reads, [33])
                     self.assertEqual(len(acquired), 1)
                     self.assertEqual(closed, acquired)
+                    self.assertEqual(events, ["enter", "read", "exit", "close"])
                     with self.assertRaises(OSError):
                         original(acquired[0])
                     self.assertEqual(path.read_bytes(), payload)
