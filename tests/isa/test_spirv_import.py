@@ -1375,6 +1375,71 @@ class SpirvRegularJsonTests(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), data)
                     self.assertEqual(load_json(path), {"valid": True})
 
+    def test_json_read_and_stream_cleanup_errors(self) -> None:
+        import os
+        from unittest.mock import patch
+        from tools.isa.spirv_model import MAX_JSON_BYTES, load_json
+
+        for mode in ("distinct", "same", "normal"):
+            for descriptor_failure in (False, True):
+                with self.subTest(mode=mode, descriptor_failure=descriptor_failure), tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / "grammar.json"
+                    original = b'{"valid":true}'
+                    path.write_bytes(original)
+                    primary = OSError("injected read failure")
+                    fdopen, close = os.fdopen, os.close
+                    acquired, closed, exited, counts = [], [], [], []
+
+                    class Stream:
+                        def __init__(self, fd, *args, **kwargs):
+                            self.stream = fdopen(fd, *args, **kwargs)
+                            acquired.append(fd)
+
+                        def __enter__(self):
+                            return self
+
+                        def read(self, count):
+                            counts.append(count)
+                            raise primary
+
+                        def __exit__(self, exc_type, exc, tb):
+                            exited.append(exc)
+                            self.stream.close()
+                            if mode == "distinct":
+                                raise OSError("injected stream failure")
+                            if mode == "same":
+                                raise exc
+                            return False
+
+                    def close_descriptor(fd):
+                        closed.append(fd)
+                        close(fd)
+                        if descriptor_failure:
+                            raise OSError("injected descriptor failure")
+
+                    with patch.object(os, "fdopen", side_effect=Stream), patch.object(os, "close", side_effect=close_descriptor):
+                        with self.assertRaises(SpirvFormatError) as failure:
+                            load_json(path)
+                    error = failure.exception
+                    self.assertIn("injected read failure", str(error))
+                    if descriptor_failure:
+                        self.assertIn("JSON descriptor cleanup failed: injected descriptor failure", str(error))
+                        error = error.__cause__
+                    if mode == "distinct":
+                        self.assertIn("JSON stream cleanup failed: injected stream failure", str(error))
+                        self.assertIs(error.__cause__, primary)
+                    else:
+                        self.assertNotIn("JSON stream cleanup failed", str(error))
+                        self.assertIs(error if descriptor_failure else error.__cause__, primary)
+                    self.assertEqual(counts, [MAX_JSON_BYTES + 1])
+                    self.assertEqual(exited, [primary])
+                    self.assertEqual(len(acquired), 1)
+                    self.assertEqual(closed, acquired)
+                    with self.assertRaises(OSError):
+                        os.fstat(acquired[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(load_json(path), {"valid": True})
+
     def test_json_descriptor_cleanup_on_failure_and_recovery(self) -> None:
         import errno
         import os
