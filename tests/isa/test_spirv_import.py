@@ -1661,6 +1661,36 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
                 counts = validate_support(self.catalog, support, root)
                 self.assertEqual(counts["decode"]["partial"], 1)
 
+    def test_evidence_path_io_errors_are_bounded(self) -> None:
+        import errno
+        from unittest.mock import patch
+        from tools.isa.spirv_coverage import _evidence
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "valid.txt").write_text("evidence", encoding="utf-8")
+            where = "spirv:opcode:5.decode"
+            relative = "x" * 200
+            expected = (f"{where}: evidence path cannot be inspected: "
+                        + relative[:64] + "... (200 characters)")
+            for kind in ("test", "code"):
+                for method in ("resolve", "is_file"):
+                    for code in (errno.EACCES, errno.ENAMETOOLONG):
+                        with self.subTest(kind=kind, method=method, code=code):
+                            failure = OSError(code, "private details", str(root / relative))
+                            with patch.object(Path, method, side_effect=failure):
+                                with self.assertRaises(SpirvFormatError) as caught:
+                                    _evidence([kind + ":" + relative + "::fixture"], where, root)
+                            self.assertEqual(str(caught.exception), expected)
+                            self.assertIs(caught.exception.__cause__, failure)
+                            self.assertEqual(
+                                _evidence([kind + ":valid.txt"], where, root), [kind + ":valid.txt"]
+                            )
+                with self.assertRaisesRegex(SpirvFormatError, "evidence path does not exist"):
+                    _evidence([kind + ":missing.txt"], where, root)
+                with self.assertRaisesRegex(SpirvFormatError, "evidence path escapes the repository"):
+                    _evidence([kind + ":../outside.txt"], where, root)
+
     def test_evidence_path_cannot_escape_repository(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {
