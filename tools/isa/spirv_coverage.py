@@ -423,11 +423,25 @@ def summary_matches(target: Path, rendered: bytes) -> bool:
     def opener(path, flags):
         return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
 
+    def snapshot(info):
+        return (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
+
     with open(target, "rb", opener=opener) as stream:
         current = os.fstat(stream.fileno())
         if not stat.S_ISREG(current.st_mode) or current.st_size != len(rendered):
             return False
-        return stream.read(len(rendered) + 1) == rendered
+        if stream.read(len(rendered) + 1) != rendered:
+            return False
+        after = os.fstat(stream.fileno())
+        if not stat.S_ISREG(after.st_mode) or snapshot(after) != snapshot(current):
+            return False
+        # Check the name still refers to the same stable file. Follow regular
+        # symlinks as before; a vanished or replaced target is stale evidence.
+        try:
+            named = target.stat()
+        except FileNotFoundError:
+            return False
+        return stat.S_ISREG(named.st_mode) and snapshot(named) == snapshot(after)
 
 
 def main(argv: list[str] | None = None) -> int:
