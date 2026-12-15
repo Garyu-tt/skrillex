@@ -492,8 +492,16 @@ def _register_aliases(
     for name in [canonical, *aliases]:
         previous = registry.get(name)
         if previous is not None:
+            label = repr(name[:64])
+            if len(name) > 64:
+                label += f"... ({len(name)} characters)"
+            identifier = str(previous["id"])
+            prefix = identifier[:64]
+            previous_label = prefix if prefix.isprintable() else repr(prefix)
+            if len(identifier) > 64:
+                previous_label += f"... ({len(identifier)} characters)"
             raise SpirvFormatError(
-                f"{where}: name or alias {name!r} collides with {previous['id']}"
+                f"{where}: name or alias {label} collides with {previous_label}"
             )
         registry[name] = target
 
