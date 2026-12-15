@@ -1689,6 +1689,65 @@ class JsonStreamCleanupTests(unittest.TestCase):
                     path.write_bytes(b'{"x":1}')
                     self.assertEqual(model.load_json(path), {"x": 1})
 
+    def test_json_metadata_drift_never_reaches_parser(self) -> None:
+        import errno
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tools.isa import spirv_model as model
+
+        fields = ("st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        for phase in ("opened", "finished", "pathname"):
+            for field in fields:
+                with self.subTest(phase=phase, field=field), tempfile.TemporaryDirectory() as root:
+                    path = Path(root) / "input.json"
+                    payload = b'{"x":1}'
+                    path.write_bytes(payload)
+                    real_stat, real_fstat, real_close = Path.stat, os.fstat, os.close
+                    path_calls, fd_calls, closed = [], [], []
+
+                    def drift(info):
+                        values = {name: getattr(info, name) for name in fields}
+                        values[field] += 1
+                        return SimpleNamespace(**values)
+
+                    def stat_path(target, *args, **kwargs):
+                        info = real_stat(target, *args, **kwargs)
+                        if target == path:
+                            path_calls.append(target)
+                            if phase == "pathname" and len(path_calls) == 2:
+                                return drift(info)
+                        return info
+
+                    def fstat_fd(fd):
+                        info = real_fstat(fd)
+                        fd_calls.append(fd)
+                        if (phase, len(fd_calls)) in (("opened", 1), ("finished", 2)):
+                            return drift(info)
+                        return info
+
+                    def close_fd(fd):
+                        real_close(fd)
+                        closed.append(fd)
+
+                    diagnostic = {"opened": "pathname changed before read", "finished": "file changed during read",
+                                  "pathname": "pathname changed during read"}[phase]
+                    with patch.object(Path, "stat", stat_path), patch.object(os, "fstat", fstat_fd), patch.object(
+                        os, "close", close_fd
+                    ), patch.object(model, "parse_json_bytes", wraps=model.parse_json_bytes) as parser:
+                        with self.assertRaisesRegex(model.SpirvFormatError, diagnostic):
+                            model.load_json(path)
+                        parser.assert_not_called()
+                    self.assertEqual(len(path_calls), 2 if phase == "pathname" else 1)
+                    self.assertEqual(len(fd_calls), 1 if phase == "opened" else 2)
+                    self.assertEqual(closed, [fd_calls[0]])
+                    self.assertTrue(all(fd == closed[0] for fd in fd_calls))
+                    with self.assertRaises(OSError) as error:
+                        real_fstat(closed[0])
+                    self.assertEqual(error.exception.errno, errno.EBADF)
+                    self.assertEqual(path.read_bytes(), payload)
+                    self.assertEqual(model.load_json(path), {"x": 1})
+
 
 if __name__ == "__main__":
     unittest.main()
