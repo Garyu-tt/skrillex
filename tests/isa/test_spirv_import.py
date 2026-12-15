@@ -68,6 +68,29 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_direct_grammar_rejects_surrogate_keys_before_diagnostics(self) -> None:
+        digest = str(self.source["grammar_sha256"])
+        paths = [(), ("instruction_printing_class", 1), ("instructions", 1),
+                 ("instructions", 1, "operands", 2), ("operand_kinds", 4),
+                 ("operand_kinds", 4, "enumerants", 1)]
+        for path in paths:
+            for key in ("\ud800", "\udfff", "x\ud800y", "\ud83d\ude00"):
+                with self.subTest(path=path, key=repr(key)):
+                    raw = copy.deepcopy(self.raw)
+                    target = raw
+                    for part in path:
+                        target = target[part]
+                    target[key] = 1
+                    with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate") as error:
+                        normalize_grammar(raw, self.source, digest)
+                    str(error.exception).encode("utf-8")
+        for key in ("é", "\U0001f600"):
+            raw = {**self.raw, key: 1}
+            with self.assertRaisesRegex(SpirvFormatError, "unexpected fields") as error:
+                normalize_grammar(raw, self.source, digest)
+            self.assertIn(key.encode("utf-8"), str(error.exception).encode("utf-8"))
+        self.assertEqual(normalize_grammar(self.raw, self.source, digest), self.catalog)
+
     def test_direct_grammar_rejects_unpaired_unicode_scalars(self) -> None:
         digest = str(self.source["grammar_sha256"])
         paths = [
