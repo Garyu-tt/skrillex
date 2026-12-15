@@ -68,6 +68,50 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+
+    def test_unknown_capability_diagnostics_are_bounded(self) -> None:
+        for target in ("instruction", "enumerant"):
+            for names in (["z", "a", "Shader"], ["Shader", "x\nline", "\u202e", "日本語"]):
+                raw = copy.deepcopy(self.raw)
+                if target == "instruction":
+                    item = raw["instructions"][1]
+                    item["opname"] = "Op\nBad"
+                    where = item["opname"] + ".capabilities"
+                else:
+                    kind = next(value for value in raw["operand_kinds"] if value["kind"] == "MemoryAccess")
+                    item = kind["enumerants"][1]
+                    item["enumerant"] = "Volatile\u202e"
+                    where = kind["kind"] + "." + item["enumerant"] + ".capabilities"
+                item["capabilities"] = names
+                expected = ", ".join(name if name.isprintable() else repr(name) for name in sorted(set(names) - {"Shader"}))
+                with self.subTest(target=target, names=names), self.assertRaises(SpirvFormatError) as error:
+                    normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                self.assertEqual(str(error.exception), f"{where!r}: unknown capabilities: {expected}")
+                self.assertTrue(str(error.exception).isprintable())
+                item["capabilities"] = ["Shader"]
+                normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
+            for reverse in (False, True):
+                raw = copy.deepcopy(self.raw)
+                if target == "instruction":
+                    item = raw["instructions"][1]
+                    item["opname"] = "Op" + "\n" * 200
+                else:
+                    kind = next(value for value in raw["operand_kinds"] if value["kind"] == "MemoryAccess")
+                    item = kind["enumerants"][1]
+                    item["enumerant"] = "Volatile" + "\n" * 200
+                names = ["z" + str(i) for i in range(12)] + ["a" + "\n" * 200, "Shader"]
+                item["capabilities"] = list(reversed(names)) if reverse else names
+                with self.subTest(target=target, reverse=reverse), self.assertRaises(SpirvFormatError) as error:
+                    normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                message = str(error.exception)
+                self.assertTrue(message.isprintable())
+                self.assertLess(len(message), 1000)
+                self.assertIn("(201 characters)", message)
+                self.assertIn("z0, z1, z10, z11, z2, z3, z4, ... (5 more values)", message)
+                item["capabilities"] = ["Shader"]
+                normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
     def test_core_magic_number_must_match_spirv(self) -> None:
         for value in (0, 0x03022307, 0x07230202, 0x07230204, 0xffffffff,
                       "0x03022307", "0x07230204", "0"):
