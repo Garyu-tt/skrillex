@@ -464,5 +464,33 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
 
+    def test_instruction_count_limit_counts_instructions_not_words(self):
+        # Fixed contract, independent of the decoder's limit constant.
+        limit = 100_000
+        opcodes = {19: ("spirv:opcode:19", "OpTypeVoid")}
+        for prefix, order in (("<", "little"), (">", "big")):
+            with self.subTest(order=order):
+                # Two words per instruction: the instruction budget is not a word budget.
+                record = struct.pack(prefix + "II", 0x00020013, 1)
+                header = module(prefix=prefix)
+                data = header + record * limit
+                decoded = decode_module(data, opcodes)
+                self.assertEqual(decoded.byte_order, order)
+                self.assertEqual(len(decoded.instructions), limit)
+                self.assertEqual(decoded.instructions[0].byte_offset, 20)
+                last = decoded.instructions[-1]
+                self.assertEqual((last.byte_offset, last.word_count, last.opcode,
+                                  last.catalog_id, last.opname, last.operand_words),
+                                 (20 + 8 * (limit - 1), 2, 19,
+                                  "spirv:opcode:19", "OpTypeVoid", (1,)))
+                del decoded
+                with self.assertRaisesRegex(SpirvFormatError, "instruction limit"):
+                    decode_module(data + record, opcodes)
+                # At limit - 1, framing errors still win over the budget check.
+                invalid = header + record * (limit - 1) + struct.pack(prefix + "I", 19)
+                with self.assertRaisesRegex(SpirvFormatError, "invalid instruction word count"):
+                    decode_module(invalid, opcodes)
+
+
 if __name__ == "__main__":
     unittest.main()
