@@ -164,6 +164,14 @@ if ! printf '%s\n' "$entry_symbols" |
     exit 1
 fi
 
+# A zero-valued symbol alone does not certify the ELF header entry address.
+elf_header=$(LC_ALL=C "$readelf" -hW "$out/$image.elf")
+if ! printf '%s\n' "$elf_header" |
+     grep -Eq '^[[:space:]]*Entry point address:[[:space:]]*0x0+[[:space:]]*$'; then
+    echo "freestanding runtime ELF header entry is not fixed at offset zero" >&2
+    exit 1
+fi
+
 relocations=$("$readelf" -rW "$out/$image.elf")
 if printf '%s\n' "$relocations" |
    grep -Eq 'R_AARCH64_[A-Z0-9_]+'; then
