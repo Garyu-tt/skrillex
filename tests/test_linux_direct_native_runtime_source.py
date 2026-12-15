@@ -280,13 +280,16 @@ case "${0##*/}" in
         linked-bin) ln -s "$TARGET" "$last" ;;
         hardlinked-bin) ln "$TARGET" "$last" ;;
         fifo-bin) mkfifo "$last" ;;
-        staged-receipt-link|staged-receipt-file|staged-receipt-fifo)
+        staged-receipt-*)
           dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null
-          receipt="$(dirname "$last")/SHA256SUMS.linux-direct.txt"
+          receipt="$(dirname "$last")/$RECEIPT"
           case "$SCENARIO" in
             staged-receipt-link) ln -s "$TARGET" "$receipt" ;;
             staged-receipt-file) printf stale > "$receipt" ;;
             staged-receipt-fifo) mkfifo "$receipt" ;;
+            staged-receipt-hardlink) ln "$TARGET" "$receipt" ;;
+            staged-receipt-dangling) ln -s "$TARGET.absent" "$receipt" ;;
+            staged-receipt-dir) mkdir "$receipt" ;;
           esac ;;
         *) dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
       esac ;;
@@ -298,61 +301,73 @@ esac
                 tool = directory / name
                 tool.symlink_to(stub)
                 env[name.upper()] = str(tool)
-            out = directory / 'output [with space]'
-            out.mkdir()
-            image = 'linux-direct-elf4'
-            old = {image+'.elf': b'previous elf', image+'.map': b'previous map',
-                   image+'.bin': b'X'*2097152, 'SHA256SUMS.linux-direct.txt': b'previous receipt'}
             target = directory / 'external-target'
             target.write_bytes(b'Z'*2097152)
             env['TARGET'] = str(target)
-            for scenario in ('missing-elf', 'missing-bin', 'undersize', 'oversize', 'huge-bin',
-                             'linked-elf', 'linked-map', 'linked-bin', 'fifo-bin',
-                             'hardlinked-elf', 'hardlinked-map', 'hardlinked-bin',
-                             'staged-receipt-link', 'staged-receipt-file', 'staged-receipt-fifo',
-                             'blocked-receipt', 'valid'):
-                with self.subTest(scenario=scenario):
-                    for name, data in old.items():
-                        (out/name).write_bytes(data)
-                    receipt = out/'SHA256SUMS.linux-direct.txt'
-                    if scenario == 'blocked-receipt':
-                        receipt.unlink()
-                        receipt.mkdir()
-                    result = subprocess.run(
-                        ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'), str(out)],
-                        env={**env, 'SCENARIO': scenario}, capture_output=True, text=True, timeout=15)
-                    if scenario == 'valid':
-                        self.assertEqual(result.returncode, 0, result.stderr)
-                        raw = (out/(image+'.bin')).read_bytes()
-                        self.assertEqual(raw, b'\0'*2097152)
-                        self.assertIn(sha256(raw).hexdigest(),
-                                      (out/'SHA256SUMS.linux-direct.txt').read_text())
-                    else:
-                        self.assertNotEqual(result.returncode, 0, result.stdout)
-                        if scenario in ('linked-elf', 'linked-map'):
-                            self.assertIn('compiler did not produce fresh ELF and map files', result.stderr)
-                        if scenario in ('missing-bin', 'linked-bin', 'fifo-bin'):
-                            self.assertIn('objcopy did not produce a fresh regular binary', result.stderr)
-                        if scenario.startswith('hardlinked-'):
-                            self.assertIn('nonexclusive staged runtime artifact', result.stderr)
-                        if scenario.startswith('staged-receipt-'):
-                            self.assertIn('staged runtime receipt already exists', result.stderr)
-                        if scenario == 'undersize':
-                            self.assertIn('raw runtime is 2097151 bytes', result.stderr)
-                        if scenario in ('oversize', 'huge-bin'):
-                            self.assertIn('raw runtime exceeds exact 2 MiB slot', result.stderr)
+            for variant, image in (
+                ('standard', 'linux-direct-elf4'),
+                ('progress', 'linux-direct-elf4-progress'),
+                ('cache-mmu', 'linux-direct-elf4-cache-v3'),
+                ('cache-native', 'linux-direct-elf4-native-v4'),
+                ('cache-native-fixed', 'linux-direct-elf4-native-fixed-cache'),
+            ):
+                out = directory / ('output [with space] ' + variant)
+                out.mkdir()
+                receipt_name = ('SHA256SUMS.linux-direct.txt' if variant == 'standard'
+                                else f'SHA256SUMS.{image}.txt')
+                old = {image+'.elf': b'previous elf', image+'.map': b'previous map',
+                       image+'.bin': b'X'*2097152, receipt_name: b'previous receipt'}
+                for scenario in ('missing-elf', 'missing-bin', 'undersize', 'oversize', 'huge-bin',
+                                 'linked-elf', 'linked-map', 'linked-bin', 'fifo-bin',
+                                 'hardlinked-elf', 'hardlinked-map', 'hardlinked-bin',
+                                 'staged-receipt-link', 'staged-receipt-file', 'staged-receipt-fifo',
+                                 'staged-receipt-hardlink', 'staged-receipt-dangling', 'staged-receipt-dir',
+                                 'blocked-receipt', 'valid'):
+                    with self.subTest(variant=variant, scenario=scenario):
                         for name, data in old.items():
-                            if scenario == 'blocked-receipt' and out/name == receipt:
-                                self.assertTrue(receipt.is_dir())
-                                self.assertIn('nonregular runtime publication destination', result.stderr)
-                            else:
-                                self.assertEqual((out/name).read_bytes(), data)
+                            (out/name).write_bytes(data)
+                        receipt = out/receipt_name
                         if scenario == 'blocked-receipt':
-                            receipt.rmdir()
-                            receipt.write_bytes(old[receipt.name])
-                    self.assertEqual(set(p.name for p in out.iterdir()), set(old))
-                    self.assertEqual(target.read_bytes(), b'Z'*2097152)
-                    self.assertEqual(target.stat().st_nlink, 1)
+                            receipt.unlink()
+                            receipt.mkdir()
+                        result = subprocess.run(
+                            ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'), str(out), variant],
+                            env={**env, 'SCENARIO': scenario, 'RECEIPT': receipt_name}, capture_output=True, text=True, timeout=15)
+                        if scenario == 'valid':
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                            raw = (out/(image+'.bin')).read_bytes()
+                            self.assertEqual(raw, b'\0'*2097152)
+                            prefix = '' if variant == 'standard' else f'variant {variant}\n'
+                            self.assertEqual((out/receipt_name).read_text(),
+                                             f'{prefix}image-bytes {len(raw)}\n'
+                                             f'image-sha256 {sha256(raw).hexdigest()}\n')
+                        else:
+                            self.assertNotEqual(result.returncode, 0, result.stdout)
+                            if scenario in ('linked-elf', 'linked-map'):
+                                self.assertIn('compiler did not produce fresh ELF and map files', result.stderr)
+                            if scenario in ('missing-bin', 'linked-bin', 'fifo-bin'):
+                                self.assertIn('objcopy did not produce a fresh regular binary', result.stderr)
+                            if scenario.startswith('hardlinked-'):
+                                self.assertIn('nonexclusive staged runtime artifact', result.stderr)
+                            if scenario.startswith('staged-receipt-'):
+                                self.assertIn('staged runtime receipt already exists', result.stderr)
+                            if scenario == 'undersize':
+                                self.assertIn('raw runtime is 2097151 bytes', result.stderr)
+                            if scenario in ('oversize', 'huge-bin'):
+                                self.assertIn('raw runtime exceeds exact 2 MiB slot', result.stderr)
+                            for name, data in old.items():
+                                if scenario == 'blocked-receipt' and out/name == receipt:
+                                    self.assertTrue(receipt.is_dir())
+                                    self.assertIn('nonregular runtime publication destination', result.stderr)
+                                else:
+                                    self.assertEqual((out/name).read_bytes(), data)
+                            if scenario == 'blocked-receipt':
+                                receipt.rmdir()
+                                receipt.write_bytes(old[receipt.name])
+                        self.assertEqual(set(p.name for p in out.iterdir()), set(old))
+                        self.assertEqual(target.read_bytes(), b'Z'*2097152)
+                        self.assertEqual(target.stat().st_nlink, 1)
+                        self.assertFalse(Path(str(target)+'.absent').exists())
 
 
 class LinuxDirectMissingMapTest(unittest.TestCase):
