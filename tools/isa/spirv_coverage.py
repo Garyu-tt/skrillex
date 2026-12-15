@@ -5,14 +5,15 @@
 from __future__ import annotations
 
 import argparse
+from bisect import insort
 from collections import Counter
 from pathlib import Path
 import sys
 
 try:
-    from .spirv_model import SpirvFormatError, load_json, require_source_lock
+    from .spirv_model import SpirvFormatError, _diagnostic_label, load_json, require_source_lock
 except ImportError:  # Direct execution: python tools/isa/spirv_coverage.py
-    from spirv_model import SpirvFormatError, load_json, require_source_lock  # type: ignore[no-redef]
+    from spirv_model import SpirvFormatError, _diagnostic_label, load_json, require_source_lock  # type: ignore[no-redef]
 
 
 STAGES = ("decode", "validation", "semantics", "translation", "verification")
@@ -60,6 +61,27 @@ def _evidence(value: object, where: str, repo_root: Path) -> list[str]:
             if not candidate.is_file():
                 raise SpirvFormatError(f"{where}: evidence path does not exist: {relative}")
     return result
+
+
+def _reject_unknown_instruction_ids(claims: dict[str, object], instructions: dict[str, dict[str, object]]) -> None:
+    # Keep only the eight smallest labels; count all unknown IDs without copying the input.
+    unknown: list[str] = []
+    count = 0
+    for instruction_id in claims:
+        if not isinstance(instruction_id, str):
+            raise SpirvFormatError("support.forms must contain only string instruction IDs")
+        if instruction_id in instructions:
+            continue
+        count += 1
+        if len(unknown) < 8 or instruction_id < unknown[-1]:
+            insort(unknown, instruction_id)
+            if len(unknown) > 8:
+                unknown.pop()
+    if count:
+        labels = [_diagnostic_label(instruction_id) for instruction_id in unknown]
+        if count > 8:
+            labels.append(f"... ({count - 8} more IDs)")
+        raise SpirvFormatError(f"support overlay references unknown instruction IDs: {', '.join(labels)}")
 
 
 def validate_support(
@@ -113,9 +135,7 @@ def validate_support(
         instructions[instruction_id] = instruction
 
     claims = _object(support.get("forms"), "support.forms")
-    unknown = sorted(set(claims) - set(instructions))
-    if unknown:
-        raise SpirvFormatError(f"support overlay references unknown instruction IDs: {', '.join(unknown)}")
+    _reject_unknown_instruction_ids(claims, instructions)
     counts = {stage: Counter({"missing": len(instructions)}) for stage in STAGES}
     for instruction_id, raw_claim in sorted(claims.items()):
         claim = _object(raw_claim, f"support.forms.{instruction_id}")

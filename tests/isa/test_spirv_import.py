@@ -1471,6 +1471,41 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "unknown instruction IDs"):
             validate_support(self.catalog, support, REPO_ROOT)
 
+    def test_unknown_instruction_id_diagnostics_are_bounded(self) -> None:
+        names = [f"{index:02d}-" + char * 200 for index, char in enumerate(("\n", "a", "\U000e0001", "😀") * 3)]
+
+        def render(value: str) -> str:
+            prefix = value[:64]
+            return (prefix if prefix.isprintable() else repr(prefix)) + f"... ({len(value)} characters)"
+
+        expected = "support overlay references unknown instruction IDs: " + ", ".join(
+            [*(render(name) for name in names[:8]), "... (4 more IDs)"]
+        )
+        known = self.catalog["instructions"][0]["id"]
+        for order in (names, list(reversed(names)), names[::2] + names[1::2]):
+            support = empty_support(str(self.source["grammar_sha256"]))
+            support["forms"] = dict.fromkeys([*order, known], {})
+            with self.subTest(order=order[0][:3]):
+                with self.assertRaises(SpirvFormatError) as caught:
+                    validate_support(self.catalog, support, REPO_ROOT)
+                self.assertEqual(str(caught.exception), expected)
+                self.assertTrue(str(caught.exception).isprintable())
+                str(caught.exception).encode("utf-8")
+
+        for bad in (0, None, ("a",)):
+            support = empty_support(str(self.source["grammar_sha256"]))
+            support["forms"] = {known: {}, bad: {}}
+            with self.subTest(bad=bad):
+                with self.assertRaisesRegex(SpirvFormatError, "only string instruction IDs"):
+                    validate_support(self.catalog, support, REPO_ROOT)
+
+        support = empty_support(str(self.source["grammar_sha256"]))
+        support["forms"] = {"spirv:opcode:999": {}}
+        with self.assertRaisesRegex(SpirvFormatError, "unknown instruction IDs: spirv:opcode:999$"):
+            validate_support(self.catalog, support, REPO_ROOT)
+        validate_support(self.catalog, empty_support(str(self.source["grammar_sha256"])), REPO_ROOT)
+
+
     def test_validation_without_decode_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {
