@@ -548,7 +548,9 @@ class SpirvGrammarTests(unittest.TestCase):
             _version("\ud800", "instruction.version")
 
     def test_category_and_canonical_alias_diagnostics_escape_controls(self) -> None:
-        for value in ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b", "Ordinary", "日本語"):
+        values = ["x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b", "Ordinary", "日本語"]
+        values.extend(char * size for char in ("a", "\n", "\U000e0001", "😀") for size in (63, 64, 65, 200))
+        for value in values:
             for target in ("category", "instruction", "enumerant"):
                 raw = copy.deepcopy(self.raw)
                 if target == "category":
@@ -566,7 +568,10 @@ class SpirvGrammarTests(unittest.TestCase):
                     with self.assertRaises(SpirvFormatError) as raised:
                         normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
                     message = str(raised.exception)
-                    expected = value if value.isprintable() else repr(value)
+                    prefix_value = value[:64]
+                    expected = prefix_value if prefix_value.isprintable() else repr(prefix_value)
+                    if len(value) > 64:
+                        expected += f"... ({len(value)} characters)"
                     self.assertEqual(message, prefix + expected)
                     self.assertTrue(message.isprintable())
                     message.encode("utf-8")
