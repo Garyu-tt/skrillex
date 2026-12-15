@@ -1,4 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+from contextlib import redirect_stdout, redirect_stderr
+from dataclasses import asdict
+import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -10,7 +14,7 @@ import unittest
 from unittest.mock import patch
 
 from tools.isa.spirv_decode import (MAGIC, MAX_CATALOG_BYTES, MAX_MODULE_BYTES,
-                                     _read_input, catalog_opcodes, decode_module)
+                                     _encode_module, _read_input, catalog_opcodes, decode_module, main)
 from tools.isa.spirv_model import SpirvFormatError
 
 
@@ -685,6 +689,43 @@ class SpirvDecodeLimitTests(unittest.TestCase):
                     decode_module(data[:-4], {})
                 with self.assertRaisesRegex(SpirvFormatError, "byte limit"):
                     decode_module(data + struct.pack(prefix + "I", 0x00010000), {})
+
+class SpirvOutputBudgetTests(unittest.TestCase):
+    def test_exact_ascii_output_limit(self):
+        for name in ("OpTypeVoid", "Op\U0001f600\n\"\\"):
+            with self.subTest(name=name):
+                decoded = decode_module(module(0x00010013),
+                                        {19: ("spirv:opcode:19", name)})
+                expected = json.dumps(asdict(decoded), ensure_ascii=True)
+                with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", len(expected)):
+                    self.assertEqual(_encode_module(decoded), expected)
+                with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", len(expected) - 1):
+                    with self.assertRaisesRegex(SpirvFormatError, "JSON output byte limit"):
+                        _encode_module(decoded)
+
+    def test_cli_refuses_output_amplification_without_partial_stdout(self):
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            catalog = root / "catalog.json"
+            binary = root / "module.spv"
+            name = "Op" + "x" * 1024
+            catalog.write_text(json.dumps({"instructions": [
+                {"opcode": 19, "id": "spirv:opcode:19", "opname": name}
+            ]}), encoding="utf-8")
+            binary.write_bytes(module(*([0x00010013] * 100)))
+            args = ["--catalog", str(catalog), str(binary)]
+            output, errors = io.StringIO(), io.StringIO()
+            with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", 4096):
+                with redirect_stdout(output), redirect_stderr(errors):
+                    self.assertEqual(main(args), 1)
+            self.assertEqual(output.getvalue(), "")
+            self.assertIn("JSON output byte limit", errors.getvalue())
+            output, errors = io.StringIO(), io.StringIO()
+            with redirect_stdout(output), redirect_stderr(errors):
+                self.assertEqual(main(args), 0)
+            self.assertEqual(errors.getvalue(), "")
+            self.assertEqual(len(json.loads(output.getvalue())["instructions"]), 100)
+
 
 if __name__ == "__main__":
     unittest.main()
