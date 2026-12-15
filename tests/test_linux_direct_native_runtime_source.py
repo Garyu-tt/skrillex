@@ -259,7 +259,12 @@ case "${0##*/}" in
         case "$arg" in -Map=*) : > "${arg#-Map=}";; esac
         last=$arg
       done
-      printf fresh > "$last" ;;
+      printf fresh > "$last"
+      if [ "$SCENARIO" = linked-elf ]; then
+        rm "$last"; ln -s "$TARGET" "$last"
+      elif [ "$SCENARIO" = linked-map ]; then
+        rm "${last%.elf}.map"; ln -s "$TARGET" "${last%.elf}.map"
+      fi ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
   readelf) : ;;
   objcopy) [ "$SCENARIO" != missing-bin ] || exit 0
@@ -268,6 +273,8 @@ case "${0##*/}" in
         undersize) dd if=/dev/zero of="$last" bs=1 count=0 seek=2097151 2>/dev/null ;;
         oversize) dd if=/dev/zero of="$last" bs=1 count=0 seek=2097153 2>/dev/null ;;
         huge-bin) dd if=/dev/zero of="$last" bs=1 count=0 seek=134217728 2>/dev/null ;;
+        linked-bin) ln -s "$TARGET" "$last" ;;
+        fifo-bin) mkfifo "$last" ;;
         *) dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
       esac ;;
 esac
@@ -283,7 +290,12 @@ esac
             image = 'linux-direct-elf4'
             old = {image+'.elf': b'previous elf', image+'.map': b'previous map',
                    image+'.bin': b'X'*2097152, 'SHA256SUMS.linux-direct.txt': b'previous receipt'}
-            for scenario in ('missing-elf', 'missing-bin', 'undersize', 'oversize', 'huge-bin', 'blocked-receipt', 'valid'):
+            target = directory / 'external-target'
+            target.write_bytes(b'Z'*2097152)
+            env['TARGET'] = str(target)
+            for scenario in ('missing-elf', 'missing-bin', 'undersize', 'oversize', 'huge-bin',
+                             'linked-elf', 'linked-map', 'linked-bin', 'fifo-bin',
+                             'blocked-receipt', 'valid'):
                 with self.subTest(scenario=scenario):
                     for name, data in old.items():
                         (out/name).write_bytes(data)
@@ -302,6 +314,10 @@ esac
                                       (out/'SHA256SUMS.linux-direct.txt').read_text())
                     else:
                         self.assertNotEqual(result.returncode, 0, result.stdout)
+                        if scenario in ('linked-elf', 'linked-map'):
+                            self.assertIn('compiler did not produce fresh ELF and map files', result.stderr)
+                        if scenario in ('missing-bin', 'linked-bin', 'fifo-bin'):
+                            self.assertIn('objcopy did not produce a fresh regular binary', result.stderr)
                         if scenario == 'undersize':
                             self.assertIn('raw runtime is 2097151 bytes', result.stderr)
                         if scenario in ('oversize', 'huge-bin'):
@@ -316,6 +332,7 @@ esac
                             receipt.rmdir()
                             receipt.write_bytes(old[receipt.name])
                     self.assertEqual(set(p.name for p in out.iterdir()), set(old))
+                    self.assertEqual(target.read_bytes(), b'Z'*2097152)
 
 
 class LinuxDirectMissingMapTest(unittest.TestCase):
