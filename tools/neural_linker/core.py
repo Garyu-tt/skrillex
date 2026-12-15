@@ -14,8 +14,10 @@ from dataclasses import dataclass, replace
 from functools import lru_cache
 from hashlib import sha256
 import json
+import os
 from pathlib import Path
 import re
+import stat
 from typing import Iterable, Sequence
 
 from tools.superopt.bitwise import (
@@ -389,7 +391,17 @@ def _reject_constant(value: str) -> None:
 def load_task_request(path: str | Path) -> LinkTaskRequest:
     source = Path(path)
     try:
-        data = source.read_bytes()
+        if not stat.S_ISREG(source.stat().st_mode):
+            raise LinkerError("link task must be a regular file")
+        flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+        descriptor = os.open(source, flags)
+        try:
+            if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+                raise LinkerError("link task must be a regular file")
+            with os.fdopen(descriptor, "rb", closefd=False) as stream:
+                data = stream.read(64 * 1024 + 1)
+        finally:
+            os.close(descriptor)
     except OSError as error:
         raise LinkerError(f"cannot read link task: {error}") from error
     if len(data) > 64 * 1024:
