@@ -222,17 +222,27 @@ def _check_keys(
 def _string_list(value: object, where: str) -> list[str]:
     items = _require_list(value, where)
     result = [_require_string(item, f"{where}[{index}]") for index, item in enumerate(items)]
-    duplicates = sorted(name for name, count in Counter(result).items() if count > 1)
+    # Retain only the eight smallest distinct duplicate names, plus their count.
+    duplicates: list[str] = []
+    duplicate_count = 0
+    for name, count in Counter(result).items():
+        if count <= 1:
+            continue
+        duplicate_count += 1
+        if len(duplicates) < 8 or name < duplicates[-1]:
+            insort(duplicates, name)
+            if len(duplicates) > 8:
+                duplicates.pop()
     if duplicates:
         rendered = []
-        for name in duplicates[:8]:
+        for name in duplicates:
             prefix = name[:64]
             label = prefix if prefix.isprintable() else repr(prefix)
             if len(name) > 64:
                 label += f"... ({len(name)} characters)"
             rendered.append(label)
-        if len(duplicates) > 8:
-            rendered.append(f"... ({len(duplicates) - 8} more values)")
+        if duplicate_count > 8:
+            rendered.append(f"... ({duplicate_count - 8} more values)")
         raise SpirvFormatError(f"{where} contains duplicates: {', '.join(rendered)}")
     return result
 
