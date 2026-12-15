@@ -237,6 +237,12 @@ def validate_support(
     return counts
 
 
+def _summary_count(value: object, where: str) -> int:
+    if type(value) is not int or value < 0:
+        raise SpirvFormatError(f"{where} counts must be non-negative integers")
+    return value
+
+
 def render_summary(
     catalog: dict[str, object],
     support: dict[str, object],
@@ -248,9 +254,11 @@ def render_summary(
     classes = _object(statistics["instruction_classes"], "statistics.instruction_classes")
     versions = _object(statistics["instruction_versions"], "statistics.instruction_versions")
     top_classes = sorted(
-        ((str(name), int(count)) for name, count in classes.items()),
+        ((str(name), _summary_count(count, "statistics.instruction_classes")) for name, count in classes.items()),
         key=lambda item: (-item[1], item[0]),
     )
+    version_counts = [(version, _summary_count(count, "statistics.instruction_versions"))
+                      for version, count in versions.items()]
     lines = [
         "# Generated SPIR-V core grammar inventory and coverage",
         "",
@@ -311,7 +319,7 @@ def render_summary(
             "|---|---:|",
         ]
     )
-    for version, count in sorted(versions.items(), key=lambda item: str(item[0])):
+    for version, count in sorted(version_counts, key=lambda item: str(item[0])):
         lines.append(f"| {version} | {count} |")
     lines.extend(
         [
