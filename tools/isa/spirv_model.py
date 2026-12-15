@@ -652,7 +652,7 @@ def normalize_grammar(
         for name, target in local_names.items():
             key = f"{kind}.{name}"
             if key in enumerant_name_index:
-                raise SpirvFormatError(f"duplicate qualified enumerant name: {key!r}")
+                raise SpirvFormatError(f"duplicate qualified enumerant name: {_diagnostic_label(key)}")
             enumerant_name_index[key] = target
 
     instructions = [
