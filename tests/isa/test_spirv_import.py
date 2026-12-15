@@ -1704,7 +1704,8 @@ class JsonStreamCleanupTests(unittest.TestCase):
                     payload = b'{"x":1}'
                     path.write_bytes(payload)
                     real_stat, real_fstat, real_close = Path.stat, os.fstat, os.close
-                    path_calls, fd_calls, closed = [], [], []
+                    real_fdopen = os.fdopen
+                    path_calls, fd_calls, closed, events = [], [], [], []
 
                     def drift(info):
                         values = {name: getattr(info, name) for name in fields}
@@ -1715,6 +1716,7 @@ class JsonStreamCleanupTests(unittest.TestCase):
                         info = real_stat(target, *args, **kwargs)
                         if target == path:
                             path_calls.append(target)
+                            events.append("pathname-stat")
                             if phase == "pathname" and len(path_calls) == 2:
                                 return drift(info)
                         return info
@@ -1722,6 +1724,7 @@ class JsonStreamCleanupTests(unittest.TestCase):
                     def fstat_fd(fd):
                         info = real_fstat(fd)
                         fd_calls.append(fd)
+                        events.append("descriptor-stat")
                         if (phase, len(fd_calls)) in (("opened", 1), ("finished", 2)):
                             return drift(info)
                         return info
@@ -1729,15 +1732,42 @@ class JsonStreamCleanupTests(unittest.TestCase):
                     def close_fd(fd):
                         real_close(fd)
                         closed.append(fd)
+                        events.append("descriptor-close")
+
+                    class Stream:
+                        def __init__(self, fd, *args, **kwargs):
+                            self.stream = real_fdopen(fd, *args, **kwargs)
+                            events.append("stream-open")
+
+                        def __enter__(self):
+                            self.stream.__enter__()
+                            return self
+
+                        def read(self, count):
+                            events.append("stream-read")
+                            return self.stream.read(count)
+
+                        def __exit__(self, *args):
+                            result = self.stream.__exit__(*args)
+                            events.append("stream-close")
+                            return result
 
                     diagnostic = {"opened": "pathname changed before read", "finished": "file changed during read",
                                   "pathname": "pathname changed during read"}[phase]
                     with patch.object(Path, "stat", stat_path), patch.object(os, "fstat", fstat_fd), patch.object(
                         os, "close", close_fd
-                    ), patch.object(model, "parse_json_bytes", wraps=model.parse_json_bytes) as parser:
+                    ), patch.object(os, "fdopen", side_effect=Stream), patch.object(
+                        model, "parse_json_bytes", wraps=model.parse_json_bytes
+                    ) as parser:
                         with self.assertRaisesRegex(model.SpirvFormatError, diagnostic):
                             model.load_json(path)
                         parser.assert_not_called()
+                    expected = ["pathname-stat", "descriptor-stat"]
+                    if phase != "opened":
+                        expected += ["stream-open", "stream-read", "stream-close", "descriptor-stat"]
+                    if phase == "pathname":
+                        expected.append("pathname-stat")
+                    self.assertEqual(events, expected + ["descriptor-close"])
                     self.assertEqual(len(path_calls), 2 if phase == "pathname" else 1)
                     self.assertEqual(len(fd_calls), 1 if phase == "opened" else 2)
                     self.assertEqual(closed, [fd_calls[0]])
