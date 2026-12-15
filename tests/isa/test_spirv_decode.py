@@ -609,12 +609,6 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), original)
                 self.assertEqual(_read_input(path, len(original), kind), original)
 
-
-def record(opcode):
-    return {"opcode": opcode, "id": f"spirv:opcode:{opcode}",
-            "opname": f"OpSynthetic{opcode}"}
-
-
     def test_input_reader_preserves_primary_and_cleanup_errors(self):
         for kind in ("catalog", "module"):
             for mode in ("read", "close", "both"):
@@ -652,8 +646,9 @@ def record(opcode):
                     self.assertEqual(path.read_bytes(), original)
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
-
-
+def record(opcode):
+    return {"opcode": opcode, "id": f"spirv:opcode:{opcode}",
+            "opname": f"OpSynthetic{opcode}"}
 
 class SpirvCatalogLimitTests(unittest.TestCase):
     def test_full_opcode_space_and_one_extra_record(self):
