@@ -1465,6 +1465,38 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output.read_bytes(), expected)
 
+    def test_coverage_invalid_state_diagnostic_is_bounded(self) -> None:
+        stages = ("decode", "validation", "semantics", "translation", "verification")
+        cases = [("ordinary-invalid", repr("ordinary-invalid")), ("", "''")]
+        for char in ("a", "\n", "\U000e0001", "😀"):
+            for size in (63, 64, 65, 200):
+                value = char * size
+                expected = repr(value[:64])
+                if size > 64:
+                    expected += f"... ({size} characters)"
+                cases.append((value, expected))
+        cases.extend((value, f"<{type(value).__name__}>") for value in (
+            None, True, 1, 1.5, ["x" * 10000], {"secret": "x" * 10000},
+        ))
+        support = empty_support(str(self.source["grammar_sha256"]))
+        claim = {stage: missing_stage() for stage in stages}
+        support["forms"] = {"spirv:opcode:5": claim}
+        baseline = validate_support(self.catalog, support, REPO_ROOT)
+        for stage in stages:
+            for index, (value, expected) in enumerate(cases):
+                with self.subTest(stage=stage, case=index):
+                    claim[stage] = {"state": value, "evidence": None}
+                    try:
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            validate_support(self.catalog, support, REPO_ROOT)
+                        self.assertEqual(str(caught.exception),
+                                         f"spirv:opcode:5.{stage}: invalid state {expected}")
+                        self.assertTrue(str(caught.exception).isprintable())
+                        str(caught.exception).encode("utf-8")
+                    finally:
+                        claim[stage] = missing_stage()
+                    self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), baseline)
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
