@@ -353,6 +353,33 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "contains duplicates: Alpha$"):
             normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
 
+    def test_duplicate_string_list_diagnostics_are_bounded(self) -> None:
+        from tools.isa.spirv_model import _string_list
+
+        for name in ("a" * 64, "a" * 65, "é" * 65, "\U0001f600" * 65,
+                     "\x1b" * 4096, "\u202e" * 4096):
+            with self.subTest(name=repr(name[:2]), length=len(name)):
+                prefix = name[:64]
+                label = prefix if prefix.isprintable() else repr(prefix)
+                if len(name) > 64:
+                    label += f"... ({len(name)} characters)"
+                with self.assertRaises(SpirvFormatError) as raised:
+                    _string_list([name, name], "items")
+                self.assertEqual(str(raised.exception), f"items contains duplicates: {label}")
+                self.assertNotIn("\x1b", str(raised.exception))
+                self.assertNotIn("\u202e", str(raised.exception))
+        for count in (8, 9, 40):
+            with self.subTest(count=count):
+                names = [f"name{i:02d}" for i in range(count)]
+                expected = ", ".join(names[:8])
+                if count > 8:
+                    expected += f", ... ({count - 8} more)"
+                with self.assertRaises(SpirvFormatError) as raised:
+                    _string_list(list(reversed(names)) * 2, "items")
+                self.assertEqual(str(raised.exception), f"items contains duplicates: {expected}")
+                self.assertEqual(_string_list(names, "items"), names)
+        self.assertEqual(_string_list(["z", "a"], "items"), ["z", "a"])
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
