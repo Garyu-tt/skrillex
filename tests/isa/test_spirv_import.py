@@ -446,6 +446,30 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertTrue(message.isprintable())
         self.assertEqual(_string_list(["a", "b"], "aliases"), ["a", "b"])
 
+    def test_unknown_operand_category_diagnostics_are_bounded(self) -> None:
+        from tools.isa.spirv_model import _normalize_operand_kind
+
+        cases = (
+            ("Unknown", "Unknown"),
+            ("x" * 64, "x" * 64),
+            ("x" * 65, "x" * 64 + "... (65 characters)"),
+            ("\n", repr("\n")),
+            ("\x1b" * 4096, repr("\x1b" * 64) + "... (4096 characters)"),
+            ("\U0001f600" * 65, "\U0001f600" * 64 + "... (65 characters)"),
+        )
+        for category, expected in cases:
+            with self.subTest(category=category[:5]):
+                with self.assertRaises(SpirvFormatError) as raised:
+                    _normalize_operand_kind({"category": category, "kind": "Example"}, 0, self.source)
+                message = str(raised.exception)
+                self.assertEqual(message, "operand_kinds[0].category is unknown: " + expected)
+                self.assertTrue(message.isprintable())
+        for category in ("Id", "Literal", "Composite", "BitEnum", "ValueEnum"):
+            raw = {"category": category, "kind": "Example"}
+            if category in ("BitEnum", "ValueEnum"):
+                raw["enumerants"] = []
+            self.assertEqual(_normalize_operand_kind(raw, 0, self.source)["category"], category)
+
     def test_invalid_integer_literal_diagnostics_are_bounded(self) -> None:
         from tools.isa.spirv_model import _numeric_enumerant
 
