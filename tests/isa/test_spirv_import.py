@@ -268,6 +268,29 @@ class SpirvGrammarTests(unittest.TestCase):
                         with self.assertRaisesRegex(SpirvFormatError, "only string keys"):
                             build_catalog(Path("unused"), source)
 
+    def test_source_name_diagnostic_bounds_before_file_inspection(self) -> None:
+        from unittest.mock import patch
+
+        with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")):
+            for char in ("a", "\n", "\U000e0001", "😀", "\ud800"):
+                for size in (1, 63, 64, 65, 100_000):
+                    value = char * size
+                    label = repr(value[:64])
+                    if size > 64:
+                        label += f"... ({size} characters)"
+                    with self.subTest(char=repr(char), size=size):
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            build_catalog(Path("unused"), {**self.source, "name": value})
+                        message = str(caught.exception)
+                        self.assertEqual(message, "source lock: unsupported source name " + label)
+                        self.assertTrue(message.isprintable())
+                        message.encode("utf-8")
+
+            for value in (None, False, 0, [], {}, ["x" * 100_000], {"x": "x" * 100_000}, ""):
+                with self.subTest(kind=type(value).__name__):
+                    with self.assertRaisesRegex(SpirvFormatError, r"source lock\.name must be a non-empty string"):
+                        build_catalog(Path("unused"), {**self.source, "name": value})
+
     def test_build_catalog_rejects_invalid_source_before_file_inspection(self) -> None:
         from unittest.mock import patch
 
