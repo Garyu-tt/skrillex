@@ -66,6 +66,59 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), original)
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
+    def test_input_reader_preserves_read_or_short_read_with_cleanup_failure(self):
+        for kind in ("catalog", "module"):
+            for mode in ("error", "short"):
+                with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abcd"
+                    path.write_bytes(original)
+                    fdopen, close = os.fdopen, os.close
+                    acquired, closed, requests = [], [], []
+                    primary = OSError("injected read failure")
+
+                    class InterruptedRead:
+                        def __init__(self, fd, *args, **kwargs):
+                            acquired.append(fd)
+                            self.stream = fdopen(fd, *args, **kwargs)
+
+                        def __enter__(self):
+                            return self
+
+                        def __exit__(self, *args):
+                            self.stream.close()
+
+                        def read(self, count):
+                            requests.append(count)
+                            if mode == "error":
+                                raise primary
+                            return self.stream.read(len(original) - 1)
+
+                    def fail_close(fd):
+                        closed.append(fd)
+                        close(fd)
+                        raise OSError("injected descriptor cleanup failure")
+
+                    reason = ("injected read failure" if mode == "error" else
+                              "changed or was incompletely read")
+                    with patch.object(os, "fdopen", side_effect=InterruptedRead), \
+                            patch.object(os, "close", side_effect=fail_close):
+                        with self.assertRaisesRegex(
+                                SpirvFormatError, reason + ".*descriptor cleanup failed: injected descriptor cleanup failure") as error:
+                            _read_input(path, len(original), kind)
+                    if mode == "error":
+                        self.assertIs(error.exception.__cause__, primary)
+                    else:
+                        self.assertIsInstance(error.exception.__cause__, SpirvFormatError)
+                        self.assertIn(reason, str(error.exception.__cause__))
+                    self.assertEqual(requests, [len(original) + 1])
+                    self.assertEqual(len(acquired), 1)
+                    self.assertEqual(closed, acquired)
+                    with self.assertRaises(OSError):
+                        os.fstat(acquired[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
     def test_cli_python_optimization_matches_parent(self):
         result = subprocess.run(
             python_command("-c", "import sys; print(sys.flags.optimize, sys.dont_write_bytecode)"),
