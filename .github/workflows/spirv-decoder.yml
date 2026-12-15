@@ -1,0 +1,30 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: SPIR-V decoder regression
+on:
+  pull_request:
+    paths:
+      - 'tools/isa/spirv_*.py'
+      - 'tests/isa/test_spirv_decode.py'
+      - 'tests/isa/fixtures/spirv-compute-empty.spvasm'
+      - '.github/workflows/spirv-decoder.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  decoder:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Install SPIRV-Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y spirv-tools
+          command -v spirv-as
+          command -v spirv-val
+      - name: Run decoder regressions
+        run: python3 -B -m unittest discover -s tests/isa -p 'test_spirv_decode.py'
+      - name: Run decoder regressions with Python assertions disabled
+        run: python3 -O -B -m unittest discover -s tests/isa -p 'test_spirv_decode.py'
