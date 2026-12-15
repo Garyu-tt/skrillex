@@ -599,5 +599,83 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertEqual(_read_input(path, len(original), kind), original)
 
 
+class SpirvDecodeLimitTests(unittest.TestCase):
+    def test_exact_instruction_limit_and_one_more(self):
+        for prefix in ("<", ">"):
+            with self.subTest(prefix=prefix):
+                word = struct.pack(prefix + "I", 0x0001CDEF)
+                data = module(prefix=prefix) + word * 100_000
+                result = decode_module(data, {})
+                self.assertEqual(len(result.instructions), 100_000)
+                self.assertEqual(result.instructions[-1].byte_offset, len(data) - 4)
+                self.assertEqual(result.instructions[-1].opcode, 0xCDEF)
+                with self.assertRaisesRegex(SpirvFormatError, "instruction limit"):
+                    decode_module(data + word, {})
+
+    def test_exact_module_byte_limit_and_maximum_word_count(self):
+        for prefix in ("<", ">"):
+            with self.subTest(prefix=prefix):
+                # 16 maximum-size instructions and one 11-word instruction,
+                # plus the five-word header, occupy exactly 4 MiB.
+                large = (struct.pack(prefix + "I", 0xFFFFCDEF)
+                         + b"\0" * (4 * 65533)
+                         + struct.pack(prefix + "I", 0xFEDCBA98))
+                tail = struct.pack(prefix + "11I", 0x000B1234, *range(10))
+                data = module(prefix=prefix) + large * 16 + tail
+                self.assertEqual(len(data), 4 * 1024 * 1024)
+                result = decode_module(data, {})
+                self.assertEqual(len(result.instructions), 17)
+                for i, instruction in enumerate(result.instructions[:-1]):
+                    self.assertEqual(instruction.byte_offset, 20 + i * len(large))
+                    self.assertEqual(instruction.word_count, 65535)
+                    self.assertEqual(instruction.opcode, 0xCDEF)
+                    self.assertEqual(len(instruction.operand_words), 65534)
+                    self.assertEqual(instruction.operand_words[-1], 0xFEDCBA98)
+                self.assertEqual(result.instructions[-1].byte_offset, len(data) - len(tail))
+                self.assertEqual(result.instructions[-1].operand_words, tuple(range(10)))
+                with self.assertRaisesRegex(SpirvFormatError, "word count"):
+                    decode_module(data[:-4], {})
+                with self.assertRaisesRegex(SpirvFormatError, "byte limit"):
+                    decode_module(data + struct.pack(prefix + "I", 0x00010000), {})
+
+
+def record(opcode):
+    return {"opcode": opcode, "id": f"spirv:opcode:{opcode}",
+            "opname": f"OpSynthetic{opcode}"}
+
+
+class SpirvCatalogLimitTests(unittest.TestCase):
+    def test_full_opcode_space_and_one_extra_record(self):
+        entries = [record(opcode) for opcode in range(65536)]
+        opcodes = catalog_opcodes({"instructions": entries})
+        self.assertEqual(len(opcodes), 65536)
+        for prefix in ("<", ">"):
+            with self.subTest(prefix=prefix):
+                data = struct.pack(prefix + "8I", MAGIC, 0x00010600, 0, 1, 0,
+                                   0x00010000, 0x00018000, 0x0001FFFF)
+                result = decode_module(data, opcodes)
+                self.assertEqual(
+                    [(ins.opcode, ins.catalog_id, ins.opname) for ins in result.instructions],
+                    [(n, f"spirv:opcode:{n}", f"OpSynthetic{n}")
+                     for n in (0, 32768, 65535)])
+        with self.assertRaisesRegex(SpirvFormatError, "instruction inventory"):
+            catalog_opcodes({"instructions": entries + [record(0)]})
+
+    def test_invalid_records_and_clean_retry(self):
+        invalid = [None, [], {}, record(True), record(False), record(-1),
+                   record(65536), record(1.0), record("1"),
+                   dict(record(1), id="spirv:opcode:01"),
+                   dict(record(1), id="spirv:opcode:2"),
+                   dict(record(1), opname=None), dict(record(1), opname="TypeVoid"),
+                   record(0)]  # duplicate of the first record
+        for entry in invalid:
+            with self.subTest(entry=entry):
+                with self.assertRaisesRegex(SpirvFormatError, "instruction record|opcode record"):
+                    catalog_opcodes({"instructions": [record(0), entry]})
+                self.assertEqual(catalog_opcodes({"instructions": [record(0), record(1)]}),
+                                 {0: ("spirv:opcode:0", "OpSynthetic0"),
+                                  1: ("spirv:opcode:1", "OpSynthetic1")})
+
+
 if __name__ == "__main__":
     unittest.main()
