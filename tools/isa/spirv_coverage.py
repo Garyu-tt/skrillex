@@ -359,12 +359,12 @@ def make_parser() -> argparse.ArgumentParser:
 def reject_output_alias(target: Path, inputs: tuple[Path, ...]) -> None:
     try:
         resolved_target = target.resolve()
-    except RuntimeError as error:
+    except (OSError, ValueError, RuntimeError) as error:
         raise SpirvFormatError("SPIR-V coverage output path cannot be resolved") from error
     for source in inputs:
         try:
             resolved_source = source.resolve()
-        except RuntimeError as error:
+        except (OSError, ValueError, RuntimeError) as error:
             raise SpirvFormatError("SPIR-V coverage input path cannot be resolved") from error
         if resolved_target == resolved_source or (target.exists() and target.samefile(source)):
             raise SpirvFormatError(f"SPIR-V coverage output aliases input: {source}")
