@@ -459,13 +459,14 @@ class SpirvGrammarTests(unittest.TestCase):
     def test_duplicate_json_key_diagnostic_is_bounded_before_escaping(self) -> None:
         import json
 
-        keys = ("a" * 64, "a" * 65, "\ud800" * 4096,
+        mixed = "a\'\"\\é\U0001f600\u202e" * 10
+        keys = ("", mixed[:64], mixed[:65], "a" * 64, "a" * 65, "\ud800" * 4096,
                 "\U0001f600" * 4096, "\x1b" * 4096, "\U0010ffff" * 4096)
         for key in keys:
             with self.subTest(length=len(key), prefix=repr(key[:2])):
                 token = json.dumps(key).encode("ascii")
                 obj = b"{" + token + b":0," + token + b":1}"
-                for data in (obj, b'{"nested":' + obj + b"}"):
+                for data in (obj, b"[" + obj + b"]", b'{"nested":' + obj + b"}"):
                     with self.assertRaises(SpirvFormatError) as raised:
                         parse_json_bytes(data, "duplicate.json")
                     expected = f"duplicate JSON object key: {key[:64]!r}"
@@ -475,6 +476,7 @@ class SpirvGrammarTests(unittest.TestCase):
                     self.assertEqual(message, expected)
                     self.assertLess(len(message.encode("utf-8")), 768)
                     self.assertNotIn("\x1b", message)
+                    self.assertNotIn("\u202e", message)
                 if "\ud800" not in key:
                     self.assertEqual(parse_json_bytes(json.dumps({key: 1}).encode("ascii"),
                                                       "valid.json"), {key: 1})
