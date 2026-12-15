@@ -288,6 +288,25 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             path.write_bytes(self.data)
             self.assertEqual(build_catalog(root, source), expected)
 
+    def test_pinned_grammar_rejects_changed_bytes_before_parsing(self) -> None:
+        from unittest.mock import patch
+
+        path = self.root / str(self.source["grammar_path"])
+        for changed in (self.data + b" ", b"{"):
+            with self.subTest(changed=changed[-1:]):
+                path.write_bytes(changed)
+                with patch(
+                    "tools.isa.spirv_model.parse_json_bytes",
+                    side_effect=AssertionError("parsed before verifying digest"),
+                ) as parser:
+                    with self.assertRaisesRegex(SpirvFormatError, "SHA-256 mismatch"):
+                        build_catalog(self.root, self.source)
+                    parser.assert_not_called()
+        with self.assertRaisesRegex(SpirvFormatError, "invalid JSON"):
+            build_catalog(self.root, source_for(b"{"))
+        path.write_bytes(self.data)
+        self.assertEqual(build_catalog(self.root, self.source), self.catalog)
+
     def test_pinned_grammar_digest_is_enforced(self) -> None:
         source = dict(self.source)
         source["grammar_sha256"] = "0" * 64
