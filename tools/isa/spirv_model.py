@@ -806,8 +806,15 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
         set(),
         str(path),
     )
-    if lock.get("name") != "khronos-spirv-headers":
-        raise SpirvFormatError(f"{path}: unsupported source name {lock.get('name')!r}")
+    name = lock.get("name")
+    if name != "khronos-spirv-headers":
+        if isinstance(name, str):
+            label = repr(name[:64])
+            if len(name) > 64:
+                label += f"... ({len(name)} characters)"
+        else:
+            label = "<non-string>"
+        raise SpirvFormatError(f"{path}: unsupported source name {label}")
     if lock.get("license") != "MIT":
         raise SpirvFormatError(f"{path}: expected Khronos SPIRV-Headers MIT license")
     revision = _require_string(lock["revision"], f"{path}.revision")
