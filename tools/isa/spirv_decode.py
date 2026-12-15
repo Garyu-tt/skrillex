@@ -140,9 +140,15 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
         if (final.st_size, final.st_mtime_ns, final.st_ctime_ns) != (
                 after.st_size, after.st_mtime_ns, after.st_ctime_ns):
             raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
-        return data
-    finally:
+    except BaseException as primary:
+        try:
+            os.close(fd)
+        except OSError as cleanup:
+            primary.add_note(f"SPIR-V {kind} descriptor cleanup failed: {cleanup}")
+        raise
+    else:
         os.close(fd)
+        return data
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -158,6 +164,8 @@ def main(argv: list[str] | None = None) -> int:
         print(json.dumps(asdict(module), ensure_ascii=True))
     except (OSError, RecursionError, SpirvFormatError) as error:
         print(f"SPIR-V decode error: {error}", file=sys.stderr)
+        for note in getattr(error, "__notes__", ()):
+            print(note, file=sys.stderr)
         return 1
     return 0
 
