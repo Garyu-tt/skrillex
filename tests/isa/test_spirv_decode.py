@@ -267,5 +267,50 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(_read_input(path, 3, kind), b"abc")
 
 
+    def test_input_reader_closes_on_short_read_and_io_failure(self):
+        for kind in ("catalog", "module"):
+            for mode in ("short", "error"):
+                with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"{} " if kind == "catalog" else module() + struct.pack("<I", 0x00010000)
+                    path.write_bytes(original)
+                    fdopen = os.fdopen
+                    descriptors = []
+                    requests = []
+
+                    class InterruptedRead:
+                        def __init__(self, fd, *args, **kwargs):
+                            descriptors.append(fd)
+                            self.stream = fdopen(fd, *args, **kwargs)
+
+                        def __enter__(self):
+                            return self
+
+                        def __exit__(self, *args):
+                            self.stream.close()
+
+                        def read(self, count):
+                            requests.append(count)
+                            if mode == "error":
+                                raise OSError("injected read error")
+                            return self.stream.read(len(original) - (1 if kind == "catalog" else 4))
+
+                    with patch.object(os, "fdopen", side_effect=InterruptedRead):
+                        if mode == "error":
+                            with self.assertRaisesRegex(OSError, "injected read error"):
+                                _read_input(path, len(original), kind)
+                        else:
+                            with self.assertRaisesRegex(
+                                    SpirvFormatError,
+                                    f"SPIR-V {kind} changed or was incompletely read"):
+                                _read_input(path, len(original), kind)
+                    self.assertEqual(requests, [len(original) + 1])
+                    self.assertEqual(len(descriptors), 1)
+                    with self.assertRaises(OSError):
+                        os.fstat(descriptors[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
