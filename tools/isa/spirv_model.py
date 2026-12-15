@@ -21,6 +21,8 @@ from typing import Any
 
 
 SCHEMA_VERSION = 1
+# Bound memory for external JSON inputs, including growth after the descriptor stat.
+MAX_JSON_BYTES = 64 * 1024 * 1024
 GRAMMAR_RELATIVE_PATH = "include/spirv/unified1/spirv.core.grammar.json"
 _VERSION_RE = re.compile(r"^(?:None|[0-9]+\.[0-9]+)$")
 _HEX_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
@@ -100,10 +102,15 @@ def load_json(path: Path) -> object:
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
         fd = os.open(path, flags)
         try:
-            if not stat.S_ISREG(os.fstat(fd).st_mode):
+            opened = os.fstat(fd)
+            if not stat.S_ISREG(opened.st_mode):
                 raise SpirvFormatError(f"expected a regular JSON file: {path}")
+            if opened.st_size > MAX_JSON_BYTES:
+                raise SpirvFormatError(f"JSON file exceeds {MAX_JSON_BYTES} bytes: {path}")
             with os.fdopen(fd, "rb", closefd=False) as stream:
-                data = stream.read()
+                data = stream.read(MAX_JSON_BYTES + 1)
+            if len(data) > MAX_JSON_BYTES:
+                raise SpirvFormatError(f"JSON file exceeds {MAX_JSON_BYTES} bytes: {path}")
         finally:
             os.close(fd)
         return parse_json_bytes(data, str(path))

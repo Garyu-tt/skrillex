@@ -210,6 +210,39 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(value, expected)
                 self.assertEqual(parse_json_bytes(canonical_json_bytes(value), "roundtrip.json"), expected)
 
+
+    def test_json_loader_enforces_byte_budget_even_after_descriptor_stat(self) -> None:
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "tools.isa.spirv_model.MAX_JSON_BYTES", 32
+        ):
+            path = Path(directory) / "input.json"
+            for size in (31, 32, 33):
+                with self.subTest(size=size):
+                    path.write_bytes(b"{}" + b" " * (size - 2))
+                    if size <= 32:
+                        self.assertEqual(load_json(path), {})
+                    else:
+                        with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
+                            load_json(path)
+            original = os.fstat
+
+            def stale_size(fd):
+                info = original(fd)
+                return SimpleNamespace(st_mode=info.st_mode, st_size=32)
+
+            path.write_bytes(b"{}" + b" " * 31)
+            with patch("tools.isa.spirv_model.os.fstat", side_effect=stale_size):
+                with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
+                    load_json(path)
+            self.assertEqual(path.read_bytes(), b"{}" + b" " * 31)
+            path.write_bytes(b"{}")
+            self.assertEqual(load_json(path), {})
+
 class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = FIXTURE.read_bytes()
