@@ -1521,6 +1521,47 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
                         claim[stage] = missing_stage()
                     self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), baseline)
 
+    def test_coverage_unexpected_field_diagnostics_are_bounded(self) -> None:
+        stages = ("decode", "validation", "semantics", "translation", "verification")
+        names = [f"{index:02d}-" + char * 200 for index, char in enumerate(("\n", "a", "\U000e0001", "😀") * 3)]
+        labels = []
+        for name in names[:8]:
+            prefix = name[:64]
+            labels.append((prefix if prefix.isprintable() else repr(prefix)) + f"... ({len(name)} characters)")
+        labels.append("... (4 more fields)")
+        support = empty_support(str(self.source["grammar_sha256"]))
+        claim = {stage: missing_stage() for stage in stages}
+        support["forms"] = {"spirv:opcode:5": claim}
+        baseline = validate_support(self.catalog, support, REPO_ROOT)
+        for target, where, prefix in (
+            (support, "support overlay", "support overlay has unexpected fields: "),
+            (claim, "spirv:opcode:5", "spirv:opcode:5: unexpected support fields: "),
+            *((claim[stage], f"spirv:opcode:5.{stage}", f"spirv:opcode:5.{stage}: unexpected fields: ")
+              for stage in stages),
+        ):
+            cases = [
+                (names, prefix + ", ".join(labels)),
+                (list(reversed(names)), prefix + ", ".join(labels)),
+                (names[::2] + names[1::2], prefix + ", ".join(labels)),
+                (["ordinary"], prefix + "ordinary"),
+                ([""], prefix + "''"),
+                ([0, "x"], where + " must contain only string keys"),
+                ([None], where + " must contain only string keys"),
+            ]
+            for index, (keys, expected) in enumerate(cases):
+                with self.subTest(where=where, case=index):
+                    target.update(dict.fromkeys(keys))
+                    try:
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            validate_support(self.catalog, support, REPO_ROOT)
+                        self.assertEqual(str(caught.exception), expected)
+                        self.assertTrue(str(caught.exception).isprintable())
+                        str(caught.exception).encode("utf-8")
+                    finally:
+                        for key in keys:
+                            del target[key]
+                    self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), baseline)
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
