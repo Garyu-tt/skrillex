@@ -637,8 +637,7 @@ class SpirvGrammarTests(unittest.TestCase):
                 info = original_stat(instance, *args, **kwargs)
                 return stale(info) if instance == path else info
 
-            path.write_bytes(b"{}" + b" " * 31)
-            # Both metadata snapshots agree; only the real read reveals the overflow.
+            # Both metadata snapshots agree; only the real read reveals a size mismatch.
             real_fdopen = os.fdopen
             read_sizes, descriptors = [], []
 
@@ -662,23 +661,32 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertIs(kwargs.get("closefd"), False)
                 return ObservedStream(real_fdopen(fd, *args, **kwargs))
 
-            with patch.object(Path, "stat", stale_path), patch(
-                "tools.isa.spirv_model.os.fstat", side_effect=stale_size
-            ), patch(
-                "tools.isa.spirv_model.os.fdopen", side_effect=observed_fdopen
-            ), patch("tools.isa.spirv_model.os.close", wraps=os.close) as closed:
-                with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
-                    load_json(path)
-                self.assertEqual(read_sizes, [33])
-                self.assertEqual(len(descriptors), 1)
-                closed.assert_called_once_with(descriptors[0])
             import errno
-            with self.assertRaises(OSError) as released:
-                original(descriptors[0])
-            self.assertEqual(released.exception.errno, errno.EBADF)
-            self.assertEqual(path.read_bytes(), b"{}" + b" " * 31)
-            path.write_bytes(b"{}")
-            self.assertEqual(load_json(path), {})
+            for size, reason in ((31, "incompletely read"), (32, None), (33, "exceeds 32 bytes")):
+                with self.subTest(size=size):
+                    payload = b"{}" + b" " * (size - 2)
+                    path.write_bytes(payload)
+                    read_sizes.clear()
+                    descriptors.clear()
+                    with patch.object(Path, "stat", stale_path), patch(
+                        "tools.isa.spirv_model.os.fstat", side_effect=stale_size
+                    ), patch(
+                        "tools.isa.spirv_model.os.fdopen", side_effect=observed_fdopen
+                    ), patch("tools.isa.spirv_model.os.close", wraps=os.close) as closed:
+                        if reason is None:
+                            self.assertEqual(load_json(path), {})
+                        else:
+                            with self.assertRaisesRegex(SpirvFormatError, reason):
+                                load_json(path)
+                        self.assertEqual(read_sizes, [33])
+                        self.assertEqual(len(descriptors), 1)
+                        closed.assert_called_once_with(descriptors[0])
+                    with self.assertRaises(OSError) as released:
+                        original(descriptors[0])
+                    self.assertEqual(released.exception.errno, errno.EBADF)
+                    self.assertEqual(path.read_bytes(), payload)
+                    path.write_bytes(b"{}")
+                    self.assertEqual(load_json(path), {})
 
     def test_duplicate_json_key_diagnostics_are_safe_text(self) -> None:
         import json
