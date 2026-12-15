@@ -5,6 +5,8 @@
 from __future__ import annotations
 
 import argparse
+import os
+import stat
 from bisect import insort
 from collections import Counter
 from pathlib import Path
@@ -358,6 +360,19 @@ def reject_output_alias(target: Path, inputs: tuple[Path, ...]) -> None:
             raise SpirvFormatError(f"SPIR-V coverage output aliases input: {source}")
 
 
+def summary_matches(target: Path, rendered: bytes) -> bool:
+    # Bound comparison by the generated summary, not the existing file's size.
+    # Nonblocking open also avoids hanging on a FIFO substituted after is_file().
+    def opener(path, flags):
+        return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
+
+    with open(target, "rb", opener=opener) as stream:
+        current = os.fstat(stream.fileno())
+        if not stat.S_ISREG(current.st_mode) or current.st_size != len(rendered):
+            return False
+        return stream.read(len(rendered) + 1) == rendered
+
+
 def main(argv: list[str] | None = None) -> int:
     args = make_parser().parse_args(argv)
     try:
@@ -368,7 +383,7 @@ def main(argv: list[str] | None = None) -> int:
         target = args.check or args.output
         assert target is not None
         if args.check:
-            if not target.is_file() or target.read_bytes() != rendered:
+            if not target.is_file() or not summary_matches(target, rendered):
                 raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
         else:
             # Refuse special files and dangling links before alias resolution or writes.

@@ -1369,14 +1369,7 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         saved = target.read_bytes()
         run("--output", directory, 2)
         run("--output", blocker / "child", 2)
-        original_read = Path.read_bytes
-
-        def read_bytes(path: Path) -> bytes:
-            if path == target:
-                raise PermissionError("injected check read failure")
-            return original_read(path)
-
-        with patch.object(Path, "read_bytes", read_bytes):
+        with patch("tools.isa.spirv_coverage.open", side_effect=PermissionError("injected check read failure"), create=True):
             run("--check", target, 2)
         self.assertEqual(target.read_bytes(), saved)
         self.assertEqual(blocker.read_bytes(), b"untouched")
@@ -2324,6 +2317,58 @@ class JsonStreamCleanupTests(unittest.TestCase):
                     self.assertEqual(error.exception.errno, errno.EBADF)
                     self.assertEqual(path.read_bytes(), payload)
                     self.assertEqual(model.load_json(path), {"x": 1})
+
+
+class CoverageSummaryComparisonTests(unittest.TestCase):
+    def test_summary_comparison_is_bounded_and_read_only(self):
+        from tools.isa.spirv_coverage import summary_matches
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "summary.md"
+            expected = b"generated summary\n"
+            for data in (expected, expected[:-1], expected + b"x", b"x" + expected[1:]):
+                with self.subTest(data=data):
+                    target.write_bytes(data)
+                    self.assertEqual(summary_matches(target, expected), data == expected)
+                    self.assertEqual(target.read_bytes(), data)
+            with target.open("wb") as stream:
+                stream.write(expected)
+                stream.truncate(128 * 1024 * 1024)
+            self.assertFalse(summary_matches(target, expected))
+            self.assertEqual(target.stat().st_size, 128 * 1024 * 1024)
+            target.write_bytes(expected)
+            self.assertTrue(summary_matches(target, expected))
+
+    def test_summary_comparison_reads_at_most_expected_length_plus_one(self):
+        from unittest.mock import MagicMock, patch
+        from tools.isa.spirv_coverage import summary_matches
+
+        expected = b"summary"
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "summary.md"
+            target.write_bytes(expected)
+            with target.open("rb") as real_stream:
+                stream = MagicMock()
+                stream.__enter__.return_value = stream
+                stream.fileno.return_value = real_stream.fileno()
+                stream.read.return_value = expected + b"x"
+                with patch("tools.isa.spirv_coverage.open", return_value=stream, create=True):
+                    self.assertFalse(summary_matches(target, expected))
+                stream.read.assert_called_once_with(len(expected) + 1)
+                stream.__exit__.assert_called_once()
+            self.assertEqual(target.read_bytes(), expected)
+            self.assertTrue(summary_matches(target, expected))
+
+    @unittest.skipUnless(hasattr(__import__("os"), "mkfifo") and hasattr(__import__("os"), "O_NONBLOCK"), "POSIX FIFO required")
+    def test_summary_comparison_refuses_fifo_without_reading(self):
+        import os
+        from tools.isa.spirv_coverage import summary_matches
+
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "summary.md"
+            os.mkfifo(target)
+            self.assertFalse(summary_matches(target, b"summary"))
+            self.assertTrue(target.is_fifo())
 
 
 if __name__ == "__main__":
