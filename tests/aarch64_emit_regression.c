@@ -1681,8 +1681,64 @@ static void scalar_literal_shifts(void) {
     }
 }
 
+/* Reverse the operand definition order and exercise the last legal SSA
+ * register as well as the first layout. The literal count is not the source
+ * register of UBFM/SBFM. The assembler oracle uses fixed registers, so
+ * replace only Rn/Rd; its other 22 bits must remain identical. */
+static void scalar_shift_register_layouts(void) {
+    const UsirOpcode operations[] = {USIR_OP_SHL, USIR_OP_LSHR, USIR_OP_ASHR};
+    for (unsigned padding = 0; padding <= 14; padding += 14) {
+        for (unsigned bits = 32; bits <= 64; bits *= 2) {
+            UsirType type = usir_type_integer(bits);
+            for (unsigned op = 0; op < 3; ++op) {
+                for (unsigned count = 0; count < bits; ++count) {
+                    UsirProgram program;
+                    usir_program_init(&program);
+                    for (unsigned i = 0; i < padding; ++i)
+                        (void)constant(&program, type, i);
+                    UsirValue shift = constant(&program, type, count);
+                    UsirValue value = constant(&program, type, UINT64_C(0x8000000180000001));
+                    UsirValue output = binary(&program, operations[op], type, value, shift);
+                    assert(shift == padding + 1 && value == padding + 2 &&
+                           output == padding + 3);
+                    finish(&program, output);
+
+                    uint8_t code[128];
+                    memset(code, 0xa5, sizeof code);
+                    SkrAarch64EmitResult result;
+                    UsirMachine machine = {0};
+                    uint64_t reference = 0;
+                    assert(usir_execute(&program, &machine, &reference) == USIR_STATUS_OK);
+                    assert(skr_aarch64_emit(&program, code, sizeof code, &result) ==
+                           SKR_AARCH64_EMIT_OK);
+                    assert(result.code_size >= 12 && result.code_size <= sizeof code &&
+                           result.code_size % 4 == 0);
+                    uint32_t word = read_le32(code + result.code_size - 12);
+                    const uint32_t registers = ((padding + 2) << 5) | (padding + 3);
+                    assert((word & UINT32_C(0x3ff)) == registers);
+                    assert((word & UINT32_C(0xffc00000)) ==
+                           ((bits == 32 ? UINT32_C(0x53000000) : UINT32_C(0xd3400000)) ^
+                            (op == 2 ? UINT32_C(0x40000000) : 0)));
+                    assert(((word >> 16) & 63) == (op == 0 ? (-count & (bits - 1)) : count));
+                    assert(((word >> 10) & 63) == (op == 0 ? bits - count - 1 : bits - 1));
+#ifdef SKR_TEST_A57_SHIFT_ORACLE
+                    size_t index = (bits == 32 ? 0u : 96u) + op * bits + count;
+                    uint32_t oracle = read_le32(skr_a57_shift_words[index]);
+                    assert(word == ((oracle & ~UINT32_C(0x3ff)) | registers));
+#endif
+#if defined(__aarch64__) && defined(__linux__)
+                    assert(execute_generated(code, result.code_size) == reference);
+#endif
+                    usir_program_free(&program);
+                }
+            }
+        }
+    }
+}
+
 int main(void) {
     scalar_literal_shifts();
+    scalar_shift_register_layouts();
     scalar_i32_fixture();
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);
