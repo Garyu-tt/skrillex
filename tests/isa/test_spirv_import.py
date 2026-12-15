@@ -1420,6 +1420,81 @@ class SpirvRegularJsonTests(unittest.TestCase):
 
 
 class JsonStreamCleanupTests(unittest.TestCase):
+    def test_json_post_read_validation_releases_descriptor(self) -> None:
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tools.isa import spirv_model as model
+
+        fields = ("st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        for mode, expected in (("fstat", "injected final fstat failure"),
+                               ("fd-drift", "JSON file changed during read"),
+                               ("stat", "injected final stat failure"),
+                               ("path-drift", "JSON pathname changed during read")):
+            for dual in (False, True):
+                with self.subTest(mode=mode, dual=dual), tempfile.TemporaryDirectory() as root:
+                    path = Path(root) / "input.json"
+                    original = b"{}  "
+                    path.write_bytes(original)
+                    fstat, path_stat, close = os.fstat, Path.stat, os.close
+                    events, acquired = [], []
+                    primary = OSError(expected)
+
+                    def drift(value):
+                        attrs = {field: getattr(value, field) for field in fields}
+                        attrs["st_mtime_ns"] += 1
+                        return SimpleNamespace(**attrs)
+
+                    def checked_fstat(fd):
+                        value = fstat(fd)
+                        events.append("fstat")
+                        acquired.append(fd)
+                        if len(acquired) == 2:
+                            if mode == "fstat":
+                                raise primary
+                            if mode == "fd-drift":
+                                return drift(value)
+                        return value
+
+                    def checked_stat(target, *args, **kwargs):
+                        value = path_stat(target, *args, **kwargs)
+                        if target == path:
+                            events.append("stat")
+                            if len(acquired) == 2:
+                                if mode == "stat":
+                                    raise primary
+                                if mode == "path-drift":
+                                    return drift(value)
+                        return value
+
+                    def close_fd(fd):
+                        events.append("close")
+                        self.assertEqual(acquired, [fd, fd])
+                        close(fd)
+                        if dual:
+                            raise OSError("injected descriptor cleanup failure")
+
+                    with patch.object(os, "fstat", side_effect=checked_fstat), patch.object(
+                        Path, "stat", checked_stat
+                    ), patch.object(os, "close", side_effect=close_fd):
+                        with self.assertRaises(SpirvFormatError) as error:
+                            model._read_json_bytes(path)
+                    self.assertIn(expected, str(error.exception))
+                    self.assertEqual("JSON descriptor cleanup failed" in str(error.exception), dual)
+                    if mode in ("fstat", "stat"):
+                        self.assertIs(error.exception.__cause__, primary)
+                    elif dual:
+                        self.assertIsInstance(error.exception.__cause__, SpirvFormatError)
+                        self.assertIn(expected, str(error.exception.__cause__))
+                    expected_events = ["stat", "fstat", "fstat"]
+                    if mode in ("stat", "path-drift"):
+                        expected_events.append("stat")
+                    self.assertEqual(events, expected_events + ["close"])
+                    with self.assertRaises(OSError):
+                        os.fstat(acquired[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(model._read_json_bytes(path), original)
+
     def test_json_stream_entry_releases_descriptor(self) -> None:
         import os
         from unittest.mock import patch
