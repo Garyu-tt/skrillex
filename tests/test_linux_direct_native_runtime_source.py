@@ -150,6 +150,7 @@ case "${0##*/}" in
       -hW:header-data) echo '  Class: ELF64'; echo "  Data: 2's complement, big endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -hW:header-data-missing) echo '  Class: ELF64'; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -hW:header-type) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: REL (Relocatable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
+      -hW:header-type-dyn) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: DYN (Shared object file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -hW:header-type-missing) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -hW:*) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -rW:relocation-error) exit 7 ;;
@@ -170,7 +171,7 @@ esac
                           'header-machine': 4, 'header-machine-missing': 4,
                           'header-class': 4, 'header-class-missing': 4,
                           'header-data': 4, 'header-data-missing': 4,
-                          'header-type': 4, 'header-type-missing': 4,
+                          'header-type': 4, 'header-type-dyn': 4, 'header-type-missing': 4,
                           'relocation-error': 5, 'relocation': 5, 'valid': 6}
             for name in ('cc', 'nm', 'readelf', 'objcopy'):
                 tool = directory / name
@@ -182,7 +183,7 @@ esac
                              'header-error', 'header-missing', 'header-nonzero',
                              'header-machine', 'header-machine-missing',
                              'header-class', 'header-class-missing', 'header-data',
-                             'header-data-missing', 'header-type', 'header-type-missing',
+                             'header-data-missing', 'header-type', 'header-type-dyn', 'header-type-missing',
                              'relocation', 'valid'):
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
@@ -208,7 +209,7 @@ esac
                             self.assertIn('ELF class is not ELF64', result.stderr)
                         if scenario in ('header-data', 'header-data-missing'):
                             self.assertIn('ELF data encoding is not little endian', result.stderr)
-                        if scenario in ('header-type', 'header-type-missing'):
+                        if scenario in ('header-type', 'header-type-dyn', 'header-type-missing'):
                             self.assertIn('ELF type is not executable', result.stderr)
 
 
