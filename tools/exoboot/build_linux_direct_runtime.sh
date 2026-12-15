@@ -194,14 +194,15 @@ if ! printf '%s\n' "$elf_header" |
     exit 1
 fi
 
-relocations=$("$readelf" -rW "$out/$image.elf")
-if printf '%s\n' "$relocations" |
-   grep -Eq 'R_AARCH64_[A-Z0-9_]+'; then
-    echo "freestanding runtime retained relocations" >&2
+# Require affirmative evidence: unknown relocation types need not have an
+# R_AARCH64_ name, and an empty inspector response is not proof of absence.
+relocations=$(LC_ALL=C "$readelf" -rW "$out/$image.elf")
+if ! printf '%s\n' "$relocations" | awk '
+    NF { count++; if ($0 != "There are no relocations in this file.") bad=1 }
+    END { exit !(count == 1 && !bad) }
+'; then
+    echo "freestanding runtime relocation-free inspection failed" >&2
     printf '%s\n' "$relocations" >&2
-    exit 1
-elif [ "$?" -ne 1 ]; then
-    echo "freestanding runtime relocation inspection failed" >&2
     exit 1
 fi
 
