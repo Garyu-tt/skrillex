@@ -121,12 +121,13 @@ class LinuxDirectInspectorFailureTest(unittest.TestCase):
             directory = Path(path)
             stub = directory / 'tool'
             stub.write_text('''#!/bin/sh
+printf '%s:%s\\n' "${0##*/}" "${1:-}" >> "$CALL_LOG"
 case "${0##*/}" in
   cc) for arg do
         case "$arg" in -Map=*) printf map > "${arg#-Map=}";; esac
         last=$arg
       done
-      : > "$last" ;;
+      printf elf > "$last" ;;
   nm) case "$1:$SCENARIO" in
       -u:undefined-error|-a:symbol-error) exit 7 ;;
       -u:undefined) echo ' U missing' ;;
@@ -144,7 +145,13 @@ case "${0##*/}" in
 esac
 ''', encoding='utf-8')
             stub.chmod(0o700)
-            env = {**os.environ, 'CPPFLAGS': ''}
+            log = directory / 'calls'
+            env = {**os.environ, 'CPPFLAGS': '', 'CALL_LOG': str(log)}
+            stages = ['nm:-u', 'nm:-a', 'nm:-n', 'readelf:-rW', 'objcopy:-O']
+            stop_after = {'undefined-error': 1, 'undefined': 1,
+                          'symbol-error': 2, 'allocator': 2, 'optimizer': 2,
+                          'entry-error': 3, 'bad-entry': 3,
+                          'relocation-error': 4, 'relocation': 4, 'valid': 5}
             for name in ('cc', 'nm', 'readelf', 'objcopy'):
                 tool = directory / name
                 tool.symlink_to(stub)
@@ -154,10 +161,14 @@ esac
                              'optimizer', 'bad-entry', 'relocation', 'valid'):
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
+                    log.write_text('')
                     result = subprocess.run(
                         ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'), str(out)],
                         env={**env, 'SCENARIO': scenario}, capture_output=True,
                         text=True, timeout=20, check=False)
+                    calls = log.read_text().splitlines()
+                    self.assertTrue(calls and calls[0].startswith('cc:'), calls)
+                    self.assertEqual(calls[1:], stages[:stop_after[scenario]])
                     raw = out / 'linux-direct-elf4.bin'
                     receipt = out / 'SHA256SUMS.linux-direct.txt'
                     if scenario == 'valid':
