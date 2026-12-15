@@ -61,6 +61,32 @@ class SpirvDecodeTests(unittest.TestCase):
             self.assertEqual((unknown.byte_offset, unknown.opcode), (28, 0xCDEF))
             self.assertIsNone(unknown.catalog_id)
 
+    def test_maximum_instruction_word_count_in_both_byte_orders(self):
+        # Framing only: synthetic opcode and operands are not a valid shader.
+        count, opcode = 0xFFFF, 0xFFFF
+        operands = tuple(range(count - 1))
+        for prefix, order in (("<", "little"), (">", "big")):
+            with self.subTest(order=order):
+                data = module((count << 16) | opcode, *operands, prefix=prefix)
+                exact = decode_module(data, {})
+                self.assertEqual(exact.byte_order, order)
+                self.assertEqual(len(exact.instructions), 1)
+                first = exact.instructions[0]
+                self.assertEqual((first.byte_offset, first.word_count, first.opcode),
+                                 (20, count, opcode))
+                self.assertEqual(first.operand_words, operands)
+                self.assertIsNone(first.catalog_id)
+                self.assertIsNone(first.opname)
+                following = decode_module(data + struct.pack(prefix + "I", 0x00010013), {})
+                self.assertEqual(len(following.instructions), 2)
+                self.assertEqual(following.instructions[0], first)
+                second = following.instructions[1]
+                self.assertEqual((second.byte_offset, second.word_count, second.opcode,
+                                  second.operand_words), (20 + count * 4, 1, 19, ()))
+                with self.assertRaisesRegex(SpirvFormatError,
+                                            "invalid instruction word count 65535 at byte 20"):
+                    decode_module(data[:-4], {})
+
     def test_malformed_headers_and_instruction_lengths(self):
         for data in (b"", b"X" + module()[1:], module() + b"x",
                      module(version=0x10010600), module(version=0x00010700),
