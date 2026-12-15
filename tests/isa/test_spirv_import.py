@@ -1506,6 +1506,38 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         validate_support(self.catalog, empty_support(str(self.source["grammar_sha256"])), REPO_ROOT)
 
 
+    def test_coverage_unexpected_fields_are_bounded(self) -> None:
+        known = self.catalog["instructions"][0]["id"]
+        stages = ("decode", "validation", "semantics", "translation", "verification")
+        names = [f"{index:02d}-" + char * 200 for index, char in enumerate(("\n", "a", "\U000e0001", "😀") * 3)]
+
+        def render(value: str) -> str:
+            prefix = value[:64]
+            return (prefix if prefix and prefix.isprintable() else repr(prefix)) + f"... ({len(value)} characters)"
+
+        expected = ", ".join([*(render(name) for name in names[:8]), "... (4 more fields)"])
+        for level, where in (("root", "support overlay"), ("form", known),
+                             *((stage, f"{known}.{stage}") for stage in stages)):
+            for keys in (names, list(reversed(names)), names[::2] + names[1::2], [0], [None], [""]):
+                support = empty_support(str(self.source["grammar_sha256"]))
+                claim = {stage: missing_stage() for stage in stages}
+                support["forms"] = {known: claim}
+                target = support if level == "root" else claim if level == "form" else claim[level]
+                target.update(dict.fromkeys(keys))
+                with self.subTest(level=level, first=str(keys[0])[:4]):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        validate_support(self.catalog, support, REPO_ROOT)
+                    message = str(caught.exception)
+                    if keys in ([0], [None]):
+                        self.assertEqual(message, f"{where} must contain only string keys")
+                    else:
+                        self.assertEqual(message, f"{where} has unexpected fields: " + ("''" if keys == [""] else expected))
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+                    for key in keys:
+                        del target[key]
+                    validate_support(self.catalog, support, REPO_ROOT)
+
     def test_validation_without_decode_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {
