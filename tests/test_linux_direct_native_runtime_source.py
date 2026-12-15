@@ -141,7 +141,7 @@ case "${0##*/}" in
     esac ;;
   readelf) case "$1:$SCENARIO" in
       -hW:header-error) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; exit 7 ;;
-      -hW:header-missing) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64' ;;
+      -hW:header-missing) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64' ;;
       -hW:header-machine) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: Advanced Micro Devices X86-64'; echo '  Entry point address: 0x0' ;;
       -hW:header-machine-missing) echo '  Entry point address: 0x0' ;;
       -hW:header-nonzero) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x4' ;;
@@ -205,6 +205,8 @@ esac
                         self.assertNotEqual(result.returncode, 0, result.stdout)
                         self.assertFalse(raw.exists())
                         self.assertFalse(receipt.exists())
+                        if scenario in ('header-missing', 'header-nonzero'):
+                            self.assertIn('ELF header entry is not fixed at offset zero', result.stderr)
                         if scenario in ('header-class', 'header-class-missing'):
                             self.assertIn('ELF class is not ELF64', result.stderr)
                         if scenario in ('header-data', 'header-data-missing'):
