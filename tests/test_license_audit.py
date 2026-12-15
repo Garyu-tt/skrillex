@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Exercise license inventory author attribution on real Git history."""
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -16,7 +17,7 @@ class LicenseAudit(unittest.TestCase):
     def test_tracked_paths_are_literal_and_follow_renames(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
             env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
 
             def git(*args):
@@ -53,12 +54,13 @@ class LicenseAudit(unittest.TestCase):
                 git("commit", "-qm", "colon name")
                 expected[":literal.txt"] = ["Colon <fixture@example.invalid>"]
             # Caller pathspec defaults must not override literal per-file attribution.
-            for setting in (None, "GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS",
-                            "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"):
-                with self.subTest(setting=setting):
+            settings = ("GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS",
+                        "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS")
+            for values in product((None, "1"), repeat=len(settings)):
+                with self.subTest(values=values):
                     audit_env = dict(env)
-                    if setting is not None:
-                        audit_env[setting] = "1"
+                    audit_env.update((key, value) for key, value in zip(settings, values)
+                                     if value is not None)
                     report = json.loads(subprocess.check_output([sys.executable, str(AUDIT)], cwd=root, env=audit_env))
                     records = {item["path"]: item for item in report["files"]}
                     self.assertEqual(set(records), set(expected))
