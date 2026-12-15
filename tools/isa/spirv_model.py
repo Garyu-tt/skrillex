@@ -194,7 +194,16 @@ def _check_keys(
     if missing:
         raise SpirvFormatError(f"{where} is missing fields: {', '.join(missing)}")
     if unexpected:
-        raise SpirvFormatError(f"{where} has unexpected fields: {', '.join(unexpected)}")
+        labels = []
+        for key in unexpected[:8]:
+            prefix = key[:64]
+            label = prefix if prefix.isascii() and prefix.isidentifier() else repr(prefix)
+            if len(key) > 64:
+                label += f"... ({len(key)} characters)"
+            labels.append(label)
+        if len(unexpected) > 8:
+            labels.append(f"... ({len(unexpected) - 8} more fields)")
+        raise SpirvFormatError(f"{where} has unexpected fields: {', '.join(labels)}")
 
 
 def _string_list(value: object, where: str) -> list[str]:
