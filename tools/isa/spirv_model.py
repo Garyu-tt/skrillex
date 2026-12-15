@@ -97,7 +97,8 @@ def parse_json_bytes(data: bytes, source: str) -> object:
 
 def _read_json_bytes(path: Path) -> bytes:
     try:
-        if not stat.S_ISREG(path.stat().st_mode):
+        initial = path.stat()
+        if not stat.S_ISREG(initial.st_mode):
             raise SpirvFormatError(f"expected a regular JSON file: {path}")
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
         fd = os.open(path, flags)
@@ -105,6 +106,9 @@ def _read_json_bytes(path: Path) -> bytes:
             opened = os.fstat(fd)
             if not stat.S_ISREG(opened.st_mode):
                 raise SpirvFormatError(f"expected a regular JSON file: {path}")
+            fields = ("st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+            if any(getattr(initial, field) != getattr(opened, field) for field in fields):
+                raise SpirvFormatError(f"JSON pathname changed before read: {path}")
             if opened.st_size > MAX_JSON_BYTES:
                 raise SpirvFormatError(f"JSON file exceeds {MAX_JSON_BYTES} bytes: {path}")
             with os.fdopen(fd, "rb", closefd=False) as stream:
@@ -114,7 +118,6 @@ def _read_json_bytes(path: Path) -> bytes:
             if len(data) != opened.st_size:
                 raise SpirvFormatError(f"JSON file changed or was incompletely read: {path}")
             finished = os.fstat(fd)
-            fields = ("st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
             if any(getattr(opened, field) != getattr(finished, field) for field in fields):
                 raise SpirvFormatError(f"JSON file changed during read: {path}")
             current = path.stat()
