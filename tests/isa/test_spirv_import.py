@@ -323,6 +323,28 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "unknown operand kind"):
             normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
 
+    def test_invalid_literal_diagnostics_are_bounded(self) -> None:
+        from tools.isa.spirv_model import _version, _numeric_enumerant
+
+        for validator, prefix in (
+            (_version, "field has invalid SPIR-V version "),
+            (_numeric_enumerant, "field is not an integer literal: "),
+        ):
+            for value in ("invalid\n", "x" * 64, "x" * 65, "\n\u202e" + "😀" * 10000):
+                with self.subTest(validator=validator.__name__, length=len(value)):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        validator(value, "field")
+                    expected = prefix + repr(value[:64])
+                    if len(value) > 64:
+                        expected += f"... ({len(value)} characters)"
+                    self.assertEqual(str(caught.exception), expected)
+                    self.assertNotIn("\n", str(caught.exception))
+                    self.assertNotIn("\u202e", str(caught.exception))
+        self.assertEqual(_version("None", "field"), "None")
+        self.assertEqual(_version("1.6", "field"), "1.6")
+        self.assertEqual(_numeric_enumerant("0xffffffff", "field"), ("0xffffffff", 0xFFFFFFFF))
+        self.assertEqual(_numeric_enumerant(0, "field"), (0, 0))
+
     def test_unexpected_field_diagnostics_are_bounded_and_safe(self) -> None:
         from tools.isa.spirv_model import _check_keys
 
