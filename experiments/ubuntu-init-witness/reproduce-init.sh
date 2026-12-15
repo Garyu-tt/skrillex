@@ -8,6 +8,14 @@ src=$(CDPATH= cd -- "$1" && pwd -P)
 inputs=$(CDPATH= cd -- "$2" && pwd -P)
 snapshot=$(realpath -e -- "$3")
 out=$(realpath -m -- "$4")
+root=$(git -C "$src" rev-parse --show-toplevel)
+[ "$root" = "$src" ] || { echo 'Source must be the worktree root' >&2; exit 4; }
+# Index flags can suppress working-tree modifications from both diff and status.
+index_entries=$(git -C "$src" ls-files -v)
+if printf '%s\n' "$index_entries" | grep -q '^[a-zS] '; then
+    echo 'Source index must not hide tracked files' >&2
+    exit 4
+fi
 commit=$(git -C "$src" rev-parse HEAD)
 [ "$commit" = aa5d3d7818b006df47593e1ffb6346739e8af259 ] &&
 git -C "$src" diff --quiet HEAD || { echo 'Source digest mismatch' >&2; exit 4; }
