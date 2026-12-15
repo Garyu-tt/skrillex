@@ -1502,5 +1502,67 @@ class JsonStreamCleanupTests(unittest.TestCase):
                         self.assertEqual(model.load_json(path), {})
 
 
+class JsonStreamOwnershipTests(unittest.TestCase):
+    def test_json_stream_acquisition_and_entry_failure(self) -> None:
+        import os
+        from unittest.mock import patch
+        from tools.isa import spirv_model as model
+
+        for stage in ("fdopen", "enter"):
+            for dual in (False, True):
+                with self.subTest(stage=stage, dual=dual), tempfile.TemporaryDirectory() as root:
+                    path = Path(root) / "input.json"
+                    original = b"{}"
+                    path.write_bytes(original)
+                    fdopen, close = os.fdopen, os.close
+                    acquired, closed, events, wrappers = [], [], [], []
+                    primary = OSError("injected acquisition failure")
+
+                    class Stream:
+                        def __init__(self, fd, *args, **kwargs):
+                            acquired.append(fd)
+                            events.append("fdopen")
+                            if stage == "fdopen":
+                                raise primary
+                            self.stream = fdopen(fd, *args, **kwargs)
+                            wrappers.append(self.stream)
+
+                        def __enter__(self):
+                            events.append("enter")
+                            self.stream.close()
+                            raise primary
+
+                        def read(self, count):
+                            raise AssertionError("read after entry failure")
+
+                        def __exit__(self, exc_type, exc, tb):
+                            raise AssertionError("exit after entry failure")
+
+                    def close_fd(fd):
+                        closed.append(fd)
+                        events.append("close")
+                        close(fd)
+                        if dual:
+                            raise OSError("injected descriptor cleanup failure")
+
+                    with patch.object(os, "fdopen", side_effect=Stream), patch.object(
+                        os, "close", side_effect=close_fd
+                    ):
+                        with self.assertRaises(SpirvFormatError) as error:
+                            model._read_json_bytes(path)
+                    self.assertIs(error.exception.__cause__, primary)
+                    self.assertEqual("JSON descriptor cleanup failed" in str(error.exception), dual)
+                    self.assertNotIn("JSON stream cleanup failed", str(error.exception))
+                    self.assertEqual(events, ["fdopen"] + (["enter"] if stage == "enter" else []) + ["close"])
+                    self.assertEqual(len(acquired), 1)
+                    self.assertEqual(closed, acquired)
+                    self.assertEqual(len(wrappers), int(stage == "enter"))
+                    self.assertTrue(all(wrapper.closed for wrapper in wrappers))
+                    with self.assertRaises(OSError):
+                        os.fstat(acquired[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(model._read_json_bytes(path), original)
+
+
 if __name__ == "__main__":
     unittest.main()
