@@ -1489,6 +1489,46 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output.read_bytes(), expected)
 
+    def test_coverage_unknown_field_diagnostics_are_bounded(self) -> None:
+        names = [""] + [f"{i:02d}-" + char * 200 for i, char in enumerate(("\n", "a", "\U000e0001", "😀") * 3)]
+
+        def render(key: str) -> str:
+            prefix = key[:64]
+            label = prefix if prefix and prefix.isprintable() else repr(prefix)
+            return label + (f"... ({len(key)} characters)" if len(key) > 64 else "")
+
+        expected = ", ".join([*(render(key) for key in sorted(names)[:8]), "... (5 more fields)"])
+        support = empty_support(str(self.source["grammar_sha256"]))
+        stages = ("decode", "validation", "semantics", "translation", "verification")
+        claim = {stage: missing_stage() for stage in stages}
+        support["forms"] = {"spirv:opcode:5": claim}
+        baseline = validate_support(self.catalog, support, REPO_ROOT)
+        for target, where in ((support, "support overlay"), (claim, "spirv:opcode:5"),
+                              (claim["decode"], "spirv:opcode:5.decode")):
+            for order in (names, names[::-1], names[::2] + names[1::2]):
+                with self.subTest(where=where, order=order[0][:3]):
+                    target.update(dict.fromkeys(order))
+                    try:
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            validate_support(self.catalog, support, REPO_ROOT)
+                        self.assertEqual(str(caught.exception), f"{where} has unexpected fields: {expected}")
+                        self.assertTrue(str(caught.exception).isprintable())
+                        str(caught.exception).encode("utf-8")
+                    finally:
+                        for key in order:
+                            del target[key]
+                    self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), baseline)
+            for bad in (0, None, ("a",)):
+                with self.subTest(where=where, bad=bad):
+                    target[bad] = None
+                    try:
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            validate_support(self.catalog, support, REPO_ROOT)
+                        self.assertEqual(str(caught.exception), f"{where} must contain only string keys")
+                    finally:
+                        del target[bad]
+                    self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), baseline)
+
     def test_coverage_invalid_state_diagnostic_is_bounded(self) -> None:
         stages = ("decode", "validation", "semantics", "translation", "verification")
         cases = [("ordinary-invalid", repr("ordinary-invalid")), ("", "''")]
