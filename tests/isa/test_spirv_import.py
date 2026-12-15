@@ -1629,6 +1629,62 @@ class JsonStreamCleanupTests(unittest.TestCase):
                         self.assertEqual(model._read_json_bytes(path), original)
                         self.assertEqual(model.load_json(path), {})
 
+    def test_json_parser_runs_only_after_successful_descriptor_cleanup(self) -> None:
+        import errno
+        import os
+        from unittest.mock import patch
+        from tools.isa import spirv_model as model
+
+        for payload, invalid in ((b'{"x":1}', False), (b'{"x":1,"x":2}', True)):
+            for close_failure in (False, True):
+                with self.subTest(invalid=invalid, close_failure=close_failure), tempfile.TemporaryDirectory() as root:
+                    path = Path(root) / "input.json"
+                    path.write_bytes(payload)
+                    open_fd, close_fd, parse = os.open, os.close, model.parse_json_bytes
+                    opened, closed = [], []
+
+                    def track_open(*args, **kwargs):
+                        fd = open_fd(*args, **kwargs)
+                        opened.append(fd)
+                        return fd
+
+                    def track_close(fd):
+                        close_fd(fd)
+                        closed.append(fd)
+                        if close_failure:
+                            raise OSError(errno.EIO, "injected close failure")
+
+                    def check_parse(data, source):
+                        self.assertEqual(len(opened), 1)
+                        self.assertEqual(closed, opened)
+                        with self.assertRaises(OSError) as error:
+                            os.fstat(opened[0])
+                        self.assertEqual(error.exception.errno, errno.EBADF)
+                        return parse(data, source)
+
+                    with patch.object(os, "open", side_effect=track_open), patch.object(
+                        os, "close", side_effect=track_close
+                    ), patch.object(model, "parse_json_bytes", side_effect=check_parse) as parser:
+                        if close_failure:
+                            with self.assertRaisesRegex(model.SpirvFormatError, "injected close failure"):
+                                model.load_json(path)
+                            parser.assert_not_called()
+                        else:
+                            if invalid:
+                                with self.assertRaisesRegex(model.SpirvFormatError, "duplicate JSON object key"):
+                                    model.load_json(path)
+                            else:
+                                self.assertEqual(model.load_json(path), {"x": 1})
+                            parser.assert_called_once_with(payload, str(path))
+                    self.assertEqual(len(opened), 1)
+                    self.assertEqual(closed, opened)
+                    with self.assertRaises(OSError) as error:
+                        os.fstat(opened[0])
+                    self.assertEqual(error.exception.errno, errno.EBADF)
+                    self.assertEqual(path.read_bytes(), payload)
+                    path.write_bytes(b'{"x":1}')
+                    self.assertEqual(model.load_json(path), {"x": 1})
+
 
 if __name__ == "__main__":
     unittest.main()
