@@ -69,6 +69,29 @@ class SpirvGrammarTests(unittest.TestCase):
         )
 
 
+    def test_summary_rejects_stage_counts_not_matching_support_forms(self) -> None:
+        for has_claim in (False, True):
+            support = empty_support(str(self.source["grammar_sha256"]))
+            if has_claim:
+                support["forms"] = {"spirv:opcode:5": {
+                    **{stage: missing_stage() for stage in
+                       ("validation", "semantics", "translation", "verification")},
+                    "decode": {"state": "verified",
+                               "evidence": ["test:tests/isa/test_spirv_import.py::synthetic_fixture"]},
+                }}
+            counts = validate_support(self.catalog, support, REPO_ROOT)
+            expected = render_summary(self.catalog, support, counts)
+            for stage in counts:
+                for state in ("partial", "implemented_unverified", "verified", "unsupported_by_design"):
+                    with self.subTest(has_claim=has_claim, stage=stage, state=state):
+                        forged = copy.deepcopy(counts)
+                        forged[stage]["missing"] -= 1
+                        forged[stage][state] += 1
+                        self.assertEqual(sum(forged[stage].values()), sum(counts[stage].values()))
+                        with self.assertRaisesRegex(SpirvFormatError, f"coverage {stage} counts must match support forms"):
+                            render_summary(self.catalog, support, forged)
+                        self.assertEqual(render_summary(self.catalog, support, counts), expected)
+
     def test_summary_rejects_malformed_stage_count_rows(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         counts = validate_support(self.catalog, support, REPO_ROOT)
