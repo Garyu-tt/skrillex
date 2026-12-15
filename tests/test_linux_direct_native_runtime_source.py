@@ -301,5 +301,67 @@ esac
                     self.assertEqual(set(p.name for p in out.iterdir()), set(old))
 
 
+class LinuxDirectMissingMapTest(unittest.TestCase):
+    def test_missing_map_preserves_every_variant_and_allows_retry(self):
+        from hashlib import sha256
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            stub = directory / 'tool'
+            stub.write_text('''#!/bin/sh
+case "${0##*/}" in
+  cc) for arg do
+        case "$arg" in -Wl,-Map,*)
+          if [ "$SCENARIO" = valid ]; then printf map > "${arg#-Wl,-Map,}"; fi;;
+        esac
+        last=$arg
+      done
+      printf elf > "$last" ;;
+  nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
+  readelf) : ;;
+  objcopy) for last do :; done
+      dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+esac
+''')
+            stub.chmod(0o700)
+            env = {**os.environ, 'CPPFLAGS': ''}
+            for name in ('cc', 'nm', 'readelf', 'objcopy'):
+                tool = directory / name
+                tool.symlink_to(stub)
+                env[name.upper()] = str(tool)
+            for variant, image in (
+                ('standard', 'linux-direct-elf4'),
+                ('progress', 'linux-direct-elf4-progress'),
+                ('cache-mmu', 'linux-direct-elf4-cache-v3'),
+                ('cache-native', 'linux-direct-elf4-native-v4'),
+                ('cache-native-fixed', 'linux-direct-elf4-native-fixed-cache'),
+            ):
+                with self.subTest(variant=variant):
+                    out = directory / variant
+                    out.mkdir()
+                    receipt = ('SHA256SUMS.linux-direct.txt' if variant == 'standard'
+                               else f'SHA256SUMS.{image}.txt')
+                    old = {image+'.elf': b'old elf', image+'.map': b'old map',
+                           image+'.bin': b'old bin', receipt: b'old receipt'}
+                    for name, data in old.items():
+                        (out/name).write_bytes(data)
+                    def run(scenario):
+                        return subprocess.run(
+                            ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'),
+                             str(out), variant], env={**env, 'SCENARIO': scenario},
+                            capture_output=True, text=True, timeout=15)
+                    failed = run('missing-map')
+                    self.assertNotEqual(failed.returncode, 0, failed.stdout)
+                    self.assertIn('compiler did not produce fresh ELF and map files', failed.stderr)
+                    self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()}, old)
+                    valid = run('valid')
+                    self.assertEqual(valid.returncode, 0, valid.stderr)
+                    raw = b'\0'*2097152
+                    prefix = '' if variant == 'standard' else f'variant {variant}\n'
+                    expected = {image+'.elf': b'elf', image+'.map': b'map', image+'.bin': raw,
+                                receipt: (f'{prefix}image-bytes {len(raw)}\n'
+                                          f'image-sha256 {sha256(raw).hexdigest()}\n').encode('ascii')}
+                    self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()}, expected)
+
+
 if __name__ == "__main__":
     unittest.main()
