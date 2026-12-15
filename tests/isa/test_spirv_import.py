@@ -259,6 +259,35 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         again = build_catalog(self.root, self.source)
         self.assertEqual(canonical_json_bytes(self.catalog), canonical_json_bytes(again))
 
+    def test_pinned_grammar_uses_bounded_descriptor_read(self) -> None:
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        source = source_for(self.data)
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "tools.isa.spirv_model.MAX_JSON_BYTES", len(self.data)
+        ):
+            root = Path(directory)
+            path = root / str(source["grammar_path"])
+            path.parent.mkdir(parents=True)
+            path.write_bytes(self.data)
+            expected = build_catalog(root, source)
+            path.write_bytes(self.data + b" ")
+            with self.assertRaisesRegex(SpirvFormatError, f"exceeds {len(self.data)} bytes"):
+                build_catalog(root, source)
+            original = os.fstat
+
+            def stale_size(fd):
+                info = original(fd)
+                return SimpleNamespace(st_mode=info.st_mode, st_size=len(self.data))
+
+            with patch("tools.isa.spirv_model.os.fstat", side_effect=stale_size):
+                with self.assertRaisesRegex(SpirvFormatError, f"exceeds {len(self.data)} bytes"):
+                    build_catalog(root, source)
+            path.write_bytes(self.data)
+            self.assertEqual(build_catalog(root, source), expected)
+
     def test_pinned_grammar_digest_is_enforced(self) -> None:
         source = dict(self.source)
         source["grammar_sha256"] = "0" * 64
