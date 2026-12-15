@@ -135,6 +135,8 @@ case "${0##*/}" in
       -a:optimizer) echo '00000000 T skr_usir_fold_constants' ;;
       -n:entry-error) echo '00000000 T _start'; exit 7 ;;
       -n:bad-entry) echo '00000004 T _start' ;;
+      -n:local-entry) echo '00000000 t _start' ;;
+      -n:local-decoy) printf '%s\\n' '00000000 t _start' '00000004 T _start' ;;
       -n:*) echo '00000000 T _start' ;;
     esac ;;
   readelf) case "$SCENARIO" in
@@ -151,6 +153,7 @@ esac
             stop_after = {'undefined-error': 1, 'undefined': 1,
                           'symbol-error': 2, 'allocator': 2, 'optimizer': 2,
                           'entry-error': 3, 'bad-entry': 3,
+                          'local-entry': 3, 'local-decoy': 3,
                           'relocation-error': 4, 'relocation': 4, 'valid': 5}
             for name in ('cc', 'nm', 'readelf', 'objcopy'):
                 tool = directory / name
@@ -158,7 +161,7 @@ esac
                 env[name.upper()] = str(tool)
             for scenario in ('undefined-error', 'symbol-error', 'entry-error',
                              'relocation-error', 'undefined', 'allocator',
-                             'optimizer', 'bad-entry', 'relocation', 'valid'):
+                             'optimizer', 'bad-entry', 'local-entry', 'local-decoy', 'relocation', 'valid'):
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
                     log.write_text('')
