@@ -446,6 +446,32 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertTrue(message.isprintable())
         self.assertEqual(_string_list(["a", "b"], "aliases"), ["a", "b"])
 
+    def test_alias_collision_labels_are_bounded(self) -> None:
+        from tools.isa.spirv_model import _register_aliases
+
+        for name in ("short", "x" * 64, "x" * 65, "\x1b" * 4096, "\U0001f600" * 65):
+            for identifier in ("spirv:opcode:1", "x" * 64, "x" * 65, "\n" * 4096):
+                with self.subTest(name=name[:8], identifier=identifier[:8]):
+                    target = {"id": identifier}
+                    registry = {name: target}
+                    label = repr(name[:64])
+                    if len(name) > 64:
+                        label += f"... ({len(name)} characters)"
+                    prefix = identifier[:64]
+                    prior = prefix if prefix.isprintable() else repr(prefix)
+                    if len(identifier) > 64:
+                        prior += f"... ({len(identifier)} characters)"
+                    with self.assertRaises(SpirvFormatError) as raised:
+                        _register_aliases(registry, name, [], {"id": "new"}, "opcode 2")
+                    self.assertEqual(str(raised.exception),
+                                     f"opcode 2: name or alias {label} collides with {prior}")
+                    self.assertTrue(str(raised.exception).isprintable())
+                    self.assertEqual(registry, {name: target})
+        target = {"id": "spirv:opcode:1"}
+        registry = {}
+        _register_aliases(registry, "a", ["b", "c"], target, "opcode 1")
+        self.assertEqual(registry, dict.fromkeys("abc", target))
+
     def test_invalid_integer_literal_diagnostics_are_bounded(self) -> None:
         from tools.isa.spirv_model import _numeric_enumerant
 
