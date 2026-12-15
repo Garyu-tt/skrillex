@@ -1506,6 +1506,26 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         validate_support(self.catalog, empty_support(str(self.source["grammar_sha256"])), REPO_ROOT)
 
 
+    def test_unknown_instruction_id_count_boundaries(self) -> None:
+        # A known ID interleaved with the unknown IDs must not consume a slot.
+        known = self.catalog["instructions"][0]["id"]
+        prefix = "support overlay references unknown instruction IDs: "
+        for count in (1, 7, 8, 9, 10, 257):
+            names = [f"unknown:{index:04d}" for index in range(count)]
+            expected = prefix + ", ".join(names[:8] + ([f"... ({count - 8} more IDs)"] if count > 8 else []))
+            for order in (names, names[::-1], names[1::2] + names[::2]):
+                support = empty_support(str(self.source["grammar_sha256"]))
+                support["forms"] = dict.fromkeys([*order[:1], known, *order[1:]], {})
+                with self.subTest(count=count, first=order[0]):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        validate_support(self.catalog, support, REPO_ROOT)
+                    self.assertEqual(str(caught.exception), expected)
+        # Even after filling the display budget, validate all input key types.
+        support = empty_support(str(self.source["grammar_sha256"]))
+        support["forms"] = dict.fromkeys([*names, known, None], {})
+        with self.assertRaisesRegex(SpirvFormatError, "only string instruction IDs"):
+            validate_support(self.catalog, support, REPO_ROOT)
+
     def test_validation_without_decode_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {
