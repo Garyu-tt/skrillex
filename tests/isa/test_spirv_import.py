@@ -395,6 +395,32 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "collides"):
             normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
 
+    def test_instruction_alias_collision_diagnostic_all_name_roles(self) -> None:
+        for char in ("a", "\n", "\U000e0001", "😀"):
+            for size in (1, 63, 64, 65, 200):
+                value = char * size
+                label = repr(value[:64])
+                if size > 64:
+                    label += f"... ({size} characters)"
+                for first_alias in (False, True):
+                    for second_alias in (False, True):
+                        raw = copy.deepcopy(self.raw)
+                        first, second = raw["instructions"]
+                        first["opname"] = "OpFirst" if first_alias else value
+                        first["aliases"] = [value] if first_alias else []
+                        second["opname"] = "OpSecond" if second_alias else value
+                        second["aliases"] = [value] if second_alias else []
+                        with self.subTest(char=repr(char), size=size,
+                                          first_alias=first_alias, second_alias=second_alias):
+                            with self.assertRaises(SpirvFormatError) as caught:
+                                normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                            self.assertEqual(
+                                str(caught.exception),
+                                f"opcode 5: name or alias {label} collides with spirv:opcode:0",
+                            )
+                            self.assertTrue(str(caught.exception).isprintable())
+                            str(caught.exception).encode("utf-8")
+
     def test_enumerant_alias_cannot_shadow_name_in_same_kind(self) -> None:
         raw = copy.deepcopy(self.raw)
         memory = next(item for item in raw["operand_kinds"] if item["kind"] == "MemoryAccess")
