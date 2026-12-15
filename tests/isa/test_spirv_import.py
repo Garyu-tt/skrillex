@@ -2679,6 +2679,51 @@ class CoverageSummaryComparisonTests(unittest.TestCase):
             self.assertFalse(summary_matches(target, b"summary"))
             self.assertTrue(target.is_fifo())
 
+    @unittest.skipIf(sys.platform == "win32", "open-file replacement is POSIX-specific")
+    def test_summary_comparison_refuses_mutation_or_replacement_after_read(self):
+        from unittest.mock import MagicMock, patch
+        from tools.isa.spirv_coverage import summary_matches
+
+        expected = b"generated summary\n"
+        with tempfile.TemporaryDirectory() as directory:
+            target = Path(directory) / "summary.md"
+            replacement = Path(directory) / "replacement.md"
+            for mutation in ("append", "replace", "remove"):
+                with self.subTest(mutation=mutation):
+                    target.write_bytes(expected)
+                    with target.open("rb") as real_stream:
+                        stream = MagicMock()
+                        stream.__enter__.return_value = stream
+                        stream.fileno.return_value = real_stream.fileno()
+
+                        def read(limit):
+                            data = real_stream.read(limit)
+                            if mutation == "append":
+                                with target.open("ab") as writer:
+                                    writer.write(b"x")
+                            elif mutation == "replace":
+                                replacement.write_bytes(expected)
+                                replacement.replace(target)
+                            else:
+                                target.unlink()
+                            return data
+
+                        stream.read.side_effect = read
+                        with patch("tools.isa.spirv_coverage.open", return_value=stream, create=True):
+                            self.assertFalse(summary_matches(target, expected))
+                        stream.read.assert_called_once_with(len(expected) + 1)
+                        stream.__exit__.assert_called_once()
+                    if mutation == "remove":
+                        self.assertFalse(target.exists())
+                    else:
+                        self.assertEqual(target.read_bytes(), expected + (b"x" if mutation == "append" else b""))
+                    target.write_bytes(expected)
+                    self.assertTrue(summary_matches(target, expected))
+            alias = Path(directory) / "alias.md"
+            alias.symlink_to(target)
+            self.assertTrue(summary_matches(alias, expected))
+            self.assertTrue(alias.is_symlink())
+
 
 if __name__ == "__main__":
     unittest.main()
