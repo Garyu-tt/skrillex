@@ -270,34 +270,64 @@ esac
             image = 'linux-direct-elf4'
             old = {image+'.elf': b'previous elf', image+'.map': b'previous map',
                    image+'.bin': b'X'*2097152, 'SHA256SUMS.linux-direct.txt': b'previous receipt'}
-            for scenario in ('missing-elf', 'missing-bin', 'blocked-receipt', 'valid'):
-                with self.subTest(scenario=scenario):
-                    for name, data in old.items():
-                        (out/name).write_bytes(data)
-                    receipt = out/'SHA256SUMS.linux-direct.txt'
-                    if scenario == 'blocked-receipt':
-                        receipt.unlink()
-                        receipt.mkdir()
+            target = directory / 'untouched'
+            target.write_bytes(b'external')
+            cases = [('missing-elf', None, None), ('missing-bin', None, None)]
+            kinds = ['directory', 'symlink', 'dangling']
+            if hasattr(os, 'mkfifo'):
+                kinds.append('fifo')
+            cases += [('blocked', name, kind) for name in old for kind in kinds]
+            cases += [('absent', name, None) for name in old]
+            cases.append(('valid', None, None))
+            for scenario, name, kind in cases:
+                with self.subTest(scenario=scenario, name=name, kind=kind):
+                    for filename, data in old.items():
+                        (out/filename).write_bytes(data)
+                    blocked = out/name if name is not None else None
+                    if blocked is not None:
+                        blocked.unlink()
+                        if kind == 'directory':
+                            blocked.mkdir()
+                        elif kind == 'symlink':
+                            blocked.symlink_to(target)
+                        elif kind == 'dangling':
+                            blocked.symlink_to(directory/'missing-target')
+                        elif kind == 'fifo':
+                            os.mkfifo(blocked)
                     result = subprocess.run(
                         ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'), str(out)],
                         env={**env, 'SCENARIO': scenario}, capture_output=True, text=True, timeout=15)
-                    if scenario == 'valid':
+                    if scenario in ('valid', 'absent'):
                         self.assertEqual(result.returncode, 0, result.stderr)
                         raw = (out/(image+'.bin')).read_bytes()
                         self.assertEqual(raw, b'\0'*2097152)
                         self.assertIn(sha256(raw).hexdigest(),
                                       (out/'SHA256SUMS.linux-direct.txt').read_text())
+                        self.assertEqual((out/(image+'.elf')).read_bytes(), b'fresh')
+                        self.assertEqual((out/(image+'.map')).read_bytes(), b'')
                     else:
                         self.assertNotEqual(result.returncode, 0, result.stdout)
-                        for name, data in old.items():
-                            if scenario == 'blocked-receipt' and out/name == receipt:
-                                self.assertTrue(receipt.is_dir())
+                        for filename, data in old.items():
+                            if scenario == 'blocked' and filename == name:
                                 self.assertIn('nonregular runtime publication destination', result.stderr)
+                                if kind == 'directory':
+                                    self.assertTrue(blocked.is_dir())
+                                elif kind == 'fifo':
+                                    self.assertTrue(blocked.is_fifo())
+                                else:
+                                    self.assertTrue(blocked.is_symlink())
+                                    self.assertEqual(blocked.readlink(), target if kind == 'symlink'
+                                                     else directory/'missing-target')
                             else:
-                                self.assertEqual((out/name).read_bytes(), data)
-                        if scenario == 'blocked-receipt':
-                            receipt.rmdir()
-                            receipt.write_bytes(old[receipt.name])
+                                self.assertEqual((out/filename).read_bytes(), data)
+                        if scenario == 'blocked':
+                            if kind == 'directory':
+                                blocked.rmdir()
+                            else:
+                                blocked.unlink()
+                            blocked.write_bytes(old[name])
+                    self.assertEqual(target.read_bytes(), b'external')
+                    self.assertFalse((directory/'missing-target').exists())
                     self.assertEqual(set(p.name for p in out.iterdir()), set(old))
 
 
