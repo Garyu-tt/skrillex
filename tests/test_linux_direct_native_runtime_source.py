@@ -151,6 +151,9 @@ case "${0##*/}" in
       -hW:header-data-missing) echo '  Class: ELF64'; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -hW:header-type) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: REL (Relocatable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -hW:header-type-dyn) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: DYN (Shared object file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
+      -hW:header-type-suffix) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file) trailing'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
+      -hW:header-type-prefix) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: XEXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
+      -hW:header-type-description) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Shared object file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -hW:header-type-missing) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -hW:*) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -rW:relocation-error) exit 7 ;;
@@ -172,6 +175,7 @@ esac
                           'header-class': 4, 'header-class-missing': 4,
                           'header-data': 4, 'header-data-missing': 4,
                           'header-type': 4, 'header-type-dyn': 4, 'header-type-missing': 4,
+                          'header-type-suffix': 4, 'header-type-prefix': 4, 'header-type-description': 4,
                           'relocation-error': 5, 'relocation': 5, 'valid': 6}
             for name in ('cc', 'nm', 'readelf', 'objcopy'):
                 tool = directory / name
@@ -184,9 +188,18 @@ esac
                              'header-machine', 'header-machine-missing',
                              'header-class', 'header-class-missing', 'header-data',
                              'header-data-missing', 'header-type', 'header-type-dyn', 'header-type-missing',
+                             'header-type-suffix', 'header-type-prefix', 'header-type-description',
                              'relocation', 'valid'):
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
+                    previous = {}
+                    if scenario.startswith('header-type'):
+                        out.mkdir()
+                        for name in ('linux-direct-elf4.elf', 'linux-direct-elf4.map',
+                                     'linux-direct-elf4.bin', 'SHA256SUMS.linux-direct.txt'):
+                            artifact = out / name
+                            artifact.write_bytes(('previous ' + name).encode('ascii'))
+                            previous[artifact] = (artifact.read_bytes(), artifact.stat().st_ino)
                     log.write_text('')
                     result = subprocess.run(
                         ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'), str(out)],
@@ -203,13 +216,20 @@ esac
                         self.assertTrue(receipt.is_file())
                     else:
                         self.assertNotEqual(result.returncode, 0, result.stdout)
-                        self.assertFalse(raw.exists())
-                        self.assertFalse(receipt.exists())
+                        if previous:
+                            for artifact, (data, inode) in previous.items():
+                                self.assertEqual(artifact.read_bytes(), data)
+                                self.assertEqual(artifact.stat().st_ino, inode)
+                            self.assertEqual(set(out.iterdir()), set(previous))
+                        else:
+                            self.assertFalse(raw.exists())
+                            self.assertFalse(receipt.exists())
+                        self.assertNotIn('image-sha256 ', result.stdout)
                         if scenario in ('header-class', 'header-class-missing'):
                             self.assertIn('ELF class is not ELF64', result.stderr)
                         if scenario in ('header-data', 'header-data-missing'):
                             self.assertIn('ELF data encoding is not little endian', result.stderr)
-                        if scenario in ('header-type', 'header-type-dyn', 'header-type-missing'):
+                        if scenario.startswith('header-type'):
                             self.assertIn('ELF type is not executable', result.stderr)
 
 
