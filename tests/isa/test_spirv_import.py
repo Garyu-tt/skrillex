@@ -408,6 +408,29 @@ class SpirvGrammarTests(unittest.TestCase):
             with self.assertRaisesRegex(SpirvFormatError, "only string keys"):
                 _check_keys(value, {"absent"}, {"optional"}, "grammar")
 
+    def test_unexpected_field_selection_has_bounded_workspace(self) -> None:
+        import tracemalloc
+
+        from tools.isa.spirv_model import _check_keys
+
+        if tracemalloc.is_tracing():
+            self.skipTest("requires a fresh allocation trace")
+        value = dict.fromkeys(f"key{i:05}" for i in range(50_000))
+        tracemalloc.start()
+        try:
+            try:
+                _check_keys(value, set(), set(), "grammar")
+            except SpirvFormatError as error:
+                message = str(error)
+            else:
+                self.fail("unexpected fields were accepted")
+            _, peak = tracemalloc.get_traced_memory()
+        finally:
+            tracemalloc.stop()
+        self.assertTrue(message.endswith("... (49992 more fields)"))
+        # Generous overhead allowance; copying all 50,000 keys takes megabytes.
+        self.assertLess(peak, 256 * 1024)
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
