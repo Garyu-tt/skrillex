@@ -29,6 +29,8 @@ _IMPLEMENTED_STATES = {"partial", "implemented_unverified", "verified"}
 def _object(value: object, where: str) -> dict[str, object]:
     if not isinstance(value, dict):
         raise SpirvFormatError(f"{where} must be a JSON object")
+    if any(not isinstance(key, str) for key in value):
+        raise SpirvFormatError(f"{where} must contain only string keys")
     return value
 
 
@@ -67,6 +69,8 @@ def validate_support(
     support: dict[str, object],
     repo_root: Path,
 ) -> dict[str, Counter[str]]:
+    catalog = _object(catalog, "catalog")
+    support = _object(support, "support")
     if type(catalog.get("schema_version")) is not int or catalog.get("schema_version") != 1 or catalog.get("architecture") != "spirv":
         raise SpirvFormatError("catalog must use SPIR-V schema version 1")
     if catalog.get("catalog_state") != "catalogued":

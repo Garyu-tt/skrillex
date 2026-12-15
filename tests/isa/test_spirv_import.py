@@ -976,6 +976,46 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output.read_bytes(), expected)
 
+    def test_direct_coverage_requires_json_objects_with_string_keys(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        support["forms"] = {"spirv:opcode:5": {
+            stage: missing_stage() for stage in
+            ("decode", "validation", "semantics", "translation", "verification")
+        }}
+        locations = (
+            (0, (), "catalog"),
+            (0, ("instructions", 0), "catalog.instructions"),
+            (1, (), "support"),
+            (1, ("catalog_source",), "support.catalog_source"),
+            (1, ("forms",), "support.forms"),
+            (1, ("forms", "spirv:opcode:5"), "support.forms.spirv:opcode:5"),
+            (1, ("forms", "spirv:opcode:5", "decode"), "spirv:opcode:5.decode"),
+        )
+        for root, path, label in locations:
+            for key in (None, 0, True, ("bad",), b"bad"):
+                with self.subTest(root=root, path=path, key=key):
+                    args = copy.deepcopy([self.catalog, support])
+                    target = args[root]
+                    for component in path:
+                        target = target[component]
+                    target[key] = 1
+                    before = copy.deepcopy(args)
+                    with self.assertRaisesRegex(SpirvFormatError, "only string keys") as failure:
+                        validate_support(*args, REPO_ROOT)
+                    self.assertIn(label, str(failure.exception))
+                    self.assertEqual(args, before)
+        for root in (0, 1):
+            for invalid in (None, [], 1, "bad"):
+                with self.subTest(root=root, invalid=invalid):
+                    args = copy.deepcopy([self.catalog, support])
+                    args[root] = invalid
+                    with self.assertRaisesRegex(SpirvFormatError, "must be a JSON object"):
+                        validate_support(*args, REPO_ROOT)
+        before = copy.deepcopy([self.catalog, support])
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        self.assertEqual(counts["decode"]["missing"], len(self.catalog["instructions"]))
+        self.assertEqual([self.catalog, support], before)
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
