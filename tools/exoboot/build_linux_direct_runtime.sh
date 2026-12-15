@@ -178,8 +178,12 @@ import sys
 out = Path(sys.argv[1])
 image = sys.argv[2]
 variant = sys.argv[3]
-raw = (out / f"{image}.bin").read_bytes()
 expected = 0x200000
+# Read at most one byte beyond the slot, even if objcopy produces a huge file.
+with (out / f"{image}.bin").open("rb") as stream:
+    raw = stream.read(expected + 1)
+if len(raw) > expected:
+    raise SystemExit("raw runtime exceeds exact 2 MiB slot")
 if len(raw) != expected:
     raise SystemExit(
         f"raw runtime is {len(raw)} bytes; exact 2 MiB slot is required"
