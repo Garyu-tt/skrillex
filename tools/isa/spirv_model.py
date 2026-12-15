@@ -95,7 +95,7 @@ def parse_json_bytes(data: bytes, source: str) -> object:
         raise SpirvFormatError(f"{source}: invalid JSON numeric value") from error
 
 
-def load_json(path: Path) -> object:
+def _read_json_bytes(path: Path) -> bytes:
     try:
         if not stat.S_ISREG(path.stat().st_mode):
             raise SpirvFormatError(f"expected a regular JSON file: {path}")
@@ -113,9 +113,13 @@ def load_json(path: Path) -> object:
                 raise SpirvFormatError(f"JSON file exceeds {MAX_JSON_BYTES} bytes: {path}")
         finally:
             os.close(fd)
-        return parse_json_bytes(data, str(path))
+        return data
     except OSError as error:
         raise SpirvFormatError(f"cannot read {path}: {error}") from error
+
+
+def load_json(path: Path) -> object:
+    return parse_json_bytes(_read_json_bytes(path), str(path))
 
 
 def _require_object(value: object, where: str) -> dict[str, object]:
@@ -680,7 +684,7 @@ def build_catalog(headers_root: Path, source: dict[str, object]) -> dict[str, ob
     grammar_path = headers_root.joinpath(*PurePosixPath(str(source["grammar_path"])).parts)
     if not grammar_path.is_file():
         raise SpirvFormatError(f"SPIR-V core grammar not found: {grammar_path}")
-    data = grammar_path.read_bytes()
+    data = _read_json_bytes(grammar_path)
     actual_digest = hashlib.sha256(data).hexdigest()
     expected_digest = str(source["grammar_sha256"])
     if actual_digest != expected_digest:
