@@ -909,15 +909,45 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             path.write_bytes(self.data + b" ")
             with self.assertRaisesRegex(SpirvFormatError, f"exceeds {len(self.data)} bytes"):
                 build_catalog(root, source)
-            original = os.fstat
+            # Both metadata snapshots must agree; only the size is stale.
+            # Keep real identity and timestamps, and prove the bounded read
+            # itself rejects the extra byte before hashing or parsing.
+            original_stat = Path.stat
+            original_fstat = os.fstat
+            original_fdopen = os.fdopen
+            reads = []
 
-            def stale_size(fd):
-                info = original(fd)
-                return SimpleNamespace(st_mode=info.st_mode, st_size=len(self.data))
+            def stale_size(info):
+                fields = ("st_mode", "st_dev", "st_ino", "st_mtime_ns", "st_ctime_ns")
+                return SimpleNamespace(
+                    **{field: getattr(info, field) for field in fields},
+                    st_size=len(self.data),
+                )
 
-            with patch("tools.isa.spirv_model.os.fstat", side_effect=stale_size):
+            def pathname_stat(target, *args, **kwargs):
+                info = original_stat(target, *args, **kwargs)
+                return stale_size(info) if target == path else info
+
+            def descriptor_stat(fd):
+                return stale_size(original_fstat(fd))
+
+            def tracked_fdopen(fd, *args, **kwargs):
+                stream = original_fdopen(fd, *args, **kwargs)
+                read = stream.read
+
+                def tracked_read(size):
+                    reads.append(size)
+                    return read(size)
+
+                stream.read = tracked_read
+                return stream
+
+            with patch.object(Path, "stat", pathname_stat), patch(
+                "tools.isa.spirv_model.os.fstat", side_effect=descriptor_stat
+            ), patch("tools.isa.spirv_model.os.fdopen", side_effect=tracked_fdopen):
                 with self.assertRaisesRegex(SpirvFormatError, f"exceeds {len(self.data)} bytes"):
                     build_catalog(root, source)
+            self.assertEqual(reads, [len(self.data) + 1])
             path.write_bytes(self.data)
             self.assertEqual(build_catalog(root, source), expected)
 
