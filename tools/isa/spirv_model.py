@@ -292,7 +292,10 @@ def _numeric_enumerant(value: object, where: str) -> tuple[object, int]:
         try:
             numeric = int(value, 0)
         except ValueError as error:
-            raise SpirvFormatError(f"{where} is not an integer literal: {value!r}") from error
+            label = repr(value[:64])
+            if len(value) > 64:
+                label += f"... ({len(value)} characters)"
+            raise SpirvFormatError(f"{where} is not an integer literal: {label}") from error
         raw = value
     else:
         raise SpirvFormatError(f"{where} must be an integer or integer string")
