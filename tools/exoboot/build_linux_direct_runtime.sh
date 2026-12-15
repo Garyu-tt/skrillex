@@ -115,7 +115,8 @@ fi
   "$repo/source/x64_cpuid.c" \
   -lgcc -o "$out/$image.elf"
 
-if [ ! -f "$out/$image.elf" ] || [ ! -f "$out/$image.map" ]; then
+if [ ! -f "$out/$image.elf" ] || [ -L "$out/$image.elf" ] ||
+   [ ! -f "$out/$image.map" ] || [ -L "$out/$image.map" ]; then
     echo "compiler did not produce fresh ELF and map files" >&2
     exit 1
 fi
@@ -167,6 +168,11 @@ elif [ "$?" -ne 1 ]; then
 fi
 
 "$objcopy" -O binary "$out/$image.elf" "$out/$image.bin"
+
+if [ ! -f "$out/$image.bin" ] || [ -L "$out/$image.bin" ]; then
+    echo "objcopy did not produce a fresh regular binary" >&2
+    exit 1
+fi
 
 python3 - "$out" "$image" "$variant" "$publish" <<'PY'
 from hashlib import sha256
