@@ -1394,7 +1394,7 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         run("--check", new_target, 0)
         self.assertEqual(new_target.read_bytes(), saved)
 
-    def test_coverage_alias_resolution_runtime_error_is_reported(self) -> None:
+    def test_coverage_alias_resolution_errors_are_reported(self) -> None:
         from unittest.mock import patch
         from tools.isa.spirv_coverage import reject_output_alias
 
@@ -1405,29 +1405,33 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             source.write_bytes(b"preserve")
         resolve = Path.resolve
         for failed in (target, *sources):
-            def resolve_one(path, *args, **kwargs):
-                if path == failed:
-                    raise RuntimeError("injected symlink loop")
-                return resolve(path, *args, **kwargs)
+            for error_type in (RuntimeError, OSError, ValueError):
+                error = error_type("injected resolution failure\n" + "x" * 10000)
 
-            with self.subTest(path=failed.name):
-                with patch.object(Path, "resolve", resolve_one):
-                    with self.assertRaises(SpirvFormatError) as caught:
-                        reject_output_alias(target, sources)
-                    kind = "output" if failed == target else "input"
-                    self.assertEqual(
-                        str(caught.exception),
-                        f"SPIR-V coverage {kind} path cannot be resolved",
-                    )
-                reject_output_alias(target, sources)
-                self.assertFalse(target.exists())
-                for source in sources:
-                    self.assertEqual(source.read_bytes(), b"preserve")
+                def resolve_one(path, *args, **kwargs):
+                    if path == failed:
+                        raise error
+                    return resolve(path, *args, **kwargs)
+
+                with self.subTest(path=failed.name, error_type=error_type.__name__):
+                    with patch.object(Path, "resolve", resolve_one):
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            reject_output_alias(target, sources)
+                        kind = "output" if failed == target else "input"
+                        self.assertEqual(
+                            str(caught.exception),
+                            f"SPIR-V coverage {kind} path cannot be resolved",
+                        )
+                        self.assertIs(caught.exception.__cause__, error)
+                    reject_output_alias(target, sources)
+                    self.assertFalse(target.exists())
+                    for source in sources:
+                        self.assertEqual(source.read_bytes(), b"preserve")
         for source in sources:
             with self.assertRaisesRegex(SpirvFormatError, "output aliases input"):
                 reject_output_alias(source, sources)
 
-    def test_coverage_cli_reports_repository_root_resolution_runtime_error(self) -> None:
+    def test_coverage_cli_reports_repository_root_resolution_errors(self) -> None:
         from contextlib import redirect_stdout, redirect_stderr
         from io import StringIO
         from unittest.mock import patch
@@ -1448,7 +1452,7 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
 
         def resolve_one(path, *args, **kwargs):
             if path == repo_root:
-                raise RuntimeError("injected symlink loop")
+                raise error_type("injected resolution failure\n" + "x" * 10000)
             return resolve(path, *args, **kwargs)
 
         def run(flag, expected):
@@ -1466,17 +1470,20 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             for source, original in originals.items():
                 self.assertEqual(source.read_bytes(), original)
 
-        with patch.object(Path, "resolve", resolve_one):
-            run("--output", 2)
-            self.assertFalse(summary.exists())
-        run("--output", 0)
-        rendered = summary.read_bytes()
-        with patch.object(Path, "resolve", resolve_one):
-            run("--output", 2)
-            run("--check", 2)
-            self.assertEqual(summary.read_bytes(), rendered)
-        run("--check", 0)
-        self.assertEqual(summary.read_bytes(), rendered)
+        for error_type in (RuntimeError, OSError, ValueError):
+            with self.subTest(error_type=error_type.__name__):
+                summary.unlink(missing_ok=True)
+                with patch.object(Path, "resolve", resolve_one):
+                    run("--output", 2)
+                    self.assertFalse(summary.exists())
+                run("--output", 0)
+                rendered = summary.read_bytes()
+                with patch.object(Path, "resolve", resolve_one):
+                    run("--output", 2)
+                    run("--check", 2)
+                    self.assertEqual(summary.read_bytes(), rendered)
+                run("--check", 0)
+                self.assertEqual(summary.read_bytes(), rendered)
 
     def test_coverage_cli_resolves_default_cwd_only_when_needed(self) -> None:
         from contextlib import redirect_stdout, redirect_stderr
@@ -1501,29 +1508,32 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             self.assertEqual(result, expected, err.getvalue())
             if expected:
                 self.assertEqual(out.getvalue(), "")
-                self.assertEqual(err.getvalue(), "error: injected cwd fault\n")
+                self.assertEqual(err.getvalue(), "error: SPIR-V coverage repository root cannot be resolved\n")
             else:
                 self.assertIn("Validated", out.getvalue())
                 self.assertEqual(err.getvalue(), "")
             for path, original in originals.items():
                 self.assertEqual(path.read_bytes(), original)
 
-        with patch.object(Path, "cwd", side_effect=OSError("injected cwd fault")) as cwd:
-            run(base, "--output", 2)
-            self.assertFalse(summary.exists())
-            cwd.reset_mock()
-            run(explicit, "--output", 0)
-            cwd.assert_not_called()
-            rendered = summary.read_bytes()
-            run(base, "--output", 2)
-            run(base, "--check", 2)
-            self.assertEqual(summary.read_bytes(), rendered)
-            cwd.reset_mock()
-            run(explicit, "--check", 0)
-            cwd.assert_not_called()
-        with patch.object(Path, "cwd", return_value=root):
-            run(base, "--check", 0)
-        self.assertEqual(summary.read_bytes(), rendered)
+        for error_type in (RuntimeError, OSError, ValueError):
+            with self.subTest(error_type=error_type.__name__):
+                summary.unlink(missing_ok=True)
+                with patch.object(Path, "cwd", side_effect=error_type("injected cwd fault\n" + "x" * 10000)) as cwd:
+                    run(base, "--output", 2)
+                    self.assertFalse(summary.exists())
+                    cwd.reset_mock()
+                    run(explicit, "--output", 0)
+                    cwd.assert_not_called()
+                    rendered = summary.read_bytes()
+                    run(base, "--output", 2)
+                    run(base, "--check", 2)
+                    self.assertEqual(summary.read_bytes(), rendered)
+                    cwd.reset_mock()
+                    run(explicit, "--check", 0)
+                    cwd.assert_not_called()
+                with patch.object(Path, "cwd", return_value=root):
+                    run(base, "--check", 0)
+                self.assertEqual(summary.read_bytes(), rendered)
 
     def test_coverage_cli_preserves_catalog_and_support_output_aliases(self) -> None:
         import os
