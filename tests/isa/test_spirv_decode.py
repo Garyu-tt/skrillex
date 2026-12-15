@@ -857,5 +857,45 @@ class SpirvMixedOutputTests(unittest.TestCase):
 
 
 
+class SpirvDefaultOutputBudgetTests(unittest.TestCase):
+    def test_cli_default_budget_refuses_amplification_without_partial_stdout(self):
+        # 8192 references to an 8194-character ASCII annotation alone exceed
+        # the default 64 MiB payload limit, without large input files.
+        name = "Op" + "x" * 8192
+        for prefix in ("<", ">"):
+            with self.subTest(prefix=prefix), TemporaryDirectory() as work:
+                root = Path(work)
+                catalog = root / "catalog.json"
+                binary = root / "module.spv"
+                stdout = root / "stdout.txt"
+                catalog_data = json.dumps({"instructions": [
+                    {"opcode": 19, "id": "spirv:opcode:19", "opname": name}
+                ]}).encode("utf-8")
+                binary_data = module(*([0x00010013] * 8192), prefix=prefix)
+                catalog.write_bytes(catalog_data)
+                binary.write_bytes(binary_data)
+                command = python_command("-m", "tools.isa.spirv_decode",
+                                         "--catalog", str(catalog), str(binary))
+                cwd = Path(__file__).resolve().parents[2]
+                # A regression that removes the limit must not force the
+                # test runner to capture the entire amplified output in RAM.
+                with stdout.open("wb") as output:
+                    result = subprocess.run(command, cwd=cwd, stdout=output,
+                                            stderr=subprocess.PIPE, text=True, timeout=30)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(stdout.stat().st_size, 0)
+                self.assertIn("JSON output byte limit", result.stderr)
+                self.assertEqual(catalog.read_bytes(), catalog_data)
+                self.assertEqual(binary.read_bytes(), binary_data)
+                binary.write_bytes(module(0x00010013, prefix=prefix))
+                retry = subprocess.run(command, cwd=cwd, capture_output=True,
+                                       text=True, timeout=30)
+                self.assertEqual(retry.returncode, 0, retry.stderr)
+                self.assertEqual(retry.stderr, "")
+                decoded = json.loads(retry.stdout)
+                self.assertEqual(len(decoded["instructions"]), 1)
+                self.assertEqual(decoded["instructions"][0]["opname"], name)
+
+
 if __name__ == "__main__":
     unittest.main()
