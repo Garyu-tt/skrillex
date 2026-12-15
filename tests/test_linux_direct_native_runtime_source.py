@@ -257,6 +257,35 @@ class LinuxDirectVariantEnvironmentTest(unittest.TestCase):
 
 
 
+class LinuxDirectCompilerFlagsTest(unittest.TestCase):
+    def test_cppflags_are_split_without_pathname_expansion(self):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            compiler = directory / 'cc'
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 73\n')
+            compiler.chmod(0o700)
+            for name in ('-DSTAR=unexpected', '-DCHOICE=A', '-DQUESTION=X'):
+                (directory / name).touch()
+            flags = ['-DSTAR=*', '-DCHOICE=[AB]', '-DQUESTION=?', '-DPLAIN=7']
+            env = {**os.environ, 'CC': str(compiler), 'CPPFLAGS': ' '.join(flags)}
+            for variant in ('standard', 'progress', 'cache-mmu',
+                            'cache-native', 'cache-native-fixed'):
+                with self.subTest(variant=variant):
+                    result = subprocess.run(
+                        ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'),
+                         str(directory / 'out'), variant],
+                        cwd=directory, env=env, capture_output=True,
+                        text=True, timeout=10, check=False)
+                    self.assertEqual(result.returncode, 73, result.stderr)
+                    args = result.stdout.splitlines()
+                    self.assertEqual(args[:len(flags)], flags)
+                    self.assertIn('-DSKR_X64_CACHE_ENTRIES=0', args)
+                    self.assertEqual('-DSKR_X64_NATIVE_FIXED_CACHE=1' in args,
+                                     variant == 'cache-native-fixed')
+                    self.assertEqual('-mno-outline-atomics' in args,
+                                     variant == 'cache-native-fixed')
+
+
 class LinuxDirectFreshArtifactsTest(unittest.TestCase):
     def test_fresh(self):
         from hashlib import sha256
