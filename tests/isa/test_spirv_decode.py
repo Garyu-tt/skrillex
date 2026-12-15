@@ -790,6 +790,27 @@ class SpirvLazyEncodingTests(unittest.TestCase):
         self.assertLess(peak, 100_000)
 
 
+class SpirvEscapedChunkTests(unittest.TestCase):
+    def test_single_oversized_name_refused_before_large_encoder_chunk(self):
+        if tracemalloc.is_tracing():
+            self.skipTest("requires independent allocation tracing")
+        decoded = decode_module(module(0x00010013),
+                                {19: ("spirv:opcode:19", "Op" + "\U0001f600" * 1_000_000)})
+        with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", 65536):
+            tracemalloc.start()
+            try:
+                with self.assertRaisesRegex(SpirvFormatError, "JSON output byte limit"):
+                    _encode_module(decoded)
+                _, peak = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+        self.assertLess(peak, 1_000_000)
+        # A subsequent valid annotation must still serialize identically.
+        small = decode_module(module(0x00010013),
+                              {19: ("spirv:opcode:19", "Op\U0001f600")})
+        self.assertEqual(_encode_module(small), json.dumps(asdict(small), ensure_ascii=True))
+
+
 class SpirvMixedOutputTests(unittest.TestCase):
     def test_mixed_instruction_payload_exact_budget(self):
         for prefix in ("<", ">"):
