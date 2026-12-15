@@ -267,6 +267,10 @@ class LinuxDirectCompilerFlagsTest(unittest.TestCase):
             for name in ('-DSTAR=unexpected', '-DCHOICE=A', '-DQUESTION=X'):
                 (directory / name).touch()
             flags = ['-DSTAR=*', '-DCHOICE=[AB]', '-DQUESTION=?', '-DPLAIN=7']
+            output = directory / 'out'
+            output.mkdir()
+            previous = output / 'prior.bin'
+            previous.write_bytes(b'previous build')
             env = {**os.environ, 'CC': str(compiler), 'CPPFLAGS': ' '.join(flags)}
             for variant in ('standard', 'progress', 'cache-mmu',
                             'cache-native', 'cache-native-fixed'):
@@ -279,6 +283,8 @@ class LinuxDirectCompilerFlagsTest(unittest.TestCase):
                     self.assertEqual(result.returncode, 73, result.stderr)
                     args = result.stdout.splitlines()
                     self.assertEqual(args[:len(flags)], flags)
+                    self.assertEqual(list(output.iterdir()), [previous])
+                    self.assertEqual(previous.read_bytes(), b'previous build')
                     self.assertIn('-DSKR_X64_CACHE_ENTRIES=0', args)
                     self.assertEqual('-DSKR_X64_NATIVE_FIXED_CACHE=1' in args,
                                      variant == 'cache-native-fixed')
