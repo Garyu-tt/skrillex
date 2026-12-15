@@ -539,6 +539,11 @@ check-x64-cli: host x64-fixtures x64-aot-fixture
 	"$(BUILD_DIR)/skrillex" --verify-x64-aot "$(BUILD_DIR)/SkrillexX64-test.elf" \
 		"$(BUILD_DIR)/SkrillexX64-entry.skraot"
 
+HOST_TESTS += exoboot-machine-draft
+
+$(BUILD_DIR)/exoboot-machine-draft: tests/exoboot_machine_draft_regression.c include/skrillex/exoboot_machine_draft.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $< $(LDFLAGS) -o "$@"
+
 check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) \
 	check-x64-native-borrowed-contracts check-x64-cli
 	"$(BUILD_DIR)/skrillex"
