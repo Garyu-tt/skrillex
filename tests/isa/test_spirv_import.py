@@ -1661,6 +1661,34 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
                 counts = validate_support(self.catalog, support, root)
                 self.assertEqual(counts["decode"]["partial"], 1)
 
+    def test_evidence_path_nul_is_contextual_and_bounded(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "valid.txt").write_text("evidence", encoding="utf-8")
+            support = empty_support(str(self.source["grammar_sha256"]))
+            claim = {stage: missing_stage() for stage in
+                     ("validation", "semantics", "translation", "verification")}
+            support["forms"] = {"spirv:opcode:5": claim}
+            for kind in ("test", "code"):
+                for relative in ("\x00valid.txt", "valid.txt\x00", "valid\x00.txt",
+                                 "x" * 64 + "\x00" + "y" * 200):
+                    with self.subTest(kind=kind, path_length=len(relative)):
+                        prefix = relative[:64]
+                        label = prefix if prefix.isprintable() else repr(prefix)
+                        if len(relative) > 64:
+                            label += f"... ({len(relative)} characters)"
+                        claim["decode"] = {"state": "partial",
+                                           "evidence": [kind + ":" + relative + "::fixture"]}
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            validate_support(self.catalog, support, root)
+                        message = str(caught.exception)
+                        self.assertEqual(message, f"spirv:opcode:5.decode: evidence path contains NUL: {label}")
+                        self.assertTrue(message.isprintable())
+                        claim["decode"] = {"state": "partial", "evidence": [kind + ":valid.txt"]}
+                        counts = validate_support(self.catalog, support, root)
+                        self.assertEqual(counts["decode"]["partial"], 1)
+                        self.assertEqual((root / "valid.txt").read_text(encoding="utf-8"), "evidence")
+
     def test_evidence_path_cannot_escape_repository(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {
