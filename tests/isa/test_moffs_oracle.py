@@ -436,3 +436,53 @@ class MoffsOracleTests(unittest.TestCase):
                                 verify(catalog)
                             run.assert_not_called()
         verify(forms())
+
+    def test_raw_read_budget_is_enforced_on_every_comparison(self):
+        from contextlib import contextmanager
+        from pathlib import Path
+        import subprocess
+        from unittest.mock import Mock
+        real_open, real_run = Path.open, subprocess.run
+        for boundaries, total in ((False, 40), (True, 160)):
+            for corrupt_at in (None, 1, total):
+                with self.subTest(boundaries=boundaries, corrupt_at=corrupt_at):
+                    sizes, reads, directories = [], [], set()
+
+                    def run(args, **kwargs):
+                        result = real_run(args, **kwargs)
+                        if args[0] == "objcopy":
+                            output = Path(args[-1])
+                            directories.add(output.parent)
+                            sizes.append(output.stat().st_size)
+                            if len(sizes) == corrupt_at:
+                                with real_open(output, "r+b") as stream:
+                                    stream.truncate(1024 * 1024)
+                        return result
+
+                    @contextmanager
+                    def checked_reader(path, *args, **kwargs):
+                        with real_open(path, *args, **kwargs) as stream:
+                            reader = Mock(wraps=stream)
+                            try:
+                                yield reader
+                            finally:
+                                reader.read.assert_called_once_with(sizes[-1] + 2)
+                                reads.append(sizes[-1])
+
+                    def open_path(path, *args, **kwargs):
+                        mode = args[0] if args else kwargs.get("mode", "r")
+                        if path.name == "case.bin" and mode == "rb":
+                            return checked_reader(path, *args, **kwargs)
+                        return real_open(path, *args, **kwargs)
+
+                    with patch.object(Path, "open", new=open_path), \
+                         patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                        if corrupt_at is None:
+                            verify(forms(), address_boundaries=boundaries)
+                        else:
+                            with self.assertRaisesRegex(ValueError, "actual prefix"):
+                                verify(forms(), address_boundaries=boundaries)
+                    self.assertEqual(len(sizes), corrupt_at or total)
+                    self.assertEqual(reads, sizes)
+                    self.assertEqual(len(directories), 1)
+                    self.assertFalse(next(iter(directories)).exists())
