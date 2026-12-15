@@ -1088,6 +1088,57 @@ class SpirvRegularJsonTests(unittest.TestCase):
             self.assertEqual(load_json(path), {"valid": True})
 
 
+    def test_json_descriptor_cleanup_preserves_primary_diagnostic(self) -> None:
+        import errno
+        import os
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "grammar.json"
+            data = b'{"valid": true}'
+            path.write_bytes(data)
+            actual_close, actual_fstat = os.close, os.fstat
+            for kind in ("read", "format", "close", "clean"):
+                with self.subTest(kind=kind):
+                    closed = []
+
+                    def close(fd):
+                        actual_close(fd)
+                        closed.append(fd)
+                        if kind != "clean":
+                            raise OSError(errno.EIO, "synthetic close failure")
+
+                    def fstat(fd):
+                        if kind == "read":
+                            raise OSError(errno.EIO, "synthetic read failure")
+                        if kind == "format":
+                            raise SpirvFormatError("synthetic format failure")
+                        return actual_fstat(fd)
+
+                    with patch("tools.isa.spirv_model.os.close", side_effect=close), patch(
+                        "tools.isa.spirv_model.os.fstat", side_effect=fstat
+                    ):
+                        if kind == "clean":
+                            self.assertEqual(load_json(path), {"valid": True})
+                        else:
+                            with self.assertRaises(SpirvFormatError) as failure:
+                                load_json(path)
+                            message = str(failure.exception)
+                            self.assertIn("synthetic close failure", message)
+                            if kind in ("read", "format"):
+                                self.assertIn(f"synthetic {kind} failure", message)
+                                self.assertIn("JSON descriptor cleanup failed", message)
+                                self.assertIsNotNone(failure.exception.__cause__)
+                            else:
+                                self.assertNotIn("JSON descriptor cleanup failed", message)
+                    self.assertEqual(len(closed), 1)
+                    with self.assertRaises(OSError) as invalid:
+                        actual_fstat(closed[0])
+                    self.assertEqual(invalid.exception.errno, errno.EBADF)
+                    self.assertEqual(path.read_bytes(), data)
+                    self.assertEqual(load_json(path), {"valid": True})
+
     def test_json_descriptor_cleanup_on_failure_and_recovery(self) -> None:
         import errno
         import os

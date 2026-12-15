@@ -107,6 +107,7 @@ def _read_json_bytes(path: Path) -> bytes:
             raise SpirvFormatError(f"expected a regular JSON file: {path}")
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
         fd = os.open(path, flags)
+        primary = None
         try:
             opened = os.fstat(fd)
             if not stat.S_ISREG(opened.st_mode):
@@ -128,8 +129,18 @@ def _read_json_bytes(path: Path) -> bytes:
             current = path.stat()
             if any(getattr(finished, field) != getattr(current, field) for field in fields):
                 raise SpirvFormatError(f"JSON pathname changed during read: {path}")
+        except (OSError, SpirvFormatError) as error:
+            primary = error
+            raise
         finally:
-            os.close(fd)
+            try:
+                os.close(fd)
+            except OSError as cleanup:
+                if primary is not None:
+                    raise SpirvFormatError(
+                        f"cannot read {path}: {primary}; JSON descriptor cleanup failed: {cleanup}"
+                    ) from primary
+                raise
         return data
     except OSError as error:
         raise SpirvFormatError(f"cannot read {path}: {error}") from error
