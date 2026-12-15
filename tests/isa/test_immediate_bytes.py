@@ -32,6 +32,15 @@ def fixture():
 
 
 class ImmediateOracleTests(unittest.TestCase):
+    def test_invalid_form_ids_refused_before_assembly(self):
+        for invalid in ({"id": None}, {"id": False}, {"id": 42}, {"id": 1.5},
+                        {"id": ""}, {"id": "  "}, {"id": []}, {}, None):
+            with self.subTest(invalid=invalid):
+                with patch("check_immediate_bytes.subprocess.run") as run:
+                    with self.assertRaisesRegex(ValueError, "invalid catalog form ID"):
+                        verify(fixture() + [invalid])
+                    run.assert_not_called()
+
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_late_byte_mismatch_withholds_all_evidence(self):
         real_run = subprocess.run
