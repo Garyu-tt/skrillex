@@ -421,13 +421,26 @@ class SpirvGrammarTests(unittest.TestCase):
                         with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
                             load_json(path)
             original = os.fstat
+            original_stat = Path.stat
+
+            def stale(info):
+                return SimpleNamespace(
+                    st_mode=info.st_mode, st_dev=info.st_dev, st_ino=info.st_ino,
+                    st_size=32, st_mtime_ns=info.st_mtime_ns, st_ctime_ns=info.st_ctime_ns,
+                )
 
             def stale_size(fd):
-                info = original(fd)
-                return SimpleNamespace(st_mode=info.st_mode, st_size=32)
+                return stale(original(fd))
+
+            def stale_path(instance, *args, **kwargs):
+                info = original_stat(instance, *args, **kwargs)
+                return stale(info) if instance == path else info
 
             path.write_bytes(b"{}" + b" " * 31)
-            with patch("tools.isa.spirv_model.os.fstat", side_effect=stale_size):
+            # Both metadata snapshots agree; only the real read reveals the overflow.
+            with patch.object(Path, "stat", stale_path), patch(
+                "tools.isa.spirv_model.os.fstat", side_effect=stale_size
+            ):
                 with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
                     load_json(path)
             self.assertEqual(path.read_bytes(), b"{}" + b" " * 31)
