@@ -68,6 +68,30 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_version_diagnostics_bound_before_rendering(self) -> None:
+        from tools.isa.spirv_model import _version
+
+        cases = ("bad", "bad\nversion", "x" * 64, "x" * 65,
+                 "\x1b" * 4096, "\U0001f600" * 4096, "\u2028" * 4096)
+        for value in cases:
+            with self.subTest(length=len(value), prefix=repr(value[:8])):
+                expected = repr(value[:64])
+                if len(value) > 64:
+                    expected += f"... ({len(value)} characters)"
+                with self.assertRaises(SpirvFormatError) as raised:
+                    _version(value, "grammar.version")
+                self.assertEqual(str(raised.exception),
+                                 f"grammar.version has invalid SPIR-V version {expected}")
+                self.assertTrue(str(raised.exception).isprintable())
+                self.assertLess(len(str(raised.exception).encode("utf-8")), 1024)
+        for value in ("None", "1.0", "1.6", "123.456"):
+            self.assertEqual(_version(value, "grammar.version"), value)
+        for value in (None, "", 1):
+            with self.assertRaisesRegex(SpirvFormatError, "must be a non-empty string"):
+                _version(value, "grammar.version")
+        with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate"):
+            _version("\ud800", "grammar.version")
+
     def test_core_magic_number_must_match_spirv(self) -> None:
         for value in (0, 0x03022307, 0x07230202, 0x07230204, 0xffffffff,
                       "0x03022307", "0x07230204", "0"):
