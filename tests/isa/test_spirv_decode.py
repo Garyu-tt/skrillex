@@ -521,5 +521,42 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
 
+    def test_input_reader_rejects_postread_descriptor_identity_drift(self):
+        import stat
+        from types import SimpleNamespace
+
+        for kind in ("catalog", "module"):
+            for field in ("st_mode", "st_dev", "st_ino"):
+                with self.subTest(kind=kind, field=field), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abcd"
+                    path.write_bytes(original)
+                    fstat, close = os.fstat, os.close
+                    descriptors = []
+
+                    def drift_after_read(fd):
+                        snapshot = fstat(fd)
+                        descriptors.append(fd)
+                        if len(descriptors) != 2:
+                            return snapshot
+                        values = {key: getattr(snapshot, key) for key in (
+                            "st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")}
+                        values[field] = stat.S_IFIFO if field == "st_mode" else values[field] + 1
+                        return SimpleNamespace(**values)
+
+                    with patch.object(os, "fstat", side_effect=drift_after_read), \
+                         patch.object(os, "close", wraps=close) as closed:
+                        with self.assertRaisesRegex(
+                                SpirvFormatError, f"SPIR-V {kind} changed or was incompletely read"):
+                            _read_input(path, len(original), kind)
+                        self.assertEqual(len(descriptors), 2)
+                        self.assertEqual(descriptors[0], descriptors[1])
+                        closed.assert_called_once_with(descriptors[0])
+                    with self.assertRaises(OSError):
+                        fstat(descriptors[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
