@@ -313,6 +313,29 @@ class SpirvGrammarTests(unittest.TestCase):
             path.write_bytes(b"{}")
             self.assertEqual(load_json(path), {})
 
+    def test_duplicate_json_key_diagnostics_are_safe_text(self) -> None:
+        import json
+
+        keys = ("\ud800", "\udfff", "x\nline", "\r", "\x1b", "\u202e",
+                "é", "\U0001f600", "normal", "a'b", "\\n")
+        for key in keys:
+            token = json.dumps(key).encode("ascii")
+            obj = b"{" + token + b":0," + token + b":1}"
+            for data in (obj, b"[" + obj + b"]", b'{"nested":' + obj + b"}"):
+                with self.subTest(key=repr(key), data=data):
+                    with self.assertRaises(SpirvFormatError) as raised:
+                        parse_json_bytes(data, "duplicate.json")
+                    message = str(raised.exception)
+                    self.assertEqual(message, f"duplicate JSON object key: {key!r}")
+                    message.encode("utf-8")
+                    for character in ("\n", "\r", "\x1b", "\u202e"):
+                        self.assertNotIn(character, message)
+            if key not in ("\ud800", "\udfff"):
+                self.assertEqual(parse_json_bytes(json.dumps({key: 1}).encode("ascii"),
+                                                  "valid.json"), {key: 1})
+
+
+
 class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = FIXTURE.read_bytes()
