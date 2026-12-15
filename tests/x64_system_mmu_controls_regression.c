@@ -2508,6 +2508,17 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                 code[n++] = reverse ? 0xbd : 0xbc;
                 code[n++] = (uint8_t)(0xc0 | ((dst & 7) << 3) | (src & 7));
                 code[n] = 0xf4;
+                /* Every strict nonempty prefix of this complete encoding needs more bytes.
+                 * No partial USIR or retired instruction may escape. */
+                UsirProgram partial;
+                usir_program_init(&partial);
+                for (size_t length = 1; length < n; ++length) {
+                    SkrX64LiftResult lift;
+                    assert(skr_x64_lift_block(code, length, rip, &partial, &lift) ==
+                           USIR_STATUS_UNSUPPORTED);
+                    assert(lift.needs_more && !lift.instruction_count && !partial.instruction_count);
+                }
+                usir_program_free(&partial);
                 const uint64_t mask = UINT64_MAX >> (64 - bits);
                 /* Zero, two distinct bits, and single bits at both width boundaries. */
                 for (unsigned pattern = 0; pattern < 4; ++pattern) {
