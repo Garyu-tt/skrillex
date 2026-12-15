@@ -230,13 +230,26 @@ class SpirvGrammarTests(unittest.TestCase):
                         with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
                             load_json(path)
             original = os.fstat
+            original_stat = Path.stat
+
+            # Keep both metadata snapshots consistent while the actual file is larger.
+            def stale(info):
+                return SimpleNamespace(
+                    st_mode=info.st_mode, st_size=32, st_dev=info.st_dev,
+                    st_ino=info.st_ino, st_mtime_ns=info.st_mtime_ns, st_ctime_ns=info.st_ctime_ns,
+                )
 
             def stale_size(fd):
-                info = original(fd)
-                return SimpleNamespace(st_mode=info.st_mode, st_size=32)
+                return stale(original(fd))
+
+            def stale_path_stat(candidate, *args, **kwargs):
+                info = original_stat(candidate, *args, **kwargs)
+                return stale(info) if candidate == path else info
 
             path.write_bytes(b"{}" + b" " * 31)
-            with patch("tools.isa.spirv_model.os.fstat", side_effect=stale_size):
+            with patch("tools.isa.spirv_model.os.fstat", side_effect=stale_size), patch.object(
+                Path, "stat", stale_path_stat
+            ):
                 with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
                     load_json(path)
             self.assertEqual(path.read_bytes(), b"{}" + b" " * 31)
@@ -460,12 +473,25 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             with self.assertRaisesRegex(SpirvFormatError, f"exceeds {len(self.data)} bytes"):
                 build_catalog(root, source)
             original = os.fstat
+            original_stat = Path.stat
+
+            # Keep both metadata snapshots consistent while the actual file is larger.
+            def stale(info):
+                return SimpleNamespace(
+                    st_mode=info.st_mode, st_size=len(self.data), st_dev=info.st_dev,
+                    st_ino=info.st_ino, st_mtime_ns=info.st_mtime_ns, st_ctime_ns=info.st_ctime_ns,
+                )
 
             def stale_size(fd):
-                info = original(fd)
-                return SimpleNamespace(st_mode=info.st_mode, st_size=len(self.data))
+                return stale(original(fd))
 
-            with patch("tools.isa.spirv_model.os.fstat", side_effect=stale_size):
+            def stale_path_stat(candidate, *args, **kwargs):
+                info = original_stat(candidate, *args, **kwargs)
+                return stale(info) if candidate == path else info
+
+            with patch("tools.isa.spirv_model.os.fstat", side_effect=stale_size), patch.object(
+                Path, "stat", stale_path_stat
+            ):
                 with self.assertRaisesRegex(SpirvFormatError, f"exceeds {len(self.data)} bytes"):
                     build_catalog(root, source)
             path.write_bytes(self.data)
