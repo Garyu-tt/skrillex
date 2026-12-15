@@ -637,8 +637,7 @@ class SpirvGrammarTests(unittest.TestCase):
                 info = original_stat(instance, *args, **kwargs)
                 return stale(info) if instance == path else info
 
-            path.write_bytes(b"{}" + b" " * 31)
-            # Both metadata snapshots agree; only the real read reveals the overflow.
+            # Both metadata snapshots agree; the actual read distinguishes the cases.
             fdopen, close = os.fdopen, os.close
             reads, acquired, closed = [], [], []
 
@@ -662,19 +661,29 @@ class SpirvGrammarTests(unittest.TestCase):
                 closed.append(fd)
                 close(fd)
 
-            with patch.object(Path, "stat", stale_path), patch(
-                "tools.isa.spirv_model.os.fstat", side_effect=stale_size
-            ), patch.object(os, "fdopen", side_effect=ReadWitness), patch.object(
-                os, "close", side_effect=close_witness
-            ):
-                with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
-                    load_json(path)
-            self.assertEqual(reads, [33])
-            self.assertEqual(len(acquired), 1)
-            self.assertEqual(closed, acquired)
-            with self.assertRaises(OSError):
-                original(acquired[0])
-            self.assertEqual(path.read_bytes(), b"{}" + b" " * 31)
+            for size in (32, 33):
+                with self.subTest(size=size):
+                    payload = b"{}" + b" " * (size - 2)
+                    path.write_bytes(payload)
+                    reads.clear()
+                    acquired.clear()
+                    closed.clear()
+                    with patch.object(Path, "stat", stale_path), patch(
+                        "tools.isa.spirv_model.os.fstat", side_effect=stale_size
+                    ), patch.object(os, "fdopen", side_effect=ReadWitness), patch.object(
+                        os, "close", side_effect=close_witness
+                    ):
+                        if size == 32:
+                            self.assertEqual(load_json(path), {})
+                        else:
+                            with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
+                                load_json(path)
+                    self.assertEqual(reads, [33])
+                    self.assertEqual(len(acquired), 1)
+                    self.assertEqual(closed, acquired)
+                    with self.assertRaises(OSError):
+                        original(acquired[0])
+                    self.assertEqual(path.read_bytes(), payload)
             path.write_bytes(b"{}")
             self.assertEqual(load_json(path), {})
 
