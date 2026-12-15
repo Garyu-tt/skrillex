@@ -468,5 +468,66 @@ esac
                         self.assertEqual({p.name: p.read_bytes() for p in (directory/relative).iterdir()}, expected)
 
 
+
+class LinuxDirectPublicationFailureTest(unittest.TestCase):
+    def test_failed_replacement_cannot_leave_old_receipt(self):
+        from contextlib import redirect_stdout
+        from hashlib import sha256
+        from io import StringIO
+        import sys
+        from unittest.mock import patch
+
+        script = (ROOT / 'tools/exoboot/build_linux_direct_runtime.sh').read_text()
+        publisher = compile(script.split("<<'PY'\n", 1)[1].split('\nPY\n', 1)[0],
+                            'runtime-publisher', 'exec')
+        raw = b'\0' * 0x200000
+        for variant, image in (
+            ('standard', 'linux-direct-elf4'),
+            ('progress', 'linux-direct-elf4-progress'),
+            ('cache-mmu', 'linux-direct-elf4-cache-v3'),
+            ('cache-native', 'linux-direct-elf4-native-v4'),
+            ('cache-native-fixed', 'linux-direct-elf4-native-fixed-cache'),
+        ):
+            receipt = ('SHA256SUMS.linux-direct.txt' if variant == 'standard'
+                       else f'SHA256SUMS.{image}.txt')
+            artifacts = {image+'.elf': b'new elf', image+'.map': b'new map',
+                         image+'.bin': raw}
+            for fail_at in (*artifacts, receipt):
+                with self.subTest(variant=variant, fail_at=fail_at), tempfile.TemporaryDirectory() as tmp:
+                    publish = Path(tmp)
+                    stage = publish / 'stage'
+                    stage.mkdir()
+                    for name, data in artifacts.items():
+                        (stage / name).write_bytes(data)
+                        (publish / name).write_bytes(b'old')
+                    (publish / receipt).write_bytes(b'old receipt')
+                    original_replace = os.replace
+
+                    def fail_replace(src, dst):
+                        if Path(dst).name == fail_at:
+                            raise OSError('injected replacement failure')
+                        return original_replace(src, dst)
+
+                    argv = ['publisher', str(stage), image, variant, str(publish)]
+                    stdout = StringIO()
+                    with patch.object(sys, 'argv', argv), patch.object(os, 'replace', fail_replace), redirect_stdout(stdout):
+                        with self.assertRaisesRegex(OSError, 'injected replacement failure'):
+                            exec(publisher, {})
+                    self.assertFalse((publish / receipt).exists())
+                    self.assertEqual(stdout.getvalue(), '')
+                    # Simulate a fresh build after the failed publication.
+                    retry = publish / 'retry'
+                    retry.mkdir()
+                    for name, data in artifacts.items():
+                        (retry / name).write_bytes(data)
+                    with patch.object(sys, 'argv', ['publisher', str(retry), image, variant, str(publish)]), redirect_stdout(StringIO()):
+                        exec(publisher, {})
+                    for name, data in artifacts.items():
+                        self.assertEqual((publish / name).read_bytes(), data)
+                    prefix = '' if variant == 'standard' else f'variant {variant}\n'
+                    self.assertEqual((publish / receipt).read_text(encoding='ascii'),
+                                     f'{prefix}image-bytes {len(raw)}\nimage-sha256 {sha256(raw).hexdigest()}\n')
+
+
 if __name__ == "__main__":
     unittest.main()
