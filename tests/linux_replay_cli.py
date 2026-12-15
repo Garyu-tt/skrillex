@@ -36,6 +36,8 @@ def image(long_rep=False):
     return data
 
 def main():
+    if not __debug__:
+        raise SystemExit("linux replay regression requires Python assertions (disable optimization)")
     command = sys.argv[1:]
     assert command
     with tempfile.TemporaryDirectory() as temp:
