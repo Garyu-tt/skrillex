@@ -259,6 +259,38 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         again = build_catalog(self.root, self.source)
         self.assertEqual(canonical_json_bytes(self.catalog), canonical_json_bytes(again))
 
+    def test_shared_json_loader_refuses_parseable_premature_eof(self) -> None:
+        import os
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        prefix = b'{"x":1}'
+        real_fdopen = os.fdopen
+
+        class ShortRead:
+            def __init__(self, *args, **kwargs):
+                self.stream = real_fdopen(*args, **kwargs)
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.stream.close()
+
+            def read(self, limit):
+                return self.stream.read(min(limit, len(prefix)))
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            original = prefix + b" INVALID"
+            path.write_bytes(original)
+            with patch("tools.isa.spirv_model.os.fdopen", ShortRead):
+                with self.assertRaisesRegex(SpirvFormatError, "incompletely read"):
+                    load_json(path)
+            self.assertEqual(path.read_bytes(), original)
+            path.write_bytes(prefix)
+            self.assertEqual(load_json(path), {"x": 1})
+
     def test_pinned_grammar_uses_bounded_descriptor_read(self) -> None:
         import os
         from types import SimpleNamespace
