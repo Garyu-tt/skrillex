@@ -665,7 +665,8 @@ def normalize_grammar(
         opcode = int(instruction["opcode"])
         if opcode in opcode_index:
             raise SpirvFormatError(
-                f"duplicate opcode {opcode}: {opcode_index[opcode]} and {instruction['opname']}"
+                f"duplicate opcode {opcode}: {_diagnostic_label(opcode_index[opcode])} "
+                f"and {_diagnostic_label(str(instruction['opname']))}"
             )
         opcode_index[opcode] = str(instruction["opname"])
         target = {
