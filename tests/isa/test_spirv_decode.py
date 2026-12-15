@@ -205,5 +205,67 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), b"abc")
                 self.assertEqual(_read_input(path, 3, kind), b"abc")
 
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX symlink replacement")
+    def test_input_reader_refuses_path_changed_after_read(self):
+        for kind in ("catalog", "module"):
+            for mode in ("retarget", "remove", "directory"):
+                with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
+                    root = Path(work)
+                    path = root / kind
+                    original = root / "original"
+                    other = root / "other"
+                    original.write_bytes(b"abc")
+                    other.write_bytes(b"abc")
+                    path.symlink_to(original)
+                    before = original.stat()
+                    fdopen = os.fdopen
+                    descriptors = []
+
+                    class ChangeAfterRead:
+                        def __init__(self, fd, *args, **kwargs):
+                            descriptors.append(fd)
+                            self.stream = fdopen(fd, *args, **kwargs)
+
+                        def __enter__(self):
+                            return self
+
+                        def __exit__(self, *args):
+                            self.stream.close()
+
+                        def read(self, count):
+                            data = self.stream.read(count)
+                            path.unlink()
+                            if mode == "retarget":
+                                path.symlink_to(other)
+                            elif mode == "directory":
+                                path.mkdir()
+                            return data
+
+                    with patch.object(os, "fdopen", side_effect=ChangeAfterRead):
+                        if mode == "remove":
+                            with self.assertRaises(FileNotFoundError):
+                                _read_input(path, 3, kind)
+                        else:
+                            with self.assertRaisesRegex(
+                                    SpirvFormatError,
+                                    f"SPIR-V {kind} changed or was incompletely read"):
+                                _read_input(path, 3, kind)
+                    self.assertEqual(len(descriptors), 1)
+                    with self.assertRaises(OSError):
+                        os.fstat(descriptors[0])
+                    after = original.stat()
+                    for field in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns"):
+                        self.assertEqual(getattr(before, field), getattr(after, field))
+                    self.assertEqual(original.read_bytes(), b"abc")
+                    self.assertEqual(other.read_bytes(), b"abc")
+                    if mode == "directory":
+                        path.rmdir()
+                    elif mode == "retarget":
+                        path.unlink()
+                    path.symlink_to(original)
+                    self.assertEqual(_read_input(path, 3, kind), b"abc")
+
+
 if __name__ == "__main__":
     unittest.main()
