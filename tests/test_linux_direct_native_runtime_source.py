@@ -256,7 +256,15 @@ case "${0##*/}" in
   readelf) : ;;
   objcopy) [ "$SCENARIO" != missing-bin ] || exit 0
       for last do :; done
-      dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+      case "$SCENARIO" in
+        short-bin) truncate -s 2097151 "$last" ;;
+        oversized-bin) truncate -s 2097153 "$last" ;;
+        sparse-bin) truncate -s 17179869184 "$last" ;;
+        fifo-bin) mkfifo "$last" ;;
+        symlink-bin) truncate -s 2097152 "$last.target"; ln -s "$last.target" "$last" ;;
+        directory-bin) mkdir "$last" ;;
+        *) dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+      esac ;;
 esac
 ''')
             stub.chmod(0o700)
@@ -270,7 +278,9 @@ esac
             image = 'linux-direct-elf4'
             old = {image+'.elf': b'previous elf', image+'.map': b'previous map',
                    image+'.bin': b'X'*2097152, 'SHA256SUMS.linux-direct.txt': b'previous receipt'}
-            for scenario in ('missing-elf', 'missing-bin', 'blocked-receipt', 'valid'):
+            for scenario in ('missing-elf', 'missing-bin', 'short-bin', 'oversized-bin',
+                             'sparse-bin', 'fifo-bin', 'symlink-bin', 'directory-bin',
+                             'blocked-receipt', 'valid'):
                 with self.subTest(scenario=scenario):
                     for name, data in old.items():
                         (out/name).write_bytes(data)
@@ -289,6 +299,10 @@ esac
                                       (out/'SHA256SUMS.linux-direct.txt').read_text())
                     else:
                         self.assertNotEqual(result.returncode, 0, result.stdout)
+                        if scenario in ('short-bin', 'oversized-bin', 'sparse-bin'):
+                            self.assertIn('exact 2 MiB slot is required', result.stderr)
+                        if scenario in ('fifo-bin', 'symlink-bin', 'directory-bin'):
+                            self.assertIn('nonregular raw runtime', result.stderr)
                         for name, data in old.items():
                             if scenario == 'blocked-receipt' and out/name == receipt:
                                 self.assertTrue(receipt.is_dir())
