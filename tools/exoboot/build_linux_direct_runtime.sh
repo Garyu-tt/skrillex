@@ -184,6 +184,11 @@ import sys
 out = Path(sys.argv[1])
 image = sys.argv[2]
 variant = sys.argv[3]
+# Staged outputs must not alias an external inode or another artifact.
+for name in (f"{image}.elf", f"{image}.map", f"{image}.bin"):
+    info = (out / name).lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise SystemExit(f"nonexclusive staged runtime artifact: {name}")
 expected = 0x200000
 # Read at most one byte beyond the slot, even if objcopy produces a huge file.
 with (out / f"{image}.bin").open("rb") as stream:
