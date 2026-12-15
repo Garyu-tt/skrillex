@@ -86,7 +86,7 @@ class SpirvGrammarTests(unittest.TestCase):
             ):
                 with self.subTest(stage=stage, row=row):
                     forged = copy.deepcopy(counts)
-                    forged[stage] = row
+                    forged[stage] = type(counts[stage])(row) if isinstance(row, dict) else row
                     with self.assertRaises(SpirvFormatError) as caught:
                         render_summary(self.catalog, support, forged)
                     self.assertIn(f"coverage {stage}", str(caught.exception))
