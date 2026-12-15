@@ -143,6 +143,8 @@ case "${0##*/}" in
       -hW:header-error) echo '  Entry point address: 0x0'; exit 7 ;;
       -hW:header-missing) : ;;
       -hW:header-nonzero) echo '  Entry point address: 0x4' ;;
+      -hW:header-conflict) echo '  Entry point address: 0x0'; echo '  Entry point address: 0x4' ;;
+      -hW:header-duplicate) echo '  Entry point address: 0x0'; echo '  Entry point address: 0x0' ;;
       -hW:*) echo '  Entry point address: 0x0' ;;
       -rW:relocation-error) exit 7 ;;
       -rW:relocation) echo 'R_AARCH64_ABS64' ;;
@@ -159,6 +161,7 @@ esac
                           'entry-error': 3, 'bad-entry': 3,
                           'local-entry': 3, 'local-decoy': 3,
                           'header-error': 4, 'header-missing': 4, 'header-nonzero': 4,
+                          'header-conflict': 4, 'header-duplicate': 4,
                           'relocation-error': 5, 'relocation': 5, 'valid': 6}
             for name in ('cc', 'nm', 'readelf', 'objcopy'):
                 tool = directory / name
@@ -167,7 +170,8 @@ esac
             for scenario in ('undefined-error', 'symbol-error', 'entry-error',
                              'relocation-error', 'undefined', 'allocator',
                              'optimizer', 'bad-entry', 'local-entry', 'local-decoy',
-                             'header-error', 'header-missing', 'header-nonzero', 'relocation', 'valid'):
+                             'header-error', 'header-missing', 'header-nonzero',
+                             'header-conflict', 'header-duplicate', 'relocation', 'valid'):
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
                     log.write_text('')
