@@ -167,6 +167,19 @@ def _encode_module(module: Module) -> str:
     # the output budget can refuse even the first chunk.
     def project(value):
         if is_dataclass(value):
+            # A single escaped catalog name can exceed the remaining budget
+            # before iterencode yields its chunk. Count only when necessary,
+            # using bounded slices and the same ASCII escaping as the encoder.
+            if isinstance(value, Instruction) and value.opname is not None:
+                name = value.opname
+                remaining = MAX_OUTPUT_BYTES - size
+                if 2 + len(name) * 12 > remaining:
+                    encoded = 2
+                    for start in range(0, len(name), 4096):
+                        encoded += len(json.dumps(name[start:start + 4096],
+                                                  ensure_ascii=True)) - 2
+                        if encoded > remaining:
+                            raise SpirvFormatError("SPIR-V module exceeds the decoder JSON output byte limit")
             return {field.name: getattr(value, field.name) for field in fields(value)}
         raise TypeError(f"unsupported decoder JSON value: {type(value).__name__}")
 
