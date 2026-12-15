@@ -172,6 +172,16 @@ if ! printf '%s\n' "$elf_header" |
     exit 1
 fi
 if ! printf '%s\n' "$elf_header" |
+     grep -Eq '^[[:space:]]*Class:[[:space:]]*ELF64[[:space:]]*$'; then
+    echo "freestanding runtime ELF class is not ELF64" >&2
+    exit 1
+fi
+if ! printf '%s\n' "$elf_header" |
+     grep -Eq "^[[:space:]]*Data:[[:space:]]*2's complement, little endian[[:space:]]*$"; then
+    echo "freestanding runtime ELF data encoding is not little endian" >&2
+    exit 1
+fi
+if ! printf '%s\n' "$elf_header" |
      grep -Eq '^[[:space:]]*Entry point address:[[:space:]]*0x0+[[:space:]]*$'; then
     echo "freestanding runtime ELF header entry is not fixed at offset zero" >&2
     exit 1
