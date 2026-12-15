@@ -157,8 +157,9 @@ elif [ "$?" -ne 1 ]; then
 fi
 
 entry_symbols=$("$nm" -n "$out/$image.elf")
+# The linker entry is the global _start; a local text symbol is not evidence.
 if ! printf '%s\n' "$entry_symbols" |
-     grep -Eq '^0+ [Tt] _start$'; then
+     grep -Eq '^0+ T _start$'; then
     echo "freestanding runtime entry is not fixed at offset zero" >&2
     exit 1
 fi
