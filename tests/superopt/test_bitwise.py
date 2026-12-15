@@ -140,5 +140,31 @@ class BitwiseTests(unittest.TestCase):
                              ["verified 8 rows, direct AArch64 count 3 -> 2"] * 2)
 
 
+    def test_json_exact_byte_budget_and_nested_decoded_duplicates(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "graph.json"
+            valid = '{"outer":{"x":"é"},"other":{"x":0}}'.encode("utf-8")
+            for size in (MAX_JSON_BYTES - 1, MAX_JSON_BYTES, MAX_JSON_BYTES + 1):
+                payload = valid + b" " * (size - len(valid))
+                with self.subTest(size=size):
+                    path.write_bytes(payload)
+                    if size > MAX_JSON_BYTES:
+                        with self.assertRaisesRegex(RewriteError, "size limit"):
+                            read_json(path)
+                    else:
+                        self.assertEqual(read_json(path), {"outer": {"x": "é"}, "other": {"x": 0}})
+                    self.assertEqual(path.read_bytes(), payload)
+            for invalid in (br'{"outer":{"x":1,"\u0078":2}}',
+                            br'{"outer":[{"x":1,"\u0078":2}]}',
+                            br'{"outer":{"\u0078":1,"x":2}}'):
+                with self.subTest(invalid=invalid):
+                    path.write_bytes(invalid)
+                    with self.assertRaisesRegex(RewriteError, "duplicate JSON key x"):
+                        read_json(path)
+                    self.assertEqual(path.read_bytes(), invalid)
+                    path.write_bytes(valid)
+                    self.assertEqual(read_json(path), {"outer": {"x": "é"}, "other": {"x": 0}})
+
+
 if __name__ == "__main__":
     unittest.main()
