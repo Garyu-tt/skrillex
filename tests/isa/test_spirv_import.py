@@ -1427,7 +1427,7 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             with self.assertRaisesRegex(SpirvFormatError, "output aliases input"):
                 reject_output_alias(source, sources)
 
-    def test_coverage_cli_reports_repository_root_resolution_runtime_error(self) -> None:
+    def test_coverage_cli_reports_repository_root_resolution_errors(self) -> None:
         from contextlib import redirect_stdout, redirect_stderr
         from io import StringIO
         from unittest.mock import patch
@@ -1448,7 +1448,7 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
 
         def resolve_one(path, *args, **kwargs):
             if path == repo_root:
-                raise RuntimeError("injected symlink loop")
+                raise error_type("injected resolution failure\n" + "x" * 10000)
             return resolve(path, *args, **kwargs)
 
         def run(flag, expected):
@@ -1466,17 +1466,20 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             for source, original in originals.items():
                 self.assertEqual(source.read_bytes(), original)
 
-        with patch.object(Path, "resolve", resolve_one):
-            run("--output", 2)
-            self.assertFalse(summary.exists())
-        run("--output", 0)
-        rendered = summary.read_bytes()
-        with patch.object(Path, "resolve", resolve_one):
-            run("--output", 2)
-            run("--check", 2)
-            self.assertEqual(summary.read_bytes(), rendered)
-        run("--check", 0)
-        self.assertEqual(summary.read_bytes(), rendered)
+        for error_type in (RuntimeError, OSError, ValueError):
+            with self.subTest(error_type=error_type.__name__):
+                summary.unlink(missing_ok=True)
+                with patch.object(Path, "resolve", resolve_one):
+                    run("--output", 2)
+                    self.assertFalse(summary.exists())
+                run("--output", 0)
+                rendered = summary.read_bytes()
+                with patch.object(Path, "resolve", resolve_one):
+                    run("--output", 2)
+                    run("--check", 2)
+                    self.assertEqual(summary.read_bytes(), rendered)
+                run("--check", 0)
+                self.assertEqual(summary.read_bytes(), rendered)
 
     def test_coverage_cli_preserves_catalog_and_support_output_aliases(self) -> None:
         import os

@@ -390,7 +390,7 @@ def main(argv: list[str] | None = None) -> int:
         support = _object(load_json(args.support), "support")
         try:
             repo_root = args.repo_root.resolve()
-        except RuntimeError as error:
+        except (OSError, ValueError, RuntimeError) as error:
             raise SpirvFormatError("SPIR-V coverage repository root cannot be resolved") from error
         counts = validate_support(catalog, support, repo_root)
         rendered = render_summary(catalog, support, counts).encode("utf-8")
