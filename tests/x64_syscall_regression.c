@@ -204,8 +204,41 @@ static void check_failed_transfers(void) {
     assert(arch.rip == LOW_CANONICAL && arch.cs == 0xfffb && arch.ss == 0xfff3);
 }
 
+static void check_efer_bit_contract(void) {
+    /* Independent bit positions for the prepared long-mode profile. */
+    for (unsigned nx = 0; nx < 2; ++nx) {
+        for (unsigned sce = 0; sce < 2; ++sce) {
+            const SkrX64SyscallMsrs original = {
+                .star = UINT64_C(0x0013000800000000), .lstar = 0x430000,
+                .cstar = 0x440000, .fmask = 0x200, .sce = sce,
+                .sysenter_cs = 0x10, .sysenter_esp = 0x420000,
+                .sysenter_eip = 0x450000
+            };
+            const uint64_t expected = UINT64_C(0x500) | ((uint64_t)nx << 11) | sce;
+            for (unsigned bit = 0; bit < 64; ++bit) {
+                SkrX64SyscallMsrs msrs = original;
+                const uint64_t changed = expected ^ (UINT64_C(1) << bit);
+                const int allowed = bit == 0 || bit == 10;
+                assert(skr_x64_syscall_write_msr(&msrs, nx, SKR_X64_MSR_EFER, changed) ==
+                       (allowed ? SKR_X64_SYSCALL_OK : SKR_X64_SYSCALL_INVALID_VALUE));
+                uint64_t readback = UINT64_MAX;
+                assert(skr_x64_syscall_read_msr(&msrs, nx, SKR_X64_MSR_EFER, &readback) ==
+                       SKR_X64_SYSCALL_OK);
+                assert(readback == (expected ^ (bit == 0 ? UINT64_C(1) : 0)));
+                assert(msrs.sce == (sce ^ (bit == 0)));
+                assert(msrs.star == original.star && msrs.lstar == original.lstar &&
+                       msrs.cstar == original.cstar && msrs.fmask == original.fmask &&
+                       msrs.sysenter_cs == original.sysenter_cs &&
+                       msrs.sysenter_esp == original.sysenter_esp &&
+                       msrs.sysenter_eip == original.sysenter_eip);
+            }
+        }
+    }
+}
+
 int main(void) {
     check_msrs();
+    check_efer_bit_contract();
     check_sysenter_msrs();
     check_transfer();
     check_failed_transfers();
