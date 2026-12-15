@@ -1334,6 +1334,22 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             validate_support(catalog, support, REPO_ROOT)
 
 
+    def test_coverage_rejects_non_string_ids_without_formatting_values(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        values = (None, True, 5, 5.0, [], {}, ["x\n" * 10000],
+                  {"x": "y" * 10000}, 10**5000)
+        for identity in values:
+            with self.subTest(kind=type(identity).__name__):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["instructions"][1]["id"] = identity
+                with self.assertRaises(SpirvFormatError) as caught:
+                    validate_support(catalog, support, REPO_ROOT)
+                self.assertEqual(str(caught.exception),
+                                 f"invalid or duplicate instruction ID <{type(identity).__name__}>")
+                self.assertTrue(str(caught.exception).isprintable())
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        self.assertEqual(counts["decode"]["missing"], 2)
+
     def test_coverage_cli_reports_output_and_check_io_errors(self) -> None:
         from contextlib import redirect_stdout, redirect_stderr
         from io import StringIO
