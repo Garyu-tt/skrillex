@@ -378,5 +378,21 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertEqual(_read_input(path, len(original), kind), original)
 
 
+
+    def test_input_reader_refuses_oversized_initial_snapshot_before_open(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                original = b"abcd"
+                path.write_bytes(original)
+                with patch.object(os, "open", side_effect=AssertionError("unexpected open")) as opened:
+                    with self.assertRaisesRegex(
+                            SpirvFormatError, f"SPIR-V {kind} exceeds the decoder byte limit"):
+                        _read_input(path, 3, kind)
+                    opened.assert_not_called()
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(_read_input(path, 4, kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
