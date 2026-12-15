@@ -1579,6 +1579,57 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "validation cannot be implemented"):
             validate_support(self.catalog, support, REPO_ROOT)
 
+    def test_coverage_stage_dependency_matrix(self) -> None:
+        from itertools import product
+
+        stages = ("decode", "validation", "semantics", "translation", "verification")
+        states = ("missing", "partial", "implemented_unverified", "verified", "unsupported_by_design")
+        implemented = set(states[1:4])
+        stage_claims = {
+            "missing": {"state": "missing", "evidence": []},
+            "partial": {"state": "partial", "evidence": ["command:fixture"]},
+            "implemented_unverified": {"state": "implemented_unverified", "evidence": ["command:fixture"]},
+            "verified": {"state": "verified", "evidence": ["hardware:synthetic fixture"]},
+            "unsupported_by_design": {"state": "unsupported_by_design", "evidence": [], "rationale": "fixture"},
+        }
+        support = empty_support(str(self.source["grammar_sha256"]))
+        total = len(self.catalog["instructions"])
+        accepted = rejected = 0
+        for combination in product(states, repeat=5):
+            with self.subTest(states=combination):
+                decode, validation, semantics, translation, verification = combination
+                support["forms"] = {"spirv:opcode:5": {
+                    stage: stage_claims[state] for stage, state in zip(stages, combination)
+                }}
+                if validation in implemented and decode not in implemented:
+                    reason = "validation cannot be implemented without decoding"
+                elif translation in implemented and not {decode, validation, semantics} <= implemented:
+                    reason = "translation requires decode, validation, and semantics"
+                elif verification == "verified" and combination[:4] != ("verified",) * 4:
+                    reason = "full verification requires every preceding stage to be verified"
+                else:
+                    reason = None
+                if reason:
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        validate_support(self.catalog, support, REPO_ROOT)
+                    self.assertEqual(str(caught.exception), "spirv:opcode:5: " + reason)
+                    rejected += 1
+                else:
+                    counts = validate_support(self.catalog, support, REPO_ROOT)
+                    for stage, selected in zip(stages, combination):
+                        self.assertEqual(sum(counts[stage].values()), total)
+                        for state in states:
+                            expected = (total - 1 if state == "missing" else 0) + int(state == selected)
+                            self.assertEqual(counts[stage][state], expected)
+                    accepted += 1
+        self.assertEqual(accepted + rejected, 3125)
+        self.assertGreater(accepted, 0)
+        self.assertGreater(rejected, 0)
+        support["forms"] = {}
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        for stage in stages:
+            self.assertEqual(dict(counts[stage]), {"missing": total})
+
     def test_exact_decode_claim_with_test_evidence_is_accepted(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {
