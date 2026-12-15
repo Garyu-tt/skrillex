@@ -291,6 +291,57 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             path.write_bytes(prefix)
             self.assertEqual(load_json(path), {"x": 1})
 
+    @unittest.skipUnless(sys.platform != "win32", "POSIX symlink replacement fixture")
+    def test_shared_json_loader_rechecks_path_after_read(self) -> None:
+        import os
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        real_fdopen = os.fdopen
+        for kind in ("clean", "retarget", "missing", "same-target"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                first, second, path = root / "first", root / "second", root / "input.json"
+                first.write_bytes(b'{"x":1}')
+                second.write_bytes(b'{"x":2}')
+                path.symlink_to(first)
+                descriptors = []
+
+                class ChangingRead:
+                    def __init__(self, fd, *args, **kwargs):
+                        descriptors.append(fd)
+                        self.stream = real_fdopen(fd, *args, **kwargs)
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *exc):
+                        self.stream.close()
+
+                    def read(self, limit):
+                        data = self.stream.read(limit)
+                        if kind != "clean":
+                            path.unlink()
+                            if kind != "missing":
+                                path.symlink_to(second if kind == "retarget" else first)
+                        return data
+
+                with patch("tools.isa.spirv_model.os.fdopen", ChangingRead):
+                    if kind in ("clean", "same-target"):
+                        self.assertEqual(load_json(path), {"x": 1})
+                    else:
+                        diagnostic = "cannot read" if kind == "missing" else "pathname changed"
+                        with self.assertRaisesRegex(SpirvFormatError, diagnostic):
+                            load_json(path)
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertEqual(first.read_bytes(), b'{"x":1}')
+                self.assertEqual(second.read_bytes(), b'{"x":2}')
+                if not path.exists():
+                    path.symlink_to(first)
+                self.assertEqual(load_json(path), {"x": 2 if kind == "retarget" else 1})
+
     def test_shared_json_loader_rechecks_descriptor_after_read(self) -> None:
         import os
         from unittest.mock import patch
