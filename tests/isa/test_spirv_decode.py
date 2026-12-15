@@ -828,6 +828,62 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
 
+    def test_postread_metadata_drift_with_cleanup_failure(self):
+        import stat
+        from types import SimpleNamespace
+        for kind in ("catalog", "module"):
+            for stage in ("descriptor", "pathname"):
+                for field in ("st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns"):
+                    with self.subTest(kind=kind, stage=stage, field=field), TemporaryDirectory() as work:
+                        path = Path(work) / kind
+                        original = b"abcd"
+                        path.write_bytes(original)
+                        fstat, path_stat, close = os.fstat, Path.stat, os.close
+                        descriptors, paths, closed = [], [], []
+
+                        def drift(snapshot):
+                            values = {key: getattr(snapshot, key) for key in (
+                                "st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")}
+                            values[field] = stat.S_IFDIR if field == "st_mode" else values[field] + 1
+                            return SimpleNamespace(**values)
+
+                        def descriptor_stat(fd):
+                            descriptors.append(fd)
+                            snapshot = fstat(fd)
+                            return drift(snapshot) if stage == "descriptor" and len(descriptors) == 2 else snapshot
+
+                        def pathname_stat(target, *args, **kwargs):
+                            snapshot = path_stat(target, *args, **kwargs)
+                            if target == path:
+                                paths.append(target)
+                                if stage == "pathname" and len(paths) == 2:
+                                    return drift(snapshot)
+                            return snapshot
+
+                        def fail_close(fd):
+                            closed.append(fd)
+                            close(fd)
+                            raise OSError("injected descriptor cleanup failure")
+
+                        reason = f"SPIR-V {kind} changed or was incompletely read"
+                        with patch.object(os, "fstat", side_effect=descriptor_stat), \
+                                patch.object(Path, "stat", pathname_stat), \
+                                patch.object(os, "close", side_effect=fail_close):
+                            with self.assertRaises(SpirvFormatError) as caught:
+                                _read_input(path, len(original), kind)
+                        self.assertEqual(str(caught.exception),
+                                         f"SPIR-V {kind}: {reason}; descriptor cleanup failed: injected descriptor cleanup failure")
+                        self.assertIsInstance(caught.exception.__cause__, SpirvFormatError)
+                        self.assertEqual(str(caught.exception.__cause__), reason)
+                        self.assertEqual(len(descriptors), 2)
+                        self.assertEqual(descriptors[0], descriptors[1])
+                        self.assertEqual(paths, [path] if stage == "descriptor" else [path, path])
+                        self.assertEqual(closed, descriptors[:1])
+                        with self.assertRaises(OSError):
+                            fstat(descriptors[0])
+                        self.assertEqual(path.read_bytes(), original)
+                        self.assertEqual(_read_input(path, len(original), kind), original)
+
     def test_input_reader_closes_on_final_path_snapshot_failure(self):
         for kind in ("catalog", "module"):
             with self.subTest(kind=kind), TemporaryDirectory() as work:
