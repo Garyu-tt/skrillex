@@ -323,6 +323,29 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "unknown operand kind"):
             normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
 
+    def test_unexpected_field_diagnostics_are_bounded_and_safe(self) -> None:
+        from tools.isa.spirv_model import _check_keys
+
+        for key in ("semantics", "", "x\nline", "\x1b", "\u202e", "\ud800", "é",
+                    "a" * 64, "a" * 65, "\x1b" * 4096):
+            with self.subTest(key=repr(key[:10]), length=len(key)):
+                with self.assertRaises(SpirvFormatError) as raised:
+                    _check_keys({"known": 1, key: 2}, {"known"}, set(), "fixture")
+                prefix = key[:64]
+                label = prefix if prefix.isascii() and prefix.isidentifier() else repr(prefix)
+                if len(key) > 64:
+                    label += f"... ({len(key)} characters)"
+                self.assertEqual(str(raised.exception), "fixture has unexpected fields: " + label)
+                self.assertLess(len(str(raised.exception).encode("utf-8")), 768)
+        many = {f"extra{i:02d}": 0 for i in range(12)}
+        with self.assertRaises(SpirvFormatError) as raised:
+            _check_keys(many, set(), set(), "fixture")
+        self.assertEqual(str(raised.exception), "fixture has unexpected fields: "
+                         + ", ".join(list(many)[:8]) + ", ... (4 more fields)")
+        with self.assertRaisesRegex(SpirvFormatError, "missing fields: known"):
+            _check_keys(many, {"known"}, set(), "fixture")
+        _check_keys({"known": 1, "optional": 2}, {"known"}, {"optional"}, "fixture")
+
     def test_semantics_field_is_not_accepted_from_grammar(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["semantics"] = "add the operands"
