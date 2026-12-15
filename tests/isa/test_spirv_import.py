@@ -446,6 +446,28 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertTrue(message.isprintable())
         self.assertEqual(_string_list(["a", "b"], "aliases"), ["a", "b"])
 
+    def test_invalid_integer_literal_diagnostics_are_bounded(self) -> None:
+        from tools.isa.spirv_model import _numeric_enumerant
+
+        for value in ("bad", "x" * 64, "x" * 65, "\x1b" * 4096,
+                      "\U0001f600" * 65, "0x" + "f" * 5000 + "g"):
+            with self.subTest(value=value[:10]):
+                label = repr(value[:64])
+                if len(value) > 64:
+                    label += f"... ({len(value)} characters)"
+                with self.assertRaises(SpirvFormatError) as raised:
+                    _numeric_enumerant(value, "word")
+                self.assertEqual(str(raised.exception), "word is not an integer literal: " + label)
+                self.assertTrue(str(raised.exception).isprintable())
+                self.assertIsInstance(raised.exception.__cause__, ValueError)
+        for value, numeric in ((0, 0), ("0xFFFFFFFF", 0xffffffff), ("42", 42), ("0b11", 3)):
+            self.assertEqual(_numeric_enumerant(value, "word"), (value, numeric))
+        for value in (-1, 0x100000000, "0x100000000"):
+            with self.assertRaisesRegex(SpirvFormatError, "outside the 32-bit"):
+                _numeric_enumerant(value, "word")
+        with self.assertRaisesRegex(SpirvFormatError, "integer or integer string"):
+            _numeric_enumerant(True, "word")
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
