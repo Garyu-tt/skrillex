@@ -259,6 +259,12 @@ def render_summary(
     )
     version_counts = [(version, _summary_count(count, "statistics.instruction_versions"))
                       for version, count in versions.items()]
+    for field in (
+        "instructions", "instruction_alias_names", "operand_descriptors", "operand_kinds",
+        "enumerants", "enumerant_alias_names", "provisional_instructions",
+        "distinct_instruction_capabilities", "distinct_instruction_extensions",
+    ):
+        _summary_count(statistics[field], f"statistics.{field}")
     lines = [
         "# Generated SPIR-V core grammar inventory and coverage",
         "",
