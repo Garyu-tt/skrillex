@@ -122,7 +122,11 @@ class LinuxDirectInspectorFailureTest(unittest.TestCase):
             stub = directory / 'tool'
             stub.write_text('''#!/bin/sh
 case "${0##*/}" in
-  cc) for last do :; done; : > "$last" ;;
+  cc) for arg do
+        case "$arg" in -Wl,-Map,*) : > "${arg#-Wl,-Map,}";; esac
+        last=$arg
+      done
+      : > "$last" ;;
   nm) case "$1:$SCENARIO" in
       -u:undefined-error|-a:symbol-error) exit 7 ;;
       -u:undefined) echo ' U missing' ;;
@@ -231,6 +235,59 @@ class LinuxDirectVariantEnvironmentTest(unittest.TestCase):
                     self.assertEqual('-DSKR_LINUX_DIRECT_PROGRESS=1' in args, variant != 'standard')
                     self.assertEqual('-DSKR_X64_NATIVE_FIXED_CACHE=1' in args, variant == 'cache-native-fixed')
                     self.assertEqual(str(ROOT / 'tools/exoboot/linux_direct_cache_mmu.c') in args, mmu)
+
+
+
+class LinuxDirectFreshArtifactsTest(unittest.TestCase):
+    def test_fresh(self):
+        from hashlib import sha256
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            stub = directory / 'tool'
+            stub.write_text('''#!/bin/sh
+case "${0##*/}" in
+  cc) [ "$SCENARIO" != missing-elf ] || exit 0
+      for arg do
+        case "$arg" in -Wl,-Map,*) : > "${arg#-Wl,-Map,}";; esac
+        last=$arg
+      done
+      printf fresh > "$last" ;;
+  nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
+  readelf) : ;;
+  objcopy) [ "$SCENARIO" != missing-bin ] || exit 0
+      for last do :; done
+      dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+esac
+''')
+            stub.chmod(0o700)
+            env = {**os.environ, 'CPPFLAGS': ''}
+            for name in ('cc', 'nm', 'readelf', 'objcopy'):
+                tool = directory / name
+                tool.symlink_to(stub)
+                env[name.upper()] = str(tool)
+            out = directory / 'output [with space]'
+            out.mkdir()
+            image = 'linux-direct-elf4'
+            old = {image+'.elf': b'previous elf', image+'.map': b'previous map',
+                   image+'.bin': b'X'*2097152, 'SHA256SUMS.linux-direct.txt': b'previous receipt'}
+            for scenario in ('missing-elf', 'missing-bin', 'valid'):
+                with self.subTest(scenario=scenario):
+                    for name, data in old.items():
+                        (out/name).write_bytes(data)
+                    result = subprocess.run(
+                        ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'), str(out)],
+                        env={**env, 'SCENARIO': scenario}, capture_output=True, text=True, timeout=15)
+                    if scenario == 'valid':
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        raw = (out/(image+'.bin')).read_bytes()
+                        self.assertEqual(raw, b'\0'*2097152)
+                        self.assertIn(sha256(raw).hexdigest(),
+                                      (out/'SHA256SUMS.linux-direct.txt').read_text())
+                    else:
+                        self.assertNotEqual(result.returncode, 0, result.stdout)
+                        for name, data in old.items():
+                            self.assertEqual((out/name).read_bytes(), data)
+                    self.assertEqual(set(p.name for p in out.iterdir()), set(old))
 
 
 if __name__ == "__main__":
