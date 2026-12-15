@@ -646,6 +646,45 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), original)
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
+    def test_input_reader_preserves_format_error_on_cleanup_failure(self):
+        from io import BytesIO
+
+        for kind in ("catalog", "module"):
+            for cleanup_fails in (False, True):
+                with self.subTest(kind=kind, cleanup_fails=cleanup_fails), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abcd"
+                    path.write_bytes(original)
+                    close = os.close
+                    descriptors = []
+                    primary_message = f"SPIR-V {kind} changed or was incompletely read"
+
+                    def close_once(fd):
+                        descriptors.append(fd)
+                        close(fd)
+                        if cleanup_fails:
+                            raise OSError("injected descriptor cleanup failure")
+
+                    with patch.object(os, "fdopen", return_value=BytesIO(b"ab")) as stream, \
+                         patch.object(os, "close", side_effect=close_once):
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            _read_input(path, len(original), kind)
+                        self.assertEqual(len(descriptors), 1)
+                        stream.assert_called_once_with(descriptors[0], "rb", closefd=False)
+                    error = caught.exception
+                    if cleanup_fails:
+                        self.assertEqual(str(error), f"SPIR-V {kind}: {primary_message}; descriptor cleanup failed: injected descriptor cleanup failure")
+                        self.assertIsInstance(error.__cause__, SpirvFormatError)
+                        self.assertEqual(str(error.__cause__), primary_message)
+                    else:
+                        self.assertEqual(str(error), primary_message)
+                        self.assertIsNone(error.__cause__)
+                    with self.assertRaises(OSError):
+                        os.fstat(descriptors[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 def record(opcode):
     return {"opcode": opcode, "id": f"spirv:opcode:{opcode}",
             "opname": f"OpSynthetic{opcode}"}
