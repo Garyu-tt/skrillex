@@ -119,6 +119,53 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), original)
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
+    def test_input_reader_preserves_snapshot_and_cleanup_errors(self):
+        for kind in ("catalog", "module"):
+            for stage in ("opened", "after", "final"):
+                with self.subTest(kind=kind, stage=stage), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abcd"
+                    path.write_bytes(original)
+                    path_stat, fstat, close = Path.stat, os.fstat, os.close
+                    paths, snapshots, closed = [], [], []
+                    primary = OSError("injected snapshot failure")
+
+                    def fail_path_stat(target, *args, **kwargs):
+                        if target == path:
+                            paths.append(target)
+                            if stage == "final" and len(paths) == 2:
+                                raise primary
+                        return path_stat(target, *args, **kwargs)
+
+                    def fail_fstat(fd):
+                        snapshots.append(fd)
+                        if ((stage == "opened" and len(snapshots) == 1)
+                                or (stage == "after" and len(snapshots) == 2)):
+                            raise primary
+                        return fstat(fd)
+
+                    def fail_close(fd):
+                        closed.append(fd)
+                        close(fd)
+                        raise OSError("injected descriptor cleanup failure")
+
+                    with patch.object(Path, "stat", fail_path_stat), \
+                            patch.object(os, "fstat", side_effect=fail_fstat), \
+                            patch.object(os, "close", side_effect=fail_close):
+                        with self.assertRaisesRegex(
+                                SpirvFormatError,
+                                "injected snapshot failure.*descriptor cleanup failed: injected descriptor cleanup failure") as error:
+                            _read_input(path, len(original), kind)
+                    self.assertIs(error.exception.__cause__, primary)
+                    self.assertEqual(len(paths), 2 if stage == "final" else 1)
+                    self.assertEqual(len(snapshots), 1 if stage == "opened" else 2)
+                    self.assertEqual(snapshots, [snapshots[0]] * len(snapshots))
+                    self.assertEqual(closed, [snapshots[0]])
+                    with self.assertRaises(OSError):
+                        os.fstat(snapshots[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
     def test_cli_python_optimization_matches_parent(self):
         result = subprocess.run(
             python_command("-c", "import sys; print(sys.flags.optimize, sys.dont_write_bytecode)"),
