@@ -69,6 +69,33 @@ class SpirvGrammarTests(unittest.TestCase):
         )
 
 
+    def test_summary_rejects_malformed_distribution_record_labels(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        expected = render_summary(self.catalog, support, counts)
+        for key, field in (("class", "instruction_classes"), ("version", "instruction_versions")):
+            for mutation in ("missing", "null", "integer", "bool", "list", "object", "empty", "bad-version"):
+                if key == "class" and mutation == "bad-version":
+                    continue
+                with self.subTest(key=key, mutation=mutation):
+                    catalog = copy.deepcopy(self.catalog)
+                    item = catalog["instructions"][0]
+                    if mutation == "missing":
+                        del item[key]
+                    else:
+                        item[key] = {"null": None, "integer": 1, "bool": False,
+                                     "list": [], "object": {}, "empty": "",
+                                     "bad-version": "bad-version"}[mutation]
+                        distribution = {}
+                        for record in catalog["instructions"]:
+                            label = str(record[key])
+                            distribution[label] = distribution.get(label, 0) + 1
+                        catalog["statistics"][field] = distribution
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        render_summary(catalog, support, counts)
+                    self.assertIn(f"catalog.instructions[0].{key}", str(caught.exception))
+                    self.assertEqual(render_summary(self.catalog, support, counts), expected)
+
     def test_summary_rejects_inconsistent_distribution_identity(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         counts = validate_support(self.catalog, support, REPO_ROOT)
