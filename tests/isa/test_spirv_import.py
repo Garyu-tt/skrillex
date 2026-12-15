@@ -1521,6 +1521,31 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
                         claim[stage] = missing_stage()
                     self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), baseline)
 
+    def test_catalog_nonstring_instruction_id_diagnostic_is_bounded(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        baseline = validate_support(self.catalog, support, REPO_ROOT)
+
+        class Unrenderable:
+            def __repr__(self):
+                raise AssertionError("non-string ID must not be rendered")
+
+        for index in (0, 1):
+            for value in (None, True, 1, 1.5, ["x" * 20000], {"key": "x" * 20000}, Unrenderable()):
+                with self.subTest(index=index, value_type=type(value).__name__):
+                    catalog = copy.deepcopy(self.catalog)
+                    catalog["instructions"][index]["id"] = value
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        validate_support(catalog, support, REPO_ROOT)
+                    self.assertEqual(str(caught.exception), f"catalog.instructions[{index}].id must be a string")
+                    self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), baseline)
+
+        catalog = copy.deepcopy(self.catalog)
+        duplicate = catalog["instructions"][0]["id"]
+        catalog["instructions"][1]["id"] = duplicate
+        with self.assertRaises(SpirvFormatError) as caught:
+            validate_support(catalog, support, REPO_ROOT)
+        self.assertEqual(str(caught.exception), f"invalid or duplicate instruction ID {duplicate!r}")
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
