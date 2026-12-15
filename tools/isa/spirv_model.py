@@ -174,6 +174,8 @@ def _check_keys(
 ) -> None:
     if any(not isinstance(key, str) for key in value):
         raise SpirvFormatError(f"{where} must contain only string keys")
+    for key in value:
+        _require_unicode_scalars(key, where)
     missing = sorted(required - value.keys())
     unexpected = sorted(value.keys() - required - optional)
     if missing:
