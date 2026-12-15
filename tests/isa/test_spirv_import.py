@@ -527,6 +527,34 @@ class SpirvGrammarTests(unittest.TestCase):
                     self.assertTrue(message.isprintable())
                     message.encode("utf-8")
 
+    def test_category_and_canonical_alias_diagnostics_are_bounded(self) -> None:
+        for value in ("a" * 64, "日" * 64, "\x00" * 64, "a" * 65, "日" * 65,
+                      "\x00" * 65, "a" * 10000, "a" * 64 + "\n"):
+            for target in ("category", "instruction", "enumerant"):
+                raw = copy.deepcopy(self.raw)
+                if target == "category":
+                    raw["operand_kinds"][0]["category"] = value
+                    diagnostic = "operand_kinds[0].category is unknown: "
+                elif target == "instruction":
+                    raw["instructions"][1]["opname"] = value
+                    raw["instructions"][1]["aliases"] = [value]
+                    diagnostic = "instructions[1].aliases repeats canonical name "
+                else:
+                    raw["operand_kinds"][4]["enumerants"][1]["enumerant"] = value
+                    raw["operand_kinds"][4]["enumerants"][1]["aliases"] = [value]
+                    diagnostic = "operand_kinds[4].enumerants[1].aliases repeats canonical name "
+                with self.subTest(target=target, length=len(value)):
+                    with self.assertRaises(SpirvFormatError) as raised:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    prefix = value[:64]
+                    label = prefix if prefix.isprintable() else repr(prefix)
+                    suffix = f"... ({len(value)} characters)" if len(value) > 64 else ""
+                    message = str(raised.exception)
+                    self.assertEqual(message, diagnostic + label + suffix)
+                    self.assertTrue(message.isprintable())
+                    self.assertLess(len(message), len(diagnostic) + 300)
+                    message.encode("utf-8")
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
