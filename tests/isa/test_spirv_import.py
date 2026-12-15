@@ -78,6 +78,27 @@ class SpirvGrammarTests(unittest.TestCase):
                     with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate"):
                         build_catalog(Path("unused"), source)
 
+    def test_direct_source_lock_invalid_unicode_key(self) -> None:
+        from unittest.mock import patch
+
+        for key in ("\ud800", "\udfff", "x\ud800y", "\ud83d\ude00"):
+            for missing in (False, True):
+                with self.subTest(key=repr(key), missing=missing):
+                    invalid = {**self.source, key: 1}
+                    if missing:
+                        del invalid["url"]
+                    with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")):
+                        with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate") as caught:
+                            build_catalog(Path("unused"), invalid)
+                    str(caught.exception).encode("utf-8")
+        with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")):
+            with self.assertRaisesRegex(SpirvFormatError, "unexpected fields: café"):
+                build_catalog(Path("unused"), {**self.source, "café": 1})
+        with patch.object(Path, "is_file", return_value=False) as inspected:
+            with self.assertRaisesRegex(SpirvFormatError, "core grammar not found"):
+                build_catalog(Path("unused"), self.source)
+            inspected.assert_called_once()
+
     def test_direct_source_lock_rejects_non_string_keys(self) -> None:
         from unittest.mock import patch
 
