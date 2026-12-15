@@ -1,5 +1,7 @@
 #!/bin/sh
 set -eu
+# Split flag lists into words, but never expand them against the caller's cwd.
+set -f
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 out=${1:-"$repo/build/linux-direct-runtime"}
