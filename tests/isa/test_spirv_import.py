@@ -291,6 +291,66 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             path.write_bytes(prefix)
             self.assertEqual(load_json(path), {"x": 1})
 
+    def test_shared_json_loader_rechecks_descriptor_after_read(self) -> None:
+        import os
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        real_fdopen = os.fdopen
+        real_fstat = os.fstat
+        for kind in ("rewrite", "append", "truncate", "clean", "final-fstat-error"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "input.json"
+                original = b'{"x":1}'
+                path.write_bytes(original)
+                before = path.stat()
+                descriptors = []
+                calls = []
+
+                class ChangingRead:
+                    def __init__(self, fd, *args, **kwargs):
+                        descriptors.append(fd)
+                        self.stream = real_fdopen(fd, *args, **kwargs)
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *exc):
+                        self.stream.close()
+
+                    def read(self, limit):
+                        data = self.stream.read(limit)
+                        if kind == "rewrite":
+                            path.write_bytes(b'{"x":2}')
+                            os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns + 2_000_000_000))
+                        elif kind == "append":
+                            path.write_bytes(data + b" ")
+                        elif kind == "truncate":
+                            path.write_bytes(b"{}")
+                        return data
+
+                def tracked_stat(fd):
+                    calls.append(fd)
+                    if kind == "final-fstat-error" and len(calls) == 2:
+                        raise OSError("injected final failure")
+                    return real_fstat(fd)
+
+                with patch("tools.isa.spirv_model.os.fdopen", ChangingRead), patch(
+                    "tools.isa.spirv_model.os.fstat", side_effect=tracked_stat
+                ):
+                    if kind == "clean":
+                        self.assertEqual(load_json(path), {"x": 1})
+                    else:
+                        diagnostic = "cannot read" if kind == "final-fstat-error" else "changed during read"
+                        with self.assertRaisesRegex(SpirvFormatError, diagnostic):
+                            load_json(path)
+                self.assertEqual(len(calls), 2)
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    real_fstat(descriptors[0])
+                path.write_bytes(b'{"x":3}')
+                self.assertEqual(load_json(path), {"x": 3})
+
     def test_pinned_grammar_uses_bounded_descriptor_read(self) -> None:
         import os
         from types import SimpleNamespace
