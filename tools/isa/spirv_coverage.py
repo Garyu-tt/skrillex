@@ -243,6 +243,23 @@ def _summary_count(value: object, where: str) -> int:
     return value
 
 
+def _check_stage_count_identity(support, counts, instruction_count):
+    # Bind the rendered totals to the already validated overlay without repeating I/O.
+    claims = _object(support.get("forms"), "support.forms")
+    expected = {stage: Counter({"missing": instruction_count}) for stage in STAGES}
+    for raw_claim in claims.values():
+        claim = _object(raw_claim, "support form")
+        for stage in STAGES:
+            state = _object(claim.get(stage), f"support form {stage}").get("state")
+            if not isinstance(state, str) or state not in STATES:
+                raise SpirvFormatError(f"support form {stage} has invalid state")
+            expected[stage]["missing"] -= 1
+            expected[stage][state] += 1
+    for stage in STAGES:
+        if any(counts[stage].get(state, 0) != expected[stage][state] for state in STATES):
+            raise SpirvFormatError(f"coverage {stage} counts must match support forms")
+
+
 def render_summary(
     catalog: dict[str, object],
     support: dict[str, object],
@@ -294,6 +311,7 @@ def render_summary(
             expected[normalize(item.get(key), f"{where}.{key}")] += 1
         if dict(distribution) != dict(expected):
             raise SpirvFormatError(f"statistics.{field} must match catalog instructions")
+    _check_stage_count_identity(support, counts, instruction_count)
     lines = [
         "# Generated SPIR-V core grammar inventory and coverage",
         "",
