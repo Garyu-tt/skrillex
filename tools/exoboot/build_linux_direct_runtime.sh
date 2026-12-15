@@ -9,8 +9,6 @@ objcopy=${OBJCOPY:-aarch64-linux-gnu-objcopy}
 nm=${NM:-aarch64-linux-gnu-nm}
 readelf=${READELF:-aarch64-linux-gnu-readelf}
 
-mkdir -p "$out"
-
 image=linux-direct-elf4
 # Variant selection is authoritative; inherited private state must not change it.
 progress_define=""
@@ -49,6 +47,14 @@ case "$variant" in
         exit 2
         ;;
 esac
+
+# Build in a fresh directory so successful-but-no-output tools cannot reuse
+# stale artifacts. Publish only after all inspection and size checks succeed.
+mkdir -p "$out"
+publish=$out
+out=$(mktemp -d "$publish/.$image.XXXXXX")
+trap 'rm -rf -- "$out"' 0
+trap 'exit 1' HUP INT TERM
 
 if [ -n "${native_define:-}" ]; then
     defines="${progress_define:-}
@@ -107,6 +113,11 @@ fi
   "$repo/source/x64_cpuid.c" \
   -lgcc -o "$out/$image.elf"
 
+if [ ! -f "$out/$image.elf" ] || [ ! -f "$out/$image.map" ]; then
+    echo "compiler did not produce fresh ELF and map files" >&2
+    exit 1
+fi
+
 undefined=$("$nm" -u "$out/$image.elf")
 if [ -n "$undefined" ]; then
     echo "freestanding runtime has undefined symbols:" >&2
@@ -155,9 +166,10 @@ fi
 
 "$objcopy" -O binary "$out/$image.elf" "$out/$image.bin"
 
-python3 - "$out" "$image" "$variant" <<'PY'
+python3 - "$out" "$image" "$variant" "$publish" <<'PY'
 from hashlib import sha256
 from pathlib import Path
+import os
 import sys
 
 out = Path(sys.argv[1])
@@ -177,6 +189,10 @@ prefix = "" if variant == "standard" else f"variant {variant}\n"
     f"{prefix}image-bytes {len(raw)}\nimage-sha256 {digest}\n",
     encoding="ascii",
 )
+publish = Path(sys.argv[4])
+# Each replacement is on the same filesystem; the receipt is published last.
+for name in (f"{image}.elf", f"{image}.map", f"{image}.bin", receipt):
+    os.replace(out / name, publish / name)
 print(f"image-bytes {len(raw)}")
 print(f"image-sha256 {digest}")
 PY
