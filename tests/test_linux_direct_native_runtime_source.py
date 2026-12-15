@@ -139,9 +139,13 @@ case "${0##*/}" in
       -n:local-decoy) printf '%s\\n' '00000000 t _start' '00000004 T _start' ;;
       -n:*) echo '00000000 T _start' ;;
     esac ;;
-  readelf) case "$SCENARIO" in
-      relocation-error) exit 7 ;;
-      relocation) echo 'R_AARCH64_ABS64' ;;
+  readelf) case "$1:$SCENARIO" in
+      -hW:header-error) echo '  Entry point address: 0x0'; exit 7 ;;
+      -hW:header-missing) : ;;
+      -hW:header-nonzero) echo '  Entry point address: 0x4' ;;
+      -hW:*) echo '  Entry point address: 0x0' ;;
+      -rW:relocation-error) exit 7 ;;
+      -rW:relocation) echo 'R_AARCH64_ABS64' ;;
     esac ;;
   objcopy) for last do :; done; dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
 esac
@@ -149,19 +153,21 @@ esac
             stub.chmod(0o700)
             log = directory / 'calls'
             env = {**os.environ, 'CPPFLAGS': '', 'CALL_LOG': str(log)}
-            stages = ['nm:-u', 'nm:-a', 'nm:-n', 'readelf:-rW', 'objcopy:-O']
+            stages = ['nm:-u', 'nm:-a', 'nm:-n', 'readelf:-hW', 'readelf:-rW', 'objcopy:-O']
             stop_after = {'undefined-error': 1, 'undefined': 1,
                           'symbol-error': 2, 'allocator': 2, 'optimizer': 2,
                           'entry-error': 3, 'bad-entry': 3,
                           'local-entry': 3, 'local-decoy': 3,
-                          'relocation-error': 4, 'relocation': 4, 'valid': 5}
+                          'header-error': 4, 'header-missing': 4, 'header-nonzero': 4,
+                          'relocation-error': 5, 'relocation': 5, 'valid': 6}
             for name in ('cc', 'nm', 'readelf', 'objcopy'):
                 tool = directory / name
                 tool.symlink_to(stub)
                 env[name.upper()] = str(tool)
             for scenario in ('undefined-error', 'symbol-error', 'entry-error',
                              'relocation-error', 'undefined', 'allocator',
-                             'optimizer', 'bad-entry', 'local-entry', 'local-decoy', 'relocation', 'valid'):
+                             'optimizer', 'bad-entry', 'local-entry', 'local-decoy',
+                             'header-error', 'header-missing', 'header-nonzero', 'relocation', 'valid'):
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
                     log.write_text('')
@@ -317,7 +323,7 @@ case "${0##*/}" in
         rm "${last%.elf}.map"; ln "$TARGET" "${last%.elf}.map"
       fi ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
-  readelf) : ;;
+  readelf) [ "$1" != -hW ] || echo '  Entry point address: 0x0' ;;
   objcopy) [ "$SCENARIO" != missing-bin ] || exit 0
       for last do :; done
       case "$SCENARIO" in
@@ -420,7 +426,7 @@ case "${0##*/}" in
       done
       printf elf > "$last" ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
-  readelf) : ;;
+  readelf) [ "$1" != -hW ] || echo '  Entry point address: 0x0' ;;
   objcopy) for last do :; done
       dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
 esac
@@ -481,7 +487,7 @@ case "${0##*/}" in
       done
       printf elf > "$last" ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
-  readelf) : ;;
+  readelf) [ "$1" != -hW ] || echo '  Entry point address: 0x0' ;;
   objcopy) for last do :; done
       dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
 esac
