@@ -361,6 +361,36 @@ class SpirvGrammarTests(unittest.TestCase):
                         self.assertNotIn(key, message)
                         message.encode("utf-8")
 
+    def test_unexpected_field_diagnostics_are_bounded_and_printable(self) -> None:
+        from tools.isa.spirv_model import _check_keys
+
+        cases = (
+            (["semantics"], "semantics"),
+            ([""], "''"),
+            (["bad\nkey"], repr("bad\nkey")),
+            (["\x1b" * 4096], repr("\x1b" * 64) + "... (4096 characters)"),
+            (["\ud800" * 4096], repr("\ud800" * 64) + "... (4096 characters)"),
+            (["\U0001f600" * 65], "\U0001f600" * 64 + "... (65 characters)"),
+            ([f"key{i:02}" for i in range(12)],
+             ", ".join(f"key{i:02}" for i in range(8)) + ", ... (4 more fields)"),
+            (["a" * 64], "a" * 64),
+        )
+        for keys, expected in cases:
+            with self.subTest(expected=expected):
+                with self.assertRaises(SpirvFormatError) as raised:
+                    _check_keys({"required": 1, **dict.fromkeys(keys, 0)},
+                                {"required"}, {"optional"}, "grammar")
+                message = str(raised.exception)
+                self.assertEqual(message, f"grammar has unexpected fields: {expected}")
+                self.assertTrue(message.isprintable())
+                self.assertLess(len(message.encode("utf-8")), 6000)
+        _check_keys({"required": 1, "optional": 2}, {"required"}, {"optional"}, "grammar")
+        with self.assertRaisesRegex(SpirvFormatError, "missing fields: required$"):
+            _check_keys({"bad\nkey": 1}, {"required"}, set(), "grammar")
+        with self.assertRaisesRegex(SpirvFormatError, "only string keys"):
+            _check_keys({1: 2}, set(), set(), "grammar")
+
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
