@@ -1,5 +1,6 @@
 """Source policy for the isolated profile15 bare-metal native runtime."""
 from pathlib import Path
+from hashlib import sha256
 import os
 import subprocess
 import tempfile
@@ -179,6 +180,35 @@ esac
                         self.assertNotEqual(result.returncode, 0, result.stdout)
                         self.assertFalse(raw.exists())
                         self.assertFalse(receipt.exists())
+                        # Refusal must preserve a previously published generation.
+                        prior = {out / 'linux-direct-elf4.elf': b'old elf',
+                                 out / 'linux-direct-elf4.map': b'old map',
+                                 raw: b'old raw', receipt: b'old receipt'}
+                        for artifact, contents in prior.items():
+                            artifact.write_bytes(contents)
+                        log.write_text('')
+                        again = subprocess.run(
+                            ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'), str(out)],
+                            env={**env, 'SCENARIO': scenario}, capture_output=True,
+                            text=True, timeout=20, check=False)
+                        self.assertNotEqual(again.returncode, 0, again.stdout)
+                        self.assertEqual(log.read_text().splitlines()[1:], stages[:stop_after[scenario]])
+                        self.assertEqual({p: p.read_bytes() for p in prior}, prior)
+                        self.assertEqual(set(out.iterdir()), set(prior))
+                        log.write_text('')
+                        retry = subprocess.run(
+                            ['sh', str(ROOT / 'tools/exoboot/build_linux_direct_runtime.sh'), str(out)],
+                            env={**env, 'SCENARIO': 'valid'}, capture_output=True,
+                            text=True, timeout=20, check=False)
+                        self.assertEqual(retry.returncode, 0, retry.stderr)
+                        self.assertEqual(log.read_text().splitlines()[1:], stages)
+                        fresh = bytes(2097152)
+                        self.assertEqual(raw.read_bytes(), fresh)
+                        self.assertEqual((out / 'linux-direct-elf4.elf').read_bytes(), b'elf')
+                        self.assertEqual((out / 'linux-direct-elf4.map').read_bytes(), b'map')
+                        self.assertEqual(receipt.read_text(),
+                                         f'image-bytes 2097152\nimage-sha256 {sha256(fresh).hexdigest()}\n')
+                        self.assertEqual(set(out.iterdir()), set(prior))
 
 
 class LinuxDirectSourceArgvTest(unittest.TestCase):
