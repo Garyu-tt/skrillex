@@ -29,6 +29,52 @@ def python_command(*args):
 
 
 class SpirvDecodeTests(unittest.TestCase):
+    def test_initial_descriptor_fault_with_cleanup_failure(self):
+        from types import SimpleNamespace
+        for kind in ("catalog", "module"):
+            for mode in ("snapshot", "identity"):
+                with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abcd"
+                    path.write_bytes(original)
+                    fstat, close = os.fstat, os.close
+                    primary = OSError("injected initial descriptor snapshot failure")
+                    observed, closed = [], []
+
+                    def fail_snapshot(fd):
+                        observed.append(fd)
+                        if mode == "snapshot":
+                            raise primary
+                        snapshot = fstat(fd)
+                        return SimpleNamespace(st_mode=snapshot.st_mode, st_dev=snapshot.st_dev,
+                                               st_ino=snapshot.st_ino + 1)
+
+                    def fail_close(fd):
+                        closed.append(fd)
+                        close(fd)
+                        raise OSError("injected descriptor cleanup failure")
+
+                    expected = ("injected initial descriptor snapshot failure" if mode == "snapshot"
+                                else f"SPIR-V {kind} changed before reading")
+                    with patch.object(os, "fstat", side_effect=fail_snapshot), \
+                            patch.object(os, "close", side_effect=fail_close), \
+                            patch.object(os, "fdopen") as stream:
+                        with self.assertRaisesRegex(SpirvFormatError,
+                                expected + "; descriptor cleanup failed: injected descriptor cleanup failure") as error:
+                            _read_input(path, len(original), kind)
+                        stream.assert_not_called()
+                    if mode == "snapshot":
+                        self.assertIs(error.exception.__cause__, primary)
+                    else:
+                        self.assertIsInstance(error.exception.__cause__, SpirvFormatError)
+                        self.assertEqual(str(error.exception.__cause__), expected)
+                    self.assertEqual(len(observed), 1)
+                    self.assertEqual(closed, observed)
+                    with self.assertRaises(OSError):
+                        os.fstat(observed[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
     def test_input_reader_preserves_primary_and_cleanup_errors(self):
         for kind in ("catalog", "module"):
             for mode in ("read", "close", "both"):
