@@ -184,6 +184,11 @@ import sys
 out = Path(sys.argv[1])
 image = sys.argv[2]
 variant = sys.argv[3]
+# Staged outputs must not alias an external inode or another artifact.
+for name in (f"{image}.elf", f"{image}.map", f"{image}.bin"):
+    info = (out / name).lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise SystemExit(f"nonexclusive staged runtime artifact: {name}")
 expected = 0x200000
 # Read at most one byte beyond the slot, even if objcopy produces a huge file.
 with (out / f"{image}.bin").open("rb") as stream:
@@ -198,10 +203,11 @@ digest = sha256(raw).hexdigest()
 receipt = "SHA256SUMS.linux-direct.txt" if variant == "standard" else \
     f"SHA256SUMS.{image}.txt"
 prefix = "" if variant == "standard" else f"variant {variant}\n"
-(out / receipt).write_text(
-    f"{prefix}image-bytes {len(raw)}\nimage-sha256 {digest}\n",
-    encoding="ascii",
-)
+try:
+    with (out / receipt).open("x", encoding="ascii") as stream:
+        stream.write(f"{prefix}image-bytes {len(raw)}\nimage-sha256 {digest}\n")
+except FileExistsError:
+    raise SystemExit("staged runtime receipt already exists") from None
 publish = Path(sys.argv[4])
 # Each replacement is on the same filesystem; the receipt is published last.
 names = (f"{image}.elf", f"{image}.map", f"{image}.bin", receipt)
