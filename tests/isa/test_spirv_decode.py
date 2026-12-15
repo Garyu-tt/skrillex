@@ -394,5 +394,34 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertEqual(_read_input(path, 4, kind), original)
 
 
+    def test_input_reader_closes_on_descriptor_stat_failure(self):
+        for kind in ("catalog", "module"):
+            for fail_at in (1, 2):
+                with self.subTest(kind=kind, fail_at=fail_at), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abc"
+                    path.write_bytes(original)
+                    fstat, fdopen = os.fstat, os.fdopen
+                    descriptors = []
+
+                    def fail_stat(fd):
+                        descriptors.append(fd)
+                        if len(descriptors) == fail_at:
+                            raise OSError("injected descriptor stat failure")
+                        return fstat(fd)
+
+                    with patch.object(os, "fstat", side_effect=fail_stat), \
+                         patch.object(os, "fdopen", wraps=fdopen) as reader:
+                        with self.assertRaisesRegex(OSError, "injected descriptor stat failure"):
+                            _read_input(path, len(original), kind)
+                        self.assertEqual(reader.call_count, fail_at - 1)
+                    self.assertEqual(len(descriptors), fail_at)
+                    self.assertEqual(len(set(descriptors)), 1)
+                    with self.assertRaises(OSError):
+                        fstat(descriptors[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
