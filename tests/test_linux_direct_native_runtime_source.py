@@ -517,6 +517,7 @@ esac
                 env[name.upper()] = str(tool)
             target = directory / 'external-target'
             target.write_bytes(b'untouched')
+            missing_target = directory / 'missing-target'
             for variant, image in variants.items():
                 out = directory / variant
                 out.mkdir()
@@ -525,7 +526,7 @@ esac
                 old = {image+'.elf': b'old ELF', image+'.map': b'old map',
                        image+'.bin': b'old binary', receipt: b'old receipt'}
                 for name in old:
-                    for kind in ('directory', 'symlink', 'fifo'):
+                    for kind in ('directory', 'symlink', 'dangling-symlink', 'fifo'):
                         with self.subTest(variant=variant, name=name, kind=kind):
                             for item, data in old.items():
                                 (out/item).write_bytes(data)
@@ -536,6 +537,8 @@ esac
                                 (blocked/'marker').write_bytes(b'keep')
                             elif kind == 'symlink':
                                 blocked.symlink_to(target)
+                            elif kind == 'dangling-symlink':
+                                blocked.symlink_to(missing_target)
                             else:
                                 os.mkfifo(blocked)
                             before = blocked.lstat()
@@ -552,6 +555,9 @@ esac
                                 if item != name:
                                     self.assertEqual((out/item).read_bytes(), data)
                             self.assertEqual(target.read_bytes(), b'untouched')
+                            self.assertFalse(missing_target.exists())
+                            if kind == 'dangling-symlink':
+                                self.assertEqual(blocked.readlink(), missing_target)
                             self.assertEqual(set(p.name for p in out.iterdir()), set(old))
                             if kind == 'directory':
                                 self.assertEqual((blocked/'marker').read_bytes(), b'keep')
@@ -565,7 +571,12 @@ esac
                 self.assertEqual(result.returncode, 0, result.stderr)
                 raw = (out/(image+'.bin')).read_bytes()
                 self.assertEqual(raw, b'\0'*2097152)
-                self.assertIn(sha256(raw).hexdigest(), (out/receipt).read_text())
+                expected_prefix = '' if variant == 'standard' else f'variant {variant}\n'
+                expected_receipt = (f'{expected_prefix}image-bytes {len(raw)}\n'
+                                    f'image-sha256 {sha256(raw).hexdigest()}\n').encode('ascii')
+                self.assertEqual((out/receipt).read_bytes(), expected_receipt)
+                self.assertEqual((out/(image+'.elf')).read_bytes(), b'elf')
+                self.assertEqual((out/(image+'.map')).read_bytes(), b'map')
                 self.assertEqual(set(p.name for p in out.iterdir()), set(old))
 
 
