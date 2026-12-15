@@ -274,7 +274,10 @@ def _optional_string_list(value: dict[str, object], key: str, where: str) -> lis
 def _version(value: object, where: str) -> str:
     version = _require_string(value, where)
     if not _VERSION_RE.fullmatch(version):
-        raise SpirvFormatError(f"{where} has invalid SPIR-V version {version!r}")
+        label = repr(version[:64])
+        if len(version) > 64:
+            label += f"... ({len(version)} characters)"
+        raise SpirvFormatError(f"{where} has invalid SPIR-V version {label}")
     return version
 
 
