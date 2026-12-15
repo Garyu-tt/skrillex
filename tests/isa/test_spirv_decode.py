@@ -344,5 +344,39 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertEqual(path.read_bytes(), original)
                 self.assertEqual(_read_input(path, len(original), kind), original)
 
+
+    def test_input_reader_rejects_metadata_drift_before_open(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                original = b"abc"
+                path.write_bytes(original)
+                before = path.stat()
+                original_open = os.open
+                descriptors = []
+
+                def touch_before_open(name, flags, *args, **kwargs):
+                    self.assertEqual(name, path)
+                    os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+                    fd = original_open(name, flags, *args, **kwargs)
+                    descriptors.append(fd)
+                    return fd
+
+                with patch.object(os, "open", side_effect=touch_before_open) as opened, \
+                     patch.object(os, "fdopen", side_effect=AssertionError("unexpected read")) as reader:
+                    with self.assertRaisesRegex(
+                            SpirvFormatError, f"SPIR-V {kind} changed before reading"):
+                        _read_input(path, len(original), kind)
+                    opened.assert_called_once()
+                    reader.assert_not_called()
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertEqual(path.stat().st_size, before.st_size)
+                self.assertNotEqual(path.stat().st_mtime_ns, before.st_mtime_ns)
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
