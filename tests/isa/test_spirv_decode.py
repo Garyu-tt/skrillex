@@ -175,5 +175,35 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertEqual(_read_input(path, 3, kind), b"abc")
 
 
+    @unittest.skipUnless(os.name == "posix", "requires POSIX file identity")
+    def test_input_reader_refuses_regular_file_substituted_at_open(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                path.write_bytes(b"abc")
+                other = Path(work) / "other"
+                other.write_bytes(b"abc")
+                original_open = os.open
+                descriptors = []
+
+                def substitute(name, flags, *args, **kwargs):
+                    self.assertEqual(name, path)
+                    fd = original_open(other, flags, *args, **kwargs)
+                    descriptors.append(fd)
+                    return fd
+
+                with patch.object(os, "open", side_effect=substitute) as opened, \
+                     patch.object(os, "fdopen", side_effect=AssertionError("unexpected substituted file read")) as read:
+                    with self.assertRaisesRegex(SpirvFormatError,
+                                                f"SPIR-V {kind} changed before reading"):
+                        _read_input(path, 3, kind)
+                    opened.assert_called_once()
+                    read.assert_not_called()
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertEqual(path.read_bytes(), b"abc")
+                self.assertEqual(_read_input(path, 3, kind), b"abc")
+
 if __name__ == "__main__":
     unittest.main()
