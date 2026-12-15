@@ -256,7 +256,12 @@ case "${0##*/}" in
   readelf) : ;;
   objcopy) [ "$SCENARIO" != missing-bin ] || exit 0
       for last do :; done
-      dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+      case "$SCENARIO" in
+        undersize) dd if=/dev/zero of="$last" bs=1 count=0 seek=2097151 2>/dev/null ;;
+        oversize) dd if=/dev/zero of="$last" bs=1 count=0 seek=2097153 2>/dev/null ;;
+        huge-bin) dd if=/dev/zero of="$last" bs=1 count=0 seek=134217728 2>/dev/null ;;
+        *) dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+      esac ;;
 esac
 ''')
             stub.chmod(0o700)
@@ -270,7 +275,7 @@ esac
             image = 'linux-direct-elf4'
             old = {image+'.elf': b'previous elf', image+'.map': b'previous map',
                    image+'.bin': b'X'*2097152, 'SHA256SUMS.linux-direct.txt': b'previous receipt'}
-            for scenario in ('missing-elf', 'missing-bin', 'blocked-receipt', 'valid'):
+            for scenario in ('missing-elf', 'missing-bin', 'undersize', 'oversize', 'huge-bin', 'blocked-receipt', 'valid'):
                 with self.subTest(scenario=scenario):
                     for name, data in old.items():
                         (out/name).write_bytes(data)
@@ -289,6 +294,10 @@ esac
                                       (out/'SHA256SUMS.linux-direct.txt').read_text())
                     else:
                         self.assertNotEqual(result.returncode, 0, result.stdout)
+                        if scenario == 'undersize':
+                            self.assertIn('raw runtime is 2097151 bytes', result.stderr)
+                        if scenario in ('oversize', 'huge-bin'):
+                            self.assertIn('raw runtime exceeds exact 2 MiB slot', result.stderr)
                         for name, data in old.items():
                             if scenario == 'blocked-receipt' and out/name == receipt:
                                 self.assertTrue(receipt.is_dir())
