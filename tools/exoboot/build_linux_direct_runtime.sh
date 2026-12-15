@@ -196,7 +196,16 @@ fi
 
 # A successful GNU readelf in the C locale explicitly reports an empty table.
 # Unknown relocation types, RELR and incomplete output are not proof of absence.
-relocations=$(LC_ALL=C "$readelf" -rW "$out/$image.elf")
+if ! relocations=$(LC_ALL=C "$readelf" -rW "$out/$image.elf" 2>"$out/.relocation-stderr"); then
+    echo "freestanding runtime relocation inspection failed" >&2
+    cat "$out/.relocation-stderr" >&2
+    exit 1
+fi
+if [ -s "$out/.relocation-stderr" ]; then
+    echo "freestanding runtime relocation inspection reported diagnostics" >&2
+    cat "$out/.relocation-stderr" >&2
+    exit 1
+fi
 if [ "$relocations" != "There are no relocations in this file." ] &&
    [ "$relocations" != "
 There are no relocations in this file." ]; then
