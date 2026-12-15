@@ -105,3 +105,24 @@ class MoffsOracleTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
                             verify(catalog)
                         run.assert_not_called()
+
+    def test_each_operand_field_in_each_alternative_is_checked(self):
+        from copy import deepcopy
+        for opcode in range(4):
+            for alternative in range(2):
+                for role in range(2):
+                    for field, bad in (("slot", "OTHER"), ("expression", "WRONG"),
+                                       ("access", "rw"), ("qualifiers", ["wrong"])):
+                        with self.subTest(opcode=opcode, alternative=alternative, role=role, field=field):
+                            catalog = forms()
+                            layouts = catalog[opcode]["operands"]
+                            layouts.append(deepcopy(layouts[0]))
+                            layouts[alternative]["items"][role][field] = bad
+                            with patch("check_moffs_bytes.subprocess.run") as run:
+                                with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
+                                    verify(catalog)
+                                run.assert_not_called()
+        catalog = forms()
+        for form in catalog:
+            form["operands"].append(deepcopy(form["operands"][0]))
+        verify(catalog)
