@@ -3,6 +3,8 @@ set -eu
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 out=${1:-"$repo/build/linux-direct-runtime"}
+# Keep a relative output beginning with a dash from becoming a tool option.
+case "$out" in -*) out=./$out ;; esac
 variant=${2:-standard}
 cc=${CC:-aarch64-linux-gnu-gcc}
 objcopy=${OBJCOPY:-aarch64-linux-gnu-objcopy}
