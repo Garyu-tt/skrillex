@@ -123,7 +123,7 @@ class LinuxDirectInspectorFailureTest(unittest.TestCase):
             stub.write_text('''#!/bin/sh
 case "${0##*/}" in
   cc) for arg do
-        case "$arg" in -Map=*) : > "${arg#-Map=}";; esac
+        case "$arg" in -Map=*) printf map > "${arg#-Map=}";; esac
         last=$arg
       done
       : > "$last" ;;
@@ -256,11 +256,15 @@ class LinuxDirectFreshArtifactsTest(unittest.TestCase):
 case "${0##*/}" in
   cc) [ "$SCENARIO" != missing-elf ] || exit 0
       for arg do
-        case "$arg" in -Map=*) : > "${arg#-Map=}";; esac
+        case "$arg" in -Map=*) printf map > "${arg#-Map=}";; esac
         last=$arg
       done
       printf fresh > "$last"
-      if [ "$SCENARIO" = linked-elf ]; then
+      if [ "$SCENARIO" = empty-elf ]; then
+        : > "$last"
+      elif [ "$SCENARIO" = empty-map ]; then
+        : > "${last%.elf}.map"
+      elif [ "$SCENARIO" = linked-elf ]; then
         rm "$last"; ln -s "$TARGET" "$last"
       elif [ "$SCENARIO" = linked-map ]; then
         rm "${last%.elf}.map"; ln -s "$TARGET" "${last%.elf}.map"
@@ -306,7 +310,7 @@ esac
             target = directory / 'external-target'
             target.write_bytes(b'Z'*2097152)
             env['TARGET'] = str(target)
-            for scenario in ('missing-elf', 'missing-bin', 'undersize', 'oversize', 'huge-bin',
+            for scenario in ('missing-elf', 'empty-elf', 'empty-map', 'missing-bin', 'undersize', 'oversize', 'huge-bin',
                              'linked-elf', 'linked-map', 'linked-bin', 'fifo-bin',
                              'hardlinked-elf', 'hardlinked-map', 'hardlinked-bin',
                              'staged-receipt-link', 'staged-receipt-file', 'staged-receipt-fifo',
@@ -329,6 +333,8 @@ esac
                                       (out/'SHA256SUMS.linux-direct.txt').read_text())
                     else:
                         self.assertNotEqual(result.returncode, 0, result.stdout)
+                        if scenario in ('empty-elf', 'empty-map'):
+                            self.assertIn('compiler produced empty ELF or map file', result.stderr)
                         if scenario in ('linked-elf', 'linked-map'):
                             self.assertIn('compiler did not produce fresh ELF and map files', result.stderr)
                         if scenario in ('missing-bin', 'linked-bin', 'fifo-bin'):
