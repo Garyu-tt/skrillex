@@ -1478,6 +1478,53 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         run("--check", 0)
         self.assertEqual(summary.read_bytes(), rendered)
 
+    def test_coverage_cli_resolves_default_cwd_only_when_needed(self) -> None:
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+        from tools.isa.spirv_coverage import main as coverage_main
+
+        root = Path(self.temp.name)
+        catalog_path = root / "cwd-catalog.json"
+        support_path = root / "cwd-support.json"
+        catalog_path.write_bytes(canonical_json_bytes(self.catalog))
+        support_path.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+        originals = {path: path.read_bytes() for path in (catalog_path, support_path)}
+        summary = root / "cwd-summary.md"
+        base = ["--catalog", str(catalog_path), "--support", str(support_path)]
+        explicit = base + ["--repo-root", str(root)]
+
+        def run(args, flag, expected):
+            out, err = StringIO(), StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                result = coverage_main(args + [flag, str(summary)])
+            self.assertEqual(result, expected, err.getvalue())
+            if expected:
+                self.assertEqual(out.getvalue(), "")
+                self.assertEqual(err.getvalue(), "error: injected cwd fault\n")
+            else:
+                self.assertIn("Validated", out.getvalue())
+                self.assertEqual(err.getvalue(), "")
+            for path, original in originals.items():
+                self.assertEqual(path.read_bytes(), original)
+
+        with patch.object(Path, "cwd", side_effect=OSError("injected cwd fault")) as cwd:
+            run(base, "--output", 2)
+            self.assertFalse(summary.exists())
+            cwd.reset_mock()
+            run(explicit, "--output", 0)
+            cwd.assert_not_called()
+            rendered = summary.read_bytes()
+            run(base, "--output", 2)
+            run(base, "--check", 2)
+            self.assertEqual(summary.read_bytes(), rendered)
+            cwd.reset_mock()
+            run(explicit, "--check", 0)
+            cwd.assert_not_called()
+        with patch.object(Path, "cwd", return_value=root):
+            run(base, "--check", 0)
+        self.assertEqual(summary.read_bytes(), rendered)
+
     def test_coverage_cli_preserves_catalog_and_support_output_aliases(self) -> None:
         import os
         from contextlib import redirect_stdout, redirect_stderr

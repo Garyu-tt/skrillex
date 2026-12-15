@@ -349,7 +349,7 @@ def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", required=True, type=Path)
     parser.add_argument("--support", required=True, type=Path)
-    parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    parser.add_argument("--repo-root", type=Path)
     destination = parser.add_mutually_exclusive_group(required=True)
     destination.add_argument("--output", type=Path)
     destination.add_argument("--check", type=Path)
@@ -389,7 +389,7 @@ def main(argv: list[str] | None = None) -> int:
         catalog = _object(load_json(args.catalog), "catalog")
         support = _object(load_json(args.support), "support")
         try:
-            repo_root = args.repo_root.resolve()
+            repo_root = (args.repo_root if args.repo_root is not None else Path.cwd()).resolve()
         except RuntimeError as error:
             raise SpirvFormatError("SPIR-V coverage repository root cannot be resolved") from error
         counts = validate_support(catalog, support, repo_root)
