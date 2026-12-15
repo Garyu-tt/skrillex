@@ -1394,6 +1394,39 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         run("--check", new_target, 0)
         self.assertEqual(new_target.read_bytes(), saved)
 
+    def test_coverage_alias_resolution_runtime_error_is_reported(self) -> None:
+        from unittest.mock import patch
+        from tools.isa.spirv_coverage import reject_output_alias
+
+        root = Path(self.temp.name)
+        target = root / "resolve-summary.md"
+        sources = (root / "resolve-catalog.json", root / "resolve-support.json")
+        for source in sources:
+            source.write_bytes(b"preserve")
+        resolve = Path.resolve
+        for failed in (target, *sources):
+            def resolve_one(path, *args, **kwargs):
+                if path == failed:
+                    raise RuntimeError("injected symlink loop")
+                return resolve(path, *args, **kwargs)
+
+            with self.subTest(path=failed.name):
+                with patch.object(Path, "resolve", resolve_one):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        reject_output_alias(target, sources)
+                    kind = "output" if failed == target else "input"
+                    self.assertEqual(
+                        str(caught.exception),
+                        f"SPIR-V coverage {kind} path cannot be resolved",
+                    )
+                reject_output_alias(target, sources)
+                self.assertFalse(target.exists())
+                for source in sources:
+                    self.assertEqual(source.read_bytes(), b"preserve")
+        for source in sources:
+            with self.assertRaisesRegex(SpirvFormatError, "output aliases input"):
+                reject_output_alias(source, sources)
+
     def test_coverage_cli_preserves_catalog_and_support_output_aliases(self) -> None:
         import os
         from contextlib import redirect_stdout, redirect_stderr
