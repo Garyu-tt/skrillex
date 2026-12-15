@@ -20,16 +20,19 @@ def module(*instructions, prefix="<", version=0x00010600, bound=3, schema=0):
 
 
 def python_command(*args):
-    return [sys.executable, *(["-O"] * sys.flags.optimize), "-B", *args]
+    return [sys.executable, "-E", *(["-O"] * sys.flags.optimize), "-B", *args]
 
 
 class SpirvDecodeTests(unittest.TestCase):
     def test_cli_python_optimization_matches_parent(self):
-        result = subprocess.run(
-            python_command("-c", "import sys; print(sys.flags.optimize, sys.dont_write_bytecode)"),
-            capture_output=True, text=True, check=True, timeout=10,
-        )
-        self.assertEqual(result.stdout.strip(), f"{sys.flags.optimize} True")
+        for level in ("0", "3"):
+            with self.subTest(environment_optimize=level):
+                result = subprocess.run(
+                    python_command("-c", "import sys; print(sys.flags.optimize, sys.dont_write_bytecode)"),
+                    env={**os.environ, "PYTHONOPTIMIZE": level},
+                    capture_output=True, text=True, check=True, timeout=10,
+                )
+                self.assertEqual(result.stdout.strip(), f"{sys.flags.optimize} True")
 
     @unittest.skipUnless(shutil.which("spirv-as") and shutil.which("spirv-val"),
                          "requires SPIRV-Tools")
