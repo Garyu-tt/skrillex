@@ -1304,6 +1304,28 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         )
         self.assertEqual(counts["decode"]["missing"], 2)
 
+    def test_coverage_invalid_instruction_id_type_diagnostic_is_bounded(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        baseline = validate_support(self.catalog, support, REPO_ROOT)
+        for value in (None, True, False, 1, 10 ** 5000, 1.5, [], {},
+                      ["\n" * 10000], {"secret": "x" * 10000}):
+            with self.subTest(kind=type(value).__name__):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["instructions"][1]["id"] = value
+                with self.assertRaises(SpirvFormatError) as caught:
+                    validate_support(catalog, support, REPO_ROOT)
+                self.assertEqual(str(caught.exception),
+                                 f"invalid or duplicate instruction ID <{type(value).__name__}>")
+                self.assertTrue(str(caught.exception).isprintable())
+                self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), baseline)
+        catalog = copy.deepcopy(self.catalog)
+        catalog["instructions"].append(copy.deepcopy(catalog["instructions"][1]))
+        with self.assertRaises(SpirvFormatError) as caught:
+            validate_support(catalog, support, REPO_ROOT)
+        self.assertEqual(str(caught.exception),
+                         f"invalid or duplicate instruction ID {catalog['instructions'][1]['id']!r}")
+        self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), baseline)
+
     def test_coverage_requires_canonical_numeric_instruction_identity(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         for opcode in (True, False, 5.0, "5", None, -1, 65536, [], {}):
