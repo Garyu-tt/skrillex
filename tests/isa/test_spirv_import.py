@@ -1749,5 +1749,50 @@ class JsonStreamCleanupTests(unittest.TestCase):
                     self.assertEqual(model.load_json(path), {"x": 1})
 
 
+    def test_json_acquisition_failure_never_reads_or_closes(self) -> None:
+        import errno
+        import os
+        from unittest.mock import patch
+        from tools.isa import spirv_model as model
+
+        for phase in ("stat", "open"):
+            for code in (errno.ENOENT, errno.EACCES, errno.EIO):
+                with self.subTest(phase=phase, code=code), tempfile.TemporaryDirectory() as root:
+                    path = Path(root) / "input.json"
+                    payload = b'{"x":1}'
+                    path.write_bytes(payload)
+                    primary = OSError(code, "injected acquisition failure")
+                    real_stat = Path.stat
+                    calls = []
+
+                    def stat_path(target, *args, **kwargs):
+                        if target == path:
+                            calls.append("stat")
+                            if phase == "stat":
+                                raise primary
+                        return real_stat(target, *args, **kwargs)
+
+                    def open_path(target, flags):
+                        self.assertEqual(target, path)
+                        calls.append("open")
+                        raise primary
+
+                    with patch.object(Path, "stat", stat_path), patch.object(os, "open", open_path), patch.object(
+                        os, "fstat"
+                    ) as descriptor_stat, patch.object(os, "fdopen") as stream_open, patch.object(
+                        os, "close"
+                    ) as close, patch.object(model, "parse_json_bytes") as parser:
+                        with self.assertRaisesRegex(model.SpirvFormatError, "cannot read .*injected acquisition failure") as error:
+                            model.load_json(path)
+                        self.assertIs(error.exception.__cause__, primary)
+                        descriptor_stat.assert_not_called()
+                        stream_open.assert_not_called()
+                        close.assert_not_called()
+                        parser.assert_not_called()
+                    self.assertEqual(calls, ["stat"] if phase == "stat" else ["stat", "open"])
+                    self.assertEqual(path.read_bytes(), payload)
+                    self.assertEqual(model.load_json(path), {"x": 1})
+
+
 if __name__ == "__main__":
     unittest.main()
