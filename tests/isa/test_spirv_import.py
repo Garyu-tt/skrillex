@@ -391,6 +391,26 @@ class SpirvGrammarTests(unittest.TestCase):
             _check_keys({1: 2}, set(), set(), "grammar")
 
 
+    def test_bounded_invalid_numeric_literal(self) -> None:
+        from tools.isa.spirv_model import _numeric_enumerant
+
+        for value in ("bad", "x"*64, "x"*65, "\x1b"*4096, "\ud800"*4096, "\U0001f600"*4096):
+            with self.subTest(length=len(value), prefix=repr(value[:1])):
+                with self.assertRaises(SpirvFormatError) as raised:
+                    _numeric_enumerant(value, "enumerant")
+                label = repr(value[:64])
+                if len(value) > 64:
+                    label += f"... ({len(value)} characters)"
+                self.assertEqual(str(raised.exception), f"enumerant is not an integer literal: {label}")
+                self.assertTrue(str(raised.exception).isprintable())
+                str(raised.exception).encode("utf-8")
+        for raw, expected in ((0, 0), ("0xFFFFFFFF", 0xffffffff), ("0b101", 5), ("123", 123)):
+            with self.subTest(raw=raw):
+                self.assertEqual(_numeric_enumerant(raw, "enumerant"), (raw, expected))
+        for raw in (-1, "0x100000000"):
+            with self.assertRaisesRegex(SpirvFormatError, "outside the 32-bit"):
+                _numeric_enumerant(raw, "enumerant")
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
