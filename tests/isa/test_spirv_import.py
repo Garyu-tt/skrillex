@@ -391,6 +391,29 @@ class SpirvGrammarTests(unittest.TestCase):
             _check_keys({1: 2}, set(), set(), "grammar")
 
 
+    def test_duplicate_string_list_diagnostics(self) -> None:
+        from tools.isa.spirv_model import _string_list
+
+        cases = (
+            (["short"], "short"),
+            (["bad\nname"], repr("bad\nname")),
+            (["\x1b" * 4096], repr("\x1b" * 64) + "... (4096 characters)"),
+            (["\U0001f600" * 65], "\U0001f600" * 64 + "... (65 characters)"),
+            ([f"name{i:02}" for i in range(10)],
+             ", ".join(f"name{i:02}" for i in range(8)) + ", ... (2 more names)"),
+        )
+        for names, expected in cases:
+            with self.subTest(expected=expected):
+                with self.assertRaises(SpirvFormatError) as raised:
+                    _string_list(list(reversed(names)) + names, "grammar.names")
+                message = str(raised.exception)
+                self.assertEqual(message, f"grammar.names contains duplicates: {expected}")
+                self.assertTrue(message.isprintable())
+                self.assertLess(len(message.encode("utf-8")), 6000)
+        self.assertEqual(_string_list(["b", "a"], "grammar.names"), ["b", "a"])
+        with self.assertRaisesRegex(SpirvFormatError, "non-empty string"):
+            _string_list(["x", "x", ""], "grammar.names")
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
