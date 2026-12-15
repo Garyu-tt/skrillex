@@ -627,7 +627,7 @@ class SpirvGrammarTests(unittest.TestCase):
             def stale(info):
                 return SimpleNamespace(
                     st_mode=info.st_mode, st_dev=info.st_dev, st_ino=info.st_ino,
-                    st_size=32, st_mtime_ns=info.st_mtime_ns, st_ctime_ns=info.st_ctime_ns,
+                    st_size=reported_size, st_mtime_ns=info.st_mtime_ns, st_ctime_ns=info.st_ctime_ns,
                 )
 
             def stale_size(fd):
@@ -661,8 +661,8 @@ class SpirvGrammarTests(unittest.TestCase):
                 closed.append(fd)
                 close(fd)
 
-            for size in (32, 33):
-                with self.subTest(size=size):
+            for reported_size, size in ((32, 32), (32, 33), (31, 31), (31, 32), (0, 2)):
+                with self.subTest(reported_size=reported_size, size=size):
                     payload = b"{}" + b" " * (size - 2)
                     path.write_bytes(payload)
                     reads.clear()
@@ -673,10 +673,11 @@ class SpirvGrammarTests(unittest.TestCase):
                     ), patch.object(os, "fdopen", side_effect=ReadWitness), patch.object(
                         os, "close", side_effect=close_witness
                     ):
-                        if size == 32:
+                        if size == reported_size:
                             self.assertEqual(load_json(path), {})
                         else:
-                            with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
+                            diagnostic = "exceeds 32 bytes" if size > 32 else "changed or was incompletely read"
+                            with self.assertRaisesRegex(SpirvFormatError, diagnostic):
                                 load_json(path)
                     self.assertEqual(reads, [33])
                     self.assertEqual(len(acquired), 1)
