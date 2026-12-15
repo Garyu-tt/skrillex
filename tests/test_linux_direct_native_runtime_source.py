@@ -133,6 +133,11 @@ case "${0##*/}" in
       -u:undefined) echo ' U missing' ;;
       -a:allocator) echo '00000000 T malloc' ;;
       -a:optimizer) echo '00000000 T skr_usir_fold_constants' ;;
+      -a:symbol-empty) : ;;
+      -a:symbol-unknown) echo 'unrecognized output' ;;
+      -a:symbol-local) echo '00000000 t _start' ;;
+      -a:symbol-offset) echo '00000004 T _start' ;;
+      -a:*) echo '00000000 T _start' ;;
       -n:entry-error) echo '00000000 T _start'; exit 7 ;;
       -n:bad-entry) echo '00000004 T _start' ;;
       -n:local-entry) echo '00000000 t _start' ;;
@@ -173,6 +178,8 @@ esac
             stages = ['nm:-u', 'nm:-a', 'nm:-n', 'readelf:-hW', 'readelf:-rW', 'objcopy:-O']
             stop_after = {'undefined-error': 1, 'undefined': 1,
                           'symbol-error': 2, 'allocator': 2, 'optimizer': 2,
+                          'symbol-empty': 2, 'symbol-unknown': 2,
+                          'symbol-local': 2, 'symbol-offset': 2,
                           'entry-error': 3, 'bad-entry': 3,
                           'local-entry': 3, 'local-decoy': 3,
                           'header-error': 4, 'header-missing': 4, 'header-nonzero': 4,
@@ -190,7 +197,8 @@ esac
                 env[name.upper()] = str(tool)
             for scenario in ('undefined-error', 'symbol-error', 'entry-error',
                              'relocation-error', 'undefined', 'allocator',
-                             'optimizer', 'bad-entry', 'local-entry', 'local-decoy',
+                             'optimizer', 'symbol-empty', 'symbol-unknown',
+                             'symbol-local', 'symbol-offset', 'bad-entry', 'local-entry', 'local-decoy',
                              'header-error', 'header-missing', 'header-nonzero',
                              'header-machine', 'header-machine-missing',
                              'header-class', 'header-class-missing', 'header-data',
@@ -201,7 +209,7 @@ esac
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
                     previous = {}
-                    if scenario.startswith(('header-type', 'relocation')):
+                    if scenario.startswith(('header-type', 'relocation', 'symbol-')):
                         out.mkdir()
                         for name in ('linux-direct-elf4.elf', 'linux-direct-elf4.map',
                                      'linux-direct-elf4.bin', 'SHA256SUMS.linux-direct.txt'):
@@ -233,6 +241,8 @@ esac
                             self.assertFalse(raw.exists())
                             self.assertFalse(receipt.exists())
                         self.assertNotIn('image-sha256 ', result.stdout)
+                        if scenario in ('symbol-empty', 'symbol-unknown', 'symbol-local', 'symbol-offset'):
+                            self.assertIn('lacks complete symbol evidence', result.stderr)
                         if scenario in ('header-class', 'header-class-missing'):
                             self.assertIn('ELF class is not ELF64', result.stderr)
                         if scenario in ('header-data', 'header-data-missing'):
@@ -373,7 +383,7 @@ case "${0##*/}" in
       elif [ "$SCENARIO" = hardlinked-map ]; then
         rm "${last%.elf}.map"; ln "$TARGET" "${last%.elf}.map"
       fi ;;
-  nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
+  nm) case "$1" in -a|-n) echo '00000000 T _start' ;; esac ;;
   readelf) case "$1" in
       -hW) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -rW) echo 'There are no relocations in this file.' ;;
@@ -479,7 +489,7 @@ case "${0##*/}" in
         last=$arg
       done
       printf elf > "$last" ;;
-  nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
+  nm) case "$1" in -a|-n) echo '00000000 T _start' ;; esac ;;
   readelf) case "$1" in
       -hW) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -rW) echo 'There are no relocations in this file.' ;;
@@ -543,7 +553,7 @@ case "${0##*/}" in
         last=$arg
       done
       printf elf > "$last" ;;
-  nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
+  nm) case "$1" in -a|-n) echo '00000000 T _start' ;; esac ;;
   readelf) case "$1" in
       -hW) echo '  Class: ELF64'; echo "  Data: 2's complement, little endian"; echo '  Type: EXEC (Executable file)'; echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -rW) echo 'There are no relocations in this file.' ;;
