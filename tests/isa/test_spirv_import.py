@@ -1139,6 +1139,62 @@ class SpirvRegularJsonTests(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), data)
                     self.assertEqual(load_json(path), {"valid": True})
 
+    def test_json_late_descriptor_failure_preserves_exact_primary_cause(self) -> None:
+        import errno
+        import os
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "grammar.json"
+            data = b'{"valid": true}'
+            path.write_bytes(data)
+            actual_close, actual_fstat, actual_stat = os.close, os.fstat, Path.stat
+            for stage in ("descriptor", "pathname"):
+                for fail_close in (False, True):
+                    with self.subTest(stage=stage, fail_close=fail_close):
+                        primary = OSError(errno.EIO, f"late {stage} failure")
+                        cleanup = OSError(errno.EIO, "late close failure")
+                        calls = {"descriptor": 0, "pathname": 0}
+                        closed = []
+
+                        def fstat(fd):
+                            calls["descriptor"] += 1
+                            if stage == "descriptor" and calls["descriptor"] == 2:
+                                raise primary
+                            return actual_fstat(fd)
+
+                        def path_stat(target, *args, **kwargs):
+                            if target == path:
+                                calls["pathname"] += 1
+                                if stage == "pathname" and calls["pathname"] == 2:
+                                    raise primary
+                            return actual_stat(target, *args, **kwargs)
+
+                        def close(fd):
+                            actual_close(fd)
+                            closed.append(fd)
+                            if fail_close:
+                                raise cleanup
+
+                        with patch.object(os, "fstat", side_effect=fstat), patch.object(
+                            Path, "stat", autospec=True, side_effect=path_stat
+                        ), patch.object(os, "close", side_effect=close):
+                            with self.assertRaises(SpirvFormatError) as failure:
+                                load_json(path)
+                        expected = f"cannot read {path}: {primary}"
+                        if fail_close:
+                            expected += f"; JSON descriptor cleanup failed: {cleanup}"
+                        self.assertEqual(str(failure.exception), expected)
+                        self.assertIs(failure.exception.__cause__, primary)
+                        self.assertEqual(calls[stage], 2)
+                        self.assertEqual(len(closed), 1)
+                        with self.assertRaises(OSError) as invalid:
+                            actual_fstat(closed[0])
+                        self.assertEqual(invalid.exception.errno, errno.EBADF)
+                        self.assertEqual(path.read_bytes(), data)
+                        self.assertEqual(load_json(path), {"valid": True})
+
     def test_json_descriptor_cleanup_on_failure_and_recovery(self) -> None:
         import errno
         import os
