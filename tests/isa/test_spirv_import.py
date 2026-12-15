@@ -288,6 +288,33 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             path.write_bytes(self.data)
             self.assertEqual(build_catalog(root, source), expected)
 
+    def test_json_and_pinned_grammar_reject_descriptor_size_mismatch(self) -> None:
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        source = source_for(self.data)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / str(source["grammar_path"])
+            path.parent.mkdir(parents=True)
+            path.write_bytes(self.data)
+            expected = build_catalog(root, source)
+            original = os.fstat
+            for delta in (-1, 1):
+                with self.subTest(delta=delta):
+                    def stale_size(fd):
+                        info = original(fd)
+                        return SimpleNamespace(st_mode=info.st_mode, st_size=info.st_size + delta)
+                    with patch("tools.isa.spirv_model.os.fstat", side_effect=stale_size):
+                        for invoke in (lambda: load_json(path), lambda: build_catalog(root, source)):
+                            with self.assertRaisesRegex(SpirvFormatError, "size changed or was incompletely read"):
+                                invoke()
+                    self.assertEqual(path.read_bytes(), self.data)
+                    self.assertEqual(load_json(path), parse_json_bytes(self.data, str(path)))
+                    self.assertEqual(build_catalog(root, source), expected)
+
     def test_pinned_grammar_digest_is_enforced(self) -> None:
         source = dict(self.source)
         source["grammar_sha256"] = "0" * 64
