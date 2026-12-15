@@ -167,6 +167,85 @@ fi
 # A zero-valued symbol alone does not certify the ELF header entry address.
 elf_header=$(LC_ALL=C "$readelf" -hW "$out/$image.elf")
 if ! printf '%s\n' "$elf_header" |
+     grep -Eq '^[[:space:]]*Machine:[[:space:]]*AArch64[[:space:]]*if ! printf '%s\n' "$elf_header" |
+     grep -Eq '^[[:space:]]*Entry point address:[[:space:]]*0x0+[[:space:]]*$'; then
+    echo "freestanding runtime ELF header entry is not fixed at offset zero" >&2
+    exit 1
+fi
+
+relocations=$("$readelf" -rW "$out/$image.elf")
+if printf '%s\n' "$relocations" |
+   grep -Eq 'R_AARCH64_[A-Z0-9_]+'; then
+    echo "freestanding runtime retained relocations" >&2
+    printf '%s\n' "$relocations" >&2
+    exit 1
+elif [ "$?" -ne 1 ]; then
+    echo "freestanding runtime relocation inspection failed" >&2
+    exit 1
+fi
+
+"$objcopy" -O binary "$out/$image.elf" "$out/$image.bin"
+
+if [ ! -f "$out/$image.bin" ] || [ -L "$out/$image.bin" ]; then
+    echo "objcopy did not produce a fresh regular binary" >&2
+    exit 1
+fi
+
+python3 - "$out" "$image" "$variant" "$publish" <<'PY'
+from hashlib import sha256
+from pathlib import Path
+import os
+import stat
+import sys
+
+out = Path(sys.argv[1])
+image = sys.argv[2]
+variant = sys.argv[3]
+# Staged outputs must not alias an external inode or another artifact.
+for name in (f"{image}.elf", f"{image}.map", f"{image}.bin"):
+    info = (out / name).lstat()
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise SystemExit(f"nonexclusive staged runtime artifact: {name}")
+expected = 0x200000
+# Read at most one byte beyond the slot, even if objcopy produces a huge file.
+with (out / f"{image}.bin").open("rb") as stream:
+    raw = stream.read(expected + 1)
+if len(raw) > expected:
+    raise SystemExit("raw runtime exceeds exact 2 MiB slot")
+if len(raw) != expected:
+    raise SystemExit(
+        f"raw runtime is {len(raw)} bytes; exact 2 MiB slot is required"
+    )
+digest = sha256(raw).hexdigest()
+receipt = "SHA256SUMS.linux-direct.txt" if variant == "standard" else \
+    f"SHA256SUMS.{image}.txt"
+prefix = "" if variant == "standard" else f"variant {variant}\n"
+try:
+    with (out / receipt).open("x", encoding="ascii") as stream:
+        stream.write(f"{prefix}image-bytes {len(raw)}\nimage-sha256 {digest}\n")
+except FileExistsError:
+    raise SystemExit("staged runtime receipt already exists") from None
+publish = Path(sys.argv[4])
+# Each replacement is on the same filesystem; the receipt is published last.
+names = (f"{image}.elf", f"{image}.map", f"{image}.bin", receipt)
+for name in names:
+    destination = publish / name
+    try:
+        mode = destination.lstat().st_mode
+    except FileNotFoundError:
+        continue
+    if not stat.S_ISREG(mode):
+        raise SystemExit(f"nonregular runtime publication destination: {destination}")
+for name in names:
+    os.replace(out / name, publish / name)
+print(f"image-bytes {len(raw)}")
+print(f"image-sha256 {digest}")
+PY
+; then
+    echo "freestanding runtime ELF machine is not AArch64" >&2
+    exit 1
+fi
+if ! printf '%s\n' "$elf_header" |
      grep -Eq '^[[:space:]]*Entry point address:[[:space:]]*0x0+[[:space:]]*$'; then
     echo "freestanding runtime ELF header entry is not fixed at offset zero" >&2
     exit 1
