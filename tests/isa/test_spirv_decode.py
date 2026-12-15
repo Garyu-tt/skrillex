@@ -184,30 +184,40 @@ class SpirvDecodeTests(unittest.TestCase):
                     fdopen, close = os.fdopen, os.close
                     primary = OSError("injected read failure")
                     acquired, closed, exited = [], [], []
+                    requests, lifecycle, streams = [], [], []
 
                     class FailingReadAndExit:
                         def __init__(self, fd, *args, **kwargs):
                             acquired.append(fd)
                             self.stream = fdopen(fd, *args, **kwargs)
+                            streams.append(self.stream)
+                            lifecycle.append("acquire")
 
                         def __enter__(self):
                             return self
 
                         def read(self, count):
+                            requests.append(count)
+                            lifecycle.append("read")
                             raise primary
 
                         def __exit__(self, exc_type, exc, tb):
                             exited.append(exc)
                             self.stream.close()
+                            lifecycle.append("stream-close")
                             raise OSError("injected stream cleanup failure")
 
                     def close_descriptor(fd):
                         closed.append(fd)
+                        self.assertEqual(len(streams), 1)
+                        self.assertTrue(streams[0].closed)
+                        os.fstat(fd)
                         close(fd)
+                        lifecycle.append("descriptor-close")
                         if descriptor_failure:
                             raise OSError("injected descriptor cleanup failure")
 
-                    with patch.object(os, "fdopen", side_effect=FailingReadAndExit), \
+                    with patch.object(os, "fdopen", side_effect=FailingReadAndExit) as opened, \
                             patch.object(os, "close", side_effect=close_descriptor):
                         with self.assertRaises(SpirvFormatError) as error:
                             _read_input(path, len(original), kind)
@@ -221,6 +231,9 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertIs(combined.__cause__, primary)
                     self.assertEqual(exited, [primary])
                     self.assertEqual(len(acquired), 1)
+                    opened.assert_called_once_with(acquired[0], "rb", closefd=False)
+                    self.assertEqual(requests, [len(original) + 1])
+                    self.assertEqual(lifecycle, ["acquire", "read", "stream-close", "descriptor-close"])
                     self.assertEqual(closed, acquired)
                     with self.assertRaises(OSError):
                         os.fstat(acquired[0])
