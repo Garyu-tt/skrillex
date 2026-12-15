@@ -1440,6 +1440,63 @@ class SpirvRegularJsonTests(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), original)
                     self.assertEqual(load_json(path), {"valid": True})
 
+    def test_json_final_snapshot_failure_preserves_primary(self) -> None:
+        import errno
+        import os
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        for stage in ("descriptor", "pathname"):
+            for cleanup_failure in (False, True):
+                with self.subTest(stage=stage, cleanup_failure=cleanup_failure), tempfile.TemporaryDirectory() as directory:
+                    path = Path(directory) / "grammar.json"
+                    original = b'{"valid":true}'
+                    path.write_bytes(original)
+                    primary = OSError(errno.EIO, "injected final snapshot failure")
+                    actual_fstat, actual_stat, actual_close = os.fstat, Path.stat, os.close
+                    descriptor_calls, path_calls, closed = [], [], []
+
+                    def fstat(fd):
+                        descriptor_calls.append(fd)
+                        if stage == "descriptor" and len(descriptor_calls) == 2:
+                            raise primary
+                        return actual_fstat(fd)
+
+                    def stat_path(target, *args, **kwargs):
+                        if target == path:
+                            path_calls.append(target)
+                            if stage == "pathname" and len(path_calls) == 2:
+                                raise primary
+                        return actual_stat(target, *args, **kwargs)
+
+                    def close(fd):
+                        actual_close(fd)
+                        closed.append(fd)
+                        if cleanup_failure:
+                            raise OSError(errno.EIO, "injected final cleanup failure")
+
+                    with patch.object(os, "fstat", side_effect=fstat), \
+                            patch.object(Path, "stat", stat_path), patch.object(os, "close", side_effect=close):
+                        with self.assertRaises(SpirvFormatError) as failure:
+                            load_json(path)
+                    error = failure.exception
+                    self.assertIn("injected final snapshot failure", str(error))
+                    self.assertIs(error.__cause__, primary)
+                    if cleanup_failure:
+                        self.assertIn("JSON descriptor cleanup failed", str(error))
+                        self.assertIn("injected final cleanup failure", str(error))
+                    else:
+                        self.assertNotIn("JSON descriptor cleanup failed", str(error))
+                    self.assertEqual(len(descriptor_calls), 2)
+                    self.assertEqual(descriptor_calls, closed * 2)
+                    self.assertEqual(len(closed), 1)
+                    self.assertEqual(len(path_calls), 1 if stage == "descriptor" else 2)
+                    with self.assertRaises(OSError) as invalid:
+                        actual_fstat(closed[0])
+                    self.assertEqual(invalid.exception.errno, errno.EBADF)
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(load_json(path), {"valid": True})
+
     def test_json_descriptor_cleanup_on_failure_and_recovery(self) -> None:
         import errno
         import os
