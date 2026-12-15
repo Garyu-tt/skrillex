@@ -484,20 +484,27 @@ class SpirvGrammarTests(unittest.TestCase):
                 expected = repr(key[:64])
                 if len(key) > 64:
                     expected += f"... ({len(key)} characters)"
-                first = {"category": "ValueEnum", "kind": "A",
-                         "enumerants": [{"enumerant": f"B.{value}", "value": 1}]}
-                second = {"category": "ValueEnum", "kind": "A.B",
-                          "enumerants": [{"enumerant": value, "value": 1}]}
-                for reverse in (False, True):
-                    raw = copy.deepcopy(self.raw)
-                    raw["operand_kinds"].extend([second, first] if reverse else [first, second])
-                    with self.subTest(char=repr(char), length=length, reverse=reverse):
-                        with self.assertRaises(SpirvFormatError) as caught:
-                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
-                        message = str(caught.exception)
-                        self.assertEqual(message, "duplicate qualified enumerant name: " + expected)
-                        self.assertTrue(message.isprintable())
-                        message.encode("utf-8")
+                for first_alias in (False, True):
+                    for second_alias in (False, True):
+                        first = {"category": "ValueEnum", "kind": "A",
+                                 "enumerants": [{"enumerant": "OtherA" if first_alias else f"B.{value}",
+                                                 "value": 1,
+                                                 "aliases": [f"B.{value}"] if first_alias else []}]}
+                        second = {"category": "ValueEnum", "kind": "A.B",
+                                  "enumerants": [{"enumerant": "OtherB" if second_alias else value,
+                                                  "value": 1,
+                                                  "aliases": [value] if second_alias else []}]}
+                        for reverse in (False, True):
+                            raw = copy.deepcopy(self.raw)
+                            raw["operand_kinds"].extend([second, first] if reverse else [first, second])
+                            with self.subTest(char=repr(char), length=length, first_alias=first_alias,
+                                              second_alias=second_alias, reverse=reverse):
+                                with self.assertRaises(SpirvFormatError) as caught:
+                                    normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                                message = str(caught.exception)
+                                self.assertEqual(message, "duplicate qualified enumerant name: " + expected)
+                                self.assertTrue(message.isprintable())
+                                message.encode("utf-8")
 
     def test_capabilities_come_only_from_exact_capability_kind(self) -> None:
         for is_alias in (False, True):
