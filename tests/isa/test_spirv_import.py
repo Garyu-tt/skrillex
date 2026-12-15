@@ -639,11 +639,43 @@ class SpirvGrammarTests(unittest.TestCase):
 
             path.write_bytes(b"{}" + b" " * 31)
             # Both metadata snapshots agree; only the real read reveals the overflow.
+            real_fdopen = os.fdopen
+            read_sizes, descriptors = [], []
+
+            class ObservedStream:
+                def __init__(self, stream):
+                    self.stream = stream
+
+                def __enter__(self):
+                    self.stream.__enter__()
+                    return self
+
+                def __exit__(self, *args):
+                    return self.stream.__exit__(*args)
+
+                def read(self, size=-1):
+                    read_sizes.append(size)
+                    return self.stream.read(size)
+
+            def observed_fdopen(fd, *args, **kwargs):
+                descriptors.append(fd)
+                self.assertIs(kwargs.get("closefd"), False)
+                return ObservedStream(real_fdopen(fd, *args, **kwargs))
+
             with patch.object(Path, "stat", stale_path), patch(
                 "tools.isa.spirv_model.os.fstat", side_effect=stale_size
-            ):
+            ), patch(
+                "tools.isa.spirv_model.os.fdopen", side_effect=observed_fdopen
+            ), patch("tools.isa.spirv_model.os.close", wraps=os.close) as closed:
                 with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
                     load_json(path)
+                self.assertEqual(read_sizes, [33])
+                self.assertEqual(len(descriptors), 1)
+                closed.assert_called_once_with(descriptors[0])
+            import errno
+            with self.assertRaises(OSError) as released:
+                original(descriptors[0])
+            self.assertEqual(released.exception.errno, errno.EBADF)
             self.assertEqual(path.read_bytes(), b"{}" + b" " * 31)
             path.write_bytes(b"{}")
             self.assertEqual(load_json(path), {})
