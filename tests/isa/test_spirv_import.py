@@ -1794,19 +1794,19 @@ class JsonStreamCleanupTests(unittest.TestCase):
                     self.assertEqual(model.load_json(path), {"x": 1})
 
 
-    def test_json_late_snapshot_failure_preserves_primary(self) -> None:
+    def test_json_snapshot_failure_preserves_primary(self) -> None:
         import errno
         import os
         from unittest.mock import patch
         from tools.isa import spirv_model as model
 
-        for phase in ("finished", "pathname", "healthy"):
+        for phase in ("opened", "finished", "pathname", "healthy"):
             for dual in (False, True):
                 with self.subTest(phase=phase, dual=dual), tempfile.TemporaryDirectory() as root:
                     path = Path(root) / "input.json"
                     payload = b'{"x":1}'
                     path.write_bytes(payload)
-                    primary = OSError(errno.EIO, "injected late snapshot failure")
+                    primary = OSError(errno.EIO, "injected snapshot failure")
                     cleanup = OSError(errno.EIO, "injected descriptor cleanup failure")
                     real_stat, real_fstat, real_close = Path.stat, os.fstat, os.close
                     real_parse = model.parse_json_bytes
@@ -1821,7 +1821,7 @@ class JsonStreamCleanupTests(unittest.TestCase):
 
                     def fstat_fd(fd):
                         fd_calls.append(fd)
-                        if phase == "finished" and len(fd_calls) == 2:
+                        if (phase == "opened" and len(fd_calls) == 1) or (phase == "finished" and len(fd_calls) == 2):
                             raise primary
                         return real_fstat(fd)
 
@@ -1840,7 +1840,9 @@ class JsonStreamCleanupTests(unittest.TestCase):
 
                     with patch.object(Path, "stat", stat_path), patch.object(os, "fstat", fstat_fd), patch.object(
                         os, "close", close_fd
-                    ), patch.object(model, "parse_json_bytes", side_effect=parse) as parser:
+                    ), patch.object(os, "fdopen", wraps=os.fdopen) as stream_open, patch.object(
+                        model, "parse_json_bytes", side_effect=parse
+                    ) as parser:
                         if phase == "healthy" and not dual:
                             self.assertEqual(model.load_json(path), {"x": 1})
                             parser.assert_called_once_with(payload, str(path))
@@ -1851,10 +1853,14 @@ class JsonStreamCleanupTests(unittest.TestCase):
                             self.assertIs(error.exception.__cause__, expected)
                             self.assertEqual("JSON descriptor cleanup failed" in str(error.exception), dual and phase != "healthy")
                             parser.assert_not_called()
-                    self.assertEqual(len(path_calls), 1 if phase == "finished" else 2)
-                    self.assertEqual(len(fd_calls), 2)
+                        if phase == "opened":
+                            stream_open.assert_not_called()
+                        else:
+                            stream_open.assert_called_once_with(fd_calls[0], "rb", closefd=False)
+                    self.assertEqual(len(path_calls), 1 if phase in ("opened", "finished") else 2)
+                    self.assertEqual(len(fd_calls), 1 if phase == "opened" else 2)
                     self.assertEqual(closed, [fd_calls[0]])
-                    self.assertEqual(fd_calls[0], fd_calls[1])
+                    self.assertTrue(all(fd == closed[0] for fd in fd_calls))
                     with self.assertRaises(OSError) as error:
                         real_fstat(closed[0])
                     self.assertEqual(error.exception.errno, errno.EBADF)
