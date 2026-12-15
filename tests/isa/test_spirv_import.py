@@ -69,6 +69,29 @@ class SpirvGrammarTests(unittest.TestCase):
         )
 
 
+    def test_summary_rejects_missing_inventory_fields(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        expected = render_summary(self.catalog, support, counts)
+        for key in (
+            "instructions", "instruction_alias_names", "operand_descriptors",
+            "operand_kinds", "enumerants", "enumerant_alias_names",
+            "provisional_instructions", "distinct_instruction_capabilities",
+            "distinct_instruction_extensions", "instruction_classes", "instruction_versions",
+        ):
+            with self.subTest(key=key):
+                catalog = copy.deepcopy(self.catalog)
+                del catalog["statistics"][key]
+                with self.assertRaises(SpirvFormatError) as caught:
+                    render_summary(catalog, support, counts)
+                self.assertIn(f"statistics.{key}", str(caught.exception))
+                self.assertEqual(render_summary(self.catalog, support, counts), expected)
+        catalog = copy.deepcopy(self.catalog)
+        del catalog["statistics"]
+        with self.assertRaisesRegex(SpirvFormatError, "catalog.statistics"):
+            render_summary(catalog, support, counts)
+        self.assertEqual(render_summary(self.catalog, support, counts), expected)
+
     def test_summary_rejects_stage_counts_not_matching_support_forms(self) -> None:
         for has_claim in (False, True):
             support = empty_support(str(self.source["grammar_sha256"]))
