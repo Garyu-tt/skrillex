@@ -363,5 +363,64 @@ esac
                     self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()}, expected)
 
 
+
+class LinuxDirectStagedArtifactTypeTest(unittest.TestCase):
+    def test_nonregular_staged_outputs_never_replace_previous_files(self):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            target = directory / 'external'
+            target.write_bytes(b'X'*2097152)
+            stub = directory / 'tool'
+            stub.write_text('''#!/bin/sh
+case "${0##*/}" in
+  cc) for arg do
+        case "$arg" in -Wl,-Map,*) map=${arg#-Wl,-Map,};; esac
+        last=$arg
+      done
+      if [ "$SCENARIO" = map-link ]; then ln -s "$TARGET" "$map"; else printf map > "$map"; fi
+      if [ "$SCENARIO" = elf-link ]; then ln -s "$TARGET" "$last"; else printf elf > "$last"; fi ;;
+  nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
+  readelf) : ;;
+  objcopy) for last do :; done
+      case "$SCENARIO" in
+        bin-link) ln -s "$TARGET" "$last" ;;
+        bin-fifo) mkfifo "$last" ;;
+        *) dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+      esac ;;
+esac
+''', encoding='utf-8')
+            stub.chmod(0o700)
+            env = {**os.environ, 'CPPFLAGS': '', 'TARGET': str(target)}
+            for name in ('cc', 'nm', 'readelf', 'objcopy'):
+                tool = directory / name
+                tool.symlink_to(stub)
+                env[name.upper()] = str(tool)
+            out = directory / 'output'
+            out.mkdir()
+            image = 'linux-direct-elf4'
+            old = {image+'.elf': b'old elf', image+'.map': b'old map',
+                   image+'.bin': b'old bin', 'SHA256SUMS.linux-direct.txt': b'old receipt'}
+            for name, data in old.items():
+                (out/name).write_bytes(data)
+            def run(scenario):
+                return subprocess.run(
+                    ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'), str(out)],
+                    env={**env, 'SCENARIO': scenario}, capture_output=True,
+                    text=True, timeout=15)
+            for scenario in ('elf-link', 'map-link', 'bin-link', 'bin-fifo'):
+                with self.subTest(scenario=scenario):
+                    result = run(scenario)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn('fresh', result.stderr)
+                    self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()}, old)
+                    self.assertTrue(all(p.is_file() and not p.is_symlink() for p in out.iterdir()))
+                    self.assertEqual(target.read_bytes(), b'X'*2097152)
+            result = run('valid')
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(set(p.name for p in out.iterdir()), set(old))
+            self.assertTrue(all(p.is_file() and not p.is_symlink() for p in out.iterdir()))
+            self.assertEqual((out/(image+'.bin')).read_bytes(), b'\0'*2097152)
+
+
 if __name__ == "__main__":
     unittest.main()
