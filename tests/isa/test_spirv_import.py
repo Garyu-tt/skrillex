@@ -1578,6 +1578,26 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
                             del target[key]
                     self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), baseline)
 
+    def test_coverage_unexpected_field_count_boundary(self) -> None:
+        from tools.isa.spirv_coverage import _reject_unexpected_fields
+
+        for count in (7, 8, 9, 10):
+            names = [f"extra-{index:02d}" for index in range(count)]
+            expected = names[:8]
+            if count > 8:
+                expected = expected + [f"... ({count - 8} more fields)"]
+            for keys in (names, list(reversed(names)), names[1::2] + names[::2]):
+                with self.subTest(count=count, keys=keys):
+                    data = {"allowed": True, **dict.fromkeys(keys)}
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        _reject_unexpected_fields(data, {"allowed"}, "target", "unexpected: ")
+                    self.assertEqual(str(caught.exception), "unexpected: " + ", ".join(expected))
+                    data[None] = None
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        _reject_unexpected_fields(data, {"allowed"}, "target", "unexpected: ")
+                    self.assertEqual(str(caught.exception), "target must contain only string keys")
+                    _reject_unexpected_fields({"allowed": True}, {"allowed"}, "target", "unexpected: ")
+
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {"spirv:opcode:999": {}}
