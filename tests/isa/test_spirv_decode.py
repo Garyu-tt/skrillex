@@ -464,5 +464,36 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
 
+    def test_input_reader_faults_before_descriptor_acquisition(self):
+        for kind in ("catalog", "module"):
+            for mode in ("stat", "open"):
+                with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abcd"
+                    path.write_bytes(original)
+                    original_stat = Path.stat
+                    error = OSError("injected " + mode + " failure")
+
+                    def fail_stat(target, *args, **kwargs):
+                        if target == path and mode == "stat":
+                            raise error
+                        return original_stat(target, *args, **kwargs)
+
+                    with patch.object(Path, "stat", fail_stat), \
+                         patch.object(os, "open", side_effect=error) as opened, \
+                         patch.object(os, "fstat", wraps=os.fstat) as snapshot, \
+                         patch.object(os, "fdopen", wraps=os.fdopen) as reader, \
+                         patch.object(os, "close", wraps=os.close) as closed:
+                        with self.assertRaises(OSError) as caught:
+                            _read_input(path, len(original), kind)
+                        self.assertIs(caught.exception, error)
+                        self.assertEqual(opened.call_count, int(mode == "open"))
+                        snapshot.assert_not_called()
+                        reader.assert_not_called()
+                        closed.assert_not_called()
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
