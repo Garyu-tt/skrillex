@@ -251,6 +251,13 @@ def render_summary(
     source = _object(catalog["source"], "catalog.source")
     grammar = _object(catalog["grammar"], "catalog.grammar")
     statistics = _object(catalog["statistics"], "catalog.statistics")
+    for key in (
+        "instructions", "instruction_alias_names", "operand_descriptors",
+        "operand_kinds", "enumerants", "enumerant_alias_names",
+        "provisional_instructions", "distinct_instruction_capabilities",
+        "distinct_instruction_extensions",
+    ):
+        _summary_count(statistics[key], f"statistics.{key}")
     classes = _object(statistics["instruction_classes"], "statistics.instruction_classes")
     versions = _object(statistics["instruction_versions"], "statistics.instruction_versions")
     top_classes = sorted(
