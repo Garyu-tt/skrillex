@@ -790,5 +790,30 @@ class SpirvLazyEncodingTests(unittest.TestCase):
         self.assertLess(peak, 100_000)
 
 
+class SpirvMixedOutputTests(unittest.TestCase):
+    def test_mixed_instruction_payload_exact_budget(self):
+        for prefix in ("<", ">"):
+            for name in ("OpTypeVoid", "Op\U0001f600\n\"\\", "Op\ud800"):
+                with self.subTest(prefix=prefix, name=name):
+                    decoded = decode_module(module(0x00030013, 0, 0xffffffff,
+                                                   0x0001ffff, 0x00010013,
+                                                   prefix=prefix),
+                                            {19: ("spirv:opcode:19", name)})
+                    expected = json.dumps(asdict(decoded), ensure_ascii=True)
+                    self.assertTrue(expected.isascii())
+                    with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", len(expected) - 1):
+                        with self.assertRaisesRegex(SpirvFormatError, "JSON output byte limit"):
+                            _encode_module(decoded)
+                    with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", len(expected)):
+                        result = _encode_module(decoded)
+                    self.assertEqual(result, expected)
+                    records = json.loads(result)["instructions"]
+                    self.assertEqual(records[0]["operand_words"], [0, 0xffffffff])
+                    self.assertIsNone(records[1]["catalog_id"])
+                    self.assertIsNone(records[1]["opname"])
+                    self.assertEqual(records[2]["opname"], name)
+
+
+
 if __name__ == "__main__":
     unittest.main()
