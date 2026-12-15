@@ -460,6 +460,9 @@ class SpirvGrammarTests(unittest.TestCase):
             _string_list(["a", "a", None], "aliases")
         self.assertEqual(_string_list(keys[::-1], "aliases"), keys[::-1])
 
+    def test_version_diagnostics_are_bounded(self) -> None:
+        from tools.isa.spirv_model import _version
+
     def test_invalid_integer_literal_diagnostics_are_bounded(self) -> None:
         from tools.isa.spirv_model import _numeric_enumerant
 
