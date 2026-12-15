@@ -504,7 +504,7 @@ class SpirvGrammarTests(unittest.TestCase):
             _version("\ud800", "instruction.version")
 
     def test_category_and_canonical_alias_diagnostics_escape_controls(self) -> None:
-        for value in ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b", "Ordinary", "日本語"):
+        for value in ("x\nline", "\r", "\x1b", "\u202e", "\u2028", "\x00", "\t", "\x7f", "\u200b", "Ordinary", "日本語", "x" * 64, "x" * 65, "\x1b" * 65, "日" * 100000, "\x1b" * 100000):
             for target in ("category", "instruction", "enumerant"):
                 raw = copy.deepcopy(self.raw)
                 if target == "category":
@@ -518,11 +518,14 @@ class SpirvGrammarTests(unittest.TestCase):
                     raw["operand_kinds"][4]["enumerants"][1]["enumerant"] = value
                     raw["operand_kinds"][4]["enumerants"][1]["aliases"] = [value]
                     prefix = "operand_kinds[4].enumerants[1].aliases repeats canonical name "
-                with self.subTest(target=target, value=repr(value)):
+                with self.subTest(target=target, value=repr(value[:64]), length=len(value)):
                     with self.assertRaises(SpirvFormatError) as raised:
                         normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
                     message = str(raised.exception)
-                    expected = value if value.isprintable() else repr(value)
+                    head = value[:64]
+                    expected = head if head.isprintable() else repr(head)
+                    if len(value) > 64:
+                        expected += f"... ({len(value)} characters)"
                     self.assertEqual(message, prefix + expected)
                     self.assertTrue(message.isprintable())
                     message.encode("utf-8")
