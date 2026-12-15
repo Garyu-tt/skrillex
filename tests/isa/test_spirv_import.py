@@ -68,6 +68,30 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_direct_normalizer_requires_consistent_source_provenance(self) -> None:
+        digest = str(self.source["grammar_sha256"])
+        invalid = [
+            ({**self.source, "url": "\ud800"}, digest),
+            ({**self.source, "name": "other"}, digest),
+            ({**self.source, "grammar_path": "../outside.json"}, digest),
+            ({**self.source, "revision": "x"}, digest),
+            ({**self.source, "grammar_sha256": "x"}, digest),
+            ({**self.source, 0: 1}, digest),
+            ({k: v for k, v in self.source.items() if k != "url"}, digest),
+            (self.source, "0" * 64),
+            (self.source, None),
+            (self.source, 1),
+        ]
+        for source, actual in invalid:
+            with self.subTest(source=repr(source), digest=actual):
+                with self.assertRaises(SpirvFormatError):
+                    normalize_grammar(self.raw, source, actual)
+        source = {**self.source, "url": "https://example.invalid/\U0001f600"}
+        result = normalize_grammar(self.raw, source, digest)
+        self.assertEqual(result["source"], source)
+        self.assertIsNot(result["source"], source)
+        self.assertIn("\U0001f600".encode("utf-8"), canonical_json_bytes(result))
+
     def test_direct_source_lock_rejects_invalid_unicode_before_io(self) -> None:
         from unittest.mock import patch
 
