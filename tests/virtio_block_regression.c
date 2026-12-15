@@ -206,7 +206,46 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* Direct handler coverage: every two-way split of header and data/status. */
+static void check_fragment_matrix(void) {
+    uint8_t disk[2 * SECTOR], original[sizeof disk];
+    for (size_t i = 0; i < sizeof disk; ++i)
+        disk[i] = (uint8_t)(i * 47 + i / SECTOR);
+    memcpy(original, disk, sizeof disk);
+    SkrVirtioBlock block;
+    assert(skr_virtio_block_init(&block, disk, sizeof disk));
+    for (unsigned h = 0; h <= 16; ++h) {
+        for (unsigned d = 0; d <= SECTOR + 1; ++d) {
+            for (unsigned invalid = 0; invalid < 2; ++invalid) {
+                uint8_t request[16] = {0}, output[SECTOR + 3];
+                request[8] = (uint8_t)(1 + invalid);
+                memset(output, 0x7d, sizeof output);
+                SkrVirtioSplitSegment segments[] = {
+                    {.readable = request, .length = h},
+                    {.readable = request + h, .length = 16 - h},
+                    {.device_writable = 1},
+                    {.writable = output + 1, .length = d, .device_writable = 1},
+                    {.writable = output + 1 + d, .length = SECTOR + 1 - d,
+                     .device_writable = 1},
+                    {.device_writable = 1}
+                };
+                uint32_t used_length = UINT32_MAX;
+                assert(skr_virtio_block_request(&block, segments,
+                           sizeof segments / sizeof segments[0], &used_length) ==
+                       SKR_VIRTIO_SPLIT_COMPLETE);
+                assert(used_length == (invalid ? 0 : SECTOR + 1));
+                assert(output[0] == 0x7d && output[SECTOR + 2] == 0x7d);
+                assert(output[SECTOR + 1] == invalid);
+                for (unsigned i = 0; i < SECTOR; ++i)
+                    assert(output[i + 1] == (invalid ? 0x7d : disk[SECTOR + i]));
+                assert(!memcmp(disk, original, sizeof disk));
+            }
+        }
+    }
+}
+
 int main(void) {
+    check_fragment_matrix();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
