@@ -356,6 +356,17 @@ case "${0##*/}" in
         linked-bin) ln -s "$TARGET" "$last" ;;
         hardlinked-bin) ln "$TARGET" "$last" ;;
         fifo-bin) mkfifo "$last" ;;
+        mailbox-first|mailbox-last|slot-end|valid-boundaries)
+          dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null
+          case "$SCENARIO" in
+            mailbox-first) offsets=4096 ;;
+            mailbox-last) offsets=8191 ;;
+            slot-end) offsets=2097151 ;;
+            valid-boundaries) offsets="4095 8192 2097150" ;;
+          esac
+          for offset in $offsets; do
+            printf X | dd of="$last" bs=1 seek="$offset" conv=notrunc 2>/dev/null
+          done ;;
         staged-receipt-link|staged-receipt-file|staged-receipt-fifo)
           dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null
           receipt="$(dirname "$last")/SHA256SUMS.linux-direct.txt"
@@ -386,7 +397,8 @@ esac
                              'linked-elf', 'linked-map', 'linked-bin', 'fifo-bin',
                              'hardlinked-elf', 'hardlinked-map', 'hardlinked-bin',
                              'staged-receipt-link', 'staged-receipt-file', 'staged-receipt-fifo',
-                             'blocked-receipt', 'valid'):
+                             'blocked-receipt', 'mailbox-first', 'mailbox-last', 'slot-end',
+                             'valid-boundaries', 'valid'):
                 with self.subTest(scenario=scenario):
                     for name, data in old.items():
                         (out/name).write_bytes(data)
@@ -397,10 +409,14 @@ esac
                     result = subprocess.run(
                         ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'), str(out)],
                         env={**env, 'SCENARIO': scenario}, capture_output=True, text=True, timeout=15)
-                    if scenario == 'valid':
+                    if scenario in ('valid', 'valid-boundaries'):
                         self.assertEqual(result.returncode, 0, result.stderr)
                         raw = (out/(image+'.bin')).read_bytes()
-                        self.assertEqual(raw, b'\0'*2097152)
+                        expected = bytearray(2097152)
+                        if scenario == 'valid-boundaries':
+                            for offset in (4095, 8192, 2097150):
+                                expected[offset] = ord('X')
+                        self.assertEqual(raw, bytes(expected))
                         self.assertIn(sha256(raw).hexdigest(),
                                       (out/'SHA256SUMS.linux-direct.txt').read_text())
                     else:
@@ -419,6 +435,10 @@ esac
                             self.assertIn('raw runtime is 2097151 bytes', result.stderr)
                         if scenario in ('oversize', 'huge-bin'):
                             self.assertIn('raw runtime exceeds exact 2 MiB slot', result.stderr)
+                        if scenario in ('mailbox-first', 'mailbox-last'):
+                            self.assertIn('raw runtime overlaps reserved mailbox page', result.stderr)
+                        if scenario == 'slot-end':
+                            self.assertIn('raw runtime has nonzero slot end sentinel', result.stderr)
                         for name, data in old.items():
                             if scenario == 'blocked-receipt' and out/name == receipt:
                                 self.assertTrue(receipt.is_dir())
