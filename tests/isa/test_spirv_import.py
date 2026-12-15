@@ -257,6 +257,31 @@ class SpirvGrammarTests(unittest.TestCase):
                     with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate"):
                         build_catalog(Path("unused"), source)
 
+    def test_source_name_diagnostics_are_bounded_before_io(self) -> None:
+        from unittest.mock import patch
+
+        values = ["other", "", "\ud800"]
+        values.extend(char * size for char in ("a", "\n", "\U000e0001", "😀")
+                      for size in (63, 64, 65, 200))
+        values.extend([None, True, 1, ["x" * 200], {"name": "x" * 200}])
+        for value in values:
+            if isinstance(value, str):
+                label = repr(value[:64])
+                if len(value) > 64:
+                    label += f"... ({len(value)} characters)"
+                expected = "source lock: unsupported source name " + label
+            else:
+                expected = "source lock.name must be a string"
+            source = {**self.source, "name": value}
+            with self.subTest(value=repr(value)):
+                with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")), patch.object(Path, "read_bytes", side_effect=AssertionError("unexpected read")):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        build_catalog(Path("unused"), source)
+                    self.assertEqual(str(caught.exception), expected)
+                    self.assertTrue(str(caught.exception).isprintable())
+                    str(caught.exception).encode("utf-8")
+        self.assertEqual(normalize_grammar(self.raw, self.source, str(self.source["grammar_sha256"])), self.catalog)
+
     def test_direct_source_lock_rejects_non_string_keys(self) -> None:
         from unittest.mock import patch
 
