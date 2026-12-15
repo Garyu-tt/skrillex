@@ -53,8 +53,10 @@ def audit(ref):
             authors = repo_git("--literal-pathspecs", "log", "--follow", "--encoding=UTF-8",
                           "--format=%an <%ae>",
                           commit, "--", path)
-            record["git_authors"] = sorted(set(authors.decode(
-                "utf-8", "replace").splitlines()))
+            # Git terminates these records with LF; Unicode line separators
+            # are legal characters within an author name.
+            record["git_authors"] = sorted({line.decode("utf-8", "replace")
+                                            for line in authors.split(b"\n") if line})
         result.append(record)
     return {"revision": commit, "files": result,
             "warning": "Git metadata and SPDX strings do not establish copyright ownership."}
