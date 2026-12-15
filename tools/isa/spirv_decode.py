@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, fields, is_dataclass
 import io
 import json
 import os
@@ -152,10 +152,17 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
 
 
 def _encode_module(module: Module) -> str:
+    # Project dataclasses lazily; asdict would copy every instruction before
+    # the output budget can refuse even the first chunk.
+    def project(value):
+        if is_dataclass(value):
+            return {field.name: getattr(value, field.name) for field in fields(value)}
+        raise TypeError(f"unsupported decoder JSON value: {type(value).__name__}")
+
     # ASCII JSON: character count is also the encoded byte count.
     with io.StringIO() as output:
         size = 0
-        for chunk in json.JSONEncoder(ensure_ascii=True).iterencode(asdict(module)):
+        for chunk in json.JSONEncoder(ensure_ascii=True, default=project).iterencode(module):
             size += len(chunk)
             if size > MAX_OUTPUT_BYTES:
                 raise SpirvFormatError("SPIR-V module exceeds the decoder JSON output byte limit")
