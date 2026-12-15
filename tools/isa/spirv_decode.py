@@ -108,6 +108,8 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
     initial = path.stat()
     if not stat.S_ISREG(initial.st_mode):
         raise SpirvFormatError(f"SPIR-V {kind} must be a regular file")
+    if initial.st_size > limit:
+        raise SpirvFormatError(f"SPIR-V {kind} exceeds the decoder byte limit")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
     try:
