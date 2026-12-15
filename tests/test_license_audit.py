@@ -227,5 +227,31 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(inventory(original), expected)
 
 
+    def test_unicode_line_separators_are_part_of_author_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            names = ["Plain", "A\u0085B", "C\u2028D", "E\u2029F", "Plain"]
+            for i, name in enumerate(names):
+                git("config", "user.name", name)
+                (root / "source.txt").write_text(str(i), encoding="utf-8")
+                git("add", "--", "source.txt")
+                git("commit", "-qm", "fixture")
+            expected = sorted({name + " <fixture@example.invalid>" for name in names})
+            raw = git("log", "--encoding=UTF-8", "--format=%an <%ae>", "--", "source.txt")
+            self.assertEqual(sorted(set(raw.decode("utf-8").rstrip("\n").split("\n"))), expected)
+            report = json.loads(subprocess.check_output([sys.executable, str(AUDIT)], cwd=root, env=env))
+            self.assertEqual(report["files"][0]["git_authors"], expected)
+            self.assertEqual(report["files"][0]["review"], "unverified")
+
+
 if __name__ == "__main__":
     unittest.main()
