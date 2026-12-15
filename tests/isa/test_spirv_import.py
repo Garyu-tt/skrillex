@@ -255,6 +255,65 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         shutil.copyfile(FIXTURE, grammar)
         self.catalog = build_catalog(self.root, self.source)
 
+
+    def test_grammar_read_budget_preserves_raw_digest_and_retry(self) -> None:
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        grammar = self.root / self.source["grammar_path"]
+        limit = len(self.data)
+        oversized = self.data + b" "
+        oversized_source = source_for(oversized)
+        with patch("tools.isa.spirv_model.MAX_JSON_BYTES", limit):
+            self.assertEqual(build_catalog(self.root, self.source), self.catalog)
+            grammar.write_bytes(oversized)
+            with self.assertRaisesRegex(SpirvFormatError, f"exceeds {limit} bytes"):
+                build_catalog(self.root, oversized_source)
+            original = os.fstat
+
+            def stale_size(fd):
+                info = original(fd)
+                return SimpleNamespace(st_mode=info.st_mode, st_size=limit)
+
+            with patch("tools.isa.spirv_model.os.fstat", side_effect=stale_size):
+                with self.assertRaisesRegex(SpirvFormatError, f"exceeds {limit} bytes"):
+                    build_catalog(self.root, oversized_source)
+            self.assertEqual(grammar.read_bytes(), oversized)
+            grammar.write_bytes(self.data)
+            with self.assertRaisesRegex(SpirvFormatError, "SHA-256 mismatch"):
+                build_catalog(self.root, oversized_source)
+            self.assertEqual(build_catalog(self.root, self.source), self.catalog)
+
+    def test_grammar_refuses_fifo_substitution_at_open(self) -> None:
+        import errno
+        import os
+        from unittest.mock import patch
+
+        if not hasattr(os, "mkfifo") or not hasattr(os, "O_NONBLOCK"):
+            self.skipTest("requires POSIX FIFO and nonblocking open")
+        grammar = self.root / self.source["grammar_path"]
+        fifo = self.root / "replacement.fifo"
+        os.mkfifo(fifo)
+        original = os.open
+        opened = []
+
+        def substitute(path, flags, *args, **kwargs):
+            fd = original(fifo if path == grammar else path, flags, *args, **kwargs)
+            if path == grammar:
+                opened.append(fd)
+            return fd
+
+        with patch("tools.isa.spirv_model.os.open", side_effect=substitute):
+            with self.assertRaisesRegex(SpirvFormatError, "expected a regular JSON file"):
+                build_catalog(self.root, self.source)
+        self.assertEqual(len(opened), 1)
+        with self.assertRaises(OSError) as closed:
+            os.fstat(opened[0])
+        self.assertEqual(closed.exception.errno, errno.EBADF)
+        self.assertEqual(grammar.read_bytes(), self.data)
+        self.assertEqual(build_catalog(self.root, self.source), self.catalog)
+
     def test_catalog_generation_is_byte_deterministic(self) -> None:
         again = build_catalog(self.root, self.source)
         self.assertEqual(canonical_json_bytes(self.catalog), canonical_json_bytes(again))
