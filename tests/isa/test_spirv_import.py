@@ -243,6 +243,65 @@ class SpirvGrammarTests(unittest.TestCase):
             path.write_bytes(b"{}")
             self.assertEqual(load_json(path), {})
 
+
+    def test_json_loader_io_budget_is_enforced_before_and_during_read(self) -> None:
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        with tempfile.TemporaryDirectory() as directory, patch(
+            "tools.isa.spirv_model.MAX_JSON_BYTES", 32
+        ):
+            path = Path(directory) / "input.json"
+            oversized = b"{}" + b" " * 100
+            path.write_bytes(oversized)
+            original_stat = os.fstat
+            original_fdopen = os.fdopen
+            with patch("tools.isa.spirv_model.os.fdopen",
+                       side_effect=AssertionError("must not open stream")) as stream, patch(
+                "tools.isa.spirv_model.os.close", wraps=os.close
+            ) as close:
+                with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
+                    load_json(path)
+                stream.assert_not_called()
+                close.assert_called_once()
+                with self.assertRaises(OSError):
+                    original_stat(close.call_args.args[0])
+
+            check = self
+
+            class MeasuredStream:
+                def __init__(self, *args, **kwargs):
+                    self.inner = original_fdopen(*args, **kwargs)
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *args):
+                    self.inner.close()
+
+                def read(self, size):
+                    check.assertEqual(size, 33)
+                    return self.inner.read(size)
+
+            def stale_size(fd):
+                return SimpleNamespace(st_mode=original_stat(fd).st_mode, st_size=32)
+
+            with patch("tools.isa.spirv_model.os.fstat", side_effect=stale_size), patch(
+                "tools.isa.spirv_model.os.fdopen", side_effect=MeasuredStream
+            ) as stream, patch("tools.isa.spirv_model.os.close", wraps=os.close) as close:
+                with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
+                    load_json(path)
+                stream.assert_called_once()
+                close.assert_called_once()
+                with self.assertRaises(OSError):
+                    original_stat(close.call_args.args[0])
+            self.assertEqual(path.read_bytes(), oversized)
+            path.write_bytes(b"{}" + b" " * 30)
+            self.assertEqual(load_json(path), {})
+
+
 class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def setUp(self) -> None:
         self.data = FIXTURE.read_bytes()
