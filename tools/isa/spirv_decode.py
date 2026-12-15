@@ -105,7 +105,8 @@ def decode_module(data: bytes, opcodes: dict[int, tuple[str, str]]) -> Module:
 
 
 def _read_input(path: Path, limit: int, kind: str) -> bytes:
-    if not stat.S_ISREG(path.stat().st_mode):
+    initial = path.stat()
+    if not stat.S_ISREG(initial.st_mode):
         raise SpirvFormatError(f"SPIR-V {kind} must be a regular file")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
@@ -113,6 +114,11 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
         opened = os.fstat(fd)
         if not stat.S_ISREG(opened.st_mode):
             raise SpirvFormatError(f"SPIR-V {kind} must be a regular file")
+        if (initial.st_dev, initial.st_ino) != (opened.st_dev, opened.st_ino):
+            raise SpirvFormatError(f"SPIR-V {kind} changed before reading")
+        if (initial.st_size, initial.st_mtime_ns, initial.st_ctime_ns) != (
+                opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns):
+            raise SpirvFormatError(f"SPIR-V {kind} changed before reading")
         if opened.st_size > limit:
             raise SpirvFormatError(f"SPIR-V {kind} exceeds the decoder byte limit")
         with os.fdopen(fd, "rb", closefd=False) as stream:
@@ -120,6 +126,17 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
         if len(data) > limit:
             raise SpirvFormatError(f"SPIR-V {kind} exceeds the decoder byte limit")
         if len(data) != opened.st_size:
+            raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
+        after = os.fstat(fd)
+        if (after.st_size, after.st_mtime_ns, after.st_ctime_ns) != (
+                opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns):
+            raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
+        final = path.stat()
+        if (not stat.S_ISREG(final.st_mode)
+                or (final.st_dev, final.st_ino) != (initial.st_dev, initial.st_ino)):
+            raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
+        if (final.st_size, final.st_mtime_ns, final.st_ctime_ns) != (
+                after.st_size, after.st_mtime_ns, after.st_ctime_ns):
             raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
         return data
     finally:

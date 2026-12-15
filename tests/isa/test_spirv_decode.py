@@ -7,9 +7,10 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
 from tools.isa.spirv_decode import (MAGIC, MAX_CATALOG_BYTES, MAX_MODULE_BYTES,
-                                     catalog_opcodes, decode_module)
+                                     _read_input, catalog_opcodes, decode_module)
 from tools.isa.spirv_model import SpirvFormatError
 
 
@@ -100,6 +101,281 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertIn(f"SPIR-V {kind} exceeds the decoder byte limit", result.stderr)
                 path.write_bytes(original)
             self.assertEqual(run(catalog, binary).returncode, 0)
+
+    def test_input_reader_rejects_same_length_metadata_change(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                original = b"abc"
+                path.write_bytes(original)
+                before = path.stat().st_mtime_ns
+                fdopen = os.fdopen
+                descriptors = []
+
+                class TouchAfterRead:
+                    def __init__(self, fd, *args, **kwargs):
+                        descriptors.append(fd)
+                        self.stream = fdopen(fd, *args, **kwargs)
+
+                    def __enter__(self):
+                        return self
+
+                    def __exit__(self, *args):
+                        self.stream.close()
+
+                    def read(self, count):
+                        data = self.stream.read(count)
+                        os.utime(path, ns=(1, 1))
+                        return data
+
+                with patch("tools.isa.spirv_decode.os.fdopen",
+                           side_effect=TouchAfterRead):
+                    with self.assertRaisesRegex(
+                            SpirvFormatError,
+                            f"SPIR-V {kind} changed or was incompletely read"):
+                        _read_input(path, len(original), kind)
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertNotEqual(path.stat().st_mtime_ns, before)
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(_read_input(path, len(original), kind), original)
+
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"),
+                         "requires nonblocking POSIX FIFO acquisition")
+    def test_input_reader_refuses_fifo_substituted_at_open(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                path.write_bytes(b"abc")
+                fifo = Path(work) / "fifo"
+                os.mkfifo(fifo)
+                original_open = os.open
+                descriptors = []
+
+                def substitute(name, flags, *args, **kwargs):
+                    self.assertEqual(name, path)
+                    self.assertTrue(flags & os.O_NONBLOCK)
+                    fd = original_open(fifo, flags, *args, **kwargs)
+                    descriptors.append(fd)
+                    return fd
+
+                with patch.object(os, "open", side_effect=substitute) as opened, \
+                     patch.object(os, "fdopen", side_effect=AssertionError("unexpected FIFO read")) as read:
+                    with self.assertRaisesRegex(SpirvFormatError,
+                                                f"SPIR-V {kind} must be a regular file"):
+                        _read_input(path, 3, kind)
+                    opened.assert_called_once()
+                    read.assert_not_called()
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertEqual(path.read_bytes(), b"abc")
+                self.assertEqual(_read_input(path, 3, kind), b"abc")
+
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX file identity")
+    def test_input_reader_refuses_regular_file_substituted_at_open(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                path.write_bytes(b"abc")
+                other = Path(work) / "other"
+                other.write_bytes(b"abc")
+                original_open = os.open
+                descriptors = []
+
+                def substitute(name, flags, *args, **kwargs):
+                    self.assertEqual(name, path)
+                    fd = original_open(other, flags, *args, **kwargs)
+                    descriptors.append(fd)
+                    return fd
+
+                with patch.object(os, "open", side_effect=substitute) as opened, \
+                     patch.object(os, "fdopen", side_effect=AssertionError("unexpected substituted file read")) as read:
+                    with self.assertRaisesRegex(SpirvFormatError,
+                                                f"SPIR-V {kind} changed before reading"):
+                        _read_input(path, 3, kind)
+                    opened.assert_called_once()
+                    read.assert_not_called()
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertEqual(path.read_bytes(), b"abc")
+                self.assertEqual(_read_input(path, 3, kind), b"abc")
+
+
+    @unittest.skipUnless(os.name == "posix", "requires POSIX symlink replacement")
+    def test_input_reader_refuses_path_changed_after_read(self):
+        for kind in ("catalog", "module"):
+            for mode in ("retarget", "remove", "directory"):
+                with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
+                    root = Path(work)
+                    path = root / kind
+                    original = root / "original"
+                    other = root / "other"
+                    original.write_bytes(b"abc")
+                    other.write_bytes(b"abc")
+                    path.symlink_to(original)
+                    before = original.stat()
+                    fdopen = os.fdopen
+                    descriptors = []
+
+                    class ChangeAfterRead:
+                        def __init__(self, fd, *args, **kwargs):
+                            descriptors.append(fd)
+                            self.stream = fdopen(fd, *args, **kwargs)
+
+                        def __enter__(self):
+                            return self
+
+                        def __exit__(self, *args):
+                            self.stream.close()
+
+                        def read(self, count):
+                            data = self.stream.read(count)
+                            path.unlink()
+                            if mode == "retarget":
+                                path.symlink_to(other)
+                            elif mode == "directory":
+                                path.mkdir()
+                            return data
+
+                    with patch.object(os, "fdopen", side_effect=ChangeAfterRead):
+                        if mode == "remove":
+                            with self.assertRaises(FileNotFoundError):
+                                _read_input(path, 3, kind)
+                        else:
+                            with self.assertRaisesRegex(
+                                    SpirvFormatError,
+                                    f"SPIR-V {kind} changed or was incompletely read"):
+                                _read_input(path, 3, kind)
+                    self.assertEqual(len(descriptors), 1)
+                    with self.assertRaises(OSError):
+                        os.fstat(descriptors[0])
+                    after = original.stat()
+                    for field in ("st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns"):
+                        self.assertEqual(getattr(before, field), getattr(after, field))
+                    self.assertEqual(original.read_bytes(), b"abc")
+                    self.assertEqual(other.read_bytes(), b"abc")
+                    if mode == "directory":
+                        path.rmdir()
+                    elif mode == "retarget":
+                        path.unlink()
+                    path.symlink_to(original)
+                    self.assertEqual(_read_input(path, 3, kind), b"abc")
+
+
+    def test_input_reader_closes_on_short_read_and_io_failure(self):
+        for kind in ("catalog", "module"):
+            for mode in ("short", "error"):
+                with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"{} " if kind == "catalog" else module() + struct.pack("<I", 0x00010000)
+                    path.write_bytes(original)
+                    fdopen = os.fdopen
+                    descriptors = []
+                    requests = []
+
+                    class InterruptedRead:
+                        def __init__(self, fd, *args, **kwargs):
+                            descriptors.append(fd)
+                            self.stream = fdopen(fd, *args, **kwargs)
+
+                        def __enter__(self):
+                            return self
+
+                        def __exit__(self, *args):
+                            self.stream.close()
+
+                        def read(self, count):
+                            requests.append(count)
+                            if mode == "error":
+                                raise OSError("injected read error")
+                            return self.stream.read(len(original) - (1 if kind == "catalog" else 4))
+
+                    with patch.object(os, "fdopen", side_effect=InterruptedRead):
+                        if mode == "error":
+                            with self.assertRaisesRegex(OSError, "injected read error"):
+                                _read_input(path, len(original), kind)
+                        else:
+                            with self.assertRaisesRegex(
+                                    SpirvFormatError,
+                                    f"SPIR-V {kind} changed or was incompletely read"):
+                                _read_input(path, len(original), kind)
+                    self.assertEqual(requests, [len(original) + 1])
+                    self.assertEqual(len(descriptors), 1)
+                    with self.assertRaises(OSError):
+                        os.fstat(descriptors[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
+
+
+    def test_input_reader_rejects_metadata_change_between_final_snapshots(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                original = b"abc"
+                path.write_bytes(original)
+                before = path.stat()
+                fstat = os.fstat
+                descriptors = []
+
+                def touch_after_snapshot(fd):
+                    snapshot = fstat(fd)
+                    descriptors.append(fd)
+                    if len(descriptors) == 2:
+                        os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+                    return snapshot
+
+                with patch.object(os, "fstat", side_effect=touch_after_snapshot):
+                    with self.assertRaisesRegex(
+                            SpirvFormatError,
+                            f"SPIR-V {kind} changed or was incompletely read"):
+                        _read_input(path, len(original), kind)
+                self.assertEqual(len(descriptors), 2)
+                self.assertEqual(descriptors[0], descriptors[1])
+                with self.assertRaises(OSError):
+                    fstat(descriptors[0])
+                self.assertEqual(path.stat().st_size, before.st_size)
+                self.assertNotEqual(path.stat().st_mtime_ns, before.st_mtime_ns)
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(_read_input(path, len(original), kind), original)
+
+
+    def test_input_reader_rejects_metadata_drift_before_open(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                original = b"abc"
+                path.write_bytes(original)
+                before = path.stat()
+                original_open = os.open
+                descriptors = []
+
+                def touch_before_open(name, flags, *args, **kwargs):
+                    self.assertEqual(name, path)
+                    os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+                    fd = original_open(name, flags, *args, **kwargs)
+                    descriptors.append(fd)
+                    return fd
+
+                with patch.object(os, "open", side_effect=touch_before_open) as opened, \
+                     patch.object(os, "fdopen", side_effect=AssertionError("unexpected read")) as reader:
+                    with self.assertRaisesRegex(
+                            SpirvFormatError, f"SPIR-V {kind} changed before reading"):
+                        _read_input(path, len(original), kind)
+                    opened.assert_called_once()
+                    reader.assert_not_called()
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertEqual(path.stat().st_size, before.st_size)
+                self.assertNotEqual(path.stat().st_mtime_ns, before.st_mtime_ns)
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(_read_input(path, len(original), kind), original)
 
 
 if __name__ == "__main__":
