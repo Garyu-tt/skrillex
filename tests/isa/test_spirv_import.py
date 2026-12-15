@@ -1626,6 +1626,25 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
                 counts = validate_support(self.catalog, support, REPO_ROOT)
                 self.assertEqual(counts["decode"][state], 1)
 
+    def test_catalog_instruction_id_type_diagnostics_are_bounded(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        for value in (None, True, 1, 1.5, ["x" * 100000], {"x": "y" * 100000}):
+            with self.subTest(value_type=type(value).__name__):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["instructions"][0]["id"] = value
+                with self.assertRaises(SpirvFormatError) as caught:
+                    validate_support(catalog, support, REPO_ROOT)
+                self.assertEqual(str(caught.exception),
+                                 f"invalid or duplicate instruction ID <{type(value).__name__}>")
+        catalog = copy.deepcopy(self.catalog)
+        first = catalog["instructions"][0]
+        catalog["instructions"].append(copy.deepcopy(first))
+        with self.assertRaises(SpirvFormatError) as caught:
+            validate_support(catalog, support, REPO_ROOT)
+        self.assertEqual(str(caught.exception), f"invalid or duplicate instruction ID {first['id']!r}")
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        self.assertEqual(counts["decode"]["missing"], len(self.catalog["instructions"]))
+
     def test_evidence_path_diagnostics_are_bounded(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
