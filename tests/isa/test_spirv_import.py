@@ -1626,6 +1626,59 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
                 counts = validate_support(self.catalog, support, REPO_ROOT)
                 self.assertEqual(counts["decode"][state], 1)
 
+    def test_catalog_instruction_id_type_diagnostics_are_bounded(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        for value in (None, True, 1, 1.5, ["x" * 100000], {"x": "y" * 100000}):
+            with self.subTest(value_type=type(value).__name__):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["instructions"][0]["id"] = value
+                with self.assertRaises(SpirvFormatError) as caught:
+                    validate_support(catalog, support, REPO_ROOT)
+                self.assertEqual(str(caught.exception),
+                                 f"invalid or duplicate instruction ID <{type(value).__name__}>")
+        catalog = copy.deepcopy(self.catalog)
+        first = catalog["instructions"][0]
+        catalog["instructions"].append(copy.deepcopy(first))
+        with self.assertRaises(SpirvFormatError) as caught:
+            validate_support(catalog, support, REPO_ROOT)
+        self.assertEqual(str(caught.exception), f"invalid or duplicate instruction ID {first['id']!r}")
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        self.assertEqual(counts["decode"]["missing"], len(self.catalog["instructions"]))
+
+    def test_support_unexpected_field_diagnostics_are_bounded(self) -> None:
+        names = ["", "a\n", "b" * 65, "c\ud800", "d", "e", "f", "g", "h", "i"]
+        rendered = ["''", "'a\\n'", "b" * 64 + "... (65 characters)",
+                    "'c\\ud800'", "d", "e", "f", "g", "... (2 more fields)"]
+        for level, context in (
+            ("top", "support overlay has unexpected fields"),
+            ("claim", "spirv:opcode:5: unexpected support fields"),
+            ("stage", "spirv:opcode:5.decode: unexpected fields"),
+        ):
+            for keys, suffix in (
+                (names, ", ".join(rendered)),
+                (names[::-1], ", ".join(rendered)),
+                (names[::2] + names[1::2], ", ".join(rendered)),
+                (["bad"], "bad"),
+                ([None], "expected string keys"),
+                ([1], "expected string keys"),
+                ([("x",)], "expected string keys"),
+            ):
+                with self.subTest(level=level, keys=keys):
+                    support = empty_support(str(self.source["grammar_sha256"]))
+                    claim = {stage: missing_stage() for stage in
+                             ("decode", "validation", "semantics", "translation", "verification")}
+                    support["forms"] = {"spirv:opcode:5": claim}
+                    target = {"top": support, "claim": claim, "stage": claim["decode"]}[level]
+                    target.update(dict.fromkeys(keys))
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        validate_support(self.catalog, support, REPO_ROOT)
+                    self.assertEqual(str(caught.exception), context + ": " + suffix)
+                    self.assertTrue(str(caught.exception).isprintable())
+                    str(caught.exception).encode("utf-8")
+            support = empty_support(str(self.source["grammar_sha256"]))
+            counts = validate_support(self.catalog, support, REPO_ROOT)
+            self.assertEqual(counts["decode"]["missing"], len(self.catalog["instructions"]))
+
     def test_evidence_path_diagnostics_are_bounded(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
@@ -1660,6 +1713,36 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
                 claim["decode"] = {"state": "partial", "evidence": [kind + ":valid.txt"]}
                 counts = validate_support(self.catalog, support, root)
                 self.assertEqual(counts["decode"]["partial"], 1)
+
+    def test_evidence_path_io_errors_are_bounded(self) -> None:
+        import errno
+        from unittest.mock import patch
+        from tools.isa.spirv_coverage import _evidence
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "valid.txt").write_text("evidence", encoding="utf-8")
+            where = "spirv:opcode:5.decode"
+            relative = "x" * 200
+            expected = (f"{where}: evidence path cannot be inspected: "
+                        + relative[:64] + "... (200 characters)")
+            for kind in ("test", "code"):
+                for method in ("resolve", "is_file"):
+                    for code in (errno.EACCES, errno.ENAMETOOLONG):
+                        with self.subTest(kind=kind, method=method, code=code):
+                            failure = OSError(code, "private details", str(root / relative))
+                            with patch.object(Path, method, side_effect=failure):
+                                with self.assertRaises(SpirvFormatError) as caught:
+                                    _evidence([kind + ":" + relative + "::fixture"], where, root)
+                            self.assertEqual(str(caught.exception), expected)
+                            self.assertIs(caught.exception.__cause__, failure)
+                            self.assertEqual(
+                                _evidence([kind + ":valid.txt"], where, root), [kind + ":valid.txt"]
+                            )
+                with self.assertRaisesRegex(SpirvFormatError, "evidence path does not exist"):
+                    _evidence([kind + ":missing.txt"], where, root)
+                with self.assertRaisesRegex(SpirvFormatError, "evidence path escapes the repository"):
+                    _evidence([kind + ":../outside.txt"], where, root)
 
     def test_evidence_path_cannot_escape_repository(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
