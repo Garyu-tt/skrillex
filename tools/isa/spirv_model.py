@@ -122,12 +122,24 @@ def _read_json_bytes(path: Path) -> bytes:
                 raise SpirvFormatError(f"JSON pathname changed before read: {path}")
             if opened.st_size > MAX_JSON_BYTES:
                 raise SpirvFormatError(f"JSON file exceeds {MAX_JSON_BYTES} bytes: {path}")
-            with os.fdopen(fd, "rb", closefd=False) as stream:
-                data = stream.read(MAX_JSON_BYTES + 1)
-            if len(data) > MAX_JSON_BYTES:
-                raise SpirvFormatError(f"JSON file exceeds {MAX_JSON_BYTES} bytes: {path}")
-            if len(data) != opened.st_size:
-                raise SpirvFormatError(f"JSON file changed or was incompletely read: {path}")
+            read_error = None
+            try:
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    try:
+                        data = stream.read(MAX_JSON_BYTES + 1)
+                        if len(data) > MAX_JSON_BYTES:
+                            raise SpirvFormatError(f"JSON file exceeds {MAX_JSON_BYTES} bytes: {path}")
+                        if len(data) != opened.st_size:
+                            raise SpirvFormatError(f"JSON file changed or was incompletely read: {path}")
+                    except (OSError, SpirvFormatError) as error:
+                        read_error = error
+                        raise
+            except OSError as cleanup:
+                if read_error is not None and cleanup is not read_error:
+                    raise SpirvFormatError(
+                        f"cannot read {path}: {read_error}; JSON stream cleanup failed: {cleanup}"
+                    ) from read_error
+                raise
             finished = os.fstat(fd)
             if any(getattr(opened, field) != getattr(finished, field) for field in fields):
                 raise SpirvFormatError(f"JSON file changed during read: {path}")
