@@ -69,6 +69,34 @@ class SpirvGrammarTests(unittest.TestCase):
         )
 
 
+    def test_summary_rejects_noncanonical_instruction_distribution_labels(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        expected = render_summary(self.catalog, support, counts)
+        for field, key in (("instruction_classes", "class"), ("instruction_versions", "version")):
+            for value in (None, True, 1, 1.0, [], {}, ""):
+                with self.subTest(field=field, value=value):
+                    catalog = copy.deepcopy(self.catalog)
+                    catalog["instructions"][0][key] = value
+                    # Match the previous coercion exactly, preserving every total.
+                    distribution = catalog["statistics"][field]
+                    distribution.clear()
+                    for instruction in catalog["instructions"]:
+                        label = str(instruction[key])
+                        distribution[label] = distribution.get(label, 0) + 1
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        render_summary(catalog, support, counts)
+                    self.assertEqual(str(caught.exception),
+                                     f"catalog.instructions[0].{key} must be a non-empty string")
+                    self.assertEqual(render_summary(self.catalog, support, counts), expected)
+            catalog = copy.deepcopy(self.catalog)
+            del catalog["instructions"][0][key]
+            with self.assertRaises(SpirvFormatError) as caught:
+                render_summary(catalog, support, counts)
+            self.assertEqual(str(caught.exception),
+                             f"catalog.instructions[0].{key} must be a non-empty string")
+            self.assertEqual(render_summary(self.catalog, support, counts), expected)
+
     def test_summary_rejects_inconsistent_distribution_identity(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         counts = validate_support(self.catalog, support, REPO_ROOT)
