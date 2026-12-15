@@ -270,10 +270,14 @@ esac
             image = 'linux-direct-elf4'
             old = {image+'.elf': b'previous elf', image+'.map': b'previous map',
                    image+'.bin': b'X'*2097152, 'SHA256SUMS.linux-direct.txt': b'previous receipt'}
-            for scenario in ('missing-elf', 'missing-bin', 'valid'):
+            for scenario in ('missing-elf', 'missing-bin', 'blocked-receipt', 'valid'):
                 with self.subTest(scenario=scenario):
                     for name, data in old.items():
                         (out/name).write_bytes(data)
+                    receipt = out/'SHA256SUMS.linux-direct.txt'
+                    if scenario == 'blocked-receipt':
+                        receipt.unlink()
+                        receipt.mkdir()
                     result = subprocess.run(
                         ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'), str(out)],
                         env={**env, 'SCENARIO': scenario}, capture_output=True, text=True, timeout=15)
@@ -286,7 +290,14 @@ esac
                     else:
                         self.assertNotEqual(result.returncode, 0, result.stdout)
                         for name, data in old.items():
-                            self.assertEqual((out/name).read_bytes(), data)
+                            if scenario == 'blocked-receipt' and out/name == receipt:
+                                self.assertTrue(receipt.is_dir())
+                                self.assertIn('nonregular runtime publication destination', result.stderr)
+                            else:
+                                self.assertEqual((out/name).read_bytes(), data)
+                        if scenario == 'blocked-receipt':
+                            receipt.rmdir()
+                            receipt.write_bytes(old[receipt.name])
                     self.assertEqual(set(p.name for p in out.iterdir()), set(old))
 
 
