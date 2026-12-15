@@ -68,6 +68,33 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_direct_grammar_rejects_unpaired_unicode_scalars(self) -> None:
+        digest = str(self.source["grammar_sha256"])
+        paths = [
+            ("copyright", 0),
+            ("instruction_printing_class", 1, "heading"),
+            ("instructions", 1, "aliases", 0),
+            ("instructions", 1, "operands", 2, "name"),
+            ("instructions", 1, "extensions", 0),
+            ("operand_kinds", 4, "enumerants", 1, "parameters", 0, "name"),
+        ]
+        for path in paths:
+            for value in ("\ud800", "\udfff", "x\ud800y", "\ud83d\ude00"):
+                with self.subTest(path=path, value=repr(value)):
+                    raw = copy.deepcopy(self.raw)
+                    target = raw
+                    for part in path[:-1]:
+                        target = target[part]
+                    target[path[-1]] = value
+                    with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate"):
+                        normalize_grammar(raw, self.source, digest)
+        raw = copy.deepcopy(self.raw)
+        raw["copyright"] = ["", "é\U0001f600"]
+        raw["instructions"][1]["operands"][2]["name"] = "é\U0001f600"
+        result = normalize_grammar(raw, self.source, digest)
+        self.assertEqual(result["grammar"]["copyright"], raw["copyright"])
+        self.assertIn("é\U0001f600".encode("utf-8"), canonical_json_bytes(result))
+
     def test_direct_normalizer_requires_consistent_source_provenance(self) -> None:
         digest = str(self.source["grammar_sha256"])
         invalid = [
