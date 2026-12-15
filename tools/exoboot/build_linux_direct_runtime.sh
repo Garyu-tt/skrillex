@@ -156,6 +156,13 @@ elif [ "$?" -ne 1 ]; then
     exit 1
 fi
 
+# The full symbol listing must also contain the entry that nm -n certifies.
+if ! printf '%s\n' "$symbols" |
+     grep -Eq '^0+ T _start$'; then
+    echo "freestanding runtime lacks complete symbol evidence" >&2
+    exit 1
+fi
+
 entry_symbols=$("$nm" -n "$out/$image.elf")
 # The linker entry is the global _start; a local text symbol is not evidence.
 if ! printf '%s\n' "$entry_symbols" |
