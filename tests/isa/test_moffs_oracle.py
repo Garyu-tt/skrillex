@@ -208,3 +208,22 @@ class MoffsOracleTests(unittest.TestCase):
                                 verify(catalog)
                             run.assert_not_called()
         verify(forms())
+
+    def test_all_operand_layouts_are_checked(self):
+        for index in range(4):
+            for other in range(4):
+                if index == other:
+                    continue
+                for order in (False, True):
+                    with self.subTest(index=index, other=other, reversed=order):
+                        catalog = forms()
+                        layouts = [catalog[index]["operands"][0], catalog[other]["operands"][0]]
+                        catalog[index]["operands"] = layouts[::-1] if order else layouts
+                        with patch("check_moffs_bytes.subprocess.run") as run:
+                            with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
+                                verify(catalog)
+                            run.assert_not_called()
+        catalog = forms()
+        for index, form in enumerate(catalog):
+            form["operands"].append(forms()[index]["operands"][0])
+        verify(catalog)
