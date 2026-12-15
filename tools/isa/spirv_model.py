@@ -529,6 +529,34 @@ def _register_aliases(
         registry[name] = target
 
 
+def _validate_capabilities(values: list[str], capability_names: set[str], where: str) -> None:
+    # Normalization has already rejected duplicate names in values.
+    unknown: list[str] = []
+    unknown_count = 0
+    for name in values:
+        if name in capability_names:
+            continue
+        unknown_count += 1
+        if len(unknown) < 8 or name < unknown[-1]:
+            insort(unknown, name)
+            if len(unknown) > 8:
+                unknown.pop()
+    if not unknown:
+        return
+
+    def label(value: str, limit: int) -> str:
+        prefix = value[:limit]
+        rendered = prefix if prefix.isprintable() else repr(prefix)
+        if len(value) > limit:
+            rendered += f"... ({len(value)} characters)"
+        return rendered
+
+    rendered = [label(name, 64) for name in unknown]
+    if unknown_count > len(unknown):
+        rendered.append(f"... ({unknown_count - len(unknown)} more values)")
+    raise SpirvFormatError(f"{label(where, 128)}: unknown capabilities: {', '.join(rendered)}")
+
+
 def normalize_grammar(
     raw: object,
     source: dict[str, object],
@@ -680,9 +708,7 @@ def normalize_grammar(
         raise SpirvFormatError("operand kind Capability is required")
 
     def validate_capabilities(values: list[str], where: str) -> None:
-        unknown = sorted(set(values) - capability_names)
-        if unknown:
-            raise SpirvFormatError(f"{where}: unknown capabilities: {', '.join(unknown)}")
+        _validate_capabilities(values, capability_names, where)
 
     for instruction in instructions:
         validate_capabilities(
