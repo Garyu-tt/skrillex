@@ -1,0 +1,93 @@
+resumed-local retired=3100763303 calls=388124
+sample 3100796071 ffffffff82280376 00000000b8d264a7 0000000000000046 ffffc9000000bcf8 0000000000000000 ffff888004b09080
+sample 3100861607 ffffffff8105572f 00000000b8d364a7 0000000000000046 ffffc9000000b9f8 ffff888004bb0000 0000000000000000
+sample 3100927143 ffffffff8118a31b 00000000b8d464a7 0000000000000046 ffffc9000000bd10 0000000000000000 00000031fc13f818
+domain old=ffffffff81532637 new=0000000000400100 ins=6231 irq=1 exception=0 iret=2 cs=33 vec=48
+domain old=0000000000400100 new=ffffffff824002d0 ins=0 irq=1 exception=0 iret=0 cs=10 vec=48
+domain old=ffffffff824002d0 new=0000000000400100 ins=3531 irq=0 exception=0 iret=1 cs=33 vec=0
+domain old=0000000000400100 new=ffffffff82400ba0 ins=0 irq=0 exception=1 iret=0 cs=10 vec=14
+sample 3100969104 0000000000400100 00000000b8d50890 0000000000010202 00007ffc0efd75f0 0000000000000000 0000000000000000
+domain old=ffffffff82400ba0 new=0000000000400100 ins=7623 irq=0 exception=0 iret=1 cs=33 vec=0
+domain old=0000000000400100 new=ffffffff824002d0 ins=0 irq=1 exception=0 iret=0 cs=10 vec=48
+domain old=ffffffff824002d0 new=0000000000400100 ins=3531 irq=0 exception=0 iret=1 cs=33 vec=0
+domain old=0000000000400100 new=ffffffff82400080 ins=5 irq=0 exception=0 iret=0 cs=10 vec=0
+uart W1 data=07 ier=05 mcr=0b picmask=ea PIC=00
+uart R5 data=00 ier=07 mcr=0b picmask=ea PIC=10
+uart W0 data=53 ier=07 mcr=0b picmask=ea PIC=10
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=00
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=00
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=00
+uart W0 data=4b ier=07 mcr=0b picmask=fa PIC=00
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=10
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=10
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=10
+uart W0 data=52 ier=07 mcr=0b picmask=fa PIC=10
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=10
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=10
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=10
+uart W0 data=49 ier=07 mcr=0b picmask=fa PIC=10
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart W0 data=4c ier=07 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart W0 data=4c ier=07 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart W0 data=45 ier=07 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart W0 data=58 ier=07 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart W0 data=5f ier=07 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart W0 data=49 ier=07 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart W0 data=4e ier=07 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart W0 data=49 ier=07 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart W0 data=54 ier=07 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart W0 data=5f ier=07 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart W0 data=4f ier=07 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=11
+uart W0 data=4b ier=07 mcr=0b picmask=fa PIC=11
+uart W1 data=05 ier=07 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=05 mcr=0b picmask=fa PIC=11
+uart R2 data=00 ier=05 mcr=0b picmask=fa PIC=00
+uart W1 data=07 ier=05 mcr=0b picmask=ea PIC=00
+uart R5 data=00 ier=07 mcr=0b picmask=ea PIC=10
+uart W0 data=0d ier=07 mcr=0b picmask=ea PIC=10
+uart R2 data=00 ier=07 mcr=0b picmask=fa PIC=00
+uart R5 data=00 ier=07 mcr=0b picmask=fa PIC=00
+uart R6 data=00 ier=07 mcr=0b picmask=fa PIC=00
+uart W0 data=0a ier=07 mcr=0b picmask=fa PIC=00
+uart W1 data=05 ier=07 mcr=0b picmask=fa PIC=10
+uart R2 data=00 ier=05 mcr=0b picmask=fa PIC=10
+sample 3101013600 ffffffff811a85d6 00000000b8d5b660 0000000000000046 ffffc90000003f70 0000000000000093 ffffffff83f68588
+uart R2 data=00 ier=05 mcr=0b picmask=fa PIC=00
+domain old=ffffffff811a85d6 new=0000000000400118 ins=6018 irq=2 exception=0 iret=3 cs=33 vec=52
+domain old=0000000000400118 new=ffffffff82400080 ins=2 irq=0 exception=0 iret=0 cs=10 vec=0
+stop=guest halted until an eligible interrupt rip=ffffffff8226e53b retired=3101022432 opcode=0 memory=ffffffff83603e18 port=0000 calls=388163 rcx=0000000000000000
