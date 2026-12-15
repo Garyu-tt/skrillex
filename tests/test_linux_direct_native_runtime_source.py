@@ -302,7 +302,7 @@ esac
 
 
 class LinuxDirectMissingMapTest(unittest.TestCase):
-    def test_missing_map_preserves_every_variant_and_allows_retry(self):
+    def test_invalid_staged_artifacts_preserve_every_variant_and_allow_retry(self):
         from hashlib import sha256
         with tempfile.TemporaryDirectory() as path:
             directory = Path(path)
@@ -311,7 +311,7 @@ class LinuxDirectMissingMapTest(unittest.TestCase):
 case "${0##*/}" in
   cc) for arg do
         case "$arg" in -Wl,-Map,*)
-          if [ "$SCENARIO" = valid ]; then printf map > "${arg#-Wl,-Map,}"; fi;;
+          if [ "$SCENARIO" != missing-map ]; then printf map > "${arg#-Wl,-Map,}"; fi;;
         esac
         last=$arg
       done
@@ -319,7 +319,14 @@ case "${0##*/}" in
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
   readelf) : ;;
   objcopy) for last do :; done
-      dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+      case "$SCENARIO" in
+        fifo) mkfifo "$last" ;;
+        directory) mkdir "$last" ;;
+        symlink) dd if=/dev/zero of="$last.target" bs=2097152 count=1 2>/dev/null && ln -s "$last.target" "$last" ;;
+        short) dd if=/dev/zero of="$last" bs=1 count=0 seek=2097151 2>/dev/null ;;
+        long) dd if=/dev/zero of="$last" bs=1 count=0 seek=2097153 2>/dev/null ;;
+        *) dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+      esac ;;
 esac
 ''')
             stub.chmod(0o700)
@@ -349,10 +356,19 @@ esac
                             ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'),
                              str(out), variant], env={**env, 'SCENARIO': scenario},
                             capture_output=True, text=True, timeout=15)
-                    failed = run('missing-map')
-                    self.assertNotEqual(failed.returncode, 0, failed.stdout)
-                    self.assertIn('compiler did not produce fresh ELF and map files', failed.stderr)
-                    self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()}, old)
+                    for scenario, diagnostic in (
+                        ('missing-map', 'compiler did not produce fresh ELF and map files'),
+                        ('fifo', 'fresh raw runtime is not a regular file'),
+                        ('directory', 'fresh raw runtime is not a regular file'),
+                        ('symlink', 'cannot open fresh raw runtime'),
+                        ('short', 'raw runtime is 2097151 bytes; exact 2 MiB slot is required'),
+                        ('long', 'raw runtime is 2097153 bytes; exact 2 MiB slot is required'),
+                    ):
+                        with self.subTest(scenario=scenario):
+                            failed = run(scenario)
+                            self.assertNotEqual(failed.returncode, 0, failed.stdout)
+                            self.assertIn(diagnostic, failed.stderr)
+                            self.assertEqual({p.name: p.read_bytes() for p in out.iterdir()}, old)
                     valid = run('valid')
                     self.assertEqual(valid.returncode, 0, valid.stderr)
                     raw = b'\0'*2097152
