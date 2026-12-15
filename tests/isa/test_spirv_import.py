@@ -2724,6 +2724,39 @@ class CoverageSummaryComparisonTests(unittest.TestCase):
             self.assertTrue(summary_matches(alias, expected))
             self.assertTrue(alias.is_symlink())
 
+    @unittest.skipIf(sys.platform == "win32", "symlink retarget requires POSIX fixture")
+    def test_summary_comparison_rejects_retargeted_symlink_to_identical_bytes(self):
+        from unittest.mock import MagicMock, patch
+        from tools.isa.spirv_coverage import summary_matches
+
+        expected = b"generated summary\n"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            original, replacement, alias = (root / name for name in ("original.md", "replacement.md", "summary.md"))
+            original.write_bytes(expected)
+            replacement.write_bytes(expected)
+            alias.symlink_to(original)
+            with original.open("rb") as real_stream:
+                stream = MagicMock()
+                stream.__enter__.return_value = stream
+                stream.fileno.return_value = real_stream.fileno()
+
+                def read(limit):
+                    data = real_stream.read(limit)
+                    alias.unlink()
+                    alias.symlink_to(replacement)
+                    return data
+
+                stream.read.side_effect = read
+                with patch("tools.isa.spirv_coverage.open", return_value=stream, create=True):
+                    self.assertFalse(summary_matches(alias, expected))
+                stream.read.assert_called_once_with(len(expected) + 1)
+                stream.__exit__.assert_called_once()
+            self.assertEqual(alias.resolve(), replacement)
+            self.assertEqual(original.read_bytes(), expected)
+            self.assertEqual(replacement.read_bytes(), expected)
+            self.assertTrue(summary_matches(alias, expected))
+
 
 if __name__ == "__main__":
     unittest.main()
