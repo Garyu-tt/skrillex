@@ -7,7 +7,9 @@ from __future__ import annotations
 import argparse
 from dataclasses import asdict, dataclass
 import json
+import os
 from pathlib import Path
+import stat
 import struct
 import sys
 
@@ -102,19 +104,37 @@ def decode_module(data: bytes, opcodes: dict[int, tuple[str, str]]) -> Module:
     return Module(byte_order, major, minor, generator, bound, tuple(instructions))
 
 
+def _read_input(path: Path, limit: int, kind: str) -> bytes:
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise SpirvFormatError(f"SPIR-V {kind} must be a regular file")
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+    fd = os.open(path, flags)
+    try:
+        opened = os.fstat(fd)
+        if not stat.S_ISREG(opened.st_mode):
+            raise SpirvFormatError(f"SPIR-V {kind} must be a regular file")
+        if opened.st_size > limit:
+            raise SpirvFormatError(f"SPIR-V {kind} exceeds the decoder byte limit")
+        with os.fdopen(fd, "rb", closefd=False) as stream:
+            data = stream.read(limit + 1)
+        if len(data) > limit:
+            raise SpirvFormatError(f"SPIR-V {kind} exceeds the decoder byte limit")
+        if len(data) != opened.st_size:
+            raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
+        return data
+    finally:
+        os.close(fd)
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", type=Path, required=True)
     parser.add_argument("module", type=Path)
     args = parser.parse_args(argv)
     try:
-        with args.catalog.open("rb") as stream:
-            catalog = stream.read(MAX_CATALOG_BYTES + 1)
-        if len(catalog) > MAX_CATALOG_BYTES:
-            raise SpirvFormatError("SPIR-V catalog exceeds the decoder byte limit")
+        catalog = _read_input(args.catalog, MAX_CATALOG_BYTES, "catalog")
         opcodes = catalog_opcodes(parse_json_bytes(catalog, str(args.catalog)))
-        with args.module.open("rb") as stream:
-            data = stream.read(MAX_MODULE_BYTES + 1)
+        data = _read_input(args.module, MAX_MODULE_BYTES, "module")
         module = decode_module(data, opcodes)
         print(json.dumps(asdict(module), ensure_ascii=True))
     except (OSError, RecursionError, SpirvFormatError) as error:

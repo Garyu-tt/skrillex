@@ -1,12 +1,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import os
 from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
-from tools.isa.spirv_decode import MAGIC, catalog_opcodes, decode_module
+from tools.isa.spirv_decode import (MAGIC, MAX_CATALOG_BYTES, MAX_MODULE_BYTES,
+                                     catalog_opcodes, decode_module)
 from tools.isa.spirv_model import SpirvFormatError
 
 
@@ -58,6 +61,45 @@ class SpirvDecodeTests(unittest.TestCase):
         record = {"opcode": 19, "id": "spirv:opcode:19", "opname": "OpTypeVoid"}
         with self.assertRaises(SpirvFormatError):
             catalog_opcodes({"instructions": [record, record]})
+
+    def test_cli_rejects_nonregular_and_oversized_inputs(self):
+        with TemporaryDirectory() as work:
+            root = Path(work)
+            catalog = root / "catalog.json"
+            binary = root / "module.spv"
+            catalog.write_text('{"instructions": []}', encoding="utf-8")
+            binary.write_bytes(module())
+            def run(c, m):
+                return subprocess.run(
+                    [sys.executable, "-m", "tools.isa.spirv_decode",
+                     "--catalog", str(c), str(m)],
+                    cwd=Path(__file__).resolve().parents[2],
+                    capture_output=True, text=True, timeout=10,
+                )
+            self.assertEqual(run(catalog, binary).returncode, 0)
+            nonregular = [root]
+            if hasattr(os, "mkfifo"):
+                fifo = root / "fifo"
+                os.mkfifo(fifo)
+                nonregular.append(fifo)
+            for path in nonregular:
+                for c, m, kind in ((path, binary, "catalog"), (catalog, path, "module")):
+                    with self.subTest(path=path, kind=kind):
+                        result = run(c, m)
+                        self.assertEqual(result.returncode, 1, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn(f"SPIR-V {kind} must be a regular file", result.stderr)
+            for path, limit, kind in ((catalog, MAX_CATALOG_BYTES, "catalog"),
+                                      (binary, MAX_MODULE_BYTES, "module")):
+                original = path.read_bytes()
+                with path.open("wb") as stream:
+                    stream.truncate(limit + 1)
+                result = run(catalog, binary)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertEqual(result.stdout, "")
+                self.assertIn(f"SPIR-V {kind} exceeds the decoder byte limit", result.stderr)
+                path.write_bytes(original)
+            self.assertEqual(run(catalog, binary).returncode, 0)
 
 
 if __name__ == "__main__":
