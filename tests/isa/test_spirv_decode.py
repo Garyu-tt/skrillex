@@ -119,6 +119,60 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), original)
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
+    def test_input_reader_preserves_stream_exit_failure_and_releases_descriptor(self):
+        for kind in ("catalog", "module"):
+            for combined in (False, True):
+                with self.subTest(kind=kind, combined=combined), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abcd"
+                    path.write_bytes(original)
+                    fdopen, close = os.fdopen, os.close
+                    primary = OSError("injected stream exit failure")
+                    acquired, closed, requests, exited = [], [], [], []
+
+                    class FailingExit:
+                        def __init__(self, fd, *args, **kwargs):
+                            acquired.append(fd)
+                            self.stream = fdopen(fd, *args, **kwargs)
+
+                        def __enter__(self):
+                            return self
+
+                        def read(self, count):
+                            requests.append(count)
+                            return self.stream.read(count)
+
+                        def __exit__(self, exc_type, exc, tb):
+                            exited.append(exc_type)
+                            self.stream.close()
+                            raise primary
+
+                    def close_descriptor(fd):
+                        closed.append(fd)
+                        close(fd)
+                        if combined:
+                            raise OSError("injected descriptor cleanup failure")
+
+                    with patch.object(os, "fdopen", side_effect=FailingExit), \
+                            patch.object(os, "close", side_effect=close_descriptor):
+                        if combined:
+                            with self.assertRaisesRegex(SpirvFormatError,
+                                    "injected stream exit failure.*descriptor cleanup failed: injected descriptor cleanup failure") as error:
+                                _read_input(path, len(original), kind)
+                            self.assertIs(error.exception.__cause__, primary)
+                        else:
+                            with self.assertRaises(OSError) as error:
+                                _read_input(path, len(original), kind)
+                            self.assertIs(error.exception, primary)
+                    self.assertEqual(exited, [None])
+                    self.assertEqual(requests, [len(original) + 1])
+                    self.assertEqual(len(acquired), 1)
+                    self.assertEqual(closed, acquired)
+                    with self.assertRaises(OSError):
+                        os.fstat(acquired[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
     def test_cli_python_optimization_matches_parent(self):
         result = subprocess.run(
             python_command("-c", "import sys; print(sys.flags.optimize, sys.dont_write_bytecode)"),
