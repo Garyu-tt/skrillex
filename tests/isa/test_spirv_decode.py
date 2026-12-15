@@ -558,5 +558,46 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
 
+    def test_input_reader_closes_on_final_path_snapshot_failure(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                original = b"abcd"
+                path.write_bytes(original)
+                original_stat = Path.stat
+                original_open = os.open
+                descriptors = []
+                snapshots = []
+                error = OSError("injected final pathname snapshot failure")
+
+                def fail_final_stat(target, *args, **kwargs):
+                    if target == path:
+                        snapshots.append(target)
+                        if len(snapshots) == 2:
+                            raise error
+                    return original_stat(target, *args, **kwargs)
+
+                def capture_open(name, flags, *args, **kwargs):
+                    fd = original_open(name, flags, *args, **kwargs)
+                    descriptors.append(fd)
+                    return fd
+
+                with patch.object(Path, "stat", fail_final_stat), \
+                     patch.object(os, "open", side_effect=capture_open), \
+                     patch.object(os, "fstat", wraps=os.fstat) as descriptor_stat, \
+                     patch.object(os, "close", wraps=os.close) as closed:
+                    with self.assertRaises(OSError) as caught:
+                        _read_input(path, len(original), kind)
+                    self.assertIs(caught.exception, error)
+                    self.assertEqual(snapshots, [path, path])
+                    self.assertEqual(len(descriptors), 1)
+                    self.assertEqual(descriptor_stat.call_count, 2)
+                    closed.assert_called_once_with(descriptors[0])
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
