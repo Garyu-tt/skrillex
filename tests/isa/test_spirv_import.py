@@ -363,6 +363,35 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "duplicate opcode 5"):
             normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
 
+    def test_duplicate_opcode_diagnostics_are_bounded(self) -> None:
+        values = ["Ordinary", "日本語", "x\nline", "\u202e", "\x00"]
+        values.extend(char * size for char in ("a", "\n", "\U000e0001", "😀") for size in (63, 64, 65, 200))
+
+        def render(value: str) -> str:
+            prefix = value[:64]
+            rendered = prefix if prefix.isprintable() else repr(prefix)
+            if len(value) > 64:
+                rendered += f"... ({len(value)} characters)"
+            return rendered
+
+        for value in values:
+            for first, second in ((value, "Other"), ("Other", value), (value, value)):
+                raw = copy.deepcopy(self.raw)
+                raw["instructions"][1]["opname"] = first
+                duplicate = copy.deepcopy(raw["instructions"][1])
+                duplicate["opname"] = second
+                duplicate["aliases"] = []
+                raw["instructions"].append(duplicate)
+                with self.subTest(first=repr(first), second=repr(second)):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    message = str(caught.exception)
+                    self.assertEqual(message, f"duplicate opcode 5: {render(first)} and {render(second)}")
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+                    raw["instructions"].pop()
+                    normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+
     def test_instruction_alias_cannot_shadow_canonical_name(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["aliases"] = ["OpNop"]
