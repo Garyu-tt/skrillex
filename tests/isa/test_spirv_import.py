@@ -68,6 +68,22 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_direct_source_lock_escapes_unexpected_key_diagnostics(self) -> None:
+        from unittest.mock import patch
+
+        for key in ("\ud800", "\udfff", "x\nline", "\r", "\x1b", "\u202e",
+                    "\u2028", "\x00", "\t", "\x7f", "\u200b", "Ordinary", "日本語"):
+            with self.subTest(key=repr(key)):
+                source = {**self.source, key: 1}
+                with patch.object(Path, "is_file", side_effect=AssertionError("unexpected file inspection")):
+                    with self.assertRaises(SpirvFormatError) as failure:
+                        build_catalog(Path("unused"), source)
+                rendered = key if key.isprintable() else repr(key)
+                message = str(failure.exception)
+                self.assertEqual(message, f"source lock has unexpected fields: {rendered}")
+                self.assertTrue(message.isprintable())
+                message.encode("utf-8")
+
     def test_direct_source_lock_rejects_invalid_unicode_before_io(self) -> None:
         from unittest.mock import patch
 
