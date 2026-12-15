@@ -68,6 +68,33 @@ class SpirvGrammarTests(unittest.TestCase):
             str(self.source["grammar_sha256"]),
         )
 
+    def test_unicode_walk_workspace_scales_with_depth(self) -> None:
+        import tracemalloc
+        from tools.isa.spirv_model import _require_unicode_scalars
+
+        wide = ([{"meta": ["é", "😀", 1, None, True]}] * 100_000,
+                dict.fromkeys(map(str, range(65_536)), "é"))
+        for value in wide:
+            if tracemalloc.is_tracing():
+                _require_unicode_scalars(value, "fixture")
+            else:
+                tracemalloc.start()
+                try:
+                    _require_unicode_scalars(value, "fixture")
+                    peak = tracemalloc.get_traced_memory()[1]
+                finally:
+                    tracemalloc.stop()
+                self.assertLess(peak, 256 * 1024)
+        for bad in ("\ud800", {"\udfff": 1}, {"key": ["\ud800"]}, {"key": {"\udfff": "ok"}}):
+            with self.subTest(bad=repr(bad)):
+                with self.assertRaisesRegex(SpirvFormatError, "unpaired JSON Unicode surrogate"):
+                    _require_unicode_scalars(bad, "fixture")
+                _require_unicode_scalars({"ok": ["é", "😀"]}, "fixture")
+        deep = "ok"
+        for _ in range(2000):
+            deep = [deep]
+        _require_unicode_scalars(deep, "fixture")
+
     def test_inventory_preserves_descriptors_versions_and_provenance(self) -> None:
         statistics = self.catalog["statistics"]
         self.assertEqual(statistics["instructions"], 2)
