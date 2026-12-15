@@ -10,6 +10,7 @@ separate evidence overlay makes narrower implementation claims.
 from __future__ import annotations
 
 from collections import Counter
+from itertools import chain
 import hashlib
 import json
 import math
@@ -56,19 +57,23 @@ def _finite_json_float(value: str) -> float:
 
 
 def _require_unicode_scalars(value: object, source: str) -> None:
-    pending = [value]
+    # Retain one iterator per nesting level instead of copying siblings.
+    pending = [iter((value,))]
     while pending:
-        item = pending.pop()
+        try:
+            item = next(pending[-1])
+        except StopIteration:
+            pending.pop()
+            continue
         if isinstance(item, str):
             try:
                 item.encode("utf-8")
             except UnicodeEncodeError as error:
                 raise SpirvFormatError(f"{source}: unpaired JSON Unicode surrogate") from error
         elif isinstance(item, dict):
-            pending.extend(item.keys())
-            pending.extend(item.values())
+            pending.append(chain(reversed(item.values()), reversed(item)))
         elif isinstance(item, list):
-            pending.extend(item)
+            pending.append(reversed(item))
 
 
 def parse_json_bytes(data: bytes, source: str) -> object:
