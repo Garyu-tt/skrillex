@@ -412,14 +412,35 @@ class SpirvGrammarTests(unittest.TestCase):
             "tools.isa.spirv_model.MAX_JSON_BYTES", 32
         ):
             path = Path(directory) / "input.json"
+            actual_fdopen = os.fdopen
+            limits = []
+
+            class TrackedRead:
+                def __init__(self, *args, **kwargs):
+                    self.stream = actual_fdopen(*args, **kwargs)
+
+                def __enter__(self):
+                    self.stream.__enter__()
+                    return self
+
+                def __exit__(self, *exc):
+                    return self.stream.__exit__(*exc)
+
+                def read(self, limit=-1):
+                    limits.append(limit)
+                    return self.stream.read(limit)
+
             for size in (31, 32, 33):
                 with self.subTest(size=size):
                     path.write_bytes(b"{}" + b" " * (size - 2))
-                    if size <= 32:
-                        self.assertEqual(load_json(path), {})
-                    else:
-                        with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
-                            load_json(path)
+                    limits.clear()
+                    with patch.object(os, "fdopen", TrackedRead):
+                        if size <= 32:
+                            self.assertEqual(load_json(path), {})
+                        else:
+                            with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
+                                load_json(path)
+                    self.assertEqual(limits, [33] if size <= 32 else [])
             original = os.fstat
             original_stat = Path.stat
 
@@ -438,11 +459,14 @@ class SpirvGrammarTests(unittest.TestCase):
 
             path.write_bytes(b"{}" + b" " * 31)
             # Both metadata snapshots agree; only the real read reveals the overflow.
+            # Check the actual requested bound, not merely rejection after reading.
+            limits.clear()
             with patch.object(Path, "stat", stale_path), patch(
                 "tools.isa.spirv_model.os.fstat", side_effect=stale_size
-            ):
+            ), patch.object(os, "fdopen", TrackedRead):
                 with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
                     load_json(path)
+            self.assertEqual(limits, [33])
             self.assertEqual(path.read_bytes(), b"{}" + b" " * 31)
             path.write_bytes(b"{}")
             self.assertEqual(load_json(path), {})
