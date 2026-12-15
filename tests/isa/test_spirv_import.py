@@ -1418,5 +1418,89 @@ class SpirvRegularJsonTests(unittest.TestCase):
                     self.assertEqual(load_json(path), {"valid": True})
 
 
+
+class JsonStreamCleanupTests(unittest.TestCase):
+    def test_json_stream_cleanup_preserves_primary(self) -> None:
+        import os
+        from unittest.mock import patch
+        from tools.isa import spirv_model as model
+
+        for mode in ("read", "short", "oversized", "reraise", "exit"):
+            for dual in (False, True):
+                with self.subTest(mode=mode, dual=dual), tempfile.TemporaryDirectory() as root:
+                    path = Path(root) / "input.json"
+                    original = b"{}  "
+                    path.write_bytes(original)
+                    fdopen, close = os.fdopen, os.close
+                    acquired, closed, exited = [], [], []
+                    primary = OSError("injected read failure")
+
+                    class Stream:
+                        def __init__(self, fd, *args, **kwargs):
+                            acquired.append(fd)
+                            self.stream = fdopen(fd, *args, **kwargs)
+
+                        def __enter__(self):
+                            return self
+
+                        def read(self, count):
+                            if mode in ("read", "reraise"):
+                                raise primary
+                            if mode == "short":
+                                return self.stream.read(2)
+                            if mode == "oversized":
+                                with path.open("ab") as writer:
+                                    writer.write(b" ")
+                            return self.stream.read(count)
+
+                        def __exit__(self, exc_type, exc, tb):
+                            exited.append(exc)
+                            self.stream.close()
+                            if mode == "reraise":
+                                raise exc
+                            raise OSError("injected stream cleanup failure")
+
+                    def close_fd(fd):
+                        closed.append(fd)
+                        close(fd)
+                        if dual:
+                            raise OSError("injected descriptor cleanup failure")
+
+                    with patch.object(model, "MAX_JSON_BYTES", len(original)):
+                        with patch.object(os, "fdopen", side_effect=Stream), patch.object(
+                            os, "close", side_effect=close_fd
+                        ):
+                            with self.assertRaises(SpirvFormatError) as error:
+                                model._read_json_bytes(path)
+                        combined = error.exception
+                        if dual:
+                            self.assertIn("JSON descriptor cleanup failed", str(combined))
+                            combined = combined.__cause__
+                        if mode in ("read", "short", "oversized"):
+                            self.assertIn("JSON stream cleanup failed", str(combined))
+                            self.assertIs(combined.__cause__, exited[0])
+                            if mode == "read":
+                                self.assertIs(combined.__cause__, primary)
+                            elif mode == "short":
+                                self.assertIn("incompletely read", str(combined.__cause__))
+                            else:
+                                self.assertIn("exceeds 4 bytes", str(combined.__cause__))
+                        else:
+                            self.assertNotIn("JSON stream cleanup failed", str(combined))
+                            if mode == "reraise":
+                                self.assertIs(combined if dual else combined.__cause__, primary)
+                            else:
+                                self.assertIsNone(exited[0])
+                                self.assertIn("injected stream cleanup failure", str(combined))
+                        self.assertEqual(len(acquired), 1)
+                        self.assertEqual(closed, acquired)
+                        with self.assertRaises(OSError):
+                            os.fstat(acquired[0])
+                        self.assertEqual(path.read_bytes(), original + (b" " if mode == "oversized" else b""))
+                        path.write_bytes(original)
+                        self.assertEqual(model._read_json_bytes(path), original)
+                        self.assertEqual(model.load_json(path), {})
+
+
 if __name__ == "__main__":
     unittest.main()
