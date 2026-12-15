@@ -1427,6 +1427,57 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             with self.assertRaisesRegex(SpirvFormatError, "output aliases input"):
                 reject_output_alias(source, sources)
 
+    def test_coverage_cli_reports_repository_root_resolution_runtime_error(self) -> None:
+        from contextlib import redirect_stdout, redirect_stderr
+        from io import StringIO
+        from unittest.mock import patch
+        from tools.isa.spirv_coverage import main as coverage_main
+
+        root = Path(self.temp.name)
+        catalog_path = root / "root-catalog.json"
+        support_path = root / "root-support.json"
+        catalog_path.write_bytes(canonical_json_bytes(self.catalog))
+        support_path.write_bytes(canonical_json_bytes(empty_support(str(self.source["grammar_sha256"]))))
+        originals = {path: path.read_bytes() for path in (catalog_path, support_path)}
+        repo_root = root / "repo"
+        repo_root.mkdir()
+        base = ["--catalog", str(catalog_path), "--support", str(support_path),
+                "--repo-root", str(repo_root)]
+        summary = root / "root-summary.md"
+        resolve = Path.resolve
+
+        def resolve_one(path, *args, **kwargs):
+            if path == repo_root:
+                raise RuntimeError("injected symlink loop")
+            return resolve(path, *args, **kwargs)
+
+        def run(flag, expected):
+            out, err = StringIO(), StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                result = coverage_main(base + [flag, str(summary)])
+            self.assertEqual(result, expected, err.getvalue())
+            if expected:
+                self.assertEqual(out.getvalue(), "")
+                self.assertEqual(err.getvalue(),
+                                 "error: SPIR-V coverage repository root cannot be resolved\n")
+            else:
+                self.assertIn("Validated", out.getvalue())
+                self.assertEqual(err.getvalue(), "")
+            for source, original in originals.items():
+                self.assertEqual(source.read_bytes(), original)
+
+        with patch.object(Path, "resolve", resolve_one):
+            run("--output", 2)
+            self.assertFalse(summary.exists())
+        run("--output", 0)
+        rendered = summary.read_bytes()
+        with patch.object(Path, "resolve", resolve_one):
+            run("--output", 2)
+            run("--check", 2)
+            self.assertEqual(summary.read_bytes(), rendered)
+        run("--check", 0)
+        self.assertEqual(summary.read_bytes(), rendered)
+
     def test_coverage_cli_preserves_catalog_and_support_output_aliases(self) -> None:
         import os
         from contextlib import redirect_stdout, redirect_stderr
