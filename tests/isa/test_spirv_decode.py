@@ -142,5 +142,38 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertEqual(_read_input(path, len(original), kind), original)
 
 
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"),
+                         "requires nonblocking POSIX FIFO acquisition")
+    def test_input_reader_refuses_fifo_substituted_at_open(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                path.write_bytes(b"abc")
+                fifo = Path(work) / "fifo"
+                os.mkfifo(fifo)
+                original_open = os.open
+                descriptors = []
+
+                def substitute(name, flags, *args, **kwargs):
+                    self.assertEqual(name, path)
+                    self.assertTrue(flags & os.O_NONBLOCK)
+                    fd = original_open(fifo, flags, *args, **kwargs)
+                    descriptors.append(fd)
+                    return fd
+
+                with patch.object(os, "open", side_effect=substitute) as opened, \
+                     patch.object(os, "fdopen", side_effect=AssertionError("unexpected FIFO read")) as read:
+                    with self.assertRaisesRegex(SpirvFormatError,
+                                                f"SPIR-V {kind} must be a regular file"):
+                        _read_input(path, 3, kind)
+                    opened.assert_called_once()
+                    read.assert_not_called()
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertEqual(path.read_bytes(), b"abc")
+                self.assertEqual(_read_input(path, 3, kind), b"abc")
+
+
 if __name__ == "__main__":
     unittest.main()
