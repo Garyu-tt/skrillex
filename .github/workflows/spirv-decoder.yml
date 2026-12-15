@@ -24,7 +24,20 @@ jobs:
           sudo apt-get install -y spirv-tools
           command -v spirv-as
           command -v spirv-val
-      - name: Run decoder regressions
-        run: python3 -B -m unittest discover -s tests/isa -p 'test_spirv_decode.py'
-      - name: Run decoder regressions with Python assertions disabled
-        run: python3 -O -B -m unittest discover -s tests/isa -p 'test_spirv_decode.py'
+      - name: Run decoder regressions in normal and optimized Python
+        shell: bash
+        run: |
+          for optimization in 0 1; do
+            PYTHONOPTIMIZE="$optimization" python3 -B - <<'PY'
+          import sys
+          import unittest
+
+          print(f"Python optimization level: {sys.flags.optimize}", flush=True)
+          suite = unittest.defaultTestLoader.discover('tests/isa', pattern='test_spirv_decode.py')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.testsRun or result.skipped:
+              print('Decoder acceptance requires nonempty, unskipped test execution', file=sys.stderr)
+              sys.exit(1)
+          sys.exit(0 if result.wasSuccessful() else 1)
+          PY
+          done
