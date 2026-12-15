@@ -187,6 +187,13 @@ if ! printf '%s\n' "$elf_header" |
     exit 1
 fi
 
+
+if ! printf '%s\n' "$elf_header" |
+     grep -Eq '^[[:space:]]*Type:[[:space:]]*EXEC[[:space:]]+\(Executable file\)[[:space:]]*$'; then
+    echo "freestanding runtime ELF type is not executable" >&2
+    exit 1
+fi
+
 relocations=$("$readelf" -rW "$out/$image.elf")
 if printf '%s\n' "$relocations" |
    grep -Eq 'R_AARCH64_[A-Z0-9_]+'; then
