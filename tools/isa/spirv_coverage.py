@@ -270,7 +270,14 @@ def render_summary(
     for field, distribution in (("instruction_classes", top_classes), ("instruction_versions", version_counts)):
         if sum(count for _, count in distribution) != instruction_count:
             raise SpirvFormatError(f"statistics.{field} total must match statistics.instructions")
-    for stage, row in counts.items():
+    if set(counts) != set(STAGES):
+        raise SpirvFormatError("coverage must contain exactly the implementation stages")
+    for stage in STAGES:
+        row = _object(counts[stage], f"coverage {stage}")
+        if any(state not in STATES for state in row):
+            raise SpirvFormatError(f"coverage {stage} contains unknown states")
+        for count in row.values():
+            _summary_count(count, f"coverage {stage}")
         if sum(row.values()) != instruction_count:
             raise SpirvFormatError(f"coverage {stage} total must match statistics.instructions")
     raw_instructions = catalog.get("instructions")
@@ -332,9 +339,9 @@ def render_summary(
         label = "Full verification" if stage == "verification" else stage.capitalize()
         row = counts[stage]
         lines.append(
-            f"| {label} | {row['missing']} | {row['partial']} | "
-            f"{row['implemented_unverified']} | {row['verified']} | "
-            f"{row['unsupported_by_design']} |"
+            f"| {label} | {row.get('missing', 0)} | {row.get('partial', 0)} | "
+            f"{row.get('implemented_unverified', 0)} | {row.get('verified', 0)} | "
+            f"{row.get('unsupported_by_design', 0)} |"
         )
     lines.extend(
         [
