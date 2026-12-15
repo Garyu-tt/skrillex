@@ -123,7 +123,9 @@ def validate_support(
     for index, value in enumerate(raw_instructions):
         instruction = _object(value, f"catalog.instructions[{index}]")
         instruction_id = instruction.get("id")
-        if not isinstance(instruction_id, str) or instruction_id in instructions:
+        if not isinstance(instruction_id, str):
+            raise SpirvFormatError(f"catalog.instructions[{index}].id must be a string")
+        if instruction_id in instructions:
             raise SpirvFormatError(f"invalid or duplicate instruction ID {instruction_id!r}")
         opcode = instruction.get("opcode")
         if type(opcode) is not int or not 0 <= opcode <= 0xFFFF:
