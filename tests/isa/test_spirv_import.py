@@ -468,6 +468,23 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "integer or integer string"):
             _numeric_enumerant(True, "word")
 
+    def test_version_diagnostics_are_bounded(self) -> None:
+        from tools.isa.spirv_model import _version
+
+        cases = ("bad", "x" * 64, "x" * 65, "\x1b" * 4096, "\U0001f600" * 65,
+                 "1.0\n", "0.0\u202e")
+        for value in cases:
+            with self.subTest(value=value[:64]):
+                label = repr(value[:64])
+                if len(value) > 64:
+                    label += f"... ({len(value)} characters)"
+                with self.assertRaises(SpirvFormatError) as raised:
+                    _version(value, "version")
+                self.assertEqual(str(raised.exception), "version has invalid SPIR-V version " + label)
+                self.assertTrue(str(raised.exception).isprintable())
+        for value in ("None", "1.0", "12.34"):
+            self.assertEqual(_version(value, "version"), value)
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
