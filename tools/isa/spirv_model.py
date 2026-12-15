@@ -45,7 +45,11 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
-            raise SpirvFormatError(f"duplicate JSON object key: {key!r}")
+            # Bound diagnostic allocation before repr escapes untrusted input.
+            label = repr(key[:64])
+            if len(key) > 64:
+                label += f"... ({len(key)} characters)"
+            raise SpirvFormatError(f"duplicate JSON object key: {label}")
         result[key] = value
     return result
 
