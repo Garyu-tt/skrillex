@@ -402,6 +402,38 @@ class SpirvGrammarTests(unittest.TestCase):
         with self.assertRaisesRegex(SpirvFormatError, "collides"):
             normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
 
+    def test_enumerant_alias_collision_diagnostic_bounds_all_fields(self) -> None:
+        def render(value: str, limit: int, quoted: bool = False) -> str:
+            prefix = value[:limit]
+            label = repr(prefix) if quoted or not prefix.isprintable() else prefix
+            return label + (f"... ({len(value)} characters)" if len(value) > limit else "")
+
+        for char in ("a", "\n", "\U000e0001", "😀"):
+            for size in (1, 63, 64, 65, 200):
+                value = char * size
+                kind = "Synthetic" + value
+                for alias in (False, True):
+                    raw = copy.deepcopy(self.raw)
+                    raw["operand_kinds"].append({
+                        "category": "ValueEnum", "kind": kind,
+                        "enumerants": [
+                            {"enumerant": value, "value": 1},
+                            {"enumerant": "Other" if alias else value, "value": 2,
+                             "aliases": [value] if alias else []},
+                        ],
+                    })
+                    expected = (
+                        f"{render('operand kind ' + kind, 128)}: name or alias "
+                        f"{render(value, 64, True)} collides with "
+                        f"{render('spirv:enumerant:' + kind + ':1', 64)}"
+                    )
+                    with self.subTest(char=repr(char), size=size, alias=alias):
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                        self.assertEqual(str(caught.exception), expected)
+                        self.assertTrue(str(caught.exception).isprintable())
+                        str(caught.exception).encode("utf-8")
+
     def test_qualified_enumerant_index_cannot_silently_overwrite(self) -> None:
         for first_alias in (False, True):
             for second_alias in (False, True):
