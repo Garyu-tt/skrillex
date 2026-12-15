@@ -9,6 +9,7 @@ separate evidence overlay makes narrower implementation claims.
 
 from __future__ import annotations
 
+from bisect import insort
 from collections import Counter
 from itertools import chain
 import hashlib
@@ -190,20 +191,30 @@ def _check_keys(
     if any(not isinstance(key, str) for key in value):
         raise SpirvFormatError(f"{where} must contain only string keys")
     missing = sorted(required - value.keys())
-    unexpected = sorted(value.keys() - required - optional)
     if missing:
         raise SpirvFormatError(f"{where} is missing fields: {', '.join(missing)}")
+    # Keep only the first eight keys in lexical order, not a copy of all keys.
+    unexpected: list[str] = []
+    unexpected_count = 0
+    for key in value:
+        if key in required or key in optional:
+            continue
+        unexpected_count += 1
+        if len(unexpected) < 8 or key < unexpected[-1]:
+            insort(unexpected, key)
+            if len(unexpected) > 8:
+                unexpected.pop()
     if unexpected:
         # Limit both the number of labels and each label before rendering it.
         labels = []
-        for key in unexpected[:8]:
+        for key in unexpected:
             prefix = key[:64]
             label = prefix if prefix and prefix.isprintable() else repr(prefix)
             if len(key) > 64:
                 label += f"... ({len(key)} characters)"
             labels.append(label)
-        if len(unexpected) > 8:
-            labels.append(f"... ({len(unexpected) - 8} more fields)")
+        if unexpected_count > 8:
+            labels.append(f"... ({unexpected_count - 8} more fields)")
         raise SpirvFormatError(f"{where} has unexpected fields: {', '.join(labels)}")
 
 
