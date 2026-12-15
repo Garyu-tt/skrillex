@@ -247,6 +247,30 @@ class SpirvGrammarTests(unittest.TestCase):
         self.assertIsNot(result["source"], source)
         self.assertIn("\U0001f600".encode("utf-8"), canonical_json_bytes(result))
 
+    def test_source_lock_name_diagnostic_is_bounded_before_io(self) -> None:
+        from unittest.mock import patch
+
+        values = ["", "other", "\ud800", "x\nline"]
+        values.extend(char * size for char in ("a", "\n", "\U000e0001", "😀")
+                      for size in (63, 64, 65, 200))
+        values.extend([None, True, 1, ["x" * 20000], {"bad": "x" * 20000}])
+        for value in values:
+            with self.subTest(value_type=type(value).__name__,
+                              size=len(value) if isinstance(value, str) else None):
+                with patch.object(Path, "is_file", side_effect=AssertionError("unexpected IO")):
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        build_catalog(Path("unused"), {**self.source, "name": value})
+                if isinstance(value, str):
+                    expected = repr(value[:64])
+                    if len(value) > 64:
+                        expected += f"... ({len(value)} characters)"
+                else:
+                    expected = "(expected string)"
+                message = str(caught.exception)
+                self.assertEqual(message, "source lock: unsupported source name " + expected)
+                self.assertTrue(message.isprintable())
+                message.encode("utf-8")
+
     def test_direct_source_lock_rejects_invalid_unicode_before_io(self) -> None:
         from unittest.mock import patch
 
@@ -1464,6 +1488,38 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         result = subprocess.run(args + [str(output)], capture_output=True, timeout=15)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(output.read_bytes(), expected)
+
+    def test_coverage_invalid_state_diagnostic_is_bounded(self) -> None:
+        stages = ("decode", "validation", "semantics", "translation", "verification")
+        cases = [("ordinary-invalid", repr("ordinary-invalid")), ("", "''")]
+        for char in ("a", "\n", "\U000e0001", "😀"):
+            for size in (63, 64, 65, 200):
+                value = char * size
+                expected = repr(value[:64])
+                if size > 64:
+                    expected += f"... ({size} characters)"
+                cases.append((value, expected))
+        cases.extend((value, f"<{type(value).__name__}>") for value in (
+            None, True, 1, 1.5, ["x" * 10000], {"secret": "x" * 10000},
+        ))
+        support = empty_support(str(self.source["grammar_sha256"]))
+        claim = {stage: missing_stage() for stage in stages}
+        support["forms"] = {"spirv:opcode:5": claim}
+        baseline = validate_support(self.catalog, support, REPO_ROOT)
+        for stage in stages:
+            for index, (value, expected) in enumerate(cases):
+                with self.subTest(stage=stage, case=index):
+                    claim[stage] = {"state": value, "evidence": None}
+                    try:
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            validate_support(self.catalog, support, REPO_ROOT)
+                        self.assertEqual(str(caught.exception),
+                                         f"spirv:opcode:5.{stage}: invalid state {expected}")
+                        self.assertTrue(str(caught.exception).isprintable())
+                        str(caught.exception).encode("utf-8")
+                    finally:
+                        claim[stage] = missing_stage()
+                    self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), baseline)
 
     def test_unknown_opcode_claim_is_rejected(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
