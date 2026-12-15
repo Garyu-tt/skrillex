@@ -765,6 +765,51 @@ class SpirvOutputBudgetTests(unittest.TestCase):
             self.assertEqual(len(json.loads(output.getvalue())["instructions"]), 100)
 
 
+
+    @unittest.skipUnless(hasattr(sys, "set_int_max_str_digits"),
+                         "requires Python integer conversion limit")
+    def test_cli_strict_catalog_refusal_before_module_read(self):
+        old_limit = sys.get_int_max_str_digits()
+        try:
+            sys.set_int_max_str_digits(640)
+            with TemporaryDirectory() as work:
+                root = Path(work)
+                catalog, binary = root / "catalog.json", root / "module.spv"
+                valid = b'{"instructions":[]}'
+                binary_data = module()
+                binary.write_bytes(binary_data)
+                args = ["--catalog", str(catalog), str(binary)]
+                for raw, reason in (
+                    (b'{"instructions":[],"x":' + b"9" * 641 + b"}", "invalid JSON numeric value"),
+                    (b'{"instructions":[],"x":-' + b"9" * 641 + b"}", "invalid JSON numeric value"),
+                    (b'{"instructions":[],"x":1e999}', "non-finite JSON numeric value"),
+                    (b'{"instructions":[],"x":NaN}', "non-standard JSON constant"),
+                    (br'{"instructions":[],"x":"\ud800"}', "unpaired JSON Unicode surrogate"),
+                    (b'{"instructions":[],"instructions":[]}', "duplicate JSON object key"),
+                    (b'{"instructions":[],"x":"\xff"}', "grammar is not UTF-8"),
+                    (b'{"instructions":[],}', "invalid JSON:"),
+                ):
+                    with self.subTest(reason=reason):
+                        catalog.write_bytes(raw)
+                        out, err = io.StringIO(), io.StringIO()
+                        with patch("tools.isa.spirv_decode._read_input", wraps=_read_input) as reader:
+                            with redirect_stdout(out), redirect_stderr(err):
+                                self.assertEqual(main(args), 1)
+                        self.assertEqual([call.args[0] for call in reader.call_args_list], [catalog])
+                        self.assertEqual(out.getvalue(), "")
+                        self.assertIn(reason, err.getvalue())
+                        self.assertEqual(catalog.read_bytes(), raw)
+                        self.assertEqual(binary.read_bytes(), binary_data)
+                        catalog.write_bytes(valid)
+                        out, err = io.StringIO(), io.StringIO()
+                        with redirect_stdout(out), redirect_stderr(err):
+                            self.assertEqual(main(args), 0)
+                        self.assertEqual(err.getvalue(), "")
+                        self.assertEqual(json.loads(out.getvalue())["instructions"], [])
+        finally:
+            sys.set_int_max_str_digits(old_limit)
+
+
 class SpirvLazyEncodingTests(unittest.TestCase):
     def test_matches_eager_serialization(self):
         for count in (0, 1, 100):
