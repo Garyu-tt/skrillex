@@ -1794,5 +1794,59 @@ class JsonStreamCleanupTests(unittest.TestCase):
                     self.assertEqual(model.load_json(path), {"x": 1})
 
 
+    def test_json_late_snapshot_failure_preserves_primary(self) -> None:
+        import errno
+        import os
+        from unittest.mock import patch
+        from tools.isa import spirv_model as model
+
+        for phase in ("finished", "pathname"):
+            for dual in (False, True):
+                with self.subTest(phase=phase, dual=dual), tempfile.TemporaryDirectory() as root:
+                    path = Path(root) / "input.json"
+                    payload = b'{"x":1}'
+                    path.write_bytes(payload)
+                    primary = OSError(errno.EIO, "injected late snapshot failure")
+                    real_stat, real_fstat, real_close = Path.stat, os.fstat, os.close
+                    path_calls, fd_calls, closed = [], [], []
+
+                    def stat_path(target, *args, **kwargs):
+                        if target == path:
+                            path_calls.append(target)
+                            if phase == "pathname" and len(path_calls) == 2:
+                                raise primary
+                        return real_stat(target, *args, **kwargs)
+
+                    def fstat_fd(fd):
+                        fd_calls.append(fd)
+                        if phase == "finished" and len(fd_calls) == 2:
+                            raise primary
+                        return real_fstat(fd)
+
+                    def close_fd(fd):
+                        real_close(fd)
+                        closed.append(fd)
+                        if dual:
+                            raise OSError(errno.EIO, "injected descriptor cleanup failure")
+
+                    with patch.object(Path, "stat", stat_path), patch.object(os, "fstat", fstat_fd), patch.object(
+                        os, "close", close_fd
+                    ), patch.object(model, "parse_json_bytes") as parser:
+                        with self.assertRaisesRegex(model.SpirvFormatError, "injected late snapshot failure") as error:
+                            model.load_json(path)
+                        self.assertIs(error.exception.__cause__, primary)
+                        self.assertEqual("JSON descriptor cleanup failed" in str(error.exception), dual)
+                        parser.assert_not_called()
+                    self.assertEqual(len(path_calls), 2 if phase == "pathname" else 1)
+                    self.assertEqual(len(fd_calls), 2)
+                    self.assertEqual(closed, [fd_calls[0]])
+                    self.assertEqual(fd_calls[0], fd_calls[1])
+                    with self.assertRaises(OSError) as error:
+                        real_fstat(closed[0])
+                    self.assertEqual(error.exception.errno, errno.EBADF)
+                    self.assertEqual(path.read_bytes(), payload)
+                    self.assertEqual(model.load_json(path), {"x": 1})
+
+
 if __name__ == "__main__":
     unittest.main()
