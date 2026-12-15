@@ -1626,6 +1626,40 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
                 counts = validate_support(self.catalog, support, REPO_ROOT)
                 self.assertEqual(counts["decode"][state], 1)
 
+    def test_support_unexpected_field_diagnostics_are_bounded(self) -> None:
+        names = ["", "a\n", "b" * 65, "c\ud800", "d", "e", "f", "g", "h", "i"]
+        rendered = ["''", "'a\\n'", "b" * 64 + "... (65 characters)",
+                    "'c\\ud800'", "d", "e", "f", "g", "... (2 more fields)"]
+        for level, context in (
+            ("top", "support overlay has unexpected fields"),
+            ("claim", "spirv:opcode:5: unexpected support fields"),
+            ("stage", "spirv:opcode:5.decode: unexpected fields"),
+        ):
+            for keys, suffix in (
+                (names, ", ".join(rendered)),
+                (names[::-1], ", ".join(rendered)),
+                (names[::2] + names[1::2], ", ".join(rendered)),
+                (["bad"], "bad"),
+                ([None], "expected string keys"),
+                ([1], "expected string keys"),
+                ([("x",)], "expected string keys"),
+            ):
+                with self.subTest(level=level, keys=keys):
+                    support = empty_support(str(self.source["grammar_sha256"]))
+                    claim = {stage: missing_stage() for stage in
+                             ("decode", "validation", "semantics", "translation", "verification")}
+                    support["forms"] = {"spirv:opcode:5": claim}
+                    target = {"top": support, "claim": claim, "stage": claim["decode"]}[level]
+                    target.update(dict.fromkeys(keys))
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        validate_support(self.catalog, support, REPO_ROOT)
+                    self.assertEqual(str(caught.exception), context + ": " + suffix)
+                    self.assertTrue(str(caught.exception).isprintable())
+                    str(caught.exception).encode("utf-8")
+            support = empty_support(str(self.source["grammar_sha256"]))
+            counts = validate_support(self.catalog, support, REPO_ROOT)
+            self.assertEqual(counts["decode"]["missing"], len(self.catalog["instructions"]))
+
     def test_evidence_path_diagnostics_are_bounded(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory).resolve()
