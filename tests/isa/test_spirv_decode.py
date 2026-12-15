@@ -613,5 +613,43 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertEqual(_read_input(path, len(original), kind), original)
 
 
+    def test_input_reader_preserves_primary_and_cleanup_errors(self):
+        for kind in ("catalog", "module"):
+            for mode in ("read", "close", "both"):
+                with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abcd"
+                    path.write_bytes(original)
+                    close = os.close
+                    descriptors = []
+
+                    def fail_close(fd):
+                        descriptors.append(fd)
+                        close(fd)
+                        if mode != "read":
+                            raise OSError("injected descriptor cleanup failure")
+
+                    with patch.object(os, "close", side_effect=fail_close):
+                        if mode == "close":
+                            with self.assertRaisesRegex(OSError, "injected descriptor cleanup failure"):
+                                _read_input(path, len(original), kind)
+                        else:
+                            with patch.object(os, "fdopen", side_effect=OSError("injected stream acquisition failure")):
+                                if mode == "both":
+                                    with self.assertRaisesRegex(
+                                            SpirvFormatError,
+                                            "injected stream acquisition failure.*injected descriptor cleanup failure") as error:
+                                        _read_input(path, len(original), kind)
+                                    self.assertIsInstance(error.exception.__cause__, OSError)
+                                else:
+                                    with self.assertRaisesRegex(OSError, "injected stream acquisition failure"):
+                                        _read_input(path, len(original), kind)
+                    self.assertEqual(len(descriptors), 1)
+                    with self.assertRaises(OSError):
+                        os.fstat(descriptors[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
