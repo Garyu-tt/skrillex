@@ -170,6 +170,7 @@ python3 - "$out" "$image" "$variant" "$publish" <<'PY'
 from hashlib import sha256
 from pathlib import Path
 import os
+import stat
 import sys
 
 out = Path(sys.argv[1])
@@ -191,7 +192,16 @@ prefix = "" if variant == "standard" else f"variant {variant}\n"
 )
 publish = Path(sys.argv[4])
 # Each replacement is on the same filesystem; the receipt is published last.
-for name in (f"{image}.elf", f"{image}.map", f"{image}.bin", receipt):
+names = (f"{image}.elf", f"{image}.map", f"{image}.bin", receipt)
+for name in names:
+    destination = publish / name
+    try:
+        mode = destination.lstat().st_mode
+    except FileNotFoundError:
+        continue
+    if not stat.S_ISREG(mode):
+        raise SystemExit(f"nonregular runtime publication destination: {destination}")
+for name in names:
     os.replace(out / name, publish / name)
 print(f"image-bytes {len(raw)}")
 print(f"image-sha256 {digest}")
