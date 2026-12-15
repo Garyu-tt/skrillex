@@ -144,6 +144,9 @@ case "${0##*/}" in
       -hW:header-missing) echo '  Machine: AArch64' ;;
       -hW:header-machine) echo '  Machine: Advanced Micro Devices X86-64'; echo '  Entry point address: 0x0' ;;
       -hW:header-machine-missing) echo '  Entry point address: 0x0' ;;
+      -hW:header-machine-suffix) echo '  Machine: AArch64-invalid'; echo '  Entry point address: 0x0' ;;
+      -hW:header-machine-prefix) echo '  Machine: not-AArch64'; echo '  Entry point address: 0x0' ;;
+      -hW:header-machine-label) echo '  NotMachine: AArch64'; echo '  Entry point address: 0x0' ;;
       -hW:header-nonzero) echo '  Machine: AArch64'; echo '  Entry point address: 0x4' ;;
       -hW:*) echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -rW:relocation-error) exit 7 ;;
@@ -162,6 +165,8 @@ esac
                           'local-entry': 3, 'local-decoy': 3,
                           'header-error': 4, 'header-missing': 4, 'header-nonzero': 4,
                           'header-machine': 4, 'header-machine-missing': 4,
+                          'header-machine-suffix': 4, 'header-machine-prefix': 4,
+                          'header-machine-label': 4,
                           'relocation-error': 5, 'relocation': 5, 'valid': 6}
             for name in ('cc', 'nm', 'readelf', 'objcopy'):
                 tool = directory / name
@@ -171,7 +176,9 @@ esac
                              'relocation-error', 'undefined', 'allocator',
                              'optimizer', 'bad-entry', 'local-entry', 'local-decoy',
                              'header-error', 'header-missing', 'header-nonzero',
-                             'header-machine', 'header-machine-missing', 'relocation', 'valid'):
+                             'header-machine', 'header-machine-missing',
+                             'header-machine-suffix', 'header-machine-prefix',
+                             'header-machine-label', 'relocation', 'valid'):
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
                     log.write_text('')
@@ -192,6 +199,11 @@ esac
                         self.assertNotEqual(result.returncode, 0, result.stdout)
                         self.assertFalse(raw.exists())
                         self.assertFalse(receipt.exists())
+                        if scenario.startswith('header-machine'):
+                            self.assertIn('freestanding runtime ELF machine is not AArch64',
+                                          result.stderr)
+                            self.assertEqual(list(out.iterdir()), [])
+                            self.assertNotIn('image-sha256', result.stdout)
 
 
 class LinuxDirectSourceArgvTest(unittest.TestCase):
