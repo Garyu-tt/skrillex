@@ -388,7 +388,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         catalog = _object(load_json(args.catalog), "catalog")
         support = _object(load_json(args.support), "support")
-        counts = validate_support(catalog, support, args.repo_root.resolve())
+        try:
+            repo_root = args.repo_root.resolve()
+        except RuntimeError as error:
+            raise SpirvFormatError("SPIR-V coverage repository root cannot be resolved") from error
+        counts = validate_support(catalog, support, repo_root)
         rendered = render_summary(catalog, support, counts).encode("utf-8")
         target = args.check or args.output
         assert target is not None
