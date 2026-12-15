@@ -211,6 +211,30 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(parse_json_bytes(canonical_json_bytes(value), "roundtrip.json"), expected)
 
 
+
+    def test_decoded_json_key_identity_is_scoped_to_each_object(self) -> None:
+        pairs = (
+            (b'"x"', br'"\u0078"'),
+            (b'"/"', br'"\/"'),
+            (br'"\n"', br'"\u000a"'),
+            ('"é"'.encode("utf-8"), br'"\u00e9"'),
+            ('"😀"'.encode("utf-8"), br'"\ud83d\ude00"'),
+        )
+        for first, second in pairs:
+            for a, b in ((first, second), (second, first)):
+                same = b'{' + a + b':1,' + b + b':2}'
+                for data in (same, b'[' + same + b']', b'{"outer":' + same + b'}'):
+                    with self.subTest(data=data):
+                        with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
+                            parse_json_bytes(data, "duplicate.json")
+                separate = b'[{' + a + b':1},{' + b + b':2}]'
+                value = parse_json_bytes(separate, "valid.json")
+                self.assertEqual(list(value[0]), list(value[1]))
+                self.assertEqual(list(value[0].values()), [1])
+                self.assertEqual(list(value[1].values()), [2])
+        self.assertEqual(parse_json_bytes(br'{"\u00e9":1,"e\u0301":2}', "distinct.json"),
+                         {"é": 1, "e\u0301": 2})
+
     def test_json_loader_enforces_byte_budget_even_after_descriptor_stat(self) -> None:
         import os
         from types import SimpleNamespace
