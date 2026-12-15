@@ -224,7 +224,15 @@ def _string_list(value: object, where: str) -> list[str]:
     result = [_require_string(item, f"{where}[{index}]") for index, item in enumerate(items)]
     duplicates = sorted(name for name, count in Counter(result).items() if count > 1)
     if duplicates:
-        rendered = [name if name.isprintable() else repr(name) for name in duplicates]
+        rendered = []
+        for name in duplicates[:8]:
+            prefix = name[:64]
+            label = prefix if prefix.isprintable() else repr(prefix)
+            if len(name) > 64:
+                label += f"... ({len(name)} characters)"
+            rendered.append(label)
+        if len(duplicates) > 8:
+            rendered.append(f"... ({len(duplicates) - 8} more values)")
         raise SpirvFormatError(f"{where} contains duplicates: {', '.join(rendered)}")
     return result
 
