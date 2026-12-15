@@ -1626,6 +1626,41 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
                 counts = validate_support(self.catalog, support, REPO_ROOT)
                 self.assertEqual(counts["decode"][state], 1)
 
+    def test_evidence_path_diagnostics_are_bounded(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            (root / "valid.txt").write_text("evidence", encoding="utf-8")
+            cases = [("missing.txt", "does not exist"),
+                     ("../outside.txt", "escapes the repository")]
+            for size in (63, 64, 65, 200):
+                name = "x" * size
+                cases.extend([(name, "does not exist"),
+                              ("../" + name, "escapes the repository"),
+                              (str(root / name), "does not exist")])
+            cases.append((str(root / ("x\n" + "y" * 200)), "does not exist"))
+            support = empty_support(str(self.source["grammar_sha256"]))
+            claim = {stage: missing_stage() for stage in
+                     ("validation", "semantics", "translation", "verification")}
+            support["forms"] = {"spirv:opcode:5": claim}
+            for kind in ("test", "code"):
+                for relative, reason in cases:
+                    with self.subTest(kind=kind, path_length=len(relative), reason=reason):
+                        prefix = relative[:64]
+                        label = prefix if prefix.isprintable() else repr(prefix)
+                        if len(relative) > 64:
+                            label += f"... ({len(relative)} characters)"
+                        claim["decode"] = {"state": "partial",
+                                           "evidence": [kind + ":" + relative + "::fixture"]}
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            validate_support(self.catalog, support, root)
+                        message = str(caught.exception)
+                        self.assertEqual(message, f"spirv:opcode:5.decode: evidence path {reason}: {label}")
+                        self.assertTrue(message.isprintable())
+                        message.encode("utf-8")
+                claim["decode"] = {"state": "partial", "evidence": [kind + ":valid.txt"]}
+                counts = validate_support(self.catalog, support, root)
+                self.assertEqual(counts["decode"]["partial"], 1)
+
     def test_evidence_path_cannot_escape_repository(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {
