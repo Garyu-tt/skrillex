@@ -639,11 +639,41 @@ class SpirvGrammarTests(unittest.TestCase):
 
             path.write_bytes(b"{}" + b" " * 31)
             # Both metadata snapshots agree; only the real read reveals the overflow.
+            fdopen, close = os.fdopen, os.close
+            reads, acquired, closed = [], [], []
+
+            class ReadWitness:
+                def __init__(self, fd, *args, **kwargs):
+                    acquired.append(fd)
+                    self.stream = fdopen(fd, *args, **kwargs)
+
+                def __enter__(self):
+                    self.stream.__enter__()
+                    return self
+
+                def read(self, size=-1):
+                    reads.append(size)
+                    return self.stream.read(size)
+
+                def __exit__(self, *args):
+                    return self.stream.__exit__(*args)
+
+            def close_witness(fd):
+                closed.append(fd)
+                close(fd)
+
             with patch.object(Path, "stat", stale_path), patch(
                 "tools.isa.spirv_model.os.fstat", side_effect=stale_size
+            ), patch.object(os, "fdopen", side_effect=ReadWitness), patch.object(
+                os, "close", side_effect=close_witness
             ):
                 with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
                     load_json(path)
+            self.assertEqual(reads, [33])
+            self.assertEqual(len(acquired), 1)
+            self.assertEqual(closed, acquired)
+            with self.assertRaises(OSError):
+                original(acquired[0])
             self.assertEqual(path.read_bytes(), b"{}" + b" " * 31)
             path.write_bytes(b"{}")
             self.assertEqual(load_json(path), {})
