@@ -131,8 +131,8 @@ case "${0##*/}" in
   nm) case "$1:$SCENARIO" in
       -u:undefined-error|-a:symbol-error) exit 7 ;;
       -u:undefined) echo ' U missing' ;;
-      -a:allocator) echo '00000000 T malloc' ;;
-      -a:optimizer) echo '00000000 T skr_usir_fold_constants' ;;
+      -a:allocator) echo '00000000 T _start'; echo '00000004 T malloc' ;;
+      -a:optimizer) echo '00000000 T _start'; echo '00000004 T skr_usir_fold_constants' ;;
       -a:symbol-empty) : ;;
       -a:symbol-unknown) echo 'unrecognized output' ;;
       -a:symbol-local) echo '00000000 t _start' ;;
@@ -209,7 +209,7 @@ esac
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
                     previous = {}
-                    if scenario.startswith(('header-type', 'relocation', 'symbol-')):
+                    if scenario in ('allocator', 'optimizer') or scenario.startswith(('header-type', 'relocation', 'symbol-')):
                         out.mkdir()
                         for name in ('linux-direct-elf4.elf', 'linux-direct-elf4.map',
                                      'linux-direct-elf4.bin', 'SHA256SUMS.linux-direct.txt'):
@@ -241,6 +241,10 @@ esac
                             self.assertFalse(raw.exists())
                             self.assertFalse(receipt.exists())
                         self.assertNotIn('image-sha256 ', result.stdout)
+                        if scenario == 'allocator':
+                            self.assertIn('retained an allocator or hosted-libc symbol', result.stderr)
+                        if scenario == 'optimizer':
+                            self.assertIn('retained a prepared or optimizer symbol', result.stderr)
                         if scenario in ('symbol-empty', 'symbol-unknown', 'symbol-local', 'symbol-offset'):
                             self.assertIn('lacks complete symbol evidence', result.stderr)
                         if scenario in ('header-class', 'header-class-missing'):
