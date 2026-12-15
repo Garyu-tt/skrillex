@@ -13,9 +13,9 @@ from pathlib import Path
 import sys
 
 try:
-    from .spirv_model import SpirvFormatError, _diagnostic_label, load_json, require_source_lock
+    from .spirv_model import SpirvFormatError, _diagnostic_label, _require_string, _version, load_json, require_source_lock
 except ImportError:  # Direct execution: python tools/isa/spirv_coverage.py
-    from spirv_model import SpirvFormatError, _diagnostic_label, load_json, require_source_lock  # type: ignore[no-redef]
+    from spirv_model import SpirvFormatError, _diagnostic_label, _require_string, _version, load_json, require_source_lock  # type: ignore[no-redef]
 
 
 STAGES = ("decode", "validation", "semantics", "translation", "verification")
@@ -273,12 +273,18 @@ def render_summary(
     for stage, row in counts.items():
         if sum(row.values()) != instruction_count:
             raise SpirvFormatError(f"coverage {stage} total must match statistics.instructions")
-    raw_instructions = catalog["instructions"]
-    for field, key, distribution in (
-        ("instruction_classes", "class", classes),
-        ("instruction_versions", "version", versions),
+    raw_instructions = catalog.get("instructions")
+    if not isinstance(raw_instructions, list):
+        raise SpirvFormatError("catalog.instructions must be an array")
+    for field, key, distribution, normalize in (
+        ("instruction_classes", "class", classes, _require_string),
+        ("instruction_versions", "version", versions, _version),
     ):
-        expected = Counter(str(item[key]) for item in raw_instructions)
+        expected = Counter()
+        for index, value in enumerate(raw_instructions):
+            where = f"catalog.instructions[{index}]"
+            item = _object(value, where)
+            expected[normalize(item.get(key), f"{where}.{key}")] += 1
         if dict(distribution) != dict(expected):
             raise SpirvFormatError(f"statistics.{field} must match catalog instructions")
     lines = [
