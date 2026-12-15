@@ -182,6 +182,11 @@ if ! printf '%s\n' "$elf_header" |
     exit 1
 fi
 if ! printf '%s\n' "$elf_header" |
+     grep -Eq '^[[:space:]]*Type:[[:space:]]*EXEC[[:space:]]+\(Executable file\)[[:space:]]*$'; then
+    echo "freestanding runtime ELF type is not executable" >&2
+    exit 1
+fi
+if ! printf '%s\n' "$elf_header" |
      grep -Eq '^[[:space:]]*Entry point address:[[:space:]]*0x0+[[:space:]]*$'; then
     echo "freestanding runtime ELF header entry is not fixed at offset zero" >&2
     exit 1
