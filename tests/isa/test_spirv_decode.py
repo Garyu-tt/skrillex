@@ -174,6 +174,61 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), original)
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
+    def test_read_error_propagation_is_not_stream_cleanup_failure(self):
+        for kind in ("catalog", "module"):
+            for descriptor_failure in (False, True):
+                with self.subTest(kind=kind, descriptor_failure=descriptor_failure), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abcd"
+                    path.write_bytes(original)
+                    fdopen, close = os.fdopen, os.close
+                    primary = OSError("injected read failure")
+                    acquired, closed, exited, requests = [], [], [], []
+
+                    class InterruptedRead:
+                        def __init__(self, fd, *args, **kwargs):
+                            acquired.append(fd)
+                            self.stream = fdopen(fd, *args, **kwargs)
+
+                        def __enter__(self):
+                            return self
+
+                        def read(self, count):
+                            requests.append(count)
+                            raise primary
+
+                        def __exit__(self, exc_type, exc, tb):
+                            exited.append(exc)
+                            self.stream.close()
+                            return False
+
+                    def close_descriptor(fd):
+                        closed.append(fd)
+                        close(fd)
+                        if descriptor_failure:
+                            raise OSError("injected descriptor cleanup failure")
+
+                    with patch.object(os, "fdopen", side_effect=InterruptedRead), \
+                            patch.object(os, "close", side_effect=close_descriptor):
+                        if descriptor_failure:
+                            with self.assertRaises(SpirvFormatError) as error:
+                                _read_input(path, len(original), kind)
+                            self.assertEqual(str(error.exception),
+                                             f"SPIR-V {kind}: injected read failure; descriptor cleanup failed: injected descriptor cleanup failure")
+                            self.assertIs(error.exception.__cause__, primary)
+                        else:
+                            with self.assertRaises(OSError) as error:
+                                _read_input(path, len(original), kind)
+                            self.assertIs(error.exception, primary)
+                    self.assertEqual(requests, [len(original) + 1])
+                    self.assertEqual(exited, [primary])
+                    self.assertEqual(len(acquired), 1)
+                    self.assertEqual(closed, acquired)
+                    with self.assertRaises(OSError):
+                        os.fstat(acquired[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
     def test_simultaneous_read_stream_and_descriptor_failures(self):
         for kind in ("catalog", "module"):
             for descriptor_failure in (False, True):
