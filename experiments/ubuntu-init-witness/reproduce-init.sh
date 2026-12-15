@@ -4,10 +4,20 @@ if [ "$#" -ne 4 ]; then
     echo "usage: $0 SOURCE_DIRECTORY INPUTS_DIRECTORY SNAPSHOT RESULTS_DIRECTORY" >&2
     exit 2
 fi
-src=$(cd "$1"; pwd -P)
-inputs=$(cd "$2"; pwd -P)
-snapshot=$(realpath "$3")
-out=$(realpath -m "$4")
+src=$(CDPATH= cd -- "$1" && pwd -P)
+inputs=$(CDPATH= cd -- "$2" && pwd -P)
+snapshot=$(realpath -e -- "$3")
+out=$(realpath -m -- "$4")
+commit=$(git -C "$src" rev-parse HEAD)
+[ "$commit" = aa5d3d7818b006df47593e1ffb6346739e8af259 ] &&
+git -C "$src" diff --quiet HEAD || { echo 'Source digest mismatch' >&2; exit 4; }
+# A clean tracked diff alone permits stale ignored build objects and untracked sources.
+source_status=$(git -C "$src" status --porcelain=v1 --untracked-files=all --ignored)
+[ -z "$source_status" ] || { echo 'Source checkout must be fresh (including ignored files)' >&2; exit 4; }
+
+case "$out/" in
+    "$src/"*) echo 'Results must be outside the source checkout' >&2; exit 2 ;;
+esac
 mkdir "$out"
 (
     cd "$inputs"
@@ -16,9 +26,6 @@ mkdir "$out"
 expected=$(awk 'NR==1{print $1}' "$src/evidence/CHECKPOINT-SHA256SUMS")
 actual=$(sha256sum "$snapshot" | awk '{print $1}')
 [ "$expected" = "$actual" ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
-commit=$(git -C "$src" rev-parse HEAD)
-[ "$commit" = aa5d3d7818b006df47593e1ffb6346739e8af259 ] &&
-git -C "$src" diff --quiet HEAD || { echo 'Source digest mismatch' >&2; exit 4; }
 flags='-O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87 -DSKR_DIAGNOSTIC_TRAMPOLINE_RAM -DSKR_DIAGNOSTIC_LONG_REPLAY -DSKR_DIAGNOSTIC_SAMPLE_LATE -DSKR_DIAGNOSTIC_LATE_PIT_DIVISOR=8 -DSKR_DIAGNOSTIC_UART_TX_IRQ'
 make -C "$src" -j3 BUILD_DIR=diagnostic-build CFLAGS="$flags" diagnostic-build/linux-replay > "$out/build.log" 2>&1
 rc=0
