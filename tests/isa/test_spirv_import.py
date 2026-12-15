@@ -391,6 +391,23 @@ class SpirvGrammarTests(unittest.TestCase):
             _check_keys({1: 2}, set(), set(), "grammar")
 
 
+    def test_unexpected_field_diagnostics_keep_lexical_prefix_for_wide_object(self) -> None:
+        from tools.isa.spirv_model import _check_keys
+
+        keys = [f"key{i:05}" for i in range(50_000)]
+        expected = ("grammar has unexpected fields: " + ", ".join(keys[:8])
+                    + ", ... (49992 more fields)")
+        for ordered in (keys, reversed(keys)):
+            value = {"required": 1, "optional": 2, **dict.fromkeys(ordered, 0)}
+            with self.assertRaises(SpirvFormatError) as raised:
+                _check_keys(value, {"required"}, {"optional"}, "grammar")
+            self.assertEqual(str(raised.exception), expected)
+            with self.assertRaisesRegex(SpirvFormatError, "missing fields: absent$"):
+                _check_keys(value, {"absent"}, {"optional"}, "grammar")
+            value[1] = 0
+            with self.assertRaisesRegex(SpirvFormatError, "only string keys"):
+                _check_keys(value, {"absent"}, {"optional"}, "grammar")
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
