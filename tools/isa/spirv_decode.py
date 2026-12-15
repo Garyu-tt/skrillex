@@ -128,6 +128,10 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
         if (after.st_size, after.st_mtime_ns, after.st_ctime_ns) != (
                 opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns):
             raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
+        final = path.stat()
+        if (not stat.S_ISREG(final.st_mode)
+                or (final.st_dev, final.st_ino) != (initial.st_dev, initial.st_ino)):
+            raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
         return data
     finally:
         os.close(fd)
