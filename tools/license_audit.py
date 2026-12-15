@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 import sys
@@ -12,7 +13,12 @@ SPDX = re.compile(r"SPDX-License-Identifier:\s*([^\r\n*<>]+)")
 NOTICE = re.compile(r"(?im)^.*(?:copyright\b|\(c\)\s*\d{4}).*$")
 
 def git(*args):
-    return subprocess.check_output(["git", "--no-replace-objects", *args])
+    # Explicit literal pathspecs must not inherit ambient pathspec defaults.
+    pathspec_defaults = {"GIT_LITERAL_PATHSPECS", "GIT_GLOB_PATHSPECS",
+                         "GIT_NOGLOB_PATHSPECS", "GIT_ICASE_PATHSPECS"}
+    env = {key: value for key, value in os.environ.items()
+           if key.upper() not in pathspec_defaults}
+    return subprocess.check_output(["git", "--no-replace-objects", *args], env=env)
 
 def audit(ref):
     # ls-tree and log pathspecs are relative to Git's working directory.
@@ -25,7 +31,8 @@ def audit(ref):
     if repo_git("rev-parse", "--is-shallow-repository").strip() != b"false":
         raise ValueError("shallow repository: fetch complete history before auditing")
 
-    commit = repo_git("rev-parse", "--verify", ref + "^{commit}").decode().strip()
+    # Preserve the main branch's MSYS-compatible commit peel.
+    commit = repo_git("rev-parse", "--verify", "--end-of-options", ref + "^0").decode().strip()
     raw = repo_git("ls-tree", "-r", "-z", commit)
     result = []
     for entry in raw.split(b"\0"):
@@ -54,9 +61,9 @@ def audit(ref):
             # Use raw commit author fields: mailmap files/config may belong to
             # a different revision or an uncommitted working tree.
             # Pin Git output to the encoding used by the decoder below.
-            authors = repo_git("--literal-pathspecs", "log", "--follow", "--root", "--encoding=UTF-8", "--no-show-signature",
+            authors = repo_git("log", "--follow", "--root", "--encoding=UTF-8", "--no-show-signature",
                           "--format=%an <%ae>",
-                          commit, "--", path)
+                          commit, "--", ":(literal)" + path)
             record["git_authors"] = sorted(set(authors.decode(
                 "utf-8", "replace").split("\n")[:-1]))
         result.append(record)
