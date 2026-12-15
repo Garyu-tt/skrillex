@@ -123,7 +123,7 @@ class LinuxDirectInspectorFailureTest(unittest.TestCase):
             stub.write_text('''#!/bin/sh
 case "${0##*/}" in
   cc) for arg do
-        case "$arg" in -Wl,-Map,*) : > "${arg#-Wl,-Map,}";; esac
+        case "$arg" in -Map=*) : > "${arg#-Map=}";; esac
         last=$arg
       done
       : > "$last" ;;
@@ -174,7 +174,7 @@ class LinuxDirectSourceArgvTest(unittest.TestCase):
     def test_native_paths_are_separate_compiler_arguments(self):
         with tempfile.TemporaryDirectory() as path:
             directory = Path(path)
-            repo = directory / 'checkout [with space]'
+            repo = directory / 'checkout, [with space]'
             script = repo / 'tools/exoboot/build_linux_direct_runtime.sh'
             script.parent.mkdir(parents=True)
             script.write_bytes((ROOT / 'tools/exoboot/build_linux_direct_runtime.sh').read_bytes())
@@ -189,7 +189,7 @@ exit 73
                             'cache-native-fixed'):
                 with self.subTest(variant=variant):
                     result = subprocess.run(
-                        ['sh', str(script), str(directory / 'out'), variant],
+                        ['sh', str(script), str(directory / 'out, [with space]'), variant],
                         env={**os.environ, 'CC': str(stub), 'CPPFLAGS': '',
                              'ARG_LOG': str(log)}, capture_output=True,
                         text=True, timeout=10, check=False)
@@ -202,6 +202,14 @@ exit 73
                     self.assertEqual(actual, expected if variant.startswith('cache-native') else [])
                     self.assertIn(str(repo / 'source/usir.c'), args)
                     self.assertIn(str(repo / 'source/block_cache.c'), args)
+                    maps = [arg for arg in args if arg.startswith('-Map=')]
+                    self.assertEqual(len(maps), 1, args)
+                    map_path = Path(maps[0].removeprefix('-Map='))
+                    self.assertEqual(map_path.parent.parent, directory / 'out, [with space]')
+                    self.assertEqual(args[args.index(maps[0])-1], '-Xlinker')
+                    script_arg = str(repo / 'tools/exoboot/linux_direct_runtime.ld')
+                    index = args.index(script_arg)
+                    self.assertEqual(args[index-3:index], ['-Xlinker', '-T', '-Xlinker'])
 
 
 class LinuxDirectVariantEnvironmentTest(unittest.TestCase):
@@ -248,7 +256,7 @@ class LinuxDirectFreshArtifactsTest(unittest.TestCase):
 case "${0##*/}" in
   cc) [ "$SCENARIO" != missing-elf ] || exit 0
       for arg do
-        case "$arg" in -Wl,-Map,*) : > "${arg#-Wl,-Map,}";; esac
+        case "$arg" in -Map=*) : > "${arg#-Map=}";; esac
         last=$arg
       done
       printf fresh > "$last" ;;
@@ -319,8 +327,8 @@ class LinuxDirectMissingMapTest(unittest.TestCase):
             stub.write_text('''#!/bin/sh
 case "${0##*/}" in
   cc) for arg do
-        case "$arg" in -Wl,-Map,*)
-          if [ "$SCENARIO" = valid ]; then printf map > "${arg#-Wl,-Map,}"; fi;;
+        case "$arg" in -Map=*)
+          if [ "$SCENARIO" = valid ]; then printf map > "${arg#-Map=}"; fi;;
         esac
         last=$arg
       done
@@ -382,7 +390,7 @@ class LinuxDirectRelativeOutputTest(unittest.TestCase):
             stub.write_text('''#!/bin/sh
 case "${0##*/}" in
   cc) for arg do
-        case "$arg" in -Wl,-Map,*) printf map > "${arg#-Wl,-Map,}";; esac
+        case "$arg" in -Map=*) printf map > "${arg#-Map=}";; esac
         last=$arg
       done
       printf elf > "$last" ;;

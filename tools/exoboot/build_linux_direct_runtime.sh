@@ -94,8 +94,8 @@ fi
   -mgeneral-regs-only -mstrict-align -fno-tree-vectorize \
   -ffunction-sections -fdata-sections -nostdlib -static -no-pie \
   -Wl,--build-id=none,--gc-sections \
-  -Wl,-Map,"$out/$image.map" \
-  -Wl,-T,"$repo/tools/exoboot/linux_direct_runtime.ld" \
+  -Xlinker "-Map=$out/$image.map" \
+  -Xlinker -T -Xlinker "$repo/tools/exoboot/linux_direct_runtime.ld" \
   "$repo/tools/exoboot/linux_direct_runtime.S" \
   "$repo/tools/exoboot/linux_direct_runtime.c" \
   ${cache_mmu_source:+"$cache_mmu_source"} \
