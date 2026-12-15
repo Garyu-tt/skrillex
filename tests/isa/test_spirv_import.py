@@ -1800,14 +1800,16 @@ class JsonStreamCleanupTests(unittest.TestCase):
         from unittest.mock import patch
         from tools.isa import spirv_model as model
 
-        for phase in ("finished", "pathname"):
+        for phase in ("finished", "pathname", "healthy"):
             for dual in (False, True):
                 with self.subTest(phase=phase, dual=dual), tempfile.TemporaryDirectory() as root:
                     path = Path(root) / "input.json"
                     payload = b'{"x":1}'
                     path.write_bytes(payload)
                     primary = OSError(errno.EIO, "injected late snapshot failure")
+                    cleanup = OSError(errno.EIO, "injected descriptor cleanup failure")
                     real_stat, real_fstat, real_close = Path.stat, os.fstat, os.close
+                    real_parse = model.parse_json_bytes
                     path_calls, fd_calls, closed = [], [], []
 
                     def stat_path(target, *args, **kwargs):
@@ -1827,17 +1829,29 @@ class JsonStreamCleanupTests(unittest.TestCase):
                         real_close(fd)
                         closed.append(fd)
                         if dual:
-                            raise OSError(errno.EIO, "injected descriptor cleanup failure")
+                            raise cleanup
+
+                    def parse(data, source):
+                        self.assertEqual(closed, [fd_calls[0]])
+                        with self.assertRaises(OSError) as error:
+                            real_fstat(closed[0])
+                        self.assertEqual(error.exception.errno, errno.EBADF)
+                        return real_parse(data, source)
 
                     with patch.object(Path, "stat", stat_path), patch.object(os, "fstat", fstat_fd), patch.object(
                         os, "close", close_fd
-                    ), patch.object(model, "parse_json_bytes") as parser:
-                        with self.assertRaisesRegex(model.SpirvFormatError, "injected late snapshot failure") as error:
-                            model.load_json(path)
-                        self.assertIs(error.exception.__cause__, primary)
-                        self.assertEqual("JSON descriptor cleanup failed" in str(error.exception), dual)
-                        parser.assert_not_called()
-                    self.assertEqual(len(path_calls), 2 if phase == "pathname" else 1)
+                    ), patch.object(model, "parse_json_bytes", side_effect=parse) as parser:
+                        if phase == "healthy" and not dual:
+                            self.assertEqual(model.load_json(path), {"x": 1})
+                            parser.assert_called_once_with(payload, str(path))
+                        else:
+                            expected = cleanup if phase == "healthy" else primary
+                            with self.assertRaisesRegex(model.SpirvFormatError, str(expected.strerror)) as error:
+                                model.load_json(path)
+                            self.assertIs(error.exception.__cause__, expected)
+                            self.assertEqual("JSON descriptor cleanup failed" in str(error.exception), dual and phase != "healthy")
+                            parser.assert_not_called()
+                    self.assertEqual(len(path_calls), 1 if phase == "finished" else 2)
                     self.assertEqual(len(fd_calls), 2)
                     self.assertEqual(closed, [fd_calls[0]])
                     self.assertEqual(fd_calls[0], fd_calls[1])
