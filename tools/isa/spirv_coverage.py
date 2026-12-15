@@ -51,14 +51,25 @@ def _evidence(value: object, where: str, repo_root: Path) -> list[str]:
             relative = detail.split("::", 1)[0]
             if not relative or Path(relative).is_absolute():
                 raise SpirvFormatError(f"{where}: evidence path does not exist: {_diagnostic_label(relative)}")
-            candidate = (repo_root / relative).resolve()
+            try:
+                candidate = (repo_root / relative).resolve()
+            except OSError as error:
+                raise SpirvFormatError(
+                    f"{where}: evidence path cannot be inspected: {_diagnostic_label(relative)}"
+                ) from error
             try:
                 candidate.relative_to(repo_root)
             except ValueError as error:
                 raise SpirvFormatError(
                     f"{where}: evidence path escapes the repository: {_diagnostic_label(relative)}"
                 ) from error
-            if not candidate.is_file():
+            try:
+                is_file = candidate.is_file()
+            except OSError as error:
+                raise SpirvFormatError(
+                    f"{where}: evidence path cannot be inspected: {_diagnostic_label(relative)}"
+                ) from error
+            if not is_file:
                 raise SpirvFormatError(f"{where}: evidence path does not exist: {_diagnostic_label(relative)}")
     return result
 
