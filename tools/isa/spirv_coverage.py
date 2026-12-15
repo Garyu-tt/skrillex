@@ -51,6 +51,8 @@ def _evidence(value: object, where: str, repo_root: Path) -> list[str]:
             relative = detail.split("::", 1)[0]
             if not relative or Path(relative).is_absolute():
                 raise SpirvFormatError(f"{where}: evidence path does not exist: {_diagnostic_label(relative)}")
+            if "\x00" in relative:
+                raise SpirvFormatError(f"{where}: evidence path contains NUL: {_diagnostic_label(relative)}")
             candidate = (repo_root / relative).resolve()
             try:
                 candidate.relative_to(repo_root)
