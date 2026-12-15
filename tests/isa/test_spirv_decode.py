@@ -464,5 +464,31 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
 
+    def test_input_reader_closes_when_stream_creation_fails(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                original = b"abcd"
+                path.write_bytes(original)
+                descriptors = []
+
+                def fail_stream(fd, *args, **kwargs):
+                    descriptors.append(fd)
+                    self.assertEqual(args, ("rb",))
+                    self.assertEqual(kwargs, {"closefd": False})
+                    self.assertEqual(os.fstat(fd).st_size, len(original))
+                    raise OSError("injected stream creation failure")
+
+                with patch.object(os, "fdopen", side_effect=fail_stream) as stream:
+                    with self.assertRaisesRegex(OSError, "injected stream creation failure"):
+                        _read_input(path, len(original), kind)
+                    stream.assert_called_once()
+                self.assertEqual(len(descriptors), 1)
+                with self.assertRaises(OSError):
+                    os.fstat(descriptors[0])
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
