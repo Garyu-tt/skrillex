@@ -543,6 +543,53 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             path.write_bytes(prefix)
             self.assertEqual(load_json(path), {"x": 1})
 
+    def test_initial_descriptor_identity_refuses_each_field_before_stream_open(self) -> None:
+        import errno
+        import os
+        from types import SimpleNamespace
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        fields = ("st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+        real_fstat, real_fdopen = os.fstat, os.fdopen
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            original = b'{"x":1}'
+            path.write_bytes(original)
+            for field in (*fields, None):
+                with self.subTest(field=field):
+                    descriptors = []
+
+                    def opened_stat(fd):
+                        descriptors.append(fd)
+                        info = real_fstat(fd)
+                        if field is None:
+                            return info
+                        changed = {name: getattr(info, name) for name in fields}
+                        if field == "st_mode":
+                            changed[field] ^= 0o100  # Still a regular file.
+                        else:
+                            changed[field] += 1
+                        return SimpleNamespace(**changed)
+
+                    with patch("tools.isa.spirv_model.os.fstat", side_effect=opened_stat), patch(
+                        "tools.isa.spirv_model.os.fdopen", wraps=real_fdopen
+                    ) as stream:
+                        if field is None:
+                            self.assertEqual(load_json(path), {"x": 1})
+                            stream.assert_called_once()
+                        else:
+                            with self.assertRaisesRegex(SpirvFormatError, "pathname changed before read"):
+                                load_json(path)
+                            stream.assert_not_called()
+                    self.assertEqual(len(descriptors), 2 if field is None else 1)
+                    self.assertEqual(len(set(descriptors)), 1)
+                    with self.assertRaises(OSError) as closed:
+                        real_fstat(descriptors[0])
+                    self.assertEqual(closed.exception.errno, errno.EBADF)
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(load_json(path), {"x": 1})
+
     @unittest.skipUnless(sys.platform != "win32", "POSIX symlink replacement fixture")
     def test_shared_json_loader_rechecks_initial_path_identity(self) -> None:
         import os
