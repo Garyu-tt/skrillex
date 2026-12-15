@@ -485,5 +485,89 @@ esac
                         self.assertEqual({p.name: p.read_bytes() for p in (directory/relative).iterdir()}, expected)
 
 
+
+class LinuxDirectPublicationDestinationTest(unittest.TestCase):
+    @unittest.skipUnless(hasattr(os, 'mkfifo'), 'requires POSIX FIFO support')
+    def test_all_publication_names_preflight_before_any_replacement(self):
+        from hashlib import sha256
+        variants = {
+            'standard': 'linux-direct-elf4',
+        }
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            stub = directory / 'tool'
+            stub.write_text('''#!/bin/sh
+case "${0##*/}" in
+  cc) for arg do
+        case "$arg" in -Map=*) printf map > "${arg#-Map=}";; esac
+        last=$arg
+      done
+      printf elf > "$last" ;;
+  nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
+  readelf) : ;;
+  objcopy) for last do :; done
+      dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
+esac
+''')
+            stub.chmod(0o700)
+            env = {**os.environ, 'CPPFLAGS': ''}
+            for name in ('cc', 'nm', 'readelf', 'objcopy'):
+                tool = directory / name
+                tool.symlink_to(stub)
+                env[name.upper()] = str(tool)
+            target = directory / 'external-target'
+            target.write_bytes(b'untouched')
+            for variant, image in variants.items():
+                out = directory / variant
+                out.mkdir()
+                receipt = ('SHA256SUMS.linux-direct.txt' if variant == 'standard'
+                           else f'SHA256SUMS.{image}.txt')
+                old = {image+'.elf': b'old ELF', image+'.map': b'old map',
+                       image+'.bin': b'old binary', receipt: b'old receipt'}
+                for name in old:
+                    for kind in ('directory', 'symlink', 'fifo'):
+                        with self.subTest(variant=variant, name=name, kind=kind):
+                            for item, data in old.items():
+                                (out/item).write_bytes(data)
+                            blocked = out/name
+                            blocked.unlink()
+                            if kind == 'directory':
+                                blocked.mkdir()
+                                (blocked/'marker').write_bytes(b'keep')
+                            elif kind == 'symlink':
+                                blocked.symlink_to(target)
+                            else:
+                                os.mkfifo(blocked)
+                            before = blocked.lstat()
+                            result = subprocess.run(
+                                ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'), str(out), variant],
+                                env=env, capture_output=True, text=True, timeout=15)
+                            self.assertNotEqual(result.returncode, 0, result.stdout)
+                            self.assertIn('nonregular runtime publication destination: '+str(blocked), result.stderr)
+                            self.assertNotIn('image-sha256', result.stdout)
+                            after = blocked.lstat()
+                            self.assertEqual((after.st_dev, after.st_ino, after.st_mode),
+                                             (before.st_dev, before.st_ino, before.st_mode))
+                            for item, data in old.items():
+                                if item != name:
+                                    self.assertEqual((out/item).read_bytes(), data)
+                            self.assertEqual(target.read_bytes(), b'untouched')
+                            self.assertEqual(set(p.name for p in out.iterdir()), set(old))
+                            if kind == 'directory':
+                                self.assertEqual((blocked/'marker').read_bytes(), b'keep')
+                                (blocked/'marker').unlink()
+                                blocked.rmdir()
+                            else:
+                                blocked.unlink()
+                result = subprocess.run(
+                    ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'), str(out), variant],
+                    env=env, capture_output=True, text=True, timeout=15)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                raw = (out/(image+'.bin')).read_bytes()
+                self.assertEqual(raw, b'\0'*2097152)
+                self.assertIn(sha256(raw).hexdigest(), (out/receipt).read_text())
+                self.assertEqual(set(p.name for p in out.iterdir()), set(old))
+
+
 if __name__ == "__main__":
     unittest.main()
