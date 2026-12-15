@@ -113,6 +113,12 @@ def _read_json_bytes(path: Path) -> bytes:
                 raise SpirvFormatError(f"JSON file exceeds {MAX_JSON_BYTES} bytes: {path}")
             if len(data) != opened.st_size:
                 raise SpirvFormatError(f"JSON file changed or was incompletely read: {path}")
+            finished = os.fstat(fd)
+            if (not stat.S_ISREG(finished.st_mode)
+                    or finished.st_size != opened.st_size
+                    or finished.st_mtime_ns != opened.st_mtime_ns
+                    or finished.st_ctime_ns != opened.st_ctime_ns):
+                raise SpirvFormatError(f"JSON file changed during read: {path}")
         finally:
             os.close(fd)
         return data
