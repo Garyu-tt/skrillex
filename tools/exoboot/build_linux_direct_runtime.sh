@@ -198,10 +198,11 @@ digest = sha256(raw).hexdigest()
 receipt = "SHA256SUMS.linux-direct.txt" if variant == "standard" else \
     f"SHA256SUMS.{image}.txt"
 prefix = "" if variant == "standard" else f"variant {variant}\n"
-(out / receipt).write_text(
-    f"{prefix}image-bytes {len(raw)}\nimage-sha256 {digest}\n",
-    encoding="ascii",
-)
+try:
+    with (out / receipt).open("x", encoding="ascii") as stream:
+        stream.write(f"{prefix}image-bytes {len(raw)}\nimage-sha256 {digest}\n")
+except FileExistsError:
+    raise SystemExit("staged runtime receipt already exists") from None
 publish = Path(sys.argv[4])
 # Each replacement is on the same filesystem; the receipt is published last.
 names = (f"{image}.elf", f"{image}.map", f"{image}.bin", receipt)
