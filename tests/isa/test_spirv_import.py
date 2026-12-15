@@ -1334,6 +1334,22 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             validate_support(catalog, support, REPO_ROOT)
 
 
+    def test_coverage_invalid_catalog_id_diagnostic_is_bounded(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        baseline = validate_support(self.catalog, support, REPO_ROOT)
+        for value, label in (
+            (None, "<NoneType>"), (True, "<bool>"), (10**5000, "<int>"),
+            (["\n" * 10000], "<list>"), ({"x": "x" * 10000}, "<dict>"),
+            (1.2, "<float>"),
+        ):
+            with self.subTest(label=label):
+                catalog = copy.deepcopy(self.catalog)
+                catalog["instructions"][0]["id"] = value
+                with self.assertRaises(SpirvFormatError) as caught:
+                    validate_support(catalog, support, REPO_ROOT)
+                self.assertEqual(str(caught.exception), "invalid or duplicate instruction ID " + label)
+                self.assertEqual(validate_support(self.catalog, support, REPO_ROOT), baseline)
+
     def test_coverage_cli_reports_output_and_check_io_errors(self) -> None:
         from contextlib import redirect_stdout, redirect_stderr
         from io import StringIO
