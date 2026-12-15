@@ -30,9 +30,10 @@ def python_command(*args):
 
 class SpirvDecodeTests(unittest.TestCase):
     def test_initial_descriptor_fault_with_cleanup_failure(self):
+        import stat
         from types import SimpleNamespace
         for kind in ("catalog", "module"):
-            for mode in ("snapshot", "identity"):
+            for mode in ("snapshot", "identity", "nonregular", "size", "mtime", "ctime"):
                 with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
                     path = Path(work) / kind
                     original = b"abcd"
@@ -46,8 +47,15 @@ class SpirvDecodeTests(unittest.TestCase):
                         if mode == "snapshot":
                             raise primary
                         snapshot = fstat(fd)
-                        return SimpleNamespace(st_mode=snapshot.st_mode, st_dev=snapshot.st_dev,
-                                               st_ino=snapshot.st_ino + 1)
+                        fields = {field: getattr(snapshot, field) for field in
+                                  ('st_mode', 'st_dev', 'st_ino', 'st_size', 'st_mtime_ns', 'st_ctime_ns')}
+                        if mode == 'nonregular':
+                            fields['st_mode'] = stat.S_IFDIR
+                        else:
+                            field = {'identity': 'st_ino', 'size': 'st_size',
+                                     'mtime': 'st_mtime_ns', 'ctime': 'st_ctime_ns'}[mode]
+                            fields[field] += 1
+                        return SimpleNamespace(**fields)
 
                     def fail_close(fd):
                         closed.append(fd)
@@ -55,6 +63,7 @@ class SpirvDecodeTests(unittest.TestCase):
                         raise OSError("injected descriptor cleanup failure")
 
                     expected = ("injected initial descriptor snapshot failure" if mode == "snapshot"
+                                else f"SPIR-V {kind} must be a regular file" if mode == "nonregular"
                                 else f"SPIR-V {kind} changed before reading")
                     with patch.object(os, "fstat", side_effect=fail_snapshot), \
                             patch.object(os, "close", side_effect=fail_close), \
