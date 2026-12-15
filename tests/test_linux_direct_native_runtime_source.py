@@ -366,6 +366,7 @@ esac
 
 class LinuxDirectStagedArtifactTypeTest(unittest.TestCase):
     def test_nonregular_staged_outputs_never_replace_previous_files(self):
+        import signal
         with tempfile.TemporaryDirectory() as path:
             directory = Path(path)
             target = directory / 'external'
@@ -403,10 +404,17 @@ esac
             for name, data in old.items():
                 (out/name).write_bytes(data)
             def run(scenario):
-                return subprocess.run(
-                    ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'), str(out)],
-                    env={**env, 'SCENARIO': scenario}, capture_output=True,
-                    text=True, timeout=15)
+                command = ['sh', str(ROOT/'tools/exoboot/build_linux_direct_runtime.sh'), str(out)]
+                with subprocess.Popen(command, env={**env, 'SCENARIO': scenario},
+                                      stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                      text=True, start_new_session=True) as proc:
+                    try:
+                        stdout, stderr = proc.communicate(timeout=15)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                        proc.communicate()
+                        self.fail('builder blocked on staged output: '+scenario)
+                    return subprocess.CompletedProcess(command, proc.returncode, stdout, stderr)
             for scenario in ('elf-link', 'map-link', 'bin-link', 'bin-fifo'):
                 with self.subTest(scenario=scenario):
                     result = run(scenario)
