@@ -5,6 +5,8 @@ on:
     paths:
       - 'tools/isa/spirv_*.py'
       - 'tests/isa/test_spirv_decode.py'
+      - 'tests/isa/test_spirv_import.py'
+      - 'tests/isa/fixtures/spirv-core-mini.json'
       - 'tests/isa/fixtures/spirv-compute-empty.spvasm'
       - '.github/workflows/spirv-decoder.yml'
   workflow_dispatch:
@@ -28,3 +30,8 @@ jobs:
         run: python3 -B -m unittest discover -s tests/isa -p 'test_spirv_decode.py'
       - name: Run decoder regressions with Python assertions disabled
         run: python3 -O -B -m unittest discover -s tests/isa -p 'test_spirv_decode.py'
+
+      - name: Run importer regressions
+        run: python3 -B -m unittest discover -s tests/isa -p 'test_spirv_import.py'
+      - name: Run importer regressions with Python assertions disabled
+        run: python3 -O -B -m unittest discover -s tests/isa -p 'test_spirv_import.py'
