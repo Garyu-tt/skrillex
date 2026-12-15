@@ -1,6 +1,8 @@
 # Exoboot machine editor draft receiver
 
-Companion to Garyu-tt/exoboot#244, commit db290832886872227862c654adfafff01063a016.
+Tested peer: Garyu-tt/exoboot#244 at commit
+aea0062455e6e9dc26e66359576e0c5e74f900b6. This records the peer used for
+format compatibility testing; it is not an ABI promise.
 The parser accepts the versioned ASCII editor draft with arch=x86_64,
 vcpus=1..64 and ram_mib=1..65536. The caller must provide the entire file,
 not a truncated prefix. Legacy descriptors remain opaque; malformed marked
