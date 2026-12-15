@@ -3,6 +3,7 @@ from contextlib import redirect_stdout, redirect_stderr
 from dataclasses import asdict
 import io
 import json
+import tracemalloc
 import os
 from pathlib import Path
 import shutil
@@ -725,6 +726,31 @@ class SpirvOutputBudgetTests(unittest.TestCase):
                 self.assertEqual(main(args), 0)
             self.assertEqual(errors.getvalue(), "")
             self.assertEqual(len(json.loads(output.getvalue())["instructions"]), 100)
+
+
+class SpirvLazyEncodingTests(unittest.TestCase):
+    def test_matches_eager_serialization(self):
+        for count in (0, 1, 100):
+            for name in (None, "OpTypeVoid", "Op\\U0001f600\\n\\\"\\\\", "Op\\ud800"):
+                with self.subTest(count=count, name=name):
+                    opcodes = {} if name is None else {19: ("spirv:opcode:19", name)}
+                    decoded = decode_module(module(*([0x00030013, 0, 0xffffffff] * count)), opcodes)
+                    self.assertEqual(_encode_module(decoded), json.dumps(asdict(decoded), ensure_ascii=True))
+
+    def test_tiny_budget_refuses_without_copying_instruction_tree(self):
+        if tracemalloc.is_tracing():
+            self.skipTest("requires independent allocation tracing")
+        decoded = decode_module(module(*([0x00010013] * 10000)),
+                                {19: ("spirv:opcode:19", "Op" + "x" * 1024)})
+        with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", 1):
+            tracemalloc.start()
+            try:
+                with self.assertRaisesRegex(SpirvFormatError, "JSON output byte limit"):
+                    _encode_module(decoded)
+                _, peak = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+        self.assertLess(peak, 100_000)
 
 
 if __name__ == "__main__":
