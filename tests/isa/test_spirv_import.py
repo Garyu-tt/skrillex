@@ -377,6 +377,49 @@ class SpirvGrammarTests(unittest.TestCase):
                 self.assertEqual(catalog["enumerant_name_index"]["Capability.Fake.X"]["kind"],
                                  "Capability")
 
+    def test_unknown_kind_diagnostics_are_bounded(self) -> None:
+        values = ["Ordinary", "日本語", "x\nline", "\u202e"]
+        values.extend(char * size for char in ("a", "\n", "😀") for size in (63, 64, 65, 127, 128, 129, 200))
+
+        def label(value, limit):
+            prefix = value[:limit]
+            rendered = prefix if prefix.isprintable() else repr(prefix)
+            return rendered if len(value) <= limit else rendered + f"... ({len(value)} characters)"
+
+        for value in values:
+            for target in ("operand", "opname", "base", "composite", "parameter", "enumerant"):
+                raw = copy.deepcopy(self.raw)
+                instruction = raw["instructions"][1]
+                composite = raw["operand_kinds"][-1]
+                enumerant = raw["operand_kinds"][4]["enumerants"][1]
+                if target in ("operand", "opname"):
+                    if target == "opname":
+                        instruction["opname"] = value
+                    missing = value if target == "operand" else "Missing"
+                    instruction["operands"][0]["kind"] = missing
+                    where = f"{instruction['opname']}.operands[0]"
+                    expected = f"{label(where, 128)}: unknown operand kind {label(missing, 64)}"
+                elif target in ("base", "composite"):
+                    if target == "composite":
+                        composite["kind"] = value
+                    missing = value if target == "base" else "Missing"
+                    composite["bases"][0] = missing
+                    expected = f"operand kind {label(composite['kind'], 64)}.bases[0]: unknown kind {label(missing, 64)}"
+                else:
+                    if target == "enumerant":
+                        enumerant["enumerant"] = value
+                    missing = value if target == "parameter" else "Missing"
+                    enumerant["parameters"][0]["kind"] = missing
+                    where = f"MemoryAccess.{enumerant['enumerant']}.parameters[0]"
+                    expected = f"{label(where, 128)}: unknown operand kind {label(missing, 64)}"
+                with self.subTest(target=target, value=repr(value)):
+                    with self.assertRaises(SpirvFormatError) as error:
+                        normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                    message = str(error.exception)
+                    self.assertEqual(message, expected)
+                    self.assertTrue(message.isprintable())
+                    message.encode("utf-8")
+
     def test_unknown_operand_kind_is_rejected(self) -> None:
         raw = copy.deepcopy(self.raw)
         raw["instructions"][1]["operands"][0]["kind"] = "NotARealKind"
