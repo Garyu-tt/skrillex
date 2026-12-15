@@ -312,5 +312,37 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
 
+
+    def test_input_reader_rejects_metadata_change_between_final_snapshots(self):
+        for kind in ("catalog", "module"):
+            with self.subTest(kind=kind), TemporaryDirectory() as work:
+                path = Path(work) / kind
+                original = b"abc"
+                path.write_bytes(original)
+                before = path.stat()
+                fstat = os.fstat
+                descriptors = []
+
+                def touch_after_snapshot(fd):
+                    snapshot = fstat(fd)
+                    descriptors.append(fd)
+                    if len(descriptors) == 2:
+                        os.utime(path, ns=(1_000_000_000, 1_000_000_000))
+                    return snapshot
+
+                with patch.object(os, "fstat", side_effect=touch_after_snapshot):
+                    with self.assertRaisesRegex(
+                            SpirvFormatError,
+                            f"SPIR-V {kind} changed or was incompletely read"):
+                        _read_input(path, len(original), kind)
+                self.assertEqual(len(descriptors), 2)
+                self.assertEqual(descriptors[0], descriptors[1])
+                with self.assertRaises(OSError):
+                    fstat(descriptors[0])
+                self.assertEqual(path.stat().st_size, before.st_size)
+                self.assertNotEqual(path.stat().st_mtime_ns, before.st_mtime_ns)
+                self.assertEqual(path.read_bytes(), original)
+                self.assertEqual(_read_input(path, len(original), kind), original)
+
 if __name__ == "__main__":
     unittest.main()
