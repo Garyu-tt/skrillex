@@ -616,8 +616,11 @@ class SpirvGrammarTests(unittest.TestCase):
                     if size <= 32:
                         self.assertEqual(load_json(path), {})
                     else:
-                        with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
-                            load_json(path)
+                        with patch("tools.isa.spirv_model.os.open", side_effect=AssertionError("oversized file opened")) as opened:
+                            with self.assertRaisesRegex(SpirvFormatError, "exceeds 32 bytes"):
+                                load_json(path)
+                            opened.assert_not_called()
+                        self.assertEqual(path.read_bytes(), b"{}" + b" " * (size - 2))
             original = os.fstat
             original_stat = Path.stat
 
