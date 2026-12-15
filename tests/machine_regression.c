@@ -226,7 +226,47 @@ static void bounded_map(void) {
            SKR_MACHINE_INVALID_ARGUMENT && !span);
 }
 
+/* Every requested permission must be present, not just one of them. */
+static void ram_permission_matrix(void) {
+    const unsigned masks[] = {
+        SKR_MACHINE_READ, SKR_MACHINE_WRITE, SKR_MACHINE_EXECUTE,
+        SKR_MACHINE_READ | SKR_MACHINE_WRITE,
+        SKR_MACHINE_READ | SKR_MACHINE_EXECUTE,
+        SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE,
+        SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE
+    };
+    const unsigned bits[] = {SKR_MACHINE_READ, SKR_MACHINE_WRITE, SKR_MACHINE_EXECUTE};
+    for (size_t m = 0; m < sizeof masks / sizeof masks[0]; ++m) {
+        SkrMachine machine = {0};
+        uint8_t ram[] = {0x11, 0x22, 0x33, 0x44};
+        const uint8_t original[] = {0x11, 0x22, 0x33, 0x44};
+        const uint64_t base = UINT64_C(0x100000000);
+        assert(skr_machine_map_ram(&machine, base, ram, sizeof ram, masks[m]) == SKR_MACHINE_OK);
+        for (size_t q = 0; q < sizeof masks / sizeof masks[0]; ++q) {
+            int allowed = 1;
+            for (size_t b = 0; b < sizeof bits / sizeof bits[0]; ++b)
+                if ((masks[q] & bits[b]) && !(masks[m] & bits[b])) allowed = 0;
+            const uint8_t *span = ram;
+            assert(skr_machine_ram_span(&machine, base + 1, 2, masks[q], &span) ==
+                   (allowed ? SKR_MACHINE_OK : SKR_MACHINE_PERMISSION));
+            assert(span == (allowed ? ram + 1 : NULL));
+            span = ram;
+            assert(skr_machine_ram_span(&machine, base + 3, 2, masks[q], &span) == SKR_MACHINE_RANGE);
+            assert(!span);
+            assert(!memcmp(ram, original, sizeof ram));
+        }
+        for (unsigned invalid = 0; invalid < 2; ++invalid) {
+            const uint8_t *span = ram;
+            assert(skr_machine_ram_span(&machine, base, 1, invalid ? masks[m] | 8u : 0u, &span) ==
+                   SKR_MACHINE_INVALID_ARGUMENT);
+            assert(!span);
+        }
+        assert(!memcmp(ram, original, sizeof ram));
+    }
+}
+
 int main(void) {
+    ram_permission_matrix();
     ram_permissions();
     full_width_physical_addresses();
     mmio_dispatch();
