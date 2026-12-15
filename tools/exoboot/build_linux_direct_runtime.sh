@@ -176,8 +176,26 @@ import sys
 out = Path(sys.argv[1])
 image = sys.argv[2]
 variant = sys.argv[3]
-raw = (out / f"{image}.bin").read_bytes()
 expected = 0x200000
+raw_path = out / f"{image}.bin"
+# A successful tool may still emit an invalid artifact. Never block on a
+# special file or read an arbitrarily large image into memory.
+try:
+    fd = os.open(raw_path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+except OSError as error:
+    raise SystemExit(f"cannot open fresh raw runtime: {error}") from error
+try:
+    metadata = os.fstat(fd)
+    if not stat.S_ISREG(metadata.st_mode):
+        raise SystemExit("fresh raw runtime is not a regular file")
+    if metadata.st_size != expected:
+        raise SystemExit(
+            f"raw runtime is {metadata.st_size} bytes; exact 2 MiB slot is required"
+        )
+    with open(fd, "rb", closefd=False) as stream:
+        raw = stream.read(expected + 1)
+finally:
+    os.close(fd)
 if len(raw) != expected:
     raise SystemExit(
         f"raw runtime is {len(raw)} bytes; exact 2 MiB slot is required"
