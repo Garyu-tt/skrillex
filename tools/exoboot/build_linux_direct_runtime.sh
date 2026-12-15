@@ -1,5 +1,5 @@
 #!/bin/sh
-set -eu
+set -euf
 
 repo=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
 out=${1:-"$repo/build/linux-direct-runtime"}
