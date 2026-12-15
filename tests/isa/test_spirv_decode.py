@@ -19,7 +19,18 @@ def module(*instructions, prefix="<", version=0x00010600, bound=3, schema=0):
     return struct.pack(prefix + "I" * len(words), *words)
 
 
+def python_command(*args):
+    return [sys.executable, *(["-O"] * sys.flags.optimize), "-B", *args]
+
+
 class SpirvDecodeTests(unittest.TestCase):
+    def test_cli_python_optimization_matches_parent(self):
+        result = subprocess.run(
+            python_command("-c", "import sys; print(sys.flags.optimize, sys.dont_write_bytecode)"),
+            capture_output=True, text=True, check=True, timeout=10,
+        )
+        self.assertEqual(result.stdout.strip(), f"{sys.flags.optimize} True")
+
     @unittest.skipUnless(shutil.which("spirv-as") and shutil.which("spirv-val"),
                          "requires SPIRV-Tools")
     def test_assembled_compute_module(self):
@@ -72,8 +83,8 @@ class SpirvDecodeTests(unittest.TestCase):
             binary.write_bytes(module())
             def run(c, m):
                 return subprocess.run(
-                    [sys.executable, "-m", "tools.isa.spirv_decode",
-                     "--catalog", str(c), str(m)],
+                    python_command("-m", "tools.isa.spirv_decode",
+                                   "--catalog", str(c), str(m)),
                     cwd=Path(__file__).resolve().parents[2],
                     capture_output=True, text=True, timeout=10,
                 )
