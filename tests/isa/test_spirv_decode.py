@@ -904,11 +904,12 @@ class SpirvMixedOutputTests(unittest.TestCase):
 
 class SpirvDefaultOutputBudgetTests(unittest.TestCase):
     def test_cli_default_budget_refuses_amplification_without_partial_stdout(self):
-        # Cover both raw ASCII amplification and amplification that only
-        # exceeds the default 64 MiB budget after JSON ASCII escaping.
-        for name, count in (("Op" + "x" * 8192, 8192),
-                            ("Op" + "\U0001f600" * 4096, 2048)):
-            if not name.isascii():
+        # Cover raw ASCII amplification and amplification that only exceeds
+        # the default 64 MiB budget after escaping, even for ASCII controls.
+        for name, count, escape_only in (("Op" + "x" * 8192, 8192, False),
+                                        ("Op" + "\U0001f600" * 4096, 2048, True),
+                                        ("Op" + "\x00" * 4096, 4096, True)):
+            if escape_only:
                 self.assertLess(len(name.encode("utf-8")) * count, 64 * 1024 * 1024)
                 self.assertGreater(len(json.dumps(name, ensure_ascii=True)) * count,
                                    64 * 1024 * 1024)
