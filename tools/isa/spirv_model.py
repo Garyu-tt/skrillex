@@ -30,6 +30,7 @@ _HEX_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _HEX_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 _OPERAND_CATEGORIES = {"BitEnum", "ValueEnum", "Id", "Literal", "Composite"}
 _QUANTIFIERS = {"?", "*"}
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 
 
 class SpirvFormatError(ValueError):
@@ -66,10 +67,9 @@ def _require_unicode_scalars(value: object, source: str) -> None:
             pending.pop()
             continue
         if isinstance(item, str):
-            try:
-                item.encode("utf-8")
-            except UnicodeEncodeError as error:
-                raise SpirvFormatError(f"{source}: unpaired JSON Unicode surrogate") from error
+            # A surrogate search avoids allocating a second copy of long strings.
+            if not item.isascii() and _SURROGATE_RE.search(item):
+                raise SpirvFormatError(f"{source}: unpaired JSON Unicode surrogate")
         elif isinstance(item, dict):
             pending.append(chain(reversed(item.values()), reversed(item)))
         elif isinstance(item, list):
