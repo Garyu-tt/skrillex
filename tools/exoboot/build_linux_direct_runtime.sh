@@ -176,11 +176,20 @@ import sys
 out = Path(sys.argv[1])
 image = sys.argv[2]
 variant = sys.argv[3]
-raw = (out / f"{image}.bin").read_bytes()
 expected = 0x200000
+raw_path = out / f"{image}.bin"
+metadata = raw_path.lstat()
+if not stat.S_ISREG(metadata.st_mode):
+    raise SystemExit(f"nonregular raw runtime: {raw_path}")
+if metadata.st_size != expected:
+    raise SystemExit(
+        f"raw runtime is {metadata.st_size} bytes; exact 2 MiB slot is required"
+    )
+with raw_path.open("rb") as stream:
+    raw = stream.read(expected + 1)
 if len(raw) != expected:
     raise SystemExit(
-        f"raw runtime is {len(raw)} bytes; exact 2 MiB slot is required"
+        "raw runtime changed size during read; exact 2 MiB slot is required"
     )
 digest = sha256(raw).hexdigest()
 receipt = "SHA256SUMS.linux-direct.txt" if variant == "standard" else \
