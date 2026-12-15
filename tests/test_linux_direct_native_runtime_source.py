@@ -264,6 +264,10 @@ case "${0##*/}" in
         rm "$last"; ln -s "$TARGET" "$last"
       elif [ "$SCENARIO" = linked-map ]; then
         rm "${last%.elf}.map"; ln -s "$TARGET" "${last%.elf}.map"
+      elif [ "$SCENARIO" = hardlinked-elf ]; then
+        rm "$last"; ln "$TARGET" "$last"
+      elif [ "$SCENARIO" = hardlinked-map ]; then
+        rm "${last%.elf}.map"; ln "$TARGET" "${last%.elf}.map"
       fi ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
   readelf) : ;;
@@ -274,6 +278,7 @@ case "${0##*/}" in
         oversize) dd if=/dev/zero of="$last" bs=1 count=0 seek=2097153 2>/dev/null ;;
         huge-bin) dd if=/dev/zero of="$last" bs=1 count=0 seek=134217728 2>/dev/null ;;
         linked-bin) ln -s "$TARGET" "$last" ;;
+        hardlinked-bin) ln "$TARGET" "$last" ;;
         fifo-bin) mkfifo "$last" ;;
         staged-receipt-link|staged-receipt-file|staged-receipt-fifo)
           dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null
@@ -303,6 +308,7 @@ esac
             env['TARGET'] = str(target)
             for scenario in ('missing-elf', 'missing-bin', 'undersize', 'oversize', 'huge-bin',
                              'linked-elf', 'linked-map', 'linked-bin', 'fifo-bin',
+                             'hardlinked-elf', 'hardlinked-map', 'hardlinked-bin',
                              'staged-receipt-link', 'staged-receipt-file', 'staged-receipt-fifo',
                              'blocked-receipt', 'valid'):
                 with self.subTest(scenario=scenario):
@@ -327,6 +333,8 @@ esac
                             self.assertIn('compiler did not produce fresh ELF and map files', result.stderr)
                         if scenario in ('missing-bin', 'linked-bin', 'fifo-bin'):
                             self.assertIn('objcopy did not produce a fresh regular binary', result.stderr)
+                        if scenario.startswith('hardlinked-'):
+                            self.assertIn('nonexclusive staged runtime artifact', result.stderr)
                         if scenario.startswith('staged-receipt-'):
                             self.assertIn('staged runtime receipt already exists', result.stderr)
                         if scenario == 'undersize':
@@ -344,6 +352,7 @@ esac
                             receipt.write_bytes(old[receipt.name])
                     self.assertEqual(set(p.name for p in out.iterdir()), set(old))
                     self.assertEqual(target.read_bytes(), b'Z'*2097152)
+                    self.assertEqual(target.stat().st_nlink, 1)
 
 
 class LinuxDirectMissingMapTest(unittest.TestCase):
