@@ -661,7 +661,7 @@ class SpirvGrammarTests(unittest.TestCase):
                 closed.append(fd)
                 close(fd)
 
-            for reported_size, size in ((32, 32), (32, 33), (31, 31), (31, 32), (0, 2)):
+            for reported_size, size in ((32, 2), (32, 31), (32, 32), (32, 33), (31, 31), (31, 32), (0, 2)):
                 with self.subTest(reported_size=reported_size, size=size):
                     payload = b"{}" + b" " * (size - 2)
                     path.write_bytes(payload)
