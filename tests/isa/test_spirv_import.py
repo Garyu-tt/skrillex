@@ -527,6 +527,36 @@ class SpirvGrammarTests(unittest.TestCase):
                     self.assertTrue(message.isprintable())
                     message.encode("utf-8")
 
+    def test_category_and_canonical_alias_diagnostics_are_bounded(self) -> None:
+        for char in ("A", "日", "\n", "\u202e", "\U0001f600"):
+            for size in (1, 63, 64, 65, 100000):
+                value = char * size
+                for target in ("category", "instruction", "enumerant"):
+                    raw = copy.deepcopy(self.raw)
+                    if target == "category":
+                        raw["operand_kinds"][0]["category"] = value
+                        prefix = "operand_kinds[0].category is unknown: "
+                    elif target == "instruction":
+                        raw["instructions"][1]["opname"] = value
+                        raw["instructions"][1]["aliases"] = [value]
+                        prefix = "instructions[1].aliases repeats canonical name "
+                    else:
+                        raw["operand_kinds"][4]["enumerants"][1]["enumerant"] = value
+                        raw["operand_kinds"][4]["enumerants"][1]["aliases"] = [value]
+                        prefix = "operand_kinds[4].enumerants[1].aliases repeats canonical name "
+                    with self.subTest(target=target, char=repr(char), size=size):
+                        with self.assertRaises(SpirvFormatError) as raised:
+                            normalize_grammar(raw, self.source, str(self.source["grammar_sha256"]))
+                        message = str(raised.exception)
+                        head = value[:64]
+                        label = head if head.isprintable() else repr(head)
+                        if size > 64:
+                            label += f"... ({size} characters)"
+                        self.assertEqual(message, prefix + label)
+                        self.assertTrue(message.isprintable())
+                        self.assertLess(len(message), 800)
+                        message.encode("utf-8")
+
     def test_duplicate_json_keys_and_nan_are_rejected(self) -> None:
         with self.assertRaisesRegex(SpirvFormatError, "duplicate JSON object key"):
             parse_json_bytes(b'{"x": 1, "x": 2}', "duplicate.json")
