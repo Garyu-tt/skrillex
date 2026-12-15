@@ -110,6 +110,8 @@ def _read_json_bytes(path: Path) -> bytes:
         initial = path.stat()
         if not stat.S_ISREG(initial.st_mode):
             raise SpirvFormatError(f"expected a regular JSON file: {path}")
+        if initial.st_size > MAX_JSON_BYTES:
+            raise SpirvFormatError(f"JSON file exceeds {MAX_JSON_BYTES} bytes: {path}")
         flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
         fd = os.open(path, flags)
         primary = None
