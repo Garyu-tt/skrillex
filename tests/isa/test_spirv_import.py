@@ -1535,6 +1535,43 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
                     run(base, "--check", 0)
                 self.assertEqual(summary.read_bytes(), rendered)
 
+    def test_coverage_alias_identity_errors_are_reported(self) -> None:
+        from unittest.mock import patch
+        from tools.isa.spirv_coverage import reject_output_alias
+
+        root = Path(self.temp.name)
+        target = root / "identity-summary.md"
+        sources = (root / "identity-catalog.json", root / "identity-support.json")
+        target.write_bytes(b"summary")
+        for source in sources:
+            source.write_bytes(b"input")
+        for method in ("exists", "samefile"):
+            original = getattr(Path, method)
+            for error_type in (OSError, ValueError, RuntimeError):
+                error = error_type("identity fault\n" + "x" * 10000)
+
+                def fail(path, *args, **kwargs):
+                    if path == target:
+                        raise error
+                    return original(path, *args, **kwargs)
+
+                with self.subTest(method=method, error=error_type.__name__):
+                    with patch.object(Path, method, fail):
+                        with self.assertRaises(SpirvFormatError) as caught:
+                            reject_output_alias(target, sources)
+                        self.assertEqual(
+                            str(caught.exception),
+                            "SPIR-V coverage output/input identity cannot be checked",
+                        )
+                        self.assertIs(caught.exception.__cause__, error)
+                    reject_output_alias(target, sources)
+                    self.assertEqual(target.read_bytes(), b"summary")
+                    for source in sources:
+                        self.assertEqual(source.read_bytes(), b"input")
+        for source in sources:
+            with self.assertRaisesRegex(SpirvFormatError, "output aliases input"):
+                reject_output_alias(source, sources)
+
     def test_coverage_cli_preserves_catalog_and_support_output_aliases(self) -> None:
         import os
         from contextlib import redirect_stdout, redirect_stderr
