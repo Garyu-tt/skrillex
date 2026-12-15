@@ -394,5 +394,41 @@ class SpirvDecodeTests(unittest.TestCase):
                 self.assertEqual(_read_input(path, 4, kind), original)
 
 
+    def test_input_reader_preserves_primary_failure_when_close_fails(self):
+        for kind in ("catalog", "module"):
+            for mode in ("stat", "close", "both"):
+                with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abc"
+                    path.write_bytes(original)
+                    real_close, real_fstat = os.close, os.fstat
+                    closed = []
+
+                    def fail_close(fd):
+                        real_close(fd)
+                        closed.append(fd)
+                        if mode != "stat":
+                            raise OSError("injected close failure")
+
+                    def maybe_fail_stat(fd):
+                        if mode != "close":
+                            raise OSError("injected primary failure")
+                        return real_fstat(fd)
+
+                    with patch.object(os, "close", side_effect=fail_close), \
+                         patch.object(os, "fstat", side_effect=maybe_fail_stat):
+                        message = "injected close failure" if mode == "close" else "injected primary failure"
+                        with self.assertRaisesRegex(OSError, message) as caught:
+                            _read_input(path, len(original), kind)
+                    self.assertEqual(len(closed), 1)
+                    with self.assertRaises(OSError):
+                        real_fstat(closed[0])
+                    if mode == "both":
+                        self.assertEqual(caught.exception.__notes__, [
+                            f"SPIR-V {kind} descriptor cleanup failed: injected close failure"])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
+
 if __name__ == "__main__":
     unittest.main()
