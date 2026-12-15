@@ -3,6 +3,7 @@ from contextlib import redirect_stdout, redirect_stderr
 from dataclasses import asdict
 import io
 import json
+import tracemalloc
 import os
 from pathlib import Path
 import shutil
@@ -28,6 +29,43 @@ def python_command(*args):
 
 
 class SpirvDecodeTests(unittest.TestCase):
+    def test_input_reader_preserves_primary_and_cleanup_errors(self):
+        for kind in ("catalog", "module"):
+            for mode in ("read", "close", "both"):
+                with self.subTest(kind=kind, mode=mode), TemporaryDirectory() as work:
+                    path = Path(work) / kind
+                    original = b"abcd"
+                    path.write_bytes(original)
+                    close = os.close
+                    descriptors = []
+
+                    def fail_close(fd):
+                        descriptors.append(fd)
+                        close(fd)
+                        if mode != "read":
+                            raise OSError("injected descriptor cleanup failure")
+
+                    with patch.object(os, "close", side_effect=fail_close):
+                        if mode == "close":
+                            with self.assertRaisesRegex(OSError, "injected descriptor cleanup failure"):
+                                _read_input(path, len(original), kind)
+                        else:
+                            with patch.object(os, "fdopen", side_effect=OSError("injected stream acquisition failure")):
+                                if mode == "both":
+                                    with self.assertRaisesRegex(
+                                            SpirvFormatError,
+                                            "injected stream acquisition failure.*injected descriptor cleanup failure") as error:
+                                        _read_input(path, len(original), kind)
+                                    self.assertIsInstance(error.exception.__cause__, OSError)
+                                else:
+                                    with self.assertRaisesRegex(OSError, "injected stream acquisition failure"):
+                                        _read_input(path, len(original), kind)
+                    self.assertEqual(len(descriptors), 1)
+                    with self.assertRaises(OSError):
+                        os.fstat(descriptors[0])
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(_read_input(path, len(original), kind), original)
+
     def test_cli_python_optimization_matches_parent(self):
         result = subprocess.run(
             python_command("-c", "import sys; print(sys.flags.optimize, sys.dont_write_bytecode)"),
@@ -725,6 +763,143 @@ class SpirvOutputBudgetTests(unittest.TestCase):
                 self.assertEqual(main(args), 0)
             self.assertEqual(errors.getvalue(), "")
             self.assertEqual(len(json.loads(output.getvalue())["instructions"]), 100)
+
+
+
+    @unittest.skipUnless(hasattr(sys, "set_int_max_str_digits"),
+                         "requires Python integer conversion limit")
+    def test_cli_strict_catalog_refusal_before_module_read(self):
+        old_limit = sys.get_int_max_str_digits()
+        try:
+            sys.set_int_max_str_digits(640)
+            with TemporaryDirectory() as work:
+                root = Path(work)
+                catalog, binary = root / "catalog.json", root / "module.spv"
+                valid = b'{"instructions":[]}'
+                binary_data = module()
+                binary.write_bytes(binary_data)
+                args = ["--catalog", str(catalog), str(binary)]
+                for raw, reason in (
+                    (b'{"instructions":[],"x":' + b"9" * 641 + b"}", "invalid JSON numeric value"),
+                    (b'{"instructions":[],"x":-' + b"9" * 641 + b"}", "invalid JSON numeric value"),
+                    (b'{"instructions":[],"x":1e999}', "non-finite JSON numeric value"),
+                    (b'{"instructions":[],"x":NaN}', "non-standard JSON constant"),
+                    (br'{"instructions":[],"x":"\ud800"}', "unpaired JSON Unicode surrogate"),
+                    (b'{"instructions":[],"instructions":[]}', "duplicate JSON object key"),
+                    (b'{"instructions":[],"x":"\xff"}', "grammar is not UTF-8"),
+                    (b'{"instructions":[],}', "invalid JSON:"),
+                ):
+                    with self.subTest(reason=reason):
+                        catalog.write_bytes(raw)
+                        out, err = io.StringIO(), io.StringIO()
+                        with patch("tools.isa.spirv_decode._read_input", wraps=_read_input) as reader:
+                            with redirect_stdout(out), redirect_stderr(err):
+                                self.assertEqual(main(args), 1)
+                        self.assertEqual([call.args[0] for call in reader.call_args_list], [catalog])
+                        self.assertEqual(out.getvalue(), "")
+                        self.assertIn(reason, err.getvalue())
+                        self.assertEqual(catalog.read_bytes(), raw)
+                        self.assertEqual(binary.read_bytes(), binary_data)
+                        catalog.write_bytes(valid)
+                        out, err = io.StringIO(), io.StringIO()
+                        with redirect_stdout(out), redirect_stderr(err):
+                            self.assertEqual(main(args), 0)
+                        self.assertEqual(err.getvalue(), "")
+                        self.assertEqual(json.loads(out.getvalue())["instructions"], [])
+        finally:
+            sys.set_int_max_str_digits(old_limit)
+
+
+class SpirvLazyEncodingTests(unittest.TestCase):
+    def test_matches_eager_serialization(self):
+        for count in (0, 1, 100):
+            for name in (None, "OpTypeVoid", "Op\\U0001f600\\n\\\"\\\\", "Op\\ud800"):
+                with self.subTest(count=count, name=name):
+                    opcodes = {} if name is None else {19: ("spirv:opcode:19", name)}
+                    decoded = decode_module(module(*([0x00030013, 0, 0xffffffff] * count)), opcodes)
+                    self.assertEqual(_encode_module(decoded), json.dumps(asdict(decoded), ensure_ascii=True))
+
+    def test_tiny_budget_refuses_without_copying_instruction_tree(self):
+        if tracemalloc.is_tracing():
+            self.skipTest("requires independent allocation tracing")
+        decoded = decode_module(module(*([0x00010013] * 10000)),
+                                {19: ("spirv:opcode:19", "Op" + "x" * 1024)})
+        with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", 1):
+            tracemalloc.start()
+            try:
+                with self.assertRaisesRegex(SpirvFormatError, "JSON output byte limit"):
+                    _encode_module(decoded)
+                _, peak = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+        self.assertLess(peak, 100_000)
+
+
+class SpirvEscapedChunkTests(unittest.TestCase):
+    def test_single_oversized_name_refused_before_large_encoder_chunk(self):
+        if tracemalloc.is_tracing():
+            self.skipTest("requires independent allocation tracing")
+        decoded = decode_module(module(0x00010013),
+                                {19: ("spirv:opcode:19", "Op" + "\U0001f600" * 1_000_000)})
+        with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", 65536):
+            tracemalloc.start()
+            try:
+                with self.assertRaisesRegex(SpirvFormatError, "JSON output byte limit"):
+                    _encode_module(decoded)
+                _, peak = tracemalloc.get_traced_memory()
+            finally:
+                tracemalloc.stop()
+        self.assertLess(peak, 1_000_000)
+        # A subsequent valid annotation must still serialize identically.
+        small = decode_module(module(0x00010013),
+                              {19: ("spirv:opcode:19", "Op\U0001f600")})
+        self.assertEqual(_encode_module(small), json.dumps(asdict(small), ensure_ascii=True))
+
+
+    def test_multi_slice_ascii_escape_boundaries(self):
+        for length in (4095, 4096, 4097, 8193):
+            with self.subTest(length=length):
+                name = ("Op" + ('x\n\"\\\u00e9\U0001f600\ud800' * 1200))[:length]
+                decoded = decode_module(module(0x00010013),
+                                        {19: ("spirv:opcode:19", name)})
+                expected = json.dumps(asdict(decoded), ensure_ascii=True)
+                with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", len(expected)):
+                    with patch.object(json, "dumps", wraps=json.dumps) as slices:
+                        self.assertEqual(_encode_module(decoded), expected)
+                    self.assertEqual(
+                        [len(call.args[0]) for call in slices.call_args_list],
+                        [min(4096, length - i) for i in range(0, length, 4096)])
+                    self.assertTrue(all(call.kwargs == {"ensure_ascii": True}
+                                        for call in slices.call_args_list))
+                with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", len(expected) - 1):
+                    with self.assertRaisesRegex(SpirvFormatError, "JSON output byte limit"):
+                        _encode_module(decoded)
+                self.assertEqual(_encode_module(decoded), expected)
+
+
+class SpirvMixedOutputTests(unittest.TestCase):
+    def test_mixed_instruction_payload_exact_budget(self):
+        for prefix in ("<", ">"):
+            for name in ("OpTypeVoid", "Op\U0001f600\n\"\\", "Op\ud800"):
+                with self.subTest(prefix=prefix, name=name):
+                    decoded = decode_module(module(0x00030013, 0, 0xffffffff,
+                                                   0x0001ffff, 0x00010013,
+                                                   prefix=prefix),
+                                            {19: ("spirv:opcode:19", name)})
+                    expected = json.dumps(asdict(decoded), ensure_ascii=True)
+                    self.assertTrue(expected.isascii())
+                    with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", len(expected) - 1):
+                        with self.assertRaisesRegex(SpirvFormatError, "JSON output byte limit"):
+                            _encode_module(decoded)
+                    with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", len(expected)):
+                        result = _encode_module(decoded)
+                    self.assertEqual(result, expected)
+                    records = json.loads(result)["instructions"]
+                    self.assertEqual(records[0]["operand_words"], [0, 0xffffffff])
+                    self.assertIsNone(records[1]["catalog_id"])
+                    self.assertIsNone(records[1]["opname"])
+                    self.assertEqual(records[2]["opname"], name)
+
 
 
 if __name__ == "__main__":

@@ -5,7 +5,7 @@
 from __future__ import annotations
 
 import argparse
-from dataclasses import asdict, dataclass
+from dataclasses import dataclass, fields, is_dataclass
 import io
 import json
 import os
@@ -115,6 +115,7 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
         raise SpirvFormatError(f"SPIR-V {kind} exceeds the decoder byte limit")
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
     fd = os.open(path, flags)
+    primary = None
     try:
         opened = os.fstat(fd)
         if not stat.S_ISREG(opened.st_mode):
@@ -147,15 +148,45 @@ def _read_input(path: Path, limit: int, kind: str) -> bytes:
                 after.st_size, after.st_mtime_ns, after.st_ctime_ns):
             raise SpirvFormatError(f"SPIR-V {kind} changed or was incompletely read")
         return data
+    except (OSError, SpirvFormatError) as error:
+        primary = error
+        raise
     finally:
-        os.close(fd)
+        try:
+            os.close(fd)
+        except OSError as cleanup:
+            if primary is not None:
+                raise SpirvFormatError(
+                    f"SPIR-V {kind}: {primary}; descriptor cleanup failed: {cleanup}"
+                ) from primary
+            raise
 
 
 def _encode_module(module: Module) -> str:
+    # Project dataclasses lazily; asdict would copy every instruction before
+    # the output budget can refuse even the first chunk.
+    def project(value):
+        if is_dataclass(value):
+            # A single escaped catalog name can exceed the remaining budget
+            # before iterencode yields its chunk. Count only when necessary,
+            # using bounded slices and the same ASCII escaping as the encoder.
+            if isinstance(value, Instruction) and value.opname is not None:
+                name = value.opname
+                remaining = MAX_OUTPUT_BYTES - size
+                if 2 + len(name) * 12 > remaining:
+                    encoded = 2
+                    for start in range(0, len(name), 4096):
+                        encoded += len(json.dumps(name[start:start + 4096],
+                                                  ensure_ascii=True)) - 2
+                        if encoded > remaining:
+                            raise SpirvFormatError("SPIR-V module exceeds the decoder JSON output byte limit")
+            return {field.name: getattr(value, field.name) for field in fields(value)}
+        raise TypeError(f"unsupported decoder JSON value: {type(value).__name__}")
+
     # ASCII JSON: character count is also the encoded byte count.
     with io.StringIO() as output:
         size = 0
-        for chunk in json.JSONEncoder(ensure_ascii=True).iterencode(asdict(module)):
+        for chunk in json.JSONEncoder(ensure_ascii=True, default=project).iterencode(module):
             size += len(chunk)
             if size > MAX_OUTPUT_BYTES:
                 raise SpirvFormatError("SPIR-V module exceeds the decoder JSON output byte limit")
