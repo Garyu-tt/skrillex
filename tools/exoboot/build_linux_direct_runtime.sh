@@ -121,6 +121,11 @@ if [ ! -f "$out/$image.elf" ] || [ -L "$out/$image.elf" ] ||
     exit 1
 fi
 
+if [ ! -s "$out/$image.elf" ] || [ ! -s "$out/$image.map" ]; then
+    echo "compiler produced empty ELF or map file" >&2
+    exit 1
+fi
+
 undefined=$("$nm" -u "$out/$image.elf")
 if [ -n "$undefined" ]; then
     echo "freestanding runtime has undefined symbols:" >&2
