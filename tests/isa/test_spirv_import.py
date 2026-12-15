@@ -291,6 +291,39 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
             path.write_bytes(prefix)
             self.assertEqual(load_json(path), {"x": 1})
 
+    def test_shared_json_loader_refuses_same_size_change_during_read(self) -> None:
+        import os
+        from unittest.mock import patch
+        from tools.isa.spirv_model import load_json
+
+        real_fdopen = os.fdopen
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "input.json"
+            path.write_bytes(b'{"x":1}')
+
+            class RewriteAfterRead:
+                def __init__(self, *args, **kwargs):
+                    self.stream = real_fdopen(*args, **kwargs)
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, *exc):
+                    self.stream.close()
+
+                def read(self, limit):
+                    data = self.stream.read(limit)
+                    before = path.stat()
+                    path.write_bytes(b'{"x":2}')
+                    os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns - 2_000_000_000))
+                    return data
+
+            with patch("tools.isa.spirv_model.os.fdopen", RewriteAfterRead):
+                with self.assertRaisesRegex(SpirvFormatError, "changed during read"):
+                    load_json(path)
+            self.assertEqual(path.read_bytes(), b'{"x":2}')
+            self.assertEqual(load_json(path), {"x": 2})
+
     def test_pinned_grammar_uses_bounded_descriptor_read(self) -> None:
         import os
         from types import SimpleNamespace
