@@ -270,8 +270,13 @@ def render_summary(
     for field, distribution in (("instruction_classes", top_classes), ("instruction_versions", version_counts)):
         if sum(count for _, count in distribution) != instruction_count:
             raise SpirvFormatError(f"statistics.{field} total must match statistics.instructions")
-    for stage, row in counts.items():
-        if sum(row.values()) != instruction_count:
+    if set(counts) != set(STAGES):
+        raise SpirvFormatError("coverage must contain exactly the known stages")
+    for stage in STAGES:
+        row = counts[stage]
+        if not isinstance(row, Counter) or set(row) - set(STATES):
+            raise SpirvFormatError(f"coverage {stage} must contain only known state counts")
+        if sum(_summary_count(row[state], f"coverage {stage}") for state in STATES) != instruction_count:
             raise SpirvFormatError(f"coverage {stage} total must match statistics.instructions")
     lines = [
         "# Generated SPIR-V core grammar inventory and coverage",
