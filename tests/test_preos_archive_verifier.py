@@ -151,6 +151,35 @@ class VerifyPreOSArchive(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "string table"):
                     _verify_closed_symbols(obj)
 
+    def test_closed_string_table_bounds_and_names(self):
+        good = elf_fixture(with_symbols=True)
+        shoff, = struct.unpack_from("<Q", good, 40)
+        string_section = shoff + 2 * 64
+        symbol_section = shoff + 3 * 64
+        str_off, str_size = struct.unpack_from("<QQ", good, string_section + 24)
+        sym_off, = struct.unpack_from("<Q", good, symbol_section + 24)
+        _verify_closed_symbols(good)
+        for offset, fmt, value in (
+            (string_section + 24, "<Q", len(good) + 1),
+            (string_section + 24, "<Q", 0),
+            (string_section + 32, "<Q", len(good)),
+            (string_section + 32, "<Q", 0),
+            (str_off, "<B", 1),
+            (str_off + str_size - 1, "<B", 1),
+            (sym_off + 24, "<I", str_size),
+            (sym_off + 24, "<I", 0xffffffff),
+        ):
+            with self.subTest(offset=offset, value=value):
+                obj = bytearray(good)
+                struct.pack_into(fmt, obj, offset, value)
+                with self.assertRaisesRegex(ValueError, "string table|symbol name"):
+                    _verify_closed_symbols(obj)
+        # Unnamed symbols and suffix sharing are legal ELF string references.
+        for name in (0, 2, str_size - 1):
+            obj = bytearray(good)
+            struct.pack_into("<I", obj, sym_off + 24, name)
+            _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
