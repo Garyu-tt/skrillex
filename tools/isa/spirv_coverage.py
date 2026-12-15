@@ -266,6 +266,13 @@ def render_summary(
     )
     version_counts = [(version, _summary_count(count, "statistics.instruction_versions"))
                       for version, count in versions.items()]
+    instruction_count = statistics['instructions']
+    for field, distribution in (("instruction_classes", top_classes), ("instruction_versions", version_counts)):
+        if sum(count for _, count in distribution) != instruction_count:
+            raise SpirvFormatError(f"statistics.{field} total must match statistics.instructions")
+    for stage, row in counts.items():
+        if sum(row.values()) != instruction_count:
+            raise SpirvFormatError(f"coverage {stage} total must match statistics.instructions")
     lines = [
         "# Generated SPIR-V core grammar inventory and coverage",
         "",
