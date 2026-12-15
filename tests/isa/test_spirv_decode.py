@@ -227,6 +227,66 @@ class SpirvDecodeTests(unittest.TestCase):
                     self.assertEqual(path.read_bytes(), original)
                     self.assertEqual(_read_input(path, len(original), kind), original)
 
+    def test_size_refusal_survives_stream_cleanup(self):
+        for kind in ("catalog", "module"):
+            for mode in ("short", "oversized"):
+                for descriptor_failure in (False, True):
+                    with self.subTest(kind=kind, mode=mode, descriptor_failure=descriptor_failure), TemporaryDirectory() as work:
+                        path = Path(work) / kind
+                        original = b"abcd"
+                        path.write_bytes(original)
+                        fdopen, close = os.fdopen, os.close
+                        acquired, closed, exited, requests = [], [], [], []
+
+                        class BadSizeAndExit:
+                            def __init__(self, fd, *args, **kwargs):
+                                acquired.append(fd)
+                                self.stream = fdopen(fd, *args, **kwargs)
+
+                            def __enter__(self):
+                                return self
+
+                            def read(self, count):
+                                requests.append(count)
+                                if mode == "short":
+                                    return self.stream.read(count - 2)
+                                with path.open("ab") as writer:
+                                    writer.write(b"e")
+                                return self.stream.read(count)
+
+                            def __exit__(self, exc_type, exc, tb):
+                                exited.append(exc)
+                                self.stream.close()
+                                raise OSError("injected stream cleanup failure")
+
+                        def close_descriptor(fd):
+                            closed.append(fd)
+                            close(fd)
+                            if descriptor_failure:
+                                raise OSError("injected descriptor cleanup failure")
+
+                        with patch.object(os, "fdopen", side_effect=BadSizeAndExit), patch.object(os, "close", side_effect=close_descriptor):
+                            with self.assertRaises(SpirvFormatError) as error:
+                                _read_input(path, len(original), kind)
+                        combined = error.exception
+                        if descriptor_failure:
+                            self.assertIn("descriptor cleanup failed: injected descriptor cleanup failure", str(combined))
+                            combined = combined.__cause__
+                        self.assertIsInstance(combined, SpirvFormatError)
+                        self.assertIn("stream cleanup failed: injected stream cleanup failure", str(combined))
+                        self.assertIsInstance(combined.__cause__, SpirvFormatError)
+                        self.assertEqual(exited, [combined.__cause__])
+                        message = "changed or was incompletely read" if mode == "short" else "exceeds the decoder byte limit"
+                        self.assertEqual(str(combined.__cause__), f"SPIR-V {kind} {message}")
+                        self.assertEqual(requests, [len(original) + 1])
+                        self.assertEqual(len(acquired), 1)
+                        self.assertEqual(closed, acquired)
+                        with self.assertRaises(OSError):
+                            os.fstat(acquired[0])
+                        self.assertEqual(path.read_bytes(), original if mode == "short" else original + b"e")
+                        path.write_bytes(original)
+                        self.assertEqual(_read_input(path, len(original), kind), original)
+
     def test_input_reader_preserves_stream_exit_failure_and_releases_descriptor(self):
         for kind in ("catalog", "module"):
             for combined in (False, True):
