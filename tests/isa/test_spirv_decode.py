@@ -877,6 +877,24 @@ class SpirvEscapedChunkTests(unittest.TestCase):
                 self.assertEqual(_encode_module(decoded), expected)
 
 
+class SpirvEscapeEarlyRefusalTests(unittest.TestCase):
+    def test_oversized_name_stops_escape_count_at_first_over_budget_slice(self):
+        for name in ("Op" + "x" * 32768, "Op" + "\x00" * 32768,
+                     "Op" + "\U0001f600" * 32768):
+            with self.subTest(name_kind=ord(name[2])):
+                decoded = decode_module(module(0x00010013),
+                                        {19: ("spirv:opcode:19", name)})
+                with patch("tools.isa.spirv_decode.MAX_OUTPUT_BYTES", 1024):
+                    with patch.object(json, "dumps", wraps=json.dumps) as slices:
+                        with self.assertRaisesRegex(SpirvFormatError, "JSON output byte limit"):
+                            _encode_module(decoded)
+                    self.assertEqual([len(call.args[0]) for call in slices.call_args_list],
+                                     [4096])
+                    self.assertEqual(slices.call_args.kwargs, {"ensure_ascii": True})
+                self.assertEqual(_encode_module(decoded),
+                                 json.dumps(asdict(decoded), ensure_ascii=True))
+
+
 class SpirvMixedOutputTests(unittest.TestCase):
     def test_mixed_instruction_payload_exact_budget(self):
         for prefix in ("<", ">"):
