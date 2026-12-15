@@ -69,6 +69,22 @@ class SpirvGrammarTests(unittest.TestCase):
         )
 
 
+    def test_summary_rejects_noncanonical_distribution_counts(self) -> None:
+        support = empty_support(str(self.source["grammar_sha256"]))
+        counts = validate_support(self.catalog, support, REPO_ROOT)
+        expected = render_summary(self.catalog, support, counts)
+        for field in ("instruction_classes", "instruction_versions"):
+            key = next(iter(self.catalog["statistics"][field]))
+            for value in (True, False, "1", 1.0, 1.5, -1, None, [], {}):
+                with self.subTest(field=field, value=value):
+                    catalog = copy.deepcopy(self.catalog)
+                    catalog["statistics"][field][key] = value
+                    with self.assertRaises(SpirvFormatError) as caught:
+                        render_summary(catalog, support, counts)
+                    self.assertEqual(str(caught.exception),
+                                     f"statistics.{field} counts must be non-negative integers")
+                    self.assertEqual(render_summary(self.catalog, support, counts), expected)
+
     def test_duplicate_opcode_diagnostic_bounds_both_names(self) -> None:
         values = ["Ordinary", "日本語", "x\nline", "\u202e", "\x00"]
         values.extend(char * size for char in ("a", "\n", "\U000e0001", "😀")
