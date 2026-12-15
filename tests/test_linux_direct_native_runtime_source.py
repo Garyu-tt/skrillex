@@ -140,10 +140,12 @@ case "${0##*/}" in
       -n:*) echo '00000000 T _start' ;;
     esac ;;
   readelf) case "$1:$SCENARIO" in
-      -hW:header-error) echo '  Entry point address: 0x0'; exit 7 ;;
-      -hW:header-missing) : ;;
-      -hW:header-nonzero) echo '  Entry point address: 0x4' ;;
-      -hW:*) echo '  Entry point address: 0x0' ;;
+      -hW:header-error) echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; exit 7 ;;
+      -hW:header-missing) echo '  Machine: AArch64' ;;
+      -hW:header-machine) echo '  Machine: Advanced Micro Devices X86-64'; echo '  Entry point address: 0x0' ;;
+      -hW:header-machine-missing) echo '  Entry point address: 0x0' ;;
+      -hW:header-nonzero) echo '  Machine: AArch64'; echo '  Entry point address: 0x4' ;;
+      -hW:*) echo '  Machine: AArch64'; echo '  Entry point address: 0x0' ;;
       -rW:relocation-error) exit 7 ;;
       -rW:relocation) echo 'R_AARCH64_ABS64' ;;
     esac ;;
@@ -159,6 +161,7 @@ esac
                           'entry-error': 3, 'bad-entry': 3,
                           'local-entry': 3, 'local-decoy': 3,
                           'header-error': 4, 'header-missing': 4, 'header-nonzero': 4,
+                          'header-machine': 4, 'header-machine-missing': 4,
                           'relocation-error': 5, 'relocation': 5, 'valid': 6}
             for name in ('cc', 'nm', 'readelf', 'objcopy'):
                 tool = directory / name
@@ -167,7 +170,8 @@ esac
             for scenario in ('undefined-error', 'symbol-error', 'entry-error',
                              'relocation-error', 'undefined', 'allocator',
                              'optimizer', 'bad-entry', 'local-entry', 'local-decoy',
-                             'header-error', 'header-missing', 'header-nonzero', 'relocation', 'valid'):
+                             'header-error', 'header-missing', 'header-nonzero',
+                             'header-machine', 'header-machine-missing', 'relocation', 'valid'):
                 with self.subTest(scenario=scenario):
                     out = directory / scenario
                     log.write_text('')
@@ -323,7 +327,7 @@ case "${0##*/}" in
         rm "${last%.elf}.map"; ln "$TARGET" "${last%.elf}.map"
       fi ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
-  readelf) [ "$1" != -hW ] || echo '  Entry point address: 0x0' ;;
+  readelf) [ "$1" != -hW ] || { echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; } ;;
   objcopy) [ "$SCENARIO" != missing-bin ] || exit 0
       for last do :; done
       case "$SCENARIO" in
@@ -426,7 +430,7 @@ case "${0##*/}" in
       done
       printf elf > "$last" ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
-  readelf) [ "$1" != -hW ] || echo '  Entry point address: 0x0' ;;
+  readelf) [ "$1" != -hW ] || { echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; } ;;
   objcopy) for last do :; done
       dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
 esac
@@ -487,7 +491,7 @@ case "${0##*/}" in
       done
       printf elf > "$last" ;;
   nm) [ "$1" != -n ] || echo '00000000 T _start' ;;
-  readelf) [ "$1" != -hW ] || echo '  Entry point address: 0x0' ;;
+  readelf) [ "$1" != -hW ] || { echo '  Machine: AArch64'; echo '  Entry point address: 0x0'; } ;;
   objcopy) for last do :; done
       dd if=/dev/zero of="$last" bs=2097152 count=1 2>/dev/null ;;
 esac
