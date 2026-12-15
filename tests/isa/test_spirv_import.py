@@ -1420,6 +1420,60 @@ class SpirvRegularJsonTests(unittest.TestCase):
 
 
 class JsonStreamCleanupTests(unittest.TestCase):
+    def test_json_post_read_stat_failure_preserves_primary(self) -> None:
+        import errno
+        import os
+        from unittest.mock import patch
+        from tools.isa import spirv_model as model
+
+        for stage in ("descriptor", "pathname"):
+            for dual in (False, True):
+                with self.subTest(stage=stage, dual=dual), tempfile.TemporaryDirectory() as root:
+                    path = Path(root) / "input.json"
+                    original = b"{}  "
+                    path.write_bytes(original)
+                    fstat, path_stat, close = os.fstat, Path.stat, os.close
+                    events, descriptors = [], []
+                    primary = OSError(errno.EIO, "injected post-read stat failure")
+
+                    def tracked_fstat(fd):
+                        descriptors.append(fd)
+                        events.append("fstat")
+                        if stage == "descriptor" and len(descriptors) == 2:
+                            raise primary
+                        return fstat(fd)
+
+                    def tracked_stat(target, *args, **kwargs):
+                        events.append("stat")
+                        if stage == "pathname" and events.count("stat") == 2:
+                            raise primary
+                        return path_stat(target, *args, **kwargs)
+
+                    def tracked_close(fd):
+                        events.append("close")
+                        self.assertEqual(fd, descriptors[0])
+                        close(fd)
+                        if dual:
+                            raise OSError(errno.EIO, "injected descriptor cleanup failure")
+
+                    with patch.object(os, "fstat", side_effect=tracked_fstat), patch.object(
+                        Path, "stat", tracked_stat
+                    ), patch.object(os, "close", side_effect=tracked_close):
+                        with self.assertRaises(SpirvFormatError) as error:
+                            model._read_json_bytes(path)
+                    self.assertIs(error.exception.__cause__, primary)
+                    self.assertEqual("JSON descriptor cleanup failed" in str(error.exception), dual)
+                    expected = ["stat", "fstat", "fstat"]
+                    if stage == "pathname":
+                        expected.append("stat")
+                    self.assertEqual(events, expected + ["close"])
+                    self.assertEqual(descriptors, [descriptors[0]] * 2)
+                    with self.assertRaises(OSError) as closed:
+                        fstat(descriptors[0])
+                    self.assertEqual(closed.exception.errno, errno.EBADF)
+                    self.assertEqual(path.read_bytes(), original)
+                    self.assertEqual(model._read_json_bytes(path), original)
+
     def test_json_stream_entry_releases_descriptor(self) -> None:
         import os
         from unittest.mock import patch
