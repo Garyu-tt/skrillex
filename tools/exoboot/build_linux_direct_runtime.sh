@@ -234,6 +234,8 @@ for name in (f"{image}.elf", f"{image}.map", f"{image}.bin"):
     info = (out / name).lstat()
     if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
         raise SystemExit(f"nonexclusive staged runtime artifact: {name}")
+    if name != f"{image}.bin" and info.st_size == 0:
+        raise SystemExit(f"empty staged runtime artifact: {name}")
 expected = 0x200000
 # Read at most one byte beyond the slot, even if objcopy produces a huge file.
 with (out / f"{image}.bin").open("rb") as stream:
