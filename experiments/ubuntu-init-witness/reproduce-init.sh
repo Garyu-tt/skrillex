@@ -4,6 +4,15 @@ if [ "$#" -ne 4 ]; then
     echo "usage: $0 SOURCE_DIRECTORY INPUTS_DIRECTORY SNAPSHOT RESULTS_DIRECTORY" >&2
     exit 2
 fi
+# The source's own repository metadata must be checked, not a caller override.
+# Git supplies the names of repository-local environment variables.
+local_git_env=$(git rev-parse --local-env-vars)
+for name in $local_git_env; do
+    if printenv "$name" >/dev/null; then
+        printf 'Source Git environment override is not allowed: %s\n' "$name" >&2
+        exit 4
+    fi
+done
 # Preserve trailing newline bytes in canonical directory paths.
 src=$(CDPATH= cd -- "$1" && pwd -P && printf .)
 src=${src%??}
