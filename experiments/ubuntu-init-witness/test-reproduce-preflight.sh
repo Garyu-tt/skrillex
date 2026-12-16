@@ -1000,3 +1000,27 @@ for kind in regular symlink; do
     control
 done
 printf 'PASS: staged-only additions refused and preserved, two clean retries\n'
+
+# Partial index repair must not admit a checkout with another staged-only addition.
+printf 'staged only\n' > "$src/staged-file"
+ln -s tracked "$src/staged-link"
+git -C "$src" add -- staged-file staged-link
+rm -- "$src/staged-file" "$src/staged-link"
+for remaining in both link; do
+    git -C "$src" diff --quiet HEAD
+    before=$(git -C "$src" ls-files --stage)
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    [ "$(git -C "$src" ls-files --stage)" = "$before" ]
+    [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+    [ "$(cat "$src/tracked")" = original ]
+    [ "$(readlink "$src/link")" = tracked ]
+    [ ! -e "$src/staged-file" ] && [ ! -L "$src/staged-file" ]
+    [ ! -e "$src/staged-link" ] && [ ! -L "$src/staged-link" ]
+    if [ "$remaining" = both ]; then
+        git -C "$src" reset -q HEAD -- staged-file
+    fi
+done
+git -C "$src" reset -q HEAD -- staged-link
+[ -z "$(git -C "$src" status --porcelain=v1)" ]
+control
+printf 'PASS: combined staged additions and partial repair refused, full repair reaches build\n'
