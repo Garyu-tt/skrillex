@@ -68,6 +68,21 @@ for corruption in truncated signature; do
     cmp "$src/.git/index" "$work/valid-index"
 done
 printf 'PASS: corrupt index refusals preserve bytes and permit clean retries\n'
+# Invalid status-only configuration must refuse without changing caller files.
+for key in status.relativePaths status.showUntrackedFiles; do
+    git -C "$src" config "$key" invalid
+    cp "$src/.git/config" "$work/status-config-before"
+    cp "$src/.git/index" "$work/status-index-before"
+    refuse "$src" 'Source status could not be read'
+    require_absent "$work/results"
+    cmp "$src/.git/config" "$work/status-config-before"
+    cmp "$src/.git/index" "$work/status-index-before"
+    [ "$(cat "$src/tracked")" = original ]
+    git -C "$src" config --unset "$key"
+    control
+    cmp "$src/.git/index" "$work/status-index-before"
+done
+printf 'PASS: unreadable Git status refusals and clean retries\n'
 # Even unchanged bytes with stale stat metadata must not cause Git to
 # rewrite the caller's index during successful or refused preflight.
 for kind in clean untracked ignored.o; do
