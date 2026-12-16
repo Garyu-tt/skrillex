@@ -22,7 +22,7 @@ pin=$(git -C "$src" rev-parse HEAD)
 sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$pin/" "$here/reproduce-init.sh" > "$work/reproduce.sh"
 invoke() {
     rc=0
-    sh "$work/reproduce.sh" "$1" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    sh "$work/reproduce.sh" "$1" "$inputs" "${2:-$work/snapshot}" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
 }
 refuse() {
     invoke "$1"
@@ -31,7 +31,7 @@ refuse() {
     grep -Fq "$2" "$work/stderr"
 }
 control() {
-    invoke "$src"
+    invoke "$src" "${1:-$work/snapshot}"
     [ "$rc" -ne 0 ]
     grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
     rm -rf -- "$work/results"
@@ -70,4 +70,26 @@ printf 'modified\n' > "$src/tracked"
 refuse "$src" 'Source digest mismatch'
 git -C "$src" checkout -- tracked
 control
-printf 'PASS: eight refusals, five clean preflight controls\n'
+# Checkpoint digest depends on bytes, never the spelling of the pathname.
+for name in 'snap\shot' 'snap
+shot'; do
+    cp "$work/snapshot" "$work/$name"
+    control "$work/$name"
+    printf 'changed\n' > "$work/$name"
+    invoke "$src" "$work/$name"
+    [ "$rc" -eq 3 ]
+    grep -Fxq 'Checkpoint digest mismatch' "$work/stderr"
+    [ ! -e "$work/results/build.log" ]
+    [ "$(cat "$work/$name")" = changed ]
+    rm -rf -- "$work/results"
+    cp "$work/snapshot" "$work/$name"
+    control "$work/$name"
+done
+mkdir "$work/checkpoint-dir"
+invoke "$src" "$work/checkpoint-dir"
+[ "$rc" -eq 3 ]
+grep -Fxq 'Checkpoint must be a regular file' "$work/stderr"
+[ ! -e "$work/results/build.log" ]
+rm -rf -- "$work/results"
+control
+printf 'PASS: eleven refusals, ten clean preflight controls\n'
