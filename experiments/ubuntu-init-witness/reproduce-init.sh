@@ -20,7 +20,7 @@ inputs=${inputs%??}
 # Preserve trailing newline bytes in the canonical checkpoint path.
 snapshot=$(realpath -e -- "$3" 2>/dev/null && printf .) || { echo 'Checkpoint path could not be resolved' >&2; exit 3; }
 snapshot=${snapshot%??}
-out=$(realpath -m -- "$4" && printf .)
+out=$(realpath -m -- "$4" && printf .) || { echo 'Results directory path could not be resolved' >&2; exit 2; }
 out=${out%??}
 root=$(git -C "$src" rev-parse --show-toplevel && printf .) || { echo 'Source must be the worktree root' >&2; exit 4; }
 root=${root%??}
