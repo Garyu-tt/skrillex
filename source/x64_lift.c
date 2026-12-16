@@ -833,9 +833,13 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         const int dword_memory_and_full_immediate = system_mode && opcode == 0x81 &&
             group == 4 && to_memory && decoded.width == 32 &&
             segment == SKR_X64_ADDRESS_FLAT;
+        const int dword_memory_or_full_immediate = system_mode && opcode == 0x81 &&
+            group == 1 && to_memory && decoded.width == 32 &&
+            segment == SKR_X64_ADDRESS_FLAT;
         const int memory_and = (opcode == 0x83 && group == 4 && to_memory && decoded.width >= 32) ||
                                dword_memory_and_full_immediate;
-        const int memory_or = opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32;
+        const int memory_or = (opcode == 0x83 && group == 1 && to_memory && decoded.width >= 32) ||
+                              dword_memory_or_full_immediate;
         const int rmw_group = adc || sbb || byte_and || byte_memory_sub || byte_memory_or || byte_memory_add_or_xor ||
                               (opcode == 0x83 && (group == 0 || group == 5)) || memory_and || memory_or;
         if (!test_group && (to_memory || operand16 || opcode == 0x80) &&
