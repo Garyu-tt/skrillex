@@ -482,3 +482,32 @@ done
 git -C "$src" config --unset core.autocrlf
 control
 printf 'PASS: two line-ending refusals and four clean controls\n'
+
+# Local attributes can override core.eol or normalize arbitrary changed bytes.
+control
+for kind in eol filter; do
+    case "$kind" in
+        eol) printf 'tracked text eol=crlf\n' > "$src/.git/info/attributes"
+            printf 'original\r\n' > "$src/tracked";;
+        filter) printf 'tracked filter=fixture\n' > "$src/.git/info/attributes"
+            git -C "$src" config filter.fixture.clean 'sed s/modified/original/'
+            printf 'modified\n' > "$src/tracked";;
+    esac
+    git -C "$src" add tracked
+    git -C "$src" -c core.autocrlf=false -c core.eol=lf diff --quiet HEAD
+    [ -z "$(git -C "$src" status --porcelain)" ]
+    cp "$src/tracked" "$work/raw-expected"
+    cp "$src/.git/info/attributes" "$work/attributes-expected"
+    refuse "$src" 'Source digest mismatch'
+    cmp "$src/tracked" "$work/raw-expected"
+    cmp "$src/.git/info/attributes" "$work/attributes-expected"
+    if [ "$kind" = filter ]; then
+        [ "$(git -C "$src" config filter.fixture.clean)" = 'sed s/modified/original/' ]
+        git -C "$src" config --unset filter.fixture.clean
+    fi
+    rm "$src/.git/info/attributes"
+    printf 'original\n' > "$src/tracked"
+    git -C "$src" add tracked
+    control
+done
+printf 'PASS: two raw blob refusals despite clean Git status and three clean controls\n'
