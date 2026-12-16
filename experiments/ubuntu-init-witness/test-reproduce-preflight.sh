@@ -913,3 +913,24 @@ refuse "$src" 'Source checkout must be fresh (including ignored files)'
 git -C "$src" reset -q HEAD -- tracked
 control
 printf 'PASS: unmerged index refused and preserved, clean retry\n'
+
+# Staged mode/type changes must not be accepted even when the working tree
+# matches the pinned tree exactly. Preserve the index until explicit repair.
+for mode in 100755 120000; do
+    blob=$(git -C "$src" rev-parse HEAD:tracked)
+    git -C "$src" update-index --cacheinfo "$mode,$blob,tracked"
+    before=$(git -C "$src" ls-files --stage -- tracked)
+    [ "${before%% *}" = "$mode" ]
+    [ ! -x "$src/tracked" ]
+    [ ! -L "$src/tracked" ]
+    [ "$(cat "$src/tracked")" = original ]
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    [ "$(git -C "$src" ls-files --stage -- tracked)" = "$before" ]
+    [ ! -x "$src/tracked" ]
+    [ ! -L "$src/tracked" ]
+    [ "$(cat "$src/tracked")" = original ]
+    [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+    git -C "$src" reset -q HEAD -- tracked
+    control
+done
+printf 'PASS: staged mode and type changes refused, preserved and clean retry\n'
