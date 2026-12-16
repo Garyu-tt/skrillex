@@ -1144,3 +1144,46 @@ printf 'PASS: synthetic cleanup and evidence publication across success, three f
     done
 )
 printf 'PASS: seven rejected synthetic replays and one successful control\n'
+
+# A partial build may leave an executable, but must not run it or publish evidence.
+(
+    lifecycle=$work/build-failure-lifecycle
+    source=$lifecycle/source
+    guest=$lifecycle/inputs
+    mkdir -p "$source/evidence" "$guest"
+    printf 'kernel\n' > "$guest/bzImage"
+    printf 'initramfs\n' > "$guest/initramfs.gz"
+    printf 'checkpoint\n' > "$lifecycle/snapshot"
+    (cd "$guest"; sha256sum bzImage initramfs.gz) > "$source/evidence/INPUT-SHA256SUMS"
+    sha256sum "$lifecycle/snapshot" > "$source/evidence/CHECKPOINT-SHA256SUMS"
+    printf 'serial\n' > "$source/evidence/serial.log"
+    printf 'trace\n' > "$source/evidence/replay.log"
+    printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" 'exit 3' > "$source/replay-fixture.sh"
+    printf '%s\n' 'print("SYNTHETIC_VERIFIER_CALLED")' > "$source/verify_init_witness.py"
+    printf '%s\n\t%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' '@if [ "$$SYNTHETIC_BUILD_REFUSE" = 1 ]; then echo SYNTHETIC_BUILD_REFUSED; exit 7; fi' > "$source/Makefile"
+    git -C "$source" init -q
+    git -C "$source" add .
+    git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
+    fixture_pin=$(git -C "$source" rev-parse HEAD)
+    sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
+    rc=0
+    SYNTHETIC_BUILD_REFUSE=1 sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$lifecycle/failed" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    grep -Fxq SYNTHETIC_BUILD_REFUSED "$lifecycle/failed/build.log"
+    for name in serial.log replay.log RESULT-SHA256SUMS; do
+        [ ! -e "$lifecycle/failed/$name" ]
+    done
+    if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi
+    [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
+    [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
+    cp "$lifecycle/failed/build.log" "$lifecycle/failed-build.log"
+    SYNTHETIC_BUILD_REFUSE=0 sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$lifecycle/recovered" > "$lifecycle/stdout" 2> "$lifecycle/stderr"
+    grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+    cmp "$source/evidence/serial.log" "$lifecycle/recovered/serial.log"
+    cmp "$source/evidence/replay.log" "$lifecycle/recovered/replay.log"
+    (cd "$lifecycle/recovered"; sha256sum -c RESULT-SHA256SUMS)
+    cmp "$lifecycle/failed-build.log" "$lifecycle/failed/build.log"
+    [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
+    [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
+)
+printf 'PASS: partial build refusal and clean retry of the same pinned source\n'
