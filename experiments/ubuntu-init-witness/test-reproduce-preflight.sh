@@ -1218,10 +1218,12 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
 
     # Make may succeed without producing a runnable artifact. Neither a missing
     # binary nor a non-executable file constitutes replay evidence.
-    for artifact in missing nonexec recovery; do
+    for artifact in missing nonexec directory bad-interpreter recovery; do
         printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
         case "$artifact" in
             nonexec|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
+            directory) printf '\t%s\n' '@mkdir "$@"' >> "$source/Makefile";;
+            bad-interpreter) printf '\t%s\n' "@printf '%s\\n' '#!/nonexistent-skrillex-fixture-interpreter' > \"\$@\"" '@chmod +x "$@"' >> "$source/Makefile";;
         esac
         if [ "$artifact" = recovery ]; then printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile"; fi
         git -C "$source" add .
@@ -1249,4 +1251,4 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         esac
     done
 )
-printf 'PASS: thirteen build-error refusals, two unusable artifact refusals and seven successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals, four unusable artifact refusals and seven successful synthetic controls\n'
