@@ -994,3 +994,25 @@ refuse "$work/unborn-source" 'Source digest mismatch'
 if git -C "$work/unborn-source" rev-parse --verify HEAD >/dev/null 2>&1; then exit 1; fi
 control
 printf 'PASS: three invalid source identities refused and three clean controls\n'
+
+# Missing and non-directory source/input paths must have stable refusal status.
+printf 'keep\n' > "$work/not-directory"
+for invalid in "$work/missing-directory" "$work/not-directory"; do
+    for kind in source inputs; do
+        actual_src=$src
+        actual_inputs=$inputs
+        case "$kind" in
+            source) actual_src=$invalid; expected=4; detail='Source directory could not be resolved';;
+            inputs) actual_inputs=$invalid; expected=3; detail='Inputs directory could not be resolved';;
+        esac
+        rc=0
+        sh "$work/reproduce.sh" "$actual_src" "$actual_inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -eq "$expected" ]
+        [ ! -e "$work/results" ]
+        grep -Fxq "$detail" "$work/stderr"
+        [ ! -e "$work/missing-directory" ]
+        [ "$(cat "$work/not-directory")" = keep ]
+        control
+    done
+done
+printf 'PASS: four invalid directory refusals and four clean controls\n'
