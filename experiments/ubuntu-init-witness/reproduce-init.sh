@@ -87,6 +87,11 @@ source_status=$(git -C "$src" -c core.fsmonitor=false -c core.trustctime=true -c
 case "$out/" in
     "$src/"*) echo 'Results must be outside the source checkout' >&2; exit 2 ;;
 esac
+# Both pinned boot inputs must resolve to regular files before hashing.
+# In particular, sha256sum would otherwise block on a preexisting named pipe.
+for name in bzImage initramfs.gz; do
+    [ -f "$inputs/$name" ] || { echo "Boot input must be a regular file: $name" >&2; exit 3; }
+done
 (
     cd "$inputs"
     sha256sum -c "$src/evidence/INPUT-SHA256SUMS"
