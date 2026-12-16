@@ -472,6 +472,31 @@ for leaf in fresh 'fresh with space'; do
 done
 printf 'PASS: physical parent traversal refuses source and allows external results\n'
 
+
+# Existing non-directory leaves must never be consumed as new results, including
+# aliases and a trailing slash. Bound FIFO controls to detect accidental reads.
+mkdir "$work/non-directory-results"
+printf 'keep\n' > "$work/non-directory-results/file"
+mkfifo "$work/non-directory-results/fifo"
+ln -s file "$work/non-directory-results/file-alias"
+ln -s fifo "$work/non-directory-results/fifo-alias"
+for leaf in file fifo file-alias fifo-alias; do
+    for suffix in '' /; do
+        rc=0
+        LC_ALL=C timeout 15 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/non-directory-results/$leaf$suffix" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -eq 1 ]
+        grep -Fq 'File exists' "$work/stderr"
+        [ "$(cat "$work/non-directory-results/file")" = keep ]
+        [ -p "$work/non-directory-results/fifo" ]
+        [ "$(readlink "$work/non-directory-results/file-alias")" = file ]
+        [ "$(readlink "$work/non-directory-results/fifo-alias")" = fifo ]
+        [ "$(find "$work/non-directory-results" -mindepth 1 -maxdepth 1 | wc -l)" -eq 4 ]
+        [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    done
+done
+control
+printf 'PASS: eight non-directory results leaf refusals and one recovery control\n'
+
 # Refused inputs must not consume the requested fresh results directory.
 for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
     checkpoint=$work/snapshot
