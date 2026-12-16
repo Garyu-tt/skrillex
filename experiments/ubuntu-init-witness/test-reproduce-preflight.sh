@@ -1218,7 +1218,8 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
 
     # Make may succeed without producing a runnable artifact. Neither a missing
     # binary, non-executable file, directory, dangling link or missing interpreter constitutes replay evidence.
-    for artifact in missing nonexec directory missing-interpreter dangling empty-executable recovery; do
+    chmod +x "$source/replay-fixture.sh"
+    for artifact in missing nonexec directory missing-interpreter dangling linked-executable empty-executable recovery; do
         printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
         case "$artifact" in
             nonexec|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
@@ -1226,6 +1227,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
             empty-executable) printf '\t%s\n' '@touch "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
             missing-interpreter) printf '\t%s\n' '@printf "#!/nonexistent-skrillex-fixture-interpreter\n" > "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
             dangling) printf '\t%s\n' '@ln -s nonexistent-replay-target "$@"' >> "$source/Makefile";;
+            linked-executable) printf '\t%s\n' '@ln -s ../replay-fixture.sh "$@"' >> "$source/Makefile";;
         esac
         if [ "$artifact" = recovery ]; then printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile"; fi
         git -C "$source" add .
@@ -1257,9 +1259,12 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
                 else
                     [ -s "$result/replay.log" ]
                 fi
+                if [ "$artifact" = linked-executable ]; then
+                    grep -Fxq 'Replay build artifact must not be a symbolic link' "$result/replay.log"
+                fi
                 [ ! -e "$result/RESULT-SHA256SUMS" ]
                 if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
         esac
     done
 )
-printf 'PASS: thirteen build-error refusals, six unusable artifact refusals and seven successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals, seven unusable artifact refusals and seven successful synthetic controls\n'
