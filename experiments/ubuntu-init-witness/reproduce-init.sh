@@ -110,7 +110,8 @@ flags='-O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -DSKR_DIAGNOSTIC_TRACK_OS_X
 # Integrate the fresh-build witness: do not inherit GNU Make control options.
 build_path=$(mktemp -d "$src/.witness-build.XXXXXXXX")
 build=${build_path##*/}
-trap 'rm -rf -- "$build_path"' 0
+# Preserve the primary failure status if private-build cleanup also fails.
+trap 'status=$?; if rm -rf -- "$build_path"; then :; else cleanup_status=$?; echo "Private build cleanup failed (status $cleanup_status)" >&2; if [ "$status" -eq 0 ]; then status=$cleanup_status; fi; fi; exit "$status"' 0
 trap 'exit 1' HUP INT TERM
 unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKEFILES MAKELEVEL
 # Use the pinned recipe's include and linker flags, not ambient build options.
