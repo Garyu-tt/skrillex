@@ -523,6 +523,17 @@ printf 'PASS: eight invalid parent traversal refusals and eight direct recovery 
 
 
 # Existing non-directory result leaves must survive refusal, including aliases.
+# Observe allocation separately: a failed log redirection could otherwise hide
+# an ignored mkdir failure followed by a build-directory allocation and cleanup.
+occupied_real_mktemp=$(command -v mktemp)
+mkdir "$work/occupied-bin"
+cat > "$work/occupied-bin/mktemp" <<'EOF'
+#!/bin/sh
+printf 'allocation\n' >> "$WITNESS_MKTEMP_MARKER"
+exec "$WITNESS_REAL_MKTEMP" "$@"
+EOF
+chmod +x "$work/occupied-bin/mktemp"
+occupied_marker=$work/occupied-allocation
 for kind in file fifo; do
     target=$work/occupied-result
     alias=$work/occupied-result-alias
@@ -533,9 +544,11 @@ for kind in file fifo; do
     ln -s "$target" "$alias"
     for leaf in "$target" "$alias"; do
         for suffix in '' / /.; do
+            rm -f -- "$occupied_marker"
             rc=0
-            timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$leaf$suffix" > "$work/stdout" 2> "$work/stderr" || rc=$?
+            PATH="$work/occupied-bin:$PATH" WITNESS_MKTEMP_MARKER="$occupied_marker" WITNESS_REAL_MKTEMP="$occupied_real_mktemp" timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$leaf$suffix" > "$work/stdout" 2> "$work/stderr" || rc=$?
             [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || exit 1
+            require_absent "$occupied_marker"
             [ -L "$alias" ]
             [ "$(readlink "$alias")" = "$target" ]
             case "$kind" in
@@ -547,10 +560,12 @@ for kind in file fifo; do
     done
     rm -- "$alias" "$target"
     for leaf in "$target" "$alias"; do
+        rm -f -- "$occupied_marker"
         rc=0
-        sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        PATH="$work/occupied-bin:$PATH" WITNESS_MKTEMP_MARKER="$occupied_marker" WITNESS_REAL_MKTEMP="$occupied_real_mktemp" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
         [ "$rc" -ne 0 ]
         grep -Fxq PREFLIGHT_REACHED_MAKE "$leaf/build.log"
+        [ "$(cat "$occupied_marker")" = allocation ]
         rm -rf -- "$leaf"
     done
 done
