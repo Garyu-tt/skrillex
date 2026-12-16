@@ -87,6 +87,89 @@ static void check_register_moves(UsirProgram *program) {
     }
 }
 
+static void check_register_byte_swap(UsirProgram *program) {
+    const uint64_t pc = UINT64_C(0xffffffff814723da);
+    const uint64_t flags = FLAG(CARRY) | FLAG(PARITY) | FLAG(SIGN) | FLAG(DIRECTION);
+    const uint64_t defined = FLAG(CARRY) | FLAG(ZERO) | FLAG(OVERFLOW);
+    static const struct {
+        uint8_t bytes[5];
+        size_t length;
+        unsigned reg;
+        uint64_t initial;
+        uint64_t expected;
+    } cases[] = {
+        {{0x0f, 0xc8, 0xc3}, 3, 0, UINT64_C(0xaabbccdd11223344), UINT64_C(0x44332211)},
+        {{0x41, 0x0f, 0xcf, 0xc3}, 4, 15, UINT64_C(0xaabbccdd89abcdef),
+         UINT64_C(0xefcdab89)},
+        {{0x48, 0x0f, 0xce, 0xc3}, 4, 6, UINT64_C(0x0123456789abcdef),
+         UINT64_C(0xefcdab8967452301)},
+        {{0x49, 0x0f, 0xc8, 0xc3}, 4, 8, UINT64_C(0x8877665544332211),
+         UINT64_C(0x1122334455667788)},
+        /* REX.W takes precedence over the otherwise undefined 16-bit BSWAP form. */
+        {{0x66, 0x48, 0x0f, 0xc9, 0xc3}, 5, 1, UINT64_C(0x1032547698badcfe),
+         UINT64_C(0xfedcba9876543210)}
+    };
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        UsirMachine machine = {.flags = flags, .defined_flags = defined};
+        for (unsigned reg = 0; reg < 32; ++reg)
+            machine.registers[reg] = UINT64_C(0xfeedface00000000) + reg;
+        machine.registers[cases[sample].reg] = cases[sample].initial;
+        UsirMachine expected = machine;
+        expected.registers[cases[sample].reg] = cases[sample].expected;
+
+        SkrX64LiftResult lift;
+        assert(skr_x64_lift_block(cases[sample].bytes, cases[sample].length,
+                                  pc, program, &lift) == USIR_STATUS_OK);
+        assert(lift.end == SKR_X64_LIFT_RETURN && lift.instruction_count == 2 &&
+               lift.bytes_consumed == cases[sample].length &&
+               lift.stop_offset == cases[sample].length - 1 && lift.stop_opcode == 0xc3 &&
+               lift.branch_pc == pc + cases[sample].length);
+        assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+        assert(machine.exited && machine.next_pc == pc + cases[sample].length);
+        assert(!memcmp(machine.registers, expected.registers, sizeof machine.registers));
+        assert(machine.flags == flags && machine.defined_flags == defined);
+    }
+
+    static const struct {
+        uint8_t bytes[3];
+        size_t length;
+    } incomplete[] = {
+        {{0x0f}, 1},
+        {{0x48}, 1},
+        {{0x48, 0x0f}, 2}
+    };
+    for (size_t sample = 0; sample < sizeof incomplete / sizeof incomplete[0]; ++sample) {
+        SkrX64LiftResult lift;
+        assert(skr_x64_lift_block(incomplete[sample].bytes, incomplete[sample].length,
+                                  pc, program, &lift) == USIR_STATUS_UNSUPPORTED);
+        assert(lift.status == USIR_STATUS_UNSUPPORTED && lift.end == SKR_X64_LIFT_UNSUPPORTED &&
+               lift.needs_more && !lift.stop_offset &&
+               lift.stop_opcode == incomplete[sample].bytes[0]);
+        assert(!lift.bytes_consumed && !lift.instruction_count &&
+               !program->instruction_count && !program->value_count);
+    }
+
+    static const struct {
+        uint8_t bytes[3];
+        size_t length;
+    } rejected[] = {
+        {{0x66, 0x0f, 0xc8}, 3}, /* Undefined 16-bit form without REX.W. */
+        {{0xf0, 0x0f, 0xc8}, 3}, /* LOCK BSWAP is invalid. */
+        {{0x0f, 0xc7}, 2},       /* Lower neighboring secondary opcode. */
+        {{0x0f, 0xd0}, 2}        /* Upper neighboring secondary opcode. */
+    };
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        SkrX64LiftResult lift;
+        assert(skr_x64_lift_block(rejected[sample].bytes, rejected[sample].length,
+                                  pc, program, &lift) == USIR_STATUS_UNSUPPORTED);
+        assert(lift.status == USIR_STATUS_UNSUPPORTED && lift.end == SKR_X64_LIFT_UNSUPPORTED &&
+               !lift.needs_more && !lift.stop_offset &&
+               lift.stop_opcode == rejected[sample].bytes[0]);
+        assert(!lift.bytes_consumed && !lift.instruction_count &&
+               !program->instruction_count && !program->value_count);
+    }
+}
+
 typedef enum AluKind {
     ADD,
     SUB,
@@ -982,6 +1065,7 @@ int main(void) {
     usir_program_init(&program);
     check_immediate_moves(&program);
     check_register_moves(&program);
+    check_register_byte_swap(&program);
     check_alu(&program);
     check_dispatch(&program);
     check_conditional_dispatch(&program);
@@ -1008,5 +1092,6 @@ int main(void) {
     puts("AMD64 immediate byte MOV register lanes and preserved flags: PASS");
     puts("AMD64 word accumulator AND preserves upper bits and updates logical flags: PASS");
     puts("AMD64 word immediate OR preserves extended register upper bits: PASS");
+    puts("AMD64 register BSWAP widths, banks, prefixes and preserved flags: PASS");
     return 0;
 }

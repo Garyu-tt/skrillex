@@ -20,6 +20,7 @@ enum {
     TSC_SEQUENCE = 96,
     TSC_READ_MSR = 104,
     TSC_WRITE_MSR = 108,
+    BSWAP_PROBE = 144,
     KERNEL_CS = 8,
     KERNEL_SS = 16,
     USER_CS_INDEX = 24,
@@ -79,7 +80,8 @@ static const uint8_t guest_code[] = {
     [REX_INVLPG] = 0x41, 0x0f, 0x01, 0x3b, /* invlpg [r11] */
     [TSC_SEQUENCE] = 0x0f, 0x31, 0x90, 0x0f, 0x31, 0xcc,
     [TSC_READ_MSR] = 0x0f, 0x32, 0xcc,
-    [TSC_WRITE_MSR] = 0x0f, 0x30, 0xcc
+    [TSC_WRITE_MSR] = 0x0f, 0x30, 0xcc,
+    [BSWAP_PROBE + 7] = 0xcc
 };
 
 static const SkrX64MmuConfig full_paging = {
@@ -447,6 +449,166 @@ static void verify_prefetcht0(Fixture *fixture, SkrX64RunMode mode) {
     puts("AMD64 PREFETCHT0 length and no guest memory access: PASS");
 }
 
+/* Byte-at-a-time oracle kept independent of the staged mask/shift lowering. */
+static uint64_t expected_bswap(uint64_t input, unsigned width) {
+    uint64_t output = 0;
+    for (unsigned byte = 0; byte < width / 8; ++byte)
+        output = (output << 8) | ((input >> (byte * 8)) & UINT64_C(0xff));
+    return output;
+}
+
+static void verify_bswap(Fixture *fixture, SkrX64RunMode mode) {
+    static const uint64_t inputs[] = {
+        UINT64_C(0xf10123b5476789ea), 0, UINT64_MAX,
+        UINT64_C(0x8000000000000001), UINT64_C(0x0102040810204080),
+        UINT64_C(0xffffffff00000000), UINT64_C(0x00000000ffffffff),
+        UINT64_C(0xaa55aa55aa55aa55)
+    };
+    static const struct {
+        uint64_t input;
+        uint64_t dword;
+        uint64_t qword;
+    } witness = {
+        UINT64_C(0xf10123b5476789ea),
+        UINT64_C(0x00000000ea896747),
+        UINT64_C(0xea896747b52301f1)
+    };
+    unsigned accepted = 0;
+    unsigned rejected16 = 0;
+    unsigned rejected_lock = 0;
+    unsigned exact_witnesses = 0;
+
+    assert(inputs[0] == witness.input);
+    assert(expected_bswap(witness.input, 32) == witness.dword);
+    assert(expected_bswap(witness.input, 64) == witness.qword);
+
+    /* No REX plus every 40..4f prefix: B selects the bank, W selects the
+     * width, and R/X are ignored. REX.W takes precedence over 66. */
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        for (unsigned prefix = 0; prefix <= 16; ++prefix) {
+            const unsigned rex = prefix ? 0x40 + prefix - 1 : 0;
+            for (unsigned override = 0; override <= 1; ++override) {
+                for (unsigned low = 0; low < 8; ++low) {
+                    uint8_t *code = fixture->code + BSWAP_PROBE;
+                    memset(code, 0xcc, 8);
+                    size_t length = 0;
+                    if (override) code[length++] = 0x66;
+                    if (rex) code[length++] = (uint8_t)rex;
+                    code[length++] = 0x0f;
+                    code[length++] = (uint8_t)(0xc8 + low);
+                    const unsigned dest = low + 8 * (rex & 1u);
+                    const unsigned wide = (rex & 8u) != 0;
+                    const unsigned accept = !override || wide;
+
+                    if (accept) {
+                        for (size_t sample = 0;
+                             sample < sizeof inputs / sizeof inputs[0];
+                             ++sample) {
+                            const unsigned width = wide ? 64 : 32;
+                            const uint64_t expected = sample == 0
+                                ? (wide ? witness.qword : witness.dword)
+                                : expected_bswap(inputs[sample], width);
+                            if (sample == 0)
+                                assert(expected == expected_bswap(inputs[sample], width));
+                            if (!cpl && !override && rex == 0x48 && low == 6 && !sample) {
+                                assert(length == 3 && code[0] == 0x48 &&
+                                       code[1] == 0x0f && code[2] == 0xce);
+                                assert(expected == witness.qword);
+                                ++exact_witnesses;
+                            }
+
+                            SkrX64SystemState state = initial_state(cpl, BSWAP_PROBE);
+                            state.registers[dest] = inputs[sample];
+                            state.tsc = UINT64_C(0x123456789ab) + sample;
+                            if (cpl) state.rflags ^= UINT64_C(0x8d5);
+                            const SkrX64SystemState before = state;
+                            SkrX64RunResult result;
+                            assert(run(fixture, &full_paging, &state, 1, mode,
+                                       &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                            assert(result.instructions == 1 &&
+                                   state.rip == before.rip + length &&
+                                   result.guest_pc == state.rip);
+                            assert(state.tsc == before.tsc + 1);
+                            assert(!result.memory_width && !result.mmio_accesses &&
+                                   !result.interrupt_entries && !result.exception_entries);
+                            for (unsigned reg = 0; reg < 16; ++reg)
+                                assert(state.registers[reg] ==
+                                       (reg == dest ? expected : before.registers[reg]));
+                            verify_control_state(&before, &state);
+                            if (mode == SKR_X64_RUN_NATIVE)
+                                assert(result.native_blocks == 1);
+                        }
+                        ++accepted;
+                    } else {
+                        SkrX64SystemState state = initial_state(cpl, BSWAP_PROBE);
+                        state.registers[dest] = witness.input;
+                        state.tsc = UINT64_C(0xfedcba9876543210);
+                        if (cpl) state.rflags ^= UINT64_C(0x8d5);
+                        const SkrX64SystemState before = state;
+                        SkrX64RunResult result;
+                        assert(run(fixture, &full_paging, &state, 1, mode,
+                                   &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+                        assert(!result.instructions && state.rip == before.rip &&
+                               result.guest_pc == before.rip &&
+                               state.tsc == before.tsc);
+                        assert(!result.memory_width && !result.mmio_accesses &&
+                               !result.interrupt_entries && !result.exception_entries &&
+                               !result.native_blocks);
+                        assert(!memcmp(state.registers, before.registers,
+                                       sizeof state.registers));
+                        verify_control_state(&before, &state);
+                        ++rejected16;
+                    }
+                }
+            }
+        }
+    }
+
+    /* LOCK is invalid for every otherwise supported r32/r64 encoding,
+     * including the 66+REX.W spelling. Refusal must be transactional. */
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        for (unsigned prefix = 0; prefix <= 16; ++prefix) {
+            const unsigned rex = prefix ? 0x40 + prefix - 1 : 0;
+            const unsigned wide = (rex & 8u) != 0;
+            for (unsigned override = 0; override <= wide; ++override) {
+                for (unsigned low = 0; low < 8; ++low) {
+                    uint8_t *code = fixture->code + BSWAP_PROBE;
+                    memset(code, 0xcc, 8);
+                    size_t length = 0;
+                    code[length++] = 0xf0;
+                    if (override) code[length++] = 0x66;
+                    if (rex) code[length++] = (uint8_t)rex;
+                    code[length++] = 0x0f;
+                    code[length++] = (uint8_t)(0xc8 + low);
+                    const unsigned dest = low + 8 * (rex & 1u);
+                    SkrX64SystemState state = initial_state(cpl, BSWAP_PROBE);
+                    state.registers[dest] = witness.input;
+                    state.tsc = UINT64_C(0xfedcba9876543210);
+                    if (cpl) state.rflags ^= UINT64_C(0x8d5);
+                    const SkrX64SystemState before = state;
+                    SkrX64RunResult result;
+                    assert(run(fixture, &full_paging, &state, 1, mode,
+                               &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+                    assert(!result.instructions && state.rip == before.rip &&
+                           result.guest_pc == before.rip &&
+                           state.tsc == before.tsc);
+                    assert(!result.memory_width && !result.mmio_accesses &&
+                           !result.interrupt_entries && !result.exception_entries &&
+                           !result.native_blocks);
+                    assert(!memcmp(state.registers, before.registers,
+                                   sizeof state.registers));
+                    verify_control_state(&before, &state);
+                    ++rejected_lock;
+                }
+            }
+        }
+    }
+
+    assert(accepted == 400 && rejected16 == 144 && rejected_lock == 400);
+    assert(exact_witnesses == 1);
+    puts("AMD64 BSWAP: 400 encodings x 8 values, 144 operand16 and 400 LOCK refusals: PASS");
+}
+
 static void verify_all(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -459,6 +621,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_public_and_encoding_boundaries(&fixture, mode);
     verify_implicit_prefixes(&fixture, mode);
     verify_prefetcht0(&fixture, mode);
+    verify_bswap(&fixture, mode);
 }
 
 int main(void) {
