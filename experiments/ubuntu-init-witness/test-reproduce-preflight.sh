@@ -46,6 +46,19 @@ for flag in assume-unchanged skip-worktree; do
     git -C "$src" checkout -- tracked
     control
 done
+# Combined flags use lowercase s in ls-files -v; test even unmodified bytes.
+git -C "$src" update-index --assume-unchanged tracked
+git -C "$src" update-index --skip-worktree tracked
+[ "$(git -C "$src" ls-files -v -- tracked)" = 's tracked' ]
+refuse "$src" 'Source index must not hide tracked files'
+[ "$(cat "$src/tracked")" = original ]
+printf 'modified\n' > "$src/tracked"
+refuse "$src" 'Source index must not hide tracked files'
+[ "$(cat "$src/tracked")" = modified ]
+git -C "$src" update-index --no-skip-worktree tracked
+git -C "$src" update-index --no-assume-unchanged tracked
+git -C "$src" checkout -- tracked
+control
 refuse "$src/evidence" 'Source must be the worktree root'
 for name in untracked ignored.o; do
     touch "$src/$name"
@@ -57,4 +70,4 @@ printf 'modified\n' > "$src/tracked"
 refuse "$src" 'Source digest mismatch'
 git -C "$src" checkout -- tracked
 control
-printf 'PASS: six refusals, four clean preflight controls\n'
+printf 'PASS: eight refusals, five clean preflight controls\n'
