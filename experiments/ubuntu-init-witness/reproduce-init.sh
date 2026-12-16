@@ -32,7 +32,10 @@ mkdir "$out"
     sha256sum -c "$src/evidence/INPUT-SHA256SUMS"
 )
 expected=$(awk 'NR==1{print $1}' "$src/evidence/CHECKPOINT-SHA256SUMS")
-actual=$(sha256sum "$snapshot" | awk '{print $1}')
+# Hash stdin to avoid filename-dependent escaping and preserve hash-command failure.
+[ -f "$snapshot" ] || { echo 'Checkpoint must be a regular file' >&2; exit 3; }
+actual=$(sha256sum < "$snapshot") || { echo 'Checkpoint digest could not be read' >&2; exit 3; }
+actual=${actual%% *}
 [ "$expected" = "$actual" ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
 flags='-O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87 -DSKR_DIAGNOSTIC_TRAMPOLINE_RAM -DSKR_DIAGNOSTIC_LONG_REPLAY -DSKR_DIAGNOSTIC_SAMPLE_LATE -DSKR_DIAGNOSTIC_LATE_PIT_DIVISOR=8 -DSKR_DIAGNOSTIC_UART_TX_IRQ'
 make -C "$src" -j3 BUILD_DIR=diagnostic-build CFLAGS="$flags" diagnostic-build/linux-replay > "$out/build.log" 2>&1
