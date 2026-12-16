@@ -26,7 +26,7 @@ printf 'snapshot\n' > "$work/snapshot"
 sha256sum "$work/snapshot" > "$src/evidence/CHECKPOINT-SHA256SUMS"
 printf 'ignored.o\n' > "$src/.gitignore"
 printf 'original\n' > "$src/tracked"
-printf '$(BUILD_DIR)/linux-replay:\n\t@echo PREFLIGHT_REACHED_MAKE\n\t@false\n' > "$src/Makefile"
+printf 'ifneq ($(MAKELEVEL),0)\n$(error inherited recursive make state)\nendif\n$(BUILD_DIR)/linux-replay:\n\t@echo PREFLIGHT_REACHED_MAKE\n\t@false\n' > "$src/Makefile"
 ln -s tracked "$src/link"
 git -C "$src" init -q
 git -C "$src" add .
@@ -1253,13 +1253,13 @@ printf 'PASS: eight unresolved directory refusals and eight identical-argument r
 # makefiles must not suppress the real recipe, and private build dirs are removed.
 printf '$(error unexpected inherited makefile)\n' > "$work/foreign.mk"
 control
-for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n "MAKEFILES=$work/foreign.mk"; do
+for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n "MAKEFILES=$work/foreign.mk" MAKELEVEL=1 MAKELEVEL=9; do
     (export "$assignment"; control)
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     control
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
 done
-printf 'PASS: four inherited Make overrides ignored and five clean controls\n'
+printf 'PASS: six inherited Make overrides ignored and seven clean controls\n'
 
 # Synthetic replay lifecycle only: no guest execution or real witness evidence.
 (
