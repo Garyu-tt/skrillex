@@ -3313,6 +3313,14 @@ static void verify_system_locked_qword_memory_add_full_immediate(SkrX64RunMode m
          UINT32_C(0x1000), UINT64_C(0x884)},
         {UINT64_C(0x0f), UINT64_C(0x10), 1, UINT64_C(0x10)},
         {1, 0, UINT32_MAX, UINT64_C(0x55)},
+        {0, UINT64_C(0xffffffff80000000), UINT32_C(0x80000000), UINT64_C(0x84)},
+        {UINT64_C(0x80000000), 0, UINT32_C(0x80000000), UINT64_C(0x45)},
+        {UINT64_C(0x8000000000000000), UINT64_C(0x7fffffff80000000),
+         UINT32_C(0x80000000), UINT64_C(0x805)},
+        {UINT64_C(0x7fffffffffffffff), UINT64_C(0x800000007ffffffe),
+         UINT32_C(0x7fffffff), UINT64_C(0x890)},
+        {UINT64_C(0xffffffff80000001), 0, UINT32_C(0x7fffffff), UINT64_C(0x55)},
+        {0, UINT64_C(0x7fffffff), UINT32_C(0x7fffffff), UINT64_C(0x04)},
         {0, 0, 0, UINT64_C(0x44)} /* No-op store is still dirty. */
     };
     Fixture fixture;
