@@ -1443,11 +1443,12 @@ printf 'PASS: ten rejected synthetic replays (including three manifest failures)
     printf 'trace\n' > "$source/evidence/replay.log"
     printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" 'exit 3' > "$source/replay-fixture.sh"
     printf '%s\n' 'print("SYNTHETIC_VERIFIER_CALLED")' > "$source/verify_init_witness.py"
-    printf '%s\n\t%s\n\t%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_BUILD_FAILURE' '@false' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
+    printf '%s\n' 'ifneq ($(MAKELEVEL),0)' '$(error inherited recursive make state)' 'endif' > "$source/Makefile"
+    printf '%s\n\t%s\n\t%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_BUILD_FAILURE' '@false' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' >> "$source/Makefile"
     git -C "$source" init -q
     printf '%s\n' '.IGNORE:' '$(info SYNTHETIC_FOREIGN_MAKEFILE)' > "$lifecycle/foreign.mk"
     printf '%s\n' '$(error SYNTHETIC_ABORT)' > "$lifecycle/abort.mk"
-    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags dry-run-makeflags dry-run-gnumakeflags foreign-makefile eval-makeflags eval-gnumakeflags recovery recovery-shell-makeflags recovery-shell-gnumakeflags recovery-abort-makeflags recovery-abort-gnumakeflags recovery-abort-makefiles; do
+    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags dry-run-makeflags dry-run-gnumakeflags foreign-makefile eval-makeflags eval-gnumakeflags makelevel-one makelevel-nine recovery recovery-makelevel-one recovery-makelevel-nine recovery-shell-makeflags recovery-shell-gnumakeflags recovery-abort-makeflags recovery-abort-gnumakeflags recovery-abort-makefiles; do
         if [ "$outcome" = recovery ]; then
             sed -i '/@false$/d' "$source/Makefile"
         fi
@@ -1471,6 +1472,10 @@ printf 'PASS: ten rejected synthetic replays (including three manifest failures)
                 foreign-makefile) export MAKEFILES="$lifecycle/foreign.mk";;
                 eval-makeflags) export MAKEFLAGS='--eval=.IGNORE:';;
                 eval-gnumakeflags) export GNUMAKEFLAGS='--eval=.IGNORE:';;
+                makelevel-one) export MAKELEVEL=1 MAKEFLAGS=-i;;
+                makelevel-nine) export MAKELEVEL=9 MAKEFLAGS=-i;;
+                recovery-makelevel-one) export MAKELEVEL=1 MAKEFLAGS=-n;;
+                recovery-makelevel-nine) export MAKELEVEL=9 MAKEFLAGS=-n;;
                 recovery-shell-makeflags) export MAKEFLAGS='SHELL=/bin/false';;
                 recovery-shell-gnumakeflags) export GNUMAKEFLAGS='SHELL=/bin/false';;
                 recovery-abort-makeflags) export MAKEFLAGS='--eval=$$(error\ SYNTHETIC_ABORT)';;
