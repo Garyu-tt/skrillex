@@ -1036,3 +1036,54 @@ for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n "MAKEFILES=$work/foreig
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
 done
 printf 'PASS: four inherited Make overrides ignored and five clean controls\n'
+
+# Separate pinned synthetic source: exercise successful make and later failure
+# boundaries without running a guest or claiming real witness evidence.
+(
+    src=$work/post-build-source
+    mkdir -p "$src/evidence"
+    (cd "$inputs"; sha256sum bzImage initramfs.gz) > "$src/evidence/INPUT-SHA256SUMS"
+    sha256sum "$work/snapshot" > "$src/evidence/CHECKPOINT-SHA256SUMS"
+    printf 'synthetic serial\n' > "$src/evidence/serial.log"
+    printf 'synthetic replay\n' > "$src/evidence/replay.log"
+    printf '$(BUILD_DIR)/linux-replay:\n\t@cp fake-replay.sh $@\n\t@chmod +x $@\n' > "$src/Makefile"
+    cat > "$src/fake-replay.sh" <<'REPLAY'
+#!/bin/sh
+printf 'synthetic serial\n'
+printf 'synthetic replay\n' >&2
+case "$WITNESS_FIXTURE_MODE" in
+    wrong-exit) exit 0;;
+    wrong-serial) printf 'unexpected\n';;
+    wrong-replay) printf 'unexpected\n' >&2;;
+esac
+exit 3
+REPLAY
+    cat > "$src/verify_init_witness.py" <<'VERIFY'
+import os
+import sys
+sys.exit(1 if os.environ['WITNESS_FIXTURE_MODE'] == 'verify-fail' else 0)
+VERIFY
+    git -C "$src" init -q
+    git -C "$src" add .
+    git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
+    pin=$(git -C "$src" rev-parse HEAD)
+    sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$pin/" "$here/reproduce-init.sh" > "$work/post-build-reproduce.sh"
+    for mode in success wrong-exit success verify-fail success wrong-serial success wrong-replay success; do
+        rc=0
+        WITNESS_FIXTURE_MODE=$mode sh "$work/post-build-reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/post-build-results" > "$work/post-build-stdout" 2> "$work/post-build-stderr" || rc=$?
+        [ -f "$work/post-build-results/build.log" ]
+        [ -f "$work/post-build-results/serial.log" ]
+        [ -f "$work/post-build-results/replay.log" ]
+        if [ "$mode" = success ]; then
+            [ "$rc" -eq 0 ]
+            (cd "$work/post-build-results"; sha256sum -c RESULT-SHA256SUMS)
+        else
+            [ "$rc" -ne 0 ]
+            [ ! -e "$work/post-build-results/RESULT-SHA256SUMS" ]
+        fi
+        [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+        [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+        rm -rf -- "$work/post-build-results"
+    done
+)
+printf 'PASS: four post-build failures and five synthetic successes with cleanup\n'
