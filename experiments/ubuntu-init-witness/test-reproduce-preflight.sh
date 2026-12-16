@@ -877,3 +877,22 @@ refuse "$src" 'Source checkout must be fresh (including ignored files)'
 git -C "$src" reset -q HEAD -- tracked
 control
 printf 'PASS: staged-only divergence refused without discarding the staged blob, clean retry\n'
+
+# A staged deletion with the original bytes restored as an untracked file also fails.
+git -C "$src" rm -q -- tracked
+printf 'original\n' > "$src/tracked"
+refuse "$src" 'Source digest mismatch'
+[ "$(cat "$src/tracked")" = original ]
+[ -z "$(git -C "$src" ls-files -- tracked)" ]
+git -C "$src" add -- tracked
+control
+# Intent-to-add must not pass, even if the empty file has no textual diff.
+: > "$src/intent"
+git -C "$src" add -N -- intent
+refuse "$src" 'Source digest mismatch'
+[ -f "$src/intent" ]
+[ ! -s "$src/intent" ]
+git -C "$src" reset -q HEAD -- intent
+rm -- "$src/intent"
+control
+printf 'PASS: two remaining staged/index refusals and two clean retries\n'
