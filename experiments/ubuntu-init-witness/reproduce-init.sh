@@ -79,9 +79,10 @@ for entry in tree.split(b'\0'):
     if digest.hexdigest().encode('ascii') != expected:
         sys.exit(1)
 PY
-git -C "$src" -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default -c core.filemode=true -c core.symlinks=true -c core.autocrlf=false -c core.eol=lf diff --quiet HEAD || { echo 'Source digest mismatch' >&2; exit 4; }
+# Do not let a read-only preflight refresh the caller’s index stat cache.
+git -C "$src" -c diff.autoRefreshIndex=false -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default -c core.filemode=true -c core.symlinks=true -c core.autocrlf=false -c core.eol=lf diff --quiet HEAD || { echo 'Source digest mismatch' >&2; exit 4; }
 # A clean tracked diff alone permits stale ignored build objects and untracked sources.
-source_status=$(git -C "$src" -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default -c core.filemode=true -c core.symlinks=true -c core.autocrlf=false -c core.eol=lf -c core.ignoreCase=false status --porcelain=v1 --untracked-files=all --ignored)
+source_status=$(git --no-optional-locks -C "$src" -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default -c core.filemode=true -c core.symlinks=true -c core.autocrlf=false -c core.eol=lf -c core.ignoreCase=false status --porcelain=v1 --untracked-files=all --ignored)
 [ -z "$source_status" ] || { echo 'Source checkout must be fresh (including ignored files)' >&2; exit 4; }
 
 case "$out/" in
