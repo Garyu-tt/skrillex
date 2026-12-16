@@ -1146,7 +1146,8 @@ printf 'PASS: synthetic cleanup and evidence publication across success, three f
 printf 'PASS: seven rejected synthetic replays and one successful control\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
-# matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
+# matching evidence. Inherited ignore-errors, touch, question, dry-run or
+# injected .IGNORE makefiles must not publish success.
 (
     lifecycle=$work/ignored-build-error
     source=$lifecycle/source
@@ -1162,8 +1163,9 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
     printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" 'exit 3' > "$source/replay-fixture.sh"
     printf '%s\n' 'print("SYNTHETIC_VERIFIER_CALLED")' > "$source/verify_init_witness.py"
     printf '%s\n\t%s\n\t%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_BUILD_FAILURE' '@false' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
+    printf '.IGNORE:\n' > "$lifecycle/ignore.mk"
     git -C "$source" init -q
-    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags dry-run-makeflags dry-run-gnumakeflags recovery; do
+    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags dry-run-makeflags dry-run-gnumakeflags injected-ignore recovery; do
         if [ "$outcome" = recovery ]; then
             sed -i '/@false$/d' "$source/Makefile"
         fi
@@ -1184,6 +1186,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
                 question-gnumakeflags) export GNUMAKEFLAGS=--question;;
                 dry-run-makeflags) export MAKEFLAGS=-n;;
                 dry-run-gnumakeflags) export GNUMAKEFLAGS=--just-print;;
+                injected-ignore) export MAKEFILES="$lifecycle/ignore.mk";;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
@@ -1193,7 +1196,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         if [ "$outcome" = recovery ]; then
             [ "$rc" -eq 0 ]
             grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
-            (cd "$result"; sha256sum -c RESULT-SHA256SUMS)
+            (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS)
         else
             [ "$rc" -eq 2 ]
             [ ! -e "$result/serial.log" ]
@@ -1203,4 +1206,4 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         fi
     done
 )
-printf 'PASS: ten build-error refusals and one successful synthetic control\n'
+printf 'PASS: eleven build-error refusals and one successful synthetic control\n'
