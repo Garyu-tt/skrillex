@@ -99,10 +99,45 @@ static void test_initialization_contract(void) {
     assert(uart.tx_total == 1 && uart.tx_dropped == 1 && !uart.tx_length);
 }
 
+static void test_counter_saturation(void) {
+    uint8_t bytes[] = {0xa5, 0xcc, 0x5a};
+    SkrX64Uart16550 uart;
+    assert(skr_x64_uart16550_init(&uart, &bytes[1], 1));
+    /* Seed the otherwise impractical near-overflow transcript history. */
+    uart.tx_total = UINT64_MAX - 1;
+    uart.tx_dropped = UINT64_MAX - 1;
+    write_port(&uart, 0, 'A');
+    assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == UINT64_MAX - 1);
+    assert(uart.tx_length == 1 && bytes[1] == 'A');
+    write_port(&uart, 0, 'B');
+    assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == UINT64_MAX);
+    for (unsigned i = 0; i < 256; ++i) {
+        write_port(&uart, 0, (uint8_t)i);
+        assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == UINT64_MAX);
+        assert(uart.tx_length == 1 && bytes[1] == 'A');
+        assert(bytes[0] == 0xa5 && bytes[2] == 0x5a);
+    }
+    /* Divisor-latch writes must not be mistaken for transmit operations. */
+    write_port(&uart, 3, 0x80);
+    write_port(&uart, 0, 0x37);
+    assert(uart.dll == 0x37 && uart.tx_length == 1 && bytes[1] == 'A');
+    assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == UINT64_MAX);
+    assert(skr_x64_uart16550_init(&uart, NULL, 0));
+    uart.tx_total = UINT64_MAX - 1;
+    uart.tx_dropped = UINT64_MAX - 1;
+    for (unsigned i = 0; i < 2; ++i) {
+        write_port(&uart, 0, 'Z');
+        assert(uart.tx_total == UINT64_MAX && uart.tx_dropped == UINT64_MAX);
+        assert(uart.tx_length == 0);
+    }
+    assert(bytes[0] == 0xa5 && bytes[1] == 'A' && bytes[2] == 0x5a);
+}
+
 int main(void) {
     test_polling_console();
     test_divisor_and_atomic_faults();
     test_initialization_contract();
+    test_counter_saturation();
     puts("x86 COM1 16550 polling console and bounded transcript: PASS");
     return 0;
 }
