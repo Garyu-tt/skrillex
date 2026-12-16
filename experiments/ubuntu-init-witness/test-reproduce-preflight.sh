@@ -1094,6 +1094,7 @@ printf 'PASS: synthetic cleanup and evidence publication across success, three f
 
 # Synthetic matching logs alone cannot qualify a replay with the wrong exit
 # status or a rejected verifier. Preserve the logs but never publish a manifest.
+# Conversely, a successful verifier cannot override differing reference logs.
 (
     lifecycle=$work/rejected-lifecycle
     source=$lifecycle/source
@@ -1108,12 +1109,17 @@ printf 'PASS: synthetic cleanup and evidence publication across success, three f
     printf 'trace\n' > "$source/evidence/replay.log"
     printf '%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
     git -C "$source" init -q
-    for outcome in exit0 exit2 exit4 verifier success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both success; do
+        printf 'serial\n' > "$source/evidence/serial.log"
+        printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
             exit0) replay_rc=0; verify_rc=0;;
             exit2) replay_rc=2; verify_rc=0;;
             exit4) replay_rc=4; verify_rc=0;;
             verifier) replay_rc=3; verify_rc=9;;
+            mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
+            mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
+            mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
             success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
@@ -1125,15 +1131,16 @@ printf 'PASS: synthetic cleanup and evidence publication across success, three f
         result=$lifecycle/$outcome
         rc=0
         sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
-        cmp "$source/evidence/serial.log" "$result/serial.log"
-        cmp "$source/evidence/replay.log" "$result/replay.log"
+        printf 'serial\n' | cmp - "$result/serial.log"
+        printf 'trace\n' | cmp - "$result/replay.log"
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
         case "$outcome" in
             exit*) [ "$rc" -eq 1 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
             verifier) [ "$rc" -eq 9 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
+            mismatch-*) [ "$rc" -eq 1 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
             success) [ "$rc" -eq 0 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
         esac
     done
 )
-printf 'PASS: four rejected synthetic replays and one successful control\n'
+printf 'PASS: seven rejected synthetic replays and one successful control\n'
