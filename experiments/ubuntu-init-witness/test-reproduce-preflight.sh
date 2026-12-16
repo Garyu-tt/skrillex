@@ -195,3 +195,19 @@ for name in GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT; do
     control
 done
 printf 'PASS: five Git override refusals and four recovery controls\n'
+
+# A local replacement commit can present modified bytes as a clean pinned checkout.
+control
+printf 'replacement\n' > "$src/tracked"
+git -C "$src" add tracked
+tree=$(git -C "$src" write-tree)
+replacement=$(printf 'replacement\n' | git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit-tree "$tree" -p "$pin")
+git -C "$src" replace "$pin" "$replacement"
+[ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+[ -z "$(git -C "$src" status --porcelain)" ]
+refuse "$src" 'Source checkout must not contain Git replacement refs'
+[ "$(cat "$src/tracked")" = replacement ]
+git -C "$src" replace -d "$pin"
+git -C "$src" reset --hard "$pin" >/dev/null
+control
+printf 'PASS: Git replacement refusal and two clean controls\n'
