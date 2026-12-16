@@ -1,6 +1,18 @@
 #!/bin/sh
 # Synthetic preflight only: no guest execution or private checkpoint needed.
 set -eu
+require_absent() {
+    if [ -e "$1" ] || [ -L "$1" ]; then
+        printf 'Unexpected filesystem entry: %s\n' "$1" >&2
+        exit 1
+    fi
+}
+require_manifest_file() {
+    if [ ! -f "$1" ] || [ -L "$1" ]; then
+        printf 'Expected a regular manifest: %s\n' "$1" >&2
+        exit 1
+    fi
+}
 here=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd -P)
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -398,7 +410,7 @@ for result_dir in "$work/existing-results" "$work/existing-alias"; do
     [ "$rc" -ne 0 ]
     [ "$(cat "$work/existing-results/build.log")" = keep ]
     [ ! -e "$work/existing-results/serial.log" ]
-    [ ! -e "$work/existing-results/RESULT-SHA256SUMS" ]
+    require_absent "$work/existing-results/RESULT-SHA256SUMS"
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     rc=0
     sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/fresh-results" > "$work/stdout" 2> "$work/stderr" || rc=$?
@@ -1082,10 +1094,10 @@ FIXTURE
         if [ "$outcome" = success ] || [ "$outcome" = recovery ]; then
             [ "$rc" -eq 0 ]
             cmp "$source/evidence/replay.log" "$result/replay.log"
-            (cd "$result"; sha256sum -c RESULT-SHA256SUMS)
+            (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum -c RESULT-SHA256SUMS)
         else
             [ "$rc" -ne 0 ]
-            [ ! -e "$result/RESULT-SHA256SUMS" ]
+            require_absent "$result/RESULT-SHA256SUMS"
             [ "$(cat "$result/replay.log")" = 'synthetic trace' ]
         fi
     done
@@ -1174,7 +1186,7 @@ SH
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         for temp_manifest in "$result"/.RESULT-SHA256SUMS.*; do
-            [ ! -e "$temp_manifest" ] && [ ! -L "$temp_manifest" ] || exit 1
+            require_absent "$temp_manifest"
         done
         printf 'serial\n' | cmp - "$result/serial.log"
         printf 'trace\n' | cmp - "$result/replay.log"
@@ -1183,13 +1195,13 @@ SH
         # An AND-list alone is not fail-fast under set -e. Reject any final
         # manifest entry on every failed outcome, including dangling links.
         if [ "$outcome" != success ]; then
-            [ ! -e "$result/RESULT-SHA256SUMS" ] && [ ! -L "$result/RESULT-SHA256SUMS" ] || exit 1
+            require_absent "$result/RESULT-SHA256SUMS"
         fi
         case "$outcome" in
-            exit*) [ "$rc" -eq 1 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
-            verifier) [ "$rc" -eq 9 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
-            mismatch-*) [ "$rc" -eq 1 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
-            hash-error) [ "$rc" -eq 9 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; grep -Fxq SYNTHETIC_MANIFEST_HASH_FAILURE "$lifecycle/stderr";;
+            exit*) [ "$rc" -eq 1 ]; require_absent "$result/RESULT-SHA256SUMS"; if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
+            verifier) [ "$rc" -eq 9 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
+            mismatch-*) [ "$rc" -eq 1 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
+            hash-error) [ "$rc" -eq 9 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; grep -Fxq SYNTHETIC_MANIFEST_HASH_FAILURE "$lifecycle/stderr";;
             mktemp-error|mv-error)
                 [ "$rc" -eq 9 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
@@ -1197,7 +1209,7 @@ SH
                     mktemp-error) grep -Fxq SYNTHETIC_MANIFEST_MKTEMP_FAILURE "$lifecycle/stderr";;
                     mv-error) grep -Fxq SYNTHETIC_MANIFEST_MV_FAILURE "$lifecycle/stderr";;
                 esac;;
-            success) [ "$rc" -eq 0 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
+            success) [ "$rc" -eq 0 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
         esac
     done
 )
@@ -1264,12 +1276,12 @@ printf 'PASS: ten rejected synthetic replays (including three manifest failures)
         recovery*)
             [ "$rc" -eq 0 ]
             grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
-            (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
+            (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
         *)
             [ "$rc" -eq 2 ]
             [ ! -e "$result/serial.log" ]
             [ ! -e "$result/replay.log" ]
-            [ ! -e "$result/RESULT-SHA256SUMS" ]
+            require_absent "$result/RESULT-SHA256SUMS"
             if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
         esac
     done
@@ -1320,7 +1332,7 @@ printf 'PASS: ten rejected synthetic replays (including three manifest failures)
             recovery)
                 [ "$rc" -eq 0 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
-                (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
+                (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
             *)
                 [ "$rc" -eq 1 ]
                 [ -f "$result/serial.log" ]
@@ -1342,7 +1354,7 @@ printf 'PASS: ten rejected synthetic replays (including three manifest failures)
                     grep -Fxq 'Replay build artifact must have exactly one hard link' "$result/replay.log"
                     [ "$(stat -c %h -- "$source/replay-fixture.sh")" = 1 ]
                 fi
-                [ ! -e "$result/RESULT-SHA256SUMS" ]
+                require_absent "$result/RESULT-SHA256SUMS"
                 if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
         esac
     done
