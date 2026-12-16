@@ -1281,17 +1281,19 @@ printf 'synthetic trace\n' >&2
 exit 3
 FIXTURE
     printf '%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
-    printf '%s\n' 'import pathlib, sys' 'assert sys.argv[3:] == ["--expect", "confirmed"]' 'assert pathlib.Path(sys.argv[2]).read_bytes() == b"synthetic serial\n"' > "$source/verify_init_witness.py"
+    printf '%s\n' 'import pathlib, sys' 'if not (sys.flags.isolated and sys.flags.no_site and sys.flags.optimize == 0): raise SystemExit("Python verifier not isolated")' 'assert sys.argv[3:] == ["--expect", "confirmed"]' 'assert pathlib.Path(sys.argv[2]).read_bytes() == b"synthetic serial\n"' > "$source/verify_init_witness.py"
+    mkdir "$lifecycle/ambient-python"
+    printf '%s\n' 'raise SystemExit("unexpected ambient Python startup")' > "$lifecycle/ambient-python/sitecustomize.py"
     git -C "$source" init -q
     for outcome in success mismatch wrong-exit verifier-refusal recovery; do
         # Reset all fixture-specific inputs before changing one failure condition.
         printf 'synthetic trace\n' > "$source/evidence/replay.log"
         sed -i 's/^exit [0-9]*$/exit 3/' "$source/replay-fixture.sh"
-        sed -i '/^raise SystemExit(9)$/d' "$source/verify_init_witness.py"
+        sed -i '/^assert False, "synthetic verifier refusal"$/d' "$source/verify_init_witness.py"
         case "$outcome" in
             mismatch) printf 'different expected trace\n' > "$source/evidence/replay.log";;
             wrong-exit) sed -i 's/^exit 3$/exit 0/' "$source/replay-fixture.sh";;
-            verifier-refusal) printf '%s\n' 'raise SystemExit(9)' >> "$source/verify_init_witness.py";;
+            verifier-refusal) printf '%s\n' 'assert False, "synthetic verifier refusal"' >> "$source/verify_init_witness.py";;
         esac
         git -C "$source" add .
         git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm "$outcome"
@@ -1299,7 +1301,7 @@ FIXTURE
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
         result=$lifecycle/$outcome
         rc=0
-        sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        PYTHONOPTIMIZE=1 PYTHONPATH="$lifecycle/ambient-python" sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         cmp "$source/evidence/serial.log" "$result/serial.log"
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
@@ -1314,7 +1316,7 @@ FIXTURE
         fi
     done
 )
-printf 'PASS: synthetic cleanup and evidence publication across success, three failures and recovery\n'
+printf 'PASS: isolated Python source and witness checks across success, three failures and recovery\n'
 
 # Synthetic matching logs alone cannot qualify a replay with the wrong exit
 # status or a rejected verifier. Preserve the logs but never publish a manifest.
