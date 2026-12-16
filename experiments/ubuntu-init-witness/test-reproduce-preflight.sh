@@ -1122,7 +1122,29 @@ fi
 exec "$REAL_SHA256SUM" "$@"
 SH
     chmod +x "$lifecycle/hash-bin/sha256sum"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error success; do
+    mkdir "$lifecycle/manifest-bin"
+    REAL_MKTEMP=$(command -v mktemp)
+    REAL_MV=$(command -v mv)
+    export REAL_MKTEMP REAL_MV
+    cat > "$lifecycle/manifest-bin/mktemp" <<'SH'
+#!/bin/sh
+if [ "${MANIFEST_FAILURE:-}" = temp-error ] && [ "$#" -eq 1 ] && [ "$1" = .RESULT-SHA256SUMS.XXXXXXXX ]; then
+    echo SYNTHETIC_MANIFEST_TEMP_FAILURE >&2
+    exit 8
+fi
+exec "$REAL_MKTEMP" "$@"
+SH
+    cat > "$lifecycle/manifest-bin/mv" <<'SH'
+#!/bin/sh
+if [ "${MANIFEST_FAILURE:-}" = rename-error ] && [ "$#" -eq 4 ] && [ "$4" = RESULT-SHA256SUMS ]; then
+    [ -s "$3" ] || exit 99
+    echo SYNTHETIC_MANIFEST_RENAME_FAILURE >&2
+    exit 7
+fi
+exec "$REAL_MV" "$@"
+SH
+    chmod +x "$lifecycle/manifest-bin/mktemp" "$lifecycle/manifest-bin/mv"
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error temp-error rename-error success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -1133,7 +1155,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|success) replay_rc=3; verify_rc=0;;
+            hash-error|temp-error|rename-error|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -1144,7 +1166,10 @@ SH
         result=$lifecycle/$outcome
         rc=0
         (
-            if [ "$outcome" = hash-error ]; then export PATH="$lifecycle/hash-bin:$PATH"; fi
+            case "$outcome" in
+                hash-error) export PATH="$lifecycle/hash-bin:$PATH";;
+                temp-error|rename-error) export PATH="$lifecycle/manifest-bin:$PATH" MANIFEST_FAILURE="$outcome";;
+            esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         for temp_manifest in "$result"/.RESULT-SHA256SUMS.*; do
@@ -1159,11 +1184,13 @@ SH
             verifier) [ "$rc" -eq 9 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
             mismatch-*) [ "$rc" -eq 1 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
             hash-error) [ "$rc" -eq 9 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; grep -Fxq SYNTHETIC_MANIFEST_HASH_FAILURE "$lifecycle/stderr";;
+            temp-error) [ "$rc" -eq 8 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; grep -Fxq SYNTHETIC_MANIFEST_TEMP_FAILURE "$lifecycle/stderr";;
+            rename-error) [ "$rc" -eq 7 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; grep -Fxq SYNTHETIC_MANIFEST_RENAME_FAILURE "$lifecycle/stderr";;
             success) [ "$rc" -eq 0 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
         esac
     done
 )
-printf 'PASS: eight rejected synthetic replays (including manifest failure) and one successful control\n'
+printf 'PASS: ten rejected synthetic replays (including three manifest failures) and one successful control\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
