@@ -772,3 +772,42 @@ for input in bzImage initramfs.gz; do
     mv -- "$original" "$alias"
 done
 printf 'PASS: six guest input alias refusals and six identical-argument retries\n'
+
+# A regular input (including an alias) must still match its pinned bytes.
+# Keep the same input/output paths for the retry after restoring the contents.
+for input in bzImage initramfs.gz; do
+    original=$work/digest-original-$input
+    target=$work/digest-target-$input
+    alias=$inputs/$input
+    mv -- "$alias" "$original"
+    for kind in direct linked; do
+        if [ "$kind" = linked ]; then
+            ln -s "$target" "$alias"
+        else
+            target=$alias
+        fi
+        printf 'wrong\n' > "$target"
+        LC_ALL=C invoke "$src"
+        [ "$rc" -eq 1 ]
+        grep -Fxq "$input: FAILED" "$work/stdout"
+        [ ! -e "$work/results" ]
+        [ "$(cat "$target")" = wrong ]
+        if [ "$kind" = linked ]; then
+            [ -L "$alias" ]
+            [ "$(readlink "$alias")" = "$target" ]
+        fi
+        cp -- "$original" "$target"
+        control
+        cmp "$original" "$target"
+        if [ "$kind" = linked ]; then
+            [ -L "$alias" ]
+            [ "$(readlink "$alias")" = "$target" ]
+            rm -- "$alias" "$target"
+        else
+            rm -- "$alias"
+            target=$work/digest-target-$input
+        fi
+    done
+    mv -- "$original" "$alias"
+done
+printf 'PASS: four guest input digest refusals and four same-path retries\n'
