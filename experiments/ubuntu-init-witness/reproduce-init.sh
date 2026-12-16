@@ -26,7 +26,7 @@ root=$(git -C "$src" rev-parse --show-toplevel && printf .) || { echo 'Source mu
 root=${root%??}
 [ "$root" = "$src" ] || { echo 'Source must be the worktree root' >&2; exit 4; }
 # Replacement refs can change the tree named by the pinned commit without changing HEAD.
-replace_refs=$(git -C "$src" for-each-ref --format='%(refname)' refs/replace/)
+replace_refs=$(git -C "$src" for-each-ref --format='%(refname)' refs/replace/) || { echo 'Source replacement refs could not be read' >&2; exit 4; }
 [ -z "$replace_refs" ] || { echo 'Source checkout must not contain Git replacement refs' >&2; exit 4; }
 # Index flags can suppress working-tree modifications from both diff and status.
 # Do not trust a configured filesystem monitor to report changed paths.
