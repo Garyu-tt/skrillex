@@ -120,6 +120,8 @@ unset CPATH C_INCLUDE_PATH
 # Prevent inherited GCC installation and compiler/linker search paths from
 # selecting different subprograms or libraries for the pinned recipe.
 unset GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH
+# GNU ld uses LD_RUN_PATH as an implicit runtime library search path.
+unset LD_RUN_PATH
 # GCC dependency-output variables can write to unrelated files during the build.
 unset DEPENDENCIES_OUTPUT SUNPRO_DEPENDENCIES
 make -C "$src" -j3 BUILD_DIR="$build" CFLAGS="$flags" "$build/linux-replay" > "$out/build.log" 2>&1
