@@ -300,3 +300,50 @@ git -C "$src" config --unset core.trustctime
 git -C "$src" config --unset core.checkStat
 control
 printf 'PASS: weakened stat-cache refusal and three clean controls\n'
+
+# Compose stat-cache and monitor defenses; neither may mask the other.
+control
+hook=$work/combined-monitor
+cat > "$hook" <<'HOOK'
+#!/bin/sh
+: > "$0.marker"
+printf 'token\0'
+HOOK
+chmod +x "$hook"
+git -C "$src" config core.fsmonitor "$hook"
+git -C "$src" config core.fsmonitorHookVersion 2
+git -C "$src" config core.trustctime false
+git -C "$src" config core.checkStat minimal
+cp -p "$src/tracked" "$work/combined-stamp"
+sleep 1
+[ -z "$(git -C "$src" status --porcelain)" ]
+[ -z "$(git -C "$src" status --porcelain)" ]
+touch "$src/.git/index"
+sleep 1
+printf 'modified\n' > "$src/tracked"
+touch -r "$work/combined-stamp" "$src/tracked"
+[ -z "$(git -C "$src" status --porcelain)" ]
+[ -f "$hook.marker" ]
+rm -- "$hook.marker"
+refuse "$src" 'Source digest mismatch'
+[ ! -e "$hook.marker" ]
+[ "$(cat "$src/tracked")" = modified ]
+printf 'original\n' > "$src/tracked"
+control
+for name in untracked ignored.o; do
+    printf 'keep\n' > "$src/$name"
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    [ "$(cat "$src/$name")" = keep ]
+    [ ! -e "$hook.marker" ]
+    rm -- "$src/$name"
+    control
+done
+[ ! -e "$hook.marker" ]
+[ "$(git -C "$src" config core.fsmonitor)" = "$hook" ]
+[ "$(git -C "$src" config core.trustctime)" = false ]
+[ "$(git -C "$src" config core.checkStat)" = minimal ]
+for key in core.fsmonitor core.fsmonitorHookVersion core.trustctime core.checkStat; do
+    git -C "$src" config --unset "$key"
+done
+control
+printf 'PASS: combined cache refusal, untracked/ignored refusal and five clean controls\n'
