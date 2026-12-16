@@ -123,6 +123,12 @@ if [ -f "$build_path/linux-replay" ] && [ "$(stat -c %h -- "$build_path/linux-re
     echo 'Replay build artifact must have exactly one hard link' > "$out/replay.log"
     exit 1
 fi
+# An empty executable is not evidence and may be interpreted as an empty shell script.
+if [ -f "$build_path/linux-replay" ] && [ ! -s "$build_path/linux-replay" ]; then
+    : > "$out/serial.log"
+    echo 'Replay build artifact must not be empty' > "$out/replay.log"
+    exit 1
+fi
 rc=0
 "$build_path/linux-replay" "$inputs/bzImage" "$inputs/initramfs.gz" 512 3110000000 reference --resume-local="$snapshot" > "$out/serial.log" 2> "$out/replay.log" || rc=$?
 [ "$rc" -eq 3 ]
