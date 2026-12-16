@@ -68,6 +68,19 @@ for corruption in truncated signature; do
     cmp "$src/.git/index" "$work/valid-index"
 done
 printf 'PASS: corrupt index refusals preserve bytes and permit clean retries\n'
+# A corrupt packed-refs file must be a classified source refusal.
+printf 'broken\n' > "$src/.git/packed-refs"
+cp "$src/.git/packed-refs" "$work/packed-refs-before"
+cp "$src/.git/index" "$work/packed-index-before"
+refuse "$src" 'Source replacement refs could not be read'
+require_absent "$work/results"
+cmp "$src/.git/packed-refs" "$work/packed-refs-before"
+cmp "$src/.git/index" "$work/packed-index-before"
+[ "$(cat "$src/tracked")" = original ]
+rm -- "$src/.git/packed-refs"
+control
+cmp "$src/.git/index" "$work/packed-index-before"
+printf 'PASS: unreadable replacement refs refusal and clean retry\n'
 # Invalid status-only configuration must refuse without changing caller files.
 for key in status.relativePaths status.showUntrackedFiles; do
     git -C "$src" config "$key" invalid
