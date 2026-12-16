@@ -22,7 +22,7 @@ pin=$(git -C "$src" rev-parse HEAD)
 sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$pin/" "$here/reproduce-init.sh" > "$work/reproduce.sh"
 invoke() {
     rc=0
-    sh "$work/reproduce.sh" "$1" "$inputs" "${2:-$work/snapshot}" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    sh "$work/reproduce.sh" "$1" "$inputs" "${2:-$work/snapshot}" "${3:-$work/results}" > "$work/stdout" 2> "$work/stderr" || rc=$?
 }
 refuse() {
     invoke "$1"
@@ -117,3 +117,28 @@ for checkpoint in "$work/decoy
     control
 done
 printf 'PASS: trailing newline checkpoint identity and recovery\n'
+
+# Results must retain literal trailing newlines, without touching a decoy path.
+for results in "$work/output
+" "$work/output
+
+"; do
+    mkdir "$work/output"
+    printf 'keep\n' > "$work/output/sentinel"
+    invoke "$src" "$work/snapshot" "$results"
+    [ "$rc" -ne 0 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$results/build.log"
+    [ "$(cat "$work/output/sentinel")" = keep ]
+    [ ! -e "$work/output/build.log" ]
+    rm -rf -- "$work/output" "$results"
+    mkdir "$results"
+    printf 'keep\n' > "$results/sentinel"
+    invoke "$src" "$work/snapshot" "$results"
+    [ "$rc" -ne 0 ]
+    [ ! -e "$work/output" ]
+    [ ! -e "$results/build.log" ]
+    [ "$(cat "$results/sentinel")" = keep ]
+    rm -rf -- "$results"
+    control
+done
+printf 'PASS: trailing newline results identity, refusal and recovery\n'
