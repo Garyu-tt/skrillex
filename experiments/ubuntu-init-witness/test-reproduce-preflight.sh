@@ -1219,10 +1219,14 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
     # Make may succeed without producing a runnable artifact. Neither a missing
     # binary, non-executable file, directory, dangling link or missing interpreter constitutes replay evidence.
     chmod +x "$source/replay-fixture.sh"
-    for artifact in missing nonexec directory missing-interpreter dangling linked-executable hardlinked-executable empty-executable recovery; do
+    # A stat failure must not be trusted even when stdout contains the expected count.
+    mkdir "$lifecycle/stat-bin"
+    printf '%s\n' '#!/bin/sh' 'printf "1\n"' 'exit 9' > "$lifecycle/stat-bin/stat"
+    chmod +x "$lifecycle/stat-bin/stat"
+    for artifact in missing nonexec directory missing-interpreter dangling linked-executable hardlinked-executable empty-executable stat-error recovery; do
         printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
         case "$artifact" in
-            nonexec|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
+            nonexec|stat-error|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
             directory) printf '\t%s\n' '@mkdir "$@"' >> "$source/Makefile";;
             empty-executable) printf '\t%s\n' '@touch "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
             missing-interpreter) printf '\t%s\n' '@printf "#!/nonexistent-skrillex-fixture-interpreter\n" > "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
@@ -1230,14 +1234,17 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
             linked-executable) printf '\t%s\n' '@ln -s ../replay-fixture.sh "$@"' >> "$source/Makefile";;
             hardlinked-executable) printf '\t%s\n' '@ln replay-fixture.sh "$@"' >> "$source/Makefile";;
         esac
-        if [ "$artifact" = recovery ]; then printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile"; fi
+        if [ "$artifact" = recovery ] || [ "$artifact" = stat-error ]; then printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile"; fi
         git -C "$source" add .
-        git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm "artifact-$artifact"
+        git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m "artifact-$artifact"
         fixture_pin=$(git -C "$source" rev-parse HEAD)
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
         result=$lifecycle/artifact-$artifact
         rc=0
-        sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        (
+            if [ "$artifact" = stat-error ]; then export PATH="$lifecycle/stat-bin:$PATH"; fi
+            sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
+        ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         grep -Fxq SYNTHETIC_ARTIFACT_BUILD "$result/build.log"
         # Git status does not detect an empty leaked build directory.
         for leftover in "$source"/.witness-build.*; do
@@ -1263,7 +1270,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
                 if [ "$artifact" = linked-executable ]; then
                     grep -Fxq 'Replay build artifact must not be a symbolic link' "$result/replay.log"
                 fi
-                if [ "$artifact" = hardlinked-executable ]; then
+                if [ "$artifact" = hardlinked-executable ] || [ "$artifact" = stat-error ]; then
                     grep -Fxq 'Replay build artifact must have exactly one hard link' "$result/replay.log"
                     [ "$(stat -c %h -- "$source/replay-fixture.sh")" = 1 ]
                 fi
@@ -1272,4 +1279,4 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         esac
     done
 )
-printf 'PASS: thirteen build-error refusals, eight unusable artifact refusals and seven successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals, nine unusable artifact refusals and seven successful synthetic controls\n'
