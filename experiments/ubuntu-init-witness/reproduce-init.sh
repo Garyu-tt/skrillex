@@ -4,6 +4,14 @@ if [ "$#" -ne 4 ]; then
     echo "usage: $0 SOURCE_DIRECTORY INPUTS_DIRECTORY SNAPSHOT RESULTS_DIRECTORY" >&2
     exit 2
 fi
+# Do not let an inherited Git environment redirect repository identity or index checks.
+local_git_vars=$(git rev-parse --local-env-vars)
+for name in $local_git_vars; do
+    if printenv "$name" >/dev/null; then
+        echo "Source verification requires an unset Git override: $name" >&2
+        exit 4
+    fi
+done
 # Preserve trailing newline bytes in canonical directory paths.
 src=$(CDPATH= cd -- "$1" && pwd -P && printf .)
 src=${src%??}

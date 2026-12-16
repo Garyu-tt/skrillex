@@ -175,3 +175,23 @@ for suffix in '
     done
 done
 printf 'PASS: six literal source/input path combinations and six recovery controls\n'
+
+# An alternate clean index must not hide flags in the actual source index.
+cp "$src/.git/index" "$work/alternate-index"
+git -C "$src" update-index --assume-unchanged tracked
+rc=0
+env GIT_INDEX_FILE="$work/alternate-index" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+[ "$rc" -eq 4 ]
+[ ! -e "$work/results" ]
+grep -Fq 'Source verification requires an unset Git override: GIT_INDEX_FILE' "$work/stderr"
+[ "$(git -C "$src" ls-files -v -- tracked)" = 'h tracked' ]
+git -C "$src" update-index --no-assume-unchanged tracked
+for name in GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT; do
+    rc=0
+    env "$name=" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 4 ]
+    [ ! -e "$work/results" ]
+    grep -Fq "Source verification requires an unset Git override: $name" "$work/stderr"
+    control
+done
+printf 'PASS: five Git override refusals and four recovery controls\n'
