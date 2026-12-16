@@ -14,6 +14,7 @@ sha256sum "$work/snapshot" > "$src/evidence/CHECKPOINT-SHA256SUMS"
 printf 'ignored.o\n' > "$src/.gitignore"
 printf 'original\n' > "$src/tracked"
 printf 'diagnostic-build/linux-replay:\n\t@echo PREFLIGHT_REACHED_MAKE\n\t@false\n' > "$src/Makefile"
+ln -s tracked "$src/link"
 git -C "$src" init -q
 git -C "$src" add .
 git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
@@ -195,3 +196,52 @@ for name in GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT; do
     control
 done
 printf 'PASS: five Git override refusals and four recovery controls\n'
+
+# A local replacement commit can present modified bytes as a clean pinned checkout.
+control
+printf 'replacement\n' > "$src/tracked"
+git -C "$src" add tracked
+tree=$(git -C "$src" write-tree)
+replacement=$(printf 'replacement\n' | git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit-tree "$tree" -p "$pin")
+git -C "$src" replace "$pin" "$replacement"
+[ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+[ -z "$(git -C "$src" status --porcelain)" ]
+refuse "$src" 'Source checkout must not contain Git replacement refs'
+[ "$(cat "$src/tracked")" = replacement ]
+git -C "$src" replace -d "$pin"
+git -C "$src" reset --hard "$pin" >/dev/null
+control
+printf 'PASS: Git replacement refusal and two clean controls\n'
+
+# A local core.filemode=false must not hide a changed executable bit.
+control
+git -C "$src" config core.filemode false
+chmod +x "$src/tracked"
+[ -z "$(git -C "$src" status --porcelain)" ]
+refuse "$src" 'Source digest mismatch'
+[ -x "$src/tracked" ]
+[ "$(cat "$src/tracked")" = original ]
+[ "$(git -C "$src" config core.filemode)" = false ]
+chmod -x "$src/tracked"
+control
+git -C "$src" config core.filemode true
+control
+printf 'PASS: executable mode refusal and three clean controls\n'
+
+# core.symlinks=false must not disguise a replaced tracked symlink.
+control
+git -C "$src" config core.symlinks false
+control
+rm -- "$src/link"
+printf tracked > "$src/link"
+[ -z "$(git -C "$src" status --porcelain)" ]
+refuse "$src" 'Source digest mismatch'
+[ ! -L "$src/link" ]
+[ "$(cat "$src/link")" = tracked ]
+[ "$(git -C "$src" config core.symlinks)" = false ]
+rm -- "$src/link"
+ln -s tracked "$src/link"
+control
+git -C "$src" config core.symlinks true
+control
+printf 'PASS: tracked symlink type refusal and four clean controls\n'
