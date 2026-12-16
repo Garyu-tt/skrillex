@@ -50,7 +50,7 @@ case "$variant" in
           "$repo/source/linux_direct16_abi.c" "$repo/source/linux_direct16_layout.c" \
           "$repo/source/linux_direct16_boot.c" "$repo/source/linux_direct16_report.c" \
           "$repo/source/x64_pic8259.c" "$repo/source/x64_pit8254.c" \
-          "$repo/source/x64_uart16550.c" "$repo/source/x64_rtc.c" \
+          "$repo/source/x64_uart16550.c" "$repo/source/x64_rtc.c" "$repo/source/x64_pci_config.c" \
           "$repo/source/aarch64_emit.c" "$repo/source/native_code.c"
         ;;
     *)

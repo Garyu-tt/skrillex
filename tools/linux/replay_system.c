@@ -20,18 +20,32 @@ static SkrMachineStatus ports(void *opaque, uint16_t port, unsigned width,
     if (device != SKR_MACHINE_UNMAPPED) return device;
     device = skr_x64_rtc_port_io(&s->rtc, port, width, write, value);
     if (device != SKR_MACHINE_UNMAPPED) return device;
-    /* PCI configuration mechanism #1: an empty bus, no fabricated devices.
-       The address latch is readable; absent functions return all ones.
-       Only aligned, architecturally sized accesses to this window work. */
-    if (port == 0xcf8 && width == 4) {
-        if (write) s->pci_address = *value & UINT32_C(0x80fffffc);
-        else *value = s->pci_address;
+    /* The type-1 controller owns the dword latch and enabled data lanes.
+     * Legacy byte strobes do not alias that latch. Type 2 is absent. */
+    device = skr_x64_empty_pci_config_access(&s->pci, port, width, write, value);
+    if (device != SKR_MACHINE_UNMAPPED) return device;
+    if (width == 1 && port == 0xcfb && write && *value <= 1)
+        return SKR_MACHINE_OK;
+    if (width == 1 && (port == 0xcf8 || port == 0xcfa)) {
+        if (write && *value) return SKR_MACHINE_DEVICE_FAULT;
+        if (!write) *value = 0xff;
         return SKR_MACHINE_OK;
     }
-    if ((s->pci_address & UINT32_C(0x80000000)) && port >= 0xcfc && port <= 0xcff &&
-        (width == 1 || width == 2 || width == 4) &&
-        !(port & (width - 1)) && (unsigned)port + width <= 0xd00) {
-        if (!write) *value = UINT32_MAX >> (32 - width * 8);
+    /* No legacy UARTs other than COM1 in the diagnostic machine. */
+    if (width == 1 && ((port >= 0x2f8 && port <= 0x2ff) ||
+                       (port >= 0x3e8 && port <= 0x3ef) ||
+                       (port >= 0x2e8 && port <= 0x2ef))) {
+        if (!write) *value = 0xff;
+        return SKR_MACHINE_OK;
+    }
+    /* Absent i8042: bounded legacy probes see open bus, no device or IRQ. */
+    if (width == 1 && !write && (port == 0x60 || port == 0x64)) {
+        *value = 0xff;
+        return SKR_MACHINE_OK;
+    }
+    /* The absent ISA DMA page register reads as open bus. */
+    if (port == 0x87 && width == 1 && !write) {
+        *value = 0xff;
         return SKR_MACHINE_OK;
     }
     if (width != 1) return SKR_MACHINE_DEVICE_FAULT;

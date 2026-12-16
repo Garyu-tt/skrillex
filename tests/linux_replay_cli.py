@@ -283,7 +283,7 @@ def main():
                 assert f"port={port:04x}".encode() in rejected.stderr, rejected
         # Enabled data ports still reject misaligned/cross-window accesses;
         # the address latch is only mapped for dword accesses.
-        for port, width in ((0xcf8, 1), (0xcf8, 2), (0xcf9, 4), (0xcfa, 4),
+        for port, width in ((0xcf8, 2), (0xcfb, 2), (0xcf9, 4), (0xcfa, 4),
                             (0xcfb, 4), (0xcfd, 2), (0xcfd, 4),
                             (0xcfe, 4), (0xcff, 2), (0xcff, 4)):
             for opcode in ({1: "ec", 2: "66 ed", 4: "ed"}[width],
@@ -298,6 +298,59 @@ def main():
                 assert rejected.returncode == 3 and not rejected.stdout, rejected
                 assert b"stop=guest port I/O fault" in rejected.stderr, rejected
                 assert f"port={port:04x}".encode() in rejected.stderr, rejected
+        # Type-1 init and type-2 absence are separate from the dword latch.
+        probe_pci = image()
+        code = bytes.fromhex(
+            "ba fb 0c 00 00 b0 01 ee "          # type-1 probe strobe
+            "ba f8 0c 00 00 b8 00 00 00 80 ef " # set dword latch
+            "ba fc 0c 00 00 66 ed "              # nonexistent vendor -> 0xffff
+            "ba f8 03 00 00 ee c1 e8 08 ee "
+            "ba fb 0c 00 00 31 c0 ee "          # type-2 probe strobe
+            "ba f8 0c 00 00 ee ba fa 0c 00 00 ee "
+            "ba f8 0c 00 00 ec "                 # type 2 open bus -> 0xff
+            "ba f8 03 00 00 ee "
+            "ba f8 0c 00 00 ed c1 e8 18 "        # dword latch unchanged -> 0x80
+            "ba f8 03 00 00 ee f4")
+        probe_pci[3072:3072 + len(code)] = code
+        kernel.write_bytes(probe_pci)
+        result = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                capture_output=True, timeout=30)
+        assert result.returncode == 3 and result.stdout == bytes.fromhex("ff ff ff 80"), result
+        assert b"stop=guest halted until an eligible interrupt" in result.stderr, result
+        for port,value in ((0xcf8,1),(0xcfa,1),(0xcfb,2)):
+            bad = image()
+            code = b"\xba" + struct.pack("<I", port) + bytes((0xb0,value,0xee,0xf4))
+            bad[3072:3072 + len(code)] = code
+            kernel.write_bytes(bad)
+            result = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                    capture_output=True, timeout=30)
+            assert b"stop=guest port I/O fault" in result.stderr and not result.stdout, result
+        for op, absent in (("e4 87", True), ("e6 87", False), ("e4 64", True), ("e4 60", True),
+                           ("e6 64", False), ("e6 60", False), ("e4 63", False),
+                           ("ba 87 00 00 00 66 ed", False), ("e4 86", False)):
+            # Send the probe byte to COM1 through DX (port 0x3f8).
+            code = bytes.fromhex(op+" ba f8 03 00 00 ee f4")
+            dma_probe = image()
+            dma_probe[3072:3072 + len(code)] = code
+            kernel.write_bytes(dma_probe)
+            outcome = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                     capture_output=True, timeout=30)
+            assert outcome.returncode == 3, outcome
+            if absent:
+                assert outcome.stdout == b"\xff" and b"guest halted" in outcome.stderr, outcome
+            else:
+                assert not outcome.stdout and b"guest port I/O fault" in outcome.stderr, outcome
+        for port in (0x2f9,0x3e9,0x2e9,0x2e7,0x300):
+            uart = image()
+            code = b"\xba" + struct.pack("<I",port) + bytes.fromhex("31 c0 ee ec ba f8 03 00 00 ee f4")
+            uart[3072:3072+len(code)] = code
+            kernel.write_bytes(uart)
+            res = subprocess.run(command + [str(kernel),str(initrd),"32","100","reference"],
+                                 capture_output=True,timeout=30)
+            if port in (0x2e7,0x300):
+                assert res.returncode==3 and not res.stdout and b"guest port I/O fault" in res.stderr,res
+            else:
+                assert res.returncode==3 and res.stdout==b"\xff" and b"guest halted" in res.stderr,res
         # Unrelated ports remain fail-closed.
         unknown_port = image()
         unknown_port[3072:3078] = bytes.fromhex("ba 34 12 00 00 ec")

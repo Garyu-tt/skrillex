@@ -89,7 +89,7 @@ EXODUS_TESTS = exodus-alu-matrix exodus-cmpxchg exodus-muldiv exodus-shift-matri
 HOST_TESTS += $(EXODUS_TESTS)
 AARCH64_TESTS += $(EXODUS_TESTS)
 REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
-REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC)
+REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
 
 .PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
@@ -217,7 +217,7 @@ $(BUILD_DIR)/aarch64/ld16-fixed-replay: tools/linux/replay.c $(REPLAY_PLATFORM) 
 $(BUILD_DIR)/aarch64/ld16-session: tests/ld16_native_session.c tools/exoboot/linux_direct16_session.c \
 		tools/exoboot/linux_direct16_session.h tools/linux/replay_system.c tools/linux/replay_system.h \
 		tools/linux/replay_clock.h tools/linux/replay_budget.h $(LINUX_DIRECT16_SOURCES) \
-		source/linux_direct16_report.c $(X64_LEGACY_IRQ) $(X64_UART) $(X64_RTC) \
+		source/linux_direct16_report.c $(X64_LEGACY_IRQ) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG) \
 		$(X64_NATIVE_BORROWED_TEST) source/native_code.c $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static -UNDEBUG \
 		-mgeneral-regs-only -mstrict-align -ffreestanding -fno-builtin \

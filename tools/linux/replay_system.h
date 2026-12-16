@@ -2,6 +2,7 @@
 #ifndef SKR_LINUX_REPLAY_SYSTEM_H
 #define SKR_LINUX_REPLAY_SYSTEM_H
 #include "replay_clock.h"
+#include "skrillex/x64_pci_config.h"
 #include "skrillex/x64_uart16550.h"
 #include "skrillex/linux_direct16.h"
 
@@ -11,7 +12,7 @@ typedef struct ReplayDevices {
     int (*transmit)(void *, uint8_t);
     void *opaque;
     uint8_t tx;
-    uint32_t pci_address;
+    SkrX64EmptyPciConfig pci;
     SkrX64Pic8259 pic;
     SkrX64Pit8254 pit;
     SkrX64Rtc rtc;
