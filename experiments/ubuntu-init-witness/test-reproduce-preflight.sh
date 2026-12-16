@@ -51,6 +51,18 @@ control() {
     rm -rf -- "$work/results"
 }
 control
+# An empty result path must fail as a usage refusal before touching source.
+cp "$src/.git/index" "$work/empty-out-index-before"
+rc=0
+sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" '' > "$work/stdout" 2> "$work/stderr" || rc=$?
+[ "$rc" -eq 2 ]
+grep -Fq 'Results directory path could not be resolved' "$work/stderr"
+require_absent "$work/results"
+cmp "$src/.git/index" "$work/empty-out-index-before"
+[ "$(cat "$src/tracked")" = original ]
+control
+cmp "$src/.git/index" "$work/empty-out-index-before"
+printf 'PASS: empty results path refusal and clean retry\n'
 # A corrupt index must be a classified source refusal, not a raw Git exit.
 cp "$src/.git/index" "$work/valid-index"
 for corruption in truncated signature; do
