@@ -170,4 +170,6 @@ trap - 0
     trap 'exit 1' HUP INT TERM
     sha256sum build.log serial.log replay.log > "$manifest"
     mv -T -- "$manifest" RESULT-SHA256SUMS
+    # The temporary name no longer exists after successful publication.
+    trap - 0
 )
