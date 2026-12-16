@@ -521,6 +521,41 @@ for parent in missing-parent not-directory dangling-parent file-parent-alias; do
 done
 printf 'PASS: eight invalid parent traversal refusals and eight direct recovery controls\n'
 
+
+# Existing non-directory result leaves must survive refusal, including aliases.
+for kind in file fifo; do
+    target=$work/occupied-result
+    alias=$work/occupied-result-alias
+    case "$kind" in
+        file) printf 'keep\n' > "$target";;
+        fifo) mkfifo "$target";;
+    esac
+    ln -s "$target" "$alias"
+    for leaf in "$target" "$alias"; do
+        for suffix in '' / /.; do
+            rc=0
+            timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$leaf$suffix" > "$work/stdout" 2> "$work/stderr" || rc=$?
+            [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || exit 1
+            [ -L "$alias" ]
+            [ "$(readlink "$alias")" = "$target" ]
+            case "$kind" in
+                file) [ -f "$target" ] && [ ! -L "$target" ] && [ "$(cat "$target")" = keep ] || exit 1;;
+                fifo) [ -p "$target" ] && [ ! -L "$target" ] || exit 1;;
+            esac
+            [ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+        done
+    done
+    rm -- "$alias" "$target"
+    for leaf in "$target" "$alias"; do
+        rc=0
+        sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -ne 0 ]
+        grep -Fxq PREFLIGHT_REACHED_MAKE "$leaf/build.log"
+        rm -rf -- "$leaf"
+    done
+done
+printf 'PASS: twelve occupied non-directory result refusals and four repaired paths\n'
+
 # Refused inputs must not consume the requested fresh results directory.
 for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
     checkpoint=$work/snapshot
