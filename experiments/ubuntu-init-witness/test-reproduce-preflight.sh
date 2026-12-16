@@ -276,3 +276,133 @@ git -C "$src" config --unset core.fsmonitor
 git -C "$src" config --unset core.fsmonitorHookVersion
 control
 printf 'PASS: stale filesystem monitor refusal, no hook execution and three clean controls\n'
+
+# A weakened stat cache can hide a same-size edit with a restored mtime.
+control
+git -C "$src" config core.trustctime false
+git -C "$src" config core.checkStat minimal
+cp -p "$src/tracked" "$work/tracked-stamp"
+# Ensure the index timestamp is strictly newer than the tracked file's mtime.
+sleep 1
+touch "$src/.git/index"
+sleep 1
+printf 'modified\n' > "$src/tracked"
+touch -r "$work/tracked-stamp" "$src/tracked"
+[ "$(git -C "$src" ls-files -v -- tracked)" = 'H tracked' ]
+[ -z "$(git -C "$src" status --porcelain)" ]
+refuse "$src" 'Source digest mismatch'
+[ "$(cat "$src/tracked")" = modified ]
+[ "$(git -C "$src" config core.trustctime)" = false ]
+[ "$(git -C "$src" config core.checkStat)" = minimal ]
+printf 'original\n' > "$src/tracked"
+control
+git -C "$src" config --unset core.trustctime
+git -C "$src" config --unset core.checkStat
+control
+printf 'PASS: weakened stat-cache refusal and three clean controls\n'
+
+# Compose stat-cache and monitor defenses; neither may mask the other.
+control
+hook=$work/combined-monitor
+cat > "$hook" <<'HOOK'
+#!/bin/sh
+: > "$0.marker"
+printf 'token\0'
+HOOK
+chmod +x "$hook"
+git -C "$src" config core.fsmonitor "$hook"
+git -C "$src" config core.fsmonitorHookVersion 2
+git -C "$src" config core.trustctime false
+git -C "$src" config core.checkStat minimal
+cp -p "$src/tracked" "$work/combined-stamp"
+sleep 1
+[ -z "$(git -C "$src" status --porcelain)" ]
+[ -z "$(git -C "$src" status --porcelain)" ]
+touch "$src/.git/index"
+sleep 1
+printf 'modified\n' > "$src/tracked"
+touch -r "$work/combined-stamp" "$src/tracked"
+[ -z "$(git -C "$src" status --porcelain)" ]
+[ -f "$hook.marker" ]
+rm -- "$hook.marker"
+refuse "$src" 'Source digest mismatch'
+[ ! -e "$hook.marker" ]
+[ "$(cat "$src/tracked")" = modified ]
+printf 'original\n' > "$src/tracked"
+control
+for name in untracked ignored.o; do
+    printf 'keep\n' > "$src/$name"
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    [ "$(cat "$src/$name")" = keep ]
+    [ ! -e "$hook.marker" ]
+    rm -- "$src/$name"
+    control
+done
+[ ! -e "$hook.marker" ]
+[ "$(git -C "$src" config core.fsmonitor)" = "$hook" ]
+[ "$(git -C "$src" config core.trustctime)" = false ]
+[ "$(git -C "$src" config core.checkStat)" = minimal ]
+for key in core.fsmonitor core.fsmonitorHookVersion core.trustctime core.checkStat; do
+    git -C "$src" config --unset "$key"
+done
+control
+printf 'PASS: combined cache refusal, untracked/ignored refusal and five clean controls\n'
+
+# A case-folding configuration can hide a distinct untracked file on Linux.
+control
+git -C "$src" config core.ignoreCase true
+for name in TRACKED Tracked; do
+    printf 'distinct\n' > "$src/$name"
+    [ "$(cat "$src/tracked")" = original ]
+    [ -z "$(git -C "$src" status --porcelain=v1 --untracked-files=all --ignored)" ]
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    [ "$(cat "$src/$name")" = distinct ]
+    [ "$(cat "$src/tracked")" = original ]
+    [ "$(git -C "$src" config core.ignoreCase)" = true ]
+    rm -- "$src/$name"
+    control
+done
+git -C "$src" config --unset core.ignoreCase
+control
+printf 'PASS: two case-collision refusals and four clean controls\n'
+
+# Reject direct and symlinked results inside the pinned source without touching it.
+ln -s "$src" "$work/source-alias"
+ln -s "$src/forbidden-output" "$work/dangling-output"
+for result_dir in "$src" "$src/forbidden-output" "$work/source-alias/forbidden-output" "$work/dangling-output"; do
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result_dir" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results must be outside the source checkout' "$work/stderr"
+    [ ! -e "$src/forbidden-output" ]
+    [ ! -e "$src/build.log" ]
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    [ "$(cat "$src/tracked")" = original ]
+    # A fresh sibling with the same path prefix is allowed.
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$src-results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$src-results/build.log"
+    rm -rf -- "$src-results"
+done
+[ -L "$work/source-alias" ]
+[ -L "$work/dangling-output" ]
+# Never reuse or overwrite an existing results directory, including via an alias.
+mkdir "$work/existing-results"
+printf 'keep\n' > "$work/existing-results/build.log"
+ln -s "$work/existing-results" "$work/existing-alias"
+for result_dir in "$work/existing-results" "$work/existing-alias"; do
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result_dir" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    [ "$(cat "$work/existing-results/build.log")" = keep ]
+    [ ! -e "$work/existing-results/serial.log" ]
+    [ ! -e "$work/existing-results/RESULT-SHA256SUMS" ]
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/fresh-results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/fresh-results/build.log"
+    rm -rf -- "$work/fresh-results"
+done
+printf 'PASS: six unsafe results refusals and six fresh recovery controls\n'
