@@ -6,7 +6,9 @@ if [ "$#" -ne 4 ]; then
 fi
 src=$(CDPATH= cd -- "$1" && pwd -P)
 inputs=$(CDPATH= cd -- "$2" && pwd -P)
-snapshot=$(realpath -e -- "$3")
+# Preserve trailing newline bytes in the canonical checkpoint path.
+snapshot=$(realpath -e -- "$3" && printf .)
+snapshot=${snapshot%??}
 out=$(realpath -m -- "$4")
 root=$(git -C "$src" rev-parse --show-toplevel)
 [ "$root" = "$src" ] || { echo 'Source must be the worktree root' >&2; exit 4; }
