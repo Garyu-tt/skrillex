@@ -811,3 +811,33 @@ for input in bzImage initramfs.gz; do
     mv -- "$original" "$alias"
 done
 printf 'PASS: four guest input digest refusals and four same-path retries\n'
+
+# Check both input types before hashing either input; restoring only one
+# invalid input must not make the same requested results path usable.
+for special in bzImage initramfs.gz; do
+    case "$special" in bzImage) changed=initramfs.gz ;; *) changed=bzImage ;; esac
+    mv -- "$inputs/$special" "$work/original-special"
+    cp -- "$inputs/$changed" "$work/original-changed"
+    mkfifo "$inputs/$special"
+    printf 'wrong\n' > "$inputs/$changed"
+    rc=0
+    LC_ALL=C timeout 10 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 3 ]
+    grep -Fxq "Input must be a regular file: $special" "$work/stderr"
+    [ ! -s "$work/stdout" ]
+    [ ! -e "$work/results" ]
+    [ -p "$inputs/$special" ]
+    [ "$(cat "$inputs/$changed")" = wrong ]
+    rm -- "$inputs/$special"
+    mv -- "$work/original-special" "$inputs/$special"
+    LC_ALL=C invoke "$src"
+    [ "$rc" -eq 1 ]
+    grep -Fxq "$special: OK" "$work/stdout"
+    grep -Fxq "$changed: FAILED" "$work/stdout"
+    [ ! -e "$work/results" ]
+    [ "$(cat "$inputs/$changed")" = wrong ]
+    mv -- "$work/original-changed" "$inputs/$changed"
+    control
+    (cd "$inputs"; sha256sum -c "$src/evidence/INPUT-SHA256SUMS")
+done
+printf 'PASS: two combined guest input refusals, two partial repairs and two clean retries\n'
