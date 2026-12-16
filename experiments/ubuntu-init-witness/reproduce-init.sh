@@ -45,6 +45,10 @@ source_status=$(git -C "$src" -c core.fsmonitor=false -c core.trustctime=true -c
 case "$out/" in
     "$src/"*) echo 'Results must be outside the source checkout' >&2; exit 2 ;;
 esac
+# Refuse special input files before sha256sum can block or read a device.
+for input in bzImage initramfs.gz; do
+    [ -f "$inputs/$input" ] || { echo "Input must be a regular file: $input" >&2; exit 3; }
+done
 (
     cd "$inputs"
     sha256sum -c "$src/evidence/INPUT-SHA256SUMS"
