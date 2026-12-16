@@ -476,7 +476,7 @@ printf 'PASS: three dangling result leaf refusals, three repaired paths and one 
         rc=0
         sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
         [ "$rc" -ne 0 ]
-        grep -Fxq PREFLIGHT_REACHED_MAKE "$leaf/build.log"
+        grep -Fxq -- PREFLIGHT_REACHED_MAKE "$leaf/build.log"
         require_absent "$leaf/RESULT-SHA256SUMS"
         [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
         rm -rf -- "$leaf"
