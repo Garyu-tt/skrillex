@@ -8,8 +8,9 @@ src=$work/source
 inputs=$work/inputs
 mkdir -p "$src/evidence" "$inputs"
 printf 'fixture\n' > "$inputs/bzImage"
+printf 'initramfs fixture\n' > "$inputs/initramfs.gz"
 printf 'snapshot\n' > "$work/snapshot"
-(cd "$inputs"; sha256sum bzImage) > "$src/evidence/INPUT-SHA256SUMS"
+(cd "$inputs"; sha256sum bzImage initramfs.gz) > "$src/evidence/INPUT-SHA256SUMS"
 sha256sum "$work/snapshot" > "$src/evidence/CHECKPOINT-SHA256SUMS"
 printf 'ignored.o\n' > "$src/.gitignore"
 printf 'original\n' > "$src/tracked"
@@ -603,3 +604,36 @@ rm -- "$src/tracked"
 cp "$work/tracked-copy" "$src/tracked"
 control
 printf 'PASS: two inverse mode/type refusals and three clean controls\n'
+
+# Boot input type failures must be bounded, preserve the object and permit retry.
+for name in bzImage initramfs.gz; do
+    mv -- "$inputs/$name" "$work/saved-$name"
+    for kind in fifo directory fifo-alias; do
+        case "$kind" in
+            fifo) mkfifo "$inputs/$name";;
+            directory) mkdir "$inputs/$name";;
+            fifo-alias) mkfifo "$work/input-pipe"; ln -s "$work/input-pipe" "$inputs/$name";;
+        esac
+        rc=0
+        timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -eq 3 ]
+        grep -Fxq "Boot input must be a regular file: $name" "$work/stderr"
+        [ ! -e "$work/results" ]
+        case "$kind" in
+            fifo) [ -p "$inputs/$name" ]; rm -- "$inputs/$name";;
+            directory) [ -d "$inputs/$name" ]; rmdir "$inputs/$name";;
+            fifo-alias) [ -L "$inputs/$name" ]; [ -p "$work/input-pipe" ]; [ "$(readlink "$inputs/$name")" = "$work/input-pipe" ]; rm -- "$inputs/$name" "$work/input-pipe";;
+        esac
+        cp -- "$work/saved-$name" "$inputs/$name"
+        control
+        cmp "$work/saved-$name" "$inputs/$name"
+        rm -- "$inputs/$name"
+    done
+    # Regular-file aliases remain valid because the pinned bytes are still checked.
+    ln -s "$work/saved-$name" "$inputs/$name"
+    control
+    [ -L "$inputs/$name" ]
+    rm -- "$inputs/$name"
+    mv -- "$work/saved-$name" "$inputs/$name"
+done
+printf 'PASS: six nonregular boot input refusals, six retries and two regular aliases\n'
