@@ -139,6 +139,20 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_divide_error(const SkrMachine *mac
                                                            SkrX64InterruptState *state,
                                                            SkrX64InterruptResult *result);
 
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+/* Deliver software breakpoint #BP with the following RIP and gate DPL check. */
+SkrX64InterruptStatus skr_x64_interrupt_enter_breakpoint(
+    const SkrMachine *machine, const SkrX64MmuConfig *paging,
+    const SkrX64InterruptConfig *config, SkrX64InterruptState *state,
+    SkrX64InterruptResult *result);
+
+/* Deliver synchronous #NM or x87 #MF, with no error code. */
+SkrX64InterruptStatus skr_x64_interrupt_enter_x87_fault(
+    const SkrMachine *machine, const SkrX64MmuConfig *paging,
+    const SkrX64InterruptConfig *config, unsigned vector, SkrX64InterruptState *state,
+    SkrX64InterruptResult *result);
+#endif
+
 /*
  * Deliver a page fault through the same gate and stack profile.
  * RIP is the faulting instruction. The frame starts with the zero-extended

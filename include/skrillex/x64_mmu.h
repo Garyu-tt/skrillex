@@ -39,7 +39,7 @@ typedef struct SkrX64MmuConfig {
     unsigned nx_enabled;      /* EFER.NXE */
     unsigned allow_1g_pages;  /* CPUID Page1GB */
     uint64_t cr4;             /* Zero uses the prepared default, CR4.PAE. */
-    uint64_t cr0_extra_flags; /* CR0.MP and CR0.AM for readback. */
+    uint64_t cr0_extra_flags; /* CR0.MP/AM and diagnostic EM/TS. */
 } SkrX64MmuConfig;
 
 typedef struct SkrX64MmuResult {
@@ -53,12 +53,22 @@ typedef struct SkrX64MmuResult {
 
 #define SKR_X64_CR0_PE (UINT64_C(1) << 0)
 #define SKR_X64_CR0_MP (UINT64_C(1) << 1)
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+#define SKR_X64_CR0_EM (UINT64_C(1) << 2)
+#define SKR_X64_CR0_TS (UINT64_C(1) << 3)
+#endif
 #define SKR_X64_CR0_ET (UINT64_C(1) << 4)
 #define SKR_X64_CR0_NE (UINT64_C(1) << 5)
 #define SKR_X64_CR0_WP (UINT64_C(1) << 16)
 #define SKR_X64_CR0_AM (UINT64_C(1) << 18)
 #define SKR_X64_CR0_PG (UINT64_C(1) << 31)
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+#define SKR_X64_CR0_EXTRA_FLAGS (SKR_X64_CR0_MP | SKR_X64_CR0_EM | SKR_X64_CR0_TS | SKR_X64_CR0_AM)
+#define SKR_X64_CR4_OSFXSR (UINT64_C(1) << 9)
+#define SKR_X64_CR4_OSXMMEXCPT (UINT64_C(1) << 10)
+#else
 #define SKR_X64_CR0_EXTRA_FLAGS (SKR_X64_CR0_MP | SKR_X64_CR0_AM)
+#endif
 #define SKR_X64_CR4_PSE (UINT64_C(1) << 4)
 #define SKR_X64_CR4_PAE (UINT64_C(1) << 5)
 #define SKR_X64_CR4_PGE (UINT64_C(1) << 7)

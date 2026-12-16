@@ -2,6 +2,9 @@
 #include "../source/x64_lift_internal.h"
 #include "skrillex/x64_mmu.h"
 #include "skrillex/x64_run.h"
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+#include "skrillex/x87_fx64_image.h"
+#endif
 
 #include <assert.h>
 #include <stdio.h>
@@ -6764,7 +6767,249 @@ static void verify_halt_and_wake(SkrX64RunMode mode) {
     assert(isr == (UINT64_C(1) << (vector % 32))); /* IRETQ does not acknowledge the APIC. */
 }
 
+static void verify_paged_fence_profile(SkrX64RunMode mode, uint8_t modrm) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic={0};
+    assert(skr_x64_lapic_map(&lapic,&fixture.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+    const SkrX64SystemConfig config={.idt={.cs=8,.ss=16},.lapic=&lapic};
+    const SkrX64SystemState initial={.rip=CODE_VA,.rflags=0x8d7,
+        .defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS,.registers={[0]=UINT64_MAX,[4]=DATA_VA+PAGE}};
+    const uint8_t code[][4]={{0x0f,0xae,modrm,0},{0x0f,0xae,modrm,0},
+        {0xf0,0x0f,0xae,modrm},{0x66,0x0f,0xae,modrm}};
+    const size_t n[]={3,2,4,4};
+    for (unsigned i=0;i<4;++i) {
+        memcpy(fixture.code[0],code[i],n[i]);
+        SkrX64SystemState state=initial;
+        SkrX64RunResult result;
+        const SkrX64RunStatus status=skr_x64_run_system(&fixture.machine,&fixture.config,&config,
+                 CODE_VA,n[i],&state,1,mode,&result);
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        if (!i) {
+            assert(status==SKR_X64_RUN_BUDGET_EXHAUSTED && result.instructions==1 && state.rip==CODE_VA+3);
+        } else
+#endif
+        {
+            assert(status!=SKR_X64_RUN_BUDGET_EXHAUSTED && !result.instructions && state.rip==CODE_VA);
+        }
+        assert(state.defined_flags==initial.defined_flags && state.rflags==initial.rflags);
+        assert(!memcmp(state.registers,initial.registers,sizeof state.registers));
+    }
+    printf("0F AE %02x profile gate, precise retirement, flags and registers PASS\n", modrm);
+}
+
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+static void verify_paged_fxrstor64(SkrX64RunMode mode) {
+    Fixture f;
+    init_fixture(&f);
+    f.config.cr4=skr_x64_mmu_read_cr4(&f.config)|SKR_X64_CR4_OSFXSR;
+    SkrX64Lapic lapic={0};
+    assert(skr_x64_lapic_map(&lapic,&f.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+    const SkrX64SystemConfig cfg={.idt={.cs=8,.ss=16},.lapic=&lapic};
+    const uint8_t restore[]={0x48,0x0f,0xae,0x4b,0x40};
+    const uint8_t save[]={0x48,0x0f,0xae,0x43,0x40};
+    const size_t at=PAGE-432; /* All defined bytes are mapped, reserved tail crosses a page. */
+    const uint64_t source=DATA_VA+at, dest=DATA_VA+0x400;
+    uint8_t image[512]={0};
+    SkrX87Fx64Image original={.control=0x037f,.status=0x2800,.tag=0xf3fe,.opcode=0x321,
+        .ip=UINT64_C(0x1234567890),.operand=UINT64_C(0x5678912340),.mxcsr=0x5f80};
+    original.st[0][0]=1; original.st[5][7]=0x80;
+    original.st[5][8]=0xff; original.st[5][9]=0x3f;
+    for(unsigned i=0;i<16;++i)
+    for(unsigned j=0;j<16;++j)original.xmm[i][j]=(uint8_t)(i*17+j);
+    skr_fx64_encode(image,&original,0xffbf);
+    for(unsigned i=0;i<512;++i) f.data[(at+i)/PAGE][(at+i)%PAGE]=image[i];
+    memcpy(f.code[0],restore,sizeof restore);
+    const SkrX64SystemState init={.rip=CODE_VA,.rflags=0x403,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS,
+        .registers={[3]=source-0x40,[4]=DATA_VA+PAGE}};
+    SkrX64RunResult r;
+    SkrX64SystemState st=init;
+    const uint64_t leaf0=get_entry(&f,3,source),leaf1=get_entry(&f,3,DATA_VA+PAGE);
+    put_entry(&f,3,DATA_VA+PAGE,0);
+    assert(skr_x64_run_system(&f.machine,&f.config,&cfg,CODE_VA,sizeof restore,&st,1,mode,&r)
+           ==SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(r.interrupt_vector==14 && !r.instructions && st.cr2==DATA_VA+PAGE &&
+           st.rip==CODE_VA && st.fx.mxcsr==0x1f80u);
+    put_entry(&f,3,DATA_VA+PAGE,leaf1&~PTE_WRITE);
+    put_entry(&f,3,source,leaf0&~PTE_WRITE);
+    for(unsigned fault=0;fault<2;++fault) {
+        st=init;
+        if(!fault) ++st.registers[3];
+        else f.data[0][at+27]=0x80;
+        assert(skr_x64_run_system(&f.machine,&f.config,&cfg,CODE_VA,sizeof restore,&st,1,mode,&r)
+               ==SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(r.interrupt_vector==13 && !r.instructions && st.rip==CODE_VA &&
+               st.x87.tag==0xffffu && st.fx.mxcsr==0x1f80u);
+        f.data[0][at+27]=0;
+    }
+    st=init;
+    assert(skr_x64_run_system(&f.machine,&f.config,&cfg,CODE_VA,sizeof restore,&st,1,mode,&r)
+           ==SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(r.instructions==1 && st.rip==CODE_VA+sizeof restore && st.rflags==init.rflags &&
+           st.fx.mxcsr==original.mxcsr && !memcmp(st.fx.xmm,original.xmm,sizeof original.xmm));
+    assert(st.fx.ip_high==(uint32_t)(original.ip>>32) && st.x87.ip_offset==(uint32_t)original.ip);
+    put_entry(&f,3,source,leaf0);
+    memset(f.data[0]+0x400,0xa5,512);
+    st.rip=CODE_VA;st.registers[3]=dest-0x40;
+    memcpy(f.code[0],save,sizeof save);
+    assert(skr_x64_run_system(&f.machine,&f.config,&cfg,CODE_VA,sizeof save,&st,1,mode,&r)
+           ==SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(!memcmp(f.data[0]+0x400,image,SKR_X87_FX64_DEFINED));
+    for(unsigned i=SKR_X87_FX64_DEFINED;i<512;++i) assert(f.data[0][0x400+i]==0xa5);
+    puts("FXRSTOR64 + FXSAVE64: live x87/XMM state, split read, protection and malformed inputs PASS");
+}
+
+static void verify_diagnostic_group_coexistence(void) {
+    const struct {uint8_t code[7];size_t n;SkrX64SystemOpcode expected;} cases[]={
+        {{0xc3},1,SKR_X64_SYSTEM_RETURN_NEAR},
+        {{0xcc},1,SKR_X64_SYSTEM_INT3},
+        {{0x9b},1,SKR_X64_SYSTEM_FWAIT},
+        {{0x0f,0x00,0xd8},3,SKR_X64_SYSTEM_LOAD_TR},
+        {{0x0f,0x00,0xd1},3,SKR_X64_SYSTEM_LOAD_LDTR},
+        {{0x0f,0x00,0xc8},3,SKR_X64_SYSTEM_READ_TR},
+        {{0x0f,0x00,0x2d,0,0,0,0},7,SKR_X64_SYSTEM_VERW_MEMORY},
+        {{0x0f,0x00,0xe0},3,SKR_X64_SYSTEM_NONE}
+    };
+    for (unsigned i=0;i<sizeof cases/sizeof cases[0];++i) {
+        const SkrX64SystemInstruction d=skr_x64_decode_system(cases[i].code,cases[i].n,CODE_VA);
+        assert(d.opcode==cases[i].expected);
+        if (d.opcode!=SKR_X64_SYSTEM_NONE) assert(d.length==cases[i].n);
+    }
+    const uint8_t truncated[]={0x0f,0x00,0x2d,0};
+    assert(skr_x64_decode_system(truncated,sizeof truncated,CODE_VA).incomplete);
+    puts("VERW/LTR/LLDT/STR decoder coexistence PASS");
+}
+
+static void verify_paged_verw_memory(SkrX64RunMode mode) {
+    Fixture f;
+    init_fixture(&f);
+    const uint64_t operand=DATA_VA+0x100, gdtr=DATA_VA+0x200;
+    const uint8_t code[]={0x0f,0x00,0x2d,0xf9,0x20,0,0};
+    memcpy(f.code[0],code,sizeof code);
+    SkrX64Lapic lapic={0};
+    assert(skr_x64_lapic_map(&lapic,&f.machine,SKR_X64_LAPIC_BASE)==SKR_MACHINE_OK);
+    const SkrX64SystemConfig cfg={.idt={.cs=8,.ss=16,.gdtr_base=gdtr,.gdtr_limit=31,.gdtr_loaded=1},.lapic=&lapic};
+    const struct {unsigned selector, access, zf;} cases[]={
+        {0,0x92,0},{0x10,0x92,1},{0x10,0x12,1},{0x10,0x90,0},{0x10,0x9a,0},
+        {0x10,0x82,0},{0x13,0x92,0},{0x13,0xf2,1},{0x20,0x92,0}
+    };
+    for(unsigned i=0;i<sizeof cases/sizeof cases[0];++i) {
+        assert(skr_machine_write_le(&f.machine,DATA_PA0+0x100,2,cases[i].selector)==SKR_MACHINE_OK);
+        assert(skr_machine_write_le(&f.machine,DATA_PA0+0x215,1,cases[i].access)==SKR_MACHINE_OK);
+        const uint64_t leaf=get_entry(&f,3,DATA_VA);
+        put_entry(&f,3,DATA_VA,leaf&~PTE_WRITE);
+        SkrX64SystemState st={.rip=CODE_VA,.rflags=0xc97,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS&~CMP_ZF,
+            .registers={[4]=DATA_VA+PAGE}};
+        SkrX64RunResult r;
+        assert(skr_x64_run_system(&f.machine,&f.config,&cfg,CODE_VA,sizeof code,&st,1,mode,&r)
+               ==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(r.instructions==1 && r.memory_address==operand && st.rip==CODE_VA+sizeof code);
+        assert(st.rflags==(0xc97u|(cases[i].zf?0x40u:0u)) && st.defined_flags==SKR_X64_SYSTEM_DEFINED_FLAGS);
+        uint64_t access;
+        assert(skr_machine_read_le(&f.machine,DATA_PA0+0x215,1,&access)==SKR_MACHINE_OK && access==cases[i].access);
+    }
+    puts("VERW [RIP+disp32]: 9 GDT permission cases, flags and read-only descriptor PASS");
+}
+
+static void verify_x87_legacy_context(SkrX64RunMode mode) {
+    const uint8_t save[] = {0xdd, 0x37};    /* FNSAVE [RDI], 108-byte form. */
+    const uint8_t restore[] = {0xdd, 0x27}; /* FRSTOR [RDI]. */
+    for (unsigned split = 0; split < 2; ++split) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const unsigned start = split ? PAGE - 40 : 128;
+        const uint64_t address = DATA_VA + start, last = address + 107;
+        const uint64_t read_write = get_entry(&fixture, 3, last);
+        memset(fixture.data, 0x5d, sizeof fixture.data);
+        uint8_t before[2][PAGE], expected[2][PAGE];
+        memcpy(before, fixture.data, sizeof before);
+        memcpy(expected, before, sizeof expected);
+        SkrX87LegacyState decoded = {.control = 0x027f, .status = 0x3000, .tag = 0x5555,
+            .ip_offset = 0x12345678, .ip_selector_opcode = 0x01230008, .operand_offset = 0x23456789,
+            .operand_selector = 0x10};
+        for (unsigned r = 0; r < 8; ++r)
+            for (unsigned j = 0; j < 10; ++j)
+                decoded.physical_registers[r][j] = (uint8_t)(r*16u+j);
+        uint8_t image[SKR_X87_LEGACY_STATE_BYTES];
+        assert(skr_x87_legacy_encode(image, sizeof image, &decoded));
+        for (unsigned j = 0; j < sizeof image; ++j) {
+            const unsigned pos = start + j;
+            expected[pos / PAGE][pos % PAGE] = image[j];
+        }
+        SkrX64Lapic lapic = {0};
+        assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+        const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+        SkrX64SystemState initial = {
+            .registers = {[4] = DATA_VA + PAGE, [7] = address},
+            .rip = CODE_VA,
+            .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x441),
+            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS,
+            .x87 = {.initialized = 1, .control = decoded.control, .status = decoded.status,
+                    .tag = decoded.tag, .ip_offset = decoded.ip_offset,
+                    .ip_selector_opcode = decoded.ip_selector_opcode,
+                    .operand_offset = decoded.operand_offset, .operand_selector = decoded.operand_selector}
+        };
+        memcpy(initial.x87.physical_registers, decoded.physical_registers,
+               sizeof decoded.physical_registers);
+        memcpy(fixture.code[0], save, sizeof save);
+        SkrX64SystemState state = initial;
+        SkrX64RunResult result;
+        put_entry(&fixture, 3, last, read_write & ~PTE_WRITE);
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                    sizeof save, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(!result.instructions && state.rip == CODE_VA && state.x87.control == decoded.control);
+        assert(!memcmp(fixture.data, before, sizeof before) && !leaf_ad(&fixture, address));
+        put_entry(&fixture, 3, last, read_write);
+        state = initial;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                    sizeof save, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && result.memory_width == sizeof image);
+        assert(!memcmp(fixture.data, expected, sizeof expected));
+        assert(state.x87.control == 0x037f && !state.x87.status && state.x87.tag == 0xffff);
+        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+        memcpy(fixture.code[0], restore, sizeof restore);
+        state.rip = CODE_VA;
+        put_entry(&fixture, 3, last, 0);
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                    sizeof restore, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(!result.instructions && state.rip == CODE_VA && state.x87.control == 0x037f);
+        put_entry(&fixture, 3, last, read_write & ~PTE_WRITE);
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                    sizeof restore, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && result.memory_width == sizeof image);
+        assert(state.x87.control == decoded.control && state.x87.status == decoded.status);
+        assert(state.x87.tag == decoded.tag && state.x87.ip_offset == decoded.ip_offset);
+        assert(state.x87.ip_selector_opcode == decoded.ip_selector_opcode);
+        assert(state.x87.operand_offset == decoded.operand_offset && state.x87.operand_selector == decoded.operand_selector);
+        assert(!memcmp(state.x87.physical_registers, decoded.physical_registers, sizeof decoded.physical_registers));
+        assert(state.rflags == initial.rflags && !memcmp(fixture.data, expected, sizeof expected));
+        unsigned calls = 0;
+        assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE,
+            SKR_MACHINE_READ | SKR_MACHINE_WRITE, &calls, observed_read, observed_write) == SKR_MACHINE_OK);
+        put_entry(&fixture, 3, last, MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_NX);
+        for (unsigned write = 0; write < 2; ++write) {
+            memcpy(fixture.code[0], write ? save : restore, sizeof save);
+            state.rip = CODE_VA;
+            assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                        sizeof save, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+            assert(!result.instructions && !result.mmio_accesses && !calls && state.x87.control == decoded.control);
+            assert(!memcmp(fixture.data, expected, sizeof expected));
+        }
+    }
+    printf("AMD64 x87 108-byte FNSAVE/FRSTOR: aligned and split guest RAM PASS (mode %u)\n", (unsigned)mode);
+}
+#endif
+
 static void verify_all(SkrX64RunMode mode) {
+    verify_paged_fence_profile(mode, 0xe8);
+    verify_paged_fence_profile(mode, 0xf0);
+    verify_paged_fence_profile(mode, 0xf8);
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    verify_diagnostic_group_coexistence();
+    verify_paged_verw_memory(mode);
+    verify_paged_fxrstor64(mode);
+    verify_x87_legacy_context(mode);
+#endif
     verify_cross_page_instruction(mode);
     verify_speculative_boundary(mode);
     verify_cross_page_store(mode);

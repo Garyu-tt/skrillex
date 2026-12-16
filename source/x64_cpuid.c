@@ -21,6 +21,11 @@ SkrX64CpuidResult skr_x64_cpuid(const SkrX64MmuConfig *paging,
         result.eax = UINT32_C(6) << 8; /* Family 6, model and stepping zero. */
         result.edx = (UINT32_C(1) << 4) | (UINT32_C(1) << 5) | (UINT32_C(1) << 6) |
                      (UINT32_C(1) << 13) | (UINT32_C(1) << 15); /* TSC, MSR, PAE, PGE, CMOV */
+#if defined(SKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87) && defined(SKR_DIAGNOSTIC_TRACK_OS_XMM)
+        /* Isolated boot experiment only. Do not ship this CPUID override. */
+        result.edx |= UINT32_C(1);
+#endif
+
         break;
     case UINT32_C(0x80000000):
         result.eax = UINT32_C(0x80000008);

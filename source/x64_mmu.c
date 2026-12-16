@@ -55,7 +55,12 @@ SkrX64MmuStatus skr_x64_mmu_load_cr3(SkrX64MmuConfig *config, uint64_t value) {
 }
 
 static int valid_cr4(uint64_t value) {
-    return (value & ~(SKR_X64_CR4_PSE | SKR_X64_CR4_PGE)) == SKR_X64_CR4_PAE;
+    uint64_t permitted = SKR_X64_CR4_PSE | SKR_X64_CR4_PGE;
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    /* Boot probe only: preserve OS control bits without promising SSE. */
+    permitted |= SKR_X64_CR4_OSFXSR | SKR_X64_CR4_OSXMMEXCPT;
+#endif
+    return (value & ~permitted) == SKR_X64_CR4_PAE;
 }
 
 uint64_t skr_x64_mmu_read_cr4(const SkrX64MmuConfig *config) {

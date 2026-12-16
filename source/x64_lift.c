@@ -158,6 +158,12 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_STI, .length = 1};
         case 0xf4:
             return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_HLT, .length = 1};
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        case 0xcc:
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_INT3, .length = 1};
+        case 0x9b:
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_FWAIT, .length = 1};
+#endif
         case 0xc3:
             return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_RETURN_NEAR, .length = 1};
         case 0x9d:
@@ -216,6 +222,18 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         decoded.source_segment = source_segment;
         return decoded;
     }
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    if (primary == 0xd8 && !repeat && !rex && !address32 && !operand16 &&
+        source_segment == SKR_X64_ADDRESS_FLAT) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        if ((modrm & 0xf8u) != 0xc0u) return decoded;
+        decoded.opcode = SKR_X64_SYSTEM_FADD_REGISTER;
+        decoded.immediate = modrm;
+        decoded.length = position;
+        return decoded;
+    }
+#endif
     /* These no-wait environment forms have fixed operands. REX.B/X still
      * participate in memory addressing. */
     if (!repeat && (primary == 0xdb || primary == 0xdf ||
@@ -223,19 +241,75 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         if (source_segment == SKR_X64_ADDRESS_FLAT) {
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+            if (primary == 0xdd && !operand16 && !rex && !address32 &&
+                (modrm & 0xf0u) == 0xd0u) {
+                decoded.opcode = (modrm & 8u) ? SKR_X64_SYSTEM_FSTP_REGISTER : SKR_X64_SYSTEM_FST_REGISTER;
+                decoded.immediate = modrm;
+                decoded.length = position;
+                return decoded;
+            }
+            if (primary == 0xd9 && !operand16 && !rex && !address32 &&
+                (modrm & 0xf0u) == 0xc0u) {
+                decoded.opcode = (modrm & 8u) ? SKR_X64_SYSTEM_FXCH : SKR_X64_SYSTEM_FLD_REGISTER;
+                decoded.immediate = modrm;
+                decoded.length = position;
+                return decoded;
+            }
+            if (primary == 0xd9 && !operand16 && !rex &&
+                (modrm == 0xe0u || modrm == 0xe1u || modrm == 0xe8u || modrm == 0xeeu)) {
+                decoded.opcode = modrm == 0xe0u ? SKR_X64_SYSTEM_FCHS :
+                                 modrm == 0xe1u ? SKR_X64_SYSTEM_FABS :
+                                 modrm == 0xe8u ? SKR_X64_SYSTEM_FLD1 : SKR_X64_SYSTEM_FLDZ;
+                decoded.immediate = modrm;
+                decoded.length = position;
+                return decoded;
+            }
+#endif
             if (primary == 0xdb && (modrm == 0xe3 || modrm == 0xe2))
                 return (SkrX64SystemInstruction){.opcode = modrm == 0xe3 ? SKR_X64_SYSTEM_FNINIT :
                                                       SKR_X64_SYSTEM_FNCLEX, .length = position};
             if (primary == 0xdf && modrm == 0xe0)
                 return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_FNSTSW_AX, .length = position};
         }
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        if ((primary == 0xd9 || primary == 0xdd) && (modrm >> 6) != 3u &&
+            ((modrm & 0x38u) == 0 || (modrm & 0x38u) == 0x10u || (modrm & 0x38u) == 0x18u) &&
+            !operand16 && !address32 && source_segment == SKR_X64_ADDRESS_FLAT) {
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+                goto incomplete;
+            decoded.opcode = (modrm & 0x38u) == 0 ? SKR_X64_SYSTEM_FLD_REAL_MEMORY :
+                             (modrm & 0x38u) == 0x10u ? SKR_X64_SYSTEM_FST_REAL_MEMORY :
+                                                        SKR_X64_SYSTEM_FSTP_REAL_MEMORY;
+            decoded.width = primary == 0xd9 ? 4 : 8;
+            decoded.immediate = ((primary & 7u) << 8) | modrm;
+            decoded.length = position;
+            return decoded;
+        }
+        if (primary == 0xdd && (modrm >> 6) != 3u && !operand16 && !address32 &&
+            source_segment == SKR_X64_ADDRESS_FLAT &&
+            ((modrm & 0x38u) == 0x20u || (modrm & 0x38u) == 0x30u)) {
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+                goto incomplete;
+            decoded.opcode = (modrm & 0x38u) == 0x30u ? SKR_X64_SYSTEM_FNSAVE_MEMORY :
+                                                       SKR_X64_SYSTEM_FRSTOR_MEMORY;
+            decoded.length = position;
+            return decoded;
+        }
+        const unsigned fldcw = primary == 0xd9 && (modrm & 0x38u) == 0x28u;
+#else
+        const unsigned fldcw = 0;
+#endif
         if ((primary == 0xdd || primary == 0xd9) && (modrm >> 6) != 3u &&
-            (modrm & 0x38u) == 0x38u) {
+            ((modrm & 0x38u) == 0x38u || fldcw)) {
             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
                 goto incomplete;
             decoded.address32 = address32;
             decoded.opcode = primary == 0xdd ? SKR_X64_SYSTEM_FNSTSW_MEMORY :
-                                              SKR_X64_SYSTEM_FNSTCW_MEMORY;
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+                             fldcw ? SKR_X64_SYSTEM_FLDCW_MEMORY :
+#endif
+                             SKR_X64_SYSTEM_FNSTCW_MEMORY;
             decoded.source_segment = source_segment;
             decoded.length = position;
             return decoded;
@@ -358,6 +432,39 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (primary != 0x0f) return decoded;
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    /* Dispatch only the supported VERW form; the other 0F 00 groups
+       must fall through to the pre-existing descriptor instructions. */
+    if (opcode == 0x00 && !operand16 && !repeat && !rex &&
+        source_segment == SKR_X64_ADDRESS_FLAT && position < size &&
+        code[position] == 0x2du) {
+        const unsigned modrm=code[position++];
+        if (!decode_memory_address(code,size,&position,modrm,0,pc,0,&decoded.address))
+            goto incomplete;
+        decoded.opcode=SKR_X64_SYSTEM_VERW_MEMORY;
+        decoded.length=position;
+        return decoded;
+    }
+    if (opcode == 0xae && !operand16 && !repeat && (!rex || (rex & 8u)) &&
+        source_segment == SKR_X64_ADDRESS_FLAT) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        if (!rex && modrm == 0xe8u)
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_LFENCE, .length = position};
+        /* The single-vCPU replay uses the same conservative host barrier
+           for either exact guest fence form. */
+        if (!rex && (modrm == 0xf0u || modrm == 0xf8u))
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_MFENCE, .length = position};
+        const unsigned group = (modrm >> 3) & 7u;
+        if ((modrm >> 6) == 3u || (group && (group != 1u || !rex))) return decoded;
+        if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+            goto incomplete;
+        decoded.opcode = group ? SKR_X64_SYSTEM_FXRESTORE64_MEMORY :
+                         rex ? SKR_X64_SYSTEM_FXSAVE64_MEMORY : SKR_X64_SYSTEM_FXSAVE_MEMORY;
+        decoded.length = position;
+        return decoded;
+    }
+#endif
     /* These legacy implicit-register forms keep their register widths and
      * identities under operand-size override and ordinary REX prefixes. */
     switch (opcode) {

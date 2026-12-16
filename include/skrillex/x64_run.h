@@ -123,13 +123,18 @@ typedef struct SkrX64DebugState {
     uint32_t control; /* No breakpoint enables or general-detect bit. */
 } SkrX64DebugState;
 
-/* Scoped x87 environment for the prepared long-mode profile (EM=TS=0).
- * Register payload arithmetic and exception delivery are not modeled here. */
+/* The baseline tracks x87 control state. The diagnostic profile additionally
+ * saves the physical register stack and implements a subset of x87 operations. */
 typedef struct SkrX64X87Environment {
     uint16_t control;
     uint16_t status;
     uint16_t tag;
     unsigned initialized;
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    uint32_t ip_offset, ip_selector_opcode, operand_offset;
+    uint16_t operand_selector;
+    uint8_t physical_registers[8][10];
+#endif
 } SkrX64X87Environment;
 
 typedef struct SkrX64SystemState {
@@ -166,10 +171,17 @@ typedef struct SkrX64SystemState {
     unsigned supervisor_data_segments; /* Cached permissions at ModR/M indices ES=0, DS=3, FS=4, GS=5. */
     uint64_t cr4;
     unsigned cr4_loaded; /* Zero seeds CR4 from the paging configuration. */
-    uint64_t cr0_extra_flags; /* Active CR0.MP and CR0.AM after mmu_controls_loaded. */
+    uint64_t cr0_extra_flags; /* Active CR0 extra flags after mmu_controls_loaded. */
     SkrX64DebugState debug;
     SkrX64X87Environment x87;
     uint64_t tsc; /* Deterministic virtual ticks: one per retired instruction, modulo 2^64. */
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    struct SkrX64DiagnosticFx {
+        uint32_t ip_high, operand_high, mxcsr;
+        unsigned initialized;
+        uint8_t xmm[16][16];
+    } fx;
+#endif
 } SkrX64SystemState;
 
 /* Run before each interrupt poll. Lapic is NULL when an external source is
