@@ -347,3 +347,21 @@ for key in core.fsmonitor core.fsmonitorHookVersion core.trustctime core.checkSt
 done
 control
 printf 'PASS: combined cache refusal, untracked/ignored refusal and five clean controls\n'
+
+# A case-folding configuration can hide a distinct untracked file on Linux.
+control
+git -C "$src" config core.ignoreCase true
+for name in TRACKED Tracked; do
+    printf 'distinct\n' > "$src/$name"
+    [ "$(cat "$src/tracked")" = original ]
+    [ -z "$(git -C "$src" status --porcelain=v1 --untracked-files=all --ignored)" ]
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    [ "$(cat "$src/$name")" = distinct ]
+    [ "$(cat "$src/tracked")" = original ]
+    [ "$(git -C "$src" config core.ignoreCase)" = true ]
+    rm -- "$src/$name"
+    control
+done
+git -C "$src" config --unset core.ignoreCase
+control
+printf 'PASS: two case-collision refusals and four clean controls\n'
