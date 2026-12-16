@@ -39,10 +39,13 @@ invoke() {
     sh "$work/reproduce.sh" "$1" "$inputs" "${2:-$work/snapshot}" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
 }
 refuse() {
+    cp "$src/.git/index" "$work/refuse-index-before"
     invoke "$1"
     [ "$rc" -eq 4 ]
-    [ ! -e "$work/results" ]
+    require_absent "$work/results"
     grep -Fq "$2" "$work/stderr"
+    cmp "$src/.git/index" "$work/refuse-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
 }
 control() {
     cp "$src/.git/index" "$work/control-index-before"
