@@ -1198,7 +1198,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         if [ "$outcome" = recovery ]; then
             [ "$rc" -eq 0 ]
             grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
-            (cd "$result"; sha256sum -c RESULT-SHA256SUMS)
+            (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS)
         else
             [ "$rc" -eq 2 ]
             [ ! -e "$result/serial.log" ]
