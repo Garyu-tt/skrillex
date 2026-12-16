@@ -4,14 +4,18 @@ if [ "$#" -ne 4 ]; then
     echo "usage: $0 SOURCE_DIRECTORY INPUTS_DIRECTORY SNAPSHOT RESULTS_DIRECTORY" >&2
     exit 2
 fi
-src=$(CDPATH= cd -- "$1" && pwd -P)
-inputs=$(CDPATH= cd -- "$2" && pwd -P)
+# Preserve trailing newline bytes in canonical directory paths.
+src=$(CDPATH= cd -- "$1" && pwd -P && printf .)
+src=${src%??}
+inputs=$(CDPATH= cd -- "$2" && pwd -P && printf .)
+inputs=${inputs%??}
 # Preserve trailing newline bytes in the canonical checkpoint path.
 snapshot=$(realpath -e -- "$3" && printf .)
 snapshot=${snapshot%??}
 out=$(realpath -m -- "$4" && printf .)
 out=${out%??}
-root=$(git -C "$src" rev-parse --show-toplevel)
+root=$(git -C "$src" rev-parse --show-toplevel && printf .)
+root=${root%??}
 [ "$root" = "$src" ] || { echo 'Source must be the worktree root' >&2; exit 4; }
 # Index flags can suppress working-tree modifications from both diff and status.
 index_entries=$(git -C "$src" ls-files -v)

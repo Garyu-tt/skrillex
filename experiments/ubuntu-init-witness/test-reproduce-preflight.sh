@@ -135,3 +135,43 @@ for result_dir in "$work/output
     control
 done
 printf 'PASS: trailing newline results path identity and recovery\n'
+
+# Keep wrong sibling paths present so silently stripped newlines cannot pass.
+for suffix in '
+' '
+
+'; do
+    for kind in source inputs both; do
+        literal_src=$src
+        literal_inputs=$inputs
+        case "$kind" in source|both)
+            literal_src=$src$suffix
+            mv -- "$src" "$literal_src"
+            mkdir "$src"
+            printf 'keep\n' > "$src/sentinel";;
+        esac
+        case "$kind" in inputs|both)
+            literal_inputs=$inputs$suffix
+            mv -- "$inputs" "$literal_inputs"
+            mkdir "$inputs"
+            printf 'wrong\n' > "$inputs/bzImage";;
+        esac
+        rc=0
+        sh "$work/reproduce.sh" "$literal_src" "$literal_inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -ne 0 ]
+        grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+        rm -rf -- "$work/results"
+        case "$kind" in source|both)
+            [ "$(cat "$src/sentinel")" = keep ]
+            rm -rf -- "$src"
+            mv -- "$literal_src" "$src";;
+        esac
+        case "$kind" in inputs|both)
+            [ "$(cat "$inputs/bzImage")" = wrong ]
+            rm -rf -- "$inputs"
+            mv -- "$literal_inputs" "$inputs";;
+        esac
+        control
+    done
+done
+printf 'PASS: six literal source/input path combinations and six recovery controls\n'
