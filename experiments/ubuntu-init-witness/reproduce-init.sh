@@ -39,7 +39,7 @@ commit=$(git -C "$src" rev-parse HEAD)
 [ "$commit" = aa5d3d7818b006df47593e1ffb6346739e8af259 ] &&
 git -C "$src" -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default -c core.filemode=true -c core.symlinks=true diff --quiet HEAD || { echo 'Source digest mismatch' >&2; exit 4; }
 # A clean tracked diff alone permits stale ignored build objects and untracked sources.
-source_status=$(git -C "$src" -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default -c core.filemode=true -c core.symlinks=true status --porcelain=v1 --untracked-files=all --ignored)
+source_status=$(git -C "$src" -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default -c core.filemode=true -c core.symlinks=true -c core.ignoreCase=false status --porcelain=v1 --untracked-files=all --ignored)
 [ -z "$source_status" ] || { echo 'Source checkout must be fresh (including ignored files)' >&2; exit 4; }
 
 case "$out/" in
