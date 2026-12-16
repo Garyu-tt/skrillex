@@ -133,11 +133,15 @@ $(BUILD_DIR)/elf64-image: tests/elf64_image_regression.c source/elf64_image.c $(
 $(BUILD_DIR)/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/linux-replay: tools/linux/replay.c $(X64_TEST) $(LINUX_BZIMAGE) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/linux-replay-budget: tests/linux_replay_budget.c tools/linux/replay_budget.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/linux-replay: tools/linux/replay.c tools/linux/replay_budget.h $(X64_TEST) $(LINUX_BZIMAGE) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-check-linux-replay: $(BUILD_DIR)/linux-replay
-	$(PYTHON) -B tests/linux_replay_cli.py "$<"
+check-linux-replay: $(BUILD_DIR)/linux-replay $(BUILD_DIR)/linux-replay-budget
+	"$(BUILD_DIR)/linux-replay-budget"
+	$(PYTHON) -B tests/linux_replay_cli.py "$(BUILD_DIR)/linux-replay"
 
 check-linux-replay-inputs:
 	@test -d "$(LINUX_REPLAY_INPUTS_DIR)" || { \
@@ -346,11 +350,15 @@ $(BUILD_DIR)/aarch64/x64-native-borrowed: tests/x64_native_borrowed_regression.c
 $(BUILD_DIR)/aarch64/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/aarch64/linux-replay: tools/linux/replay.c $(X64_TEST) $(LINUX_BZIMAGE) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)/aarch64
+$(BUILD_DIR)/aarch64/linux-replay-budget: tests/linux_replay_budget.c tools/linux/replay_budget.h | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $< $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/linux-replay: tools/linux/replay.c tools/linux/replay_budget.h $(X64_TEST) $(LINUX_BZIMAGE) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-check-linux-replay-aarch64: $(BUILD_DIR)/aarch64/linux-replay
-	$(PYTHON) -B tests/linux_replay_cli.py "$(QEMU_AARCH64)" "$<"
+check-linux-replay-aarch64: $(BUILD_DIR)/aarch64/linux-replay $(BUILD_DIR)/aarch64/linux-replay-budget
+	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/linux-replay-budget"
+	$(PYTHON) -B tests/linux_replay_cli.py "$(QEMU_AARCH64)" "$(BUILD_DIR)/aarch64/linux-replay"
 
 $(BUILD_DIR)/aarch64/linux-direct-elf4: tools/linux/linux_direct_elf4_verify.c $(LINUX_DIRECT_SOURCES) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LINUX_DIRECT_DEFINES) \

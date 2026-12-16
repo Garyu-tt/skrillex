@@ -38,6 +38,8 @@ def image(long_rep=False):
 def main():
     command = sys.argv[1:]
     assert command
+    usage = subprocess.run(command, capture_output=True, timeout=30)
+    assert usage.returncode == 2 and not usage.stdout, usage
     with tempfile.TemporaryDirectory() as temp:
         kernel = pathlib.Path(temp) / "synthetic"
         initrd = pathlib.Path(temp) / "initrd"
@@ -48,11 +50,51 @@ def main():
         assert run.returncode == 3, run.stderr
         assert run.stdout == b"cI", (run.stdout, run.stderr)
         assert b"stop=guest halted until an eligible interrupt" in run.stderr, run.stderr
+        for accepted_budget in ("3101022432", "3200000000"):
+            accepted = subprocess.run(
+                command + [str(kernel), str(initrd), "32", accepted_budget, "reference"],
+                capture_output=True, timeout=30)
+            assert accepted.returncode == 3 and accepted.stdout == b"cI", accepted
+            assert b"stop=guest halted until an eligible interrupt" in accepted.stderr, accepted
+        for rejected_args in (
+                ["3200000001", "reference"],
+                ["18446744073709551616", "reference"],
+                ["100", "reference", "--max-calls=0"],
+                ["100", "reference", "--max-calls=440001"],
+                ["100", "reference", "--progress=0"],
+                ["100", "reference", "--progress=101"],
+                ["100", "reference", "--max-calls=1", "--max-calls=2"],
+                ["100", "reference", "--progress=1", "--progress=2"],
+                ["100", "reference", "--unknown=1"],
+        ):
+            rejected = subprocess.run(
+                command + [str(kernel), str(initrd), "32"] + rejected_args,
+                capture_output=True, timeout=30)
+            assert rejected.returncode == 2 and not rejected.stdout, rejected
         kernel.write_bytes(image(long_rep=True))
         repeated = subprocess.run(command + [str(kernel), str(initrd), "32", "20000", "reference"],
                                   capture_output=True, timeout=30)
         assert repeated.returncode == 3 and repeated.stdout == b"Z" * 3073 + b"cI", repeated
         assert b"stop=guest halted until an eligible interrupt" in repeated.stderr, repeated
+        call_limited = subprocess.run(
+            command + [str(kernel), str(initrd), "32", "20000", "reference",
+                       "--max-calls=1"], capture_output=True, timeout=30)
+        assert call_limited.returncode == 3 and not call_limited.stdout, call_limited
+        assert b"retired=3 " in call_limited.stderr, call_limited
+        assert b"calls=1 " in call_limited.stderr, call_limited
+        assert b"runner-call limit reached" in call_limited.stderr, call_limited
+        progress = subprocess.run(
+            command + [str(kernel), str(initrd), "32", "20000", "reference",
+                       "--max-calls=440000", "--progress=1"],
+            capture_output=True, timeout=30)
+        assert progress.returncode == 3 and progress.stdout == b"Z" * 3073 + b"cI", progress
+        progress_lines = [line for line in progress.stderr.splitlines()
+                          if line.startswith(b"progress ")]
+        assert progress_lines == [
+            b"progress retired=3 calls=1 rip=000000000100020c",
+            b"progress retired=8195 calls=4 rip=0000000001000222",
+            b"progress retired=15380 calls=5 rip=000000000100023e",
+        ], progress.stderr
         limited = subprocess.run(command + [str(kernel), str(initrd), "32", "4", "reference"],
                                  capture_output=True, timeout=30)
         assert limited.returncode == 3 and not limited.stdout, limited

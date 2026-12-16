@@ -1,0 +1,31 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef SKR_TOOLS_LINUX_REPLAY_BUDGET_H
+#define SKR_TOOLS_LINUX_REPLAY_BUDGET_H
+
+#include <stdint.h>
+
+#define SKR_LINUX_REPLAY_MAX_RETIRED UINT64_C(3200000000)
+#define SKR_LINUX_REPLAY_MAX_CALLS UINT64_C(440000)
+#define SKR_LINUX_REPLAY_SLICE UINT64_C(8192)
+
+_Static_assert(SKR_LINUX_REPLAY_MAX_CALLS * SKR_LINUX_REPLAY_SLICE >=
+               SKR_LINUX_REPLAY_MAX_RETIRED,
+               "runner-call capacity must cover the retirement limit");
+
+static inline int skr_linux_replay_account(uint64_t *total, uint64_t budget,
+                                           uint64_t committed)
+{
+    if (!total || *total > budget || committed > budget - *total)
+        return 0;
+    *total += committed;
+    return 1;
+}
+
+static inline int skr_linux_replay_progress_due(uint64_t previous,
+                                                uint64_t current,
+                                                uint64_t interval)
+{
+    return interval && current >= previous && current - previous >= interval;
+}
+
+#endif
