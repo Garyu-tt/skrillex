@@ -365,3 +365,44 @@ done
 git -C "$src" config --unset core.ignoreCase
 control
 printf 'PASS: two case-collision refusals and four clean controls\n'
+
+# Reject direct and symlinked results inside the pinned source without touching it.
+ln -s "$src" "$work/source-alias"
+ln -s "$src/forbidden-output" "$work/dangling-output"
+for result_dir in "$src" "$src/forbidden-output" "$work/source-alias/forbidden-output" "$work/dangling-output"; do
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result_dir" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results must be outside the source checkout' "$work/stderr"
+    [ ! -e "$src/forbidden-output" ]
+    [ ! -e "$src/build.log" ]
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    [ "$(cat "$src/tracked")" = original ]
+    # A fresh sibling with the same path prefix is allowed.
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$src-results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$src-results/build.log"
+    rm -rf -- "$src-results"
+done
+[ -L "$work/source-alias" ]
+[ -L "$work/dangling-output" ]
+# Never reuse or overwrite an existing results directory, including via an alias.
+mkdir "$work/existing-results"
+printf 'keep\n' > "$work/existing-results/build.log"
+ln -s "$work/existing-results" "$work/existing-alias"
+for result_dir in "$work/existing-results" "$work/existing-alias"; do
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result_dir" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    [ "$(cat "$work/existing-results/build.log")" = keep ]
+    [ ! -e "$work/existing-results/serial.log" ]
+    [ ! -e "$work/existing-results/RESULT-SHA256SUMS" ]
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/fresh-results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/fresh-results/build.log"
+    rm -rf -- "$work/fresh-results"
+done
+printf 'PASS: six unsafe results refusals and six fresh recovery controls\n'
