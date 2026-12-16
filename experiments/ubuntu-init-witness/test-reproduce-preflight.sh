@@ -496,33 +496,6 @@ done
 printf 'PASS: physical parent traversal refuses source and allows external results\n'
 
 
-# Canonicalization must not bypass a missing or non-directory path component.
-printf 'keep\n' > "$work/not-directory"
-ln -s "$work/missing-target" "$work/dangling-parent"
-ln -s "$work/not-directory" "$work/file-parent-alias"
-for parent in missing-parent not-directory dangling-parent file-parent-alias; do
-    for leaf in unused-result 'unused result'; do
-        rc=0
-        sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/$parent/../$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
-        [ "$rc" -ne 0 ]
-        require_absent "$work/$leaf"
-        require_absent "$work/missing-parent"
-        require_absent "$work/missing-target"
-        [ "$(cat "$work/not-directory")" = keep ]
-        [ "$(readlink "$work/dangling-parent")" = "$work/missing-target" ]
-        [ "$(readlink "$work/file-parent-alias")" = "$work/not-directory" ]
-        [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
-        rc=0
-        sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
-        [ "$rc" -ne 0 ]
-        grep -Fxq PREFLIGHT_REACHED_MAKE "$work/$leaf/build.log"
-        rm -rf -- "$work/$leaf"
-    done
-done
-printf 'PASS: eight invalid parent traversal refusals and eight direct recovery controls\n'
-
-
-# Existing non-directory result leaves must survive refusal, including aliases.
 # Observe allocation separately: a failed log redirection could otherwise hide
 # an ignored mkdir failure followed by a build-directory allocation and cleanup.
 occupied_real_mktemp=$(command -v mktemp)
@@ -534,6 +507,36 @@ exec "$WITNESS_REAL_MKTEMP" "$@"
 EOF
 chmod +x "$work/occupied-bin/mktemp"
 occupied_marker=$work/occupied-allocation
+# Canonicalization must not bypass a missing or non-directory path component.
+printf 'keep\n' > "$work/not-directory"
+ln -s "$work/missing-target" "$work/dangling-parent"
+ln -s "$work/not-directory" "$work/file-parent-alias"
+for parent in missing-parent not-directory dangling-parent file-parent-alias; do
+    for leaf in unused-result 'unused result'; do
+        rm -f -- "$occupied_marker"
+        rc=0
+        PATH="$work/occupied-bin:$PATH" WITNESS_MKTEMP_MARKER="$occupied_marker" WITNESS_REAL_MKTEMP="$occupied_real_mktemp" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/$parent/../$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -ne 0 ]
+        require_absent "$occupied_marker"
+        require_absent "$work/$leaf"
+        require_absent "$work/missing-parent"
+        require_absent "$work/missing-target"
+        [ "$(cat "$work/not-directory")" = keep ]
+        [ "$(readlink "$work/dangling-parent")" = "$work/missing-target" ]
+        [ "$(readlink "$work/file-parent-alias")" = "$work/not-directory" ]
+        [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+        rc=0
+        PATH="$work/occupied-bin:$PATH" WITNESS_MKTEMP_MARKER="$occupied_marker" WITNESS_REAL_MKTEMP="$occupied_real_mktemp" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -ne 0 ]
+        grep -Fxq PREFLIGHT_REACHED_MAKE "$work/$leaf/build.log"
+        [ "$(cat "$occupied_marker")" = allocation ]
+        rm -rf -- "$work/$leaf"
+    done
+done
+printf 'PASS: eight invalid parent traversal refusals and eight direct recovery controls\n'
+
+
+# Existing non-directory result leaves must survive refusal, including aliases.
 for kind in file fifo; do
     target=$work/occupied-result
     alias=$work/occupied-result-alias
