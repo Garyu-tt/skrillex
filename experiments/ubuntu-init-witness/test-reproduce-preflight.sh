@@ -511,3 +511,38 @@ for kind in eol filter; do
     control
 done
 printf 'PASS: two raw blob refusals despite clean Git status and three clean controls\n'
+
+# Exercise raw tree entry parsing and hashing across read-block boundaries.
+# Add a separate synthetic pin; the actual witness commit is unchanged.
+odd=$(printf 'binary\tname\npart')
+mkdir "$src/nested"
+binary=$src/nested/$odd
+python3 -B - "$binary" <<'PY'
+import sys
+from pathlib import Path
+Path(sys.argv[1]).write_bytes(bytes(range(256)) * 512 + b'\x7f')
+PY
+ln -s "nested/$odd" "$src/odd-link"
+git -C "$src" add -- nested odd-link
+git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm raw-fixture
+pin=$(git -C "$src" rev-parse HEAD)
+sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$pin/" "$here/reproduce-init.sh" > "$work/reproduce.sh"
+cp "$binary" "$work/original-binary"
+control
+for offset in 0 65535 65536 131072; do
+    python3 -B - "$binary" "$offset" <<'PY'
+import sys
+from pathlib import Path
+path = Path(sys.argv[1])
+data = bytearray(path.read_bytes())
+data[int(sys.argv[2])] ^= 255
+path.write_bytes(data)
+PY
+    cp "$binary" "$work/changed-binary"
+    refuse "$src" 'Source digest mismatch'
+    cmp "$binary" "$work/changed-binary"
+    [ -L "$src/odd-link" ]
+    cp "$work/original-binary" "$binary"
+    control
+done
+printf 'PASS: four binary boundary refusals and five clean controls with literal tree paths\n'
