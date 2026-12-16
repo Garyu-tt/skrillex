@@ -365,3 +365,22 @@ done
 git -C "$src" config --unset core.ignoreCase
 control
 printf 'PASS: two case-collision refusals and four clean controls\n'
+
+# Line-ending conversion can mask changed source bytes in a Linux checkout.
+control
+for mode in true input; do
+    git -C "$src" config core.autocrlf "$mode"
+    printf 'original\r\n' > "$src/tracked"
+    git -C "$src" add tracked
+    [ -z "$(git -C "$src" status --porcelain=v1 --untracked-files=all --ignored)" ]
+    cp "$src/tracked" "$work/crlf-expected"
+    refuse "$src" 'Source digest mismatch'
+    cmp "$src/tracked" "$work/crlf-expected"
+    [ "$(git -C "$src" config core.autocrlf)" = "$mode" ]
+    printf 'original\n' > "$src/tracked"
+    git -C "$src" -c core.autocrlf=false -c core.eol=lf add tracked
+    control
+done
+git -C "$src" config --unset core.autocrlf
+control
+printf 'PASS: two line-ending refusals and four clean controls\n'
