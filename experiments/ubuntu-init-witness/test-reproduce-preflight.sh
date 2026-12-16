@@ -546,3 +546,25 @@ PY
     control
 done
 printf 'PASS: four binary boundary refusals and five clean controls with literal tree paths\n'
+
+# Raw checkout verification must compare link text, not just referent bytes,
+# and must not follow a substituted ancestor directory outside the worktree.
+control
+rm -- "$src/link"
+ln -s ./tracked "$src/link"
+cmp "$src/link" "$src/tracked"
+refuse "$src" 'Source digest mismatch'
+[ "$(readlink "$src/link")" = ./tracked ]
+rm -- "$src/link"
+ln -s tracked "$src/link"
+control
+mv "$src/evidence" "$work/external-evidence"
+ln -s "$work/external-evidence" "$src/evidence"
+refuse "$src" 'Source digest mismatch'
+[ "$(readlink "$src/evidence")" = "$work/external-evidence" ]
+(cd "$inputs"; sha256sum -c "$work/external-evidence/INPUT-SHA256SUMS")
+sha256sum -c "$work/external-evidence/CHECKPOINT-SHA256SUMS"
+rm -- "$src/evidence"
+mv "$work/external-evidence" "$src/evidence"
+control
+printf 'PASS: raw link text and ancestor directory refusals, three clean controls\n'
