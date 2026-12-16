@@ -43,6 +43,20 @@ def main():
         initrd = pathlib.Path(temp) / "initrd"
         kernel.write_bytes(image())
         initrd.write_bytes(b"I")
+        # Invalid CLI arguments must be refused before a valid guest can run.
+        invalid_numbers = ('', '-1', '+32', ' 32', '32 ', '0x20', '32.0',
+                           '18446744073709551616')
+        invalid_args = [(bad, '100', 'reference')
+                        for bad in (*invalid_numbers, '31', '1025')]
+        invalid_args += [('32', bad, 'reference')
+                         for bad in (*invalid_numbers, '0', '2000000001')]
+        invalid_args += [('32', '100', 'other'), ('32', '100', ''),
+                         ('32', '100'), ('32', '100', 'reference', 'extra')]
+        for args in invalid_args:
+            rejected = subprocess.run(command + [str(kernel), str(initrd)] + list(args),
+                                      capture_output=True, timeout=30)
+            assert rejected.returncode == 2 and not rejected.stdout, (args, rejected)
+            assert rejected.stderr.startswith(b'Usage:'), (args, rejected.stderr)
         run = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
                              capture_output=True, timeout=30)
         assert run.returncode == 3, run.stderr
