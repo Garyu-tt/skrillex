@@ -1036,3 +1036,50 @@ for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n "MAKEFILES=$work/foreig
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
 done
 printf 'PASS: four inherited Make overrides ignored and five clean controls\n'
+
+# Exercise cleanup after a successful synthetic replay and failures after make.
+# This fixture does not execute a guest or attest to real Ubuntu boot evidence.
+cleanup_src=$work/cleanup-source
+mkdir -p "$cleanup_src/evidence"
+(cd "$inputs"; sha256sum bzImage initramfs.gz) > "$cleanup_src/evidence/INPUT-SHA256SUMS"
+sha256sum "$work/snapshot" > "$cleanup_src/evidence/CHECKPOINT-SHA256SUMS"
+printf 'fixture serial\n' > "$cleanup_src/evidence/serial.log"
+printf 'fixture replay\n' > "$cleanup_src/evidence/replay.log"
+cat > "$cleanup_src/fixture-replay.sh" <<'FIXTURE'
+#!/bin/sh
+printf 'fixture serial\n'
+printf 'fixture replay\n' >&2
+case "${WITNESS_FIXTURE_MODE:-}" in
+    wrong-exit) exit 2;;
+    wrong-log) printf 'unexpected\n';;
+esac
+exit 3
+FIXTURE
+printf '$(BUILD_DIR)/linux-replay:\n\tcp fixture-replay.sh "$@"\n\tchmod +x "$@"\n' > "$cleanup_src/Makefile"
+cat > "$cleanup_src/verify_init_witness.py" <<'FIXTURE'
+import os
+import sys
+sys.exit(1 if os.environ.get('WITNESS_FIXTURE_MODE') == 'verify-fail' else 0)
+FIXTURE
+git -C "$cleanup_src" init -q
+git -C "$cleanup_src" add .
+git -C "$cleanup_src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
+cleanup_pin=$(git -C "$cleanup_src" rev-parse HEAD)
+sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$cleanup_pin/" "$here/reproduce-init.sh" > "$work/cleanup-reproduce.sh"
+for mode in success wrong-exit wrong-log verify-fail success; do
+    cleanup_rc=0
+    WITNESS_FIXTURE_MODE=$mode sh "$work/cleanup-reproduce.sh" "$cleanup_src" "$inputs" "$work/snapshot" "$work/cleanup-results" > "$work/cleanup-stdout" 2> "$work/cleanup-stderr" || cleanup_rc=$?
+    [ -f "$work/cleanup-results/serial.log" ]
+    [ -f "$work/cleanup-results/replay.log" ]
+    if [ "$mode" = success ]; then
+        [ "$cleanup_rc" -eq 0 ]
+        (cd "$work/cleanup-results"; sha256sum -c RESULT-SHA256SUMS)
+    else
+        [ "$cleanup_rc" -ne 0 ]
+        [ ! -e "$work/cleanup-results/RESULT-SHA256SUMS" ]
+    fi
+    [ -z "$(git -C "$cleanup_src" status --porcelain --untracked-files=all --ignored)" ]
+    [ "$(git -C "$cleanup_src" rev-parse HEAD)" = "$cleanup_pin" ]
+    rm -rf -- "$work/cleanup-results"
+done
+printf 'PASS: private build cleanup after two successes and three post-build refusals\n'
