@@ -95,3 +95,25 @@ for checkpoint in "$work/wrong-snapshot" "$work/checkpoint-directory"; do
     control
 done
 printf 'PASS: two literal checkpoint names, two checkpoint refusals, two recovery controls\n'
+
+# The realpath line terminator must not strip newline bytes from the filename.
+for checkpoint in "$work/decoy
+" "$work/decoy
+
+"; do
+    printf 'wrong\n' > "$work/decoy"
+    cp -- "$work/snapshot" "$checkpoint"
+    control "$checkpoint"
+    cmp "$work/snapshot" "$checkpoint"
+    cp -- "$work/snapshot" "$work/decoy"
+    printf 'wrong\n' > "$checkpoint"
+    invoke "$src" "$checkpoint"
+    [ "$rc" -eq 3 ]
+    [ ! -e "$work/results/build.log" ]
+    grep -Fq 'Checkpoint digest mismatch' "$work/stderr"
+    [ "$(cat "$checkpoint")" = wrong ]
+    cmp "$work/snapshot" "$work/decoy"
+    rm -rf -- "$work/results"
+    control
+done
+printf 'PASS: trailing newline checkpoint identity and recovery\n'
