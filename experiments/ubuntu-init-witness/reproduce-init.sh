@@ -158,6 +158,9 @@ rc=0
 python3 -I -B "$src/verify_init_witness.py" "$inputs/initramfs.gz" "$out/serial.log" --expect confirmed
 cmp "$src/evidence/serial.log" "$out/serial.log"
 cmp "$src/evidence/replay.log" "$out/replay.log"
+# Clean the private build before publishing successful replay evidence.
+rm -rf -- "$build_path"
+trap - 0
 # Publish the complete checksum manifest atomically; a failing hash must not
 # leave a partial file under the success-evidence name.
 (
