@@ -13,16 +13,16 @@ for name in $local_git_vars; do
     fi
 done
 # Preserve trailing newline bytes in canonical directory paths.
-src=$(CDPATH= cd -- "$1" && pwd -P && printf .)
+src=$(CDPATH= cd -- "$1" && pwd -P && printf .) || { echo 'Source directory could not be resolved' >&2; exit 4; }
 src=${src%??}
-inputs=$(CDPATH= cd -- "$2" && pwd -P && printf .)
+inputs=$(CDPATH= cd -- "$2" && pwd -P && printf .) || { echo 'Inputs directory could not be resolved' >&2; exit 3; }
 inputs=${inputs%??}
 # Preserve trailing newline bytes in the canonical checkpoint path.
 snapshot=$(realpath -e -- "$3" 2>/dev/null && printf .) || { echo 'Checkpoint path could not be resolved' >&2; exit 3; }
 snapshot=${snapshot%??}
 out=$(realpath -m -- "$4" && printf .)
 out=${out%??}
-root=$(git -C "$src" rev-parse --show-toplevel && printf .)
+root=$(git -C "$src" rev-parse --show-toplevel && printf .) || { echo 'Source must be the worktree root' >&2; exit 4; }
 root=${root%??}
 [ "$root" = "$src" ] || { echo 'Source must be the worktree root' >&2; exit 4; }
 # Replacement refs can change the tree named by the pinned commit without changing HEAD.
@@ -35,7 +35,7 @@ if printf '%s\n' "$index_entries" | grep -q '^[a-zS] '; then
     echo 'Source index must not hide tracked files' >&2
     exit 4
 fi
-commit=$(git -C "$src" rev-parse HEAD)
+commit=$(git -C "$src" rev-parse --verify HEAD) || { echo 'Source digest mismatch' >&2; exit 4; }
 [ "$commit" = aa5d3d7818b006df47593e1ffb6346739e8af259 ]  || { echo 'Source digest mismatch' >&2; exit 4; }
 # Compare actual checkout bytes with pinned blobs before Git applies attributes or
 # clean filters. This SHA-1 repository uses SHA-1 object IDs, not file digests.

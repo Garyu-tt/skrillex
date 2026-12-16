@@ -976,3 +976,51 @@ done
 git -C "$src" config --local core.filemode true
 git -C "$src" config --local --unset core.symlinks
 printf 'PASS: two staged mode/type refusals under weak preferences and three clean controls\n'
+
+# A source directory without a verifiable checkout must use the source failure contract.
+mkdir "$work/not-a-worktree" "$work/bare-source" "$work/unborn-source"
+printf 'preserve\n' > "$work/not-a-worktree/marker"
+git -C "$work/bare-source" init -q --bare
+git -C "$work/unborn-source" init -q
+refuse "$work/not-a-worktree" 'Source must be the worktree root'
+[ "$(cat "$work/not-a-worktree/marker")" = preserve ]
+[ ! -e "$work/not-a-worktree/.git" ]
+control
+refuse "$work/bare-source" 'Source must be the worktree root'
+[ "$(git -C "$work/bare-source" rev-parse --is-bare-repository)" = true ]
+control
+refuse "$work/unborn-source" 'Source digest mismatch'
+[ -z "$(git -C "$work/unborn-source" ls-files --stage)" ]
+if git -C "$work/unborn-source" rev-parse --verify HEAD >/dev/null 2>&1; then exit 1; fi
+control
+printf 'PASS: three invalid source identities refused and three clean controls\n'
+
+# Unresolvable directory arguments retain source/input refusal categories and
+# do not reserve the results path. Retry with exactly the same arguments.
+for kind in source inputs; do
+    case "$kind" in
+        source) dir=$src; expected_rc=4; expected_message='Source directory could not be resolved';;
+        inputs) dir=$inputs; expected_rc=3; expected_message='Inputs directory could not be resolved';;
+    esac
+    for invalid in absent regular dangling loop; do
+        mv -- "$dir" "$dir.saved"
+        case "$invalid" in
+            regular) printf 'keep\n' > "$dir";;
+            dangling) ln -s "$dir.missing" "$dir";;
+            loop) ln -s "$dir" "$dir";;
+        esac
+        invoke "$src"
+        [ "$rc" -eq "$expected_rc" ]
+        [ ! -e "$work/results" ]
+        grep -Fxq "$expected_message" "$work/stderr"
+        case "$invalid" in
+            absent) [ ! -e "$dir" ] && [ ! -L "$dir" ];;
+            regular) [ "$(cat "$dir")" = keep ]; rm -- "$dir";;
+            dangling) [ "$(readlink "$dir")" = "$dir.missing" ]; rm -- "$dir";;
+            loop) [ "$(readlink "$dir")" = "$dir" ]; rm -- "$dir";;
+        esac
+        mv -- "$dir.saved" "$dir"
+        control
+    done
+done
+printf 'PASS: eight unresolved directory refusals and eight identical-argument retries\n'
