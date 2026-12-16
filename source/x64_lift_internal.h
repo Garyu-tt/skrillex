@@ -55,12 +55,8 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_CALL_NEAR_MEMORY,
     SKR_X64_SYSTEM_LEAVE,
     SKR_X64_SYSTEM_PUSH_FLAGS,
-    SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD,
-    SKR_X64_SYSTEM_MULTIPLY_UNSIGNED_QWORD,
-    SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD,
-    SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY,
-    SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD,
-    SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD,
+    SKR_X64_SYSTEM_MULTIPLY,
+    SKR_X64_SYSTEM_DIVIDE,
     SKR_X64_SYSTEM_JUMP_NEAR_MEMORY,
     SKR_X64_SYSTEM_PORT_IN,
     SKR_X64_SYSTEM_PORT_OUT,
@@ -89,7 +85,8 @@ typedef struct SkrX64SystemInstruction {
     unsigned debug_register;
     SkrX64SegmentRegister segment_register;
     SkrX64AddressSegment source_segment;
-    uint8_t width;  /* String or port data width in bytes. */
+    uint8_t width;  /* Operand width in bytes. */
+    uint8_t signed_operand;
     uint8_t repeat; /* 0: none, 1: F3 REP/REPE, 2: F2 REPNE. */
     unsigned port_from_dx;
     unsigned operand16;

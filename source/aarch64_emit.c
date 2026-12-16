@@ -456,10 +456,11 @@ static SkrAarch64EmitStatus preflight_machine(
         case USIR_OP_SHL:
         case USIR_OP_LSHR:
         case USIR_OP_ASHR:
-            if (!scalar_width(instruction->type))
+            if (!machine_memory_bytes(instruction->type))
                 return unsupported_machine_type(result, index, opcode,
-                                                "stateful shift type is not i32/i64");
-            emitted = 7;
+                                                "stateful shift requires i8/i16/i32/i64");
+            emitted = 7 + (instruction->type.bits < 32 ?
+                           1 + (opcode == USIR_OP_ASHR) : 0);
             plan->has_undefined_exit = 1;
             break;
         case USIR_OP_GET_FLAG:
@@ -973,11 +974,16 @@ static void emit_machine_shift(uint8_t *output, size_t *offset,
     emit_spill_load(output, offset, 10, instruction->inputs[1]);
     emit_word(output, offset, UINT32_C(0xf100015f) | bits << 10); /* cmp x10,#bits */
     emit_valid_or_fault(output, offset, 3, plan->undefined_error_offset); /* b.lo */
+    /* Narrow USIR spills are zero extended. ASRV needs the sign of the
+     * narrow operand in bit 31. Keep the resulting spill canonical. */
+    if (bits < 32 && instruction->opcode == USIR_OP_ASHR)
+        emit_word(output, offset, ubfm_word(32, 9, 9, 0, bits - 1) & ~UINT32_C(0x40000000));
     const uint32_t base = bits == 64 ? UINT32_C(0x9ac02000) : UINT32_C(0x1ac02000);
     uint32_t operation = base;
     if (instruction->opcode == USIR_OP_LSHR) operation |= UINT32_C(0x400); /* LSRV */
     if (instruction->opcode == USIR_OP_ASHR) operation |= UINT32_C(0x800); /* ASRV */
     emit_word(output, offset, operation | UINT32_C(10) << 16 | UINT32_C(9) << 5 | 9u);
+    if (bits < 32) emit_word(output, offset, ubfm_word(32, 9, 9, 0, bits - 1));
     emit_spill_store(output, offset, 9, instruction->result);
 }
 

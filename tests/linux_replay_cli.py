@@ -52,6 +52,16 @@ def main():
         assert b"stop=guest halted until an eligible interrupt" in run.stderr, run.stderr
         disk = pathlib.Path(temp) / "empty.raw"
         disk.write_bytes(bytes(4096))
+        # The boot_params pointer, initrd placement and command line must
+        # work with the same stub in both multi-region RAM layouts.
+        for mib in ("1536", "3072"):
+            profile = command + [str(kernel), str(initrd), mib, "100", "reference"]
+            staged = subprocess.run(profile + ["--profile16", "--cmdline=Test",
+                                               f"--disk-ro={disk}"], capture_output=True, timeout=30)
+            assert staged.returncode == 3 and staged.stdout == b"TI", staged
+            assert b"profile=16 ram-mib=" + mib.encode() in staged.stderr, staged
+            refused = subprocess.run(profile, capture_output=True, timeout=30)
+            assert refused.returncode == 2 and not refused.stdout, refused
         # From the guest read virtio magic, device ID and sector count via MMIO.
         probe = image()
         code = bytes.fromhex("ba f8 03 00 00 bf 00 00 00 f0 8b 07 ee "
@@ -72,6 +82,16 @@ def main():
             assert denied.returncode == 2 and not denied.stdout, denied
         assert not (pathlib.Path(temp) / "missing").exists()
         assert kernel.read_bytes() == probe and disk.read_bytes() == bytes(4096)
+        # Route OUT2, enable RX, observe IIR, echo RBR and observe IIR again.
+        uart = image()
+        code = bytes.fromhex("ba fc 03 00 00 b0 08 ee ba f9 03 00 00 b0 01 ee "
+                             "ba fa 03 00 00 ec ba f8 03 00 00 ee ec ee "
+                             "ba fa 03 00 00 ec ba f8 03 00 00 ee f4")
+        uart[3072:3072 + len(code)] = code
+        kernel.write_bytes(uart)
+        for options, expected in (([], b"\x01\x00\x01"), (["--serial-stdin"], b"\x04Z\x01")):
+            echo = subprocess.run(base + options, input=b"Z", capture_output=True, timeout=30)
+            assert echo.returncode == 3 and echo.stdout == expected, echo
         kernel.write_bytes(image())
         for accepted_budget in ("3101022432", "3200000000"):
             accepted = subprocess.run(
@@ -89,6 +109,10 @@ def main():
                 ["100", "reference", "--max-calls=1", "--max-calls=2"],
                 ["100", "reference", "--progress=1", "--progress=2"],
                 ["100", "reference", "--unknown=1"],
+                ["100", "reference", "--serial-stdin", "--serial-stdin"],
+                ["100", "reference", "--profile16"],
+                ["100", "reference", "--cmdline=X", "--cmdline=Y"],
+                ["100", "reference", "--cmdline=" + "A" * 4096],
         ):
             rejected = subprocess.run(
                 command + [str(kernel), str(initrd), "32"] + rejected_args,

@@ -2685,9 +2685,6 @@ static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
         {{0xc0, 0xe0, 0x06}, 3},       /* SHL. */
         {{0xc0, 0xf8, 0x06}, 3},       /* SAR. */
         {{0xc0, 0xc8, 0x06}, 3},       /* ROR. */
-        {{0xd0, 0x28}, 2},             /* D0 memory SHR. */
-        {{0xd0, 0xe0}, 2},             /* D0 SHL. */
-        {{0xd0, 0xf8}, 2},             /* D0 SAR. */
         {{0xd0, 0xc8}, 2},             /* D0 ROR. */
         {{0xd2, 0xe8}, 2},             /* CL count. */
         {{0xf0, 0xd0, 0xe8}, 3},       /* LOCK D0. */
@@ -4274,6 +4271,60 @@ static void verify_system_gs_qword_register_add(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_single_shifts(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    for (unsigned bits = 8; bits <= 64; bits *= 2) {
+        const uint64_t mask = UINT64_MAX >> (64 - bits);
+        const uint64_t sign = UINT64_C(1) << (bits - 1);
+        const uint64_t values[] = {0, 1, sign, sign - 1, sign | 1, mask, 0xab};
+        for (unsigned group = 4; group <= 7; ++group) {
+            if (group == 6) continue;
+            for (unsigned reg = 0; reg <= 1; ++reg) {
+                uint8_t *code = fixture.code[0];
+                unsigned n = 0;
+                if (bits == 16) code[n++] = 0x66;
+                if (bits == 64) code[n++] = 0x48;
+                code[n++] = bits == 8 ? 0xd0 : 0xd1;
+                code[n++] = (uint8_t)((reg ? 0xc0 : 7) | (group << 3));
+                for (size_t i = 0; i < sizeof values / sizeof *values; ++i) {
+                    const uint64_t x = values[i];
+                    const uint64_t y = group == 4 ? (x << 1) & mask :
+                                       (x >> 1) | (group == 7 ? x & sign : 0);
+                    const uint64_t input = (~mask & UINT64_C(0xfeed987654321098)) | x;
+                    const unsigned carry = group == 4 ? !!(x & sign) : (unsigned)(x & 1);
+                    const unsigned overflow = group == 4 ? !!((x ^ y) & sign) :
+                                              group == 5 && (x & sign);
+                    unsigned parity = 1;
+                    for (unsigned bit = 0; bit < 8; ++bit) parity ^= (unsigned)(y >> bit) & 1;
+                    const uint64_t flags = carry | (parity << 2) | ((!y) << 6) |
+                                           (!!(y & sign) << 7) | (overflow << 11);
+                    memcpy(fixture.data[0], &input, 8);
+                    SkrX64SystemState state = {
+                        .registers = {[0] = input, [4] = DATA_VA + PAGE, [7] = DATA_VA},
+                        .rip = CODE_VA, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | 0x8d5,
+                        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+                    };
+                    SkrX64RunResult result;
+                    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config,
+                               CODE_VA, n, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                    assert(result.instructions == 1 && state.rip == CODE_VA + n);
+                    uint64_t memory;
+                    memcpy(&memory, fixture.data[0], 8);
+                    const uint64_t merged = (input & ~mask) | y;
+                    assert(memory == (reg ? input : merged));
+                    assert(state.registers[0] == (reg ? (bits == 32 ? y : merged) : input));
+                    assert((state.rflags & 0x8c5) == flags && !(state.defined_flags & CMP_AF));
+                    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+                }
+            }
+        }
+    }
+}
+
 static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     const uint64_t rip = UINT64_C(0xffffffff81462c14);
     const uint64_t target = UINT64_C(0xffffffff83603bf0);
@@ -4375,22 +4426,14 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
         uint8_t bytes[8];
         unsigned length;
     } rejected[] = {
-        {{0x66, 0x41, 0xd1, 0x64, 0x24, 0x1c}, 6},
-        {{0x66, 0x41, 0xd1, 0x6c, 0x24, 0x1c}, 6},
         {{0x66, 0x41, 0xc1, 0x7c, 0x24, 0x1c, 0x01}, 7},
         {{0x66, 0x41, 0xd3, 0x7c, 0x24, 0x1c}, 6},
-        {{0x41, 0xd1, 0x7c, 0x24, 0x1c}, 5},
-        {{0x49, 0xd1, 0x7c, 0x24, 0x1c}, 5},
         {{0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
         {{0x65, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
         {{0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
-        {{0x66, 0x41, 0xd1, 0xfc}, 4},
         {{0x67, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
         {{0xd1, 0x00}, 2},
         {{0xd1, 0x08}, 2},
-        {{0xd1, 0x20}, 2},
-        {{0xd1, 0x28}, 2},
-        {{0xd1, 0x38}, 2},
         {{0xc1, 0x38, 0x01}, 3},
         {{0xd3, 0x38}, 2}
     };
@@ -4404,9 +4447,7 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
                !program.instruction_count);
     }
 
-    /* Keep every adjacent memory group fail-closed. In particular, never
-       normalize the register-only modrm&0xf8 operation mask into a memory
-       group mask and accidentally route one of these through the GPR path. */
+    /* Only the implicit-one memory shifts have an RMW implementation. */
     const uint8_t memory_shift_opcodes[] = {0xc1, 0xd1, 0xd3};
     for (size_t op = 0; op < sizeof memory_shift_opcodes; ++op) {
         const uint8_t opcode = memory_shift_opcodes[op];
@@ -4414,13 +4455,18 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
             uint8_t dword[] = {opcode, (uint8_t)(group << 3), 0x01};
             const size_t dword_length = opcode == 0xc1 ? 3 : 2;
             usir_program_reset(&program);
+            if (opcode == 0xd1 && (group == 4 || group == 5 || group == 7)) {
+                assert(skr_x64_lift_system_block(dword, dword_length, rip, 1,
+                                                 &program, &lift) == USIR_STATUS_OK);
+                assert(lift.memory_access.width == 4 && lift.memory_access.is_read_modify_write);
+                continue;
+            }
             assert(skr_x64_lift_system_block(dword, dword_length, rip, 1,
                                              &program, &lift) ==
                    USIR_STATUS_UNSUPPORTED);
             assert(!lift.needs_more && !lift.instruction_count &&
                    !program.instruction_count);
 
-            if (opcode == 0xd1 && group == 7) continue;
             uint8_t word[] = {0x66, opcode, (uint8_t)(group << 3), 0x01};
             const size_t word_length = opcode == 0xc1 ? 4 : 3;
             usir_program_reset(&program);
@@ -6762,6 +6808,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_gs_byte_cmpxchg(mode);
     verify_system_gs_qword_register_add(mode);
     verify_system_word_memory_sar_one(mode);
+    verify_system_single_shifts(mode);
     verify_system_dword_memory_and_full_immediate(mode);
     verify_system_dword_memory_or_full_immediate(mode);
     verify_system_btr_immediate_failures(mode);

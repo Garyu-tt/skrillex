@@ -942,66 +942,45 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
     return SKR_X64_RUN_OK;
 }
 
-static void multiply_qword(UsirMachine *machine, unsigned source_register, int signed_product) {
-    const uint64_t a = machine->registers[0], b = machine->registers[source_register];
+/* F6/F7 group 3. Byte pairs use AH:AL, word writes preserve upper
+ * bits, dword writes clear them. Commit only after the #DE checks. */
+static void store_pair(UsirMachine *m, unsigned bits, uint64_t high, uint64_t low) {
+    const uint64_t mask = UINT64_MAX >> (64 - bits);
+    if (bits == 8) {
+        m->registers[0] = (m->registers[0] & ~UINT64_C(0xffff)) |
+                          ((high & mask) << 8) | (low & mask);
+        return;
+    }
+    const uint64_t preserve = bits == 16 ? ~mask : 0;
+    m->registers[0] = (m->registers[0] & preserve) | (low & mask);
+    m->registers[2] = (m->registers[2] & preserve) | (high & mask);
+}
+
+static uint64_t product_high(uint64_t a, uint64_t b) {
     const uint64_t al = (uint32_t)a, ah = a >> 32;
     const uint64_t bl = (uint32_t)b, bh = b >> 32;
     const uint64_t cross = ah * bl + ((al * bl) >> 32);
-    uint64_t high = ah * bh + (cross >> 32) + ((al * bh + (uint32_t)cross) >> 32);
-    /* Correct the unsigned high half only for a signed two's-complement product. */
-    if (signed_product && (a >> 63)) high -= b;
-    if (signed_product && (b >> 63)) high -= a;
+    return ah * bh + (cross >> 32) + ((al * bh + (uint32_t)cross) >> 32);
+}
+
+static void multiply_pair(UsirMachine *m, unsigned bits, uint64_t b, int is_signed) {
+    const uint64_t mask = UINT64_MAX >> (64 - bits);
+    const uint64_t sign = UINT64_C(1) << (bits - 1);
+    const uint64_t a = m->registers[0] & mask;
     const uint64_t low = a * b;
-    const uint64_t overflow_flags = (UINT64_C(1) << USIR_FLAG_CARRY) | (UINT64_C(1) << USIR_FLAG_OVERFLOW);
-    machine->registers[0] = low;
-    machine->registers[2] = high;
-    machine->flags &= ~overflow_flags;
-    const uint64_t narrow_high = signed_product ? UINT64_C(0) - (low >> 63) : 0;
-    if (high != narrow_high) machine->flags |= overflow_flags;
-    machine->defined_flags = (machine->defined_flags & (UINT64_C(1) << USIR_FLAG_DIRECTION)) |
-                             overflow_flags;
+    uint64_t high = bits == 64 ? product_high(a, b) : low >> bits;
+    if (is_signed && (a & sign)) high -= b;
+    if (is_signed && (b & sign)) high -= a;
+    high &= mask;
+    store_pair(m, bits, high, low);
+    const uint64_t overflow = (UINT64_C(1) << USIR_FLAG_CARRY) | (UINT64_C(1) << USIR_FLAG_OVERFLOW);
+    m->flags &= ~overflow;
+    if (high != (is_signed && (low & sign) ? mask : 0)) m->flags |= overflow;
+    m->defined_flags = (m->defined_flags & (UINT64_C(1) << USIR_FLAG_DIRECTION)) | overflow;
 }
 
-static int divide_signed_dword(UsirMachine *machine, uint32_t divisor_bits) {
-    uint64_t *registers = machine->registers;
-    const uint64_t dividend_bits = ((uint64_t)(uint32_t)registers[2] << 32) |
-                                   (uint32_t)registers[0];
-    if (!divisor_bits) return 0;
-
-    /* Divide magnitudes so even the minimum signed dividend is representable. */
-    const int dividend_negative = dividend_bits >> 63;
-    const int divisor_negative = divisor_bits >> 31;
-    const uint64_t dividend = dividend_negative ? UINT64_C(0) - dividend_bits : dividend_bits;
-    const uint32_t divisor = divisor_negative ? UINT32_C(0) - divisor_bits : divisor_bits;
-    const uint64_t quotient = dividend / divisor;
-    const int quotient_negative = dividend_negative != divisor_negative;
-    if (quotient > (quotient_negative ? UINT64_C(0x80000000) : INT32_MAX)) return 0;
-
-    const uint32_t remainder = (uint32_t)(dividend % divisor);
-    registers[0] = (uint32_t)(quotient_negative ? UINT64_C(0) - quotient : quotient);
-    registers[2] = dividend_negative ? UINT32_C(0) - remainder : remainder;
-    machine->defined_flags &= UINT64_C(1) << USIR_FLAG_DIRECTION;
-    return 1;
-}
-
-static int divide_unsigned_dword(UsirMachine *machine, unsigned divisor_register) {
-    uint64_t *registers = machine->registers;
-    const uint32_t divisor = (uint32_t)registers[divisor_register];
-    const uint32_t high = (uint32_t)registers[2];
-    /* High >= divisor catches both zero divisor and quotient overflow. */
-    if (high >= divisor) return 0;
-    const uint64_t dividend = ((uint64_t)high << 32) | (uint32_t)registers[0];
-    registers[0] = (uint32_t)(dividend / divisor);
-    registers[2] = (uint32_t)(dividend % divisor);
-    machine->defined_flags &= UINT64_C(1) << USIR_FLAG_DIRECTION;
-    return 1;
-}
-
-static int divide_unsigned_qword(UsirMachine *machine, unsigned divisor_register) {
-    uint64_t *registers = machine->registers;
-    const uint64_t divisor = registers[divisor_register];
-    const uint64_t high = registers[2];
-    const uint64_t low = registers[0];
+static int divide_magnitude(uint64_t high, uint64_t low, uint64_t divisor,
+                            uint64_t *q, uint64_t *r) {
     /* This also rejects a zero divisor without evaluating host division. */
     if (high >= divisor) return 0;
 
@@ -1024,10 +1003,37 @@ static int divide_unsigned_qword(UsirMachine *machine, unsigned divisor_register
             }
         }
     }
+    *q = quotient;
+    *r = remainder;
+    return 1;
+}
 
-    registers[0] = quotient;
-    registers[2] = remainder;
-    machine->defined_flags &= UINT64_C(1) << USIR_FLAG_DIRECTION;
+static int divide_pair(UsirMachine *m, unsigned bits, uint64_t divisor, int is_signed) {
+    const uint64_t mask = UINT64_MAX >> (64 - bits);
+    const uint64_t sign = UINT64_C(1) << (bits - 1);
+    uint64_t low = m->registers[0] & mask;
+    uint64_t high = (bits == 8 ? m->registers[0] >> 8 : m->registers[2]) & mask;
+    /* Work with magnitudes even for a minimum double-width dividend. */
+    const int negative = is_signed && (high & sign);
+    const int divisor_negative = is_signed && (divisor & sign);
+    if (negative) {
+        low = (UINT64_C(0) - low) & mask;
+        high = (~high + (low == 0)) & mask;
+    }
+    if (divisor_negative) divisor = (UINT64_C(0) - divisor) & mask;
+    if (bits < 64) {
+        low |= high << bits;
+        high = 0;
+    }
+    uint64_t q, r;
+    if (!divide_magnitude(high, low, divisor, &q, &r)) return 0;
+    const int quotient_negative = negative != divisor_negative;
+    const uint64_t limit = is_signed ? (quotient_negative ? sign : sign - 1) : mask;
+    if (q > limit) return 0;
+    if (quotient_negative) q = UINT64_C(0) - q;
+    if (negative) r = UINT64_C(0) - r;
+    store_pair(m, bits, r, q);
+    m->defined_flags &= UINT64_C(1) << USIR_FLAG_DIRECTION;
     return 1;
 }
 
@@ -1079,12 +1085,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_POP_FLAGS:
         case SKR_X64_SYSTEM_LEAVE:
         case SKR_X64_SYSTEM_PUSH_FLAGS:
-        case SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD:
-        case SKR_X64_SYSTEM_MULTIPLY_UNSIGNED_QWORD:
-        case SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD:
-        case SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY:
-        case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD:
-        case SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD:
+        case SKR_X64_SYSTEM_MULTIPLY:
+        case SKR_X64_SYSTEM_DIVIDE:
         case SKR_X64_SYSTEM_PUSH_IMMEDIATE:
         case SKR_X64_SYSTEM_CALL_NEAR:
         case SKR_X64_SYSTEM_CALL_NEAR_REGISTER:
@@ -1278,36 +1280,30 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_POP_FLAGS || opcode == SKR_X64_SYSTEM_LEAVE) {
             SkrX64RunStatus status = execute_near_stack(space, instruction, &arch, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
-        } else if (opcode == SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD ||
-                   opcode == SKR_X64_SYSTEM_MULTIPLY_UNSIGNED_QWORD) {
-            multiply_qword(&result->machine, instruction->register_index,
-                           opcode == SKR_X64_SYSTEM_MULTIPLY_SIGNED_QWORD);
-        } else if (opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD ||
-                   opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY) {
-            uint32_t divisor;
-            if (opcode == SKR_X64_SYSTEM_DIVIDE_SIGNED_DWORD_MEMORY) {
-                const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+        } else if (opcode == SKR_X64_SYSTEM_MULTIPLY || opcode == SKR_X64_SYSTEM_DIVIDE) {
+            const unsigned width = instruction->width, bits = width * 8u;
+            uint64_t operand = 0;
+            if (instruction->address.width) {
+                uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+                if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
+                if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
                 DataStage stage = {0};
                 AccessFault fault = {0};
                 result->memory_address = address;
-                result->memory_width = 4;
-                if (!stage_data(space, address, 4, DATA_READ, &stage, &fault) || stage.is_mmio)
-                    return report_access_fault(result, &fault, 4, SKR_X64_RUN_MEMORY_FAULT);
-                /* A checked read precedes the arithmetic (including a divide error). */
+                result->memory_width = width;
+                if (!stage_data(space, address, width, DATA_READ, &stage, &fault) || stage.is_mmio)
+                    return report_access_fault(result, &fault, width, SKR_X64_RUN_MEMORY_FAULT);
+                /* Checked reads precede #DE. */
                 read_staged_data(&stage);
-                divisor = 0;
-                for (unsigned byte = 0; byte < 4; ++byte)
-                    divisor |= (uint32_t)stage.bytes[byte] << (8u * byte);
+                for (unsigned byte = 0; byte < width; ++byte)
+                    operand |= (uint64_t)stage.bytes[byte] << (8u * byte);
             } else {
-                divisor = (uint32_t)result->machine.registers[instruction->register_index];
+                operand = result->machine.registers[instruction->register_index];
+                operand = (operand >> instruction->address.register_shift) & (UINT64_MAX >> (64 - bits));
             }
-            if (!divide_signed_dword(&result->machine, divisor))
-                return deliver_divide_error(space, cpu, cache, result);
-        } else if (opcode == SKR_X64_SYSTEM_DIVIDE_UNSIGNED_DWORD) {
-            if (!divide_unsigned_dword(&result->machine, instruction->register_index))
-                return deliver_divide_error(space, cpu, cache, result);
-        } else if (opcode == SKR_X64_SYSTEM_DIVIDE_UNSIGNED_QWORD) {
-            if (!divide_unsigned_qword(&result->machine, instruction->register_index))
+            if (opcode == SKR_X64_SYSTEM_MULTIPLY)
+                multiply_pair(&result->machine, bits, operand, instruction->signed_operand);
+            else if (!divide_pair(&result->machine, bits, operand, instruction->signed_operand))
                 return deliver_divide_error(space, cpu, cache, result);
         } else if (near_jump) {
             uint64_t target;
