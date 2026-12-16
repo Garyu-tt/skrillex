@@ -1217,14 +1217,16 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
     done
 
     # Make may succeed without producing a runnable artifact. Neither a missing
-    # binary, non-executable file, directory, dangling link or missing interpreter constitutes replay evidence.
-    for artifact in missing nonexec directory missing-interpreter dangling recovery; do
+    # binary, non-executable file, directory, dangling/cyclic link or missing interpreter constitutes replay evidence.
+    for artifact in missing nonexec directory missing-interpreter dangling link-loop recovery recovery-link; do
         printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
         case "$artifact" in
             nonexec|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
             directory) printf '\t%s\n' '@mkdir "$@"' >> "$source/Makefile";;
             missing-interpreter) printf '\t%s\n' '@printf "#!/nonexistent-skrillex-fixture-interpreter\n" > "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
             dangling) printf '\t%s\n' '@ln -s nonexistent-replay-target "$@"' >> "$source/Makefile";;
+            link-loop) printf '\t%s\n' '@ln -s linux-replay "$@"' >> "$source/Makefile";;
+            recovery-link) printf '\t%s\n' '@cp replay-fixture.sh "$(BUILD_DIR)/target"' '@chmod +x "$(BUILD_DIR)/target"' '@ln -s target "$@"' >> "$source/Makefile";;
         esac
         if [ "$artifact" = recovery ]; then printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile"; fi
         git -C "$source" add .
@@ -1242,7 +1244,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
         case "$artifact" in
-            recovery)
+            recovery*)
                 [ "$rc" -eq 0 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
@@ -1256,4 +1258,4 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         esac
     done
 )
-printf 'PASS: thirteen build-error refusals, five unusable artifact refusals and seven successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals, six unusable artifact refusals and eight successful synthetic controls\n'
