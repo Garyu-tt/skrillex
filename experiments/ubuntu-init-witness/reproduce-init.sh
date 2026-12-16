@@ -111,6 +111,12 @@ trap 'rm -rf -- "$build_path"' 0
 trap 'exit 1' HUP INT TERM
 unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKEFILES
 make -C "$src" -j3 BUILD_DIR="$build" CFLAGS="$flags" "$build/linux-replay" > "$out/build.log" 2>&1
+# Refuse an alias of the entire fresh build directory as well as its executable.
+if [ -L "$build_path" ]; then
+    : > "$out/serial.log"
+    echo 'Replay build directory must not be a symbolic link' > "$out/replay.log"
+    exit 1
+fi
 # A fresh build must produce its replay executable, not alias another file.
 if [ -L "$build_path/linux-replay" ]; then
     : > "$out/serial.log"
