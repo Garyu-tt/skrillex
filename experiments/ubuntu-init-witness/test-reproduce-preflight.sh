@@ -472,6 +472,30 @@ for leaf in fresh 'fresh with space'; do
 done
 printf 'PASS: physical parent traversal refuses source and allows external results\n'
 
+
+# Canonicalization must not bypass a missing or non-directory path component.
+printf 'keep\n' > "$work/not-directory"
+ln -s "$work/missing-target" "$work/dangling-parent"
+for parent in missing-parent not-directory dangling-parent; do
+    for leaf in unused-result 'unused result'; do
+        rc=0
+        sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/$parent/../$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -ne 0 ]
+        require_absent "$work/$leaf"
+        require_absent "$work/missing-parent"
+        require_absent "$work/missing-target"
+        [ "$(cat "$work/not-directory")" = keep ]
+        [ "$(readlink "$work/dangling-parent")" = "$work/missing-target" ]
+        [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+        rc=0
+        sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -ne 0 ]
+        grep -Fxq PREFLIGHT_REACHED_MAKE "$work/$leaf/build.log"
+        rm -rf -- "$work/$leaf"
+    done
+done
+printf 'PASS: six invalid parent traversal refusals and six direct recovery controls\n'
+
 # Refused inputs must not consume the requested fresh results directory.
 for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
     checkpoint=$work/snapshot
