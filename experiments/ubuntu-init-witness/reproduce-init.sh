@@ -116,6 +116,8 @@ unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKEFILES MAKELEVEL
 unset CPPFLAGS LDFLAGS
 # GCC-compatible compilers also inherit include search paths directly.
 unset CPATH C_INCLUDE_PATH
+# Do not let an inherited GCC installation prefix redirect compiler subprograms.
+unset GCC_EXEC_PREFIX
 make -C "$src" -j3 BUILD_DIR="$build" CFLAGS="$flags" "$build/linux-replay" > "$out/build.log" 2>&1
 # A build must not replace the temporary directory with an alias.
 if [ -L "$build_path" ] || [ ! -d "$build_path" ]; then
