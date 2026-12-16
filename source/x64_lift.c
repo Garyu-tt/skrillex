@@ -522,6 +522,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     /* BMI1 is disabled in this profile, so F3 0F BC executes as BSF. */
     if (repeat_prefix && !bit_scan_forward) return DECODE_UNSUPPORTED;
     const int locked_compare_exchange = locked && secondary == 0xb1;
+    const int gs_byte_compare_exchange =
+        system_mode && !locked && !operand16 && !rex && opcode == 0x0f &&
+        secondary == 0xb0 && segment == SKR_X64_ADDRESS_GS;
     const int locked_add_exchange = locked && secondary == 0xc1;
     const int locked_bit_set_immediate =
         system_mode && locked && opcode == 0x0f && secondary == 0xba && (rex & 8u);
@@ -583,7 +586,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int sign_accumulator_pair = opcode == 0x99;
     const int byte_register_immediate = opcode >= 0xb0 && opcode <= 0xb7;
     const int byte_operand =
-        byte_register_immediate || byte_move || byte_compare || byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
+        gs_byte_compare_exchange || byte_register_immediate || byte_move || byte_compare ||
+        byte_or || opcode == 0x80 || opcode == 0xa8 || opcode == 0xf6 ||
         opcode == 0x10 || opcode == 0x12 || opcode == 0x14 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
         opcode == 0x20 || opcode == 0x22 || opcode == 0x28 || opcode == 0x2a ||
@@ -591,7 +595,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !cmov &&
          !extend_move && !multiply_immediate && !multiply_register && !gs_dword_memory_or &&
-         !gs_qword_memory_add &&
+         !gs_qword_memory_add && !gs_byte_compare_exchange &&
          opcode != 0xff) ||
         (operand16 && !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !sbb_accumulator && !adc_accumulator &&
@@ -607,10 +611,14 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     decoded.width = byte_operand ? 8 : rex & 8u ? 64 : operand16 ? 16 : 32;
     unsigned reg_extension = (rex & 4u) << 1;
     unsigned rm_extension = (rex & 1u) << 3;
-    if (locked_compare_exchange || locked_add_exchange || memory_bit_modify || memory_bit_test) {
+    if (locked_compare_exchange || gs_byte_compare_exchange || locked_add_exchange ||
+        memory_bit_modify || memory_bit_test) {
         ++position; /* Two-byte memory opcode. */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
+        /* Keep adjacent byte sources/addresses closed until their lane and
+         * address matrices have dedicated coverage. */
+        if (gs_byte_compare_exchange && modrm != 0x0f) return DECODE_UNSUPPORTED;
         if ((modrm >> 6) == 3u) {
             /* The qualified decompressor form is only BT r64,r64. Keep the
              * architecturally different dword/word forms fail-closed. */
@@ -629,7 +637,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.memory_access.is_store = !memory_bit_test;
             decoded.memory_access.is_read_modify_write = !memory_bit_test;
             decoded.memory_access.is_read_only_alu = memory_bit_test;
-            decoded.compare_exchange = locked_compare_exchange;
+            decoded.memory_access.segment = (uint8_t)segment;
+            decoded.compare_exchange = locked_compare_exchange || gs_byte_compare_exchange;
+            if (decoded.compare_exchange)
+                decoded.memory_access.data_register = (uint8_t)decoded.source;
             decoded.add_exchange = locked_add_exchange;
             if (memory_bit_modify || memory_bit_test) {
                 decoded.memory_access.is_bit_string = 1;
@@ -1210,9 +1221,8 @@ static int lift_extend_move(UsirProgram *program, const DecodedInstruction *inst
 static int lift_compare_exchange(UsirProgram *program, UsirValue address,
                                  UsirValue prior, unsigned width, unsigned source_register) {
     const UsirType operand_type = usir_type_integer(width);
-    const UsirType i64 = usir_type_integer(64);
-    const UsirValue accumulator = read_register(program, width, 0);
-    const UsirValue source = read_register(program, width, source_register);
+    const UsirValue accumulator = read_move_register(program, width, 0, 0);
+    const UsirValue source = read_move_register(program, width, source_register, 0);
     if (!source || !emit_integer_alu(program, width, USIR_OP_ISUB, X64_FLAGS_ALU,
                                       accumulator, prior))
         return 0;
@@ -1221,17 +1231,28 @@ static int lift_compare_exchange(UsirProgram *program, UsirValue address,
     const UsirValue store[] = {
         address, usir_emit_value(program, USIR_OP_SELECT, operand_type, memory_choice, 3, 0, 0)
     };
-    /* A match preserves all of RAX. Only a mismatch writes EAX or RAX. */
-    const UsirValue full_accumulator = width == 64 ? accumulator : read_register(program, 64, 0);
-    const UsirValue observed = width == 64 ? prior
-        : usir_emit_value(program, USIR_OP_ZERO_EXTEND, i64, &prior, 1, 0, 0);
-    const UsirValue accumulator_choice[] = {matched, full_accumulator, observed};
-    const UsirValue next_accumulator =
-        usir_emit_value(program, USIR_OP_SELECT, i64, accumulator_choice, 3, 0, 0);
+    UsirValue next_accumulator;
+    if (width < 32) {
+        /* A byte/word mismatch replaces only AL/AX; upper RAX bits survive. */
+        const UsirValue accumulator_choice[] = {matched, accumulator, prior};
+        next_accumulator = usir_emit_value(program, USIR_OP_SELECT, operand_type,
+                                           accumulator_choice, 3, 0, 0);
+    } else {
+        /* A match preserves all of RAX. A mismatch writes EAX or RAX. */
+        const UsirType i64 = usir_type_integer(64);
+        const UsirValue full_accumulator =
+            width == 64 ? accumulator : read_register(program, 64, 0);
+        const UsirValue observed = width == 64 ? prior
+            : usir_emit_value(program, USIR_OP_ZERO_EXTEND, i64, &prior, 1, 0, 0);
+        const UsirValue accumulator_choice[] = {matched, full_accumulator, observed};
+        next_accumulator = usir_emit_value(program, USIR_OP_SELECT, i64,
+                                           accumulator_choice, 3, 0, 0);
+    }
     /* A failed comparison also writes the checked destination. */
     return store[1] && next_accumulator &&
            usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK &&
-           set_register(program, 0, next_accumulator);
+           (width < 32 ? write_move_register(program, width, 0, 0, next_accumulator)
+                       : set_register(program, 0, next_accumulator));
 }
 
 static int emit_bit_test_flags(UsirProgram *program, UsirValue bit) {
