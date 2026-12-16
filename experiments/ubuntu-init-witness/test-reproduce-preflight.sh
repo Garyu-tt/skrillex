@@ -276,3 +276,27 @@ git -C "$src" config --unset core.fsmonitor
 git -C "$src" config --unset core.fsmonitorHookVersion
 control
 printf 'PASS: stale filesystem monitor refusal, no hook execution and three clean controls\n'
+
+# A weakened stat cache can hide a same-size edit with a restored mtime.
+control
+git -C "$src" config core.trustctime false
+git -C "$src" config core.checkStat minimal
+cp -p "$src/tracked" "$work/tracked-stamp"
+# Ensure the index timestamp is strictly newer than the tracked file's mtime.
+sleep 1
+touch "$src/.git/index"
+sleep 1
+printf 'modified\n' > "$src/tracked"
+touch -r "$work/tracked-stamp" "$src/tracked"
+[ "$(git -C "$src" ls-files -v -- tracked)" = 'H tracked' ]
+[ -z "$(git -C "$src" status --porcelain)" ]
+refuse "$src" 'Source digest mismatch'
+[ "$(cat "$src/tracked")" = modified ]
+[ "$(git -C "$src" config core.trustctime)" = false ]
+[ "$(git -C "$src" config core.checkStat)" = minimal ]
+printf 'original\n' > "$src/tracked"
+control
+git -C "$src" config --unset core.trustctime
+git -C "$src" config --unset core.checkStat
+control
+printf 'PASS: weakened stat-cache refusal and three clean controls\n'
