@@ -1146,7 +1146,7 @@ printf 'PASS: synthetic cleanup and evidence publication across success, three f
 printf 'PASS: seven rejected synthetic replays and one successful control\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
-# matching evidence. Inherited ignore-errors settings must not publish success.
+# matching evidence. Inherited ignore-errors, touch or question modes must not publish success.
 (
     lifecycle=$work/ignored-build-error
     source=$lifecycle/source
@@ -1163,7 +1163,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
     printf '%s\n' 'print("SYNTHETIC_VERIFIER_CALLED")' > "$source/verify_init_witness.py"
     printf '%s\n\t%s\n\t%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_BUILD_FAILURE' '@false' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
     git -C "$source" init -q
-    for outcome in baseline makeflags gnumakeflags both recovery; do
+    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags recovery; do
         if [ "$outcome" = recovery ]; then
             sed -i '/@false$/d' "$source/Makefile"
         fi
@@ -1178,6 +1178,10 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
                 makeflags|recovery) export MAKEFLAGS=-i;;
                 gnumakeflags) export GNUMAKEFLAGS=--ignore-errors;;
                 both) export MAKEFLAGS=--ignore-errors GNUMAKEFLAGS=-i;;
+                touch-makeflags) export MAKEFLAGS=-t;;
+                touch-gnumakeflags) export GNUMAKEFLAGS=--touch;;
+                question-makeflags) export MAKEFLAGS=-q;;
+                question-gnumakeflags) export GNUMAKEFLAGS=--question;;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
@@ -1197,4 +1201,4 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         fi
     done
 )
-printf 'PASS: four build-error refusals and one successful synthetic control\n'
+printf 'PASS: eight build-error refusals and one successful synthetic control\n'
