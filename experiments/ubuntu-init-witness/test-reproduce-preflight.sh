@@ -877,3 +877,39 @@ refuse "$src" 'Source checkout must be fresh (including ignored files)'
 git -C "$src" reset -q HEAD -- tracked
 control
 printf 'PASS: staged-only divergence refused without discarding the staged blob, clean retry\n'
+
+# A staged deletion with the original bytes restored as an untracked file also fails.
+git -C "$src" rm -q -- tracked
+printf 'original\n' > "$src/tracked"
+refuse "$src" 'Source digest mismatch'
+[ "$(cat "$src/tracked")" = original ]
+[ -z "$(git -C "$src" ls-files -- tracked)" ]
+git -C "$src" add -- tracked
+control
+# Intent-to-add must not pass, even if the empty file has no textual diff.
+: > "$src/intent"
+git -C "$src" add -N -- intent
+refuse "$src" 'Source digest mismatch'
+[ -f "$src/intent" ]
+[ ! -s "$src/intent" ]
+git -C "$src" reset -q HEAD -- intent
+rm -- "$src/intent"
+control
+printf 'PASS: two remaining staged/index refusals and two clean retries\n'
+
+# Unmerged index entries even when the worktree exactly matches HEAD.
+original_blob=$(git -C "$src" rev-parse HEAD:tracked)
+other_blob=$(printf 'other side\n' | git -C "$src" hash-object -w --stdin)
+zero_blob=$(printf '%040d' 0)
+printf '0 %s\ttracked\n100644 %s 1\ttracked\n100644 %s 2\ttracked\n100644 %s 3\ttracked\n' \
+    "$zero_blob" "$original_blob" "$original_blob" "$other_blob" | git -C "$src" update-index --index-info
+before=$(git -C "$src" ls-files -u -- tracked)
+[ "$(printf '%s\n' "$before" | wc -l)" -eq 3 ]
+[ "$(cat "$src/tracked")" = original ]
+refuse "$src" 'Source checkout must be fresh (including ignored files)'
+[ "$(git -C "$src" ls-files -u -- tracked)" = "$before" ]
+[ "$(cat "$src/tracked")" = original ]
+[ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+git -C "$src" reset -q HEAD -- tracked
+control
+printf 'PASS: unmerged index refused and preserved, clean retry\n'
