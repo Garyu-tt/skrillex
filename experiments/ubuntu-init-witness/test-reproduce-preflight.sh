@@ -1036,3 +1036,53 @@ for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n "MAKEFILES=$work/foreig
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
 done
 printf 'PASS: four inherited Make overrides ignored and five clean controls\n'
+
+# Exercise cleanup after a successful build with a synthetic executable only.
+# No guest execution or real witness assertion is involved.
+cat > "$src/Makefile" <<'MAKE'
+$(BUILD_DIR)/linux-replay:
+	@cp fake-replay "$@"
+	@chmod +x "$@"
+MAKE
+cat > "$src/fake-replay" <<'FAKE'
+#!/bin/sh
+printf 'synthetic serial\n'
+printf 'synthetic replay\n' >&2
+exit "${WITNESS_FIXTURE_RC:-3}"
+FAKE
+cat > "$src/verify_init_witness.py" <<'PY'
+import os
+import sys
+sys.exit(int(os.environ.get("WITNESS_FIXTURE_VERIFY_RC", "0")))
+PY
+printf 'synthetic serial\n' > "$src/evidence/serial.log"
+printf 'synthetic replay\n' > "$src/evidence/replay.log"
+git -C "$src" add Makefile fake-replay verify_init_witness.py evidence/serial.log evidence/replay.log
+git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'synthetic replay fixture'
+pin=$(git -C "$src" rev-parse HEAD)
+sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$pin/" "$here/reproduce-init.sh" > "$work/reproduce.sh"
+for scenario in replay-refusal verification-refusal success; do
+    case "$scenario" in
+        replay-refusal) export WITNESS_FIXTURE_RC=5 WITNESS_FIXTURE_VERIFY_RC=0;;
+        verification-refusal) export WITNESS_FIXTURE_RC=3 WITNESS_FIXTURE_VERIFY_RC=1;;
+        success) export WITNESS_FIXTURE_RC=3 WITNESS_FIXTURE_VERIFY_RC=0;;
+    esac
+    invoke "$src"
+    [ -f "$work/results/build.log" ]
+    cmp "$src/evidence/serial.log" "$work/results/serial.log"
+    cmp "$src/evidence/replay.log" "$work/results/replay.log"
+    case "$scenario" in
+        success)
+            [ "$rc" -eq 0 ]
+            (cd "$work/results"; sha256sum -c RESULT-SHA256SUMS)
+            ;;
+        *)
+            [ "$rc" -ne 0 ]
+            [ ! -e "$work/results/RESULT-SHA256SUMS" ]
+            ;;
+    esac
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    rm -rf -- "$work/results"
+done
+unset WITNESS_FIXTURE_RC WITNESS_FIXTURE_VERIFY_RC
+printf 'PASS: synthetic replay and verification refusals and success leave no build residue\n'
