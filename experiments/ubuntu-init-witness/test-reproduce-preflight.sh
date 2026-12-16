@@ -51,6 +51,25 @@ control() {
     rm -rf -- "$work/results"
 }
 control
+# Even unchanged bytes with stale stat metadata must not cause Git to
+# rewrite the caller's index during successful or refused preflight.
+for kind in clean untracked ignored.o; do
+    touch -t 200001010000 "$src/tracked"
+    cp "$src/.git/index" "$work/stat-index-before"
+    if [ "$kind" = clean ]; then
+        control
+    else
+        printf 'preserve\n' > "$src/$kind"
+        refuse "$src" 'Source checkout must be fresh (including ignored files)'
+        [ "$(cat "$src/$kind")" = preserve ]
+        rm -- "$src/$kind"
+    fi
+    cmp "$src/.git/index" "$work/stat-index-before"
+    [ "$(cat "$src/tracked")" = original ]
+    control
+    cmp "$src/.git/index" "$work/stat-index-before"
+done
+printf 'PASS: index stat cache preserved on clean and refused preflight and retries\n'
 for flag in assume-unchanged skip-worktree; do
     git -C "$src" update-index --"$flag" tracked
     printf 'modified\n' > "$src/tracked"
@@ -292,6 +311,8 @@ printf 'PASS: stale filesystem monitor refusal, no hook execution and three clea
 
 # A weakened stat cache can hide a same-size edit with a restored mtime.
 control
+# Prime the synthetic index explicitly; production preflight is read-only.
+git -C "$src" update-index --refresh
 git -C "$src" config core.trustctime false
 git -C "$src" config core.checkStat minimal
 cp -p "$src/tracked" "$work/tracked-stamp"
@@ -316,6 +337,8 @@ printf 'PASS: weakened stat-cache refusal and three clean controls\n'
 
 # Compose stat-cache and monitor defenses; neither may mask the other.
 control
+# Establish the fixture cache before enabling the deliberately weak settings.
+git -C "$src" update-index --refresh
 hook=$work/combined-monitor
 cat > "$hook" <<'HOOK'
 #!/bin/sh
