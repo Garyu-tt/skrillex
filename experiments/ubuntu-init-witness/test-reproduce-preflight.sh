@@ -1285,7 +1285,7 @@ FIXTURE
     mkdir "$lifecycle/ambient-python"
     printf '%s\n' 'raise RuntimeError("ambient hashlib must not be imported")' > "$lifecycle/ambient-python/hashlib.py"
     git -C "$source" init -q
-    for outcome in success mismatch wrong-exit verifier-refusal assert-refusal recovery; do
+    for outcome in success mismatch wrong-exit verifier-refusal assert-refusal home-isolated cache-isolated recovery; do
         # Reset all fixture-specific inputs before changing one failure condition.
         printf 'synthetic trace\n' > "$source/evidence/replay.log"
         sed -i 's/^exit [0-9]*$/exit 3/' "$source/replay-fixture.sh"
@@ -1297,20 +1297,27 @@ FIXTURE
             assert-refusal) printf '%s\n' 'assert False' >> "$source/verify_init_witness.py";;
         esac
         git -C "$source" add .
-        git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm "$outcome"
+        # Environment-only cases may retain identical fixture bytes.
+        git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit --allow-empty -qm "$outcome"
         fixture_pin=$(git -C "$source" rev-parse HEAD)
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
         result=$lifecycle/$outcome
         rc=0
-        if [ "$outcome" = recovery ]; then
-            sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
-        else
-            PYTHONOPTIMIZE=1 PYTHONPATH="$lifecycle/ambient-python" sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
-        fi
+        case "$outcome" in
+            recovery)
+                sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?;;
+            home-isolated)
+                PYTHONHOME="$lifecycle/missing-python-home" sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?;;
+            cache-isolated)
+                PYTHONPYCACHEPREFIX="$lifecycle/ambient-cache" sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?;;
+            *)
+                PYTHONOPTIMIZE=1 PYTHONPATH="$lifecycle/ambient-python" sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?;;
+        esac
+        require_absent "$lifecycle/ambient-cache"
         cmp "$source/evidence/serial.log" "$result/serial.log"
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
-        if [ "$outcome" = success ] || [ "$outcome" = recovery ]; then
+        if [ "$outcome" = success ] || [ "$outcome" = home-isolated ] || [ "$outcome" = cache-isolated ] || [ "$outcome" = recovery ]; then
             [ "$rc" -eq 0 ]
             cmp "$source/evidence/replay.log" "$result/replay.log"
             (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum -c RESULT-SHA256SUMS)
@@ -1324,7 +1331,7 @@ FIXTURE
         fi
     done
 )
-printf 'PASS: synthetic isolated Python checks, cleanup and evidence publication across success, four failures and recovery\n'
+printf 'PASS: synthetic isolated Python checks, cleanup and evidence publication across three success environments, four failures and recovery\n'
 
 # Synthetic matching logs alone cannot qualify a replay with the wrong exit
 # status or a rejected verifier. Preserve the logs but never publish a manifest.
