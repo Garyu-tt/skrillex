@@ -158,11 +158,44 @@ static void test_invalid_arguments_are_inert(void) {
     assert(!memcmp(&uart, &before_uart, sizeof uart));
 }
 
+static void test_masked_and_in_service_edges(void) {
+    SkrX64Pic8259 pic;
+    SkrDiagnosticCom1TxIrq uart;
+    uint8_t vector = 0xff;
+    skr_x64_pic8259_init(&pic); /* All IRQs masked. */
+    assert(skr_diagnostic_com1_tx_irq_init(&uart, &pic));
+    assert(skr_diagnostic_com1_tx_irq_write_mcr(&uart, &pic, 0x08));
+    assert(skr_diagnostic_com1_tx_irq_write_ier(&uart, &pic, 0x02));
+    assert(pic.master.irr & IRQ4_BIT);
+    assert(!skr_x64_pic8259_peek(&pic, &vector) && vector == 0xff);
+    assert(!skr_x64_pic8259_accept(&pic, IRQ4_VECTOR) && pic.accepted == 0);
+    acknowledge_uart(&uart, &pic);
+    /* Unmask after IIR cleared the line: the edge must still be delivered. */
+    pic_write(&pic, SKR_X64_PIC8259_MASTER_DATA, 0xef);
+    begin_irq4(&pic);
+    assert(pic.accepted == 1);
+
+    /* Another byte drains while IRQ4 is in service. The new edge waits for EOI. */
+    assert(skr_diagnostic_com1_tx_irq_transmit(&uart, &pic));
+    acknowledge_uart(&uart, &pic);
+    assert((pic.master.irr & IRQ4_BIT) && (pic.master.isr & IRQ4_BIT));
+    vector = 0xff;
+    assert(!skr_x64_pic8259_peek(&pic, &vector) && vector == 0xff);
+    assert(!skr_x64_pic8259_accept(&pic, IRQ4_VECTOR) && pic.accepted == 1);
+    end_irq4(&pic);
+    begin_irq4(&pic);
+    end_irq4(&pic);
+    assert(pic.accepted == 2);
+    assert(!(pic.master.irr & IRQ4_BIT) && !(pic.line_level & IRQ4_BIT));
+    assert(!skr_x64_pic8259_peek(&pic, &vector));
+}
+
 int main(void) {
     test_witness_sequence();
     test_transmit_reedges_asserted_line();
     test_out2_gate_and_iir();
     test_invalid_arguments_are_inert();
+    test_masked_and_in_service_edges();
     puts("Diagnostic COM1 TX-empty IRQ4 witness contract: PASS");
     return 0;
 }
