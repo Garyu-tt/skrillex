@@ -571,3 +571,35 @@ rm -- "$src/nested"
 mv -- "$work/relocated-nested" "$src/nested"
 control
 printf 'PASS: three raw tree identity refusals and three clean controls\n'
+
+# Cover the inverse mode/type changes: removing execute permission from a
+# pinned executable and replacing a regular file with a byte-identical alias.
+printf 'executable fixture\n' > "$src/mode-fixture"
+chmod 755 "$src/mode-fixture"
+git -C "$src" -c core.filemode=true add -- mode-fixture
+git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm mode-fixture
+pin=$(git -C "$src" rev-parse HEAD)
+sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$pin/" "$here/reproduce-init.sh" > "$work/reproduce.sh"
+control
+git -C "$src" config core.filemode false
+chmod a-x "$src/mode-fixture"
+[ -z "$(git -C "$src" status --porcelain)" ]
+refuse "$src" 'Source digest mismatch'
+[ ! -x "$src/mode-fixture" ]
+[ "$(cat "$src/mode-fixture")" = 'executable fixture' ]
+[ "$(git -C "$src" config core.filemode)" = false ]
+chmod 755 "$src/mode-fixture"
+git -C "$src" config core.filemode true
+control
+cp "$src/tracked" "$work/tracked-copy"
+rm -- "$src/tracked"
+ln -s "$work/tracked-copy" "$src/tracked"
+cmp "$src/tracked" "$work/tracked-copy"
+refuse "$src" 'Source digest mismatch'
+[ -L "$src/tracked" ]
+[ "$(readlink "$src/tracked")" = "$work/tracked-copy" ]
+[ "$(cat "$work/tracked-copy")" = original ]
+rm -- "$src/tracked"
+cp "$work/tracked-copy" "$src/tracked"
+control
+printf 'PASS: two inverse mode/type refusals and three clean controls\n'
