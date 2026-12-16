@@ -9,6 +9,10 @@
 #include "skrillex/x64_mmu.h"
 #include "skrillex/x64_syscall.h"
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 typedef enum SkrX64RunMode {
     SKR_X64_RUN_REFERENCE = 0,
     SKR_X64_RUN_NATIVE
@@ -310,5 +314,9 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
                                   size_t instruction_budget, SkrX64RunMode mode,
                                   SkrX64RunResult *result);
 const char *skr_x64_run_status_name(SkrX64RunStatus status);
+
+#ifdef __cplusplus
+}
+#endif
 
 #endif

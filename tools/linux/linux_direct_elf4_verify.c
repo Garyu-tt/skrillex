@@ -121,6 +121,303 @@ static void *run_audited(void *opaque) {
 }
 #endif
 
+#define PLATFORM_MMIO_BASE UINT64_C(0xfed00000)
+enum {
+    PLATFORM_MMIO_BYTES = 0x1000,
+    PLATFORM_KERNEL_ENTRY = 0x01000200
+};
+
+typedef enum PlatformAuditPhase {
+    PLATFORM_NEW = 0,
+    PLATFORM_PREPARED,
+    PLATFORM_STOPPED
+} PlatformAuditPhase;
+
+typedef struct PlatformAudit {
+    uint8_t *guest;
+    size_t guest_size;
+    SkrMachine *machine;
+    SkrX64InterruptSource source;
+    SkrMachineStatus prepare_result;
+    SkrMachineStatus stop_result;
+    PlatformAuditPhase phase;
+    unsigned device_live;
+    unsigned sequence;
+    unsigned prepare_order;
+    unsigned port_order;
+    unsigned route_order;
+    unsigned peek_order;
+    unsigned stop_order;
+    unsigned prepare_calls;
+    unsigned stop_calls;
+    unsigned port_calls;
+    unsigned route_calls;
+    unsigned peek_calls;
+    unsigned accept_calls;
+    unsigned mmio_reads;
+    unsigned stop_runner_started;
+    unsigned force_interrupt_probe;
+    unsigned invalid;
+} PlatformAudit;
+
+static int platform_mmio_read(void *context, uint64_t offset,
+                              uint8_t *bytes, size_t size) {
+    PlatformAudit *audit = context;
+    (void)offset;
+    if (!audit || !bytes || !size || audit->phase != PLATFORM_PREPARED ||
+        !audit->device_live) {
+        if (audit) audit->invalid = 1;
+        return 0;
+    }
+    ++audit->mmio_reads;
+    memset(bytes, 0, size);
+    return 1;
+}
+
+static int platform_mmio_write(void *context, uint64_t offset,
+                               const uint8_t *bytes, size_t size) {
+    PlatformAudit *audit = context;
+    (void)offset;
+    if (!audit || !bytes || !size || audit->phase != PLATFORM_PREPARED ||
+        !audit->device_live) {
+        if (audit) audit->invalid = 1;
+        return 0;
+    }
+    return 1;
+}
+
+static SkrMachineStatus platform_prepare(void *opaque, SkrMachine *machine,
+                                         uint8_t *guest, size_t guest_size) {
+    PlatformAudit *audit = opaque;
+    if (!audit || !machine || guest != audit->guest ||
+        guest_size != audit->guest_size || audit->phase != PLATFORM_NEW ||
+        audit->prepare_calls)
+        return SKR_MACHINE_INVALID_ARGUMENT;
+    audit->prepare_calls = 1;
+    audit->prepare_order = ++audit->sequence;
+    audit->phase = PLATFORM_PREPARED;
+    audit->device_live = 1;
+    audit->machine = machine;
+    const uint8_t *span = NULL;
+    if (skr_machine_ram_span(
+            machine, 0, guest_size,
+            SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE,
+            &span) != SKR_MACHINE_OK ||
+        span != guest ||
+        skr_machine_ram_span(
+            machine, guest_size - 1, 1,
+            SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE,
+            &span) != SKR_MACHINE_OK ||
+        span != guest + guest_size - 1 ||
+        skr_machine_ram_span(machine, guest_size, 1,
+                             SKR_MACHINE_READ, &span) != SKR_MACHINE_UNMAPPED)
+        return SKR_MACHINE_INVALID_ARGUMENT;
+    const SkrMachineStatus map = skr_machine_map_mmio(
+        machine, PLATFORM_MMIO_BASE, PLATFORM_MMIO_BYTES,
+        SKR_MACHINE_READ | SKR_MACHINE_WRITE, audit,
+        platform_mmio_read, platform_mmio_write);
+    if (map == SKR_MACHINE_OK && audit->force_interrupt_probe) {
+        guest[PLATFORM_KERNEL_ENTRY] = 0xfb;     /* STI */
+        guest[PLATFORM_KERNEL_ENTRY + 1] = 0xf4; /* HLT */
+    }
+    return map == SKR_MACHINE_OK ? audit->prepare_result : map;
+}
+
+static SkrMachineStatus platform_stop(void *opaque, unsigned runner_started) {
+    PlatformAudit *audit = opaque;
+    if (!audit || audit->stop_calls || audit->phase != PLATFORM_PREPARED ||
+        !audit->device_live)
+        return SKR_MACHINE_INVALID_ARGUMENT;
+    audit->stop_calls = 1;
+    audit->stop_order = ++audit->sequence;
+    audit->stop_runner_started = runner_started;
+    uint8_t mmio = 0xff;
+    if (!audit->machine || !audit->prepare_order ||
+        audit->stop_order <= audit->prepare_order ||
+        skr_machine_read(
+            audit->machine, PLATFORM_MMIO_BASE, &mmio, 1) != SKR_MACHINE_OK ||
+        mmio)
+        audit->invalid = 1;
+    audit->machine = NULL;
+    audit->device_live = 0;
+    audit->phase = PLATFORM_STOPPED;
+    return audit->invalid ? SKR_MACHINE_INVALID_ARGUMENT : audit->stop_result;
+}
+
+static SkrMachineStatus platform_ports(void *opaque, uint16_t port,
+                                       unsigned width, unsigned write,
+                                       uint32_t *value) {
+    PlatformAudit *audit = opaque;
+    (void)port;
+    (void)width;
+    (void)write;
+    if (!audit || !value || audit->phase != PLATFORM_PREPARED ||
+        !audit->device_live) {
+        if (audit) audit->invalid = 1;
+        return SKR_MACHINE_INVALID_ARGUMENT;
+    }
+    ++audit->port_calls;
+    if (!audit->port_order) audit->port_order = ++audit->sequence;
+    *value ^= UINT32_C(0xa5a55a5a);
+    return SKR_MACHINE_UNMAPPED;
+}
+
+static void platform_route(void *opaque, SkrX64Lapic *lapic) {
+    PlatformAudit *audit = opaque;
+    if (!audit || !lapic || audit->phase != PLATFORM_PREPARED ||
+        !audit->device_live) {
+        if (audit) audit->invalid = 1;
+        return;
+    }
+    ++audit->route_calls;
+    if (!audit->route_order) audit->route_order = ++audit->sequence;
+}
+
+static int platform_interrupt_peek(void *opaque, uint8_t *vector) {
+    PlatformAudit *audit = opaque;
+    if (!audit || !vector || audit->phase != PLATFORM_PREPARED ||
+        !audit->device_live) {
+        if (audit) audit->invalid = 1;
+        return 0;
+    }
+    ++audit->peek_calls;
+    if (!audit->peek_order) audit->peek_order = ++audit->sequence;
+    return 0;
+}
+
+static int platform_interrupt_accept(void *opaque, unsigned vector) {
+    PlatformAudit *audit = opaque;
+    (void)vector;
+    if (audit) {
+        ++audit->accept_calls;
+        audit->invalid = 1;
+    }
+    return 0;
+}
+
+static SkrLinuxDirectStatus run_platform(
+    const SkrLinuxDirectInputs *inputs, PlatformAudit *audit,
+    SkrLinuxDirectReport *report) {
+    audit->source = (SkrX64InterruptSource){
+        .context = audit,
+        .peek = platform_interrupt_peek,
+        .accept = platform_interrupt_accept
+    };
+    const SkrLinuxDirectPlatform platform = {
+        .prepare = platform_prepare,
+        .stop = platform_stop,
+        .lifecycle_context = audit,
+        .port_io = platform_ports,
+        .port_io_context = audit,
+        .route_interrupts = platform_route,
+        .route_context = audit,
+        .interrupt_source = &audit->source
+    };
+    return skr_linux_direct_elf4_platform(inputs, &platform, report);
+}
+
+static int platform_cleanup_complete(const PlatformAudit *audit) {
+    return audit && audit->phase == PLATFORM_STOPPED &&
+        !audit->device_live && !audit->machine && !audit->invalid &&
+        audit->prepare_calls == 1 && audit->stop_calls == 1 &&
+        audit->prepare_order && audit->stop_order > audit->prepare_order &&
+        audit->mmio_reads == 1;
+}
+
+static int platform_runtime_ordered(const PlatformAudit *audit) {
+    return platform_cleanup_complete(audit) && audit->route_calls &&
+        !audit->accept_calls &&
+        audit->route_order > audit->prepare_order &&
+        audit->route_order < audit->stop_order &&
+        (!audit->port_calls ||
+         (audit->port_order > audit->prepare_order &&
+          audit->port_order < audit->stop_order)) &&
+        (!audit->peek_calls ||
+         (audit->peek_order > audit->prepare_order &&
+          audit->peek_order < audit->stop_order));
+}
+
+static int platform_audit_passed(
+    const SkrLinuxDirectInputs *inputs, SkrLinuxDirectStatus baseline_status,
+    const SkrLinuxDirectReport *baseline) {
+    PlatformAudit equivalent = {
+        .guest = inputs->guest, .guest_size = inputs->guest_size,
+        .prepare_result = SKR_MACHINE_OK, .stop_result = SKR_MACHINE_OK
+    };
+    SkrLinuxDirectReport equivalent_report;
+    const SkrLinuxDirectStatus equivalent_status =
+        run_platform(inputs, &equivalent, &equivalent_report);
+    if (equivalent_status != baseline_status ||
+        memcmp(&equivalent_report, baseline, sizeof *baseline) ||
+        equivalent.stop_runner_started != 1 ||
+        !equivalent.port_calls || !platform_runtime_ordered(&equivalent))
+        return 0;
+
+    PlatformAudit interrupt_probe = {
+        .guest = inputs->guest, .guest_size = inputs->guest_size,
+        .prepare_result = SKR_MACHINE_OK, .stop_result = SKR_MACHINE_OK,
+        .force_interrupt_probe = 1
+    };
+    SkrLinuxDirectReport interrupt_report;
+    if (run_platform(inputs, &interrupt_probe, &interrupt_report) !=
+            SKR_LINUX_DIRECT_PREDICATE_FAILED ||
+        !skr_linux_direct_report_valid(&interrupt_report) ||
+        interrupt_probe.stop_runner_started != 1 ||
+        !interrupt_probe.peek_calls || interrupt_probe.accept_calls ||
+        !platform_runtime_ordered(&interrupt_probe))
+        return 0;
+
+    PlatformAudit prepare_failure = {
+        .guest = inputs->guest, .guest_size = inputs->guest_size,
+        .prepare_result = SKR_MACHINE_DEVICE_FAULT,
+        .stop_result = SKR_MACHINE_OK
+    };
+    SkrLinuxDirectReport prepare_report;
+    if (run_platform(inputs, &prepare_failure, &prepare_report) !=
+            SKR_LINUX_DIRECT_MACHINE_REJECTED ||
+        !skr_linux_direct_report_valid(&prepare_report) ||
+        prepare_report.words[SKR_LD_R_MEMORY_STATUS] !=
+            SKR_MACHINE_DEVICE_FAULT ||
+        prepare_failure.stop_runner_started || prepare_failure.port_calls ||
+        prepare_failure.route_calls || prepare_failure.peek_calls ||
+        prepare_failure.accept_calls ||
+        !platform_cleanup_complete(&prepare_failure))
+        return 0;
+
+    PlatformAudit cleanup_failure = {
+        .guest = inputs->guest, .guest_size = inputs->guest_size,
+        .prepare_result = SKR_MACHINE_DEVICE_FAULT,
+        .stop_result = SKR_MACHINE_PERMISSION
+    };
+    SkrLinuxDirectReport cleanup_report;
+    if (run_platform(inputs, &cleanup_failure, &cleanup_report) !=
+            SKR_LINUX_DIRECT_MACHINE_REJECTED ||
+        !skr_linux_direct_report_valid(&cleanup_report) ||
+        cleanup_report.words[SKR_LD_R_MEMORY_STATUS] !=
+            SKR_MACHINE_PERMISSION ||
+        cleanup_failure.stop_runner_started || cleanup_failure.port_calls ||
+        cleanup_failure.route_calls || cleanup_failure.peek_calls ||
+        cleanup_failure.accept_calls ||
+        !platform_cleanup_complete(&cleanup_failure))
+        return 0;
+
+    PlatformAudit stop_failure = {
+        .guest = inputs->guest, .guest_size = inputs->guest_size,
+        .prepare_result = SKR_MACHINE_OK,
+        .stop_result = SKR_MACHINE_DEVICE_FAULT
+    };
+    SkrLinuxDirectReport stop_report;
+    if (run_platform(inputs, &stop_failure, &stop_report) !=
+            SKR_LINUX_DIRECT_MACHINE_REJECTED ||
+        !skr_linux_direct_report_valid(&stop_report) ||
+        stop_report.words[SKR_LD_R_MEMORY_STATUS] !=
+            SKR_MACHINE_DEVICE_FAULT ||
+        stop_failure.stop_runner_started != 1 ||
+        !platform_runtime_ordered(&stop_failure))
+        return 0;
+    return 1;
+}
+
 static uint8_t *read_file(const char *path, size_t expected) {
     FILE *file = fopen(path, "rb");
     if (!file) return NULL;
@@ -151,10 +448,28 @@ static int write_report(const char *path, const SkrLinuxDirectReport *report) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 3 && argc != 4) {
-        fprintf(stderr, "usage: %s pinned-bzImage smoke-initramfs [report.bin]\n",
+    const char *report_path = NULL;
+    int platform_audit = 0;
+    if (argc < 3 || argc > 5) {
+        fprintf(stderr, "usage: %s pinned-bzImage smoke-initramfs [report.bin] [--platform]\n",
                 argv[0]);
         return 2;
+    }
+    for (int i = 3; i < argc; ++i) {
+        if (!strcmp(argv[i], "--platform") && !platform_audit)
+            platform_audit = 1;
+        else if (!strcmp(argv[i], "--platform") ||
+                 (argv[i][0] == '-' && argv[i][1] == '-')) {
+            fprintf(stderr, "usage: %s pinned-bzImage smoke-initramfs [report.bin] [--platform]\n",
+                    argv[0]);
+            return 2;
+        } else if (!report_path)
+            report_path = argv[i];
+        else {
+            fprintf(stderr, "usage: %s pinned-bzImage smoke-initramfs [report.bin] [--platform]\n",
+                    argv[0]);
+            return 2;
+        }
     }
     enum { KERNEL_BYTES = 0x01088200, INITRAMFS_BYTES = 209 };
     uint8_t *kernel = read_file(argv[1], KERNEL_BYTES);
@@ -259,7 +574,16 @@ int main(int argc, char **argv) {
         report.words[SKR_LD_R_CR2_HI], report.words[SKR_LD_R_CR2_LO],
         report.words[SKR_LD_R_ELF4], report.words[SKR_LD_R_FLAGS],
         report.words[SKR_LD_R_CRC32C]);
-    if (argc == 4 && !write_report(argv[3], &report)) {
+    if (platform_audit &&
+        !platform_audit_passed(&inputs, status, &report)) {
+        fputs("linux-direct: platform lifecycle/equivalence audit failed\n", stderr);
+        free(guest); free(initramfs); free(kernel);
+        return 4;
+    }
+    if (platform_audit)
+        fputs("linux-direct platform RAM/lifecycle, port/interrupt "
+              "composition and report equivalence: PASS\n", stderr);
+    if (report_path && !write_report(report_path, &report)) {
         fputs("linux-direct: report write failed\n", stderr);
         free(guest); free(initramfs); free(kernel);
         return 2;

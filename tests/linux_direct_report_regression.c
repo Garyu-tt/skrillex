@@ -26,6 +26,22 @@ static const uint32_t accepted_words[SKR_LINUX_DIRECT_REPORT_WORDS] = {
     0x00000000,0x00000000,0x6682f6a2
 };
 
+static int write_accepted_report(const char *path) {
+    FILE *file = fopen(path, "wb");
+    if (!file) return 0;
+    int ok = 1;
+    for (unsigned word = 0; word < SKR_LINUX_DIRECT_REPORT_WORDS; ++word) {
+        const uint32_t value = accepted_words[word];
+        const uint8_t bytes[4] = {
+            (uint8_t)value, (uint8_t)(value >> 8),
+            (uint8_t)(value >> 16), (uint8_t)(value >> 24)
+        };
+        if (fwrite(bytes, 1, sizeof bytes, file) != sizeof bytes) ok = 0;
+    }
+    if (fclose(file)) ok = 0;
+    return ok;
+}
+
 static void refresh_crc(SkrLinuxDirectReport *report) {
     report->words[SKR_LD_R_CRC32C] = skr_linux_direct_report_crc32c(
         report->words, SKR_LINUX_DIRECT_REPORT_CRC_WORD);
@@ -34,6 +50,36 @@ static void refresh_crc(SkrLinuxDirectReport *report) {
 static void put64(uint32_t *words, unsigned low, uint64_t value) {
     words[low] = (uint32_t)value;
     words[low + 1] = (uint32_t)(value >> 32);
+}
+
+static unsigned mismatched_prepare_calls;
+static unsigned matched_stop_calls;
+static SkrMachineStatus mismatched_prepare(
+    void *context, SkrMachine *machine, uint8_t *guest, size_t guest_size) {
+    (void)context;
+    (void)machine;
+    (void)guest;
+    (void)guest_size;
+    ++mismatched_prepare_calls;
+    return SKR_MACHINE_OK;
+}
+
+static SkrMachineStatus matched_stop(void *context, unsigned runner_started) {
+    (void)context;
+    (void)runner_started;
+    ++matched_stop_calls;
+    return SKR_MACHINE_OK;
+}
+
+static SkrMachineStatus unowned_port(
+    void *context, uint16_t port, unsigned width, unsigned write,
+    uint32_t *value) {
+    (void)context;
+    (void)port;
+    (void)width;
+    (void)write;
+    (void)value;
+    return SKR_MACHINE_UNMAPPED;
 }
 
 static void verify_runtime_input_abi(void) {
@@ -115,9 +161,25 @@ static void verify_runtime_input_abi(void) {
     put64(rejected, SKR_LD_I_GUEST_POINTER_LO, GUEST + 1);
     assert(!skr_linux_direct_runtime_decode_inputs(
         RUNTIME, rejected, &inputs, &stop));
+
+    memcpy(rejected, valid, sizeof rejected);
+    put64(rejected, SKR_LD_I_GUEST_BYTES_LO,
+          SKR_LINUX_DIRECT_GUEST_BYTES - 1);
+    assert(!skr_linux_direct_runtime_decode_inputs(
+        RUNTIME, rejected, &inputs, &stop));
+
+    memcpy(rejected, valid, sizeof rejected);
+    put64(rejected, SKR_LD_I_GUEST_BYTES_LO,
+          SKR_LINUX_DIRECT_GUEST_BYTES + 1);
+    assert(!skr_linux_direct_runtime_decode_inputs(
+        RUNTIME, rejected, &inputs, &stop));
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc > 2) {
+        fprintf(stderr, "usage: %s [accepted-report.bin]\n", argv[0]);
+        return 2;
+    }
     verify_runtime_input_abi();
 
     SkrLinuxDirectReport overlap_report;
@@ -131,6 +193,34 @@ int main(void) {
         .generation = 1
     };
     assert(skr_linux_direct_elf4(&overlapping_images, &overlap_report) ==
+           SKR_LINUX_DIRECT_INVALID_ARGUMENT);
+    assert(skr_linux_direct_report_valid(&overlap_report));
+    SkrLinuxDirectInputs undersized_guest = overlapping_images;
+    undersized_guest.initramfs =
+        (const uint8_t *)(uintptr_t)UINT64_C(0x102000000);
+    undersized_guest.guest_size = SKR_LINUX_DIRECT_GUEST_BYTES - 1;
+    const SkrLinuxDirectPlatform matched_platform = {
+        .prepare = mismatched_prepare,
+        .stop = matched_stop
+    };
+    assert(skr_linux_direct_elf4_platform(
+               &undersized_guest, &matched_platform, &overlap_report) ==
+           SKR_LINUX_DIRECT_INVALID_ARGUMENT);
+    assert(!mismatched_prepare_calls && !matched_stop_calls &&
+           skr_linux_direct_report_valid(&overlap_report));
+    const SkrLinuxDirectPlatform mismatched_platform = {
+        .prepare = mismatched_prepare
+    };
+    assert(skr_linux_direct_elf4_platform(
+               &overlapping_images, &mismatched_platform, &overlap_report) ==
+           SKR_LINUX_DIRECT_INVALID_ARGUMENT);
+    assert(!mismatched_prepare_calls &&
+           skr_linux_direct_report_valid(&overlap_report));
+    const SkrLinuxDirectPlatform unowned_port_platform = {
+        .port_io = unowned_port
+    };
+    assert(skr_linux_direct_elf4_platform(
+               &overlapping_images, &unowned_port_platform, &overlap_report) ==
            SKR_LINUX_DIRECT_INVALID_ARGUMENT);
     assert(skr_linux_direct_report_valid(&overlap_report));
     /* Numeric words 34333231,38373635 serialize as ASCII "12345678". */
@@ -209,6 +299,10 @@ int main(void) {
                             SKR_X64_RUN_NATIVE, &run) ==
            SKR_X64_RUN_INVALID_ARGUMENT);
 
+    if (argc == 2 && !write_accepted_report(argv[1])) {
+        fputs("failed to write canonical accepted report\n", stderr);
+        return 1;
+    }
     puts("Linux direct report, no-heap cache and reference-only mode: PASS");
     return 0;
 }
