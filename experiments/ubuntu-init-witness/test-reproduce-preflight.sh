@@ -1024,3 +1024,25 @@ for kind in source inputs; do
     done
 done
 printf 'PASS: eight unresolved directory refusals and eight identical-argument retries\n'
+
+# A corrupt index is a source verification failure, not a native Git exit code.
+index=$src/.git/index
+cp -- "$index" "$work/valid-index"
+for invalid in truncated bad-signature; do
+    case "$invalid" in
+        truncated) printf 'DIRC' > "$index";;
+        bad-signature) printf 'not an index file\n' > "$index";;
+    esac
+    cp -- "$index" "$work/invalid-index"
+    invoke "$src"
+    printf 'corrupt index %s: rc=%s\n' "$invalid" "$rc"
+    [ "$rc" -eq 4 ]
+    grep -Fxq 'Source index could not be read' "$work/stderr"
+    [ ! -e "$work/results" ]
+    cmp "$index" "$work/invalid-index"
+    [ "$(cat "$src/tracked")" = original ]
+    [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+    cp -- "$work/valid-index" "$index"
+    control
+done
+printf 'PASS: two corrupt index refusals and two same-path clean retries\n'
