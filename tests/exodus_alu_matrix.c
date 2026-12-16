@@ -87,6 +87,7 @@ static Expected host_alu(unsigned op, unsigned width, uint64_t a, uint64_t b, un
 
 enum Path { MEM_DST, MEM_SRC, IMM_MEM, IMM_MEM8, IMM_REG, IMM_REG8, ACC, REG_DST, REG_SRC, PATH_COUNT };
 enum Form { BASE, EXTENDED, SCALED, RIP_REL, NO_INDEX, ALIAS, HIGH_BYTE, FORM_COUNT };
+enum Prefix { LOCK = 1, FS = 2, GS = 4, SEGMENT_FIRST = 8 };
 
 static unsigned encode_alu(uint8_t *code, unsigned op, unsigned width, enum Form form, int reverse,
                            SkrX64SystemState *state, uint64_t address, uint64_t source) {
@@ -234,7 +235,8 @@ static void set_operand(uint8_t *first, uint8_t *second, size_t offset, unsigned
 }
 
 static unsigned check_alu(SkrX64RunMode mode, unsigned op, unsigned width, enum Path path, enum Form form,
-                          size_t offset, uint64_t prior, uint64_t source, unsigned cf, int deny) {
+                          size_t offset, uint64_t prior, uint64_t source, unsigned cf, int deny,
+                          unsigned prefixes) {
     Fixture fixture;
     init_fixture(&fixture);
     const uint64_t address = DATA_VA + offset;
@@ -246,21 +248,34 @@ static unsigned check_alu(SkrX64RunMode mode, unsigned op, unsigned width, enum 
     write64(&fixture.machine, leaf_address(DATA_VA), first);
     write64(&fixture.machine, leaf_address(USER_DATA_VA), second);
     set_operand(fixture.data, fixture.user_data, offset, width, path == MEM_SRC ? source : prior);
-    if (form == ALIAS) {
-        if (path == MEM_SRC) prior = address;
-        else source = address;
-    }
     SkrX64SystemState state = initial_state(0, CODE_VA);
+    state.segment_bases.fs = PAGE_SIZE * 7;
+    state.segment_bases.gs = PAGE_SIZE * 13;
+    const uint64_t base = prefixes & FS ? state.segment_bases.fs :
+                          prefixes & GS ? state.segment_bases.gs : 0;
+    const uint64_t effective = address - base;
+    if (form == ALIAS) {
+        if (path == MEM_SRC) prior = effective;
+        else source = effective;
+    }
+    unsigned n = 0;
+    if ((prefixes & LOCK) && !(prefixes & SEGMENT_FIRST)) fixture.control[n++] = 0xf0;
+    if (prefixes & FS) fixture.control[n++] = 0x64;
+    if (prefixes & GS) fixture.control[n++] = 0x65;
+    if (prefixes & SEGMENT_FIRST) fixture.control[n++] = 0xf0;
     state.rflags = ALU_INITIAL_RFLAGS;
     if (offset & 1) {
         state.rflags &= ~(uint64_t)ARITH_FLAGS;
         state.defined_flags = (UINT64_C(1) << USIR_FLAG_DIRECTION) | (UINT64_C(1) << USIR_FLAG_CARRY);
     }
     state.rflags = (state.rflags & ~(uint64_t)CF) | cf;
-    const unsigned length = path == MEM_SRC || path == MEM_DST
-        ? encode_alu(fixture.control, op, width, form, path == MEM_SRC, &state, address,
+    /* RIP-relative displacements include all prefixes and any immediate. */
+    state.rip += n;
+    const unsigned length = n + (path == MEM_SRC || path == MEM_DST
+        ? encode_alu(fixture.control + n, op, width, form, path == MEM_SRC, &state, effective,
                      path == MEM_SRC ? prior : source)
-        : encode_other(fixture.control, op, width, path, &state, address, prior, &source);
+        : encode_other(fixture.control + n, op, width, path, &state, effective, prior, &source));
+    state.rip -= n;
     const Expected expected = portable_alu(op, width, prior, source, cf);
     const int arithmetic = op == ADD || op == SUB || op == ADC || op == SBB || op == CMP;
     const uint64_t ignore = arithmetic ? 0 : AF;
@@ -294,14 +309,15 @@ static unsigned check_alu(SkrX64RunMode mode, unsigned op, unsigned width, enum 
         state.defined_flags != defined || memcmp(registers, state.registers, sizeof registers) ||
         memcmp(data, fixture.data, PAGE_SIZE) ||
         memcmp(user_data, fixture.user_data, PAGE_SIZE))
-        fprintf(stderr, "mode=%u opcode=%02x width=%u path=%u form=%u offset=%zu cf=%u dst=%llx src=%llx "
-                "status=%u flags=%llx expected=%llx\n", (unsigned)mode, op, width, (unsigned)path, (unsigned)form,
-                offset, cf, (unsigned long long)prior, (unsigned long long)source, (unsigned)status,
+        fprintf(stderr, "mode=%u prefixes=%x opcode=%02x width=%u path=%u form=%u offset=%zu cf=%u dst=%llx src=%llx "
+                "status=%u flags=%llx expected=%llx\n", (unsigned)mode, prefixes, op, width, (unsigned)path,
+                (unsigned)form, offset, cf, (unsigned long long)prior, (unsigned long long)source, (unsigned)status,
                 (unsigned long long)state.rflags, (unsigned long long)flags);
     assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED && result.instructions == 1);
     assert(result.native_blocks == (size_t)(mode == SKR_X64_RUN_NATIVE));
     if (memory) assert(result.memory_address == address && result.memory_width == width);
     assert(!calls && !result.mmio_accesses && state.rip == CODE_VA + length && state.cr2 == before.cr2);
+    assert(state.segment_bases.fs == before.segment_bases.fs && state.segment_bases.gs == before.segment_bases.gs);
     assert(!memcmp(state.registers, registers, sizeof registers));
     assert((state.rflags & ~ignore) == flags && state.defined_flags == defined);
     assert(!memcmp(data, fixture.data, PAGE_SIZE) && !memcmp(user_data, fixture.user_data, PAGE_SIZE));
@@ -312,19 +328,35 @@ static unsigned check_alu(SkrX64RunMode mode, unsigned op, unsigned width, enum 
 }
 
 static unsigned check_prefixes(SkrX64RunMode mode, unsigned op, unsigned width) {
-    static const uint8_t prefixes[] = {0xf2, 0xf3, 0x67, 0xf0, 0x64, 0x65};
+    /* Invalid repeat/address prefixes, LOCK on a read or a register, and
+     * segment overrides without a memory operand must all stop before I/O. */
+    static const struct { uint8_t prefix; enum Path path; } cases[] = {
+        {0xf2, MEM_DST}, {0xf3, MEM_DST}, {0x67, MEM_DST},
+        {0xf0, MEM_SRC}, {0xf0, REG_DST}, {0xf0, REG_SRC}, {0xf0, IMM_REG},
+        {0xf0, IMM_REG8}, {0xf0, MEM_DST}, {0xf0, IMM_MEM}, {0xf0, IMM_MEM8},
+        {0x64, REG_DST}, {0x65, REG_SRC}, {0x64, IMM_REG}, {0x65, IMM_REG8}
+    };
     unsigned count = 0;
-    for (size_t i = 0; i < sizeof prefixes; ++i) {
-        const uint8_t prefix = prefixes[i];
-        if (prefix == 0xf0 && op == ADD) continue; /* existing LOCK ADD */
-        if ((prefix == 0x64 || prefix == 0x65) && op != AND && op != XOR)
-            continue; /* other families have existing segment forms */
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        const uint8_t prefix = cases[i].prefix;
+        const enum Path path = cases[i].path;
+        if (width == 1 && (path == IMM_REG8 || path == IMM_MEM8)) continue;
+        if (prefix == 0xf0 && op != CMP &&
+            (path == MEM_DST || path == IMM_MEM || path == IMM_MEM8)) continue;
         Fixture fixture;
         init_fixture(&fixture);
         write64(&fixture.machine, leaf_address(DATA_VA), first_leaf);
         SkrX64SystemState state = initial_state(0, CODE_VA);
         fixture.control[0] = prefix;
-        encode_alu(fixture.control + 1, op, width, BASE, 0, &state, DATA_VA + DATA_OFFSET, STORED_DATA);
+        uint64_t operand = STORED_DATA;
+        ++state.rip;
+        if (path == MEM_DST || path == MEM_SRC)
+            encode_alu(fixture.control + 1, op, width, BASE, path == MEM_SRC,
+                       &state, DATA_VA + DATA_OFFSET, operand);
+        else
+            encode_other(fixture.control + 1, op, width, path, &state,
+                         DATA_VA + DATA_OFFSET, INITIAL_DATA, &operand);
+        --state.rip;
         const SkrX64SystemState before = state;
         SkrX64RunResult result;
         assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
@@ -368,10 +400,10 @@ static void run_matrix(SkrX64RunMode mode) {
                         const int edge = j < sizeof edges / sizeof edges[0];
                         const uint64_t a = edge ? edges[j][0] : next_input(&seed);
                         const uint64_t b = edge ? edges[j][1] : next_input(&seed);
-                        check_alu(mode, op, width, path, form, DATA_OFFSET + j, a, b, j & 1, 0);
+                        check_alu(mode, op, width, path, form, DATA_OFFSET + j, a, b, j & 1, 0, 0);
                         ++success;
                         if (op == ADC || op == SBB) {
-                            check_alu(mode, op, width, path, form, DATA_OFFSET + j, a, b, !(j & 1), 0);
+                            check_alu(mode, op, width, path, form, DATA_OFFSET + j, a, b, !(j & 1), 0, 0);
                             ++success;
                         }
                     }
@@ -380,8 +412,32 @@ static void run_matrix(SkrX64RunMode mode) {
                 /* Fault, MMIO and successful retry on each split, plus one aligned access. */
                 for (unsigned left = 1; left <= width; ++left) {
                     fault += check_alu(mode, op, width, path, modrm ? SCALED : BASE,
-                                       PAGE_SIZE - left, INITIAL_DATA, STORED_DATA, 1, 1);
+                                       PAGE_SIZE - left, INITIAL_DATA, STORED_DATA, 1, 1, 0);
                     ++success;
+                }
+                static const unsigned prefixes[] = {
+                    FS, GS, LOCK, LOCK | FS, LOCK | GS,
+                    LOCK | FS | SEGMENT_FIRST, LOCK | GS | SEGMENT_FIRST
+                };
+                for (size_t p = 0; p < sizeof prefixes / sizeof prefixes[0]; ++p) {
+                    const unsigned prefix = prefixes[p];
+                    if ((prefix & LOCK) && (op == CMP || path == MEM_SRC)) continue;
+                    /* Check high-byte lanes, extended registers, scaled and RIP
+                     * addressing with nonzero segment bases and both carry inputs. */
+                    for (enum Form form = BASE; form < FORM_COUNT; ++form) {
+                        if (!modrm && form != BASE) continue;
+                        if (form == HIGH_BYTE && width != 1) continue;
+                        for (unsigned cf = 0; cf <= 1; ++cf) {
+                            check_alu(mode, op, width, path, form, DATA_OFFSET + cf,
+                                      cf ? UINT64_MAX : sign, cf ? 0x80 : STORED_DATA, cf, 0, prefix);
+                            ++success;
+                        }
+                    }
+                    for (unsigned left = 1; left <= width; ++left) {
+                        fault += check_alu(mode, op, width, path, modrm ? SCALED : BASE,
+                                           PAGE_SIZE - left, INITIAL_DATA, STORED_DATA, 1, 1, prefix);
+                        ++success;
+                    }
                 }
             }
             rejected += check_prefixes(mode, op, width);

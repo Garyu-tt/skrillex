@@ -817,7 +817,7 @@ static void verify_memory_byte_register_or(SkrX64RunMode mode) {
     assert(!memcmp(result.machine.registers, registers, sizeof registers));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks >= 1);
 
-    const uint8_t rejected[][3] = {{0xf0, 0x08, 0xc1}, {0xf0, 0x0a, 0x01}, {0xf0, 0x08, 0x01}};
+    const uint8_t rejected[][3] = {{0xf0, 0x08, 0xc1}, {0xf0, 0x0a, 0x01}, {0xf0, 0x38, 0x01}};
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + OR_BYTE_MEMORY, rejected[sample], sizeof rejected[sample]);
         SkrX64SystemState state = initial_state(0, rip);
@@ -892,8 +892,8 @@ static void verify_memory_qword_register_or(SkrX64RunMode mode) {
     assert(read64(machine, leaf_address(USER_DATA_VA)) == (second | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 
-    /* Locked OR still requires its own serialization contract. */
-    const uint8_t rejected[][4] = {{0xf0, 0x09, 0x06, 0}, {0xf0, 0x48, 0x09, 0x06}};
+    /* A register destination cannot be locked, even with a memory source. */
+    const uint8_t rejected[][4] = {{0xf0, 0x0b, 0x06, 0}, {0xf0, 0x48, 0x0b, 0x06}};
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + OR_BYTE_MEMORY, rejected[sample], sizeof rejected[sample]);
         state = initial;
@@ -987,7 +987,10 @@ static void verify_memory_byte_immediate_xor(SkrX64RunMode mode) {
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + offset, rejected[sample], sizeof rejected[sample]);
         state = before;
-        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        const int invalid = rejected[sample][0] == 0x67;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+               (invalid ? SKR_X64_RUN_UNSUPPORTED_GUEST : SKR_X64_RUN_MEMORY_FAULT));
+        if (!invalid) assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_address == boundary);
         assert(!result.instructions && result.stop_opcode == rejected[sample][0] && state.rip == rip);
         assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
         assert(!memcmp(state.registers, before.registers, sizeof state.registers));
@@ -1069,7 +1072,10 @@ static void verify_memory_byte_immediate_add(SkrX64RunMode mode) {
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + offset, rejected[sample], sizeof rejected[sample]);
         state = original;
-        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        const int invalid = rejected[sample][0] == 0x67 || rejected[sample][1] == 0x80;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) ==
+               (invalid ? SKR_X64_RUN_UNSUPPORTED_GUEST : SKR_X64_RUN_MEMORY_FAULT));
+        if (!invalid) assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_address == address);
         assert(!result.instructions && result.stop_opcode == rejected[sample][0] && state.rip == rip);
         assert(state.rflags == original.rflags && state.defined_flags == original.defined_flags);
         assert(!memcmp(state.registers, original.registers, sizeof state.registers));
@@ -1173,8 +1179,8 @@ static void verify_locked_memory_byte_or(SkrX64RunMode mode) {
     assert(!result.instructions && !memcmp(fixture.data, expected, sizeof expected));
     const uint8_t rejected[][4] = {
         {0xf0, 0x80, 0xc8, 1}, /* Register destination. */
-        {0xf0, 0x80, 0x33, 1}, /* LOCK XOR byte. */
-        {0xf0, 0x83, 0x0b, 1}  /* LOCK OR dword. */
+        {0xf0, 0x80, 0x3b, 1}, /* LOCK CMP byte. */
+        {0xf0, 0x83, 0x3b, 1}  /* LOCK CMP dword. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.control + LOCK_OR_BYTE_MEMORY, rejected[sample], sizeof rejected[sample]);
@@ -1885,7 +1891,7 @@ static void verify_rip_relative_memory_and_immediate_dword(SkrX64RunMode mode) {
     uint8_t *code = fixture.control + AND_DWORD_RIP;
     memmove(code + 1, code, ARITHMETIC_RIP_LENGTH);
     for (unsigned sample = 0; sample < 2; ++sample) {
-        code[0] = sample ? 0xf0 : 0x67;
+        code[0] = sample ? 0xf2 : 0x67;
         SkrX64SystemState state = initial_state(0, rip);
         const SkrX64SystemState before = state;
         SkrX64RunResult result;
@@ -2182,10 +2188,10 @@ static void verify_locked_memory_register_add(SkrX64RunMode mode) {
 
     const uint8_t rejected[][5] = {
         {0xf0, 0x48, 0x01, 0xd0},       /* Register destination. */
-        {0xf0, 0x66, 0x01, 0x13},       /* Word memory ADD. */
-        {0xf0, 0x64, 0x48, 0x01, 0x13}, /* FS prefix. */
+        {0xf0, 0x66, 0x03, 0x13},       /* Memory source. */
+        {0xf0, 0x64, 0x48, 0x01, 0xd3}, /* FS register destination. */
         {0xf0, 0x48, 0x03, 0x13},       /* Register destination with memory source. */
-        {0xf0, 0x00, 0x13},             /* Byte memory ADD. */
+        {0xf0, 0x02, 0x13},             /* Byte memory source. */
         {0xf0, 0x48, 0x83, 0xc3, 0x01}  /* LOCK with register destination. */
     };
     write64(machine, leaf_address(DATA_VA), leaf);
@@ -2392,10 +2398,9 @@ static void verify_register_adc_immediate_dword(SkrX64RunMode mode) {
     assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
     assert(!memcmp(state.registers, expected, sizeof expected));
 
-    /* #407 covers the unlocked widths, immediate sizes and accumulator
-       forms in the x64-paged ADC/SBB matrix. LOCK remains unsupported. */
+    /* LOCK requires a writable memory destination. */
     static const uint8_t rejected[][4] = {
-        {0xf0, 0x83, 0x10, 0x00},       /* Locked memory ADC. */
+        {0xf0, 0x13, 0x10, 0x00},       /* ADC with memory source. */
         {0xf0, 0x83, 0xd6, 0x00}        /* Locked register ADC. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -2603,16 +2608,12 @@ static void verify_memory_dword_bsr(SkrX64RunMode mode) {
         uint8_t bytes[6];
         size_t length;
     } rejected[] = {
-        {{0x0f, 0xbc, 0x02}, 3},             /* Memory BSF. */
-        {{0xf3, 0x0f, 0xbc, 0x02}, 4},       /* BMI1-disabled F3 memory policy remains closed. */
-        {{0x66, 0x0f, 0xbd, 0x02}, 4},       /* Word memory BSR. */
-        {{0x48, 0x0f, 0xbd, 0x02}, 4},       /* Qword memory BSR. */
-        {{0x66, 0x48, 0x0f, 0xbd, 0x02}, 5}, /* REX.W still selects the closed qword form. */
+        {{0xf0, 0x0f, 0xbc, 0x02}, 4},       /* LOCK BSF. */
+        {{0xf0, 0x66, 0x0f, 0xbd, 0x02}, 5}, /* LOCK BSR word. */
+        {{0xf0, 0x48, 0x0f, 0xbd, 0x02}, 5}, /* LOCK BSR qword. */
         {{0xf3, 0x0f, 0xbd, 0x02}, 4},       /* F3 BSR/LZCNT policy remains closed. */
         {{0xf2, 0x0f, 0xbd, 0x02}, 4},       /* REPNE. */
         {{0xf0, 0x0f, 0xbd, 0x02}, 4},       /* LOCK. */
-        {{0x64, 0x0f, 0xbd, 0x02}, 4},       /* FS. */
-        {{0x65, 0x0f, 0xbd, 0x02}, 4},       /* GS. */
         {{0x67, 0x0f, 0xbd, 0x02}, 4},       /* Address-size override. */
         {{0x64, 0x0f, 0xbd, 0xc2}, 4}        /* Segment prefix on a register form. */
     };
@@ -2654,6 +2655,54 @@ static void verify_memory_dword_bsr(SkrX64RunMode mode) {
     const uint64_t rip = CODE_VA + offset;
     const uint64_t target = DATA_VA + DATA_OFFSET;
     const uint64_t leaf = DATA_PA | PTE_PRESENT;
+    for (unsigned form = 0; form < 3; ++form) {
+        for (unsigned bits = 16; bits <= 64; bits *= 2) {
+            for (unsigned segment = 0; segment < 3; ++segment) {
+                uint8_t *code = fixture.control + offset;
+                size_t n = 0;
+                if (form == 2) code[n++] = 0xf3; /* BMI1 absent, still BSF. */
+                if (segment) code[n++] = segment == 1 ? 0x64 : 0x65;
+                if (bits == 16 || (bits == 64 && segment == 1)) code[n++] = 0x66;
+                if (bits == 64) code[n++] = 0x48;
+                code[n++] = 0x0f;
+                code[n++] = form == 1 ? 0xbd : 0xbc;
+                code[n++] = 0x02; /* AX/EAX/RAX, [RDX]. */
+                for (unsigned k = 0; k <= bits; ++k) {
+                    uint64_t input = k == bits ? 0 : UINT64_C(1) << k;
+                    if (k != bits) input |= form == 1 ? 1 : UINT64_C(1) << (bits - 1);
+                    input |= ~(UINT64_MAX >> (64 - bits));
+                    write64(machine, DATA_PA + DATA_OFFSET, input);
+                    write64(machine, leaf_address(DATA_VA), leaf);
+                    SkrX64SystemState scan = initial_state(0, rip);
+                    scan.rflags = ALU_INITIAL_RFLAGS;
+                    scan.segment_bases.fs = DATA_VA;
+                    scan.segment_bases.gs = DATA_VA - PAGE_SIZE;
+                    scan.registers[2] = segment == 1 ? DATA_OFFSET :
+                                        segment == 2 ? DATA_OFFSET + PAGE_SIZE : target;
+                    scan.registers[0] = old_dest;
+                    SkrX64RunResult sr;
+                    assert(run(&fixture, &prepared, &scan, 1, mode, &sr) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                    assert(sr.instructions == 1 && scan.rip == rip + n);
+                    assert(sr.memory_address == target && sr.memory_width == bits / 8);
+                    const uint64_t upper = bits == 16 ? old_dest & ~UINT64_C(65535) : 0;
+                    assert(scan.registers[0] == (k == bits ? old_dest : upper | k));
+                    assert(!!(scan.rflags & rflags_zero) == (k == bits) && scan.defined_flags == defined);
+                    assert(read64(machine, DATA_PA + DATA_OFFSET) == input);
+                    assert(read64(machine, leaf_address(DATA_VA)) == (leaf | PTE_ACCESSED));
+                    if (mode == SKR_X64_RUN_NATIVE) assert(sr.native_blocks == 1);
+                }
+            }
+        }
+    }
+    fixture.control[offset] = 0xf3;
+    fixture.control[offset+1] = 0x90;
+    SkrX64SystemState pause = initial_state(0, rip);
+    const SkrX64SystemState prior = pause;
+    SkrX64RunResult hint;
+    assert(run(&fixture, &prepared, &pause, 1, mode, &hint) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(hint.instructions == 1 && pause.rip == rip + 2 && !pause.halted);
+    assert(!memcmp(pause.registers, prior.registers, sizeof prior.registers));
+    assert(pause.rflags == prior.rflags && pause.defined_flags == prior.defined_flags);
     memcpy(fixture.control + offset, exact, sizeof exact);
     const uint64_t cases[] = {
         UINT64_C(0xaabbccdd80000001),
@@ -3220,10 +3269,10 @@ static void verify_locked_memory_xadd(SkrX64RunMode mode) {
 
     const uint8_t rejected[][6] = {
         {0xf0, 0x48, 0x0f, 0xc1, 0xc7},       /* LOCK register destination. */
-        {0xf0, 0x66, 0x0f, 0xc1, 0x07},       /* Word memory destination. */
-        {0xf0, 0x0f, 0xc0, 0x07},             /* Byte memory destination. */
-        {0xf0, 0x64, 0x48, 0x0f, 0xc1, 0x07}, /* FS override. */
-        {0x48, 0x0f, 0xc1, 0x07}              /* Unlocked XADD outside this profile. */
+        {0xf0, 0x66, 0x0f, 0xc1, 0xc7},       /* LOCK XADD word register. */
+        {0xf0, 0x0f, 0xc0, 0xc7},             /* LOCK XADD byte register. */
+        {0xf0, 0x64, 0x48, 0x0f, 0xc1, 0xc7}, /* FS cannot enable a LOCK register form. */
+        {0xf2, 0x48, 0x0f, 0xc1, 0x07}        /* REPNE is outside this profile. */
     };
     write64(machine, leaf_address(DATA_VA), leaf);
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -3695,7 +3744,7 @@ int main(void) {
     puts("AMD64 memory dword ADC, carry validity and precise split writes: PASS");
     puts("AMD64 accumulator OR AL,imm8, partial register and logical flags: PASS");
     puts("AMD64 register BSF/BSR widths, BMI1-disabled F3 fallback and defined flags: PASS");
-    puts("AMD64 dword BSR checked RAM, address families, split faults and MMIO refusal: PASS");
+    puts("AMD64 PAUSE, BSF/BSR RAM widths, FS/GS bases, split faults and MMIO refusal: PASS");
     puts("AMD64 memory INC/DEC carry, split writes, PTE aliases and MMIO: PASS");
     puts("AMD64 serialized LOCK INC/DEC, carry, split faults and MMIO: PASS");
     puts("AMD64 serialized LOCK CMPXCHG qword, flags, split faults and aliases: PASS");

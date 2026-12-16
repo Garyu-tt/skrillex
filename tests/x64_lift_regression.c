@@ -845,13 +845,20 @@ static void check_segment_overrides(UsirProgram *program) {
     assert(skr_x64_lift_block(store, sizeof store, pc, program, &result) == USIR_STATUS_UNSUPPORTED);
     assert(!result.needs_more);
 
+    static const uint8_t fs_add[][4] = {{0x64, 0x66, 0x01, 0x08}, {0x64, 0x48, 0x01, 0x08}};
+    for (size_t i = 0; i < sizeof fs_add / sizeof fs_add[0]; ++i) {
+        assert(skr_x64_lift_system_block(fs_add[i], sizeof fs_add[i], pc, 1, program, &result) ==
+               USIR_STATUS_OK);
+        assert(result.memory_access.segment == SKR_X64_ADDRESS_FS &&
+               result.memory_access.width == (i ? 8 : 2) && result.memory_access.is_store);
+    }
     static const uint8_t unsupported[][4] = {
         {0x64, 0x65, 0x89, 0x08}, /* Duplicate segment prefix. */
         {0x48, 0x64, 0x89, 0x08}, /* Segment prefix after REX. */
-        {0x64, 0x66, 0x01, 0x08}, /* 16-bit memory ADD. */
+        {0x64, 0x66, 0x01, 0xc8}, /* Register operand. */
         {0x65, 0x67, 0x89, 0x08}, /* 32-bit addressing. */
         {0x64, 0x48, 0x89, 0xc0}, /* Register operand. */
-        {0x64, 0x48, 0x01, 0x08}  /* FS qword memory ADD. */
+        {0x64, 0x48, 0x01, 0xc8}  /* Register operand. */
     };
     for (size_t i = 0; i < sizeof unsupported / sizeof unsupported[0]; ++i) {
         assert(skr_x64_lift_system_block(unsupported[i], sizeof unsupported[i], pc, 1,

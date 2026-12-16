@@ -7,6 +7,7 @@
 #include "skrillex/x64_pit8254.h"
 #include "skrillex/x64_uart16550.h"
 #include "replay_budget.h"
+#include "replay_clock.h"
 #include "replay_disk.h"
 #include "replay_profile16.h"
 #include "skrillex/linux_direct16.h"
@@ -348,6 +349,7 @@ int main(int argc, char **argv) {
        without retiring an instruction. Resume their committed restart state.
        Independently bound runner calls and canonical-half transitions. */
     uint64_t calls = 0, previous_progress = 0;
+    SkrLinuxReplayIdle idle = {0};
     unsigned transitions = 0;
     int accounting_fault = 0;
     for (; calls < max_calls && total < budget;) {
@@ -359,17 +361,12 @@ int main(int argc, char **argv) {
             goto done;
         }
         ++calls;
-        /* Deterministic diagnostic time, not a calibrated wall clock. A halted
-           guest remains a reported stop; this tool does not fast-forward HLT. */
         const uint64_t slice = budget - total < SKR_LINUX_REPLAY_SLICE ?
                                budget - total : SKR_LINUX_REPLAY_SLICE;
-        const uint64_t old_tick = state.tsc;
         status = skr_x64_run_system(&machine, &paging, &system, start,
                     (size_t)(UINT64_C(1) << 47), &state, (size_t)slice, mode, &result);
-        (void)skr_x64_pit8254_advance(&serial.pit, &serial.pic, state.tsc - old_tick);
-        if (result.instructions > (size_t)slice ||
-            !skr_linux_replay_account(&total, budget,
-                                      (uint64_t)result.instructions)) {
+        if (!skr_linux_replay_commit_slice(&serial.pit, &serial.pic, &total,
+                                           budget, slice, &result)) {
             accounting_fault = 1;
             break;
         }
@@ -380,6 +377,9 @@ int main(int argc, char **argv) {
                     total, calls, state.rip);
             previous_progress = total;
         }
+        if (status == SKR_X64_RUN_HALTED && calls < max_calls && total < budget &&
+            skr_linux_replay_wake(&serial.pit, &serial.pic, &state, &idle))
+            continue;
         if (status == SKR_X64_RUN_BUDGET_EXHAUSTED && total < budget) {
             if (result.instructions ||
                 (state.rip == old_rip && state.registers[1] < old_count))
@@ -396,6 +396,10 @@ int main(int argc, char **argv) {
             accounting_fault ? "runner accounting fault" :
             skr_x64_run_status_name(status), state.rip, total, result.stop_opcode,
             result.memory_address, (unsigned)result.port_io_port, calls, state.registers[1]);
+    if (idle.pending_wakes || idle.pit_wakes)
+        fprintf(stderr, "hlt pending-wakes=%" PRIu64 " pit-wakes=%" PRIu64
+                        " idle-ticks=%" PRIu64 "\n",
+                idle.pending_wakes, idle.pit_wakes, idle.ticks);
     if (!accounting_fault && calls == max_calls && total < budget &&
         status == SKR_X64_RUN_BUDGET_EXHAUSTED)
         fprintf(stderr, "runner-call limit reached\n");

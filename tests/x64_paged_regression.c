@@ -1081,10 +1081,10 @@ static void verify_system_locked_memory_and_byte(SkrX64RunMode mode) {
 
     const uint8_t rejected[][5] = {
         {0xf0, 0x80, 0xe0, 0xfe},       /* Register destination. */
-        {0xf0, 0x64, 0x80, 0x20, 0xfe}, /* FS prefix. */
-        {0xf0, 0x66, 0x80, 0x20, 0xfe}, /* Operand-size prefix. */
-        {0xf0, 0x83, 0x20, 0xfe},       /* Dword memory AND. */
-        {0xf0, 0x80, 0x30, 0xfe}        /* Other locked byte group. */
+        {0xf0, 0x64, 0x80, 0xe0, 0xfe}, /* FS register operand. */
+        {0xf0, 0xf0, 0x80, 0x20, 0xfe}, /* Duplicate LOCK. */
+        {0xf0, 0x83, 0x38, 0xfe},       /* Dword memory CMP. */
+        {0xf0, 0x80, 0x38, 0xfe}        /* Byte memory CMP. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(code, rejected[sample], sizeof rejected[sample]);
@@ -1940,7 +1940,8 @@ static void verify_system_word_xor(SkrX64RunMode mode) {
     }
 
     for (unsigned opcode = 0x31; opcode <= 0x33; opcode += 2) {
-        const uint8_t code[] = {0xf0, 0x66, (uint8_t)opcode, 0x07}; /* LOCK word XOR */
+        /* LOCK forbids a register destination in either direction. */
+        const uint8_t code[] = {0xf0, 0x66, (uint8_t)opcode, opcode == 0x31 ? 0xc7 : 0x07};
         memcpy(fixture.code[0], code, sizeof code);
         SkrX64SystemState state = {
             .registers = {[0] = 42, [4] = DATA_VA + PAGE, [7] = DATA_VA},
@@ -2209,9 +2210,8 @@ static void verify_system_operand_size_nop(SkrX64RunMode mode) {
     assert(result.instructions == 1 && state.rip == entry + 3 && state.halted);
 
     static const struct { uint8_t bytes[3]; unsigned length; } rejected[] = {
-        {{0x41, 0x90}, 2},       /* XCHG EAX,R8D */
-        {{0x66, 0x41, 0x90}, 3}, /* XCHG AX,R8W */
-        {{0x66, 0x48, 0x90}, 3}, /* REX.W is outside this prefix profile. */
+        {{0xf0, 0x41, 0x90}, 3}, /* LOCK XCHG EAX,R8D. Legal forms run in exodus_exchange. */
+        {{0xf0, 0x48, 0x91}, 3}, /* LOCK XCHG RAX,RCX. */
         {{0x66, 0x64, 0x90}, 3}, /* FS override */
         {{0xf0, 0x66, 0x90}, 3}, /* LOCK */
         {{0x66, 0x66, 0x90}, 3}  /* Repeated operand-size prefix */
@@ -2288,7 +2288,7 @@ static void verify_system_register_or_byte(SkrX64RunMode mode) {
     const uint8_t rejected[][3] = {
         {0xf0, 0x0a, 0x07}, /* LOCK with register destination. */
         {0xf0, 0x08, 0xc1}, /* LOCK on a register. */
-        {0xf0, 0x08, 0x07}, /* LOCK on a byte memory OR. */
+        {0xf0, 0x38, 0x07}, /* LOCK on a byte memory CMP. */
         {0x64, 0x0a, 0xe0}  /* FS on a register. */
     };
     const SkrX64SystemState initial = {
@@ -2371,9 +2371,9 @@ static void verify_system_register_and_byte(SkrX64RunMode mode) {
                                &calls, observed_read, observed_write) == SKR_MACHINE_OK);
     put_entry(&fixture, 3, DATA_VA, mmio_leaf);
     const struct { uint8_t bytes[3]; size_t length; } rejected[] = {
-        {{0x64, 0x20, 0x07}, 3}, /* FS memory destination. */
+        {{0x64, 0x22, 0xc7}, 3}, /* FS on a register. */
         {{0xf0, 0x22, 0x07}, 3}, /* LOCK on a register-destination AND. */
-        {{0xf0, 0x20, 0x07}, 3}, /* Locked memory destination. */
+        {{0xf0, 0x84, 0x07}, 3}, /* LOCK TEST. */
         {{0xf0, 0x20, 0xd0}, 3}, /* LOCK on a register. */
         {{0x64, 0x20, 0xd0}, 3}, /* FS prefix. */
         {{0x67, 0x20, 0xd0}, 3}  /* Address-size prefix outside this profile. */
@@ -2458,7 +2458,7 @@ static void verify_system_register_xor_byte(SkrX64RunMode mode) {
     }
 
     static const struct { uint8_t code[3]; unsigned length; } rejected[] = {
-        {{0x64, 0x30, 0x07}, 3}, /* FS memory destination. */
+        {{0x64, 0x30, 0xc7}, 3}, /* FS on a register. */
         {{0xf0, 0x32, 0x07}, 3}, /* LOCK with memory source. */
         {{0xf0, 0x30, 0xe0}, 3} /* LOCK with a register destination. */
     };
@@ -2568,7 +2568,7 @@ static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
         {{0x66, 0xc1, 0x08, 0x08}, 4},       /* Memory ROR. */
         {{0xd0, 0xc0}, 2},                   /* Byte implicit count. */
         {{0x66, 0xd3, 0xc0}, 3},             /* Word CL count. */
-        {{0x66, 0xc1, 0xe0, 0x08}, 4},       /* Word SHL. */
+        {{0x66, 0xc1, 0xd0, 0x08}, 4},       /* Word RCL. */
         {{0xf0, 0x66, 0xc1, 0xc0, 0x08}, 5} /* LOCK with register destination. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -2608,6 +2608,11 @@ static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
         {{0xd0, 0xec}, 2, 0, upper | 0x8193, upper | 0x4093, 0x801, single}, /* AH. */
         {{0x41, 0xd0, 0xe8}, 3, 8, UINT64_C(0x8877665544332281),
          UINT64_C(0x8877665544332240), 0x801, single}, /* R8B. */
+        {{0x66, 0xc1, 0xe0, 0x08}, 4, 0, upper | 0x0181, upper | 0x8100, 0x085, with_carry},
+        {{0x66, 0xd0, 0xe8}, 3, 0, upper | 0x15c3, upper | 0x1561, 0x801, single},
+        {{0xd2, 0xe8}, 2, 0, upper | 0x15c3, upper | 0x15c3, 0x000, 0}, /* CL=0. */
+        {{0xc0, 0xe0, 0x06}, 3, 0, upper | 0x1506, upper | 0x1580, 0x081, with_carry},
+        {{0xc0, 0xf8, 0x06}, 3, 0, upper | 0x1580, upper | 0x15fe, 0x080, with_carry},
         {{0x66, 0xc1, 0xeb, 0x04}, 4, 3, upper | 0x36d4, upper | 0x036d, 0x000, with_carry},
         {{0x66, 0xc1, 0xeb, 0x01}, 4, 3, upper | 0x8001, upper | 0x4000, 0x805, single},
         {{0x66, 0xc1, 0xeb, 0x10}, 4, 3, upper | 0x8001, upper, 0x044, result_defined},
@@ -2681,16 +2686,13 @@ static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
     usir_program_free(&program);
 
     static const struct { uint8_t bytes[4]; unsigned length; } rejected[] = {
-        {{0xc0, 0x2b, 0x06}, 3},       /* Memory SHR. */
-        {{0xc0, 0xe0, 0x06}, 3},       /* SHL. */
-        {{0xc0, 0xf8, 0x06}, 3},       /* SAR. */
+        {{0xf0, 0xc0, 0x2b, 0x06}, 4}, /* LOCK memory SHR. */
         {{0xc0, 0xc8, 0x06}, 3},       /* ROR. */
         {{0xd0, 0xc8}, 2},             /* D0 ROR. */
-        {{0xd2, 0xe8}, 2},             /* CL count. */
+        {{0xd2, 0xd8}, 2},             /* RCR CL. */
         {{0xf0, 0xd0, 0xe8}, 3},       /* LOCK D0. */
         {{0x64, 0xd0, 0xe8}, 3},       /* FS D0. */
         {{0x65, 0xd0, 0xe8}, 3},       /* GS D0. */
-        {{0x66, 0xd0, 0xe8}, 3},       /* Operand-size D0. */
         {{0xf0, 0xc0, 0xe8, 0x06}, 4}  /* LOCK C0. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -3399,6 +3401,9 @@ static void verify_system_locked_qword_memory_add_full_immediate(SkrX64RunMode m
 
     static const struct { uint8_t bytes[14]; unsigned length; } accepted[] = {
         {{0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 12},
+        {{0xf0, 0x41, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 13},
+        {{0xf0, 0x64, 0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 14},
+        {{0xf0, 0x65, 0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 14},
         {{0xf0, 0x49, 0x83, 0x84, 0x24, 0xa0, 0, 0, 0, 1}, 10}
     };
     for (size_t sample = 0; sample < sizeof accepted / sizeof accepted[0]; ++sample) {
@@ -3409,10 +3414,7 @@ static void verify_system_locked_qword_memory_add_full_immediate(SkrX64RunMode m
     }
     static const struct { uint8_t bytes[14]; unsigned length; } rejected[] = {
         {{0xf0, 0x49, 0x81, 0xc4, 0, 0x10, 0, 0}, 8}, /* Register. */
-        {{0xf0, 0x41, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 13},
-        {{0xf0, 0x66, 0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10}, 12},
-        {{0xf0, 0x64, 0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 14},
-        {{0xf0, 0x65, 0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 14},
+        {{0xf0, 0x66, 0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10}, 12}, /* Truncated imm32. */
         {{0xf0, 0x67, 0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 14},
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -3420,16 +3422,19 @@ static void verify_system_locked_qword_memory_add_full_immediate(SkrX64RunMode m
         assert(skr_x64_lift_system_block(rejected[sample].bytes,
                                          rejected[sample].length, rip, 1,
                                          &program, &lift) == USIR_STATUS_UNSUPPORTED);
-        assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+        assert(lift.needs_more == (rejected[sample].length == 12) &&
+               !lift.instruction_count && !program.instruction_count);
     }
     for (unsigned group = 1; group < 8; ++group) {
         uint8_t neighbor[sizeof exact];
         memcpy(neighbor, exact, sizeof neighbor);
         neighbor[3] = (uint8_t)(0x84u | (group << 3));
         usir_program_reset(&program);
-        assert(skr_x64_lift_system_block(neighbor, sizeof neighbor, rip, 1,
-                                         &program, &lift) == USIR_STATUS_UNSUPPORTED);
-        assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+        assert(skr_x64_lift_system_block(neighbor, sizeof neighbor, rip, 1, &program, &lift) ==
+               (group == 7 ? USIR_STATUS_UNSUPPORTED : USIR_STATUS_OK));
+        assert(!lift.needs_more && lift.instruction_count == (group != 7));
+        if (group == 7) assert(!program.instruction_count);
+        else assert(lift.memory_access.is_read_modify_write && lift.memory_access.is_ram_only);
     }
     usir_program_free(&program);
 
@@ -3656,11 +3661,14 @@ static void verify_system_gs_dword_register_or(SkrX64RunMode mode) {
     assert(!lift.needs_more && !lift.instruction_count &&
            !program.instruction_count);
 
-    const struct { uint8_t bytes[9]; unsigned length; } rejected[] = {
+    const uint8_t register_or[] = {0x65, 0x09, 0xff};
+    assert(skr_x64_lift_system_block(register_or, sizeof register_or, rip, 1,
+                                     &program, &lift) == USIR_STATUS_UNSUPPORTED);
+    assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    const struct { uint8_t bytes[9]; unsigned length; } accepted[] = {
         {{0x64, 0x09, 0x3d, 0x74, 0x7c, 0xe6, 0x7e}, 7},       /* FS dword OR. */
         {{0x65, 0x66, 0x09, 0x3d, 0x74, 0x7c, 0xe6, 0x7e}, 8}, /* GS word OR. */
         {{0x65, 0x48, 0x09, 0x3d, 0x74, 0x7c, 0xe6, 0x7e}, 8}, /* GS qword OR. */
-        {{0x65, 0x09, 0xff}, 3},                               /* Register OR. */
         {{0x65, 0x08, 0x38}, 3},                               /* GS byte OR. */
         {{0x65, 0x01, 0x38}, 3},                               /* GS dword ADD. */
         {{0x65, 0x21, 0x38}, 3},                               /* GS dword AND. */
@@ -3668,13 +3676,11 @@ static void verify_system_gs_dword_register_or(SkrX64RunMode mode) {
         {{0xf0, 0x09, 0x3d, 0x74, 0x7c, 0xe6, 0x7e}, 7},       /* LOCK dword OR. */
         {{0xf0, 0x65, 0x09, 0x3d, 0, 0, 0, 0}, 8}             /* LOCK GS OR. */
     };
-    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
-        assert(skr_x64_lift_system_block(rejected[sample].bytes,
-                                         rejected[sample].length, rip, 1,
-                                         &program, &lift) ==
-               USIR_STATUS_UNSUPPORTED);
-        assert(!lift.needs_more && !lift.instruction_count &&
-               !program.instruction_count);
+    for (size_t sample = 0; sample < sizeof accepted / sizeof accepted[0]; ++sample) {
+        usir_program_reset(&program);
+        assert(skr_x64_lift_system_block(accepted[sample].bytes, accepted[sample].length,
+                                         rip, 1, &program, &lift) == USIR_STATUS_OK);
+        assert(lift.instruction_count == 1 && lift.memory_access.is_read_modify_write);
     }
     usir_program_free(&program);
 
@@ -4149,23 +4155,24 @@ static void verify_system_gs_qword_register_add(SkrX64RunMode mode) {
     assert(!lift.needs_more && !lift.instruction_count &&
            !program.instruction_count);
 
-    const struct { uint8_t bytes[10]; unsigned length; } rejected[] = {
+    const uint8_t register_add[] = {0x65, 0x4c, 0x01, 0xf8};
+    assert(skr_x64_lift_system_block(register_add, sizeof register_add, rip, 1,
+                                     &program, &lift) == USIR_STATUS_UNSUPPORTED);
+    assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    const struct { uint8_t bytes[10]; unsigned length; } accepted[] = {
         {{0x64, 0x4c, 0x01, 0x3d, 0x7c, 0x06, 0xbd, 0x7e}, 8},
         {{0x65, 0x44, 0x01, 0x3d, 0x7c, 0x06, 0xbd, 0x7e}, 8},
         {{0x65, 0x66, 0x44, 0x01, 0x3d, 0x7c, 0x06, 0xbd, 0x7e}, 9},
         {{0xf0, 0x65, 0x4c, 0x01, 0x3d, 0x7c, 0x06, 0xbd, 0x7e}, 9},
-        {{0x65, 0x4c, 0x01, 0xf8}, 4},
         {{0x65, 0x4c, 0x09, 0x3d, 0x7c, 0x06, 0xbd, 0x7e}, 8},
         {{0x65, 0x4c, 0x21, 0x3d, 0x7c, 0x06, 0xbd, 0x7e}, 8},
         {{0x65, 0x4c, 0x31, 0x3d, 0x7c, 0x06, 0xbd, 0x7e}, 8}
     };
-    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
-        assert(skr_x64_lift_system_block(rejected[sample].bytes,
-                                         rejected[sample].length, rip, 1,
-                                         &program, &lift) ==
-               USIR_STATUS_UNSUPPORTED);
-        assert(!lift.needs_more && !lift.instruction_count &&
-               !program.instruction_count);
+    for (size_t sample = 0; sample < sizeof accepted / sizeof accepted[0]; ++sample) {
+        usir_program_reset(&program);
+        assert(skr_x64_lift_system_block(accepted[sample].bytes, accepted[sample].length,
+                                         rip, 1, &program, &lift) == USIR_STATUS_OK);
+        assert(lift.instruction_count == 1 && lift.memory_access.is_read_modify_write);
     }
     usir_program_free(&program);
 
@@ -4425,17 +4432,29 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     static const struct {
         uint8_t bytes[8];
         unsigned length;
-    } rejected[] = {
+    } accepted[] = {
+        {{0xc0, 0x2b, 0x06}, 3},
         {{0x66, 0x41, 0xc1, 0x7c, 0x24, 0x1c, 0x01}, 7},
         {{0x66, 0x41, 0xd3, 0x7c, 0x24, 0x1c}, 6},
         {{0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
         {{0x65, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
+        {{0xc1, 0x38, 0x01}, 3},
+        {{0xd3, 0x38}, 2}
+    };
+    for (size_t sample = 0; sample < sizeof accepted / sizeof accepted[0]; ++sample) {
+        const uint8_t *bytes = accepted[sample].bytes;
+        usir_program_reset(&program);
+        assert(skr_x64_lift_system_block(bytes, accepted[sample].length, rip, 1,
+                                         &program, &lift) == USIR_STATUS_OK);
+        assert(lift.memory_access.is_read_modify_write && lift.memory_access.is_ram_only);
+        assert(lift.memory_access.segment == (bytes[0] == 0x64 ? SKR_X64_ADDRESS_FS :
+               bytes[0] == 0x65 ? SKR_X64_ADDRESS_GS : SKR_X64_ADDRESS_FLAT));
+    }
+    static const struct { uint8_t bytes[8]; unsigned length; } rejected[] = {
         {{0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
         {{0x67, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
         {{0xd1, 0x00}, 2},
-        {{0xd1, 0x08}, 2},
-        {{0xc1, 0x38, 0x01}, 3},
-        {{0xd3, 0x38}, 2}
+        {{0xd1, 0x08}, 2}
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         usir_program_reset(&program);
@@ -4447,34 +4466,26 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
                !program.instruction_count);
     }
 
-    /* Only the implicit-one memory shifts have an RMW implementation. */
-    const uint8_t memory_shift_opcodes[] = {0xc1, 0xd1, 0xd3};
+    /* Every count source shares one RMW descriptor for SHL, SHR and SAR. */
+    const uint8_t memory_shift_opcodes[] = {0xc0, 0xc1, 0xd0, 0xd1, 0xd2, 0xd3};
     for (size_t op = 0; op < sizeof memory_shift_opcodes; ++op) {
         const uint8_t opcode = memory_shift_opcodes[op];
         for (unsigned group = 0; group < 8; ++group) {
-            uint8_t dword[] = {opcode, (uint8_t)(group << 3), 0x01};
-            const size_t dword_length = opcode == 0xc1 ? 3 : 2;
-            usir_program_reset(&program);
-            if (opcode == 0xd1 && (group == 4 || group == 5 || group == 7)) {
-                assert(skr_x64_lift_system_block(dword, dword_length, rip, 1,
-                                                 &program, &lift) == USIR_STATUS_OK);
-                assert(lift.memory_access.width == 4 && lift.memory_access.is_read_modify_write);
-                continue;
+            for (unsigned word = 0; word < 2; ++word) {
+                const uint8_t bytes[] = {0x66, opcode, (uint8_t)(group << 3), 0x01};
+                const size_t length = 2 + word + (opcode < 0xd0);
+                usir_program_reset(&program);
+                const UsirStatus status = skr_x64_lift_system_block(bytes + 1 - word, length,
+                                                                     rip, 1, &program, &lift);
+                if (group == 4 || group == 5 || group == 7) {
+                    assert(status == USIR_STATUS_OK);
+                    assert(lift.memory_access.width == (!(opcode & 1) ? 1 : word ? 2 : 4));
+                    assert(lift.memory_access.is_read_modify_write && lift.memory_access.is_ram_only);
+                } else {
+                    assert(status == USIR_STATUS_UNSUPPORTED && !lift.needs_more);
+                    assert(!lift.instruction_count && !program.instruction_count);
+                }
             }
-            assert(skr_x64_lift_system_block(dword, dword_length, rip, 1,
-                                             &program, &lift) ==
-                   USIR_STATUS_UNSUPPORTED);
-            assert(!lift.needs_more && !lift.instruction_count &&
-                   !program.instruction_count);
-
-            uint8_t word[] = {0x66, opcode, (uint8_t)(group << 3), 0x01};
-            const size_t word_length = opcode == 0xc1 ? 4 : 3;
-            usir_program_reset(&program);
-            assert(skr_x64_lift_system_block(word, word_length, rip, 1,
-                                             &program, &lift) ==
-                   USIR_STATUS_UNSUPPORTED);
-            assert(!lift.needs_more && !lift.instruction_count &&
-                   !program.instruction_count);
         }
     }
     usir_program_free(&program);
@@ -4716,19 +4727,16 @@ static void verify_system_dword_memory_and_full_immediate(SkrX64RunMode mode) {
                                          rip, 1, &program, &lift) == USIR_STATUS_OK);
         assert(!lift.needs_more && lift.instruction_count == 1 && program.instruction_count);
     }
-    const struct { uint8_t bytes[10]; unsigned length; } rejected[] = {
+    const struct { uint8_t bytes[10]; unsigned length; } ram_only[] = {
         {{0x64, 0x41, 0x81, 0x66, 0x30, 0x7f, 0xff, 0xff, 0xff}, 9}, /* FS. */
         {{0x65, 0x41, 0x81, 0x66, 0x30, 0x7f, 0xff, 0xff, 0xff}, 9}, /* GS. */
         {{0xf0, 0x41, 0x81, 0x66, 0x30, 0x7f, 0xff, 0xff, 0xff}, 9}, /* LOCK. */
     };
-    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+    for (size_t sample = 0; sample < sizeof ram_only / sizeof ram_only[0]; ++sample) {
         usir_program_reset(&program);
-        assert(skr_x64_lift_system_block(rejected[sample].bytes,
-                                         rejected[sample].length, rip, 1,
-                                         &program, &lift) ==
-               USIR_STATUS_UNSUPPORTED);
-        assert(!lift.needs_more && !lift.instruction_count &&
-               !program.instruction_count);
+        assert(skr_x64_lift_system_block(ram_only[sample].bytes, ram_only[sample].length,
+                                         rip, 1, &program, &lift) == USIR_STATUS_OK);
+        assert(lift.instruction_count == 1 && lift.memory_access.is_read_modify_write);
     }
     usir_program_free(&program);
 
@@ -4739,9 +4747,9 @@ static void verify_system_dword_memory_and_full_immediate(SkrX64RunMode mode) {
     const uint64_t rejected_leaf = MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_NX;
     uint8_t before_data[2][PAGE];
     memcpy(before_data, fixture.data, sizeof before_data);
-    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
-        memcpy(fixture.code[0] + (rip & (PAGE - 1)), rejected[sample].bytes,
-               rejected[sample].length);
+    for (size_t sample = 0; sample < sizeof ram_only / sizeof ram_only[0]; ++sample) {
+        memcpy(fixture.code[0] + (rip & (PAGE - 1)), ram_only[sample].bytes,
+               ram_only[sample].length);
         put_entry(&fixture, 3, target, rejected_leaf);
         SkrX64SystemState state = {
             .registers = {[2] = UINT64_C(0x123456789abcdef0),
@@ -4754,11 +4762,11 @@ static void verify_system_dword_memory_and_full_immediate(SkrX64RunMode mode) {
         };
         const SkrX64SystemState before = state;
         assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config,
-                                  rip, rejected[sample].length, &state, 1,
-                                  mode, &result) ==
-               SKR_X64_RUN_UNSUPPORTED_GUEST);
+                                  rip, ram_only[sample].length, &state, 1,
+                                  mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+        assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_address == target);
         assert(!result.instructions && !result.mmio_accesses && !rejected_calls &&
-               result.stop_opcode == rejected[sample].bytes[0]);
+               result.stop_opcode == ram_only[sample].bytes[0]);
         assert(state.rip == before.rip && state.rflags == before.rflags &&
                state.defined_flags == before.defined_flags);
         assert(!memcmp(state.registers, before.registers,
@@ -5019,6 +5027,9 @@ static void verify_system_dword_memory_or_full_immediate(SkrX64RunMode mode) {
 
     const struct { uint8_t bytes[10]; unsigned length; } accepted[] = {
         {{0x49, 0x81, 0x49, 0x28, 0x80, 0, 0, 0}, 8}, /* Qword. */
+        {{0x64, 0x41, 0x81, 0x49, 0x28, 0x80, 0, 0, 0}, 9}, /* FS. */
+        {{0x65, 0x41, 0x81, 0x49, 0x28, 0x80, 0, 0, 0}, 9}, /* GS. */
+        {{0xf0, 0x41, 0x81, 0x49, 0x28, 0x80, 0, 0, 0}, 9}, /* LOCK. */
         {{0x66, 0x41, 0x81, 0x49, 0x28, 0x80, 0}, 7}, /* Word. */
         {{0x41, 0x81, 0x41, 0x28, 0x80, 0, 0, 0}, 8}, /* ADD /0. */
         {{0x41, 0x81, 0x69, 0x28, 0x80, 0, 0, 0}, 8}, /* SUB /5. */
@@ -5031,9 +5042,6 @@ static void verify_system_dword_memory_or_full_immediate(SkrX64RunMode mode) {
         assert(!lift.needs_more && lift.instruction_count == 1 && program.instruction_count);
     }
     const struct { uint8_t bytes[10]; unsigned length; } rejected[] = {
-        {{0x64, 0x41, 0x81, 0x49, 0x28, 0x80, 0, 0, 0}, 9}, /* FS. */
-        {{0x65, 0x41, 0x81, 0x49, 0x28, 0x80, 0, 0, 0}, 9}, /* GS. */
-        {{0xf0, 0x41, 0x81, 0x49, 0x28, 0x80, 0, 0, 0}, 9}, /* LOCK. */
         {{0x67, 0x41, 0x81, 0x49, 0x28, 0x80, 0, 0, 0}, 9}, /* Address size. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
