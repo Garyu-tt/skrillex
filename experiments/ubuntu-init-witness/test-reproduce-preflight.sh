@@ -175,3 +175,26 @@ for suffix in '
     done
 done
 printf 'PASS: six literal source/input path combinations and six recovery controls\n'
+
+# An alternate index can conceal flags in the source's actual index.
+cp "$src/.git/index" "$work/alternate-index"
+git -C "$src" update-index --skip-worktree tracked
+[ "$(git -C "$src" ls-files -v -- tracked)" = 'S tracked' ]
+for override in GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT; do
+    case "$override" in
+        GIT_INDEX_FILE) value=$work/alternate-index;;
+        GIT_DIR) value=$src/.git;;
+        GIT_WORK_TREE) value=$src;;
+        GIT_CONFIG_COUNT) value=0;;
+    esac
+    rc=0
+    env "$override=$value" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 4 ]
+    [ ! -e "$work/results" ]
+    grep -Fxq "Source Git environment override is not allowed: $override" "$work/stderr"
+    [ "$(git -C "$src" ls-files -v -- tracked)" = 'S tracked' ]
+    [ "$(cat "$src/tracked")" = original ]
+done
+git -C "$src" update-index --no-skip-worktree tracked
+control
+printf 'PASS: four Git environment overrides refused and clean recovery\n'
