@@ -1144,3 +1144,57 @@ printf 'PASS: synthetic cleanup and evidence publication across success, three f
     done
 )
 printf 'PASS: seven rejected synthetic replays and one successful control\n'
+
+# An ignored build error could otherwise be followed by a runnable replay and
+# matching evidence. Inherited ignore-errors settings must not publish success.
+(
+    lifecycle=$work/ignored-build-error
+    source=$lifecycle/source
+    guest=$lifecycle/inputs
+    mkdir -p "$source/evidence" "$guest"
+    printf 'kernel\n' > "$guest/bzImage"
+    printf 'initramfs\n' > "$guest/initramfs.gz"
+    printf 'checkpoint\n' > "$lifecycle/snapshot"
+    (cd "$guest"; sha256sum bzImage initramfs.gz) > "$source/evidence/INPUT-SHA256SUMS"
+    sha256sum "$lifecycle/snapshot" > "$source/evidence/CHECKPOINT-SHA256SUMS"
+    printf 'serial\n' > "$source/evidence/serial.log"
+    printf 'trace\n' > "$source/evidence/replay.log"
+    printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" 'exit 3' > "$source/replay-fixture.sh"
+    printf '%s\n' 'print("SYNTHETIC_VERIFIER_CALLED")' > "$source/verify_init_witness.py"
+    printf '%s\n\t%s\n\t%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_BUILD_FAILURE' '@false' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
+    git -C "$source" init -q
+    for outcome in baseline makeflags gnumakeflags both recovery; do
+        if [ "$outcome" = recovery ]; then
+            sed -i '/@false$/d' "$source/Makefile"
+        fi
+        git -C "$source" add .
+        git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m "$outcome"
+        fixture_pin=$(git -C "$source" rev-parse HEAD)
+        sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
+        result=$lifecycle/$outcome
+        rc=0
+        (
+            case "$outcome" in
+                makeflags|recovery) export MAKEFLAGS=-i;;
+                gnumakeflags) export GNUMAKEFLAGS=--ignore-errors;;
+                both) export MAKEFLAGS=--ignore-errors GNUMAKEFLAGS=-i;;
+            esac
+            sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
+        ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        grep -Fxq SYNTHETIC_BUILD_FAILURE "$result/build.log"
+        [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
+        [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
+        if [ "$outcome" = recovery ]; then
+            [ "$rc" -eq 0 ]
+            grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+            (cd "$result"; sha256sum -c RESULT-SHA256SUMS)
+        else
+            [ "$rc" -eq 2 ]
+            [ ! -e "$result/serial.log" ]
+            [ ! -e "$result/replay.log" ]
+            [ ! -e "$result/RESULT-SHA256SUMS" ]
+            if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi
+        fi
+    done
+)
+printf 'PASS: four build-error refusals and one successful synthetic control\n'
