@@ -1493,6 +1493,7 @@ printf 'PASS: ten rejected synthetic replays (including three manifest failures)
         fixture_pin=$(git -C "$source" rev-parse HEAD)
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
         result=$lifecycle/$outcome
+        cp "$source/.git/index" "$lifecycle/build-index-before"
         rc=0
         (
             case "$outcome" in
@@ -1516,6 +1517,10 @@ printf 'PASS: ten rejected synthetic replays (including three manifest failures)
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        cmp "$source/.git/index" "$lifecycle/build-index-before"
+        for leftover in "$source"/.witness-build.*; do
+            require_absent "$leftover"
+        done
         grep -Fxq SYNTHETIC_BUILD_FAILURE "$result/build.log"
         if grep -Fxq SYNTHETIC_FOREIGN_MAKEFILE "$result/build.log"; then exit 1; fi
         if grep -q SYNTHETIC_ABORT "$result/build.log"; then exit 1; fi
@@ -1528,8 +1533,8 @@ printf 'PASS: ten rejected synthetic replays (including three manifest failures)
             (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
         *)
             [ "$rc" -eq 2 ]
-            [ ! -e "$result/serial.log" ]
-            [ ! -e "$result/replay.log" ]
+            require_absent "$result/serial.log"
+            require_absent "$result/replay.log"
             require_absent "$result/RESULT-SHA256SUMS"
             if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
         esac
