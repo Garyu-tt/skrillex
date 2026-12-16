@@ -119,7 +119,8 @@ unset CPPFLAGS LDFLAGS
 unset CPATH C_INCLUDE_PATH
 # Prevent inherited GCC installation and compiler/linker search paths from
 # selecting different subprograms or libraries for the pinned recipe.
-unset GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH
+# GCC_COMPARE_DEBUG can force a second compilation with ambient options.
+unset GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH GCC_COMPARE_DEBUG
 # GNU ld uses LD_RUN_PATH as an implicit runtime library search path and
 # GNUTARGET as its default input object format.
 unset LD_RUN_PATH GNUTARGET
