@@ -329,13 +329,23 @@ static void verify_cr0_mp_am_startup(SkrX64RunMode mode) {
     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(result.instructions == 1 && state.rip == CODE_VA + CR0_READBACK_OFFSET);
     assert(state.mmu_controls_loaded && state.write_protect && state.nx_enabled);
-    assert(state.cr0_extra_flags == SKR_X64_CR0_EXTRA_FLAGS);
+    assert(state.cr0_extra_flags == (SKR_X64_CR0_MP | SKR_X64_CR0_AM));
     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(result.instructions == 1 && state.registers[9] == linux_startup);
-    assert(state.cr0_extra_flags == SKR_X64_CR0_EXTRA_FLAGS);
+    assert(state.cr0_extra_flags == (SKR_X64_CR0_MP | SKR_X64_CR0_AM));
 
     state.rip = CODE_VA + CR0_WRITE_OFFSET;
     state.registers[0] = CR0_BASE | (UINT64_C(1) << 3); /* CR0.TS */
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    /* TS is writable in this profile. FWAIT with MP clear must still retire. */
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + CR0_READBACK_OFFSET);
+    assert(state.cr0_extra_flags == SKR_X64_CR0_TS && !state.write_protect);
+    state.rip = CODE_VA + CR0_FWAIT;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + CR0_FWAIT + 1);
+    assert(state.cr0_extra_flags == SKR_X64_CR0_TS && !state.write_protect);
+#else
     const SkrX64SystemState before = state;
     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_EXECUTION_FAILED);
     assert(!result.instructions && result.mmu_status == SKR_X64_MMU_INVALID_CONFIG);
@@ -347,7 +357,8 @@ static void verify_cr0_mp_am_startup(SkrX64RunMode mode) {
     state.rip = CODE_VA + CR0_FWAIT;
     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
     assert(!result.instructions && state.rip == CODE_VA + CR0_FWAIT && result.stop_opcode == 0x9b);
-    assert(state.cr0_extra_flags == SKR_X64_CR0_EXTRA_FLAGS && state.write_protect);
+    assert(state.cr0_extra_flags == (SKR_X64_CR0_MP | SKR_X64_CR0_AM) && state.write_protect);
+#endif
 }
 
 static void verify_cr0_extra_flags_seed(SkrX64RunMode mode) {
@@ -1536,7 +1547,7 @@ static void verify_memory_bit_set(SkrX64RunMode mode) {
     assert(read64(machine, leaf_address(next_page)) == (second | PTE_ACCESSED | PTE_DIRTY));
     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
 
-    /* #399 admits unlocked dword BTS and BTR; the locked forms still refuse. */
+    /* #399 unlocked dword BTS and BTR. */
     const uint64_t address32 = DATA_VA + DATA_OFFSET;
     uint8_t expected32[PAGE_SIZE];
     const uint8_t prior_byte = fixture.data[DATA_OFFSET + 7];
@@ -1565,16 +1576,62 @@ static void verify_memory_bit_set(SkrX64RunMode mode) {
 
     fixture.data[DATA_OFFSET + 7] = prior_byte;
 
-    const uint8_t rejected[][5] = {
-        {0xf0, 0x48, 0x0f, 0xab, 0xc3}, /* LOCK register destination. */
-        {0xf0, 0x0f, 0xab, 0x03}, /* LOCK dword BTS. */
-        {0xf0, 0x0f, 0xb3, 0x03}  /* LOCK dword BTR. */
-    };
-    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
-        memcpy(fixture.control + BTS_MEMORY, rejected[sample], sizeof rejected[sample]);
-        state = initial;
-        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
-        assert(!result.instructions && state.rip == rip && !memcmp(fixture.data, expected, sizeof expected));
+    for (unsigned width = 16; width <= 64; width *= 2) {
+        const unsigned bytes = width / 8;
+        const uint64_t mask = UINT64_MAX >> (64 - width);
+        for (unsigned group = 0; group != 4; ++group) {
+            uint8_t *code = fixture.control + BTS_MEMORY;
+            unsigned n = 0;
+            code[n++] = 0xf0;
+            if (width == 16) code[n++] = 0x66;
+            if (width == 64) code[n++] = 0x48;
+            code[n++] = 0x0f;
+            code[n++] = (uint8_t)(0xa3 + 8 * group);
+            /* LOCK rejects every register destination and both forms of BT. */
+            for (unsigned memory = 0; memory < (group ? 1u : 2u); ++memory) {
+                code[n] = memory ? 0x03 : 0xc3;
+                write64(machine, leaf_address(DATA_VA), first);
+                state = initial_state(0, rip);
+                state.registers[0] = 1;
+                state.registers[3] = address32;
+                const SkrX64SystemState before = state;
+                assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+                assert(!result.instructions && state.rip == rip);
+                assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+                assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+                assert(read64(machine, leaf_address(DATA_VA)) == first);
+                assert(!memcmp(fixture.data, expected, sizeof expected));
+            }
+            if (!group) continue;
+            code[n++] = 0x03; /* LOCK BTS/BTR/BTC [RBX], AX/EAX/RAX */
+            for (unsigned sample = 0; sample != 4; ++sample) {
+                /* -1 and 2*width-1 select the top bit of the previous and next operands. */
+                const unsigned old = sample & 1;
+                const unsigned offset = sample < 2 ? DATA_OFFSET - bytes : DATA_OFFSET + bytes;
+                const unsigned last = offset + bytes - 1;
+                fixture.data[last] = (uint8_t)((fixture.data[last] & 0x7f) | (old << 7));
+                memcpy(expected, fixture.data, sizeof expected);
+                if (group == 1) expected[last] |= 0x80;
+                if (group == 2) expected[last] &= 0x7f;
+                if (group == 3) expected[last] ^= 0x80;
+                write64(machine, leaf_address(DATA_VA), first);
+                state = initial_state(0, rip);
+                state.rflags = (ALU_INITIAL_RFLAGS & ~UINT64_C(1)) | !old;
+                state.registers[0] = (UINT64_C(0x1234567801020000) & ~mask) |
+                                     (sample < 2 ? mask : 2 * width - 1);
+                state.registers[3] = address32;
+                const SkrX64SystemState before = state;
+                assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == rip + n);
+                assert(result.memory_address == DATA_VA + offset && result.memory_width == bytes);
+                assert((state.rflags & ~UINT64_C(0x894)) == ((INITIAL_RFLAGS & ~UINT64_C(1)) | old));
+                assert(state.defined_flags == bit_flags);
+                assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+                assert(!memcmp(fixture.data, expected, sizeof expected));
+                assert(read64(machine, leaf_address(DATA_VA)) == (first | PTE_ACCESSED | PTE_DIRTY));
+                if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+            }
+        }
     }
 }
 

@@ -58,7 +58,8 @@ int main(int argc, char **argv) {
            result, m[LAYOUT_STATUS], m[GUEST_STATUS], m[RETIRED], m[CALLS], m[TX_LENGTH]);
     fflush(stdout);
     assert(result == TERMINAL && m[GUEST_STATUS] == SKR_X64_RUN_HALTED);
-    assert(m[RETIRED] && m[CALLS] && !m[ACCOUNTING] && !m[TX_OVERFLOW]);
+    assert(m[RETIRED] == 13 && m[CALLS] == 1 && !m[ACCOUNTING] && !m[TX_OVERFLOW]);
+    assert(!memcmp(views[1].bytes + 0x1ffc, (uint8_t[8]){0}, 8));
     assert(m[TX_LENGTH] == 2 && !memcmp(console.serial, "cI", 2));
     assert(skr_linux_direct16_report_valid(&report));
     assert(report.words[SKR_LD16_R_INPUT_CRC32C] == in.input_crc32c);
@@ -69,6 +70,6 @@ int main(int argc, char **argv) {
         free(views[i].bytes);
     }
     free(staging);
-    puts("Hosted LD16 Fixed128 boot handoff, three cleared banks, COM1 cI, HLT: PASS");
+    puts("Hosted LD16 Fixed128 split DS BTS and LOCK BTR, boot handoff, three cleared banks, COM1 cI, HLT PASS");
     return 0;
 }

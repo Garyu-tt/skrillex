@@ -608,7 +608,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     unsigned opcode = code[0];
     unsigned segment = SKR_X64_ADDRESS_FLAT;
     unsigned operand16 = 0;
-    unsigned locked = 0;
+    unsigned locked = 0, ds = 0;
     const int cs_padding = opcode == 0x2e;
     while (cs_padding && opcode == 0x2e) {
         /* There must still be room for both the XOR opcode and ModR/M. */
@@ -624,7 +624,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (opcode == 0x66 && !operand16) operand16 = 1;
         else if (system_mode && opcode == 0xf0 && !locked && !repeat_prefix)
             locked = 1;
-        else if (system_mode && segment == SKR_X64_ADDRESS_FLAT &&
+        /* In 64-bit mode DS has base zero. Keep it in the decoded length
+         * for RIP-relative addresses. The system decoder owns NOTRACK. */
+        else if (system_mode && !ds && segment == SKR_X64_ADDRESS_FLAT &&
+                 opcode == 0x3e) ds = 1;
+        else if (system_mode && !ds && segment == SKR_X64_ADDRESS_FLAT &&
                  (opcode == 0x64 || opcode == 0x65))
             segment = opcode == 0x64 ? SKR_X64_ADDRESS_FS : SKR_X64_ADDRESS_GS;
         else break;
@@ -651,11 +655,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int xadd = system_mode && (secondary == 0xc0 || secondary == 0xc1);
     const int exchange = xadd || (system_mode && (opcode == 0x86 || opcode == 0x87));
     const int accumulator_exchange = system_mode && opcode >= 0x90 && opcode <= 0x97;
-    const int locked_bit_set_immediate =
-        system_mode && locked && opcode == 0x0f && secondary == 0xba && (rex & 8u);
+    const int bit_test_immediate = secondary == 0xba;
     const int memory_bit_modify = system_mode &&
-        ((!locked && (secondary == 0xab || secondary == 0xb3 || secondary == 0xbb)) ||
-         (locked && (rex & 8u) && (secondary == 0xab || secondary == 0xb3)));
+        (secondary == 0xab || secondary == 0xb3 || secondary == 0xbb);
     const int memory_bit_test = system_mode && !locked && secondary == 0xa3;
     /* Group 1 selects the same ALU operations as the primary opcode map.
      * LOCK requires a memory destination and an actual RMW. The ModR/M
@@ -665,9 +667,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int alu_rmw = alu_modrm && opcode < 0x38 && !(opcode & 2u);
     const int immediate_group = opcode == 0x80 || opcode == 0x81 || opcode == 0x83;
     if (locked && !exchange && !alu_rmw && !immediate_group &&
+        !bit_test_immediate && !memory_bit_modify &&
         (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
-         (opcode != 0xff && !locked_compare_exchange &&
-          !locked_bit_set_immediate && !memory_bit_modify)))
+         (opcode != 0xff && !locked_compare_exchange)))
         return DECODE_UNSUPPORTED;
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
@@ -714,7 +716,6 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int cmp_al = opcode == 0x3c;
     const int multiply_immediate = opcode == 0x69 || opcode == 0x6b;
     const int multiply_register = secondary == 0xaf;
-    const int bit_test_immediate = opcode == 0x0f && code[position] == 0xba;
     const int extend_accumulator = opcode == 0x98;
     const int sign_accumulator_pair = opcode == 0x99;
     const int byte_register_immediate = opcode >= 0xb0 && opcode <= 0xb7;
@@ -731,7 +732,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !test_group && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !cmov &&
          !extend_move && !multiply_immediate && !multiply_register && !alu_modrm && !memory_cmpxchg &&
          !exchange && !group2 && !double_shift && !bit_scan_forward && !bit_scan_reverse &&
-         opcode != 0xff) ||
+         !bit_test_immediate && !memory_bit_modify && !memory_bit_test && opcode != 0xff) ||
         (operand16 && !exchange && !accumulator_exchange &&
          !alu_modrm && !alu_accumulator && !word_register_immediate && !memory_cmpxchg &&
          !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
@@ -770,7 +771,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             }
             if (xadd) decoded.operation = USIR_OP_IADD;
         } else if ((modrm >> 6) == 3u) {
-            if (locked || (!memory_bit_test && !memory_bit_modify)) return DECODE_UNSUPPORTED;
+            if (locked || segment != SKR_X64_ADDRESS_FLAT ||
+                (!memory_bit_test && !memory_bit_modify)) return DECODE_UNSUPPORTED;
             decoded.kind = X64_BIT_TEST_REGISTER;
             decoded.operation = memory_bit_test ? USIR_OP_INVALID :
                                 secondary == 0xb3 ? USIR_OP_IAND :
@@ -854,7 +856,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
         const unsigned extension = (modrm >> 3) & 7u;
-        if (locked && ((modrm >> 6) == 3u || extension != 5u || decoded.width != 64u))
+        /* BT is read-only. BTS, BTR and BTC use the same checked memory
+         * transaction with or without LOCK on this single-vCPU machine. */
+        if (locked && ((modrm >> 6) == 3u || extension < 5u))
             return DECODE_UNSUPPORTED;
         if ((modrm >> 6) != 3u) {
             if (!system_mode || extension < 4u)
@@ -864,6 +868,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
                 return DECODE_INCOMPLETE;
             decoded.kind = X64_MEMORY;
             decoded.memory_access.width = (uint8_t)(decoded.width / 8);
+            decoded.memory_access.segment = (uint8_t)segment;
             decoded.memory_access.is_store = extension != 4u;
             decoded.memory_access.is_read_modify_write = extension != 4u;
             decoded.memory_access.is_read_only_alu = extension == 4u;
@@ -872,7 +877,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.operation = extension == 5u ? USIR_OP_IOR :
                                 extension == 7u ? USIR_OP_IXOR : USIR_OP_IAND;
         } else {
-            if (extension < 4u || (!system_mode && extension > 5u)) return DECODE_UNSUPPORTED;
+            if (segment != SKR_X64_ADDRESS_FLAT || extension < 4u ||
+                (!system_mode && extension > 5u)) return DECODE_UNSUPPORTED;
             decoded.kind = X64_BIT_TEST_IMMEDIATE;
             decoded.operation = extension == 4u ? USIR_OP_INVALID :
                                 extension == 5u ? USIR_OP_IOR :
@@ -1263,6 +1269,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         return DECODE_UNSUPPORTED;
     }
 complete:
+    if (position > X64_MAX_INSTRUCTION_BYTES) return DECODE_UNSUPPORTED;
     decoded.length = position;
     *out = decoded;
     return DECODE_SUPPORTED;

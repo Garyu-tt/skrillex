@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tempfile
 
-def image(long_rep=False):
+def image(long_rep=False, *, bit_rmw=False):
     data = bytearray(4096)
     def put(offset, fmt, value):
         struct.pack_into("<" + fmt, data, offset, value)
@@ -27,6 +27,14 @@ def image(long_rep=False):
     # Emit their first bytes through COM1, then HLT. No Linux success marker.
     code = bytes.fromhex("ba f8 03 00 00 8b 86 28 02 00 00 8a 00 ee "
                          "8b 86 18 02 00 00 8a 00 ee f4")
+    if bit_rmw:
+        # A zero qword spans two pages in the second 512 MiB bank. Early
+        # HLT prevents the COM1 handoff if either instruction returns bad CF.
+        code = bytes.fromhex("b8 1c 1f 20 20 "                 # base + 0xe0 = 0x20201ffc
+                             "3e 48 0f ba a8 e0 00 00 00 00 " # DS BTS 0
+                             "73 01 f4 "                     # JNC over HLT
+                             "f0 48 0f ba b0 e0 00 00 00 00 " # LOCK BTR 0
+                             "72 01 f4 ") + code             # JC over HLT
     if long_rep:
         # 3073 STOSB elements span three internal yields; emit every byte.
         code = bytes.fromhex("b9 01 0c 00 00 bf 00 00 20 00 b0 5a f3 aa "

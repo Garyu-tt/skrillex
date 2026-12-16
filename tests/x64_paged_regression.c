@@ -1363,8 +1363,8 @@ static void verify_paged_locked_bts_register(SkrX64RunMode mode) {
 
     const struct { uint8_t bytes[5]; unsigned length; } rejected[] = {
         {{0xf0, 0x48, 0x0f, 0xab, 0xc0}, 5}, /* Register destination. */
-        {{0xf0, 0x0f, 0xab, 0x00}, 4},       /* Dword destination. */
-        {{0xf0, 0x66, 0x0f, 0xab, 0x00}, 5}  /* LOCK word destination remains unsupported. */
+        {{0xf0, 0x0f, 0xab, 0xc0}, 4},       /* Register BTS dword. */
+        {{0xf0, 0x66, 0x0f, 0xab, 0xc0}, 5}  /* Register BTS word. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         memcpy(fixture.code[0], rejected[sample].bytes, rejected[sample].length);
@@ -1491,7 +1491,7 @@ static void verify_paged_locked_btr_register(SkrX64RunMode mode) {
 
     static const struct { uint8_t bytes[6]; unsigned length; } rejected[] = {
         {{0xf0, 0x49, 0x0f, 0xb3, 0xdd}, 5},       /* Register BTR. */
-        {{0xf0, 0x0f, 0xb3, 0x5d, 0x30}, 5},       /* Dword BTR. */
+        {{0xf0, 0x0f, 0xb3, 0xdd}, 4},             /* Register BTR dword. */
         {{0xf0, 0x49, 0x0f, 0xa3, 0x5d, 0x30}, 6}  /* LOCK BT. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -2872,7 +2872,7 @@ static void verify_system_register_bt_register_qword(SkrX64RunMode mode) {
     }
 }
 
-static void verify_system_memory_bit_register(SkrX64RunMode mode) {
+static void verify_system_memory_bit_register(SkrX64RunMode mode, uint8_t segment) {
     const uint64_t undefined = UINT64_C(0x894);
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
     const unsigned opcodes[] = {0xa3, 0xab, 0xb3, 0xbb};
@@ -2888,7 +2888,11 @@ static void verify_system_memory_bit_register(SkrX64RunMode mode) {
                     assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
                     const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
                     unsigned n = 0;
-                    uint8_t code[5];
+                    uint8_t code[7];
+                    if (segment) {
+                        code[n++] = segment;
+                        if (op) code[n++] = 0xf0;
+                    }
                     if (width == 2) code[n++] = 0x66;
                     code[n++] = width == 8 ? 0x4c : 0x44;
                     code[n++] = 0x0f;
@@ -2913,9 +2917,11 @@ static void verify_system_memory_bit_register(SkrX64RunMode mode) {
                     for (unsigned j = 1; j < width; ++j) expected_data[1][j-1] = (uint8_t)(expected >> (8*j));
                     const uint64_t low_mask = UINT64_MAX >> (64 - bits);
                     SkrX64SystemState state = {
-                        .registers = {[0] = target - (uint64_t)(quotient * width),
+                        .registers = {[0] = target - (uint64_t)(quotient * width) - (segment ? DATA_VA : 0),
                                       [4] = DATA_VA + 2*PAGE,
                                       [8] = ((uint64_t)offset & low_mask) | (UINT64_C(0x123456789abcdef0) & ~low_mask)},
+                        .segment_bases = {.fs = segment == 0x64 ? DATA_VA : 0,
+                                          .gs = segment == 0x65 ? DATA_VA : 0},
                         .rip = CODE_VA, .rflags = fixed | UINT64_C(0x440) | undefined | !old,
                         .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
                     };
@@ -3005,11 +3011,11 @@ static void verify_system_carry_arithmetic(SkrX64RunMode mode) {
     }
 }
 
-static void verify_system_memory_bit_immediate(SkrX64RunMode mode) {
+static void verify_system_memory_bit_immediate(SkrX64RunMode mode, unsigned locked) {
     const uint64_t undefined = UINT64_C(0x894);
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
     for (unsigned width = 2; width <= 8; width *= 2) {
-        for (unsigned extension = 4; extension <= 7; ++extension) {
+        for (unsigned extension = locked ? 5 : 4; extension <= 7; ++extension) {
             for (unsigned imm = 0; imm < 256; ++imm) {
                 for (unsigned old = 0; old < 2; ++old) {
                     Fixture fixture;
@@ -3018,7 +3024,8 @@ static void verify_system_memory_bit_immediate(SkrX64RunMode mode) {
                     assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
                     const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
                     unsigned n = 0;
-                    uint8_t code[9];
+                    uint8_t code[10];
+                    if (locked) code[n++] = 0xf0;
                     if (width == 2) code[n++] = 0x66;
                     if (width == 8) code[n++] = 0x48;
                     code[n++] = 0x0f;
@@ -3158,12 +3165,11 @@ static void verify_system_locked_bts_immediate(SkrX64RunMode mode) {
         {{0xf0, 0x48, 0x0f, 0xba, 0x10, 0x00}, 6},       /* Reserved /2. */
         {{0xf0, 0x48, 0x0f, 0xba, 0x18, 0x00}, 6},       /* Reserved /3. */
         {{0xf0, 0x48, 0x0f, 0xba, 0x20, 0x00}, 6},       /* LOCK BT memory. */
-        {{0xf0, 0x48, 0x0f, 0xba, 0x30, 0x00}, 6},       /* LOCK BTR memory. */
-        {{0xf0, 0x48, 0x0f, 0xba, 0x38, 0x00}, 6},       /* LOCK BTC memory. */
         {{0xf0, 0x48, 0x0f, 0xba, 0xe8, 0x00}, 6},       /* Register BTS. */
-        {{0xf0, 0x0f, 0xba, 0x28, 0x00}, 5},             /* Dword memory BTS. */
-        {{0xf0, 0x66, 0x0f, 0xba, 0x28, 0x00}, 6},       /* Word memory BTS. */
-        {{0xf0, 0x64, 0x48, 0x0f, 0xba, 0x28, 0x00}, 7}  /* FS override. */
+        {{0xf0, 0x48, 0x0f, 0xba, 0xf0, 0x00}, 6},       /* Register BTR. */
+        {{0xf0, 0x0f, 0xba, 0xf8, 0x00}, 5},             /* Register BTC. */
+        {{0xf0, 0x66, 0x0f, 0xba, 0x20, 0x00}, 6},       /* LOCK BT word. */
+        {{0xf0, 0x64, 0x48, 0x0f, 0xba, 0x20, 0x00}, 7}  /* LOCK BT with FS. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         assert(skr_x64_lift_system_block(rejected[sample].bytes,
@@ -5192,7 +5198,7 @@ static void verify_system_dword_memory_or_full_immediate(SkrX64RunMode mode) {
 }
 
 /* Linux __free_pages_core: BTR qword [RAX], imm8. */
-static void verify_system_btr_immediate_failures(SkrX64RunMode mode) {
+static void verify_system_btr_immediate_failures(SkrX64RunMode mode, unsigned prefix) {
     const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x400);
     const uint64_t undefined = UINT64_C(0x894);
     const uint64_t first_entry = DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_NX;
@@ -5206,8 +5212,11 @@ static void verify_system_btr_immediate_failures(SkrX64RunMode mode) {
                 Fixture fixture;
                 init_fixture(&fixture);
                 const uint64_t target = split ? next_page - split : DATA_VA + 32;
-                const uint8_t code[] = {0x48, 0x0f, 0xba, 0x30, immediates[sample]};
-                memcpy(fixture.code[0], code, sizeof code);
+                const uint8_t encoding[] = {prefix >= 2 ? 0x3e : 0xf0, 0x48, 0x0f, 0xba,
+                                            prefix == 3 ? 0xa8 : 0xb0, 0xe0, 0, 0, 0,
+                                            immediates[sample]};
+                const unsigned length = sizeof encoding - !prefix;
+                memcpy(fixture.code[0], encoding + !prefix, length);
                 put_entry(&fixture, 3, DATA_VA, first_entry);
                 put_entry(&fixture, 3, next_page, second_entry);
                 const unsigned bit = immediates[sample] & 63u;
@@ -5225,7 +5234,7 @@ static void verify_system_btr_immediate_failures(SkrX64RunMode mode) {
                     .idt = {.cs = 8, .ss = 16}, .lapic = &lapic
                 };
                 const SkrX64SystemState initial = {
-                    .registers = {[0] = target, [4] = next_page},
+                    .registers = {[0] = target - 0xe0, [4] = next_page},
                     .rip = CODE_VA,
                     .rflags = fixed | undefined | UINT64_C(0x40) | !old_bit,
                     .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
@@ -5243,7 +5252,7 @@ static void verify_system_btr_immediate_failures(SkrX64RunMode mode) {
                 put_entry(&fixture, 3, device_page, mmio_leaf);
                 state = initial;
                 assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config,
-                                          CODE_VA, sizeof code, &state, 1, mode,
+                                          CODE_VA, length, &state, 1, mode,
                                           &result) == SKR_X64_RUN_MEMORY_FAULT);
                 assert(result.mmu_status == SKR_X64_MMU_OK);
                 assert(result.memory_status == SKR_MACHINE_NOT_RAM);
@@ -5266,7 +5275,7 @@ static void verify_system_btr_immediate_failures(SkrX64RunMode mode) {
                         put_entry(&fixture, 3, next_page, denied[fault]);
                         state = initial;
                         assert(skr_x64_run_system(&fixture.machine, &fixture.config,
-                                                  &config, CODE_VA, sizeof code,
+                                                  &config, CODE_VA, length,
                                                   &state, 1, mode, &result) ==
                                SKR_X64_RUN_INTERRUPT_FAULT);
                         assert(!result.instructions && !result.mmio_accesses && !calls);
@@ -5287,6 +5296,19 @@ static void verify_system_btr_immediate_failures(SkrX64RunMode mode) {
                         assert(get_entry(&fixture, 3, next_page) == denied[fault]);
                     }
                 }
+                put_entry(&fixture, 3, next_page, second_entry);
+                state = initial;
+                assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                          length, &state, 1, mode, &result) ==
+                       SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == CODE_VA + length);
+                assert(result.memory_address == target && result.memory_width == 8);
+                assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+                assert((state.rflags & ~undefined) == (fixed | UINT64_C(0x40) | old_bit));
+                assert(state.defined_flags == (CMP_CF | CMP_ZF | CMP_DF));
+                if (prefix == 3) before[pos / PAGE][pos % PAGE] |= mask;
+                else before[pos / PAGE][pos % PAGE] &= (uint8_t)~mask;
+                assert(!memcmp(fixture.data, before, sizeof before));
             }
         }
     }
@@ -7054,7 +7076,8 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_bt_immediate(mode);
     verify_system_register_bt_register_qword(mode);
     verify_system_register_bts_immediate(mode);
-    verify_system_memory_bit_immediate(mode);
+    verify_system_memory_bit_immediate(mode, 0);
+    verify_system_memory_bit_immediate(mode, 1);
     verify_system_locked_bts_immediate(mode);
     verify_system_locked_qword_memory_add_full_immediate(mode);
     verify_system_gs_dword_register_or(mode);
@@ -7064,9 +7087,12 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_single_shifts(mode);
     verify_system_dword_memory_and_full_immediate(mode);
     verify_system_dword_memory_or_full_immediate(mode);
-    verify_system_btr_immediate_failures(mode);
+    for (unsigned prefix = 0; prefix < 4; ++prefix)
+        verify_system_btr_immediate_failures(mode, prefix);
     verify_system_carry_arithmetic(mode);
-    verify_system_memory_bit_register(mode);
+    verify_system_memory_bit_register(mode, 0);
+    verify_system_memory_bit_register(mode, 0x64);
+    verify_system_memory_bit_register(mode, 0x65);
     verify_system_register_imul(mode);
     verify_system_accumulator_pair_sign_extension(mode);
     verify_system_accumulator_widening(mode);

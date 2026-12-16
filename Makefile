@@ -230,7 +230,7 @@ $(BUILD_DIR)/ld16-map: tests/linux_direct16_virt_map_regression.c tools/exoboot/
 .PHONY: check-linux-direct16-session
 check-linux-direct16-session: $(BUILD_DIR)/aarch64/ld16-session $(BUILD_DIR)/ld16-map
 	"$(BUILD_DIR)/ld16-map"
-	$(PYTHON) -B -c "import sys,pathlib;sys.path.insert(0,'tests');from linux_replay_cli import image;pathlib.Path(sys.argv[1]).write_bytes(image())" "$(BUILD_DIR)/ld16-test-kernel"
+	$(PYTHON) -B -c "import sys,pathlib;sys.path.insert(0,'tests');from linux_replay_cli import image;pathlib.Path(sys.argv[1]).write_bytes(image(bit_rmw=True))" "$(BUILD_DIR)/ld16-test-kernel"
 	$(QEMU_AARCH64) -cpu cortex-a57 "$<" "$(BUILD_DIR)/ld16-test-kernel"
 
 .PHONY: linux-direct16-runtime
