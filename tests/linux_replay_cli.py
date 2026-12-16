@@ -196,11 +196,11 @@ def main():
         def rtc_write(index, value):
             return bytes((0xb0, index, 0xe6, 0x70, 0xb0, value, 0xe6, 0x71))
 
-        def rtc_guest(ops, expected=b"", fault_port=None):
-            rtc = image()
+        def io_guest(ops, expected=b"", fault_port=None):
+            guest = image()
             code = bytes.fromhex("ba f8 03 00 00") + ops + b"\xf4"
-            rtc[3072:3072 + len(code)] = code
-            kernel.write_bytes(rtc)
+            guest[3072:3072 + len(code)] = code
+            kernel.write_bytes(guest)
             result = subprocess.run(base, capture_output=True, timeout=30)
             assert result.returncode == 3 and result.stdout == expected, result
             if fault_port is None:
@@ -210,27 +210,41 @@ def main():
                 assert f"port={fault_port:04x}".encode() in result.stderr, result
 
         # 2024-01-01 Monday, midnight in 24-hour BCD, status A-D, century.
-        rtc_guest(rtc_read(0x80, *range(1, 0x0e), 0x32),
-                  bytes.fromhex("00 00 00 00 00 00 02 01 01 24 26 02 00 80 20"))
+        io_guest(rtc_read(0x80, *range(1, 0x0e), 0x32),
+                 bytes.fromhex("00 00 00 00 00 00 02 01 01 24 26 02 00 80 20"))
         # Bit 7 controls NMI masking and must never become an address bit.
         # A byte OUT to the legacy delay port must preserve the index latch.
-        rtc_guest(rtc_write(0xff, 0xa5) + bytes.fromhex("e6 ed e4 71 ee")
-                  + rtc_read(0x7f) + rtc_write(0x7f, 0x5a) + rtc_read(0xff),
-                  bytes.fromhex("a5 a5 5a"))
+        io_guest(rtc_write(0xff, 0xa5) + bytes.fromhex("e6 ed e4 71 ee")
+                 + rtc_read(0x7f) + rtc_write(0x7f, 0x5a) + rtc_read(0xff),
+                 bytes.fromhex("a5 a5 5a"))
         # Reprogram the controls, set the clock under SET, then release SET.
-        rtc_guest((rtc_write(0x0a, 0x26) + rtc_write(0x0b, 0x02)) * 2
-                  + rtc_read(0x0a, 0x0b) + rtc_write(0x8b, 0x82) + rtc_read(0x0b)
-                  + rtc_write(0x00, 0x56) + rtc_write(0x02, 0x34) + rtc_write(0x04, 0x12)
-                  + rtc_read(0x00, 0x02, 0x04) + rtc_write(0x0b, 0x02)
-                  + rtc_read(0x0b, 0x80, 0x82, 0x84),
-                  bytes.fromhex("26 02 82 56 34 12 02 56 34 12"))
+        io_guest((rtc_write(0x0a, 0x26) + rtc_write(0x0b, 0x02)) * 2
+                 + rtc_read(0x0a, 0x0b) + rtc_write(0x8b, 0x82) + rtc_read(0x0b)
+                 + rtc_write(0x00, 0x56) + rtc_write(0x02, 0x34) + rtc_write(0x04, 0x12)
+                 + rtc_read(0x00, 0x02, 0x04) + rtc_write(0x0b, 0x02)
+                 + rtc_read(0x0b, 0x80, 0x82, 0x84),
+                 bytes.fromhex("26 02 82 56 34 12 02 56 34 12"))
         for port, op in (
                 (0x70, "e4 70"), (0x70, "66 e7 70"), (0x70, "e7 70"),
                 (0x71, "66 e5 71"), (0x71, "e5 71"), (0x71, "66 e7 71"),
                 (0x71, "e7 71"), (0xed, "e4 ed"), (0xed, "66 e7 ed")):
-            rtc_guest(bytes.fromhex(op), fault_port=port)
+            io_guest(bytes.fromhex(op), fault_port=port)
         # SET inhibits updates. It is not a write-enable latch.
-        rtc_guest(rtc_write(0x00, 0x12) + rtc_read(0x00), b"\x12")
+        io_guest(rtc_write(0x00, 0x12) + rtc_read(0x00), b"\x12")
+        # Only the byte read back and retransmitted after leaving loopback
+        # belongs to the external console. A leaked THR write yields Q NUL.
+        io_guest(bytes.fromhex("ba fc 03 00 00 b0 10 ee ba f8 03 00 00 b0 51 ee "
+                               "ec 88 c3 ba fc 03 00 00 31 c0 ee ba f8 03 00 00 88 d8 ee"),
+                 b"Q")
+        # The absent Super I/O ignores byte writes and reads back 0xff.
+        # IN/OUT with an immediate port leaves DX pointing at COM1.
+        for port in (0x2e, 0x2f, 0x4e, 0x4f):
+            io_guest(bytes((0xb0, 0x87, 0xe6, port, 0xe4, port, 0xee)), b"\xff")
+            for op in (b"\x66\xe5", b"\x66\xe7", b"\xe5", b"\xe7"):
+                io_guest(op + bytes((port,)), fault_port=port)
+        for port in (0x2d, 0x30, 0x4d, 0x50):
+            for op in (0xe4, 0xe6):
+                io_guest(bytes((op, port)), fault_port=port)
         # PCI configuration address latch, absent vendor/device, ignored writes.
         pci = image()
         code = bytes.fromhex(

@@ -318,7 +318,7 @@ $(BUILD_DIR)/x64-pic-pit: tests/x64_pic_pit_regression.c $(X64_LEGACY_IRQ) $(HEA
 $(BUILD_DIR)/x64-rtc: tests/x64_rtc_regression.c $(X64_RTC) source/x64_pic8259.c $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/x64-pit-hlt-wake: tests/x64_pit_hlt_wake_regression.c tools/linux/replay_clock.h tools/linux/replay_budget.h $(X64_TEST) $(X64_LEGACY_IRQ) $(X64_RTC) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/x64-pit-hlt-wake: tests/x64_pit_hlt_wake_regression.c tools/linux/replay_clock.h tools/linux/replay_budget.h $(X64_TEST) $(X64_LEGACY_IRQ) $(X64_RTC) $(X64_UART) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-uart16550: tests/x64_uart16550_regression.c $(X64_UART) $(HEADERS) | $(BUILD_DIR)
@@ -699,7 +699,7 @@ $(BUILD_DIR)/aarch64/x64-pic-pit: tests/x64_pic_pit_regression.c $(X64_LEGACY_IR
 $(BUILD_DIR)/aarch64/x64-rtc: tests/x64_rtc_regression.c $(X64_RTC) source/x64_pic8259.c $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/aarch64/x64-pit-hlt-wake: tests/x64_pit_hlt_wake_regression.c tools/linux/replay_clock.h tools/linux/replay_budget.h $(X64_TEST) $(X64_LEGACY_IRQ) $(X64_RTC) $(HEADERS) | $(BUILD_DIR)/aarch64
+$(BUILD_DIR)/aarch64/x64-pit-hlt-wake: tests/x64_pit_hlt_wake_regression.c tools/linux/replay_clock.h tools/linux/replay_budget.h $(X64_TEST) $(X64_LEGACY_IRQ) $(X64_RTC) $(X64_UART) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-uart16550: tests/x64_uart16550_regression.c $(X64_UART) $(HEADERS) | $(BUILD_DIR)/aarch64

@@ -81,7 +81,7 @@ static void show_progress(void *context, uint64_t total, uint64_t calls, uint64_
  * consumed RBR. Neither EOF nor an idle host console stalls guest time. */
 static int receive_input(SkrX64Uart16550 *uart, void *opaque) {
     int *active = opaque;
-    if (!*active || uart->rx_ready) return 1;
+    if (!*active || uart->rx_ready || (uart->mcr & SKR_X64_UART16550_LOOP)) return 1;
     struct pollfd input = {.fd = STDIN_FILENO, .events = POLLIN};
     int ready = poll(&input, 1, 0);
     if (ready < 0) return errno == EINTR;
@@ -302,7 +302,9 @@ int main(int argc, char **argv) {
             accounting_fault ? "runner accounting fault" :
             skr_x64_run_status_name(status), state.rip, total, result.stop_opcode,
             result.memory_address, (unsigned)result.port_io_port, calls, state.registers[1]);
-    if (idle.pending_wakes || idle.pit_wakes || idle.rtc_wakes)
+    if (idle.uart_wakes)
+        fprintf(stderr, "hlt uart-wakes=%" PRIu64 "\n", idle.uart_wakes);
+    if (idle.pending_wakes || idle.pit_wakes || idle.rtc_wakes || idle.uart_wakes)
         fprintf(stderr, "hlt pending-wakes=%" PRIu64 " pit-wakes=%" PRIu64
                         " rtc-wakes=%" PRIu64 " idle-ticks=%" PRIu64 "\n",
                 idle.pending_wakes, idle.pit_wakes, idle.rtc_wakes, idle.ticks);

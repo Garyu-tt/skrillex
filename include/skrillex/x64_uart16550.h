@@ -14,6 +14,9 @@ extern "C" {
 #define SKR_X64_UART16550_COM1_BASE UINT16_C(0x3f8)
 #define SKR_X64_UART16550_COM1_IRQ 4u
 #define SKR_X64_UART16550_PORT_COUNT 8u
+#define SKR_X64_UART16550_FIFO_SIZE 16u
+#define SKR_X64_UART16550_LOOP 0x10u
+#define SKR_X64_UART16550_TICK_HZ 1193182u
 
 typedef struct SkrX64Uart16550 {
     uint8_t ier;
@@ -29,8 +32,11 @@ typedef struct SkrX64Uart16550 {
     uint64_t tx_total;
     uint64_t tx_dropped;
     uint8_t msr; /* Caller-supplied static modem inputs in bits 4..7. */
-    uint8_t rx_byte;
-    uint8_t rx_ready;
+    uint8_t msr_delta;
+    uint8_t rx_fifo[SKR_X64_UART16550_FIFO_SIZE];
+    uint8_t rx_head;
+    uint8_t rx_ready; /* Unread count, zero when empty. */
+    uint32_t rx_idle;
     uint8_t rx_overrun;
     uint8_t thre_pending;
     uint8_t irq_level;
@@ -57,15 +63,18 @@ void skr_x64_uart16550_connect_irq(SkrX64Uart16550 *uart,
                                   void *context);
 
 /*
- * Offer one terminal byte. A full RBR preserves the unread byte, latches OE
- * until an LSR read and returns zero. A caller providing flow control can
- * wait for rx_ready to clear. FCR controls FIFO identification and receiver
- * reset. This synchronous profile has one receive slot and no FIFO timing.
+ * Offer one terminal byte. Loopback disconnects the external input. A full
+ * receive buffer preserves unread bytes and latches OE until an LSR read.
+ * Capacity is one byte with FIFOs off and 16 with FCR bit 0 set.
  */
 int skr_x64_uart16550_receive(SkrX64Uart16550 *uart, uint8_t byte);
 
+/* Same deterministic input clock as the PIT. Zero means no pending wake. */
+void skr_x64_uart16550_advance(SkrX64Uart16550 *uart, uint64_t ticks);
+uint64_t skr_x64_uart16550_deadline(const SkrX64Uart16550 *uart);
+
 /*
- * Exact byte-wide COM1 port bus. THR writes append to the bounded transcript;
+ * Byte-wide COM1 bus. THR drains synchronously to the terminal or loopback.
  * LSR always advertises THR empty and transmitter empty. An IIR read clears
  * THRE only when it is the identified source. Reading RBR consumes one byte.
  * Invalid owned-port transactions fault without changing device or buffer.

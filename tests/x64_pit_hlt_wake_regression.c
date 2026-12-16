@@ -85,7 +85,7 @@ static SkrMachineStatus port_io(void *context, uint16_t port,
 
 static int wake(Fixture *f) {
     return skr_linux_replay_wake(&f->platform.pit, &f->platform.pic,
-                                 &f->state, &f->platform.idle, NULL);
+                                 &f->state, &f->platform.idle, NULL, NULL);
 }
 
 static void init_fixture(Fixture *f, int enable_interrupts,
@@ -227,6 +227,114 @@ static void pending_pic_precedes_next_deadline(SkrX64RunMode mode) {
     assert(fixture.platform.retired == 7 && fixture.state.tsc == 17);
 }
 
+typedef struct SerialLine {
+    SkrX64Pic8259 *pic;
+    unsigned changes;
+} SerialLine;
+
+static void serial_irq(void *context, unsigned level) {
+    SerialLine *line = context;
+    ++line->changes;
+    assert(skr_x64_pic8259_set_irq(line->pic, SKR_X64_UART16550_COM1_IRQ, level));
+}
+
+static uint8_t serial_access(SkrX64Uart16550 *uart, unsigned reg,
+                             unsigned write, uint32_t value) {
+    assert(skr_x64_uart16550_port_io(uart, SKR_X64_UART16550_COM1_BASE + reg,
+                                      1, write, &value) == SKR_MACHINE_OK);
+    return (uint8_t)value;
+}
+
+static void arm_serial(SkrX64Uart16550 *uart, SerialLine *line) {
+    assert(skr_x64_uart16550_init(uart, NULL, 0));
+    skr_x64_uart16550_connect_irq(uart, serial_irq, line);
+    serial_access(uart, 3, 1, 0x83); /* DLAB, 8N1 */
+    serial_access(uart, 0, 1, 1);
+    serial_access(uart, 1, 1, 0);
+    serial_access(uart, 3, 1, 3);
+    serial_access(uart, 2, 1, 0x41); /* FIFO trigger at four bytes */
+    serial_access(uart, 1, 1, 1);
+    serial_access(uart, 4, 1, 8);
+    assert(skr_x64_uart16550_receive(uart, 0x5a));
+    assert(!uart->irq_level && skr_x64_uart16550_deadline(uart) == 415);
+    line->changes = 0;
+}
+
+static void serial_timeout_wakes_hlt(SkrX64RunMode mode) {
+    init_fixture(&fixture, 1, 0, 0xef);
+    const unsigned vector = IRQ_VECTOR + SKR_X64_UART16550_COM1_IRQ;
+    memcpy(fixture.ram + IDT + vector * 16, fixture.ram + IDT + IRQ_VECTOR * 16, 16);
+    fixture.system.idt.limit = vector * 16 + 15;
+    SkrX64RunResult result;
+    assert(run(&fixture, 16, mode, &result) == SKR_X64_RUN_HALTED);
+    Platform *p = &fixture.platform;
+    SerialLine line = {&p->pic, 0};
+    SkrX64Uart16550 uart;
+    arm_serial(&uart, &line);
+    assert(skr_linux_replay_wake(&p->pit, &p->pic, &fixture.state, &p->idle, NULL, &uart));
+    assert(fixture.state.halted && fixture.state.tsc == 12 + 415 && p->retired == 2);
+    assert(p->idle.ticks == 415 && p->idle.uart_wakes == 1 && !p->pic.accepted);
+    assert(line.changes == 1 && uart.irq_level && serial_access(&uart, 2, 0, 0) == 0xcc);
+    assert(run(&fixture, 16, mode, &result) == SKR_X64_RUN_HALTED);
+    assert(result.interrupt_entries == 1 && result.interrupt_returns == 1 &&
+           result.interrupt_vector == vector && p->pic.accepted == 1);
+    assert(uart.set_irq == serial_irq && uart.irq_context == &line);
+    assert(serial_access(&uart, 0, 0, 0) == 0x5a && line.changes == 2);
+    assert(!(p->pic.line_level & 0x10) && !skr_x64_uart16550_deadline(&uart));
+}
+
+static void serial_deadline_priority(void) {
+    /* PIT first, then RX timeout, then the RTC periodic interrupt.
+     * Equal PIT/RX deadlines still use the PIC's mask and priority. */
+    static const struct {
+        uint8_t mask;
+        unsigned pit, ticks, vector;
+    } cases[] = {
+        {0xff, 20, 0, 0},      /* all masked */
+        {0xea, 20, 20, 0x20},  /* all enabled */
+        {0xeb, 20, 415, 0x24}, /* masked PIT */
+        {0xfb, 20, 1166, 0x28},/* masked PIT and UART */
+        {0xea, 415, 415, 0x20},
+        {0xeb, 415, 415, 0x24},
+        {0xea, 500, 415, 0x24}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        SkrX64Pic8259 pic;
+        program_pic(&pic, cases[i].mask);
+        pic_write(&pic, SKR_X64_PIC8259_SLAVE_DATA, 0xfe);
+        SkrX64Pit8254 pit;
+        skr_x64_pit8254_init(&pit);
+        program_pit0(&pit, cases[i].pit, 0);
+        SkrX64Rtc rtc;
+        skr_x64_rtc_init(&rtc);
+        rtc.ram[0x0b] |= 0x40; /* enable IRQ8 at the default 1024 Hz */
+        skr_x64_rtc_advance(&rtc, &pic, 0);
+        assert(skr_x64_rtc_deadline(&rtc) == 1166);
+        SkrX64Uart16550 uart;
+        SerialLine line = {&pic, 0};
+        arm_serial(&uart, &line);
+        SkrX64SystemState state = {.halted = 1, .rflags = SKR_X64_INTERRUPT_RFLAGS_IF};
+        SkrLinuxReplayIdle idle = {0};
+        const unsigned ticks = cases[i].ticks;
+        assert(skr_linux_replay_wake(&pit, &pic, &state, &idle, &rtc, &uart) == !!ticks);
+        assert(state.halted && state.tsc == ticks && idle.ticks == ticks);
+        assert(!pic.accepted && rtc.pic == &pic && rtc.phase == ticks);
+        assert(uart.set_irq == serial_irq && uart.irq_context == &line);
+        assert(line.changes == (ticks >= 415) && uart.irq_level == (ticks >= 415));
+        assert(skr_x64_uart16550_deadline(&uart) == (ticks < 415 ? 415 - ticks : 0));
+        assert(idle.pit_wakes == (cases[i].vector == 0x20));
+        assert(idle.uart_wakes == (cases[i].vector == 0x24));
+        assert(idle.rtc_wakes == (cases[i].vector == 0x28));
+        uint8_t vector;
+        if (ticks) {
+            assert(skr_x64_pic8259_peek(&pic, &vector) && vector == cases[i].vector);
+        } else {
+            assert(pit.counter == cases[i].pit && !pic.line_level &&
+                   !pic.master.irr && !pic.slave.irr);
+        }
+    }
+}
+
 static void pending_one_shot(SkrX64RunMode mode) {
     init_fixture(&fixture, 1, 0, 0xfe);
     program_pit0(&fixture.platform.pit, 2, 0);
@@ -301,6 +409,7 @@ static void verify(SkrX64RunMode mode) {
     masked_irq_does_not_spin(mode);
     disabled_or_unarmed_does_not_advance(mode);
     pending_pic_precedes_next_deadline(mode);
+    serial_timeout_wakes_hlt(mode);
     pending_one_shot(mode);
     in_service_does_not_advance(mode);
     wrmsr_does_not_rebase_pit(mode);
@@ -308,6 +417,7 @@ static void verify(SkrX64RunMode mode) {
 
 int main(void) {
     accounting_refusal_keeps_clock();
+    serial_deadline_priority();
     verify(SKR_X64_RUN_REFERENCE);
     puts("AMD64 PIT0/PIC IRQ0 deterministic HLT wake: PASS");
     puts("Reference WRMSR/TSC, pending IRQ0/4, blocked and periodic PIT wake: PASS");

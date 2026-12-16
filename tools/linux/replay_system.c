@@ -31,8 +31,10 @@ static SkrMachineStatus ports(void *opaque, uint16_t port, unsigned width,
         if (!write) *value = 0xff;
         return SKR_MACHINE_OK;
     }
-    /* No legacy UARTs other than COM1 in the diagnostic machine. */
-    if (width == 1 && ((port >= 0x2f8 && port <= 0x2ff) ||
+    /* Absent Super I/O index/data pairs and COM2-4 float on byte reads. */
+    if (width == 1 && (port == 0x2e || port == 0x2f ||
+                       port == 0x4e || port == 0x4f ||
+                       (port >= 0x2f8 && port <= 0x2ff) ||
                        (port >= 0x3e8 && port <= 0x3ef) ||
                        (port >= 0x2e8 && port <= 0x2ef))) {
         if (!write) *value = 0xff;
@@ -154,6 +156,7 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
             break;
         }
         skr_x64_rtc_advance(&serial->rtc, &serial->pic, result.instructions);
+        skr_x64_uart16550_advance(&serial->uart, result.instructions);
         if (skr_linux_replay_progress_due(previous_progress, total,
                                           progress_interval)) {
             if (config->progress)
@@ -161,7 +164,8 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
             previous_progress = total;
         }
         if (status == SKR_X64_RUN_HALTED && calls < max_calls && total < budget &&
-            skr_linux_replay_wake(&serial->pit, &serial->pic, &state, &idle, &serial->rtc))
+            skr_linux_replay_wake(&serial->pit, &serial->pic, &state, &idle, &serial->rtc,
+                                  &serial->uart))
             continue;
         if (status == SKR_X64_RUN_BUDGET_EXHAUSTED && total < budget) {
             if (result.instructions ||
