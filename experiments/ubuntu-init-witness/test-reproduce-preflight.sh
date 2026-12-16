@@ -280,6 +280,8 @@ printf 'PASS: stale filesystem monitor refusal, no hook execution and three clea
 
 # A weakened stat cache can hide a same-size edit with a restored mtime.
 control
+# Fixture setup must populate the stat cache explicitly: preflight no longer refreshes it.
+git -C "$src" update-index --refresh
 git -C "$src" config core.trustctime false
 git -C "$src" config core.checkStat minimal
 cp -p "$src/tracked" "$work/tracked-stamp"
@@ -304,6 +306,7 @@ printf 'PASS: weakened stat-cache refusal and three clean controls\n'
 
 # Compose stat-cache and monitor defenses; neither may mask the other.
 control
+git -C "$src" update-index --refresh
 hook=$work/combined-monitor
 cat > "$hook" <<'HOOK'
 #!/bin/sh
