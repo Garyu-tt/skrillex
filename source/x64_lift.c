@@ -473,10 +473,9 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
     if (opcode == 0x00 && !operand16 && !repeat && !rex &&
-        source_segment == SKR_X64_ADDRESS_FLAT) {
-        if (position == size) goto incomplete;
-        const unsigned modrm=code[position++];
-        if (modrm!=0x2du) return decoded; /* VERW [RIP+disp32]. */
+        source_segment == SKR_X64_ADDRESS_FLAT &&
+        position < size && code[position] == 0x2du) {
+        const unsigned modrm=code[position++]; /* VERW [RIP+disp32]. */
         if (!decode_memory_address(code,size,&position,modrm,0,pc,0,&decoded.address))
             goto incomplete;
         decoded.opcode=SKR_X64_SYSTEM_VERW_MEMORY;
