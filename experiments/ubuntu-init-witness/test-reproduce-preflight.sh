@@ -934,3 +934,27 @@ for mode in 100755 120000; do
     control
 done
 printf 'PASS: staged mode and type changes refused, preserved and clean retry\n'
+
+# Staged changes must remain visible even with both local mode preferences disabled.
+git -C "$src" config --local core.filemode false
+git -C "$src" config --local core.symlinks false
+control
+for mode in 100755 120000; do
+    blob=$(git -C "$src" rev-parse HEAD:tracked)
+    git -C "$src" update-index --cacheinfo "$mode,$blob,tracked"
+    before=$(git -C "$src" ls-files --stage -- tracked)
+    [ "${before%% *}" = "$mode" ]
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    [ "$(git -C "$src" ls-files --stage -- tracked)" = "$before" ]
+    [ ! -x "$src/tracked" ]
+    [ ! -L "$src/tracked" ]
+    [ "$(cat "$src/tracked")" = original ]
+    [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+    [ "$(git -C "$src" config --local --get core.filemode)" = false ]
+    [ "$(git -C "$src" config --local --get core.symlinks)" = false ]
+    git -C "$src" reset -q HEAD -- tracked
+    control
+done
+git -C "$src" config --local core.filemode true
+git -C "$src" config --local --unset core.symlinks
+printf 'PASS: two staged mode/type refusals under weak preferences and three clean controls\n'
