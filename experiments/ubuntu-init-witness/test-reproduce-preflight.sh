@@ -1254,11 +1254,9 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
                 [ "$rc" -eq 1 ]
                 [ -f "$result/serial.log" ]
                 [ ! -s "$result/serial.log" ]
+                [ -s "$result/replay.log" ]
                 if [ "$artifact" = empty-executable ]; then
-                    [ -f "$result/replay.log" ]
-                    [ ! -s "$result/replay.log" ]
-                else
-                    [ -s "$result/replay.log" ]
+                    grep -Fxq 'Replay build artifact must not be empty' "$result/replay.log"
                 fi
                 if [ "$artifact" = linked-executable ]; then
                     grep -Fxq 'Replay build artifact must not be a symbolic link' "$result/replay.log"
