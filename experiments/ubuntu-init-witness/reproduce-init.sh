@@ -18,7 +18,7 @@ src=${src%??}
 inputs=$(CDPATH= cd -- "$2" && pwd -P && printf .)
 inputs=${inputs%??}
 # Preserve trailing newline bytes in the canonical checkpoint path.
-snapshot=$(realpath -e -- "$3" && printf .)
+snapshot=$(realpath -e -- "$3" 2>/dev/null && printf .) || { echo 'Checkpoint path could not be resolved' >&2; exit 3; }
 snapshot=${snapshot%??}
 out=$(realpath -m -- "$4" && printf .)
 out=${out%??}
