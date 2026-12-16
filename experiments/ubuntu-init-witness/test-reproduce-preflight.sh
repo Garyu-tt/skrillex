@@ -8,8 +8,9 @@ src=$work/source
 inputs=$work/inputs
 mkdir -p "$src/evidence" "$inputs"
 printf 'fixture\n' > "$inputs/bzImage"
+printf 'initramfs\n' > "$inputs/initramfs.gz"
 printf 'snapshot\n' > "$work/snapshot"
-(cd "$inputs"; sha256sum bzImage) > "$src/evidence/INPUT-SHA256SUMS"
+(cd "$inputs"; sha256sum bzImage initramfs.gz) > "$src/evidence/INPUT-SHA256SUMS"
 sha256sum "$work/snapshot" > "$src/evidence/CHECKPOINT-SHA256SUMS"
 printf 'ignored.o\n' > "$src/.gitignore"
 printf 'original\n' > "$src/tracked"
@@ -701,3 +702,73 @@ for kind in direct chain; do
     fi
 done
 printf 'PASS: two directory alias refusals and two identical-argument retries\n'
+
+# Both guest inputs must be regular files before digesting. Bound the negative
+# invocation so a regression to reading a FIFO fails rather than hanging CI.
+for input in bzImage initramfs.gz; do
+    mv -- "$inputs/$input" "$work/original-$input"
+    for kind in fifo directory missing linked-fifo; do
+        case "$kind" in
+            fifo) mkfifo "$inputs/$input";;
+            directory) mkdir "$inputs/$input";;
+            linked-fifo) mkfifo "$work/target-$input"; ln -s "$work/target-$input" "$inputs/$input";;
+        esac
+        rc=0
+        timeout 10 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -eq 3 ]
+        grep -Fxq "Input must be a regular file: $input" "$work/stderr"
+        [ ! -e "$work/results" ]
+        case "$kind" in
+            fifo) [ -p "$inputs/$input" ]; rm -- "$inputs/$input";;
+            directory) [ -d "$inputs/$input" ]; rmdir "$inputs/$input";;
+            missing) [ ! -e "$inputs/$input" ];;
+            linked-fifo) [ -L "$inputs/$input" ]; [ -p "$work/target-$input" ]; rm -- "$inputs/$input" "$work/target-$input";;
+        esac
+        cp -- "$work/original-$input" "$inputs/$input"
+        control
+        cmp "$work/original-$input" "$inputs/$input"
+        rm -- "$inputs/$input"
+    done
+    ln -s "$work/original-$input" "$inputs/$input"
+    control
+    [ -L "$inputs/$input" ]
+    rm -- "$inputs/$input"
+    mv -- "$work/original-$input" "$inputs/$input"
+done
+printf 'PASS: eight nonregular guest input refusals, eight retries and two regular symlink controls\n'
+
+
+# Guest input aliases must retain their identity on refusal and same-path retry.
+for input in bzImage initramfs.gz; do
+    original=$work/link-original-$input
+    target=$work/link-target-$input
+    alias=$inputs/$input
+    mv -- "$alias" "$original"
+    ln -s "$target" "$alias"
+    for kind in dangling directory loop; do
+        case "$kind" in
+            directory) mkdir "$target"; printf 'keep\n' > "$target/sentinel";;
+            loop) ln -s "$alias" "$target";;
+        esac
+        rc=0
+        timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -eq 3 ]
+        grep -Fxq "Input must be a regular file: $input" "$work/stderr"
+        [ ! -e "$work/results" ]
+        [ -L "$alias" ]
+        [ "$(readlink "$alias")" = "$target" ]
+        case "$kind" in
+            dangling) [ ! -e "$target" ]; [ ! -L "$target" ];;
+            directory) [ "$(cat "$target/sentinel")" = keep ]; rm -- "$target/sentinel"; rmdir "$target";;
+            loop) [ -L "$target" ]; [ "$(readlink "$target")" = "$alias" ]; rm -- "$target";;
+        esac
+        cp -- "$original" "$target"
+        control
+        cmp "$original" "$target"
+        [ "$(readlink "$alias")" = "$target" ]
+        rm -- "$target"
+    done
+    rm -- "$alias"
+    mv -- "$original" "$alias"
+done
+printf 'PASS: six guest input alias refusals and six identical-argument retries\n'
