@@ -1190,7 +1190,8 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
             (cd "$result"; sha256sum -c RESULT-SHA256SUMS)
         else
             [ "$rc" -eq 2 ]
-            [ ! -e "$result/serial.log" ] && [ ! -e "$result/replay.log" ]
+            [ ! -e "$result/serial.log" ]
+            [ ! -e "$result/replay.log" ]
             [ ! -e "$result/RESULT-SHA256SUMS" ]
             if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi
         fi
