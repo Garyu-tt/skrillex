@@ -211,3 +211,18 @@ git -C "$src" replace -d "$pin"
 git -C "$src" reset --hard "$pin" >/dev/null
 control
 printf 'PASS: Git replacement refusal and two clean controls\n'
+
+# A local core.filemode=false must not hide a changed executable bit.
+control
+git -C "$src" config core.filemode false
+chmod +x "$src/tracked"
+[ -z "$(git -C "$src" status --porcelain)" ]
+refuse "$src" 'Source digest mismatch'
+[ -x "$src/tracked" ]
+[ "$(cat "$src/tracked")" = original ]
+[ "$(git -C "$src" config core.filemode)" = false ]
+chmod -x "$src/tracked"
+control
+git -C "$src" config core.filemode true
+control
+printf 'PASS: executable mode refusal and three clean controls\n'
