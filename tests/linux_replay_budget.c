@@ -35,6 +35,17 @@ int main(void)
     assert(skr_linux_replay_progress_due(UINT64_MAX - 4, UINT64_MAX, 4));
     assert(!skr_linux_replay_progress_due(0, UINT64_MAX, 0));
 
+    /* Offset-domain oracle avoids overflow in the expected result. */
+    const uint64_t bases[] = {0, UINT64_C(2147483640), UINT64_C(3101022420), UINT64_MAX - 31};
+    for (size_t b = 0; b < sizeof bases / sizeof bases[0]; ++b)
+        for (unsigned p = 0; p < 32; ++p)
+            for (unsigned c = 0; c < 32; ++c)
+                for (unsigned i = 0; i < 34; ++i) {
+                    const int expected = i != 0 && c >= p && c - p >= i;
+                    assert(!!skr_linux_replay_progress_due(bases[b] + p,
+                           bases[b] + c, i) == expected);
+                }
+
     puts("Linux replay 64-bit bounds and checked accounting: PASS");
     return 0;
 }
