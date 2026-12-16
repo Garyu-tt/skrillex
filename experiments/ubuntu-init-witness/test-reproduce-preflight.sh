@@ -68,6 +68,32 @@ for corruption in truncated signature; do
     cmp "$src/.git/index" "$work/valid-index"
 done
 printf 'PASS: corrupt index refusals preserve bytes and permit clean retries\n'
+# A status command failure must also be classified before reserving results.
+mkdir "$work/status-shim"
+real_git=$(command -v git)
+cat > "$work/status-shim/git" <<'SH'
+#!/bin/sh
+for arg do
+    if [ "$arg" = status ]; then
+        printf 'injected status failure\n' >&2
+        exit 128
+    fi
+done
+exec "$WITNESS_REAL_GIT" "$@"
+SH
+chmod +x "$work/status-shim/git"
+cp "$src/.git/index" "$work/status-index-before"
+(
+    export PATH="$work/status-shim:$PATH" WITNESS_REAL_GIT="$real_git"
+    refuse "$src" 'Source status could not be read'
+    grep -Fq 'injected status failure' "$work/stderr"
+)
+require_absent "$work/results"
+cmp "$src/.git/index" "$work/status-index-before"
+[ "$(cat "$src/tracked")" = original ]
+control
+cmp "$src/.git/index" "$work/status-index-before"
+printf 'PASS: status read failure preserves source and permits clean retry\n'
 # Even unchanged bytes with stale stat metadata must not cause Git to
 # rewrite the caller's index during successful or refused preflight.
 for kind in clean untracked ignored.o; do
