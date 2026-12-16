@@ -1180,6 +1180,11 @@ SH
         printf 'trace\n' | cmp - "$result/replay.log"
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
+        # An AND-list alone is not fail-fast under set -e. Reject any final
+        # manifest entry on every failed outcome, including dangling links.
+        if [ "$outcome" != success ]; then
+            [ ! -e "$result/RESULT-SHA256SUMS" ] && [ ! -L "$result/RESULT-SHA256SUMS" ] || exit 1
+        fi
         case "$outcome" in
             exit*) [ "$rc" -eq 1 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
             verifier) [ "$rc" -eq 9 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
@@ -1187,7 +1192,6 @@ SH
             hash-error) [ "$rc" -eq 9 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; grep -Fxq SYNTHETIC_MANIFEST_HASH_FAILURE "$lifecycle/stderr";;
             mktemp-error|mv-error)
                 [ "$rc" -eq 9 ]
-                [ ! -e "$result/RESULT-SHA256SUMS" ] && [ ! -L "$result/RESULT-SHA256SUMS" ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 case "$outcome" in
                     mktemp-error) grep -Fxq SYNTHETIC_MANIFEST_MKTEMP_FAILURE "$lifecycle/stderr";;
