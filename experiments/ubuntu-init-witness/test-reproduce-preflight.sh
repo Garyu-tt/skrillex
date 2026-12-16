@@ -1164,7 +1164,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
     printf '%s\n\t%s\n\t%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_BUILD_FAILURE' '@false' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
     git -C "$source" init -q
     printf '%s\n' '.IGNORE:' '$(info SYNTHETIC_FOREIGN_MAKEFILE)' > "$lifecycle/foreign.mk"
-    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags dry-run-makeflags dry-run-gnumakeflags foreign-makefile recovery; do
+    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags dry-run-makeflags dry-run-gnumakeflags foreign-makefile eval-makeflags eval-gnumakeflags recovery; do
         if [ "$outcome" = recovery ]; then
             sed -i '/@false$/d' "$source/Makefile"
         fi
@@ -1186,6 +1186,8 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
                 dry-run-makeflags) export MAKEFLAGS=-n;;
                 dry-run-gnumakeflags) export GNUMAKEFLAGS=--just-print;;
                 foreign-makefile) export MAKEFILES="$lifecycle/foreign.mk";;
+                eval-makeflags) export MAKEFLAGS='--eval=.IGNORE:';;
+                eval-gnumakeflags) export GNUMAKEFLAGS='--eval=.IGNORE:';;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
@@ -1206,4 +1208,4 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         fi
     done
 )
-printf 'PASS: eleven build-error refusals and one successful synthetic control\n'
+printf 'PASS: thirteen build-error refusals and one successful synthetic control\n'
