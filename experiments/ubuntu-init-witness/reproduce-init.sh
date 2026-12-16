@@ -79,10 +79,12 @@ for entry in tree.split(b'\0'):
     if digest.hexdigest().encode('ascii') != expected:
         sys.exit(1)
 PY
-git -C "$src" -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default -c core.filemode=true -c core.symlinks=true -c core.autocrlf=false -c core.eol=lf diff --quiet HEAD || { echo 'Source digest mismatch' >&2; exit 4; }
-# A clean tracked diff alone permits stale ignored build objects and untracked sources.
-source_status=$(git -C "$src" -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default -c core.filemode=true -c core.symlinks=true -c core.autocrlf=false -c core.eol=lf -c core.ignoreCase=false status --porcelain=v1 --untracked-files=all --ignored)
-[ -z "$source_status" ] || { echo 'Source checkout must be fresh (including ignored files)' >&2; exit 4; }
+# The raw blob check already verified tracked worktree bytes and modes. Compare the
+# index separately and enumerate all extra paths without invoking clean filters.
+git -C "$src" -c core.fsmonitor=false diff --cached --ita-visible-in-index --quiet --no-ext-diff --no-textconv HEAD || { echo 'Source digest mismatch' >&2; exit 4; }
+# Without exclusion options, ls-files --others includes ignored paths as well.
+source_extras=$(git -C "$src" -c core.fsmonitor=false -c core.ignoreCase=false ls-files --others) || { echo 'Source checkout could not be enumerated' >&2; exit 4; }
+[ -z "$source_extras" ] || { echo 'Source checkout must be fresh (including ignored files)' >&2; exit 4; }
 
 case "$out/" in
     "$src/"*) echo 'Results must be outside the source checkout' >&2; exit 2 ;;

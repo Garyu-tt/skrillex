@@ -870,7 +870,7 @@ git -C "$src" add -- tracked
 git -C "$src" show HEAD:tracked > "$src/tracked"
 git -C "$src" diff --quiet HEAD
 [ "$(git -C "$src" show :tracked)" = staged-only ]
-refuse "$src" 'Source checkout must be fresh (including ignored files)'
+refuse "$src" 'Source digest mismatch'
 [ "$(git -C "$src" show :tracked)" = staged-only ]
 [ "$(cat "$src/tracked")" = original ]
 [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
@@ -906,7 +906,7 @@ printf '0 %s\ttracked\n100644 %s 1\ttracked\n100644 %s 2\ttracked\n100644 %s 3\t
 before=$(git -C "$src" ls-files -u -- tracked)
 [ "$(printf '%s\n' "$before" | wc -l)" -eq 3 ]
 [ "$(cat "$src/tracked")" = original ]
-refuse "$src" 'Source checkout must be fresh (including ignored files)'
+refuse "$src" 'Source digest mismatch'
 [ "$(git -C "$src" ls-files -u -- tracked)" = "$before" ]
 [ "$(cat "$src/tracked")" = original ]
 [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
@@ -924,7 +924,7 @@ for mode in 100755 120000; do
     [ ! -x "$src/tracked" ]
     [ ! -L "$src/tracked" ]
     [ "$(cat "$src/tracked")" = original ]
-    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    refuse "$src" 'Source digest mismatch'
     [ "$(git -C "$src" ls-files --stage -- tracked)" = "$before" ]
     [ ! -x "$src/tracked" ]
     [ ! -L "$src/tracked" ]
@@ -934,3 +934,61 @@ for mode in 100755 120000; do
     control
 done
 printf 'PASS: staged mode and type changes refused, preserved and clean retry\n'
+
+# Raw-byte verification must not subsequently invoke a configured clean filter.
+control
+filter=$work/clean-fixture
+cat > "$filter" <<'HOOK'
+#!/bin/sh
+: > "$0.marker"
+cat
+HOOK
+chmod +x "$filter"
+printf 'tracked filter=fixture\n' > "$src/.git/info/attributes"
+git -C "$src" config filter.fixture.clean "$filter"
+# Force a worktree scan without changing the pinned bytes.
+touch -t 200001010000 "$src/tracked"
+control
+[ ! -e "$filter.marker" ] || { echo 'FAIL: clean filter executed during preflight' >&2; exit 1; }
+# The index can differ while the working bytes exactly match the pinned commit.
+printf 'staged\n' > "$src/tracked"
+git -C "$src" add tracked
+printf 'original\n' > "$src/tracked"
+rm -f "$filter.marker"
+refuse "$src" 'Source digest mismatch'
+[ ! -e "$filter.marker" ]
+[ "$(git -C "$src" show :tracked)" = staged ]
+[ "$(cat "$src/tracked")" = original ]
+git -C "$src" reset -q HEAD -- tracked
+rm -f "$filter.marker"
+control
+[ ! -e "$filter.marker" ]
+# Intent-to-add entries must not disappear between cached diff and untracked scan.
+printf 'keep\n' > "$src/intent"
+git -C "$src" add -N intent
+# Fixture setup itself may refresh a tracked path through the filter.
+rm -f "$filter.marker"
+refuse "$src" 'Source digest mismatch'
+[ ! -e "$filter.marker" ]
+[ "$(cat "$src/intent")" = keep ]
+git -C "$src" reset -q HEAD -- intent
+rm -- "$src/intent"
+rm -f "$filter.marker"
+control
+[ ! -e "$filter.marker" ]
+# Both ignored and untracked names remain a refusal, even with unusual names.
+for name in ignored.o 'untracked
+newline' TRACKED; do
+    printf 'keep\n' > "$src/$name"
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    [ ! -e "$filter.marker" ]
+    [ "$(cat "$src/$name")" = keep ]
+    rm -- "$src/$name"
+    control
+    [ ! -e "$filter.marker" ]
+done
+[ "$(git -C "$src" config filter.fixture.clean)" = "$filter" ]
+rm "$src/.git/info/attributes"
+git -C "$src" config --unset filter.fixture.clean
+control
+printf 'PASS: clean filter not invoked, five refusals and eight clean controls\n'
