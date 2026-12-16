@@ -245,3 +245,34 @@ control
 git -C "$src" config core.symlinks true
 control
 printf 'PASS: tracked symlink type refusal and four clean controls\n'
+
+# A stale filesystem-monitor hook can hide changed tracked bytes from Git.
+control
+hook=$work/fsmonitor-fixture
+cat > "$hook" <<'HOOK'
+#!/bin/sh
+: > "$0.marker"
+printf 'token\0'
+HOOK
+chmod +x "$hook"
+git -C "$src" config core.fsmonitor "$hook"
+git -C "$src" config core.fsmonitorHookVersion 2
+# Prime the monitor cache, then change a tracked file without reporting its path.
+[ -z "$(git -C "$src" status --porcelain)" ]
+[ -z "$(git -C "$src" status --porcelain)" ]
+printf 'changed bytes\n' > "$src/tracked"
+[ "$(git -C "$src" ls-files -v -- tracked)" = 'H tracked' ]
+[ -z "$(git -C "$src" status --porcelain)" ]
+[ -f "$hook.marker" ]
+rm -- "$hook.marker"
+refuse "$src" 'Source digest mismatch'
+[ ! -e "$hook.marker" ]
+[ "$(cat "$src/tracked")" = 'changed bytes' ]
+[ "$(git -C "$src" config core.fsmonitor)" = "$hook" ]
+printf 'original\n' > "$src/tracked"
+control
+[ ! -e "$hook.marker" ]
+git -C "$src" config --unset core.fsmonitor
+git -C "$src" config --unset core.fsmonitorHookVersion
+control
+printf 'PASS: stale filesystem monitor refusal, no hook execution and three clean controls\n'
