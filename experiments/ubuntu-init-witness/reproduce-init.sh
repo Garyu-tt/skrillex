@@ -13,9 +13,9 @@ for name in $local_git_vars; do
     fi
 done
 # Preserve trailing newline bytes in canonical directory paths.
-src=$(CDPATH= cd -- "$1" && pwd -P && printf .)
+src=$(CDPATH= cd -- "$1" && pwd -P && printf .) || { echo 'Source directory could not be resolved' >&2; exit 4; }
 src=${src%??}
-inputs=$(CDPATH= cd -- "$2" && pwd -P && printf .)
+inputs=$(CDPATH= cd -- "$2" && pwd -P && printf .) || { echo 'Inputs directory could not be resolved' >&2; exit 3; }
 inputs=${inputs%??}
 # Preserve trailing newline bytes in the canonical checkpoint path.
 snapshot=$(realpath -e -- "$3" 2>/dev/null && printf .) || { echo 'Checkpoint path could not be resolved' >&2; exit 3; }
