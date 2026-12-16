@@ -491,6 +491,38 @@ for result_dir in "$src" "$src/forbidden-output" "$work/source-alias/forbidden-o
 done
 [ -L "$work/source-alias" ]
 [ -L "$work/dangling-output" ]
+# Output path failures must be classified without changing the source index.
+printf 'keep\n' > "$work/refusal-output-file"
+mkdir "$work/refusal-existing"
+printf 'keep\n' > "$work/refusal-existing/build.log"
+ln -s "$work/refusal-existing" "$work/refusal-alias"
+ln -s "$work/refusal-absent" "$work/refusal-dangling"
+for result_dir in '' "$work/refusal-missing-parent/leaf" "$work/refusal-output-file" "$work/refusal-existing" "$work/refusal-alias" "$work/refusal-dangling"; do
+    cp "$src/.git/index" "$work/output-refusal-index"
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result_dir" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 2 ]
+    if [ -z "$result_dir" ]; then
+        grep -Fxq 'Results directory could not be resolved' "$work/stderr"
+    else
+        grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+    fi
+    require_absent "$work/refusal-missing-parent"
+    require_absent "$work/refusal-absent"
+    require_absent "$work/refusal-existing/serial.log"
+    require_absent "$work/refusal-existing/RESULT-SHA256SUMS"
+    [ -L "$work/refusal-dangling" ]
+    [ -L "$work/refusal-alias" ]
+    [ "$(cat "$work/refusal-output-file")" = keep ]
+    [ "$(cat "$work/refusal-existing/build.log")" = keep ]
+    cmp "$src/.git/index" "$work/output-refusal-index"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    control
+done
+rm -- "$work/refusal-output-file" "$work/refusal-alias" "$work/refusal-dangling"
+rm -r -- "$work/refusal-existing"
+printf 'PASS: six classified output path refusals and clean recovery controls\n'
+
 # Never reuse or overwrite an existing results directory, including via an alias.
 mkdir "$work/existing-results"
 printf 'keep\n' > "$work/existing-results/build.log"
