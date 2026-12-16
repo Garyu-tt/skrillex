@@ -1036,3 +1036,52 @@ for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n "MAKEFILES=$work/foreig
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
 done
 printf 'PASS: four inherited Make overrides ignored and five clean controls\n'
+
+# Synthetic replay lifecycle only: no guest execution or real witness evidence.
+(
+    lifecycle=$work/lifecycle
+    mkdir -p "$lifecycle/source/evidence" "$lifecycle/inputs"
+    source=$lifecycle/source
+    guest=$lifecycle/inputs
+    printf 'synthetic kernel\n' > "$guest/bzImage"
+    printf 'synthetic initramfs\n' > "$guest/initramfs.gz"
+    printf 'synthetic checkpoint\n' > "$lifecycle/snapshot"
+    (cd "$guest"; sha256sum bzImage initramfs.gz) > "$source/evidence/INPUT-SHA256SUMS"
+    sha256sum "$lifecycle/snapshot" > "$source/evidence/CHECKPOINT-SHA256SUMS"
+    printf 'synthetic serial\n' > "$source/evidence/serial.log"
+    printf 'synthetic trace\n' > "$source/evidence/replay.log"
+    cat > "$source/replay-fixture.sh" <<'FIXTURE'
+#!/bin/sh
+printf 'synthetic serial\n'
+printf 'synthetic trace\n' >&2
+exit 3
+FIXTURE
+    printf '%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
+    printf '%s\n' 'import pathlib, sys' 'assert sys.argv[3:] == ["--expect", "confirmed"]' 'assert pathlib.Path(sys.argv[2]).read_bytes() == b"synthetic serial\n"' > "$source/verify_init_witness.py"
+    git -C "$source" init -q
+    for outcome in success mismatch; do
+        if [ "$outcome" = mismatch ]; then
+            printf 'different expected trace\n' > "$source/evidence/replay.log"
+        fi
+        git -C "$source" add .
+        git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm "$outcome"
+        fixture_pin=$(git -C "$source" rev-parse HEAD)
+        sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
+        result=$lifecycle/$outcome
+        rc=0
+        sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        cmp "$source/evidence/serial.log" "$result/serial.log"
+        [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
+        [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
+        if [ "$outcome" = success ]; then
+            [ "$rc" -eq 0 ]
+            cmp "$source/evidence/replay.log" "$result/replay.log"
+            (cd "$result"; sha256sum -c RESULT-SHA256SUMS)
+        else
+            [ "$rc" -ne 0 ]
+            [ ! -e "$result/RESULT-SHA256SUMS" ]
+            [ "$(cat "$result/replay.log")" = 'synthetic trace' ]
+        fi
+    done
+)
+printf 'PASS: private build cleanup after synthetic success and late trace mismatch\n'
