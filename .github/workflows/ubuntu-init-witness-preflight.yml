@@ -1,0 +1,26 @@
+name: Ubuntu init witness preflight
+on:
+  push:
+    paths:
+      - 'experiments/ubuntu-init-witness/**'
+      - '.github/workflows/ubuntu-init-witness-preflight.yml'
+  pull_request:
+    paths:
+      - 'experiments/ubuntu-init-witness/**'
+      - '.github/workflows/ubuntu-init-witness-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Synthetic source and checkpoint preflight (no guest replay)
+        run: |
+          sh -n experiments/ubuntu-init-witness/reproduce-init.sh
+          sh -n experiments/ubuntu-init-witness/test-reproduce-preflight.sh
+          sh experiments/ubuntu-init-witness/test-reproduce-preflight.sh
