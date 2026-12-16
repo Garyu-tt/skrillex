@@ -13,6 +13,12 @@ trap 'exit 143' TERM
 ulimit -c 0
 cc=${CROSS_CC:-aarch64-linux-gnu-gcc}
 qemu=${QEMU_AARCH64:-qemu-aarch64}
+assoc_define=
+case ${FIXED_CACHE_ASSOC:-0} in
+    0) ;;
+    1) assoc_define=-DSKR_X64_FIXED_CACHE_2WAY=1 ;;
+    *) echo "FIXED_CACHE_ASSOC must be 0 or 1" >&2; exit 2 ;;
+esac
 common_sources="source/usir.c source/block_cache.c source/x64_lift.c source/x64_run.c
 source/machine.c source/x64_mmu.c source/x64_lapic.c source/x64_interrupt.c
 source/x64_syscall.c source/x64_cpuid.c source/aarch64_emit.c source/native_code.c"
@@ -21,7 +27,7 @@ build() {
     output=$1
     shift
     # shellcheck disable=SC2086
-    "$cc" -Iinclude -Isource -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic \
+    "$cc" $assoc_define -Iinclude -Isource -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic \
       -mcpu=cortex-a57 -mno-outline-atomics -mgeneral-regs-only -mstrict-align \
       -D_GNU_SOURCE -include tests/x64_native_fixed_cache_config.h \
       -ffreestanding -fno-builtin -ffunction-sections -fdata-sections \

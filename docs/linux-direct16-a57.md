@@ -1,0 +1,112 @@
+# Linux Direct 16 on Cortex-A57
+
+This branch reuses the Profile15 Fixed128 emitter, per-session arena ownership
+and A57 startup for the ABI2 guest. The test target is **QEMU virt only**.
+There is no Tegra lease in this target. Its memory ranges conflict with the
+Switch boot environment. Never install the raw image in a boot slot or use
+an older Linux Direct command to load it.
+
+## Execution paths
+
+* `source/linux_direct16_boot.c` populates the guest boot parameters, page
+  tables, command line and payloads through the existing scatter layout.
+* `tools/linux/replay_system.c` owns the CPU loop, interrupt delivery,
+  PIT/RTC time and serial I/O for both hosted replay and the native guest
+  session. A session retains its translation cache across calls. Memory
+  permissions and guest instruction bytes are still checked on reuse.
+* `tools/exoboot/linux_direct16_session.c` takes validated backing views.
+  It clears all banks, populates them and runs guest code. A terminal HLT
+  alone cannot establish a userspace witness. The runtime has no guest
+  success string or ELF4 stopping condition.
+* `tools/exoboot/linux_direct16_runtime.c` checks the isolated platform
+  contract, enters the A57 MMU path and publishes the ABI2 report and STOP.
+  The lab reserves three 512 MiB banks, an 8 MiB native arena, 32 MiB for
+  the kernel and 2 MiB for the initrd. This target accepts no storage lease.
+  The diagnostics include partial x87 support. They do not declare a
+  complete production FPU implementation.
+
+## Short checks
+
+Run under Linux with GCC, AArch64 cross GCC and binutils, Python 3.9 or
+newer, qemu-aarch64 and qemu-system-aarch64. Use separate build directories
+when changing compiler flags. Make does not track changed command lines.
+
+```sh
+d=build/ld16-a57
+make BUILD_DIR="$d" check-linux-direct16 check-linux-replay
+make BUILD_DIR="$d" check-linux-direct16-session linux-direct16-runtime
+make BUILD_DIR="$d" "$d/aarch64/ld16-fixed-replay"
+sh tests/check_x64_native_fixed_cache.sh
+FIXED_CACHE_ASSOC=1 sh tests/check_x64_native_fixed_cache.sh
+```
+
+The hosted session uses real generated AArch64 instructions under qemu-user.
+Its tiny synthetic guest checks a zero qword across two pages in the second
+bank with DS BTS and LOCK BTR. It tests CF, then reads the actual command line
+and initrd through the boot parameters, transmits `cI` and halts. Expect 13
+retired instructions, one call and two bytes. No EL3 state or STOP is
+synthesized by this test.
+
+The optional two-way variant is from the Profile15 experiment at
+`ba6b7be1`. It uses the same arena and the same 128 slots in 64 sets.
+Keep it separate from the default image and its evidence.
+
+```sh
+alt=build/ld16-assoc
+make BUILD_DIR="$alt" CPPFLAGS="-Iinclude -DSKR_X64_FIXED_CACHE_2WAY=1" \
+  check-linux-direct16-session linux-direct16-runtime "$alt/aarch64/ld16-fixed-replay"
+```
+
+## System-mode observation
+
+Use new evidence directories. The first command exercises the default
+synthetic guest, the second takes an unmodified kernel and a separate
+diagnostic initramfs. The expected line belongs to the external observer.
+
+```sh
+bin="$d/profile16-virt/linux-direct16-a57-virt.bin"
+python3 -B tools/exoboot/test_profile16_virt.py "$bin" "$d/virt-short"
+python3 -B tools/exoboot/test_profile16_virt.py "$bin" "$d/virt-kernel" \
+  --kernel "$kernel" --initrd "$initrd" --expect-line SKRILLEX_INIT_OK --timeout 3600
+```
+
+On the tested QEMU 10.2.1 Cortex-A57 model, CurrentEL reads 12 but
+CPUECTLR.SMPEN reads back clear. The runtime publishes state 259, MMU
+status 3 and STOP with zero guest retirements. This is a failed run. Preserve
+the guard. The hosted session cannot qualify the missing EL3 readback.
+
+The first 128 mailbox words carry the report. Words 160 through 335 are
+the immutable input. Words 336 through 367 carry telemetry, followed by
+STOP at word 368. The circular COM1 tail begins at byte 0x600. The observer
+checks input identity, report binding, the stack guard, serial CRC and the
+terminal state. A wrapped fragment is never accepted as a complete line.
+Use the full hosted log and independent archive verifier for #1523.
+
+## Cold comparison with archived inputs
+
+Use the original #1523 input SHAs. The small initramfs is a diagnostic
+userspace witness. This pair does not install Ubuntu or exercise a disk.
+No snapshot, resume or late timer override is used.
+
+```sh
+ref=build/ld16-reference
+make BUILD_DIR="$ref" CFLAGS="-O2 -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87" "$ref/linux-replay"
+"$ref/linux-replay" "$kernel" "$initrd" 1536 3200000000 reference \
+  --profile16 --progress=25000000 >"$ref/serial.log" 2>"$ref/replay.log"
+qemu-aarch64 -cpu cortex-a57 "$d/aarch64/ld16-fixed-replay" \
+  "$kernel" "$initrd" 1536 3200000000 native --profile16 --progress=25000000 \
+  >"$d/serial.log" 2>"$d/replay.log"
+```
+
+Save each runner exit status immediately. Exit 3 also covers unsupported
+instructions. Check both the complete serial log with the handoff's
+`verify_init_witness.py` and the exit status and stop line with
+`tools/check_ubuntu_witness_terminal.sh` from that same handoff.
+Compare progress using retired count, call count and RIP. A matching prefix
+only proves that prefix. These 1536 MiB experiments are separate from the
+original 512 MiB acceptance series and from physical Switch acceptance.
+
+A board run requires an authorized Profile16 receiver, an exclusive RAM
+lease that excludes all live owners and DMA, matching input and mailbox
+contracts, and a verified recovery path. A static map or a prior successful
+slot write does not establish those conditions.
