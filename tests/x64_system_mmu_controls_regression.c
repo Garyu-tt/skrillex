@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/x64_lift.h"
 #include "skrillex/x64_run.h"
+#include "../source/x64_lift_internal.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -2510,6 +2511,251 @@ static void verify_register_bit_scan(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_memory_dword_bsr(SkrX64RunMode mode) {
+    const uint8_t exact[] = {0x0f, 0xbd, 0x7d, 0xb8}; /* BSR EDI,[RBP-0x48]. */
+    const uint64_t witness_rip = UINT64_C(0xffffffff81410aec);
+    const uint64_t witness_rbp = UINT64_C(0xffffffff82d61448);
+    const uint64_t witness_target = UINT64_C(0xffffffff82d61400);
+    const uint64_t old_dest = UINT64_C(0x1234567812345678);
+    const uint64_t rflags_zero = UINT64_C(1) << 6;
+    const uint64_t defined_zero = UINT64_C(1) << USIR_FLAG_ZERO;
+    const uint64_t defined = (UINT64_C(1) << USIR_FLAG_DIRECTION) | defined_zero;
+
+    UsirProgram program;
+    usir_program_init(&program);
+    SkrX64LiftResult lift;
+    for (size_t length = 1; length < sizeof exact; ++length) {
+        assert(skr_x64_lift_system_block(exact, length, witness_rip, 1, &program, &lift) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && !lift.instruction_count && !lift.bytes_consumed &&
+               !lift.memory_access.width && !program.instruction_count);
+    }
+    assert(skr_x64_lift_system_block(exact, sizeof exact, witness_rip, 1, &program, &lift) ==
+           USIR_STATUS_OK);
+    assert(lift.end == SKR_X64_LIFT_MEMORY_INSTRUCTION && lift.instruction_count == 1 &&
+           lift.bytes_consumed == sizeof exact && lift.fallthrough_pc == witness_rip + sizeof exact);
+    const size_t required_capacity = program.instruction_count > program.value_count
+                                         ? program.instruction_count : program.value_count;
+    assert(lift.memory_access.width == 4 && !lift.memory_access.is_store &&
+           !lift.memory_access.is_read_modify_write && lift.memory_access.is_read_only_alu &&
+           lift.memory_access.segment == SKR_X64_ADDRESS_FLAT);
+    assert(lift.memory_access.base_register == 5 &&
+           lift.memory_access.index_register == SKR_X64_NO_ADDRESS_REGISTER &&
+           !lift.memory_access.scale_shift &&
+           lift.memory_access.displacement == UINT64_C(0xffffffffffffffb8));
+    UsirMachine address_machine = {.registers = {[5] = witness_rbp}};
+    assert(skr_x64_memory_address(&lift.memory_access, &address_machine) == witness_target);
+    assert(skr_x64_lift_block(exact, sizeof exact, witness_rip, &program, &lift) ==
+           USIR_STATUS_UNSUPPORTED);
+    assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+
+    const uint8_t extended[] = {0x47, 0x0f, 0xbd, 0x7c, 0x8b, 0xe0};
+    assert(skr_x64_lift_system_block(extended, sizeof extended, witness_rip, 1, &program, &lift) ==
+           USIR_STATUS_OK);
+    assert(lift.memory_access.width == 4 && lift.memory_access.base_register == 11 &&
+           lift.memory_access.index_register == 9 && lift.memory_access.scale_shift == 2 &&
+           lift.memory_access.displacement == UINT64_C(0xffffffffffffffe0));
+
+    static const struct {
+        uint8_t bytes[6];
+        size_t length;
+    } rejected[] = {
+        {{0x0f, 0xbc, 0x02}, 3},             /* Memory BSF. */
+        {{0xf3, 0x0f, 0xbc, 0x02}, 4},       /* BMI1-disabled F3 memory policy remains closed. */
+        {{0x66, 0x0f, 0xbd, 0x02}, 4},       /* Word memory BSR. */
+        {{0x48, 0x0f, 0xbd, 0x02}, 4},       /* Qword memory BSR. */
+        {{0x66, 0x48, 0x0f, 0xbd, 0x02}, 5}, /* REX.W still selects the closed qword form. */
+        {{0xf3, 0x0f, 0xbd, 0x02}, 4},       /* F3 BSR/LZCNT policy remains closed. */
+        {{0xf2, 0x0f, 0xbd, 0x02}, 4},       /* REPNE. */
+        {{0xf0, 0x0f, 0xbd, 0x02}, 4},       /* LOCK. */
+        {{0x64, 0x0f, 0xbd, 0x02}, 4},       /* FS. */
+        {{0x65, 0x0f, 0xbd, 0x02}, 4},       /* GS. */
+        {{0x67, 0x0f, 0xbd, 0x02}, 4},       /* Address-size override. */
+        {{0x64, 0x0f, 0xbd, 0xc2}, 4}        /* Segment prefix on a register form. */
+    };
+    for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        assert(skr_x64_lift_system_block(rejected[sample].bytes, rejected[sample].length,
+                                         witness_rip, 1, &program, &lift) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(!lift.needs_more && !lift.instruction_count && !lift.bytes_consumed &&
+               !lift.memory_access.width && !program.instruction_count);
+    }
+    usir_program_free(&program);
+
+    static UsirInstruction borrowed_instructions[128];
+    static UsirType borrowed_types[128];
+    assert(required_capacity && required_capacity <
+           sizeof borrowed_instructions / sizeof borrowed_instructions[0]);
+    for (size_t capacity = 1; capacity <= required_capacity; ++capacity) {
+        UsirProgram borrowed;
+        assert(usir_program_init_borrowed(&borrowed, borrowed_instructions, capacity,
+                                          borrowed_types, capacity) == USIR_STATUS_OK);
+        const UsirStatus status = skr_x64_lift_system_block(
+            exact, sizeof exact, witness_rip, 1, &borrowed, &lift);
+        if (capacity < required_capacity) {
+            assert(status == USIR_STATUS_OUT_OF_MEMORY && lift.status == status);
+            assert(!lift.bytes_consumed && !lift.instruction_count && !lift.memory_access.width);
+            assert(!borrowed.instruction_count && !borrowed.value_count);
+        } else {
+            assert(status == USIR_STATUS_OK && lift.status == USIR_STATUS_OK);
+            assert(lift.bytes_consumed == sizeof exact && lift.instruction_count == 1 &&
+                   lift.memory_access.width == 4);
+        }
+        usir_program_free(&borrowed);
+    }
+
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrMachine *machine = &fixture.machine;
+    const unsigned offset = BOOT_ENTRY_OFFSET + 0x80;
+    const uint64_t rip = CODE_VA + offset;
+    const uint64_t target = DATA_VA + DATA_OFFSET;
+    const uint64_t leaf = DATA_PA | PTE_PRESENT;
+    memcpy(fixture.control + offset, exact, sizeof exact);
+    const uint64_t cases[] = {
+        UINT64_C(0xaabbccdd80000001),
+        UINT64_C(0xaabbccdd00000000),
+        UINT64_C(0xaabbccdd00000001)
+    };
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const int is_zero = sample == 1;
+        write64(machine, DATA_PA + DATA_OFFSET, cases[sample]);
+        write64(machine, leaf_address(DATA_VA), leaf);
+        SkrX64SystemState state = initial_state(0, rip);
+        state.registers[5] = target + 0x48;
+        state.registers[7] = old_dest;
+        state.rflags = ALU_INITIAL_RFLAGS;
+        uint64_t expected[16];
+        memcpy(expected, state.registers, sizeof expected);
+        expected[7] = is_zero ? old_dest : sample == 0 ? 31 : 0;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + sizeof exact);
+        assert(result.memory_address == target && result.memory_width == 4);
+        assert(!memcmp(state.registers, expected, sizeof expected));
+        assert((state.rflags & rflags_zero) == (is_zero ? rflags_zero : 0));
+        assert((state.rflags & RFLAGS_DF) && state.defined_flags == defined);
+        assert(read64(machine, DATA_PA + DATA_OFFSET) == cases[sample]);
+        assert(read64(machine, leaf_address(DATA_VA)) == (leaf | PTE_ACCESSED));
+        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+    }
+
+    write64(machine, leaf_address(DATA_VA), 0);
+    SkrX64SystemState state = initial_state(0, rip);
+    state.registers[5] = target + 0x48;
+    state.registers[7] = old_dest;
+    state.rflags = ALU_INITIAL_RFLAGS;
+    const SkrX64SystemState fault_before = state;
+    assert(verify_page_fault(&fixture, &state, target, 0, mode) == 4);
+    assert(state.defined_flags == fault_before.defined_flags &&
+           !memcmp(state.registers, fault_before.registers, sizeof state.registers));
+    assert(read64(machine, leaf_address(DATA_VA)) == 0);
+
+    memcpy(fixture.control + offset, extended, sizeof extended);
+    write64(machine, DATA_PA + DATA_OFFSET, UINT64_C(0xaabbccdd00010008));
+    write64(machine, leaf_address(DATA_VA), leaf);
+    state = initial_state(0, rip);
+    state.registers[9] = 3;
+    state.registers[11] = target + 20;
+    state.registers[15] = UINT64_C(0xfeedfacecafebeef);
+    state.rflags = ALU_INITIAL_RFLAGS;
+    SkrX64RunResult result;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof extended &&
+           result.memory_address == target && result.memory_width == 4);
+    assert(state.registers[15] == 16 && state.registers[9] == 3 &&
+           state.registers[11] == target + 20);
+    assert(!(state.rflags & rflags_zero) && state.defined_flags == defined);
+    assert(read64(machine, DATA_PA + DATA_OFFSET) == UINT64_C(0xaabbccdd00010008));
+    assert(read64(machine, leaf_address(DATA_VA)) == (leaf | PTE_ACCESSED));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    uint8_t rip_relative[] = {0x0f, 0xbd, 0x3d, 0, 0, 0, 0};
+    const uint32_t displacement = (uint32_t)(target - (rip + sizeof rip_relative));
+    for (unsigned byte = 0; byte < 4; ++byte)
+        rip_relative[3 + byte] = (uint8_t)(displacement >> (8 * byte));
+    memcpy(fixture.control + offset, rip_relative, sizeof rip_relative);
+    write64(machine, DATA_PA + DATA_OFFSET, UINT64_C(0xaabbccdd80000001));
+    write64(machine, leaf_address(DATA_VA), leaf);
+    state = initial_state(0, rip);
+    state.registers[7] = old_dest;
+    state.rflags = ALU_INITIAL_RFLAGS;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof rip_relative &&
+           result.memory_address == target && result.memory_width == 4);
+    assert(state.registers[7] == 31 && !(state.rflags & rflags_zero) && state.defined_flags == defined);
+    assert(read64(machine, leaf_address(DATA_VA)) == (leaf | PTE_ACCESSED));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    memcpy(fixture.control + offset, exact, sizeof exact);
+    const uint64_t user_target = USER_DATA_VA + DATA_OFFSET;
+    const uint64_t user_leaf = USER_DATA_PA | PTE_PRESENT | PTE_USER;
+    write64(machine, USER_DATA_PA + DATA_OFFSET, UINT64_C(0xaabbccdd80000001));
+    write64(machine, leaf_address(USER_DATA_VA), user_leaf);
+    state = initial_state(3, rip);
+    state.registers[5] = user_target + 0x48;
+    state.registers[7] = old_dest;
+    state.rflags = ALU_INITIAL_RFLAGS;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof exact &&
+           result.memory_address == user_target && result.memory_width == 4);
+    assert(state.registers[7] == 31 && !(state.rflags & rflags_zero) && state.defined_flags == defined);
+    assert(read64(machine, leaf_address(USER_DATA_VA)) == (user_leaf | PTE_ACCESSED));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    const uint8_t split_code[] = {0x0f, 0xbd, 0x3b}; /* BSR EDI,[RBX]. */
+    const uint64_t split = USER_DATA_VA - 2;
+    memcpy(fixture.control + offset, split_code, sizeof split_code);
+    fixture.data[PAGE_SIZE - 2] = 0x01;
+    fixture.data[PAGE_SIZE - 1] = 0x00;
+    fixture.user_data[0] = 0x00;
+    fixture.user_data[1] = 0x80;
+    write64(machine, leaf_address(DATA_VA), leaf);
+    write64(machine, leaf_address(USER_DATA_VA), 0);
+    state = initial_state(0, rip);
+    state.registers[3] = split;
+    state.registers[7] = old_dest;
+    state.rflags = ALU_INITIAL_RFLAGS;
+    const SkrX64SystemState split_before = state;
+    assert(verify_page_fault(&fixture, &state, USER_DATA_VA, 0, mode) == 4);
+    assert(state.defined_flags == split_before.defined_flags &&
+           !memcmp(state.registers, split_before.registers, sizeof state.registers));
+    assert(read64(machine, leaf_address(DATA_VA)) == leaf &&
+           read64(machine, leaf_address(USER_DATA_VA)) == 0);
+    write64(machine, leaf_address(USER_DATA_VA), USER_DATA_PA | PTE_PRESENT);
+    state = split_before;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == rip + sizeof split_code &&
+           result.memory_address == split && result.memory_width == 4);
+    assert(state.registers[7] == 31 && !(state.rflags & rflags_zero) && state.defined_flags == defined);
+    assert(fixture.data[PAGE_SIZE - 2] == 0x01 && fixture.data[PAGE_SIZE - 1] == 0x00 &&
+           fixture.user_data[0] == 0x00 && fixture.user_data[1] == 0x80);
+    assert(read64(machine, leaf_address(DATA_VA)) == (leaf | PTE_ACCESSED));
+    assert(read64(machine, leaf_address(USER_DATA_VA)) ==
+           (USER_DATA_PA | PTE_PRESENT | PTE_ACCESSED));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+
+    const uint64_t device = UINT64_C(0x860000000);
+    const uint64_t device_leaf = device | PTE_PRESENT;
+    unsigned calls = 0;
+    assert(skr_machine_map_mmio(machine, device, PAGE_SIZE, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
+                                &calls, observe_and_mmio_read, observe_and_mmio_write) == SKR_MACHINE_OK);
+    memcpy(fixture.control + offset, exact, sizeof exact);
+    write64(machine, leaf_address(DATA_VA), device_leaf);
+    state = initial_state(0, rip);
+    state.registers[5] = target + 0x48;
+    state.registers[7] = old_dest;
+    state.rflags = ALU_INITIAL_RFLAGS;
+    const SkrX64SystemState mmio_before = state;
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_address == target &&
+           result.memory_width == 4 && !result.instructions && !result.mmio_accesses && !calls);
+    assert(state.rip == mmio_before.rip && state.rflags == mmio_before.rflags &&
+           state.defined_flags == mmio_before.defined_flags && state.cr2 == mmio_before.cr2);
+    assert(!memcmp(state.registers, mmio_before.registers, sizeof state.registers));
+    assert(read64(machine, leaf_address(DATA_VA)) == device_leaf);
+}
+
 static void verify_rip_relative_memory_inc_dec(SkrX64RunMode mode) {
     const uint64_t pointer = CODE_VA + 0xf4000;
     const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
@@ -3353,6 +3599,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_memory_adc_immediate_dword(mode);
     verify_accumulator_al_or_immediate(mode);
     verify_register_bit_scan(mode);
+    verify_memory_dword_bsr(mode);
     verify_rip_relative_memory_inc_dec(mode);
     verify_split_memory_inc_dec(mode, 0);
     verify_memory_inc_dec_aliases(mode, 0);
@@ -3404,6 +3651,7 @@ int main(void) {
     puts("AMD64 memory dword ADC, carry validity and precise split writes: PASS");
     puts("AMD64 accumulator OR AL,imm8, partial register and logical flags: PASS");
     puts("AMD64 register BSF/BSR widths, BMI1-disabled F3 fallback and defined flags: PASS");
+    puts("AMD64 dword BSR checked RAM, address families, split faults and MMIO refusal: PASS");
     puts("AMD64 memory INC/DEC carry, split writes, PTE aliases and MMIO: PASS");
     puts("AMD64 serialized LOCK INC/DEC, carry, split faults and MMIO: PASS");
     puts("AMD64 serialized LOCK CMPXCHG qword, flags, split faults and aliases: PASS");
