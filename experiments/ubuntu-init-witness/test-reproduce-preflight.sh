@@ -1261,6 +1261,29 @@ for assignment in MAKEFLAGS=-n MAKEFLAGS=-t MAKEFLAGS=-q MFLAGS=-n GNUMAKEFLAGS=
 done
 printf 'PASS: twenty-three inherited Make or build environment overrides ignored and twenty-four clean controls\n'
 
+# Ignore-errors mode can run the recipe yet report success. Refusal must
+# occur at the build, not later when the missing replay artifact is checked.
+for variable in MAKEFLAGS GNUMAKEFLAGS; do
+    (
+        export "$variable=-i"
+        invoke "$src"
+        [ "$rc" -eq 2 ]
+        grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+        [ ! -e "$work/results/replay.log" ]
+        [ ! -e "$work/results/serial.log" ]
+        rm -rf -- "$work/results"
+    )
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    invoke "$src"
+    [ "$rc" -eq 2 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+    [ ! -e "$work/results/replay.log" ]
+    [ ! -e "$work/results/serial.log" ]
+    rm -rf -- "$work/results"
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+done
+printf 'PASS: two inherited ignore-errors modes refused at build and two clean controls\n'
+
 # Synthetic replay lifecycle only: no guest execution or real witness evidence.
 (
     lifecycle=$work/lifecycle
