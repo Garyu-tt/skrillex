@@ -934,3 +934,23 @@ for mode in 100755 120000; do
     control
 done
 printf 'PASS: staged mode and type changes refused, preserved and clean retry\n'
+
+# A staged addition absent from the worktree still changes the index even
+# though the pinned bytes and ordinary diff against HEAD are unchanged.
+for name in staged-only-new ignored.o 'staged
+newline'; do
+    printf 'staged evidence\n' > "$src/$name"
+    git -C "$src" add -f -- "$name"
+    rm -- "$src/$name"
+    git -C "$src" diff --quiet HEAD
+    before=$(git -C "$src" ls-files --stage -- "$name")
+    [ -n "$before" ]
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    [ ! -e "$src/$name" ]
+    [ "$(git -C "$src" ls-files --stage -- "$name")" = "$before" ]
+    [ "$(git -C "$src" show ":$name")" = 'staged evidence' ]
+    [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+    git -C "$src" reset -q HEAD -- "$name"
+    control
+done
+printf 'PASS: three absent staged additions refused, index preserved and clean retry\n'
