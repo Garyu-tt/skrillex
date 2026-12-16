@@ -70,4 +70,43 @@ printf 'modified\n' > "$src/tracked"
 refuse "$src" 'Source digest mismatch'
 git -C "$src" checkout -- tracked
 control
-printf 'PASS: eight refusals, five clean preflight controls\n'
+# A hash command can emit the correct digest and still fail. Its status must win.
+real_sha256sum=$(command -v sha256sum)
+mkdir "$work/bin"
+cat > "$work/bin/sha256sum" <<'HASH_WRAPPER'
+#!/bin/sh
+if [ "$#" -ne 0 ]; then
+    exec "$REAL_SHA256SUM" "$@"
+fi
+printf 'checkpoint hash invoked\n' >&2
+if [ "$HASH_MODE" = digest ]; then
+    "$REAL_SHA256SUM" || exit $?
+fi
+exit 23
+HASH_WRAPPER
+chmod +x "$work/bin/sha256sum"
+for mode in silent digest; do
+    rc=0
+    PATH="$work/bin:$PATH" REAL_SHA256SUM="$real_sha256sum" HASH_MODE="$mode" \
+        sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 3 ]
+    grep -Fxq 'checkpoint hash invoked' "$work/stderr"
+    grep -Fxq 'Checkpoint digest could not be read' "$work/stderr"
+    [ ! -e "$work/results/build.log" ]
+    [ "$(cat "$work/snapshot")" = snapshot ]
+    rm -rf -- "$work/results"
+    control
+done
+# The input manifest is checked before the checkpoint hash or build.
+printf 'tampered\n' > "$inputs/bzImage"
+rc=0
+PATH="$work/bin:$PATH" REAL_SHA256SUM="$real_sha256sum" HASH_MODE=digest \
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+[ "$rc" -ne 0 ]
+! grep -Fxq 'checkpoint hash invoked' "$work/stderr"
+[ ! -e "$work/results/build.log" ]
+[ "$(cat "$inputs/bzImage")" = tampered ]
+rm -rf -- "$work/results"
+printf 'fixture\n' > "$inputs/bzImage"
+control
+printf 'PASS: eleven refusals, eight clean preflight controls\n'
