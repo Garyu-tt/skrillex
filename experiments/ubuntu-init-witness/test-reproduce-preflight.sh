@@ -430,3 +430,36 @@ for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
     control
 done
 printf 'PASS: four input refusals without output creation and four same-path retries\n'
+
+# A checkpoint path that is absent, dangling or resolves to wrong bytes must
+# allow retry using exactly the same argument and fresh results path.
+for kind in absent dangling wrong-target directory-target; do
+    target=$work/retry-target-$kind
+    checkpoint=$target
+    case "$kind" in
+        dangling|wrong-target|directory-target)
+            checkpoint=$work/retry-alias-$kind
+            ln -s "$target" "$checkpoint";;
+    esac
+    case "$kind" in
+        wrong-target) printf 'wrong\n' > "$target";;
+        directory-target) mkdir "$target";;
+    esac
+    invoke "$src" "$checkpoint"
+    [ "$rc" -ne 0 ]
+    [ ! -e "$work/results" ]
+    case "$kind" in
+        absent|dangling) [ ! -e "$target" ];;
+        wrong-target) [ "$(cat "$target")" = wrong ]; [ "$rc" -eq 3 ];;
+        directory-target) [ -d "$target" ]; [ "$rc" -eq 3 ]; rmdir "$target";;
+    esac
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    cp -- "$work/snapshot" "$target"
+    control "$checkpoint"
+    cmp "$work/snapshot" "$target"
+    if [ "$kind" != absent ]; then
+        [ -L "$checkpoint" ]
+        [ "$(readlink "$checkpoint")" = "$target" ]
+    fi
+done
+printf 'PASS: four checkpoint path refusals and four identical-argument retries\n'
