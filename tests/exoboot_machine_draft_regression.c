@@ -105,8 +105,62 @@ static unsigned check_paths(void)
     return rejected;
 }
 
+static void check_v2_boundaries(void)
+{
+    const char *fields[] = {A, V, R, SD, SW, OI, OR, BO};
+    char bytes[1025];
+    SkrExobootMachineDraft d;
+    for (size_t duplicate = 0; duplicate < 8; ++duplicate) {
+        for (size_t position = 0; position <= 8; ++position) {
+            size_t used = strlen(M2);
+            memcpy(bytes, M2, used);
+            for (size_t i = 0; i <= 8; ++i) {
+                if (i == position) {
+                    size_t n = strlen(fields[duplicate]);
+                    memcpy(bytes + used, fields[duplicate], n);
+                    used += n;
+                }
+                if (i < 8) {
+                    size_t n = strlen(fields[i]);
+                    memcpy(bytes + used, fields[i], n);
+                    used += n;
+                }
+            }
+            unchanged_status(bytes, used, SKR_DRAFT_INVALID);
+        }
+    }
+    for (size_t disk_n = 191; disk_n <= 192; ++disk_n) {
+        for (size_t iso_n = 191; iso_n <= 192; ++iso_n) {
+            char disk[193], iso[193];
+            memset(disk, 'a', disk_n);
+            memcpy(disk, "exoboot/disks/", 14);
+            memcpy(disk + disk_n - 4, ".raw", 4);
+            disk[disk_n] = '\0';
+            memset(iso, 'b', iso_n);
+            memcpy(iso, "exoboot/iso/", 12);
+            memcpy(iso + iso_n - 4, ".iso", 4);
+            iso[iso_n] = '\0';
+            int written = snprintf(bytes, sizeof bytes, M2 A V R
+                                   "system_disk=%s\n" SW
+                                   "optical_iso=%s\n" OR BO, disk, iso);
+            assert(written > 0 && (size_t)written < sizeof bytes);
+            if (disk_n == 192 || iso_n == 192) {
+                unchanged_status(bytes, (size_t)written, SKR_DRAFT_INVALID);
+            } else {
+                assert(skr_exoboot_draft_parse(bytes, (size_t)written, &d) == SKR_DRAFT_VALID);
+                assert(!strcmp(d.system_disk, disk) && !strcmp(d.optical_iso, iso));
+                memset(bytes + written, '\n', sizeof bytes - (size_t)written);
+                assert(skr_exoboot_draft_parse(bytes, 1024, &d) == SKR_DRAFT_VALID);
+                assert(!strcmp(d.system_disk, disk) && !strcmp(d.optical_iso, iso));
+                unchanged_status(bytes, 1025, SKR_DRAFT_INVALID);
+            }
+        }
+    }
+}
+
 int main(void)
 {
+    check_v2_boundaries();
     const unsigned path_rejections = check_paths();
 
     SkrExobootMachineDraft d;
