@@ -9,7 +9,8 @@ inputs=$(CDPATH= cd -- "$2" && pwd -P)
 # Preserve trailing newline bytes in the canonical checkpoint path.
 snapshot=$(realpath -e -- "$3" && printf .)
 snapshot=${snapshot%??}
-out=$(realpath -m -- "$4")
+out=$(realpath -m -- "$4" && printf .)
+out=${out%??}
 root=$(git -C "$src" rev-parse --show-toplevel)
 [ "$root" = "$src" ] || { echo 'Source must be the worktree root' >&2; exit 4; }
 # Index flags can suppress working-tree modifications from both diff and status.
