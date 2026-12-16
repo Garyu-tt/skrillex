@@ -1405,7 +1405,25 @@ fi
 exec "$REAL_MV" "$@"
 SH
     chmod +x "$lifecycle/mktemp-bin/mktemp" "$lifecycle/mv-bin/mv"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error mktemp-error mv-error success; do
+    mkdir "$lifecycle/rm-bin"
+    REAL_RM=$(command -v rm)
+    export REAL_RM
+    cat > "$lifecycle/rm-bin/rm" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 3 ] && [ "$1" = -rf ] && [ "$2" = -- ]; then
+    case "$3" in
+        */.witness-build.*)
+            if [ ! -e "$CLEANUP_MARKER" ]; then
+                : > "$CLEANUP_MARKER"
+                echo SYNTHETIC_BUILD_CLEANUP_FAILURE >&2
+                exit 9
+            fi;;
+    esac
+fi
+exec "$REAL_RM" "$@"
+SH
+    chmod +x "$lifecycle/rm-bin/rm"
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error mktemp-error mv-error cleanup-error success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -1416,7 +1434,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|mktemp-error|mv-error|success) replay_rc=3; verify_rc=0;;
+            hash-error|mktemp-error|mv-error|cleanup-error|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -1431,11 +1449,15 @@ SH
                 hash-error) export PATH="$lifecycle/hash-bin:$PATH";;
                 mktemp-error) export PATH="$lifecycle/mktemp-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
+                cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" PATH="$lifecycle/rm-bin:$PATH";;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         for temp_manifest in "$result"/.RESULT-SHA256SUMS.*; do
             require_absent "$temp_manifest"
+        done
+        for leftover in "$source"/.witness-build.*; do
+            require_absent "$leftover"
         done
         printf 'serial\n' | cmp - "$result/serial.log"
         printf 'trace\n' | cmp - "$result/replay.log"
@@ -1451,6 +1473,11 @@ SH
             verifier) [ "$rc" -eq 9 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
             mismatch-*) [ "$rc" -eq 1 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
             hash-error) [ "$rc" -eq 9 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; grep -Fxq SYNTHETIC_MANIFEST_HASH_FAILURE "$lifecycle/stderr";;
+            cleanup-error)
+                [ "$rc" -eq 9 ]
+                [ -f "$lifecycle/cleanup-marker" ]
+                grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+                grep -Fxq SYNTHETIC_BUILD_CLEANUP_FAILURE "$lifecycle/stderr";;
             mktemp-error|mv-error)
                 [ "$rc" -eq 9 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
@@ -1462,7 +1489,7 @@ SH
         esac
     done
 )
-printf 'PASS: ten rejected synthetic replays (including three manifest failures) and one successful control\n'
+printf 'PASS: eleven rejected synthetic replays (including three manifest failures and one cleanup failure) and one successful control\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
