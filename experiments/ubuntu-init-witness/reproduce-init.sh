@@ -142,4 +142,13 @@ rc=0
 python3 -B "$src/verify_init_witness.py" "$inputs/initramfs.gz" "$out/serial.log" --expect confirmed
 cmp "$src/evidence/serial.log" "$out/serial.log"
 cmp "$src/evidence/replay.log" "$out/replay.log"
-(cd "$out"; sha256sum build.log serial.log replay.log > RESULT-SHA256SUMS)
+# Publish the complete checksum manifest atomically; a failing hash must not
+# leave a partial file under the success-evidence name.
+(
+    cd "$out"
+    manifest=$(mktemp .RESULT-SHA256SUMS.XXXXXXXX)
+    trap 'rm -f -- "$manifest"' 0
+    trap 'exit 1' HUP INT TERM
+    sha256sum build.log serial.log replay.log > "$manifest"
+    mv -T -- "$manifest" RESULT-SHA256SUMS
+)

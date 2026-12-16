@@ -1109,7 +1109,20 @@ printf 'PASS: synthetic cleanup and evidence publication across success, three f
     printf 'trace\n' > "$source/evidence/replay.log"
     printf '%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
     git -C "$source" init -q
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both success; do
+    mkdir "$lifecycle/hash-bin"
+    REAL_SHA256SUM=$(command -v sha256sum)
+    export REAL_SHA256SUM
+    cat > "$lifecycle/hash-bin/sha256sum" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 3 ] && [ "$1" = build.log ] && [ "$2" = serial.log ] && [ "$3" = replay.log ]; then
+    "$REAL_SHA256SUM" "$1"
+    echo SYNTHETIC_MANIFEST_HASH_FAILURE >&2
+    exit 9
+fi
+exec "$REAL_SHA256SUM" "$@"
+SH
+    chmod +x "$lifecycle/hash-bin/sha256sum"
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -1120,17 +1133,23 @@ printf 'PASS: synthetic cleanup and evidence publication across success, three f
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            success) replay_rc=3; verify_rc=0;;
+            hash-error|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
         git -C "$source" add .
-        git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm "$outcome"
+        git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m "$outcome"
         fixture_pin=$(git -C "$source" rev-parse HEAD)
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
         result=$lifecycle/$outcome
         rc=0
-        sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        (
+            if [ "$outcome" = hash-error ]; then export PATH="$lifecycle/hash-bin:$PATH"; fi
+            sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
+        ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        for temp_manifest in "$result"/.RESULT-SHA256SUMS.*; do
+            [ ! -e "$temp_manifest" ] && [ ! -L "$temp_manifest" ] || exit 1
+        done
         printf 'serial\n' | cmp - "$result/serial.log"
         printf 'trace\n' | cmp - "$result/replay.log"
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
@@ -1139,11 +1158,12 @@ printf 'PASS: synthetic cleanup and evidence publication across success, three f
             exit*) [ "$rc" -eq 1 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
             verifier) [ "$rc" -eq 9 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
             mismatch-*) [ "$rc" -eq 1 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
+            hash-error) [ "$rc" -eq 9 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; grep -Fxq SYNTHETIC_MANIFEST_HASH_FAILURE "$lifecycle/stderr";;
             success) [ "$rc" -eq 0 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
         esac
     done
 )
-printf 'PASS: seven rejected synthetic replays and one successful control\n'
+printf 'PASS: eight rejected synthetic replays (including manifest failure) and one successful control\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
