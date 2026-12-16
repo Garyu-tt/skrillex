@@ -112,6 +112,8 @@ build=${build_path##*/}
 trap 'rm -rf -- "$build_path"' 0
 trap 'exit 1' HUP INT TERM
 unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKEFILES MAKELEVEL
+# Use the pinned recipe's include and linker flags, not ambient build options.
+unset CPPFLAGS LDFLAGS
 make -C "$src" -j3 BUILD_DIR="$build" CFLAGS="$flags" "$build/linux-replay" > "$out/build.log" 2>&1
 # A build must not replace the temporary directory with an alias.
 if [ -L "$build_path" ] || [ ! -d "$build_path" ]; then
