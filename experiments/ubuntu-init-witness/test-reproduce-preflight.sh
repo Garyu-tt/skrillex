@@ -1164,7 +1164,8 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
     printf '%s\n\t%s\n\t%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_BUILD_FAILURE' '@false' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
     git -C "$source" init -q
     printf '%s\n' '.IGNORE:' '$(info SYNTHETIC_FOREIGN_MAKEFILE)' > "$lifecycle/foreign.mk"
-    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags dry-run-makeflags dry-run-gnumakeflags foreign-makefile eval-makeflags eval-gnumakeflags recovery recovery-shell-makeflags recovery-shell-gnumakeflags; do
+    printf '%s\n' '$(error SYNTHETIC_ABORT)' > "$lifecycle/abort.mk"
+    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags dry-run-makeflags dry-run-gnumakeflags foreign-makefile eval-makeflags eval-gnumakeflags recovery recovery-shell-makeflags recovery-shell-gnumakeflags recovery-abort-makeflags recovery-abort-gnumakeflags recovery-abort-makefiles; do
         if [ "$outcome" = recovery ]; then
             sed -i '/@false$/d' "$source/Makefile"
         fi
@@ -1190,11 +1191,15 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
                 eval-gnumakeflags) export GNUMAKEFLAGS='--eval=.IGNORE:';;
                 recovery-shell-makeflags) export MAKEFLAGS='SHELL=/bin/false';;
                 recovery-shell-gnumakeflags) export GNUMAKEFLAGS='SHELL=/bin/false';;
+                recovery-abort-makeflags) export MAKEFLAGS='--eval=$$(error\ SYNTHETIC_ABORT)';;
+                recovery-abort-gnumakeflags) export GNUMAKEFLAGS='--eval=$$(error\ SYNTHETIC_ABORT)';;
+                recovery-abort-makefiles) export MAKEFILES="$lifecycle/abort.mk";;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         grep -Fxq SYNTHETIC_BUILD_FAILURE "$result/build.log"
         if grep -Fxq SYNTHETIC_FOREIGN_MAKEFILE "$result/build.log"; then exit 1; fi
+        if grep -q SYNTHETIC_ABORT "$result/build.log"; then exit 1; fi
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
         case "$outcome" in
@@ -1211,4 +1216,4 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         esac
     done
 )
-printf 'PASS: thirteen build-error refusals and three successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals and six successful synthetic controls\n'
