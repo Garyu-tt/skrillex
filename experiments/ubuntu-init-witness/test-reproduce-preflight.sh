@@ -1164,7 +1164,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
     printf '%s\n\t%s\n\t%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_BUILD_FAILURE' '@false' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
     git -C "$source" init -q
     printf '%s\n' '.IGNORE:' '$(info SYNTHETIC_FOREIGN_MAKEFILE)' > "$lifecycle/foreign.mk"
-    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags dry-run-makeflags dry-run-gnumakeflags foreign-makefile eval-makeflags eval-gnumakeflags recovery; do
+    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags dry-run-makeflags dry-run-gnumakeflags foreign-makefile eval-makeflags eval-gnumakeflags combined-controls recovery recovery-combined; do
         if [ "$outcome" = recovery ]; then
             sed -i '/@false$/d' "$source/Makefile"
         fi
@@ -1188,6 +1188,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
                 foreign-makefile) export MAKEFILES="$lifecycle/foreign.mk";;
                 eval-makeflags) export MAKEFLAGS='--eval=.IGNORE:';;
                 eval-gnumakeflags) export GNUMAKEFLAGS='--eval=.IGNORE:';;
+                combined-controls|recovery-combined) export MAKEFLAGS='--eval=.IGNORE:' GNUMAKEFLAGS=--just-print MAKEFILES="$lifecycle/foreign.mk";;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
@@ -1195,7 +1196,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         if grep -Fxq SYNTHETIC_FOREIGN_MAKEFILE "$result/build.log"; then exit 1; fi
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
-        if [ "$outcome" = recovery ]; then
+        if [ "$outcome" = recovery ] || [ "$outcome" = recovery-combined ]; then
             [ "$rc" -eq 0 ]
             grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
             (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS)
@@ -1208,4 +1209,4 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         fi
     done
 )
-printf 'PASS: thirteen build-error refusals and one successful synthetic control\n'
+printf 'PASS: fourteen build-error refusals and two successful synthetic controls\n'
