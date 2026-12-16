@@ -36,7 +36,49 @@ if printf '%s\n' "$index_entries" | grep -q '^[a-zS] '; then
     exit 4
 fi
 commit=$(git -C "$src" rev-parse HEAD)
-[ "$commit" = aa5d3d7818b006df47593e1ffb6346739e8af259 ] &&
+[ "$commit" = aa5d3d7818b006df47593e1ffb6346739e8af259 ]  || { echo 'Source digest mismatch' >&2; exit 4; }
+# Compare actual checkout bytes with pinned blobs before Git applies attributes or
+# clean filters. This SHA-1 repository uses SHA-1 object IDs, not file digests.
+python3 -B - "$src" "$commit" <<'PY' || { echo 'Source digest mismatch' >&2; exit 4; }
+import hashlib
+import os
+import stat
+import subprocess
+import sys
+
+root = os.fsencode(sys.argv[1])
+tree = subprocess.check_output(['git', '-C', sys.argv[1], 'ls-tree', '-rz', sys.argv[2]])
+for entry in tree.split(b'\0'):
+    if not entry:
+        continue
+    metadata, name = entry.split(b'\t', 1)
+    mode, kind, expected = metadata.split()
+    path = os.path.join(root, name)
+    parent = os.path.dirname(path)
+    while parent != root:
+        if not stat.S_ISDIR(os.lstat(parent).st_mode):
+            sys.exit(1)
+        parent = os.path.dirname(parent)
+    if kind != b'blob':
+        sys.exit(1)
+    actual_mode = os.lstat(path).st_mode
+    digest = hashlib.sha1()
+    if mode == b'120000' and stat.S_ISLNK(actual_mode):
+        data = os.readlink(path)
+        digest.update(b'blob %d\0' % len(data))
+        digest.update(data)
+    elif mode in (b'100644', b'100755') and stat.S_ISREG(actual_mode):
+        if bool(actual_mode & stat.S_IXUSR) != (mode == b'100755'):
+            sys.exit(1)
+        with open(path, 'rb') as source:
+            digest.update(b'blob %d\0' % os.fstat(source.fileno()).st_size)
+            for block in iter(lambda: source.read(65536), b''):
+                digest.update(block)
+    else:
+        sys.exit(1)
+    if digest.hexdigest().encode('ascii') != expected:
+        sys.exit(1)
+PY
 git -C "$src" -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default -c core.filemode=true -c core.symlinks=true -c core.autocrlf=false -c core.eol=lf diff --quiet HEAD || { echo 'Source digest mismatch' >&2; exit 4; }
 # A clean tracked diff alone permits stale ignored build objects and untracked sources.
 source_status=$(git -C "$src" -c core.fsmonitor=false -c core.trustctime=true -c core.checkStat=default -c core.filemode=true -c core.symlinks=true -c core.autocrlf=false -c core.eol=lf -c core.ignoreCase=false status --porcelain=v1 --untracked-files=all --ignored)
