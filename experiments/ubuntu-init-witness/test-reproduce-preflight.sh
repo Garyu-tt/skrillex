@@ -976,3 +976,21 @@ done
 git -C "$src" config --local core.filemode true
 git -C "$src" config --local --unset core.symlinks
 printf 'PASS: two staged mode/type refusals under weak preferences and three clean controls\n'
+
+# A source directory without a verifiable checkout must use the source failure contract.
+mkdir "$work/not-a-worktree" "$work/bare-source" "$work/unborn-source"
+printf 'preserve\n' > "$work/not-a-worktree/marker"
+git -C "$work/bare-source" init -q --bare
+git -C "$work/unborn-source" init -q
+refuse "$work/not-a-worktree" 'Source must be the worktree root'
+[ "$(cat "$work/not-a-worktree/marker")" = preserve ]
+[ ! -e "$work/not-a-worktree/.git" ]
+control
+refuse "$work/bare-source" 'Source must be the worktree root'
+[ "$(git -C "$work/bare-source" rev-parse --is-bare-repository)" = true ]
+control
+refuse "$work/unborn-source" 'Source digest mismatch'
+[ -z "$(git -C "$work/unborn-source" ls-files --stage)" ]
+if git -C "$work/unborn-source" rev-parse --verify HEAD >/dev/null 2>&1; then exit 1; fi
+control
+printf 'PASS: three invalid source identities refused and three clean controls\n'
