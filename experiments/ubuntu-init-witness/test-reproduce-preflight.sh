@@ -976,3 +976,23 @@ done
 git -C "$src" config --local core.filemode true
 git -C "$src" config --local --unset core.symlinks
 printf 'PASS: two staged mode/type refusals under weak preferences and three clean controls\n'
+
+# Index flags must take precedence even with staged mode divergence and pristine bytes.
+control
+for flag in assume-unchanged skip-worktree; do
+    blob=$(git -C "$src" rev-parse HEAD:tracked)
+    git -C "$src" update-index --cacheinfo "100755,$blob,tracked"
+    git -C "$src" update-index --"$flag" tracked
+    before=$(git -C "$src" ls-files --stage -v -- tracked)
+    case "$flag:$before" in assume-unchanged:h\ 100755*|skip-worktree:S\ 100755*) ;; *) exit 1 ;; esac
+    refuse "$src" 'Source index must not hide tracked files'
+    [ "$(git -C "$src" ls-files --stage -v -- tracked)" = "$before" ]
+    [ ! -x "$src/tracked" ]
+    [ "$(cat "$src/tracked")" = original ]
+    [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+    git -C "$src" update-index --no-"$flag" tracked
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    git -C "$src" reset -q HEAD -- tracked
+    control
+done
+printf 'PASS: staged mode and hidden flag precedence, preservation and repair\n'
