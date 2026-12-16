@@ -2504,11 +2504,15 @@ static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
         {{0x66, 0xc1, 0xc0, 0x20}, 4, 0, upper | 0x8001, upper | 0x8001, 0x801, 0},
         {{0x66, 0xc1, 0xc0, 0x21}, 4, 0, upper | 0x8001, upper | 0x0003, 0x801, defined_rotate},
         {{0x66, 0xc1, 0xc0, 0xff}, 4, 0, upper | 0x8001, upper | 0xc000, 0x000, CMP_CF},
+        {{0x66, 0xd1, 0xc0}, 3, 0, upper | 0x8001, upper | 0x0003, 0x801, defined_rotate},
         {{0xc1, 0xc0, 0x00}, 3, 0, wide, UINT64_C(0x80000001), 0x801, 0},
         {{0xc1, 0xc0, 0x01}, 3, 0, wide, 3, 0x801, defined_rotate},
         {{0xc1, 0xc0, 0x20}, 3, 0, wide, UINT64_C(0x80000001), 0x801, 0},
+        {{0xd1, 0xc0}, 2, 0, wide, 3, 0x801, defined_rotate},
+        {{0x41, 0xd1, 0xc0}, 3, 8, wide, 3, 0x801, defined_rotate},
         {{0x41, 0xc1, 0xc0, 0x1f}, 4, 8, wide, UINT64_C(0xc0000000), 0x000, CMP_CF},
         {{0x48, 0xc1, 0xc0, 0x01}, 4, 0, sign64, 3, 0x801, defined_rotate},
+        {{0x48, 0xd1, 0xc2}, 3, 2, sign64, 3, 0x801, defined_rotate}, /* Cold Ubuntu blocker. */
         {{0x48, 0xc1, 0xc0, 0x3f}, 4, 0, sign64, UINT64_C(0xc000000000000000), 0x000, CMP_CF},
         {{0x48, 0xc1, 0xc0, 0x40}, 4, 0, sign64, sign64, 0x801, 0},
         {{0x66, 0x49, 0xc1, 0xc0, 0x41}, 5, 8, sign64, 3, 0x801, defined_rotate},
@@ -2518,6 +2522,7 @@ static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
         {{0xc1, 0xc8, 0x01}, 3, 0, UINT64_C(0xffeeddcc00000001), UINT64_C(0x0000000080000000), 0x801, defined_rotate},
         {{0xc1, 0xc8, 0x20}, 3, 0, UINT64_C(0xffeeddcc80000001), UINT64_C(0x0000000080000001), 0x801, 0},
         {{0x48, 0xc1, 0xc8, 0x01}, 4, 0, UINT64_C(0x8000000000000001), UINT64_C(0xc000000000000000), 0x001, defined_rotate},
+        {{0x48, 0xd1, 0xca}, 3, 2, UINT64_C(0x8000000000000001), UINT64_C(0xc000000000000000), 0x001, defined_rotate},
         {{0x48, 0xc1, 0xc8, 0x01}, 4, 0, UINT64_C(0x0000000000000001), UINT64_C(0x8000000000000000), 0x801, defined_rotate},
         {{0x48, 0xc1, 0xc8, 0x3f}, 4, 0, UINT64_C(0x8000000000000001), UINT64_C(0x0000000000000003), 0x000, CMP_CF},
         {{0x66, 0xc1, 0xc8, 0x10}, 4, 0, UINT64_C(0xffeeddcc45678000), UINT64_C(0xffeeddcc45678000), 0x001, CMP_CF},
@@ -2561,7 +2566,7 @@ static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
     static const struct { uint8_t bytes[5]; unsigned length; } rejected[] = {
         {{0x66, 0xc1, 0x00, 0x08}, 4},       /* Memory ROL. */
         {{0x66, 0xc1, 0x08, 0x08}, 4},       /* Memory ROR. */
-        {{0xd1, 0xc0}, 2},                   /* Implicit count. */
+        {{0xd0, 0xc0}, 2},                   /* Byte implicit count. */
         {{0xd3, 0xc0}, 2},                   /* CL count. */
         {{0x66, 0xc1, 0xe0, 0x08}, 4},       /* Word SHL. */
         {{0xf0, 0x66, 0xc1, 0xc0, 0x08}, 5} /* LOCK with register destination. */
@@ -4704,7 +4709,7 @@ int main(void) {
         puts("AMD64 byte register AND, REX lanes and logical flags: PASS (AArch64)");
         puts("AMD64 byte register OR, REX lanes and logical flags: PASS (AArch64)");
         puts("AMD64 operand-size NOP, exact fetch and state preservation: PASS (AArch64)");
-        puts("AMD64 immediate register ROL/ROR widths, count masks and flags: PASS (AArch64)");
+        puts("AMD64 register ROL/ROR immediate/one widths, count masks and flags: PASS (AArch64)");
         puts("AMD64 byte/word register immediate SHR, lanes, count masks and flags: PASS (AArch64)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (AArch64)");
         puts("AMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (AArch64)");
@@ -4743,7 +4748,7 @@ int main(void) {
         puts("AMD64 byte register AND, REX lanes and logical flags: PASS (USIR)");
         puts("AMD64 byte register OR, REX lanes and logical flags: PASS (USIR)");
         puts("AMD64 operand-size NOP, exact fetch and state preservation: PASS (USIR)");
-        puts("AMD64 immediate register ROL/ROR widths, count masks and flags: PASS (USIR)");
+        puts("AMD64 register ROL/ROR immediate/one widths, count masks and flags: PASS (USIR)");
         puts("AMD64 byte/word register immediate SHR, lanes, count masks and flags: PASS (USIR)");
         puts("AMD64 register-immediate BT widths, flags and decode limits: PASS (USIR)");
         puts("AMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (USIR)");

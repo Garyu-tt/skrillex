@@ -586,7 +586,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !xor_modrm && !bit_test_immediate && !memory_bit_modify && !memory_bit_test && !bit_scan_forward && !bit_scan_reverse &&
          !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
          !sign_accumulator_pair &&
-         !(opcode == 0x90 && !rex) && opcode != 0xc1 &&
+         !(opcode == 0x90 && !rex) && opcode != 0xc1 && opcode != 0xd1 &&
          !((multiply_immediate || multiply_register) && (rex & 8u))))
         return DECODE_UNSUPPORTED;
 
@@ -754,10 +754,12 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         unsigned modrm = code[position++];
         const unsigned operation = (modrm & 0xf8u);
         decoded.destination = (modrm & 7u) | rm_extension;
-        if (opcode == 0xc1 && (operation == 0xc0u || operation == 0xc8u)) {
-            if (position == size) return DECODE_INCOMPLETE;
+        if ((opcode == 0xc1 || opcode == 0xd1) &&
+            (operation == 0xc0u || operation == 0xc8u)) {
+            if (opcode == 0xc1 && position == size) return DECODE_INCOMPLETE;
             decoded.kind = operation == 0xc0u ? X64_ROTATE_LEFT_IMMEDIATE : X64_ROTATE_RIGHT_IMMEDIATE;
-            decoded.immediate = code[position++] & (decoded.width == 64 ? 63u : 31u);
+            decoded.immediate = opcode == 0xd1 ? 1u :
+                                code[position++] & (decoded.width == 64 ? 63u : 31u);
             goto complete;
         }
         const int word_shr = system_mode && decoded.width == 16 &&
