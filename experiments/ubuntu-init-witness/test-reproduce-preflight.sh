@@ -51,6 +51,25 @@ control() {
     rm -rf -- "$work/results"
 }
 control
+# Even unchanged bytes with stale stat metadata must not cause Git to
+# rewrite the caller's index during successful or refused preflight.
+for kind in clean untracked ignored.o; do
+    touch -t 200001010000 "$src/tracked"
+    cp "$src/.git/index" "$work/stat-index-before"
+    if [ "$kind" = clean ]; then
+        control
+    else
+        printf 'preserve\n' > "$src/$kind"
+        refuse "$src" 'Source checkout must be fresh (including ignored files)'
+        [ "$(cat "$src/$kind")" = preserve ]
+        rm -- "$src/$kind"
+    fi
+    cmp "$src/.git/index" "$work/stat-index-before"
+    [ "$(cat "$src/tracked")" = original ]
+    control
+    cmp "$src/.git/index" "$work/stat-index-before"
+done
+printf 'PASS: index stat cache preserved on clean and refused preflight and retries\n'
 for flag in assume-unchanged skip-worktree; do
     git -C "$src" update-index --"$flag" tracked
     printf 'modified\n' > "$src/tracked"
