@@ -14,6 +14,7 @@ sha256sum "$work/snapshot" > "$src/evidence/CHECKPOINT-SHA256SUMS"
 printf 'ignored.o\n' > "$src/.gitignore"
 printf 'original\n' > "$src/tracked"
 printf 'diagnostic-build/linux-replay:\n\t@echo PREFLIGHT_REACHED_MAKE\n\t@false\n' > "$src/Makefile"
+ln -s tracked "$src/link"
 git -C "$src" init -q
 git -C "$src" add .
 git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
@@ -226,3 +227,21 @@ control
 git -C "$src" config core.filemode true
 control
 printf 'PASS: executable mode refusal and three clean controls\n'
+
+# core.symlinks=false must not disguise a replaced tracked symlink.
+control
+git -C "$src" config core.symlinks false
+control
+rm -- "$src/link"
+printf tracked > "$src/link"
+[ -z "$(git -C "$src" status --porcelain)" ]
+refuse "$src" 'Source digest mismatch'
+[ ! -L "$src/link" ]
+[ "$(cat "$src/link")" = tracked ]
+[ "$(git -C "$src" config core.symlinks)" = false ]
+rm -- "$src/link"
+ln -s tracked "$src/link"
+control
+git -C "$src" config core.symlinks true
+control
+printf 'PASS: tracked symlink type refusal and four clean controls\n'
