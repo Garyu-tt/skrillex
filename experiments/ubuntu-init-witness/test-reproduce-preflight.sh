@@ -811,3 +811,55 @@ for input in bzImage initramfs.gz; do
     mv -- "$original" "$alias"
 done
 printf 'PASS: four guest input digest refusals and four same-path retries\n'
+
+# Both digests must pass; repairing only one must not create results.
+for input in bzImage initramfs.gz; do
+    cp -- "$inputs/$input" "$work/pair-original-$input"
+done
+for first in bzImage initramfs.gz; do
+    case "$first" in
+        bzImage) second=initramfs.gz;;
+        initramfs.gz) second=bzImage;;
+    esac
+    printf 'wrong-first\n' > "$inputs/$first"
+    printf 'wrong-second\n' > "$inputs/$second"
+    LC_ALL=C invoke "$src"
+    [ "$rc" -eq 1 ]
+    grep -Fxq 'bzImage: FAILED' "$work/stdout"
+    grep -Fxq 'initramfs.gz: FAILED' "$work/stdout"
+    [ ! -e "$work/results" ]
+    [ "$(cat "$inputs/$first")" = wrong-first ]
+    [ "$(cat "$inputs/$second")" = wrong-second ]
+    cp -- "$work/pair-original-$first" "$inputs/$first"
+    LC_ALL=C invoke "$src"
+    [ "$rc" -eq 1 ]
+    grep -Fxq "$first: OK" "$work/stdout"
+    grep -Fxq "$second: FAILED" "$work/stdout"
+    [ ! -e "$work/results" ]
+    cmp "$work/pair-original-$first" "$inputs/$first"
+    [ "$(cat "$inputs/$second")" = wrong-second ]
+    cp -- "$work/pair-original-$second" "$inputs/$second"
+    control
+    cmp "$work/pair-original-$first" "$inputs/$first"
+    cmp "$work/pair-original-$second" "$inputs/$second"
+done
+printf 'PASS: four simultaneous/partial digest refusals and two complete recoveries\n'
+
+# Local status preferences must not suppress freshness checks for build inputs.
+git -C "$src" config --local status.showUntrackedFiles no
+control
+for name in untracked ignored.o; do
+    mkdir "$src/status-preference-fixture"
+    path=$src/status-preference-fixture/$name
+    printf 'preserve\n' > "$path"
+    # Git's ordinary status is clean under the deliberately weakened preference.
+    [ -z "$(git -C "$src" status --porcelain=v1)" ]
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    [ "$(cat "$path")" = preserve ]
+    [ "$(git -C "$src" config --local --get status.showUntrackedFiles)" = no ]
+    rm -- "$path"
+    rmdir "$src/status-preference-fixture"
+    control
+done
+git -C "$src" config --local --unset status.showUntrackedFiles
+printf 'PASS: hidden untracked and ignored paths refused, three clean controls\n'
