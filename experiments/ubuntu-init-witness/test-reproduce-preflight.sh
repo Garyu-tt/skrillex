@@ -406,3 +406,33 @@ for result_dir in "$work/existing-results" "$work/existing-alias"; do
     rm -rf -- "$work/fresh-results"
 done
 printf 'PASS: six unsafe results refusals and six fresh recovery controls\n'
+
+# A staged edit can be canceled in the working tree but the index is still dirty.
+control
+printf 'modified\n' > "$src/tracked"
+git -C "$src" add -- tracked
+printf 'original\n' > "$src/tracked"
+git -C "$src" diff --quiet HEAD -- tracked
+refuse "$src" 'Source checkout must be fresh (including ignored files)'
+[ "$(git -C "$src" show :tracked)" = modified ]
+[ "$(cat "$src/tracked")" = original ]
+git -C "$src" reset -q HEAD -- tracked
+control
+# A staged deletion with the original bytes restored as an untracked file also fails.
+git -C "$src" rm -q -- tracked
+printf 'original\n' > "$src/tracked"
+refuse "$src" 'Source digest mismatch'
+[ "$(cat "$src/tracked")" = original ]
+[ -z "$(git -C "$src" ls-files -- tracked)" ]
+git -C "$src" add -- tracked
+control
+# Intent-to-add must not pass, even if the empty file has no textual diff.
+: > "$src/intent"
+git -C "$src" add -N -- intent
+refuse "$src" 'Source digest mismatch'
+[ -f "$src/intent" ]
+[ ! -s "$src/intent" ]
+git -C "$src" reset -q HEAD -- intent
+rm -- "$src/intent"
+control
+printf 'PASS: three staged/index refusals and four clean controls\n'
