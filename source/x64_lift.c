@@ -66,6 +66,7 @@ typedef struct DecodedInstruction {
     unsigned memory_bit_immediate;
     unsigned shift_from_cl;
     unsigned memory_sar_one;
+    unsigned memory_bit_scan_reverse;
     SkrX64MemoryAccess memory_access;
 } DecodedInstruction;
 
@@ -727,10 +728,21 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         ++position; /* 0F BC / 0F BD */
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
-        if ((modrm >> 6) != 3u) return DECODE_UNSUPPORTED;
-        decoded.kind = bit_scan_reverse ? X64_BIT_SCAN_REVERSE : X64_BIT_SCAN_FORWARD;
         decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
-        decoded.source = (modrm & 7u) | rm_extension;
+        if ((modrm >> 6) == 3u) {
+            decoded.kind = bit_scan_reverse ? X64_BIT_SCAN_REVERSE : X64_BIT_SCAN_FORWARD;
+            decoded.source = (modrm & 7u) | rm_extension;
+        } else {
+            if (!system_mode || !bit_scan_reverse || decoded.width != 32 ||
+                segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
+            if (!decode_memory_address(code, size, &position, modrm, rex,
+                                       instruction_pc, 0, &decoded.memory_access))
+                return DECODE_INCOMPLETE;
+            decoded.kind = X64_MEMORY;
+            decoded.memory_bit_scan_reverse = 1;
+            decoded.memory_access.width = 4;
+            decoded.memory_access.is_read_only_alu = 1;
+        }
     } else if (byte_swap) {
         /* Opcode-embedded register: REX.B selects the high bank; R/X are ignored. */
         ++position;
@@ -1323,6 +1335,9 @@ static int lift_memory_bit_test(UsirProgram *program, UsirValue address,
 
 static UsirValue lift_memory_sar_one(UsirProgram *program, UsirValue prior);
 
+static int lift_bit_scan(UsirProgram *program, const DecodedInstruction *instruction,
+                         UsirValue memory_value);
+
 static int lift_memory(UsirProgram *program, const DecodedInstruction *instruction) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     const unsigned width = instruction->width;
@@ -1335,6 +1350,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         prior = usir_emit_value(
             program, USIR_OP_LOAD, usir_type_integer(access->width * 8u),
             &address, 1, 0, 0);
+        if (instruction->memory_bit_scan_reverse)
+            return prior && lift_bit_scan(program, instruction, prior);
         if (instruction->compare_exchange)
             return lift_compare_exchange(program, address, prior, width, instruction->source);
         if (access->is_bit_string || instruction->memory_bit_immediate)
@@ -1683,37 +1700,54 @@ static int lift_bit_test_immediate(UsirProgram *program, const DecodedInstructio
     return 1;
 }
 
-static int lift_bit_scan(UsirProgram *program, const DecodedInstruction *instruction) {
+static int lift_bit_scan(UsirProgram *program, const DecodedInstruction *instruction,
+                         UsirValue memory_value) {
     const unsigned width = instruction->width;
-    const int reverse = instruction->kind == X64_BIT_SCAN_REVERSE;
+    const int reverse = instruction->kind == X64_BIT_SCAN_REVERSE ||
+                        instruction->memory_bit_scan_reverse;
     const unsigned dest = instruction->destination;
     const UsirType i64 = usir_type_integer(64);
     const UsirValue zero = constant(program, 64, 0);
     const UsirValue prior = read_register(program, 64, dest);
-    UsirValue candidates = instruction->source == dest ? prior
-        : read_register(program, 64, instruction->source);
-    if (width < 64)
-        candidates = binary(program, USIR_OP_IAND, 64, candidates,
-                            constant(program, 64, UINT64_MAX >> (64 - width)));
+    if (!zero || !prior) return 0;
+    UsirValue candidates = memory_value
+        ? usir_emit_value(program, USIR_OP_ZERO_EXTEND, i64, &memory_value, 1, 0, 0)
+        : instruction->source == dest ? prior : read_register(program, 64, instruction->source);
+    if (!candidates) return 0;
+    if (width < 64) {
+        const UsirValue mask = constant(program, 64, UINT64_MAX >> (64 - width));
+        if (!mask) return 0;
+        candidates = binary(program, USIR_OP_IAND, 64, candidates, mask);
+        if (!candidates) return 0;
+    }
     const UsirValue source_zero = binary(program, USIR_OP_ICMP_EQ, 1, candidates, zero);
+    if (!source_zero) return 0;
     UsirValue index = zero;
     /* BSF prefers the low half; BSR prefers the high half whenever it is nonempty. */
     for (unsigned step = width / 2; step; step /= 2) {
         const UsirValue distance = constant(program, 64, step);
+        if (!distance) return 0;
         const UsirValue shifted = binary(program, USIR_OP_LSHR, 64, candidates, distance);
+        if (!shifted) return 0;
         UsirValue skip;
         if (reverse) {
             skip = binary(program, USIR_OP_ICMP_ULT, 1, zero, shifted);
         } else {
             const UsirValue mask = constant(program, 64, (UINT64_C(1) << step) - 1);
+            if (!mask) return 0;
             const UsirValue lower = binary(program, USIR_OP_IAND, 64, candidates, mask);
+            if (!lower) return 0;
             skip = binary(program, USIR_OP_ICMP_EQ, 1, lower, zero);
         }
+        if (!skip) return 0;
         const UsirValue candidates_choice[] = {skip, shifted, candidates};
         const UsirValue distance_choice[] = {skip, distance, zero};
         candidates = usir_emit_value(program, USIR_OP_SELECT, i64, candidates_choice, 3, 0, 0);
+        if (!candidates) return 0;
         const UsirValue increment = usir_emit_value(program, USIR_OP_SELECT, i64, distance_choice, 3, 0, 0);
+        if (!increment) return 0;
         index = binary(program, USIR_OP_IOR, 64, index, increment);
+        if (!index) return 0;
     }
 
     if (!set_flag(program, USIR_FLAG_ZERO, source_zero)) return 0;
@@ -1725,14 +1759,17 @@ static int lift_bit_scan(UsirProgram *program, const DecodedInstruction *instruc
                              NULL, 0, 0, undefined[i]) != USIR_STATUS_OK) return 0;
     }
     if (width == 16) {
-        const UsirValue upper = binary(program, USIR_OP_IAND, 64, prior,
-                                       constant(program, 64, ~UINT64_C(0xffff)));
+        const UsirValue mask = constant(program, 64, ~UINT64_C(0xffff));
+        if (!mask) return 0;
+        const UsirValue upper = binary(program, USIR_OP_IAND, 64, prior, mask);
+        if (!upper) return 0;
         index = binary(program, USIR_OP_IOR, 64, upper, index);
+        if (!index) return 0;
     }
     /* On zero input, keep the full destination as our deterministic undefined value. */
     const UsirValue result_choice[] = {source_zero, prior, index};
-    return set_register(program, dest,
-                        usir_emit_value(program, USIR_OP_SELECT, i64, result_choice, 3, 0, 0));
+    const UsirValue result = usir_emit_value(program, USIR_OP_SELECT, i64, result_choice, 3, 0, 0);
+    return set_register(program, dest, result);
 }
 
 static UsirValue shift_overflow_at_one(UsirProgram *program, const DecodedInstruction *instruction,
@@ -1926,7 +1963,7 @@ static int lift_register_effect(UsirProgram *program,
         return lift_bit_test_immediate(program, instruction);
     case X64_BIT_SCAN_FORWARD:
     case X64_BIT_SCAN_REVERSE:
-        return lift_bit_scan(program, instruction);
+        return lift_bit_scan(program, instruction, 0);
     case X64_BYTE_SWAP: {
         const unsigned width = instruction->width;
         const unsigned dest = instruction->destination;
