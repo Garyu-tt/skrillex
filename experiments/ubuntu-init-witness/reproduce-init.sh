@@ -123,6 +123,11 @@ if [ -L "$build_path/linux-replay" ]; then
     echo 'Replay build artifact must not be a symbolic link' > "$out/replay.log"
     exit 1
 fi
+if [ ! -f "$build_path/linux-replay" ] || [ ! -x "$build_path/linux-replay" ] || [ ! -s "$build_path/linux-replay" ]; then
+    : > "$out/serial.log"
+    echo 'Replay build artifact must be a nonempty executable regular file' > "$out/replay.log"
+    exit 1
+fi
 # A regular artifact must not share its inode with a pre-existing file.
 if [ -f "$build_path/linux-replay" ]; then
     if ! links=$(stat -c %h -- "$build_path/linux-replay") || [ "$links" != 1 ]; then
