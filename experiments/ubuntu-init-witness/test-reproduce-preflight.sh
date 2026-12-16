@@ -14,7 +14,7 @@ printf 'snapshot\n' > "$work/snapshot"
 sha256sum "$work/snapshot" > "$src/evidence/CHECKPOINT-SHA256SUMS"
 printf 'ignored.o\n' > "$src/.gitignore"
 printf 'original\n' > "$src/tracked"
-printf 'diagnostic-build/linux-replay:\n\t@echo PREFLIGHT_REACHED_MAKE\n\t@false\n' > "$src/Makefile"
+printf '$(BUILD_DIR)/linux-replay:\n\t@echo PREFLIGHT_REACHED_MAKE\n\t@false\n' > "$src/Makefile"
 ln -s tracked "$src/link"
 git -C "$src" init -q
 git -C "$src" add .
@@ -736,3 +736,15 @@ for input in bzImage initramfs.gz; do
     mv -- "$work/original-$input" "$inputs/$input"
 done
 printf 'PASS: eight nonregular guest input refusals, eight retries and two regular symlink controls\n'
+
+# The preflight fixture intentionally fails its build. Dry-run or injected
+# makefiles must not suppress the real recipe, and private build dirs are removed.
+printf '$(error unexpected inherited makefile)\n' > "$work/foreign.mk"
+control
+for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n "MAKEFILES=$work/foreign.mk"; do
+    (export "$assignment"; control)
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    control
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+done
+printf 'PASS: four inherited Make overrides ignored and five clean controls\n'
