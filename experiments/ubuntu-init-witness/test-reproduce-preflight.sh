@@ -1217,13 +1217,14 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
     done
 
     # Make may succeed without producing a runnable artifact. Neither a missing
-    # binary, non-executable file, directory, dangling link or missing interpreter constitutes replay evidence.
+    # binary, non-executable file, directory, FIFO, dangling link or missing interpreter constitutes replay evidence.
     chmod +x "$source/replay-fixture.sh"
-    for artifact in missing nonexec directory missing-interpreter dangling linked-executable hardlinked-executable empty-executable recovery; do
+    for artifact in missing nonexec directory fifo missing-interpreter dangling linked-executable hardlinked-executable empty-executable recovery; do
         printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
         case "$artifact" in
             nonexec|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
             directory) printf '\t%s\n' '@mkdir "$@"' >> "$source/Makefile";;
+            fifo) printf '\t%s\n' '@mkfifo "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
             empty-executable) printf '\t%s\n' '@touch "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
             missing-interpreter) printf '\t%s\n' '@printf "#!/nonexistent-skrillex-fixture-interpreter\n" > "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
             dangling) printf '\t%s\n' '@ln -s nonexistent-replay-target "$@"' >> "$source/Makefile";;
@@ -1254,12 +1255,11 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
                 [ "$rc" -eq 1 ]
                 [ -f "$result/serial.log" ]
                 [ ! -s "$result/serial.log" ]
-                if [ "$artifact" = empty-executable ]; then
-                    [ -f "$result/replay.log" ]
-                    [ ! -s "$result/replay.log" ]
-                else
-                    [ -s "$result/replay.log" ]
-                fi
+                [ -s "$result/replay.log" ]
+                case "$artifact" in
+                    missing|nonexec|directory|fifo|empty-executable)
+                        grep -Fxq 'Replay build artifact must be a nonempty regular executable' "$result/replay.log";;
+                esac
                 if [ "$artifact" = linked-executable ]; then
                     grep -Fxq 'Replay build artifact must not be a symbolic link' "$result/replay.log"
                 fi
@@ -1272,4 +1272,4 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         esac
     done
 )
-printf 'PASS: thirteen build-error refusals, eight unusable artifact refusals and seven successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals, nine unusable artifact refusals and seven successful synthetic controls\n'
