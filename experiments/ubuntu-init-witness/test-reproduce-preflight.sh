@@ -571,6 +571,67 @@ for kind in file fifo; do
 done
 printf 'PASS: twelve occupied non-directory result refusals and four repaired paths\n'
 
+# Build allocation failure occurs after reserving results, but before invoking Make.
+allocation_real_mktemp=$(command -v mktemp)
+allocation_real_make=$(command -v make)
+mkdir "$work/allocation-bin"
+cat > "$work/allocation-bin/mktemp" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
+    printf 'allocation\n' >> "$WITNESS_ALLOCATION_MARKER"
+    if [ "$WITNESS_ALLOCATION_FAIL" = yes ]; then
+        echo SYNTHETIC_BUILD_ALLOCATION_FAILURE >&2
+        exit 9
+    fi
+fi
+exec "$WITNESS_REAL_MKTEMP" "$@"
+SH
+cat > "$work/allocation-bin/make" <<'SH'
+#!/bin/sh
+printf 'make\n' >> "$WITNESS_MAKE_MARKER"
+exec "$WITNESS_REAL_MAKE" "$@"
+SH
+chmod +x "$work/allocation-bin/mktemp" "$work/allocation-bin/make"
+(
+    export PATH="$work/allocation-bin:$PATH"
+    export WITNESS_REAL_MKTEMP="$allocation_real_mktemp" WITNESS_REAL_MAKE="$allocation_real_make"
+    export WITNESS_BUILD_TEMPLATE="$src/.witness-build.XXXXXXXX"
+    export WITNESS_ALLOCATION_MARKER="$work/allocation-marker" WITNESS_MAKE_MARKER="$work/make-marker"
+    export WITNESS_ALLOCATION_FAIL=yes
+    result=$work/allocation-results
+    cp "$src/.git/index" "$work/allocation-index-before"
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 9 ]
+    grep -Fxq SYNTHETIC_BUILD_ALLOCATION_FAILURE "$work/stderr"
+    [ "$(cat "$WITNESS_ALLOCATION_MARKER")" = allocation ]
+    require_absent "$WITNESS_MAKE_MARKER"
+    [ -d "$result" ] && [ ! -L "$result" ] || exit 1
+    [ -z "$(ls -A -- "$result")" ]
+    cmp "$src/.git/index" "$work/allocation-index-before"
+    for leftover in "$src"/.witness-build.*; do require_absent "$leftover"; done
+    # The failed reservation is not reusable, even after allocation recovers.
+    export WITNESS_ALLOCATION_FAIL=no
+    rm -- "$WITNESS_ALLOCATION_MARKER"
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    require_absent "$WITNESS_ALLOCATION_MARKER"
+    require_absent "$WITNESS_MAKE_MARKER"
+    [ -z "$(ls -A -- "$result")" ]
+    # A fresh results path may proceed and clean its temporary build directory.
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result-retry" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 2 ]
+    [ "$(cat "$WITNESS_ALLOCATION_MARKER")" = allocation ]
+    [ "$(cat "$WITNESS_MAKE_MARKER")" = make ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$result-retry/build.log"
+    require_absent "$result-retry/RESULT-SHA256SUMS"
+    cmp "$src/.git/index" "$work/allocation-index-before"
+    for leftover in "$src"/.witness-build.*; do require_absent "$leftover"; done
+)
+printf 'PASS: allocation failure, occupied reservation refusal and fresh retry\n'
+
 # Refused inputs must not consume the requested fresh results directory.
 for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
     checkpoint=$work/snapshot
