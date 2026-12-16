@@ -12,8 +12,13 @@ readelf=${READELF:-aarch64-linux-gnu-readelf}
 mkdir -p "$out"
 
 image=linux-direct-elf4
+direct_source="$repo/source/linux_direct.c"
 case "$variant" in
     standard) ;;
+    platform)
+        image=linux-direct-platform14-v1
+        direct_source="$repo/source/linux_direct_platform.c"
+        ;;
     progress)
         image=linux-direct-elf4-progress
         progress_define=-DSKR_LINUX_DIRECT_PROGRESS=1
@@ -55,7 +60,7 @@ ${cache_mmu_define:-}
   "$repo/tools/exoboot/linux_direct_runtime.S" \
   "$repo/tools/exoboot/linux_direct_runtime.c" \
   ${cache_mmu_source:+"$cache_mmu_source"} \
-  "$repo/source/linux_direct.c" \
+  "$direct_source" \
   "$repo/source/linux_direct_runtime_abi.c" \
   "$repo/source/linux_bzimage.c" \
   "$repo/source/usir.c" \

@@ -64,10 +64,14 @@ LINUX_BZIMAGE = source/linux_bzimage.c
 LINUX_DIRECT_DEFINES = -DSKR_X64_CACHE_ENTRIES=0 -DSKR_X64_REFERENCE_BORROWED=1 \
 	-DSKR_X64_REFERENCE_ONLY=1 -DSKR_USIR_NO_HEAP=1 \
 	-DSKR_BLOCK_CACHE_NO_HEAP=1
-LINUX_DIRECT_SOURCES = source/linux_direct.c source/linux_direct_runtime_abi.c \
-	$(LINUX_BZIMAGE) source/usir.c \
+LINUX_DIRECT_COMMON_SOURCES = source/linux_direct_runtime_abi.c $(LINUX_BZIMAGE) source/usir.c \
 	source/block_cache.c source/x64_lift.c source/x64_run.c source/machine.c source/x64_mmu.c \
 	source/x64_lapic.c source/x64_interrupt.c source/x64_syscall.c source/x64_cpuid.c
+LINUX_DIRECT_LEGACY_SOURCES = source/linux_direct.c $(LINUX_DIRECT_COMMON_SOURCES)
+LINUX_DIRECT_PLATFORM_SOURCES = source/linux_direct_platform.c $(LINUX_DIRECT_COMMON_SOURCES)
+# Host verification exercises the additive platform API.  The qualified
+# profile-14 runtime rules below deliberately use the frozen legacy source.
+LINUX_DIRECT_SOURCES = $(LINUX_DIRECT_PLATFORM_SOURCES)
 HOST_TESTS = legacy usir usir-opt emitter cache pipeline native native-bare-metal translated-pe memory-transaction \
 	pe64-image elf64-image linux-bzimage x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
 	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config x64-native-borrowed linux-direct-report linux-direct-progress linux-direct-cache-mmu
@@ -81,6 +85,7 @@ AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed 
 	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
 	check-shader check-superopt x64-fixtures x64-aot-fixture check-x64-cli \
 	linux-direct-elf4 linux-direct-elf4-aarch64 linux-direct-runtime \
+	linux-direct-runtime-platform \
 	linux-direct-runtime-progress linux-direct-runtime-cache-v3
 all: host
 host: $(BUILD_DIR)/skrillex
@@ -389,17 +394,29 @@ $(BUILD_DIR)/linux-direct-runtime/linux-direct-elf4.bin: \
 	tools/exoboot/linux_direct_runtime.c \
 	tools/exoboot/linux_direct_runtime.ld \
 	tools/exoboot/build_linux_direct_runtime.sh \
-	$(LINUX_DIRECT_SOURCES) $(HEADERS)
+	$(LINUX_DIRECT_LEGACY_SOURCES) $(HEADERS)
 	sh tools/exoboot/build_linux_direct_runtime.sh "$(BUILD_DIR)/linux-direct-runtime"
 
 linux-direct-runtime: $(BUILD_DIR)/linux-direct-runtime/linux-direct-elf4.bin
+
+$(BUILD_DIR)/linux-direct-runtime-platform/linux-direct-platform14-v1.bin: \
+	tools/exoboot/linux_direct_runtime.S \
+	tools/exoboot/linux_direct_runtime.c \
+	tools/exoboot/linux_direct_runtime.ld \
+	tools/exoboot/build_linux_direct_runtime.sh \
+	$(LINUX_DIRECT_PLATFORM_SOURCES) $(HEADERS)
+	sh tools/exoboot/build_linux_direct_runtime.sh \
+		"$(BUILD_DIR)/linux-direct-runtime-platform" platform
+
+linux-direct-runtime-platform: \
+	$(BUILD_DIR)/linux-direct-runtime-platform/linux-direct-platform14-v1.bin
 
 $(BUILD_DIR)/linux-direct-runtime-progress/linux-direct-elf4-progress.bin: \
 	tools/exoboot/linux_direct_runtime.S \
 	tools/exoboot/linux_direct_runtime.c \
 	tools/exoboot/linux_direct_runtime.ld \
 	tools/exoboot/build_linux_direct_runtime.sh \
-	$(LINUX_DIRECT_SOURCES) $(HEADERS)
+	$(LINUX_DIRECT_LEGACY_SOURCES) $(HEADERS)
 	sh tools/exoboot/build_linux_direct_runtime.sh \
 		"$(BUILD_DIR)/linux-direct-runtime-progress" progress
 
@@ -413,7 +430,7 @@ $(BUILD_DIR)/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.bin: \
 	tools/exoboot/linux_direct_cache_mmu.h \
 	tools/exoboot/linux_direct_runtime.ld \
 	tools/exoboot/build_linux_direct_runtime.sh \
-	$(LINUX_DIRECT_SOURCES) $(HEADERS)
+	$(LINUX_DIRECT_LEGACY_SOURCES) $(HEADERS)
 	sh tools/exoboot/build_linux_direct_runtime.sh \
 		"$(BUILD_DIR)/linux-direct-runtime-cache-v3" cache-mmu
 
