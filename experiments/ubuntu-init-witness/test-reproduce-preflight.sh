@@ -546,3 +546,28 @@ PY
     control
 done
 printf 'PASS: four binary boundary refusals and five clean controls with literal tree paths\n'
+
+# A symlink's raw target, not only the bytes it resolves to, is pinned.
+for target in "./nested/$odd" "nested/../nested/$odd"; do
+    rm -- "$src/odd-link"
+    ln -s "$target" "$src/odd-link"
+    cmp "$src/odd-link" "$work/original-binary"
+    refuse "$src" 'Source digest mismatch'
+    [ -L "$src/odd-link" ]
+    [ "$(readlink "$src/odd-link")" = "$target" ]
+    rm -- "$src/odd-link"
+    ln -s "nested/$odd" "$src/odd-link"
+    control
+done
+# Even byte-identical leaves cannot validate through a substituted directory.
+mv -- "$src/nested" "$work/relocated-nested"
+ln -s "$work/relocated-nested" "$src/nested"
+cmp "$binary" "$work/original-binary"
+refuse "$src" 'Source digest mismatch'
+[ -L "$src/nested" ]
+[ "$(readlink "$src/nested")" = "$work/relocated-nested" ]
+cmp "$work/relocated-nested/$odd" "$work/original-binary"
+rm -- "$src/nested"
+mv -- "$work/relocated-nested" "$src/nested"
+control
+printf 'PASS: three raw tree identity refusals and three clean controls\n'
