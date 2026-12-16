@@ -2,8 +2,10 @@
 BUILD_DIR ?= build
 CPPFLAGS += -Iinclude
 CFLAGS ?= -O2
+CXXFLAGS ?= -O2
 WARN = -std=c11 -Wall -Wextra -Werror
 PEDANTIC = $(WARN) -Wpedantic
+CXXWARN = -std=c++17 -Wall -Wextra -Werror -Wpedantic
 CROSS_CC ?= aarch64-linux-gnu-gcc
 CROSS_NM ?= aarch64-linux-gnu-nm
 CROSS_OBJDUMP ?= aarch64-linux-gnu-objdump
@@ -74,6 +76,7 @@ AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed 
 
 .PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
 	check-x64-native-borrowed-contracts \
+	check-x64-cpp-linkage \
 	check-x64-native-borrowed-freestanding check-isa switch cpu-fixture switch-gpu \
 	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
 	check-shader check-superopt x64-fixtures x64-aot-fixture check-x64-cli \
@@ -257,6 +260,44 @@ $(BUILD_DIR)/x64-native-borrowed: tests/x64_native_borrowed_regression.c \
 check-x64-native-borrowed-contracts: tests/check_x64_native_borrowed_contracts.sh \
 		source/x64_run.c $(HEADERS)
 	sh tests/check_x64_native_borrowed_contracts.sh "$(CC)" "$(NM)"
+
+$(BUILD_DIR)/x64-cpp-linkage-stub.o: tests/x64_cpp_linkage_stub.c $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -c $< -o "$@"
+
+$(BUILD_DIR)/x64-cpp-linkage-x64-first.o: \
+		tests/x64_cpp_linkage_x64_first.cpp $(HEADERS) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(CXXWARN) -c $< -o "$@"
+
+$(BUILD_DIR)/x64-cpp-linkage-direct-first.o: \
+		tests/x64_cpp_linkage_direct_first.cpp $(HEADERS) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(CXXWARN) -c $< -o "$@"
+
+$(BUILD_DIR)/x64-cpp-linkage-x64-first: \
+		$(BUILD_DIR)/x64-cpp-linkage-x64-first.o \
+		$(BUILD_DIR)/x64-cpp-linkage-stub.o
+	$(CXX) $(CXXFLAGS) $^ $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-cpp-linkage-direct-first: \
+		$(BUILD_DIR)/x64-cpp-linkage-direct-first.o \
+		$(BUILD_DIR)/x64-cpp-linkage-stub.o
+	$(CXX) $(CXXFLAGS) $^ $(LDFLAGS) -o "$@"
+
+check-x64-cpp-linkage: \
+		$(BUILD_DIR)/x64-cpp-linkage-x64-first \
+		$(BUILD_DIR)/x64-cpp-linkage-direct-first
+	"$(BUILD_DIR)/x64-cpp-linkage-x64-first"
+	"$(BUILD_DIR)/x64-cpp-linkage-direct-first"
+	@set -e; for order in x64-first direct-first; do \
+		undefined="$$($(NM) -u "$(BUILD_DIR)/x64-cpp-linkage-$$order.o")"; \
+		printf '%s\n' "$$undefined" | awk '{print $$NF}' | \
+			grep -Fx skr_x64_run_system >/dev/null; \
+		printf '%s\n' "$$undefined" | awk '{print $$NF}' | \
+			grep -Fx skr_linux_direct_elf4 >/dev/null; \
+		if printf '%s\n' "$$undefined" | awk '{print $$NF}' | \
+			grep -Eq '^_Z.*skr_(x64_run_system|linux_direct_elf4)'; then \
+			echo "C++ linkage leaked for $$order include order" >&2; exit 1; \
+		fi; \
+	done
 
 $(BUILD_DIR)/aarch64/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -540,7 +581,7 @@ check-x64-cli: host x64-fixtures x64-aot-fixture
 		"$(BUILD_DIR)/SkrillexX64-entry.skraot"
 
 check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) \
-	check-x64-native-borrowed-contracts check-x64-cli
+	check-x64-native-borrowed-contracts check-x64-cpp-linkage check-x64-cli
 	"$(BUILD_DIR)/skrillex"
 	@set -e; for test in $(HOST_TESTS); do "$(BUILD_DIR)/$$test"; done
 
