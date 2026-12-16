@@ -701,3 +701,34 @@ for kind in direct chain; do
     fi
 done
 printf 'PASS: two directory alias refusals and two identical-argument retries\n'
+
+# A relative symlink chain must preserve literal trailing newlines in the final
+# checkpoint path; a valid sibling must not mask a digest mismatch.
+for suffix in '
+' '
+
+'; do
+    mkdir "$work/checkpoint-chain"
+    base=$work/checkpoint-chain
+    target=$base/payload$suffix
+    cp "$work/snapshot" "$base/payload"
+    printf 'wrong\n' > "$target"
+    ln -s "payload$suffix" "$base/inner"
+    ln -s inner "$base/outer"
+    invoke "$src" "$base/outer"
+    [ "$rc" -eq 3 ]
+    [ ! -e "$work/results" ]
+    grep -Fxq 'Checkpoint digest mismatch' "$work/stderr"
+    [ "$(cat "$target")" = wrong ]
+    cmp "$work/snapshot" "$base/payload"
+    cp "$work/snapshot" "$target"
+    printf 'wrong\n' > "$base/payload"
+    control "$base/outer"
+    cmp "$work/snapshot" "$target"
+    [ "$(cat "$base/payload")" = wrong ]
+    [ "$(readlink "$base/inner" && printf .)" = "payload$suffix
+." ]
+    [ "$(readlink "$base/outer")" = inner ]
+    rm -rf -- "$base"
+done
+printf 'PASS: two relative chain digest refusals and two same-path retries\n'
