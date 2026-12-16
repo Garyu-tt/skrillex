@@ -1163,7 +1163,8 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
     printf '%s\n' 'print("SYNTHETIC_VERIFIER_CALLED")' > "$source/verify_init_witness.py"
     printf '%s\n\t%s\n\t%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_BUILD_FAILURE' '@false' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
     git -C "$source" init -q
-    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags dry-run-makeflags dry-run-gnumakeflags recovery; do
+    printf '%s\n' '.IGNORE:' '$(info SYNTHETIC_FOREIGN_MAKEFILE)' > "$lifecycle/foreign.mk"
+    for outcome in baseline makeflags gnumakeflags both touch-makeflags touch-gnumakeflags question-makeflags question-gnumakeflags dry-run-makeflags dry-run-gnumakeflags foreign-makefile recovery; do
         if [ "$outcome" = recovery ]; then
             sed -i '/@false$/d' "$source/Makefile"
         fi
@@ -1184,10 +1185,12 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
                 question-gnumakeflags) export GNUMAKEFLAGS=--question;;
                 dry-run-makeflags) export MAKEFLAGS=-n;;
                 dry-run-gnumakeflags) export GNUMAKEFLAGS=--just-print;;
+                foreign-makefile) export MAKEFILES="$lifecycle/foreign.mk";;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         grep -Fxq SYNTHETIC_BUILD_FAILURE "$result/build.log"
+        if grep -Fxq SYNTHETIC_FOREIGN_MAKEFILE "$result/build.log"; then exit 1; fi
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
         if [ "$outcome" = recovery ]; then
@@ -1203,4 +1206,4 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         fi
     done
 )
-printf 'PASS: ten build-error refusals and one successful synthetic control\n'
+printf 'PASS: eleven build-error refusals and one successful synthetic control\n'
