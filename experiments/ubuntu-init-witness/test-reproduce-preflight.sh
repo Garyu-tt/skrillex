@@ -276,3 +276,24 @@ git -C "$src" config --unset core.fsmonitor
 git -C "$src" config --unset core.fsmonitorHookVersion
 control
 printf 'PASS: stale filesystem monitor refusal, no hook execution and three clean controls\n'
+
+# A restored mtime and size must not hide changed tracked bytes.
+control
+git -C "$src" config core.trustctime false
+git -C "$src" config core.checkStat minimal
+touch -t 202001010000 "$src/tracked"
+git -C "$src" add tracked
+sleep 1
+printf 'modified\n' > "$src/tracked"
+touch -t 202001010000 "$src/tracked"
+[ -z "$(git -C "$src" status --porcelain)" ]
+refuse "$src" 'Source digest mismatch'
+[ "$(cat "$src/tracked")" = modified ]
+[ "$(git -C "$src" config core.trustctime)" = false ]
+[ "$(git -C "$src" config core.checkStat)" = minimal ]
+printf 'original\n' > "$src/tracked"
+control
+git -C "$src" config --unset core.trustctime
+git -C "$src" config --unset core.checkStat
+control
+printf 'PASS: restored-mtime tracked bytes refusal and three clean controls\n'
