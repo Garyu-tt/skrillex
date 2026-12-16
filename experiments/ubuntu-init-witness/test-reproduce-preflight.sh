@@ -406,3 +406,60 @@ for result_dir in "$work/existing-results" "$work/existing-alias"; do
     rm -rf -- "$work/fresh-results"
 done
 printf 'PASS: six unsafe results refusals and six fresh recovery controls\n'
+
+# Refused inputs must not consume the requested fresh results directory.
+for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
+    checkpoint=$work/snapshot
+    case "$kind" in
+        wrong-input) printf 'wrong\n' > "$inputs/bzImage";;
+        missing-input) rm -- "$inputs/bzImage";;
+        wrong-checkpoint) checkpoint=$work/retry-wrong; printf 'wrong\n' > "$checkpoint";;
+        directory-checkpoint) checkpoint=$work/retry-checkpoint-dir; mkdir "$checkpoint";;
+    esac
+    invoke "$src" "$checkpoint"
+    [ "$rc" -ne 0 ]
+    [ ! -e "$work/results" ]
+    case "$kind" in
+        wrong-input) [ "$(cat "$inputs/bzImage")" = wrong ];;
+        missing-input) [ ! -e "$inputs/bzImage" ];;
+        wrong-checkpoint) [ "$(cat "$checkpoint")" = wrong ];;
+        directory-checkpoint) [ -d "$checkpoint" ];;
+    esac
+    printf 'fixture\n' > "$inputs/bzImage"
+    # No removal or recreation of the requested results path before retry.
+    control
+done
+printf 'PASS: four input refusals without output creation and four same-path retries\n'
+
+# A checkpoint path that is absent, dangling or resolves to wrong bytes must
+# allow retry using exactly the same argument and fresh results path.
+for kind in absent dangling wrong-target directory-target; do
+    target=$work/retry-target-$kind
+    checkpoint=$target
+    case "$kind" in
+        dangling|wrong-target|directory-target)
+            checkpoint=$work/retry-alias-$kind
+            ln -s "$target" "$checkpoint";;
+    esac
+    case "$kind" in
+        wrong-target) printf 'wrong\n' > "$target";;
+        directory-target) mkdir "$target";;
+    esac
+    invoke "$src" "$checkpoint"
+    [ "$rc" -ne 0 ]
+    [ ! -e "$work/results" ]
+    case "$kind" in
+        absent|dangling) [ ! -e "$target" ];;
+        wrong-target) [ "$(cat "$target")" = wrong ]; [ "$rc" -eq 3 ];;
+        directory-target) [ -d "$target" ]; [ "$rc" -eq 3 ]; rmdir "$target";;
+    esac
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    cp -- "$work/snapshot" "$target"
+    control "$checkpoint"
+    cmp "$work/snapshot" "$target"
+    if [ "$kind" != absent ]; then
+        [ -L "$checkpoint" ]
+        [ "$(readlink "$checkpoint")" = "$target" ]
+    fi
+done
+printf 'PASS: four checkpoint path refusals and four identical-argument retries\n'
