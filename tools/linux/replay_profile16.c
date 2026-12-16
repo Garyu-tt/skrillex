@@ -4,6 +4,7 @@
 #endif
 #include "replay_profile16.h"
 #include "skrillex/linux_bzimage.h"
+#include "skrillex/linux_direct16_boot.h"
 
 #include <errno.h>
 #include <stdio.h>
@@ -44,17 +45,13 @@ static int checked(const char *stage, SkrLinuxDirect16Status status) {
     return 0;
 }
 
-static int populate(ReplayProfile16 *p, uint64_t address, const void *bytes, size_t n) {
-    return checked("scatter", skr_linux_direct16_scatter_write(
-        &p->layout, p->backing, p->layout.ram_count, address, bytes, n));
-}
-
 /* The ABI owner here is the Linux process. Host virtual addresses identify
  * its mappings locally, including in the ABI's backing_physical field.
  * The opaque lease digest binds each local allocation with CRC32C. No
  * console addresses, storage leases or hardware reports are produced. */
-static int build_layout(ReplayProfile16 *p, uint8_t *runtime,
-                        SkrLinuxDirect16Inputs inputs, size_t staging_size) {
+static int prepare_layout(ReplayProfile16 *p, uint8_t *runtime,
+                          SkrLinuxDirect16Inputs inputs, size_t staging_size,
+                          const char *cmdline) {
     SkrLinuxDirect16RamDescriptor banks[SKR_LINUX_DIRECT16_MAX_DESCRIPTORS] = {0};
     for (size_t i = 0; i < inputs.ram_count; ++i) {
         uint8_t *bytes = reserve(BANK_BYTES, &p->reservations[i]);
@@ -78,56 +75,18 @@ static int build_layout(ReplayProfile16 *p, uint8_t *runtime,
     const size_t size = SKR_LINUX_DIRECT16_MAILBOX_BYTES;
     SkrLinuxDirect16Inputs decoded;
     volatile uint8_t *stop;
-    return checked("encode", skr_linux_direct16_encode_inputs(
-               (uintptr_t)runtime, &inputs, mailbox, size)) &&
-           checked("decode", skr_linux_direct16_decode_inputs(
-               (uintptr_t)runtime, mailbox, size, &decoded, banks, &stop)) &&
-           checked("layout", skr_linux_direct16_build_layout(
-               (uintptr_t)runtime, &decoded, NULL, 0, &p->layout));
-}
-
-static int populate_boot(ReplayProfile16 *p, const SkrLinuxDirect16Inputs *inputs,
-                         const SkrLinuxBzImage *info, const char *cmdline, size_t command_size) {
-    const SkrLinuxDirect16Layout *layout = &p->layout;
-    SkrLinuxE820Entry map[SKR_LINUX_DIRECT16_E820_MAX_ENTRIES];
-    for (size_t i = 0; i < layout->e820_count; ++i) {
-        const SkrLinuxDirect16E820Entry *e = &layout->e820[i];
-        map[i] = (SkrLinuxE820Entry){e->address, e->size, e->type};
-    }
-    const SkrLinuxBzImageOptions opts = {
-        .command_line_address = SKR_LINUX_DIRECT16_COMMAND_LINE,
-        .initrd_address = layout->initrd_address, .initrd_size = layout->initrd_size
-    };
-    uint8_t params[SKR_LINUX_BOOT_PARAMS_BYTES];
-    if (skr_linux_bzimage_build_zero_page_options(
-            inputs->kernel, inputs->kernel_size, inputs->kernel_size,
-            map, layout->e820_count, &opts, params) != SKR_LINUX_BZIMAGE_OK) {
+    if (!checked("encode", skr_linux_direct16_encode_inputs(
+            (uintptr_t)runtime, &inputs, mailbox, size)) ||
+        !checked("decode", skr_linux_direct16_decode_inputs(
+            (uintptr_t)runtime, mailbox, size, &decoded, banks, &stop)) ||
+        !checked("layout", skr_linux_direct16_build_layout(
+            (uintptr_t)runtime, &decoded, NULL, 0, &p->layout)))
+        return 0;
+    if (!skr_linux_direct16_populate(&p->layout, p->backing, &decoded, cmdline)) {
         errno = ENOEXEC;
         return 0;
     }
-    const uint32_t locations[] = {
-        SKR_LINUX_DIRECT16_PML4, SKR_LINUX_DIRECT16_PDPT, SKR_LINUX_DIRECT16_PD0,
-        SKR_LINUX_DIRECT16_PD1, SKR_LINUX_DIRECT16_PD2, SKR_LINUX_DIRECT16_PD3
-    };
-    const uint64_t *pages[] = {
-        layout->tables.pml4, layout->tables.pdpt, layout->tables.pd[0],
-        layout->tables.pd[1], layout->tables.pd[2], layout->tables.pd[3]
-    };
-    for (size_t i = 0; i < sizeof locations / sizeof locations[0]; ++i) {
-        uint8_t page[PAGE_BYTES];
-        for (size_t j = 0; j < SKR_LINUX_DIRECT16_PD_ENTRIES; ++j)
-            skr_linux_direct16_store_le64(page + j * 8, pages[i][j]);
-        if (!populate(p, locations[i], page, sizeof page)) return 0;
-    }
-    uint8_t gdt[32] = {0};
-    skr_linux_direct16_store_le64(gdt + 16, UINT64_C(0x00af9b000000ffff));
-    skr_linux_direct16_store_le64(gdt + 24, UINT64_C(0x00cf93000000ffff));
-    return populate(p, SKR_LINUX_DIRECT16_GDT, gdt, sizeof gdt) &&
-           populate(p, SKR_LINUX_DIRECT16_BOOT_PARAMS, params, sizeof params) &&
-           populate(p, SKR_LINUX_DIRECT16_COMMAND_LINE, cmdline, command_size) &&
-           populate(p, SKR_LINUX_DIRECT16_KERNEL_BASE,
-                    inputs->kernel + info->protected_offset, info->protected_size) &&
-           populate(p, layout->initrd_address, inputs->initramfs, inputs->initramfs_size);
+    return 1;
 }
 
 int replay_profile16_prepare(ReplayProfile16 *p, SkrMachine *machine,
@@ -169,8 +128,7 @@ int replay_profile16_prepare(ReplayProfile16 *p, SkrMachine *machine,
         .generation = SKR_LINUX_DIRECT16_GENERATION
     };
     /* Fresh anonymous pages are zeroed on demand. Never eagerly zero 3 GiB. */
-    int ok = build_layout(p, runtime, inputs, staging_size) &&
-             populate_boot(p, &inputs, &info, cmdline, command_length + 1) &&
+    int ok = prepare_layout(p, runtime, inputs, staging_size, cmdline) &&
              checked("map", skr_linux_direct16_map_machine(
                  &p->layout, p->backing, p->layout.ram_count, machine));
     int error = errno;

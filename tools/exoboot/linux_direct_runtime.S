@@ -1,6 +1,20 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 
 .equ MAILBOX_OFFSET, 0x1000
+#ifdef SKR_LINUX_DIRECT16_VIRT
+.equ REPORT_WORDS, 128
+.equ PROGRESS_PADDING_WORD, 128
+.equ PROGRESS_CLEAR_WORDS, 32
+.equ RUNTIME_STATE_WORD, 336
+.equ RUNTIME_CURRENT_EL_WORD, 337
+.equ RUNTIME_EXCEPTION_WORD, 338
+.equ RUNTIME_ESR_WORD, 339
+.equ RUNTIME_ELR_WORD, 341
+.equ RUNTIME_FAR_WORD, 343
+.equ STOP_WORD, 368
+/* Clear all telemetry and the COM1 ring, preserving words 160..335. */
+.equ CLEAR_TAIL_WORDS, 1024 - RUNTIME_STATE_WORD
+#else
 .equ REPORT_WORDS, 87
 .equ PROGRESS_PADDING_WORD, 87
 .equ PROGRESS_CLEAR_WORDS, 9
@@ -11,6 +25,8 @@
 .equ RUNTIME_ELR_WORD, 125
 .equ RUNTIME_FAR_WORD, 127
 .equ STOP_WORD, 136
+.equ CLEAR_TAIL_WORDS, 17
+#endif
 .equ RUNTIME_STATE_ENTRY, 1
 .equ RUNTIME_STATE_EXCEPTION, 0x101
 
@@ -40,7 +56,7 @@ _start:
     b.ne 9b
 #endif
     add x0, x20, #(RUNTIME_STATE_WORD * 4)
-    mov w1, #17
+    mov w1, #CLEAR_TAIL_WORDS
 8:
     str wzr, [x0], #4
     subs w1, w1, #1

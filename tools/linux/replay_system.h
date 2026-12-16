@@ -1,0 +1,43 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#ifndef SKR_LINUX_REPLAY_SYSTEM_H
+#define SKR_LINUX_REPLAY_SYSTEM_H
+#include "replay_clock.h"
+#include "skrillex/x64_uart16550.h"
+#include "skrillex/linux_direct16.h"
+
+typedef struct ReplayDevices {
+    SkrX64Uart16550 uart;
+    SkrX64Lapic lapic;
+    int (*transmit)(void *, uint8_t);
+    void *opaque;
+    uint8_t tx;
+    uint32_t pci_address;
+    SkrX64Pic8259 pic;
+    SkrX64Pit8254 pit;
+    SkrX64Rtc rtc;
+} ReplayDevices;
+
+typedef struct ReplayExecution {
+    SkrX64SystemState state;
+    SkrX64RunResult result;
+    SkrLinuxReplayIdle idle;
+    SkrX64RunStatus status;
+    uint64_t retired, calls;
+    int accounting_fault;
+} ReplayExecution;
+
+typedef struct ReplayConfig {
+    uint64_t entry, budget, max_calls, interval;
+    int profile16;
+    SkrX64RunMode mode;
+    int (*receive)(SkrX64Uart16550 *, void *);
+    void (*progress)(void *, uint64_t, uint64_t, uint64_t);
+    void *context;
+} ReplayConfig;
+
+int replay_devices_init(ReplayDevices *serial,
+                        int (*transmit)(void *, uint8_t), void *opaque);
+SkrX64MmuConfig replay_paging(int profile16);
+int replay_execute(SkrMachine *machine, ReplayDevices *serial,
+                   const ReplayConfig *config, ReplayExecution *out);
+#endif

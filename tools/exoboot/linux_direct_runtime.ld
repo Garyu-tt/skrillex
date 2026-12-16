@@ -26,6 +26,7 @@ SECTIONS {
     . = ALIGN(16);
     HIDDEN(__bss_start = .);
     .bss (NOLOAD) : { *(.bss*) *(COMMON) }
+    ASSERT(__bss_start >= 0x2000, "runtime state overlaps entry or mailbox")
     . = ALIGN(16);
     HIDDEN(__bss_end = .);
     HIDDEN(__runtime_end = .);

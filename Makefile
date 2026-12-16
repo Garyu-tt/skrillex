@@ -41,6 +41,7 @@ X64_PCI_CONFIG = source/x64_pci_config.c
 X64_INTERRUPT = source/x64_interrupt.c $(X64_LAPIC) $(X64_MMU)
 X64_LEGACY_IRQ = source/x64_pic8259.c source/x64_pit8254.c
 X64_UART = source/x64_uart16550.c
+X64_RTC = source/x64_rtc.c
 X64_AOT = source/x64_aot.c source/x64_lift.c source/usir.c $(OPTIMIZER) $(EMITTER)
 X64_SYSCALL = source/x64_syscall.c
 X64_CPUID = source/x64_cpuid.c
@@ -72,7 +73,7 @@ LINUX_DIRECT_LEGACY_SOURCES = source/linux_direct.c $(LINUX_DIRECT_COMMON_SOURCE
 LINUX_DIRECT_PLATFORM_SOURCES = source/linux_direct_platform.c $(LINUX_DIRECT_COMMON_SOURCES)
 LINUX_DIRECT16_ABI_SOURCES = source/linux_direct16_abi.c
 LINUX_DIRECT16_LAYOUT_SOURCES = source/linux_direct16_layout.c $(LINUX_BZIMAGE) $(MACHINE)
-LINUX_DIRECT16_SOURCES = $(LINUX_DIRECT16_ABI_SOURCES) $(LINUX_DIRECT16_LAYOUT_SOURCES)
+LINUX_DIRECT16_SOURCES = source/linux_direct16_boot.c $(LINUX_DIRECT16_ABI_SOURCES) $(LINUX_DIRECT16_LAYOUT_SOURCES)
 LINUX_DIRECT16_LAYOUT_TEST = $(LINUX_DIRECT16_SOURCES) $(VIRTIO_MMIO) tools/linux/replay_disk.h
 # Host verification exercises the additive platform API.  The qualified
 # profile-14 runtime rules below deliberately use the frozen legacy source.
@@ -84,11 +85,11 @@ AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed 
 	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-progress linux-direct-cache-mmu
 
 EXODUS_TESTS = exodus-alu-matrix exodus-cmpxchg exodus-muldiv exodus-shift-matrix \
-               exodus-double-shift exodus-exchange replay-disk
+               exodus-double-shift exodus-exchange replay-disk x64-rtc
 HOST_TESTS += $(EXODUS_TESTS)
 AARCH64_TESTS += $(EXODUS_TESTS)
 REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
-REPLAY_PLATFORM = tools/linux/replay_profile16.c tools/linux/replay_profile16.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART)
+REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
 
 .PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
@@ -204,6 +205,44 @@ $(BUILD_DIR)/linux-direct16-layout: tests/linux_direct16_layout_regression.c \
 		$(LINUX_DIRECT16_LAYOUT_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+LD16_NATIVE_FLAGS = -Isource -Itools/linux -D_GNU_SOURCE -include tests/x64_native_fixed_cache_config.h \
+	-DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87 \
+	-mcpu=cortex-a57 -mno-outline-atomics -ffunction-sections -fdata-sections
+LD16_FIXED = tests/x64_native_fixed_cache_arena.c tests/x64_native_fixed_cache_config.h source/x64_native_fixed_cache.h
+
+$(BUILD_DIR)/aarch64/ld16-fixed-replay: tools/linux/replay.c $(REPLAY_PLATFORM) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static \
+		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
+
+$(BUILD_DIR)/aarch64/ld16-session: tests/ld16_native_session.c tools/exoboot/linux_direct16_session.c \
+		tools/exoboot/linux_direct16_session.h tools/linux/replay_system.c tools/linux/replay_system.h \
+		tools/linux/replay_clock.h tools/linux/replay_budget.h $(LINUX_DIRECT16_SOURCES) \
+		source/linux_direct16_report.c $(X64_LEGACY_IRQ) $(X64_UART) $(X64_RTC) \
+		$(X64_NATIVE_BORROWED_TEST) source/native_code.c $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static -UNDEBUG \
+		-mgeneral-regs-only -mstrict-align -ffreestanding -fno-builtin \
+		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
+
+$(BUILD_DIR)/ld16-map: tests/linux_direct16_virt_map_regression.c tools/exoboot/linux_direct16_virt.h \
+		tools/exoboot/linux_direct_cache_mmu.h $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
+
+.PHONY: check-linux-direct16-session
+check-linux-direct16-session: $(BUILD_DIR)/aarch64/ld16-session $(BUILD_DIR)/ld16-map
+	"$(BUILD_DIR)/ld16-map"
+	$(PYTHON) -B -c "import sys,pathlib;sys.path.insert(0,'tests');from linux_replay_cli import image;pathlib.Path(sys.argv[1]).write_bytes(image())" "$(BUILD_DIR)/ld16-test-kernel"
+	$(QEMU_AARCH64) -cpu cortex-a57 "$<" "$(BUILD_DIR)/ld16-test-kernel"
+
+.PHONY: linux-direct16-runtime
+linux-direct16-runtime:
+	sh tools/exoboot/build_linux_direct_runtime.sh "$(BUILD_DIR)/profile16-virt" profile16-virt
+
+$(BUILD_DIR)/linux-direct16-report: tests/linux_direct16_report_regression.c source/linux_direct16_report.c $(LINUX_DIRECT16_ABI_SOURCES) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/linux-direct16-boot: tests/linux_direct16_boot_regression.c $(LINUX_DIRECT16_SOURCES) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
 linux-direct16-abi: $(BUILD_DIR)/linux-direct16-abi
 	"$<"
 
@@ -211,7 +250,9 @@ linux-direct16-layout: $(BUILD_DIR)/linux-direct16-layout
 	"$<"
 
 check-linux-direct16: $(BUILD_DIR)/linux-direct16-abi \
-		$(BUILD_DIR)/linux-direct16-layout check-linux-direct16-cpp-linkage
+		$(BUILD_DIR)/linux-direct16-layout $(BUILD_DIR)/linux-direct16-boot $(BUILD_DIR)/linux-direct16-report check-linux-direct16-cpp-linkage
+	"$(BUILD_DIR)/linux-direct16-report"
+	"$(BUILD_DIR)/linux-direct16-boot"
 	"$(BUILD_DIR)/linux-direct16-abi"
 	"$(BUILD_DIR)/linux-direct16-layout"
 
@@ -274,7 +315,10 @@ $(BUILD_DIR)/x64-interrupt: tests/x64_interrupt_regression.c $(X64_INTERRUPT) $(
 $(BUILD_DIR)/x64-pic-pit: tests/x64_pic_pit_regression.c $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/x64-pit-hlt-wake: tests/x64_pit_hlt_wake_regression.c tools/linux/replay_clock.h tools/linux/replay_budget.h $(X64_TEST) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/x64-rtc: tests/x64_rtc_regression.c $(X64_RTC) source/x64_pic8259.c $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-pit-hlt-wake: tests/x64_pit_hlt_wake_regression.c tools/linux/replay_clock.h tools/linux/replay_budget.h $(X64_TEST) $(X64_LEGACY_IRQ) $(X64_RTC) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-uart16550: tests/x64_uart16550_regression.c $(X64_UART) $(HEADERS) | $(BUILD_DIR)
@@ -652,7 +696,10 @@ $(BUILD_DIR)/aarch64/x64-interrupt: tests/x64_interrupt_regression.c $(X64_INTER
 $(BUILD_DIR)/aarch64/x64-pic-pit: tests/x64_pic_pit_regression.c $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/aarch64/x64-pit-hlt-wake: tests/x64_pit_hlt_wake_regression.c tools/linux/replay_clock.h tools/linux/replay_budget.h $(X64_TEST) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)/aarch64
+$(BUILD_DIR)/aarch64/x64-rtc: tests/x64_rtc_regression.c $(X64_RTC) source/x64_pic8259.c $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-pit-hlt-wake: tests/x64_pit_hlt_wake_regression.c tools/linux/replay_clock.h tools/linux/replay_budget.h $(X64_TEST) $(X64_LEGACY_IRQ) $(X64_RTC) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-uart16550: tests/x64_uart16550_regression.c $(X64_UART) $(HEADERS) | $(BUILD_DIR)/aarch64

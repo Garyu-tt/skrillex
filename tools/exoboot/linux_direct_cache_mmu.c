@@ -10,6 +10,13 @@
 #error "the cache/MMU experiment requires the diagnostic progress journal"
 #endif
 
+#ifdef SKR_LINUX_DIRECT16_VIRT
+#include "linux_direct16_virt.h"
+_Static_assert(SKR_NATIVE_CODE_BARE_METAL_BASE == SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA &&
+               SKR_NATIVE_CODE_BARE_METAL_BYTES == SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA_BYTES,
+               "fixed emitter must match mapped A57 arena");
+#endif
+
 #define A57_MIDR_IMPLEMENTER_PART_MASK UINT64_C(0xff00fff0)
 #define A57_MIDR_IMPLEMENTER_PART UINT64_C(0x4100d070)
 #define A57_CPUECTLR_SMPEN (UINT64_C(1) << 6)
@@ -83,9 +90,14 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_prepare(
     return SKR_LD_CACHE_MMU_OK;
 }
 
+#ifdef SKR_LINUX_DIRECT16_VIRT
+SkrLinuxDirectCacheMmuStatus skr_linux_direct16_mmu_enable(
+    uint32_t current_el, uint8_t *runtime, const SkrLinuxDirect16Inputs *inputs,
+#else
 SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
     uint32_t current_el, uint8_t *runtime,
     const SkrLinuxDirectInputs *inputs,
+#endif
     SkrLinuxDirectCacheMmuReadback *readback) {
     if (!readback || !runtime || !inputs)
         return SKR_LD_CACHE_MMU_INVALID_LAYOUT;
@@ -93,6 +105,11 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
     if (!(readback->cpuectlr & A57_CPUECTLR_SMPEN))
         return SKR_LD_CACHE_MMU_SMPEN_FAILED;
 
+#ifdef SKR_LINUX_DIRECT16_VIRT
+    SkrLinuxDirectCacheMmuSpan spans[LD16_VIRT_SPANS];
+    if (!ld16_virt_spans((uintptr_t)runtime, inputs, spans))
+        return SKR_LD_CACHE_MMU_INVALID_LAYOUT;
+#else
     const SkrLinuxDirectCacheMmuSpan spans[] = {
         {(uint64_t)(uintptr_t)runtime, SKR_LINUX_DIRECT_RUNTIME_BYTES, 1},
 #ifdef SKR_LINUX_DIRECT_NATIVE
@@ -112,12 +129,18 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
             spans, sizeof spans / sizeof spans[0]))
         return SKR_LD_CACHE_MMU_INVALID_LAYOUT;
 
+#endif
     readback->sctlr_before = read_sctlr_el3();
     if (readback->sctlr_before & (SCTLR_M | SCTLR_C))
         return SKR_LD_CACHE_MMU_ACTIVE_CONTROL;
 
     const uint64_t table_address =
         (uint64_t)(uintptr_t)&cache_mmu_tables;
+#ifdef SKR_LINUX_DIRECT16_VIRT
+    if (!skr_linux_direct_cache_mmu_build_spans(&cache_mmu_tables,
+            table_address, spans, LD16_VIRT_SPANS, LD16_VIRT_SPANS, 2))
+        return SKR_LD_CACHE_MMU_INVALID_LAYOUT;
+#else
 #ifdef SKR_LINUX_DIRECT_NATIVE
     if (!skr_linux_direct_cache_mmu_build_profile15(
 #else
@@ -127,6 +150,7 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
             sizeof spans / sizeof spans[0]))
         return SKR_LD_CACHE_MMU_INVALID_LAYOUT;
 
+#endif
     /* Exoboot performs BPMP CLN_INV on staged DRAM and cold-powers/resets the
      * A57 cluster before this handoff.  With SCTLR.M/C clear, uncached stores
      * plus DSB are sufficient.  Range clean here could instead write an

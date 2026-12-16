@@ -9,9 +9,12 @@ objcopy=${OBJCOPY:-aarch64-linux-gnu-objcopy}
 nm=${NM:-aarch64-linux-gnu-nm}
 readelf=${READELF:-aarch64-linux-gnu-readelf}
 
-mkdir -p "$out"
-
 image=linux-direct-elf4
+progress_define=
+cache_mmu_define=
+cache_mmu_source=
+engine_flags=-DSKR_X64_REFERENCE_ONLY=1
+set --
 direct_source="$repo/source/linux_direct.c"
 case "$variant" in
     standard) ;;
@@ -29,22 +32,50 @@ case "$variant" in
         cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
         cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
         ;;
+    profile16-virt)
+        image=linux-direct16-a57-virt
+        direct_source="$repo/tools/exoboot/linux_direct16_runtime.c"
+        progress_define=-DSKR_LINUX_DIRECT_PROGRESS=1
+        cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
+        cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
+        engine_flags="-DSKR_LINUX_DIRECT16_VIRT=1
+-DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87
+-DSKR_X64_NATIVE_BORROWED=1 -DSKR_X64_NATIVE_FIXED_CACHE=1
+-DSKR_NATIVE_CODE_BARE_METAL=1 -DSKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u
+-DSKR_NATIVE_CODE_BARE_METAL_BYTES=0x800000u
+-DSKR_X64_NATIVE_EMITTER_ARENA_ALIGNMENT=0x1000u -mno-outline-atomics"
+        set -- -I"$repo/tools/linux" \
+          "$repo/tools/exoboot/linux_direct16_session.c" \
+          "$repo/tools/linux/replay_system.c" \
+          "$repo/source/linux_direct16_abi.c" "$repo/source/linux_direct16_layout.c" \
+          "$repo/source/linux_direct16_boot.c" "$repo/source/linux_direct16_report.c" \
+          "$repo/source/x64_pic8259.c" "$repo/source/x64_pit8254.c" \
+          "$repo/source/x64_uart16550.c" "$repo/source/x64_rtc.c" \
+          "$repo/source/aarch64_emit.c" "$repo/source/native_code.c"
+        ;;
     *)
         echo "unknown linux-direct runtime variant: $variant" >&2
         exit 2
         ;;
 esac
 
+# Build in a fresh directory so successful-but-no-output tools cannot reuse
+# stale artifacts. Publish only after all inspection and size checks succeed.
+mkdir -p "$out"
+publish=$out
+out=$(mktemp -d "$publish/.$image.XXXXXX")
+trap 'rm -rf -- "$out"' 0
+trap 'exit 1' HUP INT TERM
+
 defines="${progress_define:-}
 ${cache_mmu_define:-}
 -DSKR_X64_CACHE_ENTRIES=0
 -DSKR_X64_REFERENCE_BORROWED=1
--DSKR_X64_REFERENCE_ONLY=1
+$engine_flags
 -DSKR_USIR_NO_HEAP=1
 -DSKR_BLOCK_CACHE_NO_HEAP=1"
 
-# No allocator implementation or hosted C library is linked. Reference-only
-# compilation removes the native and owning paths before the final link.
+# No allocator or hosted library is linked. The virt variant uses Fixed128.
 # shellcheck disable=SC2086
 "$cc" ${CPPFLAGS:-} $defines \
   -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 \
@@ -60,7 +91,7 @@ ${cache_mmu_define:-}
   "$repo/tools/exoboot/linux_direct_runtime.S" \
   "$repo/tools/exoboot/linux_direct_runtime.c" \
   ${cache_mmu_source:+"$cache_mmu_source"} \
-  "$direct_source" \
+  "$direct_source" "$@" \
   "$repo/source/linux_direct_runtime_abi.c" \
   "$repo/source/linux_bzimage.c" \
   "$repo/source/usir.c" \
@@ -75,6 +106,11 @@ ${cache_mmu_define:-}
   "$repo/source/x64_cpuid.c" \
   -lgcc -o "$out/$image.elf"
 
+if [ ! -f "$out/$image.elf" ] || [ ! -f "$out/$image.map" ]; then
+    echo "compiler did not produce fresh ELF and map files" >&2
+    exit 1
+fi
+
 undefined=$("$nm" -u "$out/$image.elf")
 if [ -n "$undefined" ]; then
     echo "freestanding runtime has undefined symbols:" >&2
@@ -82,30 +118,51 @@ if [ -n "$undefined" ]; then
     exit 1
 fi
 
-if "$nm" -a "$out/$image.elf" |
+# Capture inspector output only after successful execution. POSIX sh has no
+# pipefail; a failing producer must not look like an empty inspection.
+symbols=$("$nm" -a "$out/$image.elf")
+if printf '%s\n' "$symbols" |
    grep -Eq '[[:space:]](malloc|calloc|realloc|free|printf|fprintf|abort)$'; then
     echo "freestanding runtime retained an allocator or hosted-libc symbol" >&2
     exit 1
+elif [ "$?" -ne 1 ]; then
+    echo "freestanding runtime symbol inspection failed" >&2
+    exit 1
 fi
 
-if ! "$nm" -n "$out/$image.elf" |
+if printf '%s\n' "$symbols" |
+   grep -Eq '[[:space:]](skr_native_code_prepare_machine|skr_native_code_execute_prepared_machine|skr_native_code_release|skr_usir_fold_constants|skr_usir_eliminate_dead_values)$'; then
+    echo "freestanding runtime retained a prepared or optimizer symbol" >&2
+    exit 1
+elif [ "$?" -ne 1 ]; then
+    echo "freestanding runtime symbol inspection failed" >&2
+    exit 1
+fi
+
+entry_symbols=$("$nm" -n "$out/$image.elf")
+if ! printf '%s\n' "$entry_symbols" |
      grep -Eq '^0+ [Tt] _start$'; then
     echo "freestanding runtime entry is not fixed at offset zero" >&2
     exit 1
 fi
 
-if "$readelf" -rW "$out/$image.elf" |
+relocations=$("$readelf" -rW "$out/$image.elf")
+if printf '%s\n' "$relocations" |
    grep -Eq 'R_AARCH64_[A-Z0-9_]+'; then
     echo "freestanding runtime retained relocations" >&2
-    "$readelf" -rW "$out/$image.elf" >&2
+    printf '%s\n' "$relocations" >&2
+    exit 1
+elif [ "$?" -ne 1 ]; then
+    echo "freestanding runtime relocation inspection failed" >&2
     exit 1
 fi
 
 "$objcopy" -O binary "$out/$image.elf" "$out/$image.bin"
 
-python3 - "$out" "$image" "$variant" <<'PY'
+python3 - "$out" "$image" "$variant" "$publish" <<'PY'
 from hashlib import sha256
 from pathlib import Path
+import os
 import sys
 
 out = Path(sys.argv[1])
@@ -125,6 +182,10 @@ prefix = "" if variant == "standard" else f"variant {variant}\n"
     f"{prefix}image-bytes {len(raw)}\nimage-sha256 {digest}\n",
     encoding="ascii",
 )
+publish = Path(sys.argv[4])
+# Each replacement is on the same filesystem; the receipt is published last.
+for name in (f"{image}.elf", f"{image}.map", f"{image}.bin", receipt):
+    os.replace(out / name, publish / name)
 print(f"image-bytes {len(raw)}")
 print(f"image-sha256 {digest}")
 PY

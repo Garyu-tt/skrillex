@@ -85,7 +85,7 @@ static SkrMachineStatus port_io(void *context, uint16_t port,
 
 static int wake(Fixture *f) {
     return skr_linux_replay_wake(&f->platform.pit, &f->platform.pic,
-                                 &f->state, &f->platform.idle);
+                                 &f->state, &f->platform.idle, NULL);
 }
 
 static void init_fixture(Fixture *f, int enable_interrupts,

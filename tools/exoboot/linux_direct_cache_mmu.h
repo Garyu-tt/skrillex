@@ -177,11 +177,13 @@ static inline uint64_t skr_linux_direct_cache_mmu_block_end(
  * the executable runtime and must contain the complete fixed table object;
  * its mailbox/STOP page is mapped Normal Non-cacheable and XN through the
  * dedicated L3. Every remaining span is data-only and uses L2 blocks. */
-static inline int skr_linux_direct_cache_mmu_build(
+static inline int skr_linux_direct_cache_mmu_build_spans(
     SkrLinuxDirectCacheMmuTables *tables, uint64_t table_address,
-    const SkrLinuxDirectCacheMmuSpan *spans, size_t span_count) {
+    const SkrLinuxDirectCacheMmuSpan *spans, size_t span_count,
+    size_t span_limit, size_t executable_spans) {
     if (!tables || !spans || !span_count ||
-        span_count > SKR_LD_CACHE_MMU_MAX_SPANS ||
+        !executable_spans || executable_spans > 2 ||
+        executable_spans > span_count || span_count > span_limit ||
         (table_address & (SKR_LD_CACHE_MMU_TABLE_BYTES - 1)) ||
         table_address >= SKR_LD_CACHE_MMU_ADDRESS_LIMIT ||
         sizeof *tables > SKR_LD_CACHE_MMU_ADDRESS_LIMIT - table_address)
@@ -189,7 +191,7 @@ static inline int skr_linux_direct_cache_mmu_build(
 
     for (size_t span = 0; span < span_count; ++span) {
         if (!skr_linux_direct_cache_mmu_span_valid(&spans[span]) ||
-            spans[span].executable != (span == 0))
+            spans[span].executable != (span < executable_spans))
             return 0;
     }
     if ((spans[0].address & (SKR_LD_CACHE_MMU_BLOCK_BYTES - 1)) ||
@@ -197,6 +199,11 @@ static inline int skr_linux_direct_cache_mmu_build(
         return 0;
 
     const uint64_t runtime_end = spans[0].address + spans[0].size;
+    /* The variable native plan must reserve entry and mailbox ahead of
+     * the tables. Legacy placement is fixed by the linker script. */
+    if (executable_spans == 2 && table_address < spans[0].address +
+            SKR_LD_CACHE_MMU_MAILBOX_OFFSET + SKR_LD_CACHE_MMU_PAGE_BYTES)
+        return 0;
     if (table_address < spans[0].address ||
         table_address + sizeof *tables > runtime_end)
         return 0;
@@ -274,6 +281,13 @@ static inline int skr_linux_direct_cache_mmu_build(
     return 1;
 }
 
+static inline int skr_linux_direct_cache_mmu_build(
+    SkrLinuxDirectCacheMmuTables *tables, uint64_t table_address,
+    const SkrLinuxDirectCacheMmuSpan *spans, size_t span_count) {
+    return skr_linux_direct_cache_mmu_build_spans(tables, table_address, spans,
+        span_count, SKR_LD_CACHE_MMU_MAX_SPANS, 1);
+}
+
 static inline int skr_linux_direct_cache_mmu_build_profile15(
     SkrLinuxDirectCacheMmuTables *tables, uint64_t table_address,
     const SkrLinuxDirectCacheMmuSpan *spans, size_t span_count) {
@@ -314,10 +328,17 @@ struct SkrLinuxDirectInputs;
 struct SkrLinuxDirectProgress;
 SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_prepare(
     uint32_t current_el, SkrLinuxDirectCacheMmuReadback *readback);
+#ifdef SKR_LINUX_DIRECT16_VIRT
+struct SkrLinuxDirect16Inputs;
+SkrLinuxDirectCacheMmuStatus skr_linux_direct16_mmu_enable(
+    uint32_t current_el, uint8_t *runtime, const struct SkrLinuxDirect16Inputs *inputs,
+    SkrLinuxDirectCacheMmuReadback *readback);
+#else
 SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
     uint32_t current_el, uint8_t *runtime,
     const struct SkrLinuxDirectInputs *inputs,
     SkrLinuxDirectCacheMmuReadback *readback);
+#endif
 void skr_linux_direct_cache_mmu_progress(
     uint32_t phase, SkrLinuxDirectCacheMmuStatus status,
     const SkrLinuxDirectCacheMmuReadback *readback,

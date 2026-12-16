@@ -62,6 +62,7 @@ int memcmp(const void *left, const void *right, size_t size) {
     return 0;
 }
 
+#ifndef SKR_LINUX_DIRECT16_VIRT
 static void barrier(void) {
     __asm__ volatile("dsb sy" ::: "memory");
 }
@@ -346,3 +347,5 @@ void linux_direct_runtime_main(uint8_t *runtime) {
                      (SKR_LD_RT_REPORT_CRC32C + 1) * sizeof(uint32_t));
     publish_and_clean_stop(mailbox);
 }
+
+#endif /* !SKR_LINUX_DIRECT16_VIRT */
