@@ -811,3 +811,38 @@ for input in bzImage initramfs.gz; do
     mv -- "$original" "$alias"
 done
 printf 'PASS: four guest input digest refusals and four same-path retries\n'
+
+# A failed guest checksum command must not be treated as success even if it
+# printed two genuine OK records. Never advance to checkpoint hashing or Make.
+mkdir "$work/guest-hash-bin"
+real_hash=$(command -v sha256sum)
+cat > "$work/guest-hash-bin/sha256sum" <<'SH'
+#!/bin/sh
+if [ "${1:-}" = -c ]; then
+    printf 'guest\n' >> "$HASH_TRACE"
+    if [ "$HASH_MODE" = silent ]; then exit 19; fi
+    "$REAL_HASH" "$@" || exit $?
+    exit 19
+fi
+printf 'later\n' >> "$HASH_TRACE"
+exec "$REAL_HASH" "$@"
+SH
+chmod +x "$work/guest-hash-bin/sha256sum"
+for mode in silent valid-output; do
+    : > "$work/guest-hash-trace"
+    rc=0
+    LC_ALL=C PATH="$work/guest-hash-bin:$PATH" REAL_HASH="$real_hash" HASH_TRACE="$work/guest-hash-trace" HASH_MODE="$mode" \
+        sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 19 ]
+    [ "$(cat "$work/guest-hash-trace")" = guest ]
+    [ ! -e "$work/results" ]
+    if [ "$mode" = valid-output ]; then
+        grep -Fxq 'bzImage: OK' "$work/stdout"
+        grep -Fxq 'initramfs.gz: OK' "$work/stdout"
+    else
+        [ ! -s "$work/stdout" ]
+    fi
+    (cd "$inputs"; "$real_hash" -c "$src/evidence/INPUT-SHA256SUMS") > /dev/null
+    control
+done
+printf 'PASS: two guest hash command failures and two same-path retries\n'
