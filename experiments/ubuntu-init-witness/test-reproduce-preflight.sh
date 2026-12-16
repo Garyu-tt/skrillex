@@ -451,6 +451,27 @@ grep -Fxq PREFLIGHT_REACHED_MAKE "$work/real-results-parent/fresh/build.log"
 printf 'PASS: three dangling result leaf refusals, three repaired paths and one parent alias control\n'
 
 
+# Resolve parent traversal physically after following a directory symlink.
+ln -s "$src/evidence" "$work/results-alias-into-source"
+mkdir -p "$work/results-outside/nested"
+ln -s "$work/results-outside/nested" "$work/results-alias-outside"
+for leaf in fresh 'fresh with space'; do
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results-alias-into-source/../$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results must be outside the source checkout' "$work/stderr"
+    require_absent "$src/$leaf"
+    require_absent "$work/$leaf"
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results-alias-outside/../$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results-outside/$leaf/build.log"
+    require_absent "$work/$leaf"
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+done
+printf 'PASS: physical parent traversal refuses source and allows external results\n'
+
 # Refused inputs must not consume the requested fresh results directory.
 for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
     checkpoint=$work/snapshot
