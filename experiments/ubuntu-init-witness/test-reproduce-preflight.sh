@@ -701,3 +701,22 @@ for kind in direct chain; do
     fi
 done
 printf 'PASS: two directory alias refusals and two identical-argument retries\n'
+
+# Local status preferences must not suppress freshness checks for build inputs.
+git -C "$src" config --local status.showUntrackedFiles no
+control
+for name in untracked ignored.o; do
+    mkdir "$src/status-preference-fixture"
+    path=$src/status-preference-fixture/$name
+    printf 'preserve\n' > "$path"
+    # Git's ordinary status is clean under the deliberately weakened preference.
+    [ -z "$(git -C "$src" status --porcelain=v1)" ]
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    [ "$(cat "$path")" = preserve ]
+    [ "$(git -C "$src" config --local --get status.showUntrackedFiles)" = no ]
+    rm -- "$path"
+    rmdir "$src/status-preference-fixture"
+    control
+done
+git -C "$src" config --local --unset status.showUntrackedFiles
+printf 'PASS: hidden untracked and ignored paths refused, three clean controls\n'
