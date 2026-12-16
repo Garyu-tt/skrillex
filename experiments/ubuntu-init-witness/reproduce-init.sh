@@ -20,7 +20,7 @@ inputs=${inputs%??}
 # Preserve trailing newline bytes in the canonical checkpoint path.
 snapshot=$(realpath -e -- "$3" 2>/dev/null && printf .) || { echo 'Checkpoint path could not be resolved' >&2; exit 3; }
 snapshot=${snapshot%??}
-out=$(realpath -m -- "$4" && printf .)
+out=$(realpath -m -- "$4" && printf .) || { echo 'Results directory could not be resolved' >&2; exit 2; }
 out=${out%??}
 root=$(git -C "$src" rev-parse --show-toplevel && printf .) || { echo 'Source must be the worktree root' >&2; exit 4; }
 root=${root%??}
@@ -105,7 +105,7 @@ actual=${actual%% *}
 [ "$expected" = "$actual" ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
 # Reserve the fresh results directory only after all input checks pass.
 # Reserve the requested leaf, not the resolved target of an existing dangling link.
-mkdir -- "$4"
+mkdir -- "$4" || { echo 'Results directory could not be reserved' >&2; exit 2; }
 flags='-O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87 -DSKR_DIAGNOSTIC_TRAMPOLINE_RAM -DSKR_DIAGNOSTIC_LONG_REPLAY -DSKR_DIAGNOSTIC_SAMPLE_LATE -DSKR_DIAGNOSTIC_LATE_PIT_DIVISOR=8 -DSKR_DIAGNOSTIC_UART_TX_IRQ'
 # Integrate the fresh-build witness: do not inherit GNU Make control options.
 build_path=$(mktemp -d "$src/.witness-build.XXXXXXXX")
