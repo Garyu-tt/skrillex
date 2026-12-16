@@ -123,6 +123,11 @@ if [ -f "$build_path/linux-replay" ] && [ "$(stat -c %h -- "$build_path/linux-re
     echo 'Replay build artifact must have exactly one hard link' > "$out/replay.log"
     exit 1
 fi
+if [ ! -f "$build_path/linux-replay" ] || [ ! -s "$build_path/linux-replay" ] || [ ! -x "$build_path/linux-replay" ]; then
+    : > "$out/serial.log"
+    echo 'Replay build artifact must be a nonempty regular executable' > "$out/replay.log"
+    exit 1
+fi
 rc=0
 "$build_path/linux-replay" "$inputs/bzImage" "$inputs/initramfs.gz" 512 3110000000 reference --resume-local="$snapshot" > "$out/serial.log" 2> "$out/replay.log" || rc=$?
 [ "$rc" -eq 3 ]
