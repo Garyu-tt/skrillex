@@ -1236,7 +1236,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         esac
         if [ "$artifact" = recovery ] || [ "$artifact" = stat-error ]; then printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile"; fi
         git -C "$source" add .
-        git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm "artifact-$artifact"
+        git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m "artifact-$artifact"
         fixture_pin=$(git -C "$source" rev-parse HEAD)
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
         result=$lifecycle/artifact-$artifact
