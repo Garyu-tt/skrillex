@@ -603,3 +603,27 @@ rm -- "$src/tracked"
 cp "$work/tracked-copy" "$src/tracked"
 control
 printf 'PASS: two inverse mode/type refusals and three clean controls\n'
+
+# Pinned regular files must never be opened when replaced with a FIFO or directory.
+# Bound the invocation so a regression cannot block the entire hosted suite.
+control
+for replacement in fifo directory; do
+    rm -- "$src/tracked"
+    case "$replacement" in
+        fifo) mkfifo "$src/tracked";;
+        directory) mkdir "$src/tracked";;
+    esac
+    rc=0
+    timeout 10 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 4 ]
+    [ ! -e "$work/results" ]
+    grep -Fq 'Source digest mismatch' "$work/stderr"
+    case "$replacement" in
+        fifo) [ -p "$src/tracked" ]; rm -- "$src/tracked";;
+        directory) [ -d "$src/tracked" ]; rmdir "$src/tracked";;
+    esac
+    git -C "$src" checkout -- tracked
+    [ "$(cat "$src/tracked")" = original ]
+    control
+done
+printf 'PASS: two special tracked-file refusals and three clean controls\n'
