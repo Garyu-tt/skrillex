@@ -724,15 +724,18 @@ for kind in absent dangling wrong-target directory-target; do
         wrong-target) printf 'wrong\n' > "$target";;
         directory-target) mkdir "$target";;
     esac
+    cp "$src/.git/index" "$work/checkpoint-index-before"
     invoke "$src" "$checkpoint"
-    [ "$rc" -ne 0 ]
-    [ ! -e "$work/results" ]
+    [ "$rc" -eq 3 ]
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/checkpoint-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     case "$kind" in
         absent|dangling) [ ! -e "$target" ]; [ "$rc" -eq 3 ]; grep -Fxq 'Checkpoint path could not be resolved' "$work/stderr";;
         wrong-target) [ "$(cat "$target")" = wrong ]; [ "$rc" -eq 3 ];;
         directory-target) [ -d "$target" ]; [ "$rc" -eq 3 ]; rmdir "$target";;
     esac
-    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    [ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     cp -- "$work/snapshot" "$target"
     control "$checkpoint"
     cmp "$work/snapshot" "$target"
@@ -917,10 +920,13 @@ for kind in fifo alias; do
         checkpoint=$work/checkpoint-fifo-alias-path
         ln -s "$target" "$checkpoint"
     fi
+    cp "$src/.git/index" "$work/checkpoint-index-before"
     rc=0
     timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$checkpoint" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
     [ "$rc" -eq 3 ]
-    [ ! -e "$work/results" ]
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/checkpoint-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     grep -Fxq 'Checkpoint must be a regular file' "$work/stderr"
     [ -p "$target" ]
     rm -- "$target"
@@ -937,11 +943,14 @@ printf 'PASS: two FIFO checkpoint refusals and two identical-argument retries\n'
 # A self-referential checkpoint link must also refuse with the stable status.
 checkpoint=$work/checkpoint-loop
 ln -s "$checkpoint" "$checkpoint"
+cp "$src/.git/index" "$work/checkpoint-index-before"
 rc=0
 timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$checkpoint" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
 [ "$rc" -eq 3 ]
 grep -Fxq 'Checkpoint path could not be resolved' "$work/stderr"
-[ ! -e "$work/results" ]
+require_absent "$work/results"
+cmp "$src/.git/index" "$work/checkpoint-index-before"
+for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
 [ -L "$checkpoint" ]
 [ "$(readlink "$checkpoint")" = "$checkpoint" ]
 rm -- "$checkpoint"
@@ -963,9 +972,12 @@ for kind in direct chain; do
         checkpoint=$work/checkpoint-dir-chain
         ln -s "$alias" "$checkpoint"
     fi
+    cp "$src/.git/index" "$work/checkpoint-index-before"
     invoke "$src" "$checkpoint"
     [ "$rc" -eq 3 ]
-    [ ! -e "$work/results" ]
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/checkpoint-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     grep -Fxq 'Checkpoint must be a regular file' "$work/stderr"
     [ "$(cat "$target/sentinel")" = keep ]
     [ "$(readlink "$alias")" = "$target" ]
