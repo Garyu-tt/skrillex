@@ -26,7 +26,7 @@ printf 'snapshot\n' > "$work/snapshot"
 sha256sum "$work/snapshot" > "$src/evidence/CHECKPOINT-SHA256SUMS"
 printf 'ignored.o\n' > "$src/.gitignore"
 printf 'original\n' > "$src/tracked"
-printf 'ifneq ($(MAKELEVEL),0)\n$(error inherited recursive make state)\nendif\nifneq ($(strip $(CPPFLAGS) $(LDFLAGS)),)\n$(error inherited compiler or linker flags)\nendif\n$(BUILD_DIR)/linux-replay:\n\t@echo PREFLIGHT_REACHED_MAKE\n\t@false\n' > "$src/Makefile"
+printf 'ifneq ($(MAKELEVEL),0)\n$(error inherited recursive make state)\nendif\nifneq ($(strip $(CPPFLAGS) $(LDFLAGS) $(CPATH) $(C_INCLUDE_PATH)),)\n$(error inherited compiler or linker flags)\nendif\n$(BUILD_DIR)/linux-replay:\n\t@echo PREFLIGHT_REACHED_MAKE\n\t@false\n' > "$src/Makefile"
 ln -s tracked "$src/link"
 git -C "$src" init -q
 git -C "$src" add .
@@ -1253,13 +1253,13 @@ printf 'PASS: eight unresolved directory refusals and eight identical-argument r
 # makefiles must not suppress the real recipe, and private build dirs are removed.
 printf '$(error unexpected inherited makefile)\n' > "$work/foreign.mk"
 control
-for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n "MAKEFILES=$work/foreign.mk" MAKELEVEL=1 MAKELEVEL=9 'CPPFLAGS=-include missing-witness-header' 'LDFLAGS=-Wl,--missing-witness-link-option'; do
+for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n "MAKEFILES=$work/foreign.mk" MAKELEVEL=1 MAKELEVEL=9 'CPPFLAGS=-include missing-witness-header' 'LDFLAGS=-Wl,--missing-witness-link-option' "CPATH=$work/ambient headers" "C_INCLUDE_PATH=$work/ambient headers"; do
     (export "$assignment"; control)
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     control
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
 done
-printf 'PASS: eight inherited Make or build flag overrides ignored and nine clean controls\n'
+printf 'PASS: ten inherited Make or build environment overrides ignored and eleven clean controls\n'
 
 # Synthetic replay lifecycle only: no guest execution or real witness evidence.
 (
