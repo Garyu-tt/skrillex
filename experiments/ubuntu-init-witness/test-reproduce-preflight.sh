@@ -1218,10 +1218,12 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
 
     # Make may succeed without producing a runnable artifact. Neither a missing
     # binary nor a non-executable file constitutes replay evidence.
-    for artifact in missing nonexec recovery; do
+    for artifact in missing nonexec directory bad-interpreter recovery; do
         printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
         case "$artifact" in
             nonexec|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
+            directory) printf '\t%s\n' '@mkdir "$@"' >> "$source/Makefile";;
+            bad-interpreter) printf '\t%s\n' '@printf "#!/nonexistent-skrillex-fixture-interpreter\n" > "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
         esac
         if [ "$artifact" = recovery ]; then printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile"; fi
         git -C "$source" add .
@@ -1234,6 +1236,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         grep -Fxq SYNTHETIC_ARTIFACT_BUILD "$result/build.log"
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
+        [ -z "$(find "$source" -maxdepth 1 -name '.witness-build.*' -print)" ]
         case "$artifact" in
             recovery)
                 [ "$rc" -eq 0 ]
@@ -1249,4 +1252,4 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         esac
     done
 )
-printf 'PASS: thirteen build-error refusals, two unusable artifact refusals and seven successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals, four unusable artifact refusals and seven successful synthetic controls\n'
