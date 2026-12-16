@@ -811,3 +811,30 @@ for input in bzImage initramfs.gz; do
     mv -- "$original" "$alias"
 done
 printf 'PASS: four guest input digest refusals and four same-path retries\n'
+
+# All guest input types must be checked before hashing either input.
+# Restore one failure at a time with identical arguments.
+for bad in bzImage initramfs.gz; do
+    case "$bad" in bzImage) other=initramfs.gz;; *) other=bzImage;; esac
+    mv -- "$inputs/$bad" "$work/saved-bad"
+    mv -- "$inputs/$other" "$work/saved-other"
+    mkdir "$inputs/$bad"
+    printf 'wrong\n' > "$inputs/$other"
+    LC_ALL=C invoke "$src"
+    [ "$rc" -eq 3 ]
+    grep -Fxq "Input must be a regular file: $bad" "$work/stderr"
+    [ ! -s "$work/stdout" ]
+    [ ! -e "$work/results" ]
+    [ -d "$inputs/$bad" ]
+    [ "$(cat "$inputs/$other")" = wrong ]
+    rmdir "$inputs/$bad"
+    mv -- "$work/saved-bad" "$inputs/$bad"
+    LC_ALL=C invoke "$src"
+    [ "$rc" -eq 1 ]
+    grep -Fxq "$other: FAILED" "$work/stdout"
+    [ ! -e "$work/results" ]
+    [ "$(cat "$inputs/$other")" = wrong ]
+    mv -- "$work/saved-other" "$inputs/$other"
+    control
+done
+printf 'PASS: two type-before-digest cases, two digest refusals and two same-path retries\n'
