@@ -627,3 +627,30 @@ for kind in missing directory fifo; do
     control
 done
 printf 'PASS: three missing/special file refusals and three clean retries\n'
+
+# A FIFO checkpoint (including a symlink to it) must fail before hashing.
+# Bound the command so a regression cannot wait indefinitely for a writer.
+for kind in fifo alias; do
+    target=$work/checkpoint-fifo-$kind
+    mkfifo "$target"
+    checkpoint=$target
+    if [ "$kind" = alias ]; then
+        checkpoint=$work/checkpoint-fifo-alias-path
+        ln -s "$target" "$checkpoint"
+    fi
+    rc=0
+    timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$checkpoint" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 3 ]
+    [ ! -e "$work/results" ]
+    grep -Fxq 'Checkpoint must be a regular file' "$work/stderr"
+    [ -p "$target" ]
+    rm -- "$target"
+    cp -- "$work/snapshot" "$target"
+    control "$checkpoint"
+    cmp "$work/snapshot" "$target"
+    if [ "$kind" = alias ]; then
+        [ -L "$checkpoint" ]
+        [ "$(readlink "$checkpoint")" = "$target" ]
+    fi
+done
+printf 'PASS: two FIFO checkpoint refusals and two identical-argument retries\n'
