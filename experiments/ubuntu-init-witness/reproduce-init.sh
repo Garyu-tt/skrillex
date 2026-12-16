@@ -5,9 +5,14 @@ if [ "$#" -ne 4 ]; then
     exit 2
 fi
 # Preserve trailing newline bytes in canonical directory paths.
-src=$(CDPATH= cd -- "$1" && pwd -P && printf .)
+# cd -- - still means OLDPWD; force a literal directory name.
+literal_directory() {
+    case "$1" in -) set -- ./-;; esac
+    CDPATH= cd -- "$1" && pwd -P && printf .
+}
+src=$(literal_directory "$1")
 src=${src%??}
-inputs=$(CDPATH= cd -- "$2" && pwd -P && printf .)
+inputs=$(literal_directory "$2")
 inputs=${inputs%??}
 # Preserve trailing newline bytes in the canonical checkpoint path.
 snapshot=$(realpath -e -- "$3" && printf .)
