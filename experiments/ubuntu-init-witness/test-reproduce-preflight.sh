@@ -1413,6 +1413,10 @@ SH
 if [ "$#" -eq 3 ] && [ "$1" = -rf ] && [ "$2" = -- ]; then
     case "$3" in
         */.witness-build.*)
+            if [ "${PERSIST_CLEANUP_FAILURE:-0}" = 1 ]; then
+                echo SYNTHETIC_BUILD_CLEANUP_FAILURE >&2
+                exit 9
+            fi
             if [ ! -e "$CLEANUP_MARKER" ]; then
                 : > "$CLEANUP_MARKER"
                 echo SYNTHETIC_BUILD_CLEANUP_FAILURE >&2
@@ -1423,7 +1427,7 @@ fi
 exec "$REAL_RM" "$@"
 SH
     chmod +x "$lifecycle/rm-bin/rm"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error mktemp-error mv-error cleanup-error success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error mktemp-error mv-error cleanup-error verifier-cleanup-error success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -1431,6 +1435,7 @@ SH
             exit2) replay_rc=2; verify_rc=0;;
             exit4) replay_rc=4; verify_rc=0;;
             verifier) replay_rc=3; verify_rc=9;;
+            verifier-cleanup-error) replay_rc=3; verify_rc=7;;
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
@@ -1450,12 +1455,22 @@ SH
                 mktemp-error) export PATH="$lifecycle/mktemp-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" PATH="$lifecycle/rm-bin:$PATH";;
+                verifier-cleanup-error) export PERSIST_CLEANUP_FAILURE=1 PATH="$lifecycle/rm-bin:$PATH";;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         for temp_manifest in "$result"/.RESULT-SHA256SUMS.*; do
             require_absent "$temp_manifest"
         done
+        if [ "$outcome" = verifier-cleanup-error ]; then
+            # The injected persistent failure leaves a private build for inspection.
+            # Remove it outside the failing PATH before checking the next fixture.
+            for leftover in "$source"/.witness-build.*; do
+                [ -d "$leftover" ]
+                [ -f "$leftover/linux-replay" ]
+                rm -rf -- "$leftover"
+            done
+        fi
         for leftover in "$source"/.witness-build.*; do
             require_absent "$leftover"
         done
@@ -1473,6 +1488,11 @@ SH
             verifier) [ "$rc" -eq 9 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
             mismatch-*) [ "$rc" -eq 1 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
             hash-error) [ "$rc" -eq 9 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; grep -Fxq SYNTHETIC_MANIFEST_HASH_FAILURE "$lifecycle/stderr";;
+            verifier-cleanup-error)
+                [ "$rc" -eq 7 ]
+                grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+                grep -Fxq SYNTHETIC_BUILD_CLEANUP_FAILURE "$lifecycle/stderr"
+                grep -Fxq 'Private build cleanup failed (status 9)' "$lifecycle/stderr";;
             cleanup-error)
                 [ "$rc" -eq 9 ]
                 [ -f "$lifecycle/cleanup-marker" ]
@@ -1489,7 +1509,7 @@ SH
         esac
     done
 )
-printf 'PASS: eleven rejected synthetic replays (including three manifest failures and one cleanup failure) and one successful control\n'
+printf 'PASS: twelve rejected synthetic replays (including three manifest failures and two cleanup failures) and one successful control\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
