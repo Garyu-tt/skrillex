@@ -511,3 +511,37 @@ for kind in eol filter; do
     control
 done
 printf 'PASS: two raw blob refusals despite clean Git status and three clean controls\n'
+
+# Raw tree parsing must preserve literal tab/newline names and link targets.
+# Extend only the disposable fixture, then adapt the synthetic pin again.
+odd=$(printf 'nested/tab\tline\nend')
+mkdir "$src/nested"
+printf 'literal\n' > "$src/$odd"
+ln -s "$odd" "$src/odd-link"
+git -C "$src" add -- "$odd" odd-link
+git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm 'literal path fixture'
+pin=$(git -C "$src" rev-parse HEAD)
+sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$pin/" "$here/reproduce-init.sh" > "$work/reproduce.sh"
+control
+printf 'modified\n' > "$src/$odd"
+refuse "$src" 'Source digest mismatch'
+[ "$(cat "$src/$odd")" = modified ]
+printf 'literal\n' > "$src/$odd"
+control
+rm -- "$src/odd-link"
+ln -s tracked "$src/odd-link"
+refuse "$src" 'Source digest mismatch'
+[ "$(readlink "$src/odd-link")" = tracked ]
+rm -- "$src/odd-link"
+ln -s "$odd" "$src/odd-link"
+control
+# Identical bytes reached through a substituted parent symlink are not a checkout.
+mv -- "$src/nested" "$work/external-nested"
+ln -s "$work/external-nested" "$src/nested"
+refuse "$src" 'Source digest mismatch'
+[ -L "$src/nested" ]
+[ "$(cat "$src/$odd")" = literal ]
+rm -- "$src/nested"
+mv -- "$work/external-nested" "$src/nested"
+control
+printf 'PASS: three raw path refusals and four clean controls\n'
