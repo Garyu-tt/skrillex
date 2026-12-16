@@ -934,3 +934,25 @@ for mode in 100755 120000; do
     control
 done
 printf 'PASS: staged mode and type changes refused, preserved and clean retry\n'
+
+# A directory named "-" is not the previous working directory.
+mkdir "$work/dash-decoy"
+printf 'wrong\n' > "$work/dash-decoy/bzImage"
+for kind in source inputs; do
+    case "$kind" in
+        source) original=$src; source_arg=-; inputs_arg=$inputs;;
+        inputs) original=$inputs; source_arg=$src; inputs_arg=-;;
+    esac
+    literal_parent=$work/dash-$kind
+    mkdir "$literal_parent"
+    mv -- "$original" "$literal_parent/-"
+    rc=0
+    (cd "$literal_parent"; OLDPWD=$work/dash-decoy sh "$work/reproduce.sh" "$source_arg" "$inputs_arg" "$work/snapshot" "$work/results") > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+    [ "$(cat "$work/dash-decoy/bzImage")" = wrong ]
+    rm -rf -- "$work/results"
+    mv -- "$literal_parent/-" "$original"
+    control
+done
+printf 'PASS: literal dash source and inputs directories and recovery\n'
