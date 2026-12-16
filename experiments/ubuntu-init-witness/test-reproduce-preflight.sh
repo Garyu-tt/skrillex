@@ -701,3 +701,22 @@ for kind in direct chain; do
     fi
 done
 printf 'PASS: two directory alias refusals and two identical-argument retries\n'
+
+# An inherited CDPATH must not redirect relative source or input directories.
+mkdir -p "$work/cdpath/source" "$work/cdpath/inputs"
+printf 'decoy\n' > "$work/cdpath/source/sentinel"
+printf 'wrong\n' > "$work/cdpath/inputs/bzImage"
+for kind in source inputs both; do
+    relative_src=$src
+    relative_inputs=$inputs
+    case "$kind" in source|both) relative_src=source;; esac
+    case "$kind" in inputs|both) relative_inputs=inputs;; esac
+    rc=0
+    (cd "$work"; CDPATH="$work/cdpath" sh "$work/reproduce.sh" "$relative_src" "$relative_inputs" "$work/snapshot" "$work/results") > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+    [ "$(cat "$work/cdpath/source/sentinel")" = decoy ]
+    [ "$(cat "$work/cdpath/inputs/bzImage")" = wrong ]
+    rm -rf -- "$work/results"
+done
+printf 'PASS: three relative-path controls with inherited CDPATH\n'
