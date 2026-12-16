@@ -1253,13 +1253,13 @@ printf 'PASS: eight unresolved directory refusals and eight identical-argument r
 # makefiles must not suppress the real recipe, and private build dirs are removed.
 printf '$(error unexpected inherited makefile)\n' > "$work/foreign.mk"
 control
-for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n MAKEOVERRIDES=SYNTHETIC_OVERRIDE "MAKEFILES=$work/foreign.mk" MAKELEVEL=1 MAKELEVEL=9 'CPPFLAGS=-include missing-witness-header' 'LDFLAGS=-Wl,--missing-witness-link-option' "CPATH=$work/ambient headers" "C_INCLUDE_PATH=$work/ambient headers" "GCC_EXEC_PREFIX=$work/ambient tools/" "COMPILER_PATH=$work/ambient tools" "LIBRARY_PATH=$work/ambient libraries" "LD_RUN_PATH=$work/ambient runtime libraries" GNUTARGET=not-a-bfd-target GCC_COMPARE_DEBUG=-fnot-a-real-option "DEPENDENCIES_OUTPUT=$work/ambient-deps" "SUNPRO_DEPENDENCIES=$work/ambient-deps"; do
+for assignment in MAKEFLAGS=-n MAKEFLAGS=-t MAKEFLAGS=-q MFLAGS=-n GNUMAKEFLAGS=-n GNUMAKEFLAGS=-t GNUMAKEFLAGS=-q MAKEOVERRIDES=SYNTHETIC_OVERRIDE "MAKEFILES=$work/foreign.mk" MAKELEVEL=1 MAKELEVEL=9 'CPPFLAGS=-include missing-witness-header' 'LDFLAGS=-Wl,--missing-witness-link-option' "CPATH=$work/ambient headers" "C_INCLUDE_PATH=$work/ambient headers" "GCC_EXEC_PREFIX=$work/ambient tools/" "COMPILER_PATH=$work/ambient tools" "LIBRARY_PATH=$work/ambient libraries" "LD_RUN_PATH=$work/ambient runtime libraries" GNUTARGET=not-a-bfd-target GCC_COMPARE_DEBUG=-fnot-a-real-option "DEPENDENCIES_OUTPUT=$work/ambient-deps" "SUNPRO_DEPENDENCIES=$work/ambient-deps"; do
     (export "$assignment"; control)
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     control
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
 done
-printf 'PASS: nineteen inherited Make or build environment overrides ignored and twenty clean controls\n'
+printf 'PASS: twenty-three inherited Make or build environment overrides ignored and twenty-four clean controls\n'
 
 # Synthetic replay lifecycle only: no guest execution or real witness evidence.
 (
