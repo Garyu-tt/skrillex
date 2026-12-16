@@ -73,6 +73,15 @@ no stateful device can bypass teardown.  The default
 `skr_linux_direct_elf4` wrapper passes no platform and remains report-identical
 to the preserved checkpoint.
 
+The qualified profile-14 implementation remains frozen in
+`source/linux_direct.c`.  The additive implementation lives in the separately
+named `source/linux_direct_platform.c`; host verification links that source,
+while the standard, progress-v2 and cache-v3 deployment targets continue to
+link only the frozen implementation.  Report equivalence therefore does not
+silently requalify a changed physical runtime binary.  The two implementation
+files export the same default entry point and are mutually exclusive link
+inputs; no target may link both.
+
 The platform object, interrupt-source object and every callback context remain
 caller-owned and must stay valid through `stop`.  A prepare callback may save
 the borrowed `SkrMachine *` in its context so stop can quiesce or inspect mapped
@@ -92,6 +101,17 @@ equivalence plus RAM-bound, port-fallback, interrupt-source, callback-order,
 prepare-failure, cleanup-failure and stop-failure lifecycle receipts over the
 exact pinned inputs.  The never-pending interrupt source is exercised by an
 isolated staged STI/HLT probe; that probe does not alter the equivalence run.
+
+`make linux-direct-runtime-platform` builds the platform-capable source as the
+separately named `linux-direct-platform14-v1.bin`.  With the pinned GCC 15.2 /
+binutils 2.46 toolchain its SHA-256 is
+`065ff8c9fe796287fa45ec94daacb31e337593984d1874d26b19295c3398ed84`.
+It is a source-lifecycle artifact for the next versioned profile, not the
+qualified profile-14 deployment image: no Exoboot asset path or management
+receipt accepts it, and its current runtime entry still invokes the default
+no-platform wrapper.  A future installer profile must use a new profile/input/
+report ABI and a new Exoboot operation rather than replacing
+`skrillex/linux-direct-elf4.bin`.
 
 ## 87-word immutable report
 
@@ -380,12 +400,14 @@ From WSL, build the raw artifact with:
 make linux-direct-runtime
 ```
 
-Build the byte-stable runtime and both isolated diagnostics with:
+Build the byte-stable runtime, the separately named platform-source artifact
+and both isolated diagnostics with:
 
 ```sh
-make linux-direct-runtime linux-direct-runtime-progress \
-  linux-direct-runtime-cache-v3
+make linux-direct-runtime linux-direct-runtime-platform \
+  linux-direct-runtime-progress linux-direct-runtime-cache-v3
 sha256sum build/linux-direct-runtime/linux-direct-elf4.bin \
+  build/linux-direct-runtime-platform/linux-direct-platform14-v1.bin \
   build/linux-direct-runtime-progress/linux-direct-elf4-progress.bin \
   build/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.bin
 ```
@@ -404,6 +426,12 @@ qemu-aarch64 build/aarch64/linux-direct-elf4 \
 
 The current host and AArch64 reports are byte-identical, SHA-256
 `b79d00cf54e0c33199fae9585de0c711af7f41ddc08dafcc931a8fe61b23e64f`.
+The unconditional host/AArch64 report regression serializes these canonical 87
+words, compares both byte streams and fails closed on that report digest.  CI
+also fails closed on the frozen standard runtime digest
+`70cfe0f3896bd819ea04165d2196bbe4f6db4b926559a72d920ac00c20a1511f`;
+the platform-equivalence run must produce the same report while its separately
+named runtime artifact must remain distinct from the deployment image.
 The QEMU AArch64 audit measured 121840 bytes high-water with an intact 4 KiB
 guard and zero allocator calls. GCC static stack usage reports 110208 bytes for
 `run_code`, 3456 for `skr_linux_direct_elf4`, 208 for `sha256`, and 320 for

@@ -55,11 +55,6 @@ typedef struct DirectIo {
     uint8_t divisor_high;
 } DirectIo;
 
-typedef struct DirectPlatformIo {
-    DirectIo direct;
-    const SkrLinuxDirectPlatform *platform;
-} DirectPlatformIo;
-
 static uint32_t rotr32(uint32_t value, unsigned count) {
     return value >> count | value << (32u - count);
 }
@@ -274,20 +269,6 @@ static SkrMachineStatus direct_ports(void *opaque, uint16_t port,
     return SKR_MACHINE_OK;
 }
 
-static SkrMachineStatus direct_platform_ports(
-    void *opaque, uint16_t port, unsigned width, unsigned write,
-    uint32_t *value) {
-    DirectPlatformIo *io = opaque;
-    if (io->platform && io->platform->port_io) {
-        const uint32_t original = *value;
-        const SkrMachineStatus status = io->platform->port_io(
-            io->platform->port_io_context, port, width, write, value);
-        if (status != SKR_MACHINE_UNMAPPED) return status;
-        *value = original;
-    }
-    return direct_ports(&io->direct, port, width, write, value);
-}
-
 static int canonical(uint64_t address) {
     return address <= UINT64_C(0x00007fffffffffff) ||
            address >= UINT64_C(0xffff800000000000);
@@ -386,15 +367,13 @@ static void copy_kernel_with_progress(
     }
 }
 
-static SkrLinuxDirectStatus linux_direct_elf4_impl(
-    const SkrLinuxDirectInputs *inputs,
-    const SkrLinuxDirectPlatform *platform, SkrLinuxDirectReport *report,
+static SkrLinuxDirectStatus linux_direct_elf4_progress_impl(
+    const SkrLinuxDirectInputs *inputs, SkrLinuxDirectReport *report,
     SkrLinuxDirectProgressObserver observer, void *observer_context) {
     uint32_t progress_heartbeat = 0;
 #else
-static SkrLinuxDirectStatus linux_direct_elf4_impl(
-    const SkrLinuxDirectInputs *inputs,
-    const SkrLinuxDirectPlatform *platform, SkrLinuxDirectReport *report) {
+SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
+                                           SkrLinuxDirectReport *report) {
 #endif
     if (!report) return SKR_LINUX_DIRECT_INVALID_ARGUMENT;
     initialize_report(report, inputs ? inputs->generation : 0);
@@ -408,11 +387,6 @@ static SkrLinuxDirectStatus linux_direct_elf4_impl(
         inputs->generation != 1 || inputs->kernel_size != EXPECTED_KERNEL_BYTES ||
         inputs->initramfs_size != EXPECTED_INITRAMFS_BYTES ||
         inputs->guest_size != SKR_LINUX_DIRECT_GUEST_BYTES ||
-        (platform &&
-         ((!!platform->prepare != !!platform->stop) ||
-          (!platform->prepare &&
-           (platform->port_io || platform->route_interrupts ||
-            platform->interrupt_source)))) ||
         overlap(inputs->kernel, inputs->kernel_size,
                 inputs->initramfs, inputs->initramfs_size) ||
         overlap(inputs->guest, inputs->guest_size,
@@ -526,7 +500,7 @@ static SkrLinuxDirectStatus linux_direct_elf4_impl(
 
     SkrMachine machine = {0};
     SkrX64Lapic lapic = {0};
-    DirectPlatformIo io = {.platform = platform};
+    DirectIo io = {0};
     if (skr_machine_map_ram(&machine, 0, inputs->guest, inputs->guest_size,
             SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE) !=
             SKR_MACHINE_OK ||
@@ -535,22 +509,6 @@ static SkrLinuxDirectStatus linux_direct_elf4_impl(
         finish_report(report, SKR_LINUX_DIRECT_MACHINE_REJECTED,
                       SKR_LINUX_DIRECT_STOP_NONE);
         return SKR_LINUX_DIRECT_MACHINE_REJECTED;
-    }
-    int platform_prepare_invoked = 0;
-    if (platform && platform->prepare) {
-        platform_prepare_invoked = 1;
-        const SkrMachineStatus prepare_status = platform->prepare(
-            platform->lifecycle_context, &machine, inputs->guest,
-            inputs->guest_size);
-        if (prepare_status != SKR_MACHINE_OK) {
-            const SkrMachineStatus stop_status = platform->stop(
-                platform->lifecycle_context, 0);
-            r[SKR_LD_R_MEMORY_STATUS] = (uint32_t)(
-                stop_status != SKR_MACHINE_OK ? stop_status : prepare_status);
-            finish_report(report, SKR_LINUX_DIRECT_MACHINE_REJECTED,
-                          SKR_LINUX_DIRECT_STOP_NONE);
-            return SKR_LINUX_DIRECT_MACHINE_REJECTED;
-        }
     }
     const SkrX64MmuConfig paging = {
         .cr3 = PML4,
@@ -570,11 +528,8 @@ static SkrLinuxDirectStatus linux_direct_elf4_impl(
         .idt = {.cs = 16, .ss = 24, .gdtr_base = GDT,
                 .gdtr_limit = 31, .gdtr_loaded = 1},
         .lapic = &lapic,
-        .route_interrupts = platform ? platform->route_interrupts : NULL,
-        .route_context = platform ? platform->route_context : NULL,
-        .port_io = direct_platform_ports,
-        .port_io_context = &io,
-        .interrupt_source = platform ? platform->interrupt_source : NULL
+        .port_io = direct_ports,
+        .port_io_context = &io
 #ifdef SKR_LINUX_DIRECT_PROGRESS
         , .progress_observer = observe_runner
         , .progress_context = &runner_progress
@@ -667,15 +622,6 @@ static SkrLinuxDirectStatus linux_direct_elf4_impl(
         final_status = SKR_LINUX_DIRECT_BUDGET_EXHAUSTED;
         stop_reason = SKR_LINUX_DIRECT_STOP_BUDGET;
     }
-    SkrMachineStatus platform_stop_status = SKR_MACHINE_OK;
-    if (platform_prepare_invoked) {
-        platform_stop_status = platform->stop(
-            platform->lifecycle_context, calls != 0);
-        if (platform_stop_status != SKR_MACHINE_OK) {
-            final_status = SKR_LINUX_DIRECT_MACHINE_REJECTED;
-            stop_reason = SKR_LINUX_DIRECT_STOP_RUNNER;
-        }
-    }
 #ifdef SKR_LINUX_DIRECT_PROGRESS
     observe_progress(observer, observer_context,
                      SKR_LINUX_DIRECT_PROGRESS_FINALIZE,
@@ -697,8 +643,7 @@ static SkrLinuxDirectStatus linux_direct_elf4_impl(
     r[SKR_LD_R_STOP_OPCODE] = result.stop_opcode;
     r[SKR_LD_R_IR_STATUS] = result.ir_status;
     r[SKR_LD_R_MMU_STATUS] = result.mmu_status;
-    r[SKR_LD_R_MEMORY_STATUS] = platform_stop_status != SKR_MACHINE_OK ?
-        (uint32_t)platform_stop_status : (uint32_t)result.memory_status;
+    r[SKR_LD_R_MEMORY_STATUS] = result.memory_status;
     report64(r, SKR_LD_R_RIP_LO, state.rip);
     report64(r, SKR_LD_R_RSP_LO, state.registers[4]);
     r[SKR_LD_R_RFLAGS_LO] = (uint32_t)state.rflags;
@@ -716,38 +661,23 @@ static SkrLinuxDirectStatus linux_direct_elf4_impl(
         r[SKR_LD_R_FLAGS] |= SKR_LINUX_DIRECT_F_CHECKPOINT;
     if (retired <= SKR_LINUX_DIRECT_INSTRUCTION_BUDGET)
         r[SKR_LD_R_FLAGS] |= SKR_LINUX_DIRECT_F_BOUNDED;
-    if (final_status != SKR_LINUX_DIRECT_MACHINE_REJECTED &&
-        r[SKR_LD_R_FLAGS] != SKR_LINUX_DIRECT_F_PASS_MASK)
+    if (r[SKR_LD_R_FLAGS] != SKR_LINUX_DIRECT_F_PASS_MASK)
         final_status = SKR_LINUX_DIRECT_PREDICATE_FAILED;
     finish_report(report, final_status, stop_reason);
     return final_status;
 }
 
+#ifdef SKR_LINUX_DIRECT_PROGRESS
 SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
                                            SkrLinuxDirectReport *report) {
-    return linux_direct_elf4_impl(inputs, NULL, report
-#ifdef SKR_LINUX_DIRECT_PROGRESS
-                                  , NULL, NULL
-#endif
-                                  );
+    return linux_direct_elf4_progress_impl(inputs, report, NULL, NULL);
 }
 
-SkrLinuxDirectStatus skr_linux_direct_elf4_platform(
-    const SkrLinuxDirectInputs *inputs, const SkrLinuxDirectPlatform *platform,
-    SkrLinuxDirectReport *report) {
-    return linux_direct_elf4_impl(inputs, platform, report
-#ifdef SKR_LINUX_DIRECT_PROGRESS
-                                  , NULL, NULL
-#endif
-                                  );
-}
-
-#ifdef SKR_LINUX_DIRECT_PROGRESS
 SkrLinuxDirectStatus skr_linux_direct_elf4_progress(
     const SkrLinuxDirectInputs *inputs, SkrLinuxDirectReport *report,
     SkrLinuxDirectProgressObserver observer, void *observer_context) {
-    return linux_direct_elf4_impl(
-        inputs, NULL, report, observer, observer_context);
+    return linux_direct_elf4_progress_impl(
+        inputs, report, observer, observer_context);
 }
 #endif
 

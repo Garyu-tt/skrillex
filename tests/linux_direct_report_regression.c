@@ -26,6 +26,22 @@ static const uint32_t accepted_words[SKR_LINUX_DIRECT_REPORT_WORDS] = {
     0x00000000,0x00000000,0x6682f6a2
 };
 
+static int write_accepted_report(const char *path) {
+    FILE *file = fopen(path, "wb");
+    if (!file) return 0;
+    int ok = 1;
+    for (unsigned word = 0; word < SKR_LINUX_DIRECT_REPORT_WORDS; ++word) {
+        const uint32_t value = accepted_words[word];
+        const uint8_t bytes[4] = {
+            (uint8_t)value, (uint8_t)(value >> 8),
+            (uint8_t)(value >> 16), (uint8_t)(value >> 24)
+        };
+        if (fwrite(bytes, 1, sizeof bytes, file) != sizeof bytes) ok = 0;
+    }
+    if (fclose(file)) ok = 0;
+    return ok;
+}
+
 static void refresh_crc(SkrLinuxDirectReport *report) {
     report->words[SKR_LD_R_CRC32C] = skr_linux_direct_report_crc32c(
         report->words, SKR_LINUX_DIRECT_REPORT_CRC_WORD);
@@ -159,7 +175,11 @@ static void verify_runtime_input_abi(void) {
         RUNTIME, rejected, &inputs, &stop));
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+    if (argc > 2) {
+        fprintf(stderr, "usage: %s [accepted-report.bin]\n", argv[0]);
+        return 2;
+    }
     verify_runtime_input_abi();
 
     SkrLinuxDirectReport overlap_report;
@@ -279,6 +299,10 @@ int main(void) {
                             SKR_X64_RUN_NATIVE, &run) ==
            SKR_X64_RUN_INVALID_ARGUMENT);
 
+    if (argc == 2 && !write_accepted_report(argv[1])) {
+        fputs("failed to write canonical accepted report\n", stderr);
+        return 1;
+    }
     puts("Linux direct report, no-heap cache and reference-only mode: PASS");
     return 0;
 }
