@@ -654,3 +654,31 @@ for kind in fifo alias; do
     fi
 done
 printf 'PASS: two FIFO checkpoint refusals and two identical-argument retries\n'
+
+# Unresolvable checkpoint arguments have the same refusal status as a bad digest.
+for kind in missing dangling loop; do
+    target=$work/checkpoint-resolution-target-$kind
+    checkpoint=$target
+    case "$kind" in
+        dangling) checkpoint=$work/checkpoint-resolution-alias; ln -s "$target" "$checkpoint";;
+        loop) ln -s "$target" "$target";;
+    esac
+    rc=0
+    timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$checkpoint" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 3 ]
+    [ ! -e "$work/results" ]
+    grep -Fxq 'Checkpoint path could not be resolved' "$work/stderr"
+    case "$kind" in
+        missing) [ ! -e "$target" ] && [ ! -L "$target" ];;
+        dangling) [ -L "$checkpoint" ]; [ "$(readlink "$checkpoint")" = "$target" ]; [ ! -e "$target" ];;
+        loop) [ -L "$target" ]; [ "$(readlink "$target")" = "$target" ]; rm -- "$target";;
+    esac
+    cp -- "$work/snapshot" "$target"
+    control "$checkpoint"
+    cmp "$work/snapshot" "$target"
+    if [ "$kind" = dangling ]; then
+        [ -L "$checkpoint" ]
+        [ "$(readlink "$checkpoint")" = "$target" ]
+    fi
+done
+printf 'PASS: three unresolved checkpoint refusals and three identical-argument retries\n'
