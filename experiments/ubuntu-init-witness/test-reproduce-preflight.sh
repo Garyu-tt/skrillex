@@ -1144,3 +1144,47 @@ printf 'PASS: synthetic cleanup and evidence publication across success, three f
     done
 )
 printf 'PASS: seven rejected synthetic replays and one successful control\n'
+
+# A failed build can leave an executable behind; never run it or verify evidence.
+(
+    lifecycle=$work/partial-build-lifecycle
+    source=$lifecycle/source
+    guest=$lifecycle/inputs
+    mkdir -p "$source/evidence" "$guest"
+    printf 'kernel\n' > "$guest/bzImage"
+    printf 'initramfs\n' > "$guest/initramfs.gz"
+    printf 'checkpoint\n' > "$lifecycle/snapshot"
+    (cd "$guest"; sha256sum bzImage initramfs.gz) > "$source/evidence/INPUT-SHA256SUMS"
+    sha256sum "$lifecycle/snapshot" > "$source/evidence/CHECKPOINT-SHA256SUMS"
+    printf 'serial\n' > "$source/evidence/serial.log"
+    printf 'trace\n' > "$source/evidence/replay.log"
+    printf '%s\n' '#!/bin/sh' 'printf "serial\n"' 'printf "trace\n" >&2' 'exit 3' > "$source/replay-fixture.sh"
+    printf '%s\n' 'print("SYNTHETIC_VERIFIER_CALLED")' > "$source/verify_init_witness.py"
+    git -C "$source" init -q
+    for outcome in success partial-failure recovery; do
+        printf '%s\n\t%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' '@echo SYNTHETIC_EXECUTABLE_WRITTEN' > "$source/Makefile"
+        if [ "$outcome" = partial-failure ]; then printf '\t@false\n' >> "$source/Makefile"; fi
+        git -C "$source" add .
+        git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm "$outcome"
+        fixture_pin=$(git -C "$source" rev-parse HEAD)
+        sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
+        result=$lifecycle/$outcome
+        rc=0
+        sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        grep -Fxq SYNTHETIC_EXECUTABLE_WRITTEN "$result/build.log"
+        [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
+        [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
+        if [ "$outcome" = partial-failure ]; then
+            [ "$rc" -eq 2 ]
+            [ ! -e "$result/serial.log" ]
+            [ ! -e "$result/replay.log" ]
+            [ ! -e "$result/RESULT-SHA256SUMS" ]
+            if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi
+        else
+            [ "$rc" -eq 0 ]
+            grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+            (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS)
+        fi
+    done
+)
+printf 'PASS: partial build refusal and two successful controls\n'
