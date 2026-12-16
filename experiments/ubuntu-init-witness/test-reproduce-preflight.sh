@@ -811,3 +811,36 @@ for input in bzImage initramfs.gz; do
     mv -- "$original" "$alias"
 done
 printf 'PASS: four guest input digest refusals and four same-path retries\n'
+
+# Both digests must pass; repairing only one must not create results.
+for input in bzImage initramfs.gz; do
+    cp -- "$inputs/$input" "$work/pair-original-$input"
+done
+for first in bzImage initramfs.gz; do
+    case "$first" in
+        bzImage) second=initramfs.gz;;
+        initramfs.gz) second=bzImage;;
+    esac
+    printf 'wrong-first\n' > "$inputs/$first"
+    printf 'wrong-second\n' > "$inputs/$second"
+    LC_ALL=C invoke "$src"
+    [ "$rc" -eq 1 ]
+    grep -Fxq 'bzImage: FAILED' "$work/stdout"
+    grep -Fxq 'initramfs.gz: FAILED' "$work/stdout"
+    [ ! -e "$work/results" ]
+    [ "$(cat "$inputs/$first")" = wrong-first ]
+    [ "$(cat "$inputs/$second")" = wrong-second ]
+    cp -- "$work/pair-original-$first" "$inputs/$first"
+    LC_ALL=C invoke "$src"
+    [ "$rc" -eq 1 ]
+    grep -Fxq "$first: OK" "$work/stdout"
+    grep -Fxq "$second: FAILED" "$work/stdout"
+    [ ! -e "$work/results" ]
+    cmp "$work/pair-original-$first" "$inputs/$first"
+    [ "$(cat "$inputs/$second")" = wrong-second ]
+    cp -- "$work/pair-original-$second" "$inputs/$second"
+    control
+    cmp "$work/pair-original-$first" "$inputs/$first"
+    cmp "$work/pair-original-$second" "$inputs/$second"
+done
+printf 'PASS: four simultaneous/partial digest refusals and two complete recoveries\n'
