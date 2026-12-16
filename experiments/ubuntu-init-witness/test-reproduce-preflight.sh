@@ -117,3 +117,21 @@ for checkpoint in "$work/decoy
     control
 done
 printf 'PASS: trailing newline checkpoint identity and recovery\n'
+
+# Results paths must keep literal trailing newlines, not select a sibling.
+for result_dir in "$work/output
+" "$work/output
+
+"; do
+    mkdir "$work/output"
+    printf 'keep\n' > "$work/output/sentinel"
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result_dir" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$result_dir/build.log"
+    [ "$(cat "$work/output/sentinel")" = keep ]
+    [ ! -e "$work/output/build.log" ]
+    rm -rf -- "$result_dir" "$work/output"
+    control
+done
+printf 'PASS: trailing newline results path identity and recovery\n'
