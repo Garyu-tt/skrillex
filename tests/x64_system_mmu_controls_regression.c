@@ -2504,6 +2504,14 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                 code[n++] = reverse ? 0xbd : 0xbc;
                 code[n++] = (uint8_t)(0xc0 | ((dst & 7) << 3) | (src & 7));
                 code[n] = 0xf4;
+                UsirProgram program;
+                usir_program_init(&program);
+                SkrX64LiftResult lift;
+                for (size_t length = 1; length < n; ++length) {
+                    assert(skr_x64_lift_block(code, length, rip, &program, &lift) == USIR_STATUS_UNSUPPORTED);
+                    assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
+                }
+                usir_program_free(&program);
                 const uint64_t mask = UINT64_MAX >> (64 - bits);
                 for (unsigned nonzero = 0; nonzero < 2; ++nonzero) {
                     SkrX64SystemState state = initial_state(0, rip);
