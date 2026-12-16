@@ -13,6 +13,10 @@ mkdir -p "$out"
 
 image=linux-direct-elf4
 direct_source="$repo/source/linux_direct.c"
+# Derive internal variant settings only from the explicit mode, not the environment.
+progress_define=
+cache_mmu_define=
+cache_mmu_source=
 case "$variant" in
     standard) ;;
     platform)
