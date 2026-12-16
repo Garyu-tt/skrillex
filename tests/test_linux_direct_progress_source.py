@@ -1,5 +1,8 @@
 """Source policy for the isolated profile14 diagnostic runtime."""
 from pathlib import Path
+import os
+import subprocess
+import tempfile
 import unittest
 
 
@@ -56,6 +59,43 @@ class LinuxDirectProgressSourceTest(unittest.TestCase):
         standard = script.split("case \"$variant\" in", 1)[1].split("progress)", 1)[0]
         self.assertNotIn("SKR_LINUX_DIRECT_PROGRESS", standard)
         self.assertIn("progress_define=-DSKR_LINUX_DIRECT_PROGRESS=1", script)
+
+    def test_variant_flags_are_not_inherited_from_environment(self):
+        with tempfile.TemporaryDirectory() as path:
+            directory = Path(path)
+            compiler = directory / "fake-cc"
+            compiler.write_text('#!/bin/sh\nprintf "%s\\n" "$@"\nexit 99\n')
+            compiler.chmod(0o700)
+            internal = {"progress_define": "-DINHERITED_PROGRESS=1",
+                        "cache_mmu_define": "-DINHERITED_CACHE=1",
+                        "cache_mmu_source": str(directory / "inherited.c")}
+            clean = {k: v for k, v in os.environ.items() if k not in internal}
+            clean.update(CC=str(compiler), CPPFLAGS="")
+            for variant, image, progress, cache in (
+                ("standard", "linux-direct-elf4", False, False),
+                ("platform", "linux-direct-platform14-v1", False, False),
+                ("progress", "linux-direct-elf4-progress", True, False),
+                ("cache-mmu", "linux-direct-elf4-cache-v3", True, True),
+            ):
+                with self.subTest(variant=variant):
+                    out = directory / variant
+                    command = ["sh", str(ROOT / "tools/exoboot/build_linux_direct_runtime.sh"),
+                               str(out), variant]
+                    baseline = subprocess.run(command, env=clean, capture_output=True, text=True)
+                    inherited = subprocess.run(command, env={**clean, **internal},
+                                               capture_output=True, text=True)
+                    self.assertEqual(baseline.returncode, 99, baseline.stderr)
+                    self.assertEqual(inherited.returncode, 99, inherited.stderr)
+                    self.assertEqual(inherited.stdout, baseline.stdout)
+                    args = inherited.stdout.splitlines()
+                    self.assertIn(str(out / (image + ".elf")), args)
+                    self.assertEqual("-DSKR_LINUX_DIRECT_PROGRESS=1" in args, progress)
+                    self.assertEqual("-DSKR_LINUX_DIRECT_CACHE_MMU=1" in args, cache)
+                    self.assertEqual(str(ROOT / "tools/exoboot/linux_direct_cache_mmu.c") in args, cache)
+                    self.assertEqual(str(ROOT / "source/linux_direct_platform.c") in args,
+                                     variant == "platform")
+                    self.assertEqual(str(ROOT / "source/linux_direct.c") in args,
+                                     variant != "platform")
 
 
 if __name__ == "__main__":
