@@ -603,3 +603,27 @@ rm -- "$src/tracked"
 cp "$work/tracked-copy" "$src/tracked"
 control
 printf 'PASS: two inverse mode/type refusals and three clean controls\n'
+
+# A pinned regular file must not become a missing path, directory or FIFO.
+# Bound each invocation so a regression cannot hang while opening the FIFO.
+for kind in missing directory fifo; do
+    rm -- "$src/tracked"
+    case "$kind" in
+        directory) mkdir "$src/tracked";;
+        fifo) mkfifo "$src/tracked";;
+    esac
+    rc=0
+    timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 4 ]
+    [ ! -e "$work/results" ]
+    grep -Fq 'Source digest mismatch' "$work/stderr"
+    case "$kind" in
+        missing) [ ! -e "$src/tracked" ];;
+        directory) [ -d "$src/tracked" ]; rmdir "$src/tracked";;
+        fifo) [ -p "$src/tracked" ]; rm -- "$src/tracked";;
+    esac
+    git -C "$src" checkout -- tracked
+    [ "$(cat "$src/tracked")" = original ]
+    control
+done
+printf 'PASS: three missing/special file refusals and three clean retries\n'
