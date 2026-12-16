@@ -877,3 +877,26 @@ refuse "$src" 'Source checkout must be fresh (including ignored files)'
 git -C "$src" reset -q HEAD -- tracked
 control
 printf 'PASS: staged-only divergence refused without discarding the staged blob, clean retry\n'
+
+# Unmerged index entries must not pass even when the tracked bytes match HEAD.
+original_blob=$(git -C "$src" rev-parse HEAD:tracked)
+other_blob=$(printf 'other\n' | git -C "$src" hash-object -w --stdin)
+{
+    printf '0 0000000000000000000000000000000000000000\ttracked\n'
+    printf '100644 %s 1\ttracked\n' "$original_blob"
+    printf '100644 %s 2\ttracked\n' "$original_blob"
+    printf '100644 %s 3\ttracked\n' "$other_blob"
+} | git -C "$src" update-index --index-info
+[ "$(git -C "$src" ls-files -u -- tracked | wc -l)" -eq 3 ]
+git -C "$src" ls-files -u -- tracked > "$work/unmerged-before"
+invoke "$src"
+[ "$rc" -eq 4 ]
+[ ! -e "$work/results" ]
+grep -Eq 'Source (digest mismatch|checkout must be fresh)' "$work/stderr"
+git -C "$src" ls-files -u -- tracked > "$work/unmerged-after"
+cmp "$work/unmerged-before" "$work/unmerged-after"
+[ "$(cat "$src/tracked")" = original ]
+[ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+git -C "$src" reset -q HEAD -- tracked
+control
+printf 'PASS: unmerged index refused and preserved, clean retry\n'
