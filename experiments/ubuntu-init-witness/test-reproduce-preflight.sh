@@ -1259,7 +1259,24 @@ for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n "MAKEFILES=$work/foreig
     control
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
 done
-printf 'PASS: fifteen inherited Make or build environment overrides ignored and sixteen clean controls\n'
+printf 'PASS: eighteen inherited Make or build environment overrides ignored and nineteen clean controls\n'
+
+# Exercise all inherited build controls at once, followed by an unpolluted retry.
+(
+    export MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n MAKELEVEL=9
+    export MAKEFILES="$work/foreign.mk"
+    export CPPFLAGS='-include missing-witness-header' LDFLAGS='-Wl,--missing-witness-link-option'
+    export CPATH="$work/ambient headers" C_INCLUDE_PATH="$work/ambient headers"
+    export GCC_EXEC_PREFIX="$work/ambient tools/" COMPILER_PATH="$work/ambient tools"
+    export LIBRARY_PATH="$work/ambient libraries" LD_RUN_PATH="$work/ambient runtime libraries"
+    export GNUTARGET=not-a-bfd-target GCC_COMPARE_DEBUG=-fnot-a-real-option
+    export DEPENDENCIES_OUTPUT="$work/ambient-deps" SUNPRO_DEPENDENCIES="$work/ambient-deps"
+    control
+)
+[ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+control
+[ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+printf 'PASS: combined inherited build controls ignored and clean retry succeeded\n'
 
 # Synthetic replay lifecycle only: no guest execution or real witness evidence.
 (
