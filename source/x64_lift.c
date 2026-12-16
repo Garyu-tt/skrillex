@@ -522,6 +522,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     if (repeat_prefix && !bit_scan_forward) return DECODE_UNSUPPORTED;
     const int locked_compare_exchange = locked && secondary == 0xb1;
     const int locked_add_exchange = locked && secondary == 0xc1;
+    const int locked_bit_set_immediate =
+        system_mode && locked && opcode == 0x0f && secondary == 0xba && (rex & 8u);
     const int memory_bit_modify = system_mode &&
         ((!locked && (secondary == 0xab || secondary == 0xb3 || secondary == 0xbb)) ||
          (locked && (rex & 8u) && (secondary == 0xab || secondary == 0xb3)));
@@ -530,7 +532,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int locked_dword_add_immediate = locked && opcode == 0x83 && !(rex & 8u);
     if (locked && (operand16 || segment != SKR_X64_ADDRESS_FLAT ||
                    (opcode != 0x01 && opcode != 0xff && !locked_compare_exchange && !locked_add_exchange &&
-                    !memory_bit_modify && !locked_byte_immediate && !locked_dword_add_immediate)))
+                    !locked_bit_set_immediate && !memory_bit_modify && !locked_byte_immediate &&
+                    !locked_dword_add_immediate)))
         return DECODE_UNSUPPORTED;
     const int cmov = (secondary & 0xf0u) == 0x40u;
     const int setcc = (secondary & 0xf0u) == 0x90u;
@@ -672,6 +675,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (position == size) return DECODE_INCOMPLETE;
         const unsigned modrm = code[position++];
         const unsigned extension = (modrm >> 3) & 7u;
+        if (locked && ((modrm >> 6) == 3u || extension != 5u || decoded.width != 64u))
+            return DECODE_UNSUPPORTED;
         if ((modrm >> 6) != 3u) {
             if (!system_mode || extension < 4u)
                 return DECODE_UNSUPPORTED;
