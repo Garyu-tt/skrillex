@@ -863,3 +863,17 @@ for name in untracked ignored.o; do
 done
 git -C "$src" config --local --unset status.showUntrackedFiles
 printf 'PASS: hidden untracked and ignored paths refused, three clean controls\n'
+
+# The worktree can match HEAD byte-for-byte while the index is dirty.
+printf 'staged-only\n' > "$src/tracked"
+git -C "$src" add -- tracked
+git -C "$src" show HEAD:tracked > "$src/tracked"
+git -C "$src" diff --quiet HEAD
+[ "$(git -C "$src" show :tracked)" = staged-only ]
+refuse "$src" 'Source checkout must be fresh (including ignored files)'
+[ "$(git -C "$src" show :tracked)" = staged-only ]
+[ "$(cat "$src/tracked")" = original ]
+[ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+git -C "$src" reset -q HEAD -- tracked
+control
+printf 'PASS: staged-only divergence refused without discarding the staged blob, clean retry\n'
