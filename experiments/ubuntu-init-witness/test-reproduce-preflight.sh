@@ -1065,10 +1065,13 @@ for input in bzImage initramfs.gz; do
             target=$alias
         fi
         printf 'wrong\n' > "$target"
+        cp "$src/.git/index" "$work/digest-index-before"
         LC_ALL=C invoke "$src"
         [ "$rc" -eq 1 ]
         grep -Fxq "$input: FAILED" "$work/stdout"
-        [ ! -e "$work/results" ]
+        require_absent "$work/results"
+        cmp "$src/.git/index" "$work/digest-index-before"
+        for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
         [ "$(cat "$target")" = wrong ]
         if [ "$kind" = linked ]; then
             [ -L "$alias" ]
@@ -1101,19 +1104,25 @@ for first in bzImage initramfs.gz; do
     esac
     printf 'wrong-first\n' > "$inputs/$first"
     printf 'wrong-second\n' > "$inputs/$second"
+    cp "$src/.git/index" "$work/digest-index-before"
     LC_ALL=C invoke "$src"
     [ "$rc" -eq 1 ]
     grep -Fxq 'bzImage: FAILED' "$work/stdout"
     grep -Fxq 'initramfs.gz: FAILED' "$work/stdout"
-    [ ! -e "$work/results" ]
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/digest-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     [ "$(cat "$inputs/$first")" = wrong-first ]
     [ "$(cat "$inputs/$second")" = wrong-second ]
     cp -- "$work/pair-original-$first" "$inputs/$first"
+    cp "$src/.git/index" "$work/digest-index-before"
     LC_ALL=C invoke "$src"
     [ "$rc" -eq 1 ]
     grep -Fxq "$first: OK" "$work/stdout"
     grep -Fxq "$second: FAILED" "$work/stdout"
-    [ ! -e "$work/results" ]
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/digest-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     cmp "$work/pair-original-$first" "$inputs/$first"
     [ "$(cat "$inputs/$second")" = wrong-second ]
     cp -- "$work/pair-original-$second" "$inputs/$second"
