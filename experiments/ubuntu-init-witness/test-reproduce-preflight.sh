@@ -423,6 +423,26 @@ for result_dir in "$src" "$src/forbidden-output" "$work/source-alias/forbidden-o
 done
 [ -L "$work/source-alias" ]
 [ -L "$work/dangling-output" ]
+# Output path failures have a stable usage/refusal status rather than the
+# implementation-specific realpath or mkdir exit status.
+printf 'keep\n' > "$work/refusal-output-file"
+for result_dir in '' "$work/refusal-missing-parent/leaf" "$work/refusal-output-file"; do
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result_dir" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 2 ]
+    if [ -z "$result_dir" ]; then
+        grep -Fxq 'Results directory could not be resolved' "$work/stderr"
+    else
+        grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+    fi
+    require_absent "$work/refusal-missing-parent"
+    [ "$(cat "$work/refusal-output-file")" = keep ]
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    control
+done
+rm -- "$work/refusal-output-file"
+printf 'PASS: three classified output path refusals and clean recovery controls\n'
+
 # Never reuse or overwrite an existing results directory, including via an alias.
 mkdir "$work/existing-results"
 printf 'keep\n' > "$work/existing-results/build.log"
