@@ -546,3 +546,29 @@ PY
     control
 done
 printf 'PASS: four binary boundary refusals and five clean controls with literal tree paths\n'
+
+# Equivalent resolved contents are not equivalent pinned symlink bytes.
+for target in "./nested/$odd" "nested/../nested/$odd"; do
+    rm "$src/odd-link"
+    ln -s "$target" "$src/odd-link"
+    cmp "$src/odd-link" "$work/original-binary"
+    refuse "$src" 'Source digest mismatch'
+    [ -L "$src/odd-link" ]
+    [ "$(readlink "$src/odd-link")" = "$target" ]
+    rm "$src/odd-link"
+    ln -s "nested/$odd" "$src/odd-link"
+    control
+done
+
+# A substituted parent directory must be rejected even when every leaf matches.
+mv "$src/nested" "$work/outside-nested"
+ln -s "$work/outside-nested" "$src/nested"
+cmp "$binary" "$work/original-binary"
+refuse "$src" 'Source digest mismatch'
+[ -L "$src/nested" ]
+[ "$(readlink "$src/nested")" = "$work/outside-nested" ]
+cmp "$work/outside-nested/$odd" "$work/original-binary"
+rm "$src/nested"
+mv "$work/outside-nested" "$src/nested"
+control
+printf 'PASS: three symlink identity refusals and three clean controls\n'
