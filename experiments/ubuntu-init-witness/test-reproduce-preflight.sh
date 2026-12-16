@@ -603,3 +603,27 @@ rm -- "$src/tracked"
 cp "$work/tracked-copy" "$src/tracked"
 control
 printf 'PASS: two inverse mode/type refusals and three clean controls\n'
+
+# A non-regular tracked path must be rejected without reading a FIFO or
+# traversing a replacement directory. Bound the invocation so a regression
+# that opens the FIFO cannot stall the hosted preflight indefinitely.
+for replacement in fifo directory; do
+    mv -- "$src/tracked" "$work/tracked-original"
+    case "$replacement" in
+        fifo) mkfifo "$src/tracked";;
+        directory) mkdir "$src/tracked"; printf 'keep\n' > "$src/tracked/sentinel";;
+    esac
+    rc=0
+    timeout 10 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 4 ]
+    [ ! -e "$work/results" ]
+    grep -Fq 'Source digest mismatch' "$work/stderr"
+    case "$replacement" in
+        fifo) [ -p "$src/tracked" ]; rm -- "$src/tracked";;
+        directory) [ "$(cat "$src/tracked/sentinel")" = keep ]; rm -- "$src/tracked/sentinel"; rmdir "$src/tracked";;
+    esac
+    mv -- "$work/tracked-original" "$src/tracked"
+    [ "$(cat "$src/tracked")" = original ]
+    control
+done
+printf 'PASS: two special-path refusals and two clean controls\n'
