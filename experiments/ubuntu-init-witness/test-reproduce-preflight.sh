@@ -1218,11 +1218,12 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
 
     # Make may succeed without producing a runnable artifact. Neither a missing
     # binary, non-executable file, directory, dangling link or missing interpreter constitutes replay evidence.
-    for artifact in missing nonexec directory missing-interpreter dangling recovery; do
+    for artifact in missing nonexec directory missing-interpreter dangling empty-executable recovery; do
         printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
         case "$artifact" in
             nonexec|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
             directory) printf '\t%s\n' '@mkdir "$@"' >> "$source/Makefile";;
+            empty-executable) printf '\t%s\n' '@touch "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
             missing-interpreter) printf '\t%s\n' '@printf "#!/nonexistent-skrillex-fixture-interpreter\n" > "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
             dangling) printf '\t%s\n' '@ln -s nonexistent-replay-target "$@"' >> "$source/Makefile";;
         esac
@@ -1250,10 +1251,15 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
                 [ "$rc" -eq 1 ]
                 [ -f "$result/serial.log" ]
                 [ ! -s "$result/serial.log" ]
-                [ -s "$result/replay.log" ]
+                if [ "$artifact" = empty-executable ]; then
+                    [ -f "$result/replay.log" ]
+                    [ ! -s "$result/replay.log" ]
+                else
+                    [ -s "$result/replay.log" ]
+                fi
                 [ ! -e "$result/RESULT-SHA256SUMS" ]
                 if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
         esac
     done
 )
-printf 'PASS: thirteen build-error refusals, five unusable artifact refusals and seven successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals, six unusable artifact refusals and seven successful synthetic controls\n'
