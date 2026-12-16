@@ -811,3 +811,41 @@ for input in bzImage initramfs.gz; do
     mv -- "$original" "$alias"
 done
 printf 'PASS: four guest input digest refusals and four same-path retries\n'
+
+# A guest input alias must hash the literal target, not a newline-stripped decoy.
+for input in bzImage initramfs.gz; do
+    alias=$inputs/$input
+    original=$work/literal-original-$input
+    decoy=$work/literal-target-$input
+    mv -- "$alias" "$original"
+    for suffix in '
+' '
+
+'; do
+        target=$decoy$suffix
+        ln -s "$target" "$alias"
+        cp -- "$original" "$decoy"
+        printf 'wrong\n' > "$target"
+        LC_ALL=C invoke "$src"
+        [ "$rc" -eq 1 ]
+        grep -Fxq "$input: FAILED" "$work/stdout"
+        [ ! -e "$work/results" ]
+        [ "$(cat "$target")" = wrong ]
+        cmp "$original" "$decoy"
+        [ -L "$alias" ]
+        # readlink output also ends in a newline; preserve the actual target bytes.
+        actual=$(readlink "$alias" && printf .)
+        [ "${actual%??}" = "$target" ]
+        cp -- "$original" "$target"
+        printf 'decoy\n' > "$decoy"
+        control
+        cmp "$original" "$target"
+        [ "$(cat "$decoy")" = decoy ]
+        [ -L "$alias" ]
+        actual=$(readlink "$alias" && printf .)
+        [ "${actual%??}" = "$target" ]
+        rm -- "$alias" "$target" "$decoy"
+    done
+    mv -- "$original" "$alias"
+done
+printf 'PASS: four literal guest input alias refusals and four same-path retries\n'
