@@ -287,15 +287,27 @@ env GIT_INDEX_FILE="$work/alternate-index" sh "$work/reproduce.sh" "$src" "$inpu
 grep -Fq 'Source verification requires an unset Git override: GIT_INDEX_FILE' "$work/stderr"
 [ "$(git -C "$src" ls-files -v -- tracked)" = 'h tracked' ]
 git -C "$src" update-index --no-assume-unchanged tracked
-for name in GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT; do
-    rc=0
-    env "$name=" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
-    [ "$rc" -eq 4 ]
-    [ ! -e "$work/results" ]
-    grep -Fq "Source verification requires an unset Git override: $name" "$work/stderr"
-    control
+# Keep a fixed minimum contract as well as exercising the installed Git's list.
+local_git_vars=$(git rev-parse --local-env-vars)
+for required in GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT; do
+    printf '%s\n' "$local_git_vars" | grep -Fxq "$required"
 done
-printf 'PASS: five Git override refusals and four recovery controls\n'
+for name in $local_git_vars; do
+    for value in '' "$work/override"; do
+        cp "$src/.git/index" "$work/override-index-before"
+        rc=0
+        env "$name=$value" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -eq 4 ]
+        require_absent "$work/results"
+        grep -Fxq "Source verification requires an unset Git override: $name" "$work/stderr"
+        cmp "$src/.git/index" "$work/override-index-before"
+        [ "$(cat "$src/tracked")" = original ]
+        for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+        control
+        cmp "$src/.git/index" "$work/override-index-before"
+    done
+done
+printf 'PASS: all listed Git override refusals (empty and nonempty) and clean retries\n'
 
 # A local replacement commit can present modified bytes as a clean pinned checkout.
 control
