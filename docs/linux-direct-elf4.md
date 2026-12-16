@@ -47,6 +47,52 @@ the dword form without REX.W, the word form with `0x66`, and every LOCK form.
 SIDT `7d491a9e`, F3 BSF/BSR `b9ab06d7`, and BSWAP `84b75a07` are not reached
 by this bounded ELF4 trace and are not prerequisites for this checkpoint.
 
+## Additive platform device lifetime
+
+`skr_linux_direct_elf4_platform` preserves the same exact input hashes and
+caller-owned guest backing, but the physical profile is still fixed: base zero,
+exactly 80 MiB, and the same E820 map, paging, registers, LAPIC and report
+contract.  It allows a caller to attach platform devices to the disposable
+`SkrMachine`.  The optional `prepare` callback runs only after the guest image,
+RAM and LAPIC mappings are complete.  It may append non-overlapping MMIO
+mappings whose backing contexts remain caller-owned.  A paired `stop` callback
+is then called exactly once after the guest is quiescent, or with
+`runner_started=0` to clean up a partial prepare failure.  A nonzero value means
+that at least one `skr_x64_run_system` call was attempted; it does not promise
+that an instruction retired.  A stop failure is returned as `machine rejected`
+and recorded in the report's memory-status word.  If both prepare and its
+cleanup stop fail, the stop status takes precedence there.
+
+An optional external port callback is tried first and must return
+`SKR_MACHINE_UNMAPPED` for ports it does not own; those transactions fall
+through to the existing profile UART/post-code bus with the original
+transaction value restored.  Optional interrupt routing and a transactional
+interrupt source use the existing serialized `SkrX64SystemConfig` extension
+points.  Every port or interrupt hook requires the same prepare/stop pair, so
+no stateful device can bypass teardown.  The default
+`skr_linux_direct_elf4` wrapper passes no platform and remains report-identical
+to the preserved checkpoint.
+
+The platform object, interrupt-source object and every callback context remain
+caller-owned and must stay valid through `stop`.  A prepare callback may save
+the borrowed `SkrMachine *` in its context so stop can quiesce or inspect mapped
+devices, but must discard it before returning from stop.  The platform struct
+is a zero-initialized, build-together configuration, not a versioned ABI between
+independently updated binaries.
+
+This minimum safe split does not provide an arbitrary guest RAM or physical
+layout, enlarge or relocate RAM, keep the machine alive after return, initialize
+SD storage, link an Exoboot controller, or prove installer or hardware
+operation.  A production caller must still provide a compatible licensed
+device implementation, a larger qualified physical RAM layout and storage
+ownership that survives Exoboot's `sd_end()` handoff.
+
+The host verifier accepts `--platform` to run default/platform report
+equivalence plus RAM-bound, port-fallback, interrupt-source, callback-order,
+prepare-failure, cleanup-failure and stop-failure lifecycle receipts over the
+exact pinned inputs.  The never-pending interrupt source is exercised by an
+isolated staged STI/HLT probe; that probe does not alter the equivalence run.
+
 ## 87-word immutable report
 
 The report begins at runtime offset `0x1000`. Every word is a little-endian

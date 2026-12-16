@@ -9,6 +9,8 @@
 extern "C" {
 #endif
 
+#include "skrillex/x64_run.h"
+
 enum {
     SKR_LINUX_DIRECT_PROFILE = 14,
     SKR_LINUX_DIRECT_REPORT_WORDS = 87,
@@ -262,8 +264,44 @@ typedef struct SkrLinuxDirectReport {
     uint32_t words[SKR_LINUX_DIRECT_REPORT_WORDS];
 } SkrLinuxDirectReport;
 
+/*
+ * Optional caller-owned platform devices for the fixed profile-14 guest:
+ * base zero, exactly 80 MiB, and the existing E820/paging/register layout.
+ * The runner still owns its disposable SkrMachine and LAPIC. Prepare runs
+ * after the guest image and base mappings are complete, and may append MMIO
+ * mappings only. Stop is paired with prepare and is called exactly once after
+ * the guest is quiescent, or with runner_started=0 to clean up a partial
+ * prepare failure. A nonzero runner_started means at least one runner call was
+ * attempted, not necessarily that an instruction retired. The platform and
+ * interrupt-source objects and all callback contexts must remain valid until
+ * stop returns. A prepare callback may retain its borrowed machine pointer
+ * only through stop; retaining it after stop returns is invalid. Any port or
+ * interrupt hook requires the prepare/stop pair. An external port callback
+ * returns SKR_MACHINE_UNMAPPED for ports that should fall through to the
+ * profile's existing UART/post-code bus. Zero-initialize this build-together
+ * configuration; it is not a versioned cross-binary ABI.
+ */
+typedef SkrMachineStatus (*SkrLinuxDirectPlatformPrepare)(
+    void *context, SkrMachine *machine, uint8_t *guest, size_t guest_size);
+typedef SkrMachineStatus (*SkrLinuxDirectPlatformStop)(
+    void *context, unsigned runner_started);
+
+typedef struct SkrLinuxDirectPlatform {
+    SkrLinuxDirectPlatformPrepare prepare;
+    SkrLinuxDirectPlatformStop stop;
+    void *lifecycle_context;
+    SkrX64PortIo port_io;
+    void *port_io_context;
+    SkrX64RouteInterrupts route_interrupts;
+    void *route_context;
+    const SkrX64InterruptSource *interrupt_source;
+} SkrLinuxDirectPlatform;
+
 SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
                                            SkrLinuxDirectReport *report);
+SkrLinuxDirectStatus skr_linux_direct_elf4_platform(
+    const SkrLinuxDirectInputs *inputs, const SkrLinuxDirectPlatform *platform,
+    SkrLinuxDirectReport *report);
 #ifdef SKR_LINUX_DIRECT_PROGRESS
 SkrLinuxDirectStatus skr_linux_direct_elf4_progress(
     const SkrLinuxDirectInputs *inputs, SkrLinuxDirectReport *report,
