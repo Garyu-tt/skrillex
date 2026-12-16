@@ -3557,7 +3557,12 @@ static void verify_system_register_and_word_immediate(SkrX64RunMode mode) {
         {{0x66, 0x81, 0xe2, 0x80, 0}, 5, 2, 0xe0, 0x80, 0}, /* Linux AND DX,0x80. */
         {{0x66, 0x81, 0xe2, 0x80, 0}, 5, 2, upper | 0x007f, upper, 0x44},
         {{0x66, 0x81, 0xe2, 0x80, 0}, 5, 2, upper | 0xff81, upper | 0x0080, 0},
-        {{0x66, 0x45, 0x81, 0xe2, 0, 0x80}, 6, 10, upper | 0x8123, upper | 0x8000, 0x84}
+        {{0x66, 0x45, 0x81, 0xe2, 0, 0x80}, 6, 10, upper | 0x8123, upper | 0x8000, 0x84},
+        {{0x66, 0x83, 0xe0, 0x40}, 4, 0, upper | 0x0041, upper | 0x0040, 0}, /* Cold Ubuntu blocker. */
+        {{0x66, 0x83, 0xe2, 0x80}, 4, 2, upper | 0x007f, upper, 0x44},
+        {{0x66, 0x83, 0xe2, 0x80}, 4, 2, upper | 0x12ff, upper | 0x1280, 0},
+        {{0x66, 0x83, 0xe2, 0x80}, 4, 2, upper | 0xffff, upper | 0xff80, 0x80},
+        {{0x66, 0x41, 0x83, 0xe0, 0x80}, 5, 8, upper | 0x81a5, upper | 0x8180, 0x80}
     };
     const uint64_t defined = SKR_X64_SYSTEM_DEFINED_FLAGS & ~(uint64_t)CMP_AF;
     Fixture fixture;
@@ -3598,11 +3603,21 @@ static void verify_system_register_and_word_immediate(SkrX64RunMode mode) {
                USIR_STATUS_UNSUPPORTED);
         assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
     }
+    static const uint8_t cold_blocker[] = {0x66, 0x83, 0xe0, 0x40};
+    for (size_t length = 1; length < sizeof cold_blocker; ++length) {
+        assert(skr_x64_lift_block(cold_blocker, length, CODE_VA, &program, &lift) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
     const struct { uint8_t bytes[6]; size_t length; } rejected[] = {
         {{0x66, 0x81, 0x20, 0x80, 0}, 5},        /* AND word [RAX],imm16. */
-        {{0x66, 0x83, 0xe2, 0x80}, 4},           /* AND DX,sign-extended imm8. */
+        {{0x66, 0x83, 0x20, 0x40}, 4},           /* AND word [RAX],imm8. */
+        {{0x66, 0x83, 0xca, 0x40}, 4},           /* OR DX,imm8. */
+        {{0x66, 0x83, 0xf2, 0x40}, 4},           /* XOR DX,imm8. */
         {{0xf0, 0x66, 0x81, 0xe2, 0x80, 0}, 6},  /* LOCK on a register. */
-        {{0x64, 0x66, 0x81, 0xe2, 0x80, 0}, 6}   /* FS prefix on a register. */
+        {{0xf0, 0x66, 0x83, 0xe2, 0x40}, 5},     /* LOCK on an imm8 register form. */
+        {{0x64, 0x66, 0x81, 0xe2, 0x80, 0}, 6},  /* FS prefix on a register. */
+        {{0x64, 0x66, 0x83, 0xe2, 0x40}, 5}      /* FS prefix on an imm8 register form. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         assert(skr_x64_lift_block(rejected[sample].bytes, rejected[sample].length,
@@ -4686,7 +4701,7 @@ int main(void) {
         puts("AMD64 C6/C7 immediate stores to checked paged RAM and MMIO: PASS (AArch64)");
         puts("AMD64 CMP/TEST checked memory reads and flags: PASS (AArch64)");
         puts("AMD64 accumulator CMP imm16, operand widths and flags: PASS (AArch64)");
-        puts("AMD64 register AND imm16, partial registers and logical flags: PASS (AArch64)");
+        puts("AMD64 register AND word immediates, partial registers and logical flags: PASS (AArch64)");
         puts("AMD64 CMOVcc widths, predicates and checked reads: PASS (AArch64)");
         puts("AMD64 MOVZX register lanes and exact-width paged reads: PASS (AArch64)");
         puts("AMD64 MOVSX/MOVSXD signed lanes and checked reads: PASS (AArch64)");
@@ -4725,7 +4740,7 @@ int main(void) {
         puts("AMD64 C6/C7 immediate stores to checked paged RAM and MMIO: PASS (USIR)");
         puts("AMD64 CMP/TEST checked memory reads and flags: PASS (USIR)");
         puts("AMD64 accumulator CMP imm16, operand widths and flags: PASS (USIR)");
-        puts("AMD64 register AND imm16, partial registers and logical flags: PASS (USIR)");
+        puts("AMD64 register AND word immediates, partial registers and logical flags: PASS (USIR)");
         puts("AMD64 CMOVcc widths, predicates and checked reads: PASS (USIR)");
         puts("AMD64 MOVZX register lanes and exact-width paged reads: PASS (USIR)");
         puts("AMD64 MOVSX/MOVSXD signed lanes and checked reads: PASS (USIR)");
