@@ -22,7 +22,7 @@ pin=$(git -C "$src" rev-parse HEAD)
 sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$pin/" "$here/reproduce-init.sh" > "$work/reproduce.sh"
 invoke() {
     rc=0
-    sh "$work/reproduce.sh" "$1" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    sh "$work/reproduce.sh" "$1" "$inputs" "${2:-$work/snapshot}" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
 }
 refuse() {
     invoke "$1"
@@ -31,7 +31,7 @@ refuse() {
     grep -Fq "$2" "$work/stderr"
 }
 control() {
-    invoke "$src"
+    invoke "$src" "${1:-$work/snapshot}"
     [ "$rc" -ne 0 ]
     grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
     rm -rf -- "$work/results"
@@ -71,3 +71,27 @@ refuse "$src" 'Source digest mismatch'
 git -C "$src" checkout -- tracked
 control
 printf 'PASS: eight refusals, five clean preflight controls\n'
+
+# Preserve the checkpoint filename regression in hosted synthetic preflight.
+for checkpoint in "$work/snapshot\backslash" "$work/snapshot
+newline"; do
+    cp -- "$work/snapshot" "$checkpoint"
+    control "$checkpoint"
+    cmp "$work/snapshot" "$checkpoint"
+done
+printf 'wrong\n' > "$work/wrong-snapshot"
+mkdir "$work/checkpoint-directory"
+for checkpoint in "$work/wrong-snapshot" "$work/checkpoint-directory"; do
+    invoke "$src" "$checkpoint"
+    [ "$rc" -eq 3 ]
+    [ ! -e "$work/results/build.log" ]
+    if [ -d "$checkpoint" ]; then
+        grep -Fq 'Checkpoint must be a regular file' "$work/stderr"
+    else
+        grep -Fq 'Checkpoint digest mismatch' "$work/stderr"
+        [ "$(cat "$checkpoint")" = wrong ]
+    fi
+    rm -rf -- "$work/results"
+    control
+done
+printf 'PASS: two literal checkpoint names, two checkpoint refusals, two recovery controls\n'
