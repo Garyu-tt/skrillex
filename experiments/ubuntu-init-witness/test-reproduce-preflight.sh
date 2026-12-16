@@ -472,6 +472,38 @@ for leaf in fresh 'fresh with space'; do
 done
 printf 'PASS: physical parent traversal refuses source and allows external results\n'
 
+# Source directory names are literal path components, not shell patterns.
+for suffix in '[x]' '[ab]'; do
+    literal_src=$src$suffix
+    mv -- "$src" "$literal_src"
+    case "$suffix" in
+        '[x]') decoy=${src}x;;
+        '[ab]') decoy=${src}a;;
+    esac
+    mkdir -- "$decoy"
+    ln -s "$literal_src/evidence" "$work/results-literal-source-alias"
+    for leaf in fresh 'fresh with space'; do
+        rc=0
+        sh "$work/reproduce.sh" "$literal_src" "$inputs" "$work/snapshot" "$work/results-literal-source-alias/../$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -eq 2 ]
+        grep -Fxq 'Results must be outside the source checkout' "$work/stderr"
+        require_absent "$literal_src/$leaf"
+        require_absent "$work/$leaf"
+        [ -z "$(git -C "$literal_src" status --porcelain --untracked-files=all --ignored)" ]
+        rc=0
+        sh "$work/reproduce.sh" "$literal_src" "$inputs" "$work/snapshot" "$decoy/$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -ne 0 ]
+        grep -Fxq PREFLIGHT_REACHED_MAKE "$decoy/$leaf/build.log"
+        require_absent "$literal_src/$leaf"
+        [ -z "$(git -C "$literal_src" status --porcelain --untracked-files=all --ignored)" ]
+        rm -rf -- "$decoy/$leaf"
+    done
+    rm -- "$work/results-literal-source-alias"
+    rmdir -- "$decoy"
+    mv -- "$literal_src" "$src"
+done
+printf 'PASS: four literal source refusals and four external pattern-decoy controls\n'
+
 # Refused inputs must not consume the requested fresh results directory.
 for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
     checkpoint=$work/snapshot
