@@ -5,11 +5,11 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#include "skrillex/x64_run.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
-
-#include "skrillex/x64_run.h"
 
 enum {
     SKR_LINUX_DIRECT_PROFILE = 14,
