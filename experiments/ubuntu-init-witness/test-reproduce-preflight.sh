@@ -1215,5 +1215,38 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
             if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
         esac
     done
+
+    # Make may succeed without producing a runnable artifact. Neither a missing
+    # binary nor a non-executable file constitutes replay evidence.
+    for artifact in missing nonexec recovery; do
+        printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
+        case "$artifact" in
+            nonexec|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
+        esac
+        if [ "$artifact" = recovery ]; then printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile"; fi
+        git -C "$source" add .
+        git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm "artifact-$artifact"
+        fixture_pin=$(git -C "$source" rev-parse HEAD)
+        sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
+        result=$lifecycle/artifact-$artifact
+        rc=0
+        sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        grep -Fxq SYNTHETIC_ARTIFACT_BUILD "$result/build.log"
+        [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
+        [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
+        case "$artifact" in
+            recovery)
+                [ "$rc" -eq 0 ]
+                grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+                (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
+            *)
+                [ "$rc" -eq 1 ]
+                [ -f "$result/serial.log" ]
+                [ ! -s "$result/serial.log" ]
+                [ -s "$result/replay.log" ]
+                [ ! -e "$result/RESULT-SHA256SUMS" ]
+                if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
+        esac
+    done
 )
-printf 'PASS: thirteen build-error refusals and six successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals, two unusable artifact refusals and seven successful synthetic controls\n'
