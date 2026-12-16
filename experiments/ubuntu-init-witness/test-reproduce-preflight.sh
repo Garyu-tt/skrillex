@@ -877,3 +877,25 @@ refuse "$src" 'Source checkout must be fresh (including ignored files)'
 git -C "$src" reset -q HEAD -- tracked
 control
 printf 'PASS: staged-only divergence refused without discarding the staged blob, clean retry\n'
+
+# Staged addition whose working file is absent; staged removal with original bytes still present.
+new=$src/staged-only-new
+printf 'staged-addition\n' > "$new"
+git -C "$src" add -- staged-only-new
+rm -- "$new"
+git -C "$src" diff --quiet HEAD
+refuse "$src" 'Source checkout must be fresh (including ignored files)'
+[ ! -e "$new" ]
+[ "$(git -C "$src" show :staged-only-new)" = staged-addition ]
+[ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+git -C "$src" reset -q HEAD -- staged-only-new
+control
+git -C "$src" rm --cached -q -- tracked
+[ "$(cat "$src/tracked")" = original ]
+refuse "$src" 'Source digest mismatch'
+[ "$(cat "$src/tracked")" = original ]
+[ -z "$(git -C "$src" ls-files -- tracked)" ]
+[ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+git -C "$src" reset -q HEAD -- tracked
+control
+printf 'PASS: staged addition and removal refused without modifying index or worktree, two clean retries\n'
