@@ -22,7 +22,7 @@ pin=$(git -C "$src" rev-parse HEAD)
 sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$pin/" "$here/reproduce-init.sh" > "$work/reproduce.sh"
 invoke() {
     rc=0
-    sh "$work/reproduce.sh" "$1" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    sh "$work/reproduce.sh" "$1" "$inputs" "$work/snapshot" "${2:-$work/results}" > "$work/stdout" 2> "$work/stderr" || rc=$?
 }
 refuse() {
     invoke "$1"
@@ -31,10 +31,11 @@ refuse() {
     grep -Fq "$2" "$work/stderr"
 }
 control() {
-    invoke "$src"
+    out=${1:-$work/results}
+    invoke "$src" "$out"
     [ "$rc" -ne 0 ]
-    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
-    rm -rf -- "$work/results"
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$out/build.log"
+    rm -rf -- "$out"
 }
 control
 for flag in assume-unchanged skip-worktree; do
@@ -70,4 +71,23 @@ printf 'modified\n' > "$src/tracked"
 refuse "$src" 'Source digest mismatch'
 git -C "$src" checkout -- tracked
 control
-printf 'PASS: eight refusals, five clean preflight controls\n'
+# Output must stay outside the checkout, including after physical path resolution.
+ln -s "$src" "$work/source-alias"
+for destination in "$src" "$src/new-results" "$work/source-alias/new-results"; do
+    invoke "$src" "$destination"
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results must be outside the source checkout' "$work/stderr"
+    [ ! -e "$src/new-results" ]
+    [ -z "$(git -C "$src" status --porcelain=v1 --untracked-files=all --ignored)" ]
+done
+# A preexisting output directory must not be reused or overwritten.
+mkdir "$work/existing"
+printf 'prior result\n' > "$work/existing/build.log"
+invoke "$src" "$work/existing"
+[ "$rc" -ne 0 ]
+[ "$(cat "$work/existing/build.log")" = 'prior result' ]
+[ ! -e "$work/existing/serial.log" ]
+# A sibling sharing the checkout name prefix is not a descendant.
+control "$work/source-results"
+control
+printf 'PASS: eight source refusals, four output refusals, seven clean preflight controls\n'
