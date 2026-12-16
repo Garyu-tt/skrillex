@@ -118,10 +118,12 @@ if [ -L "$build_path/linux-replay" ]; then
     exit 1
 fi
 # A regular artifact must not share its inode with a pre-existing file.
-if [ -f "$build_path/linux-replay" ] && [ "$(stat -c %h -- "$build_path/linux-replay")" != 1 ]; then
-    : > "$out/serial.log"
-    echo 'Replay build artifact must have exactly one hard link' > "$out/replay.log"
-    exit 1
+if [ -f "$build_path/linux-replay" ]; then
+    if ! links=$(stat -c %h -- "$build_path/linux-replay") || [ "$links" != 1 ]; then
+        : > "$out/serial.log"
+        echo 'Replay build artifact must have exactly one hard link' > "$out/replay.log"
+        exit 1
+    fi
 fi
 rc=0
 "$build_path/linux-replay" "$inputs/bzImage" "$inputs/initramfs.gz" 512 3110000000 reference --resume-local="$snapshot" > "$out/serial.log" 2> "$out/replay.log" || rc=$?
