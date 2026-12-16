@@ -1057,7 +1057,7 @@ printf 'synthetic trace\n' >&2
 exit 3
 FIXTURE
     printf '%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
-    printf '%s\n' 'import pathlib, sys' 'assert sys.argv[3:] == ["--expect", "confirmed"]' 'assert pathlib.Path(sys.argv[2]).read_bytes() == b"synthetic serial\n"' > "$source/verify_init_witness.py"
+    printf '%s\n' 'import pathlib, sys' 'assert sys.argv[3:] == ["--expect", "confirmed"]' 'assert pathlib.Path(sys.argv[2]).read_bytes() == b"synthetic serial\n"' 'print("SYNTHETIC_VERIFIER_CALLED")' > "$source/verify_init_witness.py"
     git -C "$source" init -q
     for outcome in success mismatch wrong-exit verifier-refusal recovery; do
         # Reset all fixture-specific inputs before changing one failure condition.
@@ -1076,6 +1076,12 @@ FIXTURE
         result=$lifecycle/$outcome
         rc=0
         sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        case "$outcome" in
+            wrong-exit) [ "$rc" -eq 1 ]; if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
+            mismatch) [ "$rc" -eq 1 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
+            verifier-refusal) [ "$rc" -eq 9 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
+            *) [ "$rc" -eq 0 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
+        esac
         cmp "$source/evidence/serial.log" "$result/serial.log"
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
@@ -1083,6 +1089,7 @@ FIXTURE
             [ "$rc" -eq 0 ]
             cmp "$source/evidence/replay.log" "$result/replay.log"
             (cd "$result"; sha256sum -c RESULT-SHA256SUMS)
+            (cd "$result"; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS)
         else
             [ "$rc" -ne 0 ]
             [ ! -e "$result/RESULT-SHA256SUMS" ]
