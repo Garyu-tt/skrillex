@@ -1261,6 +1261,26 @@ for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n "MAKEFILES=$work/foreig
 done
 printf 'PASS: six inherited Make overrides ignored and seven clean controls\n'
 
+# Conflicting inherited controls together must still execute the real recipe,
+# fail with Make's exit status, and leave no success evidence or build residue.
+for level in 1 9; do
+    (
+        export MAKEFLAGS=-n MFLAGS=-i GNUMAKEFLAGS=-t
+        export MAKEOVERRIDES='SHELL=/bin/false' MAKEFILES="$work/foreign.mk" MAKELEVEL="$level"
+        invoke "$src"
+        [ "$rc" -eq 2 ]
+        grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+        require_absent "$work/results/RESULT-SHA256SUMS"
+        require_absent "$work/results/serial.log"
+        require_absent "$work/results/replay.log"
+    )
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    rm -rf -- "$work/results"
+    control
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+done
+printf 'PASS: two combined inherited Make refusals and two clean retries\n'
+
 # Synthetic replay lifecycle only: no guest execution or real witness evidence.
 (
     lifecycle=$work/lifecycle
