@@ -1282,16 +1282,19 @@ exit 3
 FIXTURE
     printf '%s\n\t%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@cp replay-fixture.sh "$@"' '@chmod +x "$@"' > "$source/Makefile"
     printf '%s\n' 'import pathlib, sys' 'assert sys.argv[3:] == ["--expect", "confirmed"]' 'assert pathlib.Path(sys.argv[2]).read_bytes() == b"synthetic serial\n"' > "$source/verify_init_witness.py"
+    mkdir "$lifecycle/ambient-python"
+    printf '%s\n' 'raise RuntimeError("ambient hashlib must not be imported")' > "$lifecycle/ambient-python/hashlib.py"
     git -C "$source" init -q
-    for outcome in success mismatch wrong-exit verifier-refusal recovery; do
+    for outcome in success mismatch wrong-exit verifier-refusal assert-refusal recovery; do
         # Reset all fixture-specific inputs before changing one failure condition.
         printf 'synthetic trace\n' > "$source/evidence/replay.log"
         sed -i 's/^exit [0-9]*$/exit 3/' "$source/replay-fixture.sh"
-        sed -i '/^raise SystemExit(9)$/d' "$source/verify_init_witness.py"
+        sed -i '/^raise SystemExit(9)$/d; /^assert False$/d' "$source/verify_init_witness.py"
         case "$outcome" in
             mismatch) printf 'different expected trace\n' > "$source/evidence/replay.log";;
             wrong-exit) sed -i 's/^exit 3$/exit 0/' "$source/replay-fixture.sh";;
             verifier-refusal) printf '%s\n' 'raise SystemExit(9)' >> "$source/verify_init_witness.py";;
+            assert-refusal) printf '%s\n' 'assert False' >> "$source/verify_init_witness.py";;
         esac
         git -C "$source" add .
         git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm "$outcome"
@@ -1299,7 +1302,11 @@ FIXTURE
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
         result=$lifecycle/$outcome
         rc=0
-        sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        if [ "$outcome" = recovery ]; then
+            sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        else
+            PYTHONOPTIMIZE=1 PYTHONPATH="$lifecycle/ambient-python" sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        fi
         cmp "$source/evidence/serial.log" "$result/serial.log"
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
@@ -1311,10 +1318,13 @@ FIXTURE
             [ "$rc" -ne 0 ]
             require_absent "$result/RESULT-SHA256SUMS"
             [ "$(cat "$result/replay.log")" = 'synthetic trace' ]
+            if [ "$outcome" = assert-refusal ]; then
+                grep -Fq AssertionError "$lifecycle/stderr"
+            fi
         fi
     done
 )
-printf 'PASS: synthetic cleanup and evidence publication across success, three failures and recovery\n'
+printf 'PASS: synthetic isolated Python checks, cleanup and evidence publication across success, four failures and recovery\n'
 
 # Synthetic matching logs alone cannot qualify a replay with the wrong exit
 # status or a rejected verifier. Preserve the logs but never publish a manifest.
