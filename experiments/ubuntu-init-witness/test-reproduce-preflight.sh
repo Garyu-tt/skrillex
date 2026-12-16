@@ -1130,9 +1130,9 @@ printf 'PASS: synthetic cleanup and evidence publication across success, three f
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
         case "$outcome" in
-            exit*) [ "$rc" -ne 0 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
+            exit*) [ "$rc" -eq 1 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; if grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; then exit 1; fi;;
             verifier) [ "$rc" -eq 9 ]; [ ! -e "$result/RESULT-SHA256SUMS" ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
-            success) [ "$rc" -eq 0 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; (cd "$result"; sha256sum -c RESULT-SHA256SUMS);;
+            success) [ "$rc" -eq 0 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; (cd "$result"; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
         esac
     done
 )
