@@ -451,6 +451,39 @@ grep -Fxq PREFLIGHT_REACHED_MAKE "$work/real-results-parent/fresh/build.log"
 printf 'PASS: three dangling result leaf refusals, three repaired paths and one parent alias control\n'
 
 
+# Canonicalization must not erase an untraversable intermediate component.
+# A valid relative leaf (including a leading dash) must still reach Make.
+(
+    probe=$work/results-path-probe
+    mkdir "$probe"
+    cd "$probe"
+    printf 'keep\n' > regular
+    ln -s missing-target dangling
+    ln -s cycle cycle
+    for parent in missing regular dangling cycle; do
+        rc=0
+        sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$parent/../result-leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -ne 0 ]
+        require_absent result-leaf
+        require_absent missing
+        require_absent missing-target
+        [ "$(cat regular)" = keep ]
+        [ "$(readlink dangling)" = missing-target ]
+        [ "$(readlink cycle)" = cycle ]
+        [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    done
+    for leaf in -fresh fresh/ ./dot-fresh; do
+        rc=0
+        sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        [ "$rc" -ne 0 ]
+        grep -Fxq PREFLIGHT_REACHED_MAKE "$leaf/build.log"
+        require_absent "$leaf/RESULT-SHA256SUMS"
+        [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+        rm -rf -- "$leaf"
+    done
+)
+printf 'PASS: four invalid intermediate results paths and three relative path controls\n'
+
 # Refused inputs must not consume the requested fresh results directory.
 for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
     checkpoint=$work/snapshot
