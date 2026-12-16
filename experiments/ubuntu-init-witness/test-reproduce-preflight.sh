@@ -420,6 +420,37 @@ for result_dir in "$work/existing-results" "$work/existing-alias"; do
 done
 printf 'PASS: six unsafe results refusals and six fresh recovery controls\n'
 
+# An existing dangling results leaf must not be converted into a fresh target.
+# Parent-directory aliases with a genuinely absent leaf remain supported.
+for suffix in '' / /.; do
+    target=$work/fresh-external-target
+    alias=$work/dangling-external-results
+    ln -s "$target" "$alias"
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$alias$suffix" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    [ -L "$alias" ]
+    [ "$(readlink "$alias")" = "$target" ]
+    require_absent "$target"
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    rm -- "$alias"
+    # Repair the leaf path and prove the build is reached.
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$alias" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -ne 0 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$alias/build.log"
+    rm -rf -- "$alias"
+done
+mkdir "$work/real-results-parent"
+ln -s "$work/real-results-parent" "$work/results-parent-alias"
+rc=0
+sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results-parent-alias/fresh" > "$work/stdout" 2> "$work/stderr" || rc=$?
+[ "$rc" -ne 0 ]
+grep -Fxq PREFLIGHT_REACHED_MAKE "$work/real-results-parent/fresh/build.log"
+[ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+printf 'PASS: three dangling result leaf refusals, three repaired paths and one parent alias control\n'
+
+
 # Refused inputs must not consume the requested fresh results directory.
 for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
     checkpoint=$work/snapshot
