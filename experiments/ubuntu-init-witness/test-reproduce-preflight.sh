@@ -46,8 +46,11 @@ refuse() {
 }
 control() {
     invoke "$src" "${1:-$work/snapshot}"
-    [ "$rc" -ne 0 ]
+    [ "$rc" -eq 2 ]
     grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+    require_absent "$work/results/replay.log"
+    require_absent "$work/results/serial.log"
+    require_absent "$work/results/RESULT-SHA256SUMS"
     rm -rf -- "$work/results"
 }
 control
