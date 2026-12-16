@@ -16,7 +16,8 @@ that a Linux kernel reached `/init`.
 For an explicit local run, use:
 
 ```text
-build/linux-replay bzImage initrd-or-- RAM-MiB instruction-budget reference|native
+build/linux-replay bzImage initrd-or-- RAM-MiB instruction-budget reference|native \
+  [--max-calls=N] [--progress=N]
 ```
 
 Every terminal guest stop returns status 3 and writes the stop reason, RIP,
@@ -59,20 +60,38 @@ is a generated Skrillex witness input, not an Ubuntu installer or official ISO.
 A matching digest establishes input identity only; it is not execution or
 installation evidence.
 
-## Current execution boundary
+## Long-cold execution boundary
 
-This first production-path port intentionally preserves the historical safety
-bounds: at most 2,000,000,000 retired instructions and 262,144 runner calls.
-The saved near-exec witness reports about 3,101,022,432 retired instructions,
-so this runner cannot by itself reach that saved depth. Raising the bounds and
-qualifying a long cold replay is separate work after the first deterministic
-cold stop is recorded on both host architectures.
+The runner accepts at most 3,200,000,000 retired instructions and 440,000
+runner calls, with at most 8,192 instructions requested from the core per
+call. These paired bounds cover the saved near-exec witness depth of
+3,101,022,432 retired instructions and 388,163 calls. They do not establish
+that a fresh replay reaches that depth or the same terminal state.
+
+The production loop uses the same checked 64-bit accounting helper exercised
+by the host and static AArch64 regressions. It refuses a core result larger
+than the requested slice or remaining budget without advancing the reported
+retired count. The call-capacity relationship is a compile-time invariant.
+
+Two optional arguments support bounded long-run observation without changing
+existing invocations:
+
+```text
+--max-calls=N   lower the 440000 call ceiling for a diagnostic run
+--progress=N    report after at least N additional retired instructions
+```
+
+`--max-calls` cannot raise the compiled ceiling, and the progress interval may
+not exceed the requested run budget. Progress is driven only by committed
+instruction counts, never wall time, and leaves guest serial stdout unchanged.
+A call limit, an accounting fault, budget exhaustion, HLT, or any other stop
+remains diagnostic exit status 3 rather than boot success.
 
 The replay bus connects caller-owned PIC and PIT models. The PIT advances by
 committed virtual CPU ticks at bounded execution-slice boundaries; this is not
 cycle-accurate timing. HLT is reported as a stop rather than fast-forwarded.
 COM1 uses the historical replay console, not the separate buffered UART model.
 
-The runner and synthetic test are selectively ported from
+The runner and original synthetic test were selectively ported from
 `e6b812c35a11963d232161d454381b31c3172fc8`. They use the current production
 core; no historical branch or saved diagnostic runtime is merged here.

@@ -4,6 +4,7 @@
 #include "skrillex/x64_run.h"
 #include "skrillex/x64_pic8259.h"
 #include "skrillex/x64_pit8254.h"
+#include "replay_budget.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
@@ -101,12 +102,39 @@ static int canonical(uint64_t address) {
            address >= UINT64_C(0xffff800000000000);
 }
 int main(int argc, char **argv) {
-    uint64_t mib, budget;
-    if (argc != 6 || sizeof(size_t) < 8 || !number(argv[3], &mib) ||
+    uint64_t mib, budget, max_calls = SKR_LINUX_REPLAY_MAX_CALLS;
+    uint64_t progress_interval = 0;
+    int seen_max_calls = 0, seen_progress = 0, invalid_option = 0;
+    if (argc < 6 || argc > 8 || sizeof(size_t) < 8 ||
+        !number(argv[3], &mib) ||
         mib < 32 || mib > 1024 || !number(argv[4], &budget) ||
-        !budget || budget > UINT64_C(2000000000) ||
-        (strcmp(argv[5], "reference") && strcmp(argv[5], "native"))) {
-        fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native\n", argv[0]);
+        !budget || budget > SKR_LINUX_REPLAY_MAX_RETIRED ||
+        (strcmp(argv[5], "reference") && strcmp(argv[5], "native")))
+        invalid_option = 1;
+    for (int i = 6; !invalid_option && i < argc; ++i) {
+        uint64_t value;
+        if (!strncmp(argv[i], "--max-calls=", 12)) {
+            if (seen_max_calls || !number(argv[i] + 12, &value) || !value ||
+                value > SKR_LINUX_REPLAY_MAX_CALLS)
+                invalid_option = 1;
+            else {
+                max_calls = value;
+                seen_max_calls = 1;
+            }
+        } else if (!strncmp(argv[i], "--progress=", 11)) {
+            if (seen_progress || !number(argv[i] + 11, &value) || !value ||
+                value > budget)
+                invalid_option = 1;
+            else {
+                progress_interval = value;
+                seen_progress = 1;
+            }
+        } else {
+            invalid_option = 1;
+        }
+    }
+    if (invalid_option) {
+        fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native [--max-calls=N] [--progress=N]\n", argv[0]);
         return 2;
     }
     const size_t ram_size = (size_t)mib * MIB;
@@ -203,8 +231,9 @@ int main(int argc, char **argv) {
     /* Long REP operations yield after an internal iteration quantum, possibly
        without retiring an instruction. Resume their committed restart state.
        Independently bound runner calls and canonical-half transitions. */
-    unsigned calls = 0, transitions = 0;
-    const unsigned max_calls = 262144;
+    uint64_t calls = 0, previous_progress = 0;
+    unsigned transitions = 0;
+    int accounting_fault = 0;
     for (; calls < max_calls && total < budget;) {
         const uint64_t old_rip = state.rip, old_count = state.registers[1];
         const uint64_t start = old_rip >> 63 ? UINT64_C(0xffff800000000000) : 0;
@@ -212,12 +241,25 @@ int main(int argc, char **argv) {
         ++calls;
         /* Deterministic diagnostic time, not a calibrated wall clock. A halted
            guest remains a reported stop; this tool does not fast-forward HLT. */
-        const uint64_t slice = budget - total < 8192 ? budget - total : 8192;
+        const uint64_t slice = budget - total < SKR_LINUX_REPLAY_SLICE ?
+                               budget - total : SKR_LINUX_REPLAY_SLICE;
         const uint64_t old_tick = state.tsc;
         status = skr_x64_run_system(&machine, &paging, &system, start,
                     (size_t)(UINT64_C(1) << 47), &state, (size_t)slice, mode, &result);
         (void)skr_x64_pit8254_advance(&serial.pit, &serial.pic, state.tsc - old_tick);
-        total += result.instructions;
+        if (result.instructions > (size_t)slice ||
+            !skr_linux_replay_account(&total, budget,
+                                      (uint64_t)result.instructions)) {
+            accounting_fault = 1;
+            break;
+        }
+        if (skr_linux_replay_progress_due(previous_progress, total,
+                                          progress_interval)) {
+            fprintf(stderr, "progress retired=%" PRIu64 " calls=%" PRIu64
+                            " rip=%016" PRIx64 "\n",
+                    total, calls, state.rip);
+            previous_progress = total;
+        }
         if (status == SKR_X64_RUN_BUDGET_EXHAUSTED && total < budget) {
             if (result.instructions ||
                 (state.rip == old_rip && state.registers[1] < old_count))
@@ -230,14 +272,16 @@ int main(int argc, char **argv) {
         break;
     }
     fprintf(stderr, "stop=%s rip=%016" PRIx64 " retired=%" PRIu64
-                    " opcode=%x memory=%016" PRIx64 " port=%04x calls=%u rcx=%016" PRIx64 "\n",
+                    " opcode=%x memory=%016" PRIx64 " port=%04x calls=%" PRIu64 " rcx=%016" PRIx64 "\n",
+            accounting_fault ? "runner accounting fault" :
             skr_x64_run_status_name(status), state.rip, total, result.stop_opcode,
             result.memory_address, (unsigned)result.port_io_port, calls, state.registers[1]);
-    if (calls == max_calls && total < budget && status == SKR_X64_RUN_BUDGET_EXHAUSTED)
+    if (!accounting_fault && calls == max_calls && total < budget &&
+        status == SKR_X64_RUN_BUDGET_EXHAUSTED)
         fprintf(stderr, "runner-call limit reached\n");
     /* Read diagnostic bytes through the final guest page tables, without
        setting A/D bits or invoking MMIO. Never guess bytes from the file. */
-    if (status == SKR_X64_RUN_UNSUPPORTED_GUEST) {
+    if (!accounting_fault && status == SKR_X64_RUN_UNSUPPORTED_GUEST) {
         SkrX64MmuConfig active = paging;
         if (state.cr3_loaded) active.cr3 = state.cr3;
         if (state.cr4_loaded) active.cr4 = state.cr4;
