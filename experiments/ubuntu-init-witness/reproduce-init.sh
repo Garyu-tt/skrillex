@@ -22,7 +22,7 @@ snapshot=$(realpath -e -- "$3" 2>/dev/null && printf .) || { echo 'Checkpoint pa
 snapshot=${snapshot%??}
 out=$(realpath -m -- "$4" && printf .)
 out=${out%??}
-root=$(git -C "$src" rev-parse --show-toplevel && printf .)
+root=$(git -C "$src" rev-parse --show-toplevel && printf .) || { echo 'Source must be the worktree root' >&2; exit 4; }
 root=${root%??}
 [ "$root" = "$src" ] || { echo 'Source must be the worktree root' >&2; exit 4; }
 # Replacement refs can change the tree named by the pinned commit without changing HEAD.
@@ -35,7 +35,7 @@ if printf '%s\n' "$index_entries" | grep -q '^[a-zS] '; then
     echo 'Source index must not hide tracked files' >&2
     exit 4
 fi
-commit=$(git -C "$src" rev-parse HEAD)
+commit=$(git -C "$src" rev-parse --verify HEAD) || { echo 'Source digest mismatch' >&2; exit 4; }
 [ "$commit" = aa5d3d7818b006df47593e1ffb6346739e8af259 ]  || { echo 'Source digest mismatch' >&2; exit 4; }
 # Compare actual checkout bytes with pinned blobs before Git applies attributes or
 # clean filters. This SHA-1 repository uses SHA-1 object IDs, not file digests.
