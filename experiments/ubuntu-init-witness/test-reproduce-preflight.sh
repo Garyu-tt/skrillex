@@ -1036,3 +1036,48 @@ for assignment in MAKEFLAGS=-n MFLAGS=-n GNUMAKEFLAGS=-n "MAKEFILES=$work/foreig
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
 done
 printf 'PASS: four inherited Make overrides ignored and five clean controls\n'
+
+# Exercise EXIT cleanup beyond the intentionally failing preflight Makefile.
+cleanup_src=$work/cleanup-source
+mkdir -p "$cleanup_src/evidence"
+(cd "$inputs"; sha256sum bzImage initramfs.gz) > "$cleanup_src/evidence/INPUT-SHA256SUMS"
+sha256sum "$work/snapshot" > "$cleanup_src/evidence/CHECKPOINT-SHA256SUMS"
+printf 'serial\n' > "$cleanup_src/evidence/serial.log"
+printf 'replay\n' > "$cleanup_src/evidence/replay.log"
+cat > "$cleanup_src/Makefile" <<'MAKE'
+$(BUILD_DIR)/linux-replay:
+	cp fake-replay "$@"
+	chmod +x "$@"
+MAKE
+cat > "$cleanup_src/fake-replay" <<'REPLAY'
+#!/bin/sh
+printf 'serial\n'
+printf 'replay\n' >&2
+case "$WITNESS_TEST_CASE" in
+    replay-fail) exit 7;;
+    compare-fail) printf 'extra\n';;
+esac
+exit 3
+REPLAY
+printf 'import os, sys\nsys.exit(1 if os.environ["WITNESS_TEST_CASE"] == "verify-fail" else 0)\n' > "$cleanup_src/verify_init_witness.py"
+git -C "$cleanup_src" init -q
+git -C "$cleanup_src" add .
+git -C "$cleanup_src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm fixture
+cleanup_pin=$(git -C "$cleanup_src" rev-parse HEAD)
+sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$cleanup_pin/" "$here/reproduce-init.sh" > "$work/cleanup-reproduce.sh"
+for outcome in replay-fail verify-fail compare-fail success; do
+    cleanup_out=$work/cleanup-$outcome
+    cleanup_rc=0
+    WITNESS_TEST_CASE=$outcome sh "$work/cleanup-reproduce.sh" "$cleanup_src" "$inputs" "$work/snapshot" "$cleanup_out" > "$work/cleanup-stdout" 2> "$work/cleanup-stderr" || cleanup_rc=$?
+    grep -Fxq replay "$cleanup_out/replay.log"
+    [ -z "$(git -C "$cleanup_src" status --porcelain --untracked-files=all --ignored)" ]
+    [ "$(git -C "$cleanup_src" rev-parse HEAD)" = "$cleanup_pin" ]
+    if [ "$outcome" = success ]; then
+        [ "$cleanup_rc" -eq 0 ]
+        (cd "$cleanup_out"; sha256sum -c RESULT-SHA256SUMS)
+    else
+        [ "$cleanup_rc" -ne 0 ]
+        [ ! -e "$cleanup_out/RESULT-SHA256SUMS" ]
+    fi
+    printf 'PASS: private build cleanup after %s\n' "$outcome"
+done
