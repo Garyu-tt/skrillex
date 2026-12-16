@@ -627,3 +627,28 @@ for kind in missing directory fifo; do
     control
 done
 printf 'PASS: three missing/special file refusals and three clean retries\n'
+
+# Git tree paths and symlink blobs are byte strings, not necessarily UTF-8.
+raw_name=$(printf 'raw-\377-\376')
+printf 'raw fixture\n' > "$src/$raw_name"
+ln -s "$raw_name" "$src/raw-link"
+git -C "$src" add -- "$raw_name" raw-link
+git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm raw-byte-fixture
+pin=$(git -C "$src" rev-parse HEAD)
+sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$pin/" "$here/reproduce-init.sh" > "$work/reproduce.sh"
+control
+printf 'changed raw\n' > "$src/$raw_name"
+refuse "$src" 'Source digest mismatch'
+[ "$(cat "$src/$raw_name")" = 'changed raw' ]
+[ "$(readlink "$src/raw-link")" = "$raw_name" ]
+printf 'raw fixture\n' > "$src/$raw_name"
+control
+rm -- "$src/raw-link"
+ln -s "./$raw_name" "$src/raw-link"
+refuse "$src" 'Source digest mismatch'
+[ "$(readlink "$src/raw-link")" = "./$raw_name" ]
+[ "$(cat "$src/raw-link")" = 'raw fixture' ]
+rm -- "$src/raw-link"
+ln -s "$raw_name" "$src/raw-link"
+control
+printf 'PASS: two raw non-UTF-8 tree refusals and three clean controls\n'
