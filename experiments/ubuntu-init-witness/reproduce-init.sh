@@ -124,6 +124,8 @@ unset GCC_EXEC_PREFIX COMPILER_PATH LIBRARY_PATH
 unset LD_RUN_PATH
 # GCC dependency-output variables can write to unrelated files during the build.
 unset DEPENDENCIES_OUTPUT SUNPRO_DEPENDENCIES
+# GCC_COMPARE_DEBUG can inject options into an extra compiler invocation.
+unset GCC_COMPARE_DEBUG
 make -C "$src" -j3 BUILD_DIR="$build" CFLAGS="$flags" "$build/linux-replay" > "$out/build.log" 2>&1
 # A build must not replace the temporary directory with an alias.
 if [ -L "$build_path" ] || [ ! -d "$build_path" ]; then
