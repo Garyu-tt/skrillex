@@ -1264,22 +1264,26 @@ printf 'PASS: twenty-three inherited Make or build environment overrides ignored
 # Ignore-errors mode can run the recipe yet report success. Refusal must
 # occur at the build, not later when the missing replay artifact is checked.
 for variable in MAKEFLAGS GNUMAKEFLAGS; do
+    cp "$src/.git/index" "$work/ignore-errors-index-before"
     (
         export "$variable=-i"
         invoke "$src"
         [ "$rc" -eq 2 ]
         grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
-        [ ! -e "$work/results/replay.log" ]
-        [ ! -e "$work/results/serial.log" ]
+        require_absent "$work/results/replay.log"
+        require_absent "$work/results/serial.log"
         rm -rf -- "$work/results"
     )
+    cmp "$src/.git/index" "$work/ignore-errors-index-before"
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    cp "$src/.git/index" "$work/ignore-errors-index-before"
     invoke "$src"
     [ "$rc" -eq 2 ]
     grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
-    [ ! -e "$work/results/replay.log" ]
-    [ ! -e "$work/results/serial.log" ]
+    require_absent "$work/results/replay.log"
+    require_absent "$work/results/serial.log"
     rm -rf -- "$work/results"
+    cmp "$src/.git/index" "$work/ignore-errors-index-before"
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
 done
 printf 'PASS: two inherited ignore-errors modes refused at build and two clean controls\n'
