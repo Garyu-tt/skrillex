@@ -571,6 +571,32 @@ for kind in file fifo; do
 done
 printf 'PASS: twelve occupied non-directory result refusals and four repaired paths\n'
 
+# A build allocation failure must stop before Make, not publish evidence,
+# and permit a new run with a fresh results directory.
+mkdir "$work/allocation-fail-bin"
+cat > "$work/allocation-fail-bin/mktemp" <<'EOF'
+#!/bin/sh
+printf 'SYNTHETIC_BUILD_MKTEMP_FAILURE\n' >&2
+exit 71
+EOF
+chmod +x "$work/allocation-fail-bin/mktemp"
+allocation_out=$work/allocation-refused
+rc=0
+PATH="$work/allocation-fail-bin:$PATH" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$allocation_out" > "$work/stdout" 2> "$work/stderr" || rc=$?
+[ "$rc" -eq 71 ]
+grep -Fxq SYNTHETIC_BUILD_MKTEMP_FAILURE "$work/stderr"
+[ -d "$allocation_out" ] && [ ! -L "$allocation_out" ]
+[ -z "$(ls -A -- "$allocation_out")" ]
+[ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+rc=0
+sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/allocation-retry" > "$work/stdout" 2> "$work/stderr" || rc=$?
+[ "$rc" -ne 0 ]
+grep -Fxq PREFLIGHT_REACHED_MAKE "$work/allocation-retry/build.log"
+require_absent "$work/allocation-retry/RESULT-SHA256SUMS"
+[ -z "$(ls -A -- "$allocation_out")" ]
+[ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+printf 'PASS: build allocation failure and fresh recovery\n'
+
 # Refused inputs must not consume the requested fresh results directory.
 for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
     checkpoint=$work/snapshot
