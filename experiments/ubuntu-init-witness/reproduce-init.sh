@@ -39,7 +39,8 @@ commit=$(git -C "$src" rev-parse --verify HEAD) || { echo 'Source digest mismatc
 [ "$commit" = aa5d3d7818b006df47593e1ffb6346739e8af259 ]  || { echo 'Source digest mismatch' >&2; exit 4; }
 # Compare actual checkout bytes with pinned blobs before Git applies attributes or
 # clean filters. This SHA-1 repository uses SHA-1 object IDs, not file digests.
-python3 -B - "$src" "$commit" <<'PY' || { echo 'Source digest mismatch' >&2; exit 4; }
+# Ignore ambient Python configuration and site hooks during source verification.
+python3 -I -S -B - "$src" "$commit" <<'PY' || { echo 'Source digest mismatch' >&2; exit 4; }
 import hashlib
 import os
 import stat
@@ -148,7 +149,8 @@ fi
 rc=0
 "$build_path/linux-replay" "$inputs/bzImage" "$inputs/initramfs.gz" 512 3110000000 reference --resume-local="$snapshot" > "$out/serial.log" 2> "$out/replay.log" || rc=$?
 [ "$rc" -eq 3 ]
-python3 -B "$src/verify_init_witness.py" "$inputs/initramfs.gz" "$out/serial.log" --expect confirmed
+# The pinned verifier uses assertions; inherited PYTHONOPTIMIZE must not disable them.
+python3 -I -S -B "$src/verify_init_witness.py" "$inputs/initramfs.gz" "$out/serial.log" --expect confirmed
 cmp "$src/evidence/serial.log" "$out/serial.log"
 cmp "$src/evidence/replay.log" "$out/replay.log"
 # Publish the complete checksum manifest atomically; a failing hash must not
