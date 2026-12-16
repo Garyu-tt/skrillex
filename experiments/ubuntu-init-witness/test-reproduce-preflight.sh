@@ -952,3 +952,27 @@ for original in tracked link; do
     control
 done
 printf 'PASS: staged file and symlink rename refused, preserved and clean retry\n'
+
+# Staged additions deleted from the worktree leave HEAD's bytes intact, but
+# are not a fresh index. Exercise both regular and symlink entries.
+for kind in regular symlink; do
+    extra=$src/staged-extra
+    case "$kind" in
+        regular) printf 'staged only\n' > "$extra";;
+        symlink) ln -s tracked "$extra";;
+    esac
+    git -C "$src" add -- staged-extra
+    rm -- "$extra"
+    git -C "$src" diff --quiet HEAD
+    before=$(git -C "$src" ls-files --stage -- staged-extra)
+    [ -n "$before" ]
+    refuse "$src" 'Source checkout must be fresh (including ignored files)'
+    [ "$(git -C "$src" ls-files --stage -- staged-extra)" = "$before" ]
+    [ ! -e "$extra" ] && [ ! -L "$extra" ]
+    [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+    [ "$(cat "$src/tracked")" = original ]
+    [ "$(readlink "$src/link")" = tracked ]
+    git -C "$src" reset -q HEAD -- staged-extra
+    control
+done
+printf 'PASS: staged-only additions refused and preserved, two clean retries\n'
