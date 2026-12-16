@@ -90,6 +90,20 @@ rm -- "$src/.git/packed-refs"
 control
 cmp "$src/.git/index" "$work/packed-index-before"
 printf 'PASS: unreadable replacement refs refusal and clean retry\n'
+# Invalid diff-only configuration must be distinguished from changed bytes.
+for key in diff.algorithm diff.mnemonicPrefix diff.renames; do
+    git -C "$src" config "$key" invalid
+    cp "$src/.git/config" "$work/diff-config-before"
+    cp "$src/.git/index" "$work/diff-index-before"
+    refuse "$src" 'Source diff could not be read'
+    cmp "$src/.git/config" "$work/diff-config-before"
+    cmp "$src/.git/index" "$work/diff-index-before"
+    [ "$(cat "$src/tracked")" = original ]
+    git -C "$src" config --unset "$key"
+    control
+    cmp "$src/.git/index" "$work/diff-index-before"
+done
+printf 'PASS: unreadable Git diff refusals and clean retries\n'
 # Invalid status-only configuration must refuse without changing caller files.
 for key in status.relativePaths status.showUntrackedFiles; do
     git -C "$src" config "$key" invalid
