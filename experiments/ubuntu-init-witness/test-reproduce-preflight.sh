@@ -1219,11 +1219,15 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
     # Make may succeed without producing a runnable artifact. Neither a missing
     # binary, non-executable file, directory, dangling link or missing interpreter constitutes replay evidence.
     chmod +x "$source/replay-fixture.sh"
+    # A regular, singly linked executable through an aliased build directory
+    # is still not a fresh artifact.
+    mkdir "$source/replay-alias"
+    cp "$source/replay-fixture.sh" "$source/replay-alias/linux-replay"
     # A stat failure must not be trusted even when stdout contains the expected count.
     mkdir "$lifecycle/stat-bin"
     printf '%s\n' '#!/bin/sh' 'printf "1\n"' 'exit 9' > "$lifecycle/stat-bin/stat"
     chmod +x "$lifecycle/stat-bin/stat"
-    for artifact in missing nonexec directory missing-interpreter dangling linked-executable hardlinked-executable empty-executable stat-error recovery; do
+    for artifact in missing nonexec directory missing-interpreter dangling linked-executable hardlinked-executable empty-executable stat-error directory-alias recovery; do
         printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
         case "$artifact" in
             nonexec|stat-error|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
@@ -1233,6 +1237,7 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
             dangling) printf '\t%s\n' '@ln -s nonexistent-replay-target "$@"' >> "$source/Makefile";;
             linked-executable) printf '\t%s\n' '@ln -s ../replay-fixture.sh "$@"' >> "$source/Makefile";;
             hardlinked-executable) printf '\t%s\n' '@ln replay-fixture.sh "$@"' >> "$source/Makefile";;
+            directory-alias) printf '\t%s\n' '@rmdir "$(BUILD_DIR)"' '@ln -s replay-alias "$(BUILD_DIR)"' >> "$source/Makefile";;
         esac
         if [ "$artifact" = recovery ] || [ "$artifact" = stat-error ]; then printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile"; fi
         git -C "$source" add .
@@ -1267,6 +1272,11 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
                 else
                     [ -s "$result/replay.log" ]
                 fi
+                if [ "$artifact" = directory-alias ]; then
+                    grep -Fxq 'Replay build directory must be a real directory' "$result/replay.log"
+                    cmp "$source/replay-fixture.sh" "$source/replay-alias/linux-replay"
+                    [ "$(stat -c %h -- "$source/replay-alias/linux-replay")" = 1 ]
+                fi
                 if [ "$artifact" = linked-executable ]; then
                     grep -Fxq 'Replay build artifact must not be a symbolic link' "$result/replay.log"
                 fi
@@ -1279,4 +1289,4 @@ printf 'PASS: seven rejected synthetic replays and one successful control\n'
         esac
     done
 )
-printf 'PASS: thirteen build-error refusals, nine unusable artifact refusals and seven successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals, ten unusable artifact refusals and seven successful synthetic controls\n'
