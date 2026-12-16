@@ -1425,6 +1425,7 @@ SH
         fixture_pin=$(git -C "$source" rev-parse HEAD)
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
         result=$lifecycle/$outcome
+        cp "$source/.git/index" "$lifecycle/replay-index-before"
         rc=0
         (
             case "$outcome" in
@@ -1434,6 +1435,10 @@ SH
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        cmp "$source/.git/index" "$lifecycle/replay-index-before"
+        for leftover in "$source"/.witness-build.*; do
+            require_absent "$leftover"
+        done
         for temp_manifest in "$result"/.RESULT-SHA256SUMS.*; do
             require_absent "$temp_manifest"
         done
