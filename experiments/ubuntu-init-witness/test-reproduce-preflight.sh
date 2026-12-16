@@ -51,6 +51,23 @@ control() {
     rm -rf -- "$work/results"
 }
 control
+# A corrupt index must be a classified source refusal, not a raw Git exit.
+cp "$src/.git/index" "$work/valid-index"
+for corruption in truncated signature; do
+    case "$corruption" in
+        truncated) printf DIRC > "$src/.git/index";;
+        signature) printf 'not an index' > "$src/.git/index";;
+    esac
+    cp "$src/.git/index" "$work/corrupt-index"
+    refuse "$src" 'Source index could not be read'
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/corrupt-index"
+    [ "$(cat "$src/tracked")" = original ]
+    cp "$work/valid-index" "$src/.git/index"
+    control
+    cmp "$src/.git/index" "$work/valid-index"
+done
+printf 'PASS: corrupt index refusals preserve bytes and permit clean retries\n'
 # Even unchanged bytes with stale stat metadata must not cause Git to
 # rewrite the caller's index during successful or refused preflight.
 for kind in clean untracked ignored.o; do

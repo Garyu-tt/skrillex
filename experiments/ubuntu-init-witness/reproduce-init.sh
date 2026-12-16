@@ -30,7 +30,7 @@ replace_refs=$(git -C "$src" for-each-ref --format='%(refname)' refs/replace/)
 [ -z "$replace_refs" ] || { echo 'Source checkout must not contain Git replacement refs' >&2; exit 4; }
 # Index flags can suppress working-tree modifications from both diff and status.
 # Do not trust a configured filesystem monitor to report changed paths.
-index_entries=$(git -C "$src" -c core.fsmonitor=false ls-files -v)
+index_entries=$(git -C "$src" -c core.fsmonitor=false ls-files -v) || { echo 'Source index could not be read' >&2; exit 4; }
 if printf '%s\n' "$index_entries" | grep -q '^[a-zS] '; then
     echo 'Source index must not hide tracked files' >&2
     exit 4
