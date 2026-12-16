@@ -50,6 +50,29 @@ def main():
         assert run.returncode == 3, run.stderr
         assert run.stdout == b"cI", (run.stdout, run.stderr)
         assert b"stop=guest halted until an eligible interrupt" in run.stderr, run.stderr
+        disk = pathlib.Path(temp) / "empty.raw"
+        disk.write_bytes(bytes(4096))
+        # From the guest read virtio magic, device ID and sector count via MMIO.
+        probe = image()
+        code = bytes.fromhex("ba f8 03 00 00 bf 00 00 00 f0 8b 07 ee "
+                             "8b 47 08 ee 8b 87 00 01 00 00 ee f4")
+        probe[3072:3072 + len(code)] = code
+        kernel.write_bytes(probe)
+        base = command + [str(kernel), str(initrd), "32", "100", "reference"]
+        for mode in ("ro", "rw"):
+            attached = subprocess.run(base + [f"--disk-{mode}={disk}"],
+                                      capture_output=True, timeout=30)
+            assert attached.returncode == 3 and attached.stdout == b"v\x02\x08", attached
+            assert f"mode={mode} bytes=4096".encode() in attached.stderr, attached
+            assert b"virtio-blk read=0 written=0 guest-flushes=0" in attached.stderr, attached
+        for invalid in (["--disk-ro="], [f"--disk-rw={kernel}"],
+                        [f"--disk-ro={disk}", f"--disk-rw={disk}"],
+                        [f"--disk-rw={temp}/missing"], [f"--disk-ro={initrd}"]):
+            denied = subprocess.run(base + invalid, capture_output=True, timeout=30)
+            assert denied.returncode == 2 and not denied.stdout, denied
+        assert not (pathlib.Path(temp) / "missing").exists()
+        assert kernel.read_bytes() == probe and disk.read_bytes() == bytes(4096)
+        kernel.write_bytes(image())
         for accepted_budget in ("3101022432", "3200000000"):
             accepted = subprocess.run(
                 command + [str(kernel), str(initrd), "32", accepted_budget, "reference"],

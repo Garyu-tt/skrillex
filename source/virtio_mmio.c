@@ -32,8 +32,9 @@ enum {
     CAPACITY_BYTES = 8
 };
 
-static const uint64_t device_features =
-    SKR_VIRTIO_MMIO_F_VERSION_1 | SKR_VIRTIO_BLOCK_F_RO;
+static uint64_t device_features(const SkrVirtioMmio *device) {
+    return SKR_VIRTIO_MMIO_F_VERSION_1 | skr_virtio_block_features(device->block);
+}
 
 static void write_le(uint8_t *bytes, size_t width, uint64_t value) {
     for (size_t byte = 0; byte < width; ++byte) {
@@ -61,7 +62,8 @@ static int write_status(SkrVirtioMmio *device, uint32_t value) {
                                  SKR_VIRTIO_MMIO_FEATURES_OK | SKR_VIRTIO_MMIO_DRIVER_OK |
                                  SKR_VIRTIO_MMIO_FAILED;
     if (!value) {
-        *device = (SkrVirtioMmio){.machine = device->machine, .block = device->block};
+        *device = (SkrVirtioMmio){.machine = device->machine, .block = device->block,
+                                 .set_irq = device->set_irq, .irq_context = device->irq_context};
         return 1;
     }
     uint32_t previous = device->status & driver_bits;
@@ -75,7 +77,10 @@ static int write_status(SkrVirtioMmio *device, uint32_t value) {
         return 0;
     if (value & SKR_VIRTIO_MMIO_FEATURES_OK) {
         if (!(value & SKR_VIRTIO_MMIO_DRIVER)) return 0;
-        if (device->driver_features != device_features)
+        uint64_t offered = device_features(device);
+        uint64_t required = offered & ~SKR_VIRTIO_BLOCK_F_FLUSH;
+        if ((device->driver_features & ~offered) ||
+            (device->driver_features & required) != required)
             value &= ~((uint32_t)SKR_VIRTIO_MMIO_FEATURES_OK);
     }
     if ((value & SKR_VIRTIO_MMIO_DRIVER_OK) && !(previous & SKR_VIRTIO_MMIO_DRIVER_OK) &&
@@ -115,10 +120,12 @@ static int notify_queue(SkrVirtioMmio *device, uint32_t queue_index) {
         return 1;
 
     /* With serialized callers, no more than one queue of requests is pending. */
+    SkrVirtioSplitHandler handler = device->driver_features & SKR_VIRTIO_BLOCK_F_FLUSH
+        ? skr_virtio_block_request_writeback : skr_virtio_block_request;
     for (unsigned request = 0; request < device->queue.layout.size; ++request) {
         int interrupt = 0;
         SkrVirtioSplitStatus status = skr_virtio_split_service(
-            &device->queue, skr_virtio_block_request, device->block, &interrupt);
+            &device->queue, handler, device->block, &interrupt);
         if (status == SKR_VIRTIO_SPLIT_EMPTY || status == SKR_VIRTIO_SPLIT_RETRY)
             break;
         if (status != SKR_VIRTIO_SPLIT_OK) {
@@ -152,7 +159,7 @@ static int mmio_read(void *context, uint64_t offset, uint8_t *bytes, size_t widt
         case REG_VENDOR_ID: value = SKR_VIRTIO_MMIO_VENDOR; break;
         case REG_DEVICE_FEATURES:
             value = device->device_feature_selector < 2
-                        ? (uint32_t)(device_features >> (32u * device->device_feature_selector))
+                        ? (uint32_t)(device_features(device) >> (32u * device->device_feature_selector))
                         : 0;
             break;
         case REG_QUEUE_NUM_MAX:
@@ -172,8 +179,7 @@ static int mmio_read(void *context, uint64_t offset, uint8_t *bytes, size_t widt
     return 1;
 }
 
-static int mmio_write(void *context, uint64_t offset, const uint8_t *bytes, size_t width) {
-    SkrVirtioMmio *device = context;
+static int write_register(SkrVirtioMmio *device, uint64_t offset, const uint8_t *bytes, size_t width) {
     if (width != 4 || offset % 4) return 0;
     uint32_t value = read_word(bytes);
     switch (offset) {
@@ -227,9 +233,19 @@ static int mmio_write(void *context, uint64_t offset, const uint8_t *bytes, size
     }
 }
 
+static int mmio_write(void *context, uint64_t offset, const uint8_t *bytes, size_t width) {
+    SkrVirtioMmio *device = context;
+    unsigned previous = device->interrupts != 0;
+    if (!write_register(device, offset, bytes, width)) return 0;
+    unsigned level = device->interrupts != 0;
+    if (device->set_irq && level != previous)
+        device->set_irq(device->irq_context, level);
+    return 1;
+}
+
 SkrMachineStatus skr_virtio_mmio_map(SkrVirtioMmio *device, SkrMachine *machine,
                                      uint64_t base, SkrVirtioBlock *block) {
-    if (!device || !machine || device->machine || !block || !block->image ||
+    if (!device || !machine || device->machine || !block || (!block->image && !block->io.read) ||
         !block->size || block->size % SKR_VIRTIO_BLOCK_SECTOR_SIZE || base % 4)
         return SKR_MACHINE_INVALID_ARGUMENT;
     SkrMachineStatus status = skr_machine_map_mmio(
@@ -238,6 +254,15 @@ SkrMachineStatus skr_virtio_mmio_map(SkrVirtioMmio *device, SkrMachine *machine,
     if (status == SKR_MACHINE_OK)
         *device = (SkrVirtioMmio){.machine = machine, .block = block};
     return status;
+}
+
+void skr_virtio_mmio_connect_irq(SkrVirtioMmio *device,
+                                 void (*set_irq)(void *context, unsigned level),
+                                 void *context) {
+    if (!device || !device->machine) return;
+    device->set_irq = set_irq;
+    device->irq_context = context;
+    if (set_irq) set_irq(context, device->interrupts != 0);
 }
 
 int skr_virtio_mmio_irq_pending(const SkrVirtioMmio *device) {

@@ -1,20 +1,31 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* Bounded, direct long-mode bzImage entry experiment; no firmware or disk. */
+/* Bounded direct long-mode bzImage entry, optionally with a virtio-blk image. */
+#define _FILE_OFFSET_BITS 64
 #include "skrillex/linux_bzimage.h"
 #include "skrillex/x64_run.h"
 #include "skrillex/x64_pic8259.h"
 #include "skrillex/x64_pit8254.h"
 #include "replay_budget.h"
+#include "replay_disk.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
 
 enum { PAGE = 4096, MIB = 1024 * 1024, BOOT = 0x90000, COMMAND = 0x91000,
        STACK = 0x8f000, TABLE = 0x1000, GDT = 0x7000 };
 static const char command[] =
     "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init";
+_Static_assert(sizeof command + sizeof REPLAY_DISK_CMDLINE - 1 <= PAGE,
+               "command line must fit the reserved page");
+
+static int distinct_input(int fd, const char *path) {
+    struct stat disk, input;
+    return !fstat(fd, &disk) && !stat(path, &input) &&
+           (disk.st_dev != input.st_dev || disk.st_ino != input.st_ino);
+}
 
 static uint8_t *read_input(const char *path, size_t *length, size_t cap) {
     FILE *file = fopen(path, "rb");
@@ -105,7 +116,10 @@ int main(int argc, char **argv) {
     uint64_t mib, budget, max_calls = SKR_LINUX_REPLAY_MAX_CALLS;
     uint64_t progress_interval = 0;
     int seen_max_calls = 0, seen_progress = 0, invalid_option = 0;
-    if (argc < 6 || argc > 8 || sizeof(size_t) < 8 ||
+    ReplayDisk disk = {0};
+    const char *disk_path = NULL;
+    int writable = 0;
+    if (argc < 6 || argc > 9 || sizeof(size_t) < 8 ||
         !number(argv[3], &mib) ||
         mib < 32 || mib > 1024 || !number(argv[4], &budget) ||
         !budget || budget > SKR_LINUX_REPLAY_MAX_RETIRED ||
@@ -113,7 +127,11 @@ int main(int argc, char **argv) {
         invalid_option = 1;
     for (int i = 6; !invalid_option && i < argc; ++i) {
         uint64_t value;
-        if (!strncmp(argv[i], "--max-calls=", 12)) {
+        if (!strncmp(argv[i], "--disk-ro=", 10) || !strncmp(argv[i], "--disk-rw=", 10)) {
+            if (disk_path || !argv[i][10]) invalid_option = 1;
+            disk_path = argv[i] + 10;
+            writable = argv[i][8] == 'w';
+        } else if (!strncmp(argv[i], "--max-calls=", 12)) {
             if (seen_max_calls || !number(argv[i] + 12, &value) || !value ||
                 value > SKR_LINUX_REPLAY_MAX_CALLS)
                 invalid_option = 1;
@@ -134,7 +152,8 @@ int main(int argc, char **argv) {
         }
     }
     if (invalid_option) {
-        fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native [--max-calls=N] [--progress=N]\n", argv[0]);
+        fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
+                        "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW]\n", argv[0]);
         return 2;
     }
     const size_t ram_size = (size_t)mib * MIB;
@@ -209,6 +228,20 @@ int main(int argc, char **argv) {
     if (skr_machine_map_ram(&machine, 0, ram, ram_size,
         SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE) != SKR_MACHINE_OK ||
         skr_x64_lapic_map(&lapic, &machine, SKR_X64_LAPIC_BASE) != SKR_MACHINE_OK) goto done;
+    if (disk_path) {
+        if (!replay_disk_attach(&disk, &machine, &serial.pic, disk_path, writable)) {
+            perror("Cannot attach dedicated RAW image");
+            goto done;
+        }
+        if (writable && (!distinct_input(disk.fd, argv[1]) ||
+                         (initrd && !distinct_input(disk.fd, argv[2])))) {
+            fprintf(stderr, "Writable RAW must be separate from boot inputs\n");
+            goto done;
+        }
+        memcpy(ram + COMMAND + sizeof command - 1, REPLAY_DISK_CMDLINE, sizeof REPLAY_DISK_CMDLINE);
+        fprintf(stderr, "virtio-blk mode=%s bytes=%" PRIu64 "%s\n",
+                writable ? "rw" : "ro", disk.block.size, REPLAY_DISK_CMDLINE);
+    }
     const SkrX64MmuConfig paging = {
         .cr3 = TABLE, .physical_address_bits = 36, .write_protect = 1,
         .nx_enabled = 1, .cr4 = SKR_X64_CR4_PAE | SKR_X64_CR4_PSE
@@ -307,6 +340,13 @@ int main(int argc, char **argv) {
     /* No stop status, including HLT, is a claim that Linux booted. */
     rc = 3;
 done:
+    if (disk.pic)
+        fprintf(stderr, "virtio-blk read=%" PRIu64 " written=%" PRIu64 " guest-flushes=%" PRIu64 "\n",
+                disk.read_bytes, disk.written_bytes, disk.flushes);
+    if (!replay_disk_close(&disk)) {
+        fprintf(stderr, "RAW image sync/close failed\n");
+        rc = 2;
+    }
     free(ram); free(initrd); free(kernel);
     return rc;
 }

@@ -1010,6 +1010,42 @@ static void check_pop_decode(UsirProgram *program) {
     assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete);
 }
 
+static void check_system_rotate_cl(UsirProgram *program) {
+    const uint64_t pc = UINT64_C(0xffffffff812d0bf7);
+    SkrX64LiftResult result;
+    for (unsigned right = 0; right <= 1; ++right) {
+        for (unsigned wide = 0; wide <= 1; ++wide) {
+            for (unsigned reg = 0; reg < 16; ++reg) {
+                const unsigned rex = (wide << 3) | (reg >> 3);
+                const uint8_t bytes[] = {(uint8_t)(0x40 | rex), 0xd3,
+                                         (uint8_t)(0xc0 | (right << 3) | (reg & 7))};
+                const uint8_t *code = bytes + !rex;
+                const size_t size = sizeof bytes - !rex;
+                for (size_t n = 1; n < size; ++n) {
+                    assert(skr_x64_lift_system_block(code, n, pc, 1, program, &result) ==
+                           USIR_STATUS_UNSUPPORTED);
+                    assert(result.needs_more && !result.instruction_count && !program->instruction_count);
+                }
+                assert(skr_x64_lift_block(code, size, pc, program, &result) == USIR_STATUS_UNSUPPORTED);
+                assert(!result.needs_more && !program->instruction_count);
+                assert(skr_x64_lift_system_block(code, size, pc, 1, program, &result) == USIR_STATUS_OK);
+                assert(result.instruction_count == 1 && result.bytes_consumed == size &&
+                       !result.memory_access.width);
+            }
+        }
+    }
+    static const struct { uint8_t code[4]; size_t length; } refused[] = {
+        {{0xf0, 0x48, 0xd3, 0xc0}, 4}, {{0x66, 0x48, 0xd3, 0xc8}, 4},
+        {{0x66, 0xd3, 0xc0}, 3}, {{0x48, 0xd3, 0x00}, 3}, {{0xd3, 0x08}, 2},
+        {{0x65, 0x48, 0xd3, 0xc0}, 4}, {{0xd3, 0xd0}, 2}, {{0xd3, 0xd8}, 2}
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; ++i) {
+        assert(skr_x64_lift_system_block(refused[i].code, refused[i].length, pc, 1, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(!result.needs_more && !result.instruction_count && !program->instruction_count);
+    }
+}
+
 static void check_rejected(UsirProgram *program) {
     static const struct {
         uint8_t bytes[8];
@@ -1082,6 +1118,7 @@ int main(void) {
     check_string_move_decode(&program);
     check_endbr64_decode(&program);
     check_pop_decode(&program);
+    check_system_rotate_cl(&program);
     check_rejected(&program);
     usir_program_free(&program);
     puts("x86-64 register, flags, isolated memory and high-PC dispatch: PASS");
@@ -1093,5 +1130,6 @@ int main(void) {
     puts("AMD64 word accumulator AND preserves upper bits and updates logical flags: PASS");
     puts("AMD64 word immediate OR preserves extended register upper bits: PASS");
     puts("AMD64 register BSWAP widths, banks, prefixes and preserved flags: PASS");
+    puts("AMD64 System ROL/ROR CL register decoding, truncated and excluded forms: PASS");
     return 0;
 }
