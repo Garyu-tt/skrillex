@@ -45,12 +45,15 @@ refuse() {
     grep -Fq "$2" "$work/stderr"
 }
 control() {
+    cp "$src/.git/index" "$work/control-index-before"
     invoke "$src" "${1:-$work/snapshot}"
     [ "$rc" -eq 2 ]
     grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
     require_absent "$work/results/replay.log"
     require_absent "$work/results/serial.log"
     require_absent "$work/results/RESULT-SHA256SUMS"
+    cmp "$src/.git/index" "$work/control-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     rm -rf -- "$work/results"
 }
 control
