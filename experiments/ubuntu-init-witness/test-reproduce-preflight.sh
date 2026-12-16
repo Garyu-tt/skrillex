@@ -546,3 +546,26 @@ PY
     control
 done
 printf 'PASS: four binary boundary refusals and five clean controls with literal tree paths\n'
+
+# A link's literal bytes matter even if it resolves to the same regular file.
+rm -- "$src/odd-link"
+ln -s "./nested/$odd" "$src/odd-link"
+refuse "$src" 'Source digest mismatch'
+[ -L "$src/odd-link" ]
+[ "$(readlink "$src/odd-link")" = "./nested/$odd" ]
+cmp "$src/odd-link" "$work/original-binary"
+rm -- "$src/odd-link"
+ln -s "nested/$odd" "$src/odd-link"
+control
+
+# A tracked directory must not become an alias to identical external bytes.
+mv "$src/nested" "$work/external-nested"
+ln -s "$work/external-nested" "$src/nested"
+refuse "$src" 'Source digest mismatch'
+[ -L "$src/nested" ]
+[ "$(readlink "$src/nested")" = "$work/external-nested" ]
+cmp "$work/external-nested/$odd" "$work/original-binary"
+rm -- "$src/nested"
+mv "$work/external-nested" "$src/nested"
+control
+printf 'PASS: literal symlink and intermediate directory refusals with two clean controls\n'
