@@ -991,11 +991,14 @@ for input in bzImage initramfs.gz; do
             directory) mkdir "$inputs/$input";;
             linked-fifo) mkfifo "$work/target-$input"; ln -s "$work/target-$input" "$inputs/$input";;
         esac
+        cp "$src/.git/index" "$work/type-index-before"
         rc=0
         timeout 10 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
         [ "$rc" -eq 3 ]
         grep -Fxq "Input must be a regular file: $input" "$work/stderr"
-        [ ! -e "$work/results" ]
+        require_absent "$work/results"
+        cmp "$src/.git/index" "$work/type-index-before"
+        for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
         case "$kind" in
             fifo) [ -p "$inputs/$input" ]; rm -- "$inputs/$input";;
             directory) [ -d "$inputs/$input" ]; rmdir "$inputs/$input";;
@@ -1028,11 +1031,14 @@ for input in bzImage initramfs.gz; do
             directory) mkdir "$target"; printf 'keep\n' > "$target/sentinel";;
             loop) ln -s "$alias" "$target";;
         esac
+        cp "$src/.git/index" "$work/type-index-before"
         rc=0
         timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
         [ "$rc" -eq 3 ]
         grep -Fxq "Input must be a regular file: $input" "$work/stderr"
-        [ ! -e "$work/results" ]
+        require_absent "$work/results"
+        cmp "$src/.git/index" "$work/type-index-before"
+        for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
         [ -L "$alias" ]
         [ "$(readlink "$alias")" = "$target" ]
         case "$kind" in
