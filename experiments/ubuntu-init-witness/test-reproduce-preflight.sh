@@ -934,3 +934,21 @@ for mode in 100755 120000; do
     control
 done
 printf 'PASS: staged mode and type changes refused, preserved and clean retry\n'
+
+# A staged rename must be rejected even if the pinned worktree is unchanged.
+for original in tracked link; do
+    git -C "$src" mv -- "$original" renamed
+    mv -- "$src/renamed" "$src/$original"
+    before=$(git -C "$src" ls-files --stage)
+    [ -n "$(git -C "$src" diff --cached --name-only)" ]
+    [ ! -e "$src/renamed" ]
+    refuse "$src" 'Source digest mismatch'
+    [ "$(git -C "$src" ls-files --stage)" = "$before" ]
+    [ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+    [ "$(cat "$src/tracked")" = original ]
+    [ "$(readlink "$src/link")" = tracked ]
+    [ ! -e "$src/renamed" ]
+    git -C "$src" reset -q HEAD -- "$original" renamed
+    control
+done
+printf 'PASS: staged file and symlink rename refused, preserved and clean retry\n'
