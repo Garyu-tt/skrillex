@@ -738,17 +738,26 @@ for kind in absent dangling wrong-target directory-target; do
         wrong-target) printf 'wrong\n' > "$target";;
         directory-target) mkdir "$target";;
     esac
+    cp "$src/.git/index" "$work/checkpoint-index-before"
     invoke "$src" "$checkpoint"
-    [ "$rc" -ne 0 ]
-    [ ! -e "$work/results" ]
+    [ "$rc" -eq 3 ]
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/checkpoint-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     case "$kind" in
-        absent|dangling) [ ! -e "$target" ]; [ "$rc" -eq 3 ]; grep -Fxq 'Checkpoint path could not be resolved' "$work/stderr";;
-        wrong-target) [ "$(cat "$target")" = wrong ]; [ "$rc" -eq 3 ];;
-        directory-target) [ -d "$target" ]; [ "$rc" -eq 3 ]; rmdir "$target";;
+        absent|dangling) require_absent "$target"; grep -Fxq 'Checkpoint path could not be resolved' "$work/stderr";;
+        wrong-target) [ "$(cat "$target")" = wrong ]; grep -Fxq 'Checkpoint digest mismatch' "$work/stderr";;
+        directory-target) [ -d "$target" ]; grep -Fxq 'Checkpoint must be a regular file' "$work/stderr"; rmdir "$target";;
     esac
-    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    if [ "$kind" != absent ]; then
+        [ -L "$checkpoint" ]
+        [ "$(readlink "$checkpoint")" = "$target" ]
+    fi
+    [ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    cmp "$src/.git/index" "$work/checkpoint-index-before"
     cp -- "$work/snapshot" "$target"
     control "$checkpoint"
+    cmp "$src/.git/index" "$work/checkpoint-index-before"
     cmp "$work/snapshot" "$target"
     if [ "$kind" != absent ]; then
         [ -L "$checkpoint" ]
