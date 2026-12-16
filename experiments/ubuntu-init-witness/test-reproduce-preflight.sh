@@ -654,3 +654,33 @@ for kind in fifo alias; do
     fi
 done
 printf 'PASS: two FIFO checkpoint refusals and two identical-argument retries\n'
+
+# Directory checkpoint aliases must fail before output creation and preserve the target.
+for kind in direct chain; do
+    target=$work/checkpoint-dir-target-$kind
+    mkdir "$target"
+    printf 'keep\n' > "$target/sentinel"
+    alias=$work/checkpoint-dir-alias-$kind
+    ln -s "$target" "$alias"
+    checkpoint=$alias
+    if [ "$kind" = chain ]; then
+        checkpoint=$work/checkpoint-dir-chain
+        ln -s "$alias" "$checkpoint"
+    fi
+    invoke "$src" "$checkpoint"
+    [ "$rc" -eq 3 ]
+    [ ! -e "$work/results" ]
+    grep -Fxq 'Checkpoint must be a regular file' "$work/stderr"
+    [ "$(cat "$target/sentinel")" = keep ]
+    [ "$(readlink "$alias")" = "$target" ]
+    rm -- "$target/sentinel"
+    rmdir "$target"
+    cp -- "$work/snapshot" "$target"
+    control "$checkpoint"
+    cmp "$work/snapshot" "$target"
+    [ "$(readlink "$alias")" = "$target" ]
+    if [ "$kind" = chain ]; then
+        [ "$(readlink "$checkpoint")" = "$alias" ]
+    fi
+done
+printf 'PASS: two directory alias refusals and two identical-argument retries\n'
