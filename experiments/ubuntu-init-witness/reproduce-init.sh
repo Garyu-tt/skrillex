@@ -25,6 +25,9 @@ out=${out%??}
 root=$(git -C "$src" rev-parse --show-toplevel && printf .)
 root=${root%??}
 [ "$root" = "$src" ] || { echo 'Source must be the worktree root' >&2; exit 4; }
+# Replacement refs can change the tree named by the pinned commit without changing HEAD.
+replace_refs=$(git -C "$src" for-each-ref --format='%(refname)' refs/replace/)
+[ -z "$replace_refs" ] || { echo 'Source checkout must not contain Git replacement refs' >&2; exit 4; }
 # Index flags can suppress working-tree modifications from both diff and status.
 index_entries=$(git -C "$src" ls-files -v)
 if printf '%s\n' "$index_entries" | grep -q '^[a-zS] '; then
