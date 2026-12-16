@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Public synthetic instruction fixtures; no game binary required. */
+#ifdef NDEBUG
+#error "Legacy regression requires active assertions (NDEBUG must not be defined)"
+#endif
 #define main skrillex_runtime_main
 #include "../source/main.c"
 #undef main
