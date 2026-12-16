@@ -4308,7 +4308,12 @@ static void verify_system_dword_memory_or_full_immediate(SkrX64RunMode mode) {
         {UINT32_C(0x80), UINT32_C(0x80), UINT32_C(0x80), 0}, /* No-op store is dirty. */
         {0, 0, 0, UINT64_C(0x44)}, /* PF | ZF; no-op store is dirty. */
         {0, UINT32_C(0x80000000), UINT32_C(0x80000000), UINT64_C(0x84)},
-        {UINT32_C(0x12345678), UINT32_MAX, UINT32_MAX, UINT64_C(0x84)}
+        {UINT32_C(0x12345678), UINT32_MAX, UINT32_MAX, UINT64_C(0x84)},
+        /* Mixed bytes: PF depends only on the low byte, not the whole dword. */
+        {UINT32_C(0x00000001), UINT32_C(0x00000100), UINT32_C(0x00000101), 0},
+        {0, UINT32_C(0x01000000), UINT32_C(0x01000000), UINT64_C(0x04)},
+        {UINT32_C(0x12340001), UINT32_C(0x40800202), UINT32_C(0x52b40203), UINT64_C(0x04)},
+        {UINT32_C(0x80000003), UINT32_C(0x80000000), UINT32_C(0x80000003), UINT64_C(0x84)}
     };
 
     Fixture fixture;
