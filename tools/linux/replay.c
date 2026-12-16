@@ -134,12 +134,12 @@ int main(int argc, char **argv) {
     uint64_t mib, budget, max_calls = SKR_LINUX_REPLAY_MAX_CALLS;
     uint64_t progress_interval = 0;
     int seen_max_calls = 0, seen_progress = 0, invalid_option = 0;
-    ReplayDisk disk = {0};
-    const char *disk_path = NULL;
+    ReplayDisk disk = {0}, media = {0};
+    const char *disk_path = NULL, *media_path = NULL;
     ReplayProfile16 profile = {0};
     const char *custom = NULL;
     int writable = 0, serial_input = 0, profile16 = 0;
-    if (argc < 6 || argc > 12 || sizeof(size_t) < 8 ||
+    if (argc < 6 || argc > 13 || sizeof(size_t) < 8 ||
         !number(argv[3], &mib) ||
         mib < 32 || mib > 3072 || !number(argv[4], &budget) ||
         !budget || budget > SKR_LINUX_REPLAY_MAX_RETIRED ||
@@ -156,6 +156,9 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--serial-stdin")) {
             if (serial_input) invalid_option = 1;
             serial_input = 1;
+        } else if (!strncmp(argv[i], "--media-ro=", 11)) {
+            if (media_path || !argv[i][11]) invalid_option = 1;
+            media_path = argv[i] + 11;
         } else if (!strncmp(argv[i], "--disk-ro=", 10) || !strncmp(argv[i], "--disk-rw=", 10)) {
             if (disk_path || !argv[i][10]) invalid_option = 1;
             disk_path = argv[i] + 10;
@@ -185,7 +188,7 @@ int main(int argc, char **argv) {
     if (invalid_option) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
-                        "[--profile16] [--cmdline=TEXT]\n", argv[0]);
+                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT]\n", argv[0]);
         return 2;
     }
     const size_t ram_size = (size_t)mib * MIB;
@@ -207,8 +210,20 @@ int main(int argc, char **argv) {
     SkrMachine machine = {0};
     uint64_t load;
     char cmdline[PAGE];
-    int length = snprintf(cmdline, sizeof cmdline, "%s%s", custom ? custom : command,
-                          disk_path ? REPLAY_DISK_CMDLINE : "");
+    /* Describe the two independent MMIO windows before any bootloader
+     * delimiter in a supplied command line. Keep the legacy default intact. */
+    const char *disk_arg = disk_path ? REPLAY_DISK_CMDLINE : "";
+    const char *media_arg = media_path ? REPLAY_MEDIA_CMDLINE : "";
+    int length;
+    if (custom && (disk_path || media_path)) {
+        /* Both descriptors include a leading space. */
+        length = snprintf(cmdline, sizeof cmdline, "%s%s %s",
+                          disk_path ? disk_arg + 1 : media_arg + 1,
+                          disk_path ? media_arg : "", custom);
+    } else {
+        length = snprintf(cmdline, sizeof cmdline, "%s%s%s", custom ? custom : command,
+                          disk_arg, media_arg);
+    }
     const uint32_t command_max = get32(kernel + 0x238);
     if (length < 0 || (size_t)length >= sizeof cmdline ||
         (uint32_t)length > (command_max ? command_max : 255u)) {
@@ -285,12 +300,21 @@ int main(int argc, char **argv) {
     skr_x64_pit8254_init(&serial.pit);
     const SkrX64InterruptSource interrupt_source = skr_x64_pic8259_source(&serial.pic);
     if (skr_x64_lapic_map(&lapic, &machine, SKR_X64_LAPIC_BASE) != SKR_MACHINE_OK) goto done;
+    if (media_path) {
+        if (!replay_media_attach(&media, &machine, &serial.pic, media_path)) {
+            perror("Cannot attach read-only media");
+            goto done;
+        }
+        fprintf(stderr, "virtio-media mode=ro bytes=%" PRIu64 "%s\n",
+                media.block.size, REPLAY_MEDIA_CMDLINE);
+    }
     if (disk_path) {
         if (!replay_disk_attach(&disk, &machine, &serial.pic, disk_path, writable)) {
             perror("Cannot attach dedicated RAW image");
             goto done;
         }
         if (writable && (!distinct_input(disk.fd, argv[1]) ||
+                         (media_path && !distinct_input(disk.fd, media_path)) ||
                          (initrd && !distinct_input(disk.fd, argv[2])))) {
             fprintf(stderr, "Writable RAW must be separate from boot inputs\n");
             goto done;
@@ -403,6 +427,13 @@ int main(int argc, char **argv) {
     /* No stop status, including HLT, is a claim that Linux booted. */
     rc = 3;
 done:
+    if (media.pic)
+        fprintf(stderr, "virtio-media read=%" PRIu64 " written=%" PRIu64 "\n",
+                media.read_bytes, media.written_bytes);
+    if (!replay_disk_close(&media)) {
+        fprintf(stderr, "Read-only media close failed\n");
+        rc = 2;
+    }
     if (disk.pic)
         fprintf(stderr, "virtio-blk read=%" PRIu64 " written=%" PRIu64 " guest-flushes=%" PRIu64 "\n",
                 disk.read_bytes, disk.written_bytes, disk.flushes);

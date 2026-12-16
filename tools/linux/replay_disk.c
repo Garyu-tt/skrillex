@@ -15,7 +15,8 @@
 #include <unistd.h>
 
 static void set_irq(void *context, unsigned level) {
-    (void)skr_x64_pic8259_set_irq(context, REPLAY_DISK_IRQ, level);
+    ReplayDisk *disk = context;
+    (void)skr_x64_pic8259_set_irq(disk->pic, disk->irq, level);
 }
 
 static size_t read_bytes(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
@@ -97,8 +98,8 @@ static int open_image(const char *path, int writable, uint64_t *size) {
     return -1;
 }
 
-int replay_disk_attach(ReplayDisk *disk, SkrMachine *machine, SkrX64Pic8259 *pic,
-                       const char *path, int writable) {
+static int attach(ReplayDisk *disk, SkrMachine *machine, SkrX64Pic8259 *pic,
+                  const char *path, int writable, uint64_t base, unsigned irq) {
     if (!disk || disk->pic || !machine || !pic || !path || !*path ||
         (writable != 0 && writable != 1)) {
         errno = EINVAL;
@@ -107,28 +108,38 @@ int replay_disk_attach(ReplayDisk *disk, SkrMachine *machine, SkrX64Pic8259 *pic
     uint64_t size;
     int fd = open_image(path, writable, &size);
     if (fd < 0) return 0;
-    *disk = (ReplayDisk){.fd = fd, .writable = writable, .pic = pic};
+    *disk = (ReplayDisk){.fd = fd, .writable = writable, .pic = pic, .irq = irq};
     SkrVirtioBlockIo io = {
         .context = disk, .read = read_bytes,
         .write = writable ? write_bytes : NULL, .flush = writable ? flush : NULL
     };
     if (!skr_virtio_block_init_io(&disk->block, io, size) ||
-        skr_virtio_mmio_map(&disk->transport, machine, REPLAY_DISK_BASE, &disk->block)
+        skr_virtio_mmio_map(&disk->transport, machine, base, &disk->block)
             != SKR_MACHINE_OK) {
         close(fd);
         *disk = (ReplayDisk){0};
         errno = EINVAL;
         return 0;
     }
-    skr_virtio_mmio_connect_irq(&disk->transport, set_irq, pic);
+    skr_virtio_mmio_connect_irq(&disk->transport, set_irq, disk);
     return 1;
+}
+
+int replay_disk_attach(ReplayDisk *disk, SkrMachine *machine, SkrX64Pic8259 *pic,
+                       const char *path, int writable) {
+    return attach(disk, machine, pic, path, writable, REPLAY_DISK_BASE, REPLAY_DISK_IRQ);
+}
+
+int replay_media_attach(ReplayDisk *media, SkrMachine *machine,
+                        SkrX64Pic8259 *pic, const char *path) {
+    return attach(media, machine, pic, path, 0, REPLAY_MEDIA_BASE, REPLAY_MEDIA_IRQ);
 }
 
 int replay_disk_close(ReplayDisk *disk) {
     if (!disk || !disk->pic) return 1;
     int ok = !disk->writable || flush(disk);
     if (close(disk->fd)) ok = 0;
-    set_irq(disk->pic, 0);
+    set_irq(disk, 0);
     disk->pic = NULL;
     disk->fd = -1;
     return ok;

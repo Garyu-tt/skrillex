@@ -58,7 +58,7 @@ def main():
             profile = command + [str(kernel), str(initrd), mib, "100", "reference"]
             staged = subprocess.run(profile + ["--profile16", "--cmdline=Test",
                                                f"--disk-ro={disk}"], capture_output=True, timeout=30)
-            assert staged.returncode == 3 and staged.stdout == b"TI", staged
+            assert staged.returncode == 3 and staged.stdout == b"vI", staged
             assert b"profile=16 ram-mib=" + mib.encode() in staged.stderr, staged
             refused = subprocess.run(profile, capture_output=True, timeout=30)
             assert refused.returncode == 2 and not refused.stdout, refused
@@ -82,6 +82,22 @@ def main():
             assert denied.returncode == 2 and not denied.stdout, denied
         assert not (pathlib.Path(temp) / "missing").exists()
         assert kernel.read_bytes() == probe and disk.read_bytes() == bytes(4096)
+        # Probe both MMIO windows. Bit 5 is VIRTIO_BLK_F_RO.
+        media = pathlib.Path(temp) / "media.iso"
+        media.write_bytes(b"M" * 8192)
+        code = bytes.fromhex("ba f8 03 00 00 bf 00 00 00 f0 8b 87 00 01 00 00 ee "
+                             "8b 47 10 24 20 ee bf 00 10 00 f0 8b 87 00 01 00 00 ee "
+                             "8b 47 10 24 20 ee f4")
+        probe[3072:3072 + len(code)] = code
+        kernel.write_bytes(probe)
+        pair = subprocess.run(base + [f"--media-ro={media}", f"--disk-rw={disk}"],
+                              capture_output=True, timeout=30)
+        assert pair.returncode == 3 and pair.stdout == b"\x08\0\x10\x20", pair
+        for path in (f"--disk-rw={media}", f"--media-ro={media}"):
+            denied = subprocess.run(base + [f"--media-ro={media}", path],
+                                    capture_output=True, timeout=30)
+            assert denied.returncode == 2 and not denied.stdout, denied
+        assert media.read_bytes() == b"M" * 8192
         # Route OUT2, enable RX, observe IIR, echo RBR and observe IIR again.
         uart = image()
         code = bytes.fromhex("ba fc 03 00 00 b0 08 ee ba f9 03 00 00 b0 01 ee "
