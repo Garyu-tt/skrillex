@@ -197,24 +197,8 @@ trap - 0
         .RESULT-SHA256SUMS.????????) ;;
         *) echo 'Result manifest allocator returned an invalid path' >&2; exit 1 ;;
     esac
-    case "$manifest" in
-        *[!a-zA-Z0-9.-]*) echo 'Result manifest allocator returned an invalid path' >&2; exit 1 ;;
-    esac
-    if [ -L "$manifest" ] || [ ! -f "$manifest" ] || [ -s "$manifest" ]; then
-        echo 'Result manifest allocator did not return an empty regular file' >&2
-        exit 1
-    fi
-    if ! manifest_links=$(stat -c %h -- "$manifest") || [ "$manifest_links" != 1 ]; then
-        echo 'Result manifest allocator did not return a singly linked file' >&2
-        exit 1
-    fi
-    # Never redirect output or arm cleanup on an unrelated allocator result.
-    case "$manifest" in
-        .RESULT-SHA256SUMS.????????) ;;
-        *) echo 'Result manifest allocator returned an invalid path' >&2; exit 1 ;;
-    esac
-    case "$manifest" in
-        *[!a-zA-Z0-9.-]*) echo 'Result manifest allocator returned an invalid path' >&2; exit 1 ;;
+    case "${manifest#.RESULT-SHA256SUMS.}" in
+        *[!a-zA-Z0-9]*) echo 'Result manifest allocator returned an invalid path' >&2; exit 1 ;;
     esac
     if [ -L "$manifest" ] || [ ! -f "$manifest" ] || [ -s "$manifest" ]; then
         echo 'Result manifest allocator did not return an empty regular file' >&2
