@@ -1182,6 +1182,26 @@ checkpoint_observed_control() {
     rm -rf -- "$work/results"
 }
 
+# A manifest read failure must be classified even if awk emitted the correct digest.
+manifest_bin=$work/manifest-bin
+mkdir "$manifest_bin"
+cat > "$manifest_bin/awk" <<'SH'
+#!/bin/sh
+printf 'called\n' > "$WITNESS_MANIFEST_MARKER"
+"$WITNESS_REAL_AWK" "$@" || exit "$?"
+exit 73
+SH
+chmod +x "$manifest_bin/awk"
+(
+    export WITNESS_REAL_AWK=$(command -v awk)
+    export WITNESS_MANIFEST_MARKER=$work/manifest-called
+    export PATH="$manifest_bin:$PATH"
+    checkpoint_observed_refusal "$work/snapshot" 'Checkpoint manifest could not be read'
+    [ "$(cat "$WITNESS_MANIFEST_MARKER")" = called ]
+)
+checkpoint_observed_control "$work/snapshot"
+printf 'PASS: failed checkpoint manifest read and same-path retry\n'
+
 # A FIFO checkpoint (including a symlink to it) must fail before hashing.
 # Bound the command so a regression cannot wait indefinitely for a writer.
 for kind in fifo alias; do
