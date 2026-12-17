@@ -211,6 +211,10 @@ trap - 0
     trap 'rm -f -- "$manifest"' 0
     trap 'exit 1' HUP INT TERM
     sha256sum build.log serial.log replay.log > "$manifest"
+    if [ ! -s "$manifest" ]; then
+        echo 'Result manifest hash output is empty' >&2
+        exit 1
+    fi
     mv -T -- "$manifest" RESULT-SHA256SUMS
     if [ -e "$manifest" ] || [ -L "$manifest" ] || [ -L RESULT-SHA256SUMS ] || [ ! -f RESULT-SHA256SUMS ]; then
         echo 'Result manifest publication did not complete' >&2
