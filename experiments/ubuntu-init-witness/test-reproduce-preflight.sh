@@ -637,6 +637,9 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-file) cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-occupied) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
+            cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT/.hidden" || exit 98
+            printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         false-success|shaped-missing) printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         partial) printf '%s\n' "$STAGED_ALLOCATION_OUTPUT" ;;
         yes) ;;
@@ -1420,7 +1423,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing; do
+    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-occupied; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1439,6 +1442,10 @@ chmod +x "$work/combined-realpath-bin/realpath"
             export STAGED_ALLOCATION_PAYLOAD
         elif [ "$allocation_case" = shaped-missing ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Miss1234
+        elif [ "$allocation_case" = shaped-occupied ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Occu1234
+            STAGED_ALLOCATION_PAYLOAD=$work/allocation-sentinel-before
+            export STAGED_ALLOCATION_PAYLOAD
         fi
         export STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
         reservation_invoke "$work/results" "$work/snapshot"
@@ -1448,6 +1455,9 @@ chmod +x "$work/combined-realpath-bin/realpath"
         elif [ "$allocation_case" = shaped-alias ] || [ "$allocation_case" = shaped-file ] || [ "$allocation_case" = shaped-missing ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator did not return a real directory' "$work/stderr"
+        elif [ "$allocation_case" = shaped-occupied ]; then
+            [ "$rc" -eq 1 ]
+            grep -Fxq 'Private build allocator did not return an empty directory' "$work/stderr"
         else
             [ "$rc" -eq 9 ]
             grep -Fxq STAGED_ALLOCATION_FAILURE "$work/stderr"
@@ -1468,6 +1478,12 @@ chmod +x "$work/combined-realpath-bin/realpath"
                 cmp "$work/allocation-sentinel-before" "$STAGED_ALLOCATION_OUTPUT"
                 rm -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-missing) require_absent "$STAGED_ALLOCATION_OUTPUT" ;;
+            shaped-occupied)
+                [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
+                cmp "$work/allocation-sentinel-before" "$STAGED_ALLOCATION_OUTPUT/.hidden"
+                [ "$(ls -A -- "$STAGED_ALLOCATION_OUTPUT")" = .hidden ]
+                rm -- "$STAGED_ALLOCATION_OUTPUT/.hidden"
+                rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
         esac
         for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
         rmdir -- "$work/results"
