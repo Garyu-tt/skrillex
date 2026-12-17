@@ -1293,6 +1293,37 @@ for first in bzImage initramfs.gz; do
 done
 printf 'PASS: four simultaneous/partial digest refusals and two complete recoveries\n'
 
+# A hash utility can print both correct verdicts and still fail. Neither
+# plausible stdout nor cleanup may disguise an early input verification error.
+(
+    mkdir "$work/input-hash-bin"
+    REAL_SHA256SUM=$(command -v sha256sum)
+    export REAL_SHA256SUM
+    cat > "$work/input-hash-bin/sha256sum" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 2 ] && [ "$1" = -c ]; then
+    "$REAL_SHA256SUM" "$@" || exit $?
+    echo SYNTHETIC_INPUT_HASH_FAILURE >&2
+    exit 9
+fi
+exec "$REAL_SHA256SUM" "$@"
+SH
+    chmod +x "$work/input-hash-bin/sha256sum"
+    cp "$src/.git/index" "$work/input-hash-index-before"
+    LC_ALL=C PATH="$work/input-hash-bin:$PATH" reservation_invoke "$work/results"
+    [ "$rc" -eq 9 ]
+    grep -Fxq 'bzImage: OK' "$work/stdout"
+    grep -Fxq 'initramfs.gz: OK' "$work/stdout"
+    grep -Fxq SYNTHETIC_INPUT_HASH_FAILURE "$work/stderr"
+    require_absent "$reservation_marker"
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/input-hash-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    digest_control
+)
+printf 'PASS: correct guest hash verdicts with failed exit are refused and recover cleanly\n'
+
+
 # Local status preferences must not suppress freshness checks for build inputs.
 git -C "$src" config --local status.showUntrackedFiles no
 control
