@@ -448,6 +448,22 @@ control
 cmp "$src/.git/index" "$work/packed-replace-index-before"
 printf 'PASS: packed replacement refusal and stale-index recovery\n'
 
+# A replacement for a blob unrelated to the pinned tree is forbidden too.
+# This proves the policy is not limited to the pinned commit or reachable objects.
+unrelated_blob=$(printf 'unrelated original\n' | git -C "$src" hash-object -w --stdin)
+unrelated_replacement=$(printf 'unrelated replacement\n' | git -C "$src" hash-object -w --stdin)
+git -C "$src" replace "$unrelated_blob" "$unrelated_replacement"
+cp "$src/.git/refs/replace/$unrelated_blob" "$work/unrelated-ref-before"
+cp "$src/.git/index" "$work/unrelated-ref-index-before"
+refuse "$src" 'Source checkout must not contain Git replacement refs'
+cmp "$src/.git/refs/replace/$unrelated_blob" "$work/unrelated-ref-before"
+cmp "$src/.git/index" "$work/unrelated-ref-index-before"
+[ "$(cat "$src/tracked")" = original ]
+git -C "$src" replace -d "$unrelated_blob"
+control
+cmp "$src/.git/index" "$work/unrelated-ref-index-before"
+printf 'PASS: unrelated blob replacement refusal and clean retry\n'
+
 # A local core.filemode=false must not hide a changed executable bit.
 control
 git -C "$src" config core.filemode false
