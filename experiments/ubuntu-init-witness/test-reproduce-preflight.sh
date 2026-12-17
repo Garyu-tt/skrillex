@@ -1613,6 +1613,10 @@ printf 'PASS: synthetic isolated Python checks, cleanup and evidence publication
     cat > "$lifecycle/hash-bin/sha256sum" <<'SH'
 #!/bin/sh
 if [ "$#" -eq 3 ] && [ "$1" = build.log ] && [ "$2" = serial.log ] && [ "$3" = replay.log ]; then
+    if [ -n "${OBSERVE_MANIFEST_HASH-}" ]; then
+        printf 'hash\n' >> "$OBSERVE_MANIFEST_HASH"
+        exec "$REAL_SHA256SUM" "$@"
+    fi
     if [ "${FULL_MANIFEST_HASH-}" = 1 ]; then
         "$REAL_SHA256SUM" "$@"
     else
@@ -1706,7 +1710,8 @@ SH
                 hash-full-error) export FULL_MANIFEST_HASH=1 PATH="$lifecycle/hash-bin:$PATH";;
                 mktemp-error) export PATH="$lifecycle/mktemp-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
-                cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" PATH="$lifecycle/rm-bin:$PATH";;
+                cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" OBSERVE_MANIFEST_HASH="$lifecycle/cleanup-hash-marker" PATH="$lifecycle/rm-bin:$lifecycle/hash-bin:$PATH";;
+                success) export OBSERVE_MANIFEST_HASH="$lifecycle/success-hash-marker" PATH="$lifecycle/hash-bin:$PATH";;
                 success-no-cleanup) export MANIFEST_CLEANUP_FORBIDDEN=1 PATH="$lifecycle/rm-bin:$PATH";;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
@@ -1736,6 +1741,7 @@ SH
             cleanup-error)
                 [ "$rc" -eq 9 ]
                 [ -f "$lifecycle/cleanup-marker" ]
+                require_absent "$lifecycle/cleanup-hash-marker"
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 grep -Fxq SYNTHETIC_BUILD_CLEANUP_FAILURE "$lifecycle/stderr";;
             mktemp-error|mv-error)
@@ -1747,6 +1753,9 @@ SH
                 esac;;
             success|success-no-cleanup) [ "$rc" -eq 0 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
         esac
+        if [ "$outcome" = success ]; then
+            [ "$(cat "$lifecycle/success-hash-marker")" = hash ]
+        fi
     done
 )
 printf 'PASS: twelve rejected synthetic replays (including four manifest failures and one cleanup failure) and two successful controls\n'
