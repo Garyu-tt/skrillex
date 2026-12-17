@@ -1205,6 +1205,30 @@ for hash_mode in empty full; do
 done
 printf 'PASS: two checkpoint hash failures and two same-path retries\n'
 
+# Even a complete canonical path is not evidence of successful resolution if
+# realpath exits nonzero. Exercise the exact checkpoint argument and retry it.
+mkdir "$work/checkpoint-resolve-bin"
+checkpoint_real_realpath=$(command -v realpath)
+cat > "$work/checkpoint-resolve-bin/realpath" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 3 ] && [ "$1" = -e ] && [ "$2" = -- ] && [ "$3" = "$CHECKPOINT_RESOLVE_PATH" ]; then
+    printf 'resolver called\n' > "$CHECKPOINT_RESOLVE_MARKER"
+    if [ "$CHECKPOINT_RESOLVE_MODE" = full ]; then
+        "$CHECKPOINT_REAL_REALPATH" "$@" || exit 8
+    fi
+    exit 9
+fi
+exec "$CHECKPOINT_REAL_REALPATH" "$@"
+SH
+chmod +x "$work/checkpoint-resolve-bin/realpath"
+for resolve_mode in empty full; do
+    rm -f -- "$work/checkpoint-resolve-marker"
+    PATH="$work/checkpoint-resolve-bin:$PATH" CHECKPOINT_REAL_REALPATH="$checkpoint_real_realpath" CHECKPOINT_RESOLVE_PATH="$work/snapshot" CHECKPOINT_RESOLVE_MODE="$resolve_mode" CHECKPOINT_RESOLVE_MARKER="$work/checkpoint-resolve-marker" checkpoint_observed_refusal "$work/snapshot" 'Checkpoint path could not be resolved'
+    grep -Fxq 'resolver called' "$work/checkpoint-resolve-marker"
+    checkpoint_observed_control "$work/snapshot"
+done
+printf 'PASS: two checkpoint resolution failures and two same-path retries\n'
+
 # A FIFO checkpoint (including a symlink to it) must fail before hashing.
 # Bound the command so a regression cannot wait indefinitely for a writer.
 for kind in fifo alias; do
