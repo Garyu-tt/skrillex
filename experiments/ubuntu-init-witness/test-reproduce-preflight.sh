@@ -634,6 +634,8 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
     if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ]; then printf 'allocate\n' >> "$STAGED_PREFLIGHT_TRACE"; fi
     case "${STAGED_ALLOCATION_FAIL:-no}" in
         false-success) printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-file) printf 'sentinel\000bytes\n\n' > "$STAGED_ALLOCATION_OUTPUT"; printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-link) ln -s -- "$STAGED_ALLOCATION_TARGET" "$STAGED_ALLOCATION_OUTPUT"; printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         partial) printf '%s\n' "$STAGED_ALLOCATION_OUTPUT" ;;
         yes) ;;
         *) exec "$WITNESS_REAL_MKTEMP" "$@" ;;
@@ -1416,7 +1418,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling false-success; do
+    for allocation_case in yes partial alias dangling false-success shaped-file shaped-link; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1425,12 +1427,27 @@ chmod +x "$work/combined-realpath-bin/realpath"
         elif [ "$allocation_case" = dangling ]; then
             STAGED_ALLOCATION_FAIL=partial
             STAGED_ALLOCATION_OUTPUT=$work/allocation-dangling
+        elif [ "$allocation_case" = shaped-file ] || [ "$allocation_case" = shaped-link ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.ABC12345
+            STAGED_ALLOCATION_TARGET=$unrelated
+            export STAGED_ALLOCATION_TARGET
         fi
         export STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
         reservation_invoke "$work/results" "$work/snapshot"
         if [ "$allocation_case" = false-success ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator returned an invalid path' "$work/stderr"
+        elif [ "$allocation_case" = shaped-file ] || [ "$allocation_case" = shaped-link ]; then
+            [ "$rc" -eq 1 ]
+            grep -Fxq 'Private build allocator did not return a real directory' "$work/stderr"
+            if [ "$allocation_case" = shaped-file ]; then
+                [ -f "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
+                printf 'sentinel\000bytes\n\n' | cmp - "$STAGED_ALLOCATION_OUTPUT"
+            else
+                [ -L "$STAGED_ALLOCATION_OUTPUT" ]
+                [ "$(readlink "$STAGED_ALLOCATION_OUTPUT")" = "$unrelated" ]
+            fi
+            rm -- "$STAGED_ALLOCATION_OUTPUT"
         else
             [ "$rc" -eq 9 ]
             grep -Fxq STAGED_ALLOCATION_FAILURE "$work/stderr"
@@ -1453,7 +1470,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
         : > "$STAGED_PREFLIGHT_TRACE"
         rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     done
-    unset STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
+    unset STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT STAGED_ALLOCATION_TARGET
     checkpoint_observed_control "$work/snapshot"
     cmp "$work/allocation-sentinel-before" "$unrelated/sentinel"
     [ "$(ls -A -- "$unrelated")" = sentinel ]
