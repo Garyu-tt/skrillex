@@ -287,6 +287,28 @@ env GIT_INDEX_FILE="$work/alternate-index" sh "$work/reproduce.sh" "$src" "$inpu
 grep -Fq 'Source verification requires an unset Git override: GIT_INDEX_FILE' "$work/stderr"
 [ "$(git -C "$src" ls-files -v -- tracked)" = 'h tracked' ]
 git -C "$src" update-index --no-assume-unchanged tracked
+# A failed Git override-list query must be a classified source refusal.
+mkdir "$work/git-discovery-failure"
+cat > "$work/git-discovery-failure/git" <<'GIT'
+#!/bin/sh
+printf '%s\n' "$*" >> "$WITNESS_GIT_CALLS"
+exit 17
+GIT
+chmod +x "$work/git-discovery-failure/git"
+cp "$src/.git/index" "$work/discovery-index-before"
+: > "$work/discovery-calls"
+rc=0
+PATH="$work/git-discovery-failure:$PATH" WITNESS_GIT_CALLS="$work/discovery-calls" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+[ "$rc" -eq 4 ]
+grep -Fxq 'Source Git override list could not be read' "$work/stderr"
+[ "$(cat "$work/discovery-calls")" = 'rev-parse --local-env-vars' ]
+require_absent "$work/results"
+cmp "$src/.git/index" "$work/discovery-index-before"
+[ "$(cat "$src/tracked")" = original ]
+for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+control
+cmp "$src/.git/index" "$work/discovery-index-before"
+printf 'PASS: Git override discovery failure and clean retry\n'
 # Keep a fixed minimum contract as well as exercising the installed Git's list.
 local_git_vars=$(git rev-parse --local-env-vars)
 for required in GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT; do
