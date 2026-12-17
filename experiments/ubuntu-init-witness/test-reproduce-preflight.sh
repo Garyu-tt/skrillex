@@ -1842,6 +1842,45 @@ for mode in empty partial; do
 done
 printf 'PASS: two checkpoint manifest read refusals before hashing and clean retries\n'
 
+# A zero exit with identical malformed digest tokens is not verification.
+mkdir "$work/checkpoint-shape-bin"
+cat > "$work/checkpoint-shape-bin/awk" <<'SH'
+#!/bin/sh
+case "$2" in
+    */evidence/CHECKPOINT-SHA256SUMS)
+        if [ "$SHAPE_MODE" = control ]; then exec "$WITNESS_REAL_AWK" "$@"; fi
+        printf '%s\n' "$SHAPE_TOKEN"
+        exit 0;;
+esac
+exec "$WITNESS_REAL_AWK" "$@"
+SH
+cat > "$work/checkpoint-shape-bin/sha256sum" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 0 ]; then
+    printf 'checkpoint hash called\n' >> "$WITNESS_CHECKPOINT_STAGE"
+    if [ "$SHAPE_MODE" != control ]; then
+        printf '%s  -\n' "$SHAPE_TOKEN"
+        exit 0
+    fi
+fi
+exec "$WITNESS_REAL_SHA" "$@"
+SH
+chmod +x "$work/checkpoint-shape-bin/awk" "$work/checkpoint-shape-bin/sha256sum"
+for token in '' short zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz; do
+    rm -f -- "$work/checkpoint-shape-stage"
+    cp "$src/.git/index" "$work/checkpoint-shape-index"
+    PATH="$work/checkpoint-shape-bin:$PATH" WITNESS_REAL_AWK="$checkpoint_real_awk" WITNESS_REAL_SHA="$checkpoint_stage_sha" WITNESS_CHECKPOINT_STAGE="$work/checkpoint-shape-stage" SHAPE_MODE=bad SHAPE_TOKEN="$token" reservation_invoke "$work/results"
+    [ "$rc" -eq 3 ]
+    grep -Fxq 'Checkpoint digest mismatch' "$work/stderr"
+    require_absent "$work/checkpoint-shape-stage"
+    require_absent "$reservation_marker"
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/checkpoint-shape-index"
+    PATH="$work/checkpoint-shape-bin:$PATH" WITNESS_REAL_AWK="$checkpoint_real_awk" WITNESS_REAL_SHA="$checkpoint_stage_sha" WITNESS_CHECKPOINT_STAGE="$work/checkpoint-shape-stage" SHAPE_MODE=control SHAPE_TOKEN= digest_control
+    [ "$(cat "$work/checkpoint-shape-stage")" = 'checkpoint hash called' ]
+done
+printf 'PASS: malformed matching checkpoint tokens refused before hashing and clean retries\n'
+
 # Correct digest output cannot override a failing verification command.
 guest_hash_real=$(command -v sha256sum)
 mkdir "$work/guest-hash-bin"
