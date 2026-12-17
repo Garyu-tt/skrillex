@@ -267,6 +267,7 @@ check-linux-direct16-storage: $(BUILD_DIR)/ld16-storage $(BUILD_DIR)/aarch64/ld1
 	$(PYTHON) -B tests/linux_direct16_storage.py native $(QEMU_AARCH64) -cpu cortex-a57 "$(BUILD_DIR)/aarch64/ld16-fixed-replay"
 ifneq ($(LD16_STORAGE_PEER),)
 	$(PYTHON) -B tests/linux_direct16_storage.py --peer "$(LD16_STORAGE_PEER)" native $(QEMU_AARCH64) -cpu cortex-a57 "$(BUILD_DIR)/aarch64/ld16-storage-peer"
+	$(PYTHON) -B tests/linux_direct16_storage.py --peer "$(LD16_STORAGE_PEER)" --segmented native $(QEMU_AARCH64) -cpu cortex-a57 "$(BUILD_DIR)/aarch64/ld16-storage-peer"
 endif
 
 check-linux-direct16-cpu: $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/aarch64/ld16-fixed-replay

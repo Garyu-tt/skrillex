@@ -193,6 +193,13 @@ writes RAW sector 5 and requests FLUSH. The independent test service uses
 a private 4096-byte temporary file. It syncs, closes and reopens that file
 read-only, detaches the ISO and checks the complete file. A fresh guest
 returns the sector through COM1. No user-provided RAW is opened.
+The second peer test passes `--segmented` before `native`. It requires
+a sparse-capable /tmp and uses eight temporary 2 GiB files. The guest
+checks capacity bits 31 through 24 and copies 2048 bytes starting at
+LBA 8388607. This crosses the 4 GiB byte offset after 512 bytes.
+The service syncs all parts and reopens them without the ISO. Sparse host
+files cannot qualify a physical FAT32 card or its cache durability.
+
 Omitting `LD16_STORAGE_PEER` still exercises the client regression and
 hosted reference and Fixed128 replay paths with disposable files. A physical
 storage session also needs a real owner, cache handoff, deadlines, DMA

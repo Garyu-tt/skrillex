@@ -16,7 +16,8 @@ enum { BANKS = 3, BANK = 512 * 1024 * 1024, ALIGN = SKR_LINUX_DIRECT16_ALIGNMENT
 
 int main(int argc, char **argv) {
 #ifdef SKR_LINUX_DIRECT16_STORAGE
-    assert(argc == 3);
+    const int segmented = argc == 4 && !strcmp(argv[3], "--segmented");
+    assert(argc == 3 || segmented);
     char *end;
     const uint64_t iso = strtoull(argv[2], &end, 10);
     assert(*argv[2] && !*end);
@@ -24,7 +25,8 @@ int main(int argc, char **argv) {
     uint8_t *service = aligned_alloc(ALIGN, ALIGN);
     assert(service);
     SkrLd16Storage storage = {0};
-    assert(skr_ld16_storage_init(&storage, generation, 4096, !!iso, iso,
+    const uint64_t raw_bytes = segmented ? UINT64_C(16) << 30 : 4096;
+    assert(skr_ld16_storage_init(&storage, generation, raw_bytes, !!iso, iso,
             service + 0x10000, service + 0x20000, SKR_LD16_BOUNCE_BYTES, exchange, NULL));
 #else
     assert(argc == 2);
@@ -102,7 +104,8 @@ int main(int argc, char **argv) {
     assert(!m[ACCOUNTING] && !m[TX_OVERFLOW]);
 #ifdef SKR_LINUX_DIRECT16_STORAGE
     assert(!storage.quarantined && storage.sequence == (iso ? 3u : 1u));
-    assert(m[TX_LENGTH] == (iso ? 14u : 517u));
+    const size_t payload = segmented ? 2048 : 512;
+    assert(m[TX_LENGTH] == (iso ? 14u : 5u + payload) + (segmented ? 1u : 0u));
     assert(report.words[SKR_LD16_R_STORAGE_GENERATION_LO] == (uint32_t)generation);
     assert(report.words[SKR_LD16_R_STORAGE_GENERATION_HI] == (uint32_t)(generation >> 32));
     fprintf(stderr, "COM1=");

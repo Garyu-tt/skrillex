@@ -16,8 +16,10 @@ ISO_SECTOR = 16 * 2048 // SECTOR
 DISK_SECTOR = 5
 
 
-def guest(reopen):
+def guest(reopen, segmented=False):
     """Program both queues in guest code. No host-side device initialisation."""
+    transfer = 2048 if segmented else SECTOR
+    target = (1 << 32) // SECTOR - 1 if segmented else DISK_SECTOR
     code = bytearray(bytes.fromhex("ba f8 03 00 00"))  # EDX = COM1
 
     def point(base):
@@ -43,6 +45,9 @@ def guest(reopen):
                               (0x44, 1), (0x70, 15)):
             put(offset, value)
         emit(0x70)
+        if segmented and mmio == DISK:
+            # Bits 31:24 of the capacity in sectors. 16 GiB gives 0x02.
+            code.extend(bytes.fromhex("8b 87 00 01 00 00 c1 e8 18 ee"))
 
     def submit(mmio, queue, operation, sector, index):
         # Request and status live in the second bank. The payload lives in
@@ -53,7 +58,7 @@ def guest(reopen):
         put(0x310, 0xff)
         entries = [(queue + 0x300, 16, 1)]
         if operation != 4:
-            entries.append((BUFFER, SECTOR, 3 if operation == 0 else 1))
+            entries.append((BUFFER, transfer, 3 if operation == 0 else 1))
         entries.append((queue + 0x310, 1, 2))
         for i, (address, length, flags) in enumerate(entries):
             put(i * 16, address)
@@ -72,15 +77,15 @@ def guest(reopen):
     mq, dq = 0x20208000, 0x20209000
     if reopen:
         attach(DISK, dq, 32)
-        submit(DISK, dq, 0, DISK_SECTOR, 1)
+        submit(DISK, dq, 0, target, 1)
         point(BUFFER)
-        # Return the entire sector through COM1. No host view of guest RAM.
-        code.extend(bytes.fromhex("b9 00 02 00 00 8a 07 ee ff c7 ff c9 75 f7"))
+        # Return the entire transfer through COM1. No host view of guest RAM.
+        code.extend(b"\xb9" + struct.pack("<I", transfer) + bytes.fromhex("8a 07 ee ff c7 ff c9 75 f7"))
     else:
         attach(MEDIA, mq, 32)
         submit(MEDIA, mq, 0, ISO_SECTOR, 1)
         attach(DISK, dq, 512)
-        submit(DISK, dq, 1, DISK_SECTOR, 1)
+        submit(DISK, dq, 1, target, 1)
         submit(DISK, dq, 4, 0, 2)
     code.append(0xf4)
     raw = image()
@@ -89,29 +94,30 @@ def guest(reopen):
     return raw
 
 
-def serial(reopen, payload):
+def serial(reopen, payload, segmented=False):
     reply = bytes([1, 0, 0, 1])
-    return (b"\x0f" + reply + payload if reopen else
-            b"\x0f" + reply + b"\x0f" + reply + bytes([1, 0, 0, 2]))
+    disk = b"\x0f" + (b"\x02" if segmented else b"") + reply
+    return disk + payload if reopen else b"\x0f" + reply + disk + bytes([1, 0, 0, 2])
 
 
 def exercise_peer(args, media, kernel, payload):
     # Two separate clients, one block service. The test service freezes the
     # scratch disk on FLUSH, detaches the ISO and starts a new generation.
-    with subprocess.Popen([args.peer, media], stdin=subprocess.PIPE,
+    options = ["--segmented"] if args.segmented else []
+    with subprocess.Popen([args.peer, media] + options, stdin=subprocess.PIPE,
                           stdout=subprocess.PIPE) as server:
         try:
             for reopen in (False, True):
-                kernel.write_bytes(guest(reopen))
+                kernel.write_bytes(guest(reopen, args.segmented))
                 size = 0 if reopen else media.stat().st_size
-                client = subprocess.run(args.command + [str(kernel), str(size)],
+                client = subprocess.run(args.command + [str(kernel), str(size)] + options,
                                         stdin=server.stdout, stdout=server.stdin,
                                         stderr=subprocess.PIPE, timeout=90)
                 diagnostic = client.stderr.splitlines()
                 for line in diagnostic:
                     if not line.startswith(b"COM1="):
                         print(line.decode(errors="replace"))
-                expected = serial(reopen, payload)
+                expected = serial(reopen, payload, args.segmented)
                 output = [line[5:] for line in diagnostic if line.startswith(b"COM1=")]
                 if client.returncode or output != [expected.hex().encode()]:
                     raise RuntimeError(f"storage client rc={client.returncode}, incorrect guest result")
@@ -129,11 +135,14 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--iso", type=Path, help="optional existing read-only ISO9660 image")
     p.add_argument("--peer", type=Path, help="separate LD16 block service test executable")
+    p.add_argument("--segmented", action="store_true", help="cross the 4 GiB boundary of the peer's segmented disk")
     p.add_argument("mode", choices=("reference", "native"))
     p.add_argument("command", nargs=argparse.REMAINDER)
     args = p.parse_args()
     if not args.command:
         p.error("supply the replay command")
+    if args.segmented and not args.peer:
+        p.error("--segmented requires --peer")
     with tempfile.TemporaryDirectory() as directory:
         root = Path(directory)
         kernel, initrd, disk = root / "kernel", root / "initrd", root / "scratch.raw"
@@ -147,8 +156,9 @@ def main():
                               bytes(range(256)) + bytes(2048 - 263))
         with media.open("rb") as f:
             f.seek(ISO_SECTOR * SECTOR)
-            payload = f.read(SECTOR)
-        assert len(payload) == SECTOR and payload[1:6] == b"CD001"
+            length = 2048 if args.segmented else SECTOR
+            payload = f.read(length)
+        assert len(payload) == length and payload[1:6] == b"CD001"
         if args.peer:
             if args.mode != "native":
                 p.error("the independent service test uses the native LD16 session")
