@@ -49,8 +49,9 @@ static inline void skr_linux_replay_probe_irq4(void *pic, unsigned level) {
     (void)skr_x64_pic8259_set_irq(pic, SKR_X64_UART16550_COM1_IRQ, level);
 }
 
-/* Call only when a further runner call fits both limits. Do not acknowledge
- * the PIC or clear HLT here: System commits both during interrupt entry. */
+/* A NULL idle counter requests an observation at the call/instruction
+ * limit. Never advance the live clock or raise a live IRQ in that case.
+ * System commits the PIC acknowledgment and HLT exit on interrupt entry. */
 static inline int skr_linux_replay_wake(
     SkrX64Pit8254 *pit, SkrX64Pic8259 *pic, SkrX64SystemState *state,
     SkrLinuxReplayIdle *idle, SkrX64Rtc *rtc, SkrX64Uart16550 *uart) {
@@ -59,7 +60,7 @@ static inline int skr_linux_replay_wake(
         return 0;
     uint8_t vector;
     if (skr_x64_pic8259_peek(pic, &vector)) {
-        ++idle->pending_wakes;
+        if (idle) ++idle->pending_wakes;
         return 1;
     }
     /* Test distinct deadlines in order. An earlier masked event must not
@@ -96,6 +97,7 @@ static inline int skr_linux_replay_wake(
             skr_x64_uart16550_advance(&probe, ticks);
         }
         if (!skr_x64_pic8259_peek(&next_pic, &vector)) continue;
+        if (!idle) return 1;
         *pit = next_pit;
         if (rtc) { next_rtc.pic = pic; *rtc = next_rtc; }
         /* Commit once through the original callback, never the probe's. */

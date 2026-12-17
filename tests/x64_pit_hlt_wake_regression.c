@@ -317,6 +317,14 @@ static void serial_deadline_priority(void) {
         SkrX64SystemState state = {.halted = 1, .rflags = SKR_X64_INTERRUPT_RFLAGS_IF};
         SkrLinuxReplayIdle idle = {0};
         const unsigned ticks = cases[i].ticks;
+        /* Repeated cap probes must leave every live device untouched. */
+        for (unsigned probe = 0; probe < 2; ++probe) {
+            assert(skr_linux_replay_wake(&pit, &pic, &state, NULL, &rtc, &uart) == !!ticks);
+            assert(state.halted && !state.tsc && pit.counter == cases[i].pit);
+            assert(!pic.accepted && !pic.line_level && !pic.master.irr && !pic.slave.irr);
+            assert(rtc.pic == &pic && !rtc.phase && skr_x64_rtc_deadline(&rtc) == 1166);
+            assert(!line.changes && !uart.irq_level && skr_x64_uart16550_deadline(&uart) == 415);
+        }
         assert(skr_linux_replay_wake(&pit, &pic, &state, &idle, &rtc, &uart) == !!ticks);
         assert(state.halted && state.tsc == ticks && idle.ticks == ticks);
         assert(!pic.accepted && rtc.pic == &pic && rtc.phase == ticks);

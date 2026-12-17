@@ -87,6 +87,14 @@ instruction counts, never wall time, and leaves guest serial stdout unchanged.
 A call limit, an accounting fault, budget exhaustion, HLT, or any other stop
 remains diagnostic exit status 3 rather than boot success.
 
+On HLT at either ceiling, replay checks the normal interrupt wake conditions
+without advancing the devices, TSC or idle counters. If an IRQ is already
+eligible or the scheduled device deadlines would wake the CPU, the runner
+reports budget exhaustion. The architectural HLT and the raw instruction
+result are preserved. If no interrupt could wake it, HLT is still reported.
+Earlier logs that stopped on HLT exactly at a ceiling cannot distinguish
+these outcomes from the stop line alone. Verify serial evidence separately.
+
 The PIT, RTC and COM1 share one diagnostic tick per retired instruction.
 Before each IN or OUT, the bus advances the devices through the preceding
 instructions. A successful OUT contributes its tick to the new device state.

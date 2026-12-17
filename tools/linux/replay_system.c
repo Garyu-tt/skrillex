@@ -182,10 +182,17 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
                 config->progress(config->context, total, calls, state.rip);
             previous_progress = total;
         }
-        if (status == SKR_X64_RUN_HALTED && calls < max_calls && total < budget &&
-            skr_linux_replay_wake(&serial->pit, &serial->pic, &state, &idle, &serial->rtc,
-                                  &serial->uart))
-            continue;
+        if (status == SKR_X64_RUN_HALTED) {
+            const int room = calls < max_calls && total < budget;
+            if (!skr_linux_replay_wake(&serial->pit, &serial->pic, &state, room ? &idle : NULL,
+                                       &serial->rtc, &serial->uart))
+                break;
+            if (room) continue;
+            /* The CPU is halted, but only the replay cap prevented wakeup.
+             * Preserve the architectural state and raw result for inspection. */
+            status = SKR_X64_RUN_BUDGET_EXHAUSTED;
+            break;
+        }
         if (status == SKR_X64_RUN_BUDGET_EXHAUSTED && total < budget) {
             if (result.instructions ||
                 (state.rip == old_rip && state.registers[1] < old_count))

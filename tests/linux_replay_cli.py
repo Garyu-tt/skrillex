@@ -189,6 +189,29 @@ def main():
                                capture_output=True, timeout=30)
         assert timer.returncode == 3 and timer.stdout == bytes([3]), timer
         assert b"stop=guest halted until an eligible interrupt" in timer.stderr, timer
+        # A timer already pending or due in 97 ticks can wake STI/HLT.
+        # At a cap no interrupt entry, clock advance or wake may be committed.
+        for mask, reload in ((0xfe, 1), (0xfe, 100), (0xff, 100)):
+            halted = image()
+            ops = bytes.fromhex(f"b0 {mask:02x} e6 21 b0 10 e6 43 b0 {reload:02x} e6 40 fb f4")
+            halted[3072:3072 + len(ops)] = ops
+            kernel.write_bytes(halted)
+            for budget, cap in ((100, 1), (8, 2), (100, 2)):
+                run = subprocess.run(command + [str(kernel), str(initrd), "32", str(budget),
+                                     "reference", f"--max-calls={cap}"],
+                                     capture_output=True, timeout=30)
+                assert run.returncode == 3 and not run.stdout and b"retired=8 " in run.stderr, run
+                if mask == 0xff:
+                    assert b"stop=guest halted until an eligible interrupt" in run.stderr, run
+                elif cap == 1 or budget == 8:
+                    assert b"stop=guest instruction budget exhausted" in run.stderr, run
+                    assert (b"runner-call limit reached" in run.stderr) == (cap == 1), run
+                else:
+                    # No IDT is installed by this fixture. Prove the CPU tried to wake.
+                    assert b"stop=guest interrupt or segment fault" in run.stderr, run
+                    assert (b"pending-wakes=1" if reload == 1 else b"idle-ticks=97") in run.stderr, run
+                    continue
+                assert b"calls=1 " in run.stderr and b"wakes=" not in run.stderr, run
         # Read the CMOS through the guest index/data ports and emit AL via COM1.
         def rtc_read(*indices):
             return b"".join(bytes((0xb0, index, 0xe6, 0x70, 0xe4, 0x71, 0xee))
