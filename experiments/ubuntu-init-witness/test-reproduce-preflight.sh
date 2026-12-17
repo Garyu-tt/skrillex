@@ -1182,6 +1182,29 @@ checkpoint_observed_control() {
     rm -rf -- "$work/results"
 }
 
+# A failed checkpoint hash must be refused even if stdout holds a valid digest.
+mkdir "$work/checkpoint-hash-bin"
+checkpoint_real_sha256sum=$(command -v sha256sum)
+cat > "$work/checkpoint-hash-bin/sha256sum" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 0 ]; then
+    printf 'hash called\n' > "$CHECKPOINT_HASH_MARKER"
+    if [ "$CHECKPOINT_HASH_MODE" = full ]; then
+        "$CHECKPOINT_REAL_SHA256SUM" || exit 8
+    fi
+    exit 9
+fi
+exec "$CHECKPOINT_REAL_SHA256SUM" "$@"
+SH
+chmod +x "$work/checkpoint-hash-bin/sha256sum"
+for hash_mode in empty full; do
+    rm -f -- "$work/checkpoint-hash-marker"
+    PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE="$hash_mode" CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$work/snapshot" 'Checkpoint digest could not be read'
+    grep -Fxq 'hash called' "$work/checkpoint-hash-marker"
+    checkpoint_observed_control "$work/snapshot"
+done
+printf 'PASS: two checkpoint hash failures and two same-path retries\n'
+
 # A FIFO checkpoint (including a symlink to it) must fail before hashing.
 # Bound the command so a regression cannot wait indefinitely for a writer.
 for kind in fifo alias; do
@@ -1364,6 +1387,46 @@ for mode in empty partial; do
     cmp "$src/.git/index" "$work/checkpoint-awk-index"
 done
 printf 'PASS: two checkpoint manifest read refusals and clean retries\n'
+
+# Correct digest output cannot override a failing verification command.
+guest_hash_real=$(command -v sha256sum)
+mkdir "$work/guest-hash-bin"
+cat > "$work/guest-hash-bin/sha256sum" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 2 ] && [ "$1" = -c ]; then
+    case "$2" in
+        */INPUT-SHA256SUMS)
+            if [ "$GUEST_HASH_MODE" = complete ]; then
+                "$GUEST_HASH_REAL" "$@" || exit $?
+            fi
+            echo SYNTHETIC_GUEST_HASH_FAILURE >&2
+            exit 9;;
+    esac
+fi
+exec "$GUEST_HASH_REAL" "$@"
+SH
+chmod +x "$work/guest-hash-bin/sha256sum"
+for mode in silent complete; do
+    cp "$src/.git/index" "$work/guest-hash-index"
+    cp "$inputs/bzImage" "$work/guest-hash-kernel"
+    cp "$inputs/initramfs.gz" "$work/guest-hash-initramfs"
+    PATH="$work/guest-hash-bin:$PATH" GUEST_HASH_MODE="$mode" GUEST_HASH_REAL="$guest_hash_real" LC_ALL=C reservation_invoke "$work/results"
+    [ "$rc" -eq 3 ]
+    grep -Fxq SYNTHETIC_GUEST_HASH_FAILURE "$work/stderr"
+    grep -Fxq 'Input digest verification failed' "$work/stderr"
+    if [ "$mode" = complete ]; then
+        grep -Fxq 'bzImage: OK' "$work/stdout"
+        grep -Fxq 'initramfs.gz: OK' "$work/stdout"
+    fi
+    require_absent "$reservation_marker"
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/guest-hash-index"
+    cmp "$inputs/bzImage" "$work/guest-hash-kernel"
+    cmp "$inputs/initramfs.gz" "$work/guest-hash-initramfs"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    digest_control
+done
+printf 'PASS: two guest hash command refusals and clean same-path retries\n'
 
 # A regular input (including an alias) must still match its pinned bytes.
 # Keep the same input/output paths for the retry after restoring the contents.
