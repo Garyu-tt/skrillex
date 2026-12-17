@@ -1310,9 +1310,11 @@ chmod +x "$work/combined-realpath-bin/realpath"
     export CHECKPOINT_RESOLVE_MARKER="$work/checkpoint-resolve-marker" RESULTS_RESOLVE_MARKER="$work/results-resolve-marker"
     export CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" CHECKPOINT_HASH_MODE=control
     rm -f -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    cp -- "$work/snapshot" "$work/staged-snapshot-original"
     export CHECKPOINT_RESOLVE_MODE=full RESULTS_RESOLVE_MODE=full
     checkpoint_observed_refusal "$work/snapshot" 'Checkpoint path could not be resolved'
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+    cmp "$work/staged-snapshot-original" "$work/snapshot"
     require_absent "$RESULTS_RESOLVE_MARKER"
     require_absent "$CHECKPOINT_HASH_MARKER"
     rm -- "$CHECKPOINT_RESOLVE_MARKER"
@@ -1328,6 +1330,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cmp "$src/.git/index" "$work/special-checkpoint-index-before"
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER"
+    cmp "$work/staged-snapshot-original" "$work/snapshot"
     export RESULTS_RESOLVE_MODE=control CHECKPOINT_HASH_MODE=full
     checkpoint_observed_refusal "$work/snapshot" 'Checkpoint digest could not be read'
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
@@ -1337,10 +1340,11 @@ chmod +x "$work/combined-realpath-bin/realpath"
     # Repair the hash utility itself, but refuse incorrect checkpoint bytes
     # even when both path resolvers and the digest command succeed.
     export CHECKPOINT_HASH_MODE=control
-    cp -- "$work/snapshot" "$work/staged-snapshot-original"
+    cmp "$work/staged-snapshot-original" "$work/snapshot"
     # Include NUL and trailing newlines: shell command substitution cannot
     # establish byte-for-byte preservation of a binary checkpoint.
-    printf 'staged\000incorrect bytes\n\n' > "$work/staged-snapshot-incorrect"
+    printf 'snap\000ot\n\n' > "$work/staged-snapshot-incorrect"
+    [ "$(wc -c < "$work/staged-snapshot-incorrect")" -eq "$(wc -c < "$work/staged-snapshot-original")" ]
     cp -- "$work/staged-snapshot-incorrect" "$work/snapshot"
     checkpoint_observed_refusal "$work/snapshot" 'Checkpoint digest mismatch'
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
