@@ -1316,12 +1316,17 @@ chmod +x "$work/combined-realpath-bin/realpath"
     export STAGED_PREFLIGHT_TRACE="$work/staged-preflight-trace"
     : > "$STAGED_PREFLIGHT_TRACE"
     cp -- "$work/snapshot" "$work/staged-snapshot-original"
+    # Keep one immutable baseline across all five attempts, even though
+    # the refusal helper refreshes its per-attempt index snapshot.
+    cp -- "$src/.git/index" "$work/staged-index-original"
     export CHECKPOINT_RESOLVE_MODE=full RESULTS_RESOLVE_MODE=full
     checkpoint_observed_refusal "$work/snapshot" 'Checkpoint path could not be resolved'
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     cmp "$work/staged-snapshot-original" "$work/snapshot"
     require_absent "$RESULTS_RESOLVE_MARKER"
     printf 'checkpoint\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    cmp "$work/staged-index-original" "$src/.git/index"
+    [ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     : > "$STAGED_PREFLIGHT_TRACE"
     require_absent "$CHECKPOINT_HASH_MARKER"
     rm -- "$CHECKPOINT_RESOLVE_MARKER"
@@ -1336,6 +1341,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
     require_absent "$work/results"
     cmp "$src/.git/index" "$work/special-checkpoint-index-before"
     printf 'checkpoint\nresults\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    cmp "$work/staged-index-original" "$src/.git/index"
+    [ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     : > "$STAGED_PREFLIGHT_TRACE"
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER"
@@ -1346,6 +1353,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     printf 'checkpoint\nresults\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    cmp "$work/staged-index-original" "$src/.git/index"
+    [ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     : > "$STAGED_PREFLIGHT_TRACE"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     # Repair the hash utility itself, but refuse incorrect checkpoint bytes
@@ -1363,6 +1372,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     cmp "$work/staged-snapshot-incorrect" "$work/snapshot"
     printf 'checkpoint\nresults\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    cmp "$work/staged-index-original" "$src/.git/index"
+    [ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     : > "$STAGED_PREFLIGHT_TRACE"
     cp -- "$work/staged-snapshot-original" "$work/snapshot"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
@@ -1372,6 +1383,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     cmp "$work/staged-snapshot-original" "$work/snapshot"
     printf 'checkpoint\nresults\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    cmp "$work/staged-index-original" "$src/.git/index"
+    [ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     : > "$STAGED_PREFLIGHT_TRACE"
 )
 printf 'PASS: resolver and hash failure precedence, digest mismatch and staged same-path recovery\n'
