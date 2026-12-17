@@ -637,6 +637,9 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-file) cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-nonempty) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
+            cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT/hidden" || exit 98
+            printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-fifo) mkfifo -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-punctuation) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
@@ -1425,7 +1428,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation; do
+    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1452,6 +1455,10 @@ chmod +x "$work/combined-realpath-bin/realpath"
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Abcd-123
             STAGED_ALLOCATION_PAYLOAD=$work/allocation-sentinel-before
             export STAGED_ALLOCATION_PAYLOAD
+        elif [ "$allocation_case" = shaped-nonempty ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Full1234
+            STAGED_ALLOCATION_PAYLOAD=$work/allocation-sentinel-before
+            export STAGED_ALLOCATION_PAYLOAD
         elif [ "$allocation_case" = shaped-fifo ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Fifo1234
         fi
@@ -1460,6 +1467,9 @@ chmod +x "$work/combined-realpath-bin/realpath"
         if [ "$allocation_case" = false-success ] || [ "$allocation_case" = shaped-punctuation ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator returned an invalid path' "$work/stderr"
+        elif [ "$allocation_case" = shaped-nonempty ]; then
+            [ "$rc" -eq 1 ]
+            grep -Fxq 'Private build allocator did not return an empty directory' "$work/stderr"
         elif [ "$allocation_case" = shaped-alias ] || [ "$allocation_case" = shaped-file ] || [ "$allocation_case" = shaped-missing ] || [ "$allocation_case" = shaped-dangling ] || [ "$allocation_case" = shaped-fifo ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator did not return a real directory' "$work/stderr"
@@ -1491,6 +1501,11 @@ chmod +x "$work/combined-realpath-bin/realpath"
             shaped-punctuation)
                 cmp "$work/allocation-sentinel-before" "$STAGED_ALLOCATION_OUTPUT/sentinel"
                 rm -- "$STAGED_ALLOCATION_OUTPUT/sentinel"
+                rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
+            shaped-nonempty)
+                [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
+                cmp "$work/allocation-sentinel-before" "$STAGED_ALLOCATION_OUTPUT/hidden"
+                rm -- "$STAGED_ALLOCATION_OUTPUT/hidden"
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-fifo)
                 [ -p "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
