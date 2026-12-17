@@ -140,6 +140,12 @@ if [ -L "$build_path" ] || [ ! -d "$build_path" ]; then
     echo 'Private build allocator did not return a real directory' >&2
     exit 1
 fi
+# Do not take ownership of a populated allocator result. A constant marker
+# avoids ambiguity from filenames containing only whitespace or newlines.
+if ! entries=$(find "$build_path" -mindepth 1 -maxdepth 1 -printf x -quit) || [ -n "$entries" ]; then
+    echo 'Private build allocator did not return an empty directory' >&2
+    exit 1
+fi
 build=${build_path##*/}
 trap 'rm -rf -- "$build_path"' 0
 trap 'exit 1' HUP INT TERM
