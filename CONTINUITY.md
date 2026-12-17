@@ -1,8 +1,23 @@
 # B130 takeover continuity — Skrillex
 
-## Current development line
+## P0 update: physical Linux shell
 
-Continue from `integration/b130-ubuntu-20261217`, based on the exact requested
+The owner now explicitly authorizes the first supported physical Switch Linux
+x86-64 attempt and iteration toward an interactive shell. This supersedes the
+initial source-only task scope; working slot A, the shared IPL and rollback stay
+protected. Continue the new work on `p0/physical-linux-shell-20261217`, from
+`366337e59c799df2ec7b2c2d0fc3b1fbcde3dc68`. See
+[the P0 shell-input and execution notes](docs/physical-linux-shell.md).
+
+The first P0 source change adds a deterministic shell-initramfs builder using
+a supplied static x86-64 BusyBox. It is image preparation, not physical boot
+evidence. The initial bounded physical sample uses the unchanged current366
+runner; no decoder, replay lifetime or board ownership policy is changed here.
+Keep the original 209-byte marker input and witness `aa5d3d7` unchanged.
+
+## B130 parent development line
+
+The parent continuation is `integration/b130-ubuntu-20261217`, based on the exact requested
 `704b7117047be380b02634d2673022a04a2b4084`. The unchanged baseline is also kept on
 `handoff/b130-20261217`. The reviewable continuation is
 [PR #1656](https://github.com/Garyu-tt/skrillex/pull/1656).
@@ -15,10 +30,12 @@ This file is a navigation entry point, not a second independent work queue.
 
 ## Owner constraints
 
-The owner authorized safe source changes and supported testing. Keep working
-Switch slot A and the common IPL unchanged. Historical trial-A or deployment
-instructions do not override this explicit constraint. No physical deployment,
-reboot, SD mutation or trial activation was performed by this takeover.
+The initial B130 takeover authorized safe source changes and supported testing;
+the P0 update above is the current scope. Keep working Switch slot A and the
+common IPL unchanged. Historical trial-A or deployment instructions do not
+override this explicit constraint. The completed B130 source takeover did not
+perform physical deployment, reboot, SD mutation or trial activation. Record
+subsequent physical attempts in their own evidence.
 
 The original laptop package `B130-20261217-213655` remains unchanged. The
 continuation checkouts are isolated under `Documents/Exoboot-Skrillex-Continuation/`.

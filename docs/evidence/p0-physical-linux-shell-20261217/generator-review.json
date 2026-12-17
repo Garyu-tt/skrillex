@@ -1,0 +1,23 @@
+{
+  "findings": [],
+  "generator_test_receipt_sha256": "202021b2c466276d7be2fe825f452ac7522a5e23ed19aed5bde8edc32e93c381",
+  "note": "Approval supplied in the independent reviewer message; reviewer made no source changes.",
+  "reviewed": [
+    "PT_DYNAMIC file/load binding and DT_NULL termination",
+    "PT_INTERP and DT_NEEDED static dependency refusals",
+    "bounded ELF64 x86-64 headers and load extent",
+    "deterministic newc/gzip metadata and hashes",
+    "PID1 console and controlling-tty session/respawn semantics",
+    "fresh output directory refusal and validation-before-output",
+    "explicit unverified CPU/applet/physical scope"
+  ],
+  "reviewer": "/root/extract_requirements",
+  "reviewer_executed_guest": false,
+  "reviewer_repeated_tests": false,
+  "scope": "Independent static review of shell-initramfs builder, tests, documentation and source receipt",
+  "source_sha256": {
+    "tests/test_shell_initramfs.py": "886efbd37adb5ae7deaccef2774084497d6a68429850aec86f0bf8d2bf68031b",
+    "tools/linux/make_shell_initramfs.py": "4efcce8f7537cbcc6ba0a375ca78a491787f18dd7f4f374395f82509af28801b"
+  },
+  "verdict": "APPROVE_SOURCE"
+}

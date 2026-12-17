@@ -1,0 +1,35 @@
+{
+  "branch": "p0/physical-linux-shell-20261217",
+  "busybox_built": false,
+  "checks": [
+    "independent newc reader and gzip CRC/decompression",
+    "console/tty/null device numbers and shell/app links",
+    "input/tree/archive/output provenance hashes",
+    "repeat CLI builds across changed source names/modes/mtimes",
+    "valid static PIE without shared dependencies",
+    "wrong architecture and bounded header/segment refusals",
+    "PT_INTERP/DT_NEEDED/dynamic mapping/termination refusals",
+    "invalid input before output creation and preserved existing outputs",
+    "POSIX /init syntax without execution"
+  ],
+  "command": "python3 -B tests/test_shell_initramfs.py -v",
+  "elapsed_seconds": 0.116,
+  "environment": {
+    "python": "3.12.16",
+    "system": "Linux",
+    "zlib": "1.4"
+  },
+  "exit_code": 0,
+  "guest_executed": false,
+  "note": "Synthetic structural ELF fixtures are not a BusyBox compatibility or boot witness. No core decoder, runtime lifetime, witness or production build input changed.",
+  "physical_device_used": false,
+  "result": "PASS",
+  "scope": "shell-initramfs generator source regression only",
+  "source_base": "366337e59c799df2ec7b2c2d0fc3b1fbcde3dc68",
+  "source_sha256": {
+    "tests/test_shell_initramfs.py": "886efbd37adb5ae7deaccef2774084497d6a68429850aec86f0bf8d2bf68031b",
+    "tools/linux/make_shell_initramfs.py": "4efcce8f7537cbcc6ba0a375ca78a491787f18dd7f4f374395f82509af28801b"
+  },
+  "supplied_busybox_executed": false,
+  "tests": 7
+}
