@@ -867,6 +867,47 @@ for kind in absent dangling wrong-target directory-target; do
 done
 printf 'PASS: four checkpoint path refusals and four identical-argument retries\n'
 
+# A checkpoint hash command can emit the correct digest and still fail.
+(
+checkpoint_real_sha256sum=$(command -v sha256sum)
+mkdir "$work/checkpoint-hash-bin"
+cat > "$work/checkpoint-hash-bin/sha256sum" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 0 ]; then
+    case "$WITNESS_HASH_FAILURE" in
+        after-output) "$WITNESS_REAL_SHA256SUM" || exit $?; exit 17;;
+        silent) exit 17;;
+    esac
+fi
+exec "$WITNESS_REAL_SHA256SUM" "$@"
+SH
+chmod +x "$work/checkpoint-hash-bin/sha256sum"
+export PATH="$work/checkpoint-hash-bin:$PATH" WITNESS_REAL_SHA256SUM="$checkpoint_real_sha256sum"
+for failure in after-output silent; do
+    cp "$src/.git/index" "$work/checkpoint-hash-index-before"
+    export WITNESS_HASH_FAILURE="$failure"
+    reservation_invoke "$work/results"
+    [ "$rc" -eq 3 ]
+    grep -Fxq 'Checkpoint digest could not be read' "$work/stderr"
+    require_absent "$work/results"
+    require_absent "$reservation_marker"
+    cmp "$src/.git/index" "$work/checkpoint-hash-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    export WITNESS_HASH_FAILURE=no
+    reservation_invoke "$work/results"
+    [ "$rc" -eq 2 ]
+    [ "$(cat "$reservation_marker")" = allocation ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+    require_absent "$work/results/replay.log"
+    require_absent "$work/results/serial.log"
+    require_absent "$work/results/RESULT-SHA256SUMS"
+    cmp "$src/.git/index" "$work/checkpoint-hash-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rm -rf -- "$work/results"
+done
+)
+printf 'PASS: checkpoint hash command failures and clean retries\n'
+
 # Line-ending conversion can mask changed source bytes in a Linux checkout.
 control
 for mode in true input; do
