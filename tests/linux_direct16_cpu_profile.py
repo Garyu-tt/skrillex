@@ -2,11 +2,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check what an LD16 guest sees before spending time on a cold comparison."""
 from pathlib import Path
+import struct
 import subprocess
 import sys
 import tempfile
 
 from linux_replay_cli import image
+
+
+TSC_PER_PIT = 8
 
 
 def probe(mode, command, code, budget):
@@ -24,6 +28,48 @@ def probe(mode, command, code, budget):
     return run
 
 
+def pit_elapsed(reload_at, retired):
+    # OUT installs the count immediately before instruction k retires. The
+    # divider phase comes from reset, including across slice boundaries.
+    return retired // TSC_PER_PIT - (reload_at - 1) // TSC_PER_PIT
+
+
+def check_periodic_irq0(mode, command):
+    start = 0x1000200
+    period = 1193
+    # LIDT [RIP+0x59], remap both PICs, unmask IRQ0, program PIT mode 2.
+    setup = ((0x20, 0x11), (0xa0, 0x11), (0x21, 0x20), (0xa1, 0x28),
+             (0x21, 4), (0xa1, 2), (0x21, 1), (0xa1, 1),
+             (0x21, 0xfe), (0xa1, 0xff), (0x43, 0x34),
+             (0x40, period & 0xff), (0x40, period >> 8))
+    code = bytearray.fromhex("0f 01 1d 59 00 00 00")
+    for port, value in setup:
+        code.extend((0xb0, value, 0xe6, port))
+    # STI / HLT. After IRETQ, CLI, write Z to COM1 and halt with IF clear.
+    code.extend(bytes.fromhex("fb f4 fa ba f8 03 00 00 b0 5a ee f4"))
+    code.extend(bytes(0x310 - len(code)))
+    struct.pack_into("<HQ", code, 0x60, 0x20f, start + 0x100)
+    handler = start + 0x80
+    struct.pack_into("<HHBBHII", code, 0x100 + 16 * 0x20,
+                     handler & 0xffff, 16, 0, 0x8e, handler >> 16, 0, 0)
+
+    reload_at = 1 + 2 * len(setup)
+    halted_at = reload_at + 2
+    idle = period - pit_elapsed(reload_at, halted_at)
+    for loops in (4, 1024):
+        # MOV ECX,loops / DEC ECX / JNZ / MOV AL,EOI / OUT / IRETQ.
+        body = b"\xb9" + struct.pack("<I", loops) + bytes.fromhex("ff c9 75 fc b0 20 e6 20 48 cf")
+        code[0x80:0x80 + len(body)] = body
+        run = probe(mode, command, code, 32768)
+        retired = halted_at + (4 + 2 * loops) + 5
+        fields = {f"retired={retired}".encode(), b"calls=2", b"pit-wakes=1",
+                  b"pending-wakes=0", b"rtc-wakes=0", f"idle-ticks={idle}".encode()}
+        if run.stdout != b"Z" or not fields.issubset(run.stderr.split()):
+            raise SystemExit(f"{mode}: periodic IRQ0 loops={loops}, expected {retired} retired "
+                             f"and {idle} idle PIT ticks, COM1={run.stdout.hex()} {run.stderr!r}")
+        print(f"{mode} periodic IRQ0 loops={loops} retired={retired} idle-ticks={idle} COM1=Z")
+
+
 def check(mode, command):
     # MOV EAX,1 / CPUID / MOV EAX,EDX / MOV EDX,0x3f8 / OUT DX,AL / HLT
     code = bytes.fromhex("b8 01 00 00 00 0f a2 89 d0 ba f8 03 00 00 ee f4")
@@ -34,8 +80,7 @@ def check(mode, command):
     print(f"{mode} diagnostic CPUID.1:EDX low byte {run.stdout.hex()}")
 
     # Position PIT0 programming within, across and just beyond an 8192-step
-    # slice. OUT retires one tick after loading count 4. Read back immediately
-    # and again after ten NOPs, with IF clear so IRQ delivery cannot interfere.
+    # slice. Read mode 0 immediately and after IN, OUT and ten NOPs with IF clear.
     for reload_at in (10, 8191, 8192, 8194):
         loops, extra = divmod(reload_at - 7, 2)
         code = (b"\xb9" + loops.to_bytes(4, "little") + bytes.fromhex("ff c9 75 fc")
@@ -44,11 +89,13 @@ def check(mode, command):
                 + b"\x90" * 10 + bytes.fromhex("e4 40 ee f4"))
         run = probe(mode, command, code, 8448)
         retired = reload_at + 15
-        if (run.stdout != b"\x03\x00" or f"retired={retired}".encode() not in run.stderr.split()
+        expected = bytes(4 - pit_elapsed(reload_at, t) for t in (reload_at, reload_at + 12))
+        if (run.stdout != expected or f"retired={retired}".encode() not in run.stderr.split()
                 or f"calls={1 + (retired - 1) // 8192}".encode() not in run.stderr.split()):
-            raise SystemExit(f"{mode}: PIT reload at {reload_at}, "
+            raise SystemExit(f"{mode}: PIT reload at {reload_at}, expected {list(expected)}, "
                              f"COM1={run.stdout.hex()} {run.stderr!r}")
         print(f"{mode} PIT reload at {reload_at} reads {list(run.stdout)} retired={retired}")
+    check_periodic_irq0(mode, command)
 
 
 if __name__ == "__main__":

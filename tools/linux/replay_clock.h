@@ -16,23 +16,35 @@ typedef struct SkrLinuxReplayIdle {
     uint64_t uart_wakes;
 } SkrLinuxReplayIdle;
 
-/* One diagnostic tick per retired instruction. The cursor is local to one
- * runner call. IA32_TSC is guest-writable and cannot measure elapsed time. */
+/* The CPU advances TSC once per retired instruction. The original lab
+ * clock is 1:1, LD16 uses an 8:1 CPU-to-device ratio from reset.
+ * elapsed is local to one call, phase persists across all calls.
+ * IA32_TSC is guest-writable and cannot measure elapsed time. */
+enum { SKR_LD16_CYCLES_PER_TICK = 8 };
+_Static_assert(SKR_X64_RTC_HZ == SKR_X64_UART16550_TICK_HZ, "device clock mismatch");
 typedef struct SkrLinuxReplayClock {
     SkrX64Pit8254 *pit;
     SkrX64Pic8259 *pic;
     SkrX64Rtc *rtc;
     SkrX64Uart16550 *uart;
     uint64_t elapsed;
+    unsigned phase;
+    int divided;
 } SkrLinuxReplayClock;
 
 static inline void skr_linux_replay_sync(SkrLinuxReplayClock *clock, uint64_t retired) {
-    const uint64_t ticks = retired - clock->elapsed;
+    /* Deltas never exceed one bounded replay slice. */
+    uint64_t ticks = retired - clock->elapsed;
+    clock->elapsed = retired;
+    if (clock->divided) {
+        ticks += clock->phase;
+        clock->phase = (unsigned)(ticks % SKR_LD16_CYCLES_PER_TICK);
+        ticks /= SKR_LD16_CYCLES_PER_TICK;
+    }
     if (!ticks) return;
     (void)skr_x64_pit8254_advance(clock->pit, clock->pic, ticks);
     if (clock->rtc) skr_x64_rtc_advance(clock->rtc, clock->pic, ticks);
     if (clock->uart) skr_x64_uart16550_advance(clock->uart, ticks);
-    clock->elapsed = retired;
 }
 
 static inline int skr_linux_replay_commit_slice(
@@ -52,9 +64,12 @@ static inline void skr_linux_replay_probe_irq4(void *pic, unsigned level) {
 /* A NULL idle counter requests an observation at the call/instruction
  * limit. Never advance the live clock or raise a live IRQ in that case.
  * System commits the PIC acknowledgment and HLT exit on interrupt entry. */
-static inline int skr_linux_replay_wake(
-    SkrX64Pit8254 *pit, SkrX64Pic8259 *pic, SkrX64SystemState *state,
-    SkrLinuxReplayIdle *idle, SkrX64Rtc *rtc, SkrX64Uart16550 *uart) {
+static inline int skr_linux_replay_clock_wake(SkrLinuxReplayClock *clock,
+    SkrX64SystemState *state, SkrLinuxReplayIdle *idle) {
+    SkrX64Pit8254 *pit = clock->pit;
+    SkrX64Pic8259 *pic = clock->pic;
+    SkrX64Rtc *rtc = clock->rtc;
+    SkrX64Uart16550 *uart = clock->uart;
     if (!state->halted || state->interrupt_shadow ||
         !(state->rflags & SKR_X64_INTERRUPT_RFLAGS_IF))
         return 0;
@@ -103,7 +118,10 @@ static inline int skr_linux_replay_wake(
         /* Commit once through the original callback, never the probe's. */
         if (uart) skr_x64_uart16550_advance(uart, ticks);
         *pic = next_pic;
-        state->tsc += ticks;
+        /* An actual advance ends exactly on a peripheral edge. A queued
+         * IRQ above consumes no time and therefore preserves phase. */
+        state->tsc += clock->divided ? ticks * SKR_LD16_CYCLES_PER_TICK - clock->phase : ticks;
+        clock->phase = 0;
         idle->ticks += ticks;
         /* At a shared deadline the PIC resolves priority and masks. */
         if (ticks == serial && vector == pic->master.vector_base + SKR_X64_UART16550_COM1_IRQ)
@@ -114,6 +132,13 @@ static inline int skr_linux_replay_wake(
         return 1;
     }
     return 0;
+}
+
+static inline int skr_linux_replay_wake(
+    SkrX64Pit8254 *pit, SkrX64Pic8259 *pic, SkrX64SystemState *state,
+    SkrLinuxReplayIdle *idle, SkrX64Rtc *rtc, SkrX64Uart16550 *uart) {
+    SkrLinuxReplayClock clock = {.pit = pit, .pic = pic, .rtc = rtc, .uart = uart};
+    return skr_linux_replay_clock_wake(&clock, state, idle);
 }
 
 #endif

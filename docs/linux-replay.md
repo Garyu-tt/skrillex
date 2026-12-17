@@ -95,11 +95,24 @@ result are preserved. If no interrupt could wake it, HLT is still reported.
 Earlier logs that stopped on HLT exactly at a ceiling cannot distinguish
 these outcomes from the stop line alone. Verify serial evidence separately.
 
-The PIT, RTC and COM1 share one diagnostic tick per retired instruction.
-Before each IN or OUT, the bus advances the devices through the preceding
-instructions. A successful OUT contributes its tick to the new device state.
-The end of each bounded slice advances only the remaining ticks. In code
-without port traffic, a timer IRQ can still be delayed until the slice ends.
+The PIT, RTC and COM1 use the same 1,193,182 Hz clock. The original replay
+model advances one device tick per retired instruction. Profile16 defines
+eight TSC cycles per device tick, with one CPU cycle per retirement from
+reset. This reuses the factor from the #1523 experiment uniformly for all
+code and privilege levels. The fractional phase persists over I/O and
+runner boundaries independently of writes to IA32_TSC. The model is
+deterministic and makes no claim about host speed.
+
+With one cycle per device tick, IRQ0 at a reload of 1193 can starve
+ordinary execution when the ISR itself takes longer than 1193 instructions.
+The Profile16 clock allows 9544 instructions per period. The IRQ regression
+programs both PICs, installs an IDT entry, and exercises IRETQ after two
+different handler lengths. Interrupt masks and priority remain guest-owned.
+Before each IN or OUT, the bus applies only time already elapsed. The end of
+each slice charges the remainder. With no port traffic a timer IRQ can still
+be delayed until the end of the slice. HLT idle counters count device ticks.
+Advancing to an eligible deadline credits only the remaining CPU cycles to
+TSC and consumes the fractional phase. A pending IRQ costs no idle time.
 HLT may advance idle time to an eligible PIC interrupt within the remaining
 runner limits. Idle ticks do not consume retirement budget.
 

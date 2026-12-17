@@ -429,6 +429,45 @@ static void accounting_refusal_keeps_clock(void) {
     assert(rtc.phase == 3 && skr_x64_uart16550_deadline(&uart) == 412);
 }
 
+static void divided_clock_phase(void) {
+    for (unsigned phase = 0; phase < 8; ++phase) {
+        init_fixture(&fixture, 1, 1, 0xfe);
+        Platform *p = &fixture.platform;
+        SkrX64Rtc rtc;
+        skr_x64_rtc_init(&rtc);
+        SerialLine line = {&p->pic, 0};
+        SkrX64Uart16550 uart;
+        arm_serial(&uart, &line);
+        SkrLinuxReplayClock clock = {.pit = &p->pit, .pic = &p->pic,
+            .rtc = &rtc, .uart = &uart, .divided = 1};
+        /* Split a tick over both I/O and runner boundaries. */
+        skr_linux_replay_sync(&clock, 3);
+        SkrX64RunResult result = {.instructions = 5};
+        assert(skr_linux_replay_commit_slice(&clock, &p->retired, 64, 5, &result));
+        clock.elapsed = 0;
+        skr_linux_replay_sync(&clock, 2);
+        assert(p->pit.counter == 4 && !rtc.phase && clock.phase == 7);
+        result.instructions = 3 + phase;
+        assert(skr_linux_replay_commit_slice(&clock, &p->retired, 64, 16, &result));
+        assert(p->retired == 8 + phase && clock.phase == phase && p->pit.counter == 3);
+        assert(rtc.phase == 1 && skr_x64_uart16550_deadline(&uart) == 414);
+        fixture.state.halted = 1;
+        fixture.state.rflags |= SKR_X64_INTERRUPT_RFLAGS_IF;
+        fixture.state.tsc = UINT64_MAX - 10;
+        assert(skr_linux_replay_clock_wake(&clock, &fixture.state, NULL));
+        assert(clock.phase == phase && fixture.state.tsc == UINT64_MAX - 10);
+        assert(skr_linux_replay_clock_wake(&clock, &fixture.state, &p->idle));
+        assert(!clock.phase && fixture.state.tsc == 13 - phase);
+        assert(p->idle.ticks == 3 && p->idle.pit_wakes == 1 && rtc.phase == 4);
+        assert(skr_x64_uart16550_deadline(&uart) == 411);
+        /* Pending IRQ consumes neither a core cycle nor a fractional tick. */
+        clock.elapsed = 0;
+        skr_linux_replay_sync(&clock, phase);
+        assert(skr_linux_replay_clock_wake(&clock, &fixture.state, &p->idle));
+        assert(clock.phase == phase && fixture.state.tsc == 13 - phase && p->idle.pending_wakes == 1);
+    }
+}
+
 static void verify(SkrX64RunMode mode) {
     positive_wake(mode);
     masked_irq_does_not_spin(mode);
@@ -442,6 +481,7 @@ static void verify(SkrX64RunMode mode) {
 
 int main(void) {
     accounting_refusal_keeps_clock();
+    divided_clock_phase();
     serial_deadline_priority();
     verify(SKR_X64_RUN_REFERENCE);
     puts("AMD64 PIT0/PIC IRQ0 deterministic HLT wake: PASS");

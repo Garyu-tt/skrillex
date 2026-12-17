@@ -118,7 +118,7 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
     SkrX64RunResult result = {0};
     ReplayBus bus = {.devices = serial, .result = &result,
         .clock = {.pit = &serial->pit, .pic = &serial->pic,
-                  .rtc = &serial->rtc, .uart = &serial->uart}};
+                  .rtc = &serial->rtc, .uart = &serial->uart, .divided = profile16}};
     const SkrX64SystemConfig system = {
 #ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
         .canonical_pair = !!profile16,
@@ -184,8 +184,7 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
         }
         if (status == SKR_X64_RUN_HALTED) {
             const int room = calls < max_calls && total < budget;
-            if (!skr_linux_replay_wake(&serial->pit, &serial->pic, &state, room ? &idle : NULL,
-                                       &serial->rtc, &serial->uart))
+            if (!skr_linux_replay_clock_wake(&bus.clock, &state, room ? &idle : NULL))
                 break;
             if (room) continue;
             /* The CPU is halted, but only the replay cap prevented wakeup.
