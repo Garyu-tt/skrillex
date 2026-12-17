@@ -1887,6 +1887,43 @@ aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; do
 done
 printf 'PASS: malformed matching checkpoint tokens refused before hashing and clean retries\n'
 
+# A matching prefix alone does not establish a valid stdin hash record.
+mkdir "$work/checkpoint-record-bin"
+cat > "$work/checkpoint-record-bin/sha256sum" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 0 ]; then
+    printf 'checkpoint hash called\n' >> "$WITNESS_CHECKPOINT_STAGE"
+    if [ "$RECORD_MODE" != control ]; then
+        record=$("$WITNESS_REAL_SHA") || exit 18
+        digest=${record%% *}
+        case "$RECORD_MODE" in
+            bare) printf '%s\n' "$digest";;
+            wrong-name) printf '%s  other\n' "$digest";;
+            extra-record) printf '%s\n%s\n' "$record" "$record";;
+        esac
+        exit 0
+    fi
+fi
+exec "$WITNESS_REAL_SHA" "$@"
+SH
+chmod +x "$work/checkpoint-record-bin/sha256sum"
+for mode in bare wrong-name extra-record; do
+    rm -f -- "$work/checkpoint-record-stage"
+    cp "$src/.git/index" "$work/checkpoint-record-index"
+    PATH="$work/checkpoint-record-bin:$PATH" WITNESS_REAL_SHA="$checkpoint_stage_sha" WITNESS_CHECKPOINT_STAGE="$work/checkpoint-record-stage" RECORD_MODE="$mode" reservation_invoke "$work/results"
+    [ "$rc" -eq 3 ]
+    grep -Fxq 'Checkpoint digest mismatch' "$work/stderr"
+    [ "$(cat "$work/checkpoint-record-stage")" = 'checkpoint hash called' ]
+    require_absent "$reservation_marker"
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/checkpoint-record-index"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rm -f -- "$work/checkpoint-record-stage"
+    PATH="$work/checkpoint-record-bin:$PATH" WITNESS_REAL_SHA="$checkpoint_stage_sha" WITNESS_CHECKPOINT_STAGE="$work/checkpoint-record-stage" RECORD_MODE=control digest_control
+    [ "$(cat "$work/checkpoint-record-stage")" = 'checkpoint hash called' ]
+done
+printf 'PASS: malformed checkpoint hash records refused before reservation and clean retries\n'
+
 # Correct digest output cannot override a failing verification command.
 guest_hash_real=$(command -v sha256sum)
 mkdir "$work/guest-hash-bin"

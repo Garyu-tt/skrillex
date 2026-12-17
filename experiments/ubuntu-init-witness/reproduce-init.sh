@@ -115,8 +115,8 @@ esac
 # Hash stdin to avoid filename-dependent escaping and preserve hash-command failure.
 [ -f "$snapshot" ] || { echo 'Checkpoint must be a regular file' >&2; exit 3; }
 actual=$(sha256sum < "$snapshot") || { echo 'Checkpoint digest could not be read' >&2; exit 3; }
-actual=${actual%% *}
-[ "$expected" = "$actual" ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
+# GNU sha256sum in text mode emits exactly one stdin record: digest, two spaces, dash.
+[ "$actual" = "$expected  -" ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
 # Reserve the fresh results directory only after all input checks pass.
 # Reserve the requested leaf, not the resolved target of an existing dangling link.
 mkdir -- "$4" || { echo 'Results directory could not be reserved' >&2; exit 2; }
