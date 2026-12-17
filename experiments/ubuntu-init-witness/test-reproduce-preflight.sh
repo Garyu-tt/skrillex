@@ -26,7 +26,7 @@ printf 'snapshot\n' > "$work/snapshot"
 sha256sum "$work/snapshot" > "$src/evidence/CHECKPOINT-SHA256SUMS"
 printf 'ignored.o\n' > "$src/.gitignore"
 printf 'original\n' > "$src/tracked"
-printf 'ifneq ($(origin CC),default)\n$(error inherited CC selection)\nendif\nifneq ($(MAKELEVEL),0)\n$(error inherited recursive make state)\nendif\nifneq ($(findstring SYNTHETIC_OVERRIDE,$(MAKEOVERRIDES)),)\n$(error inherited MAKEOVERRIDES)\nendif\nifneq ($(strip $(CPPFLAGS) $(LDFLAGS) $(CPATH) $(C_INCLUDE_PATH) $(GCC_EXEC_PREFIX) $(COMPILER_PATH) $(LIBRARY_PATH) $(GCC_COMPARE_DEBUG) $(LD_RUN_PATH) $(GNUTARGET) $(DEPENDENCIES_OUTPUT) $(SUNPRO_DEPENDENCIES)),)\n$(error inherited compiler or linker flags)\nendif\n$(BUILD_DIR)/linux-replay:\n\t@echo PREFLIGHT_REACHED_MAKE\n\t@false\n' > "$src/Makefile"
+printf 'ifneq ($(origin CC),default)\n$(error inherited CC selection)\nendif\nifneq ($(origin CFLAGS),command line)\n$(error CFLAGS not pinned by command line)\nendif\nifneq ($(findstring SYNTHETIC_BAD_CFLAGS,$(CFLAGS)),)\n$(error inherited CFLAGS)\nendif\nifneq ($(origin BUILD_DIR),command line)\n$(error BUILD_DIR not pinned by command line)\nendif\nifeq ($(filter .witness-build.%%,$(BUILD_DIR)),)\n$(error nonprivate BUILD_DIR)\nendif\nifneq ($(MAKELEVEL),0)\n$(error inherited recursive make state)\nendif\nifneq ($(findstring SYNTHETIC_OVERRIDE,$(MAKEOVERRIDES)),)\n$(error inherited MAKEOVERRIDES)\nendif\nifneq ($(strip $(CPPFLAGS) $(LDFLAGS) $(CPATH) $(C_INCLUDE_PATH) $(GCC_EXEC_PREFIX) $(COMPILER_PATH) $(LIBRARY_PATH) $(GCC_COMPARE_DEBUG) $(LD_RUN_PATH) $(GNUTARGET) $(DEPENDENCIES_OUTPUT) $(SUNPRO_DEPENDENCIES)),)\n$(error inherited compiler or linker flags)\nendif\n$(BUILD_DIR)/linux-replay:\n\t@echo PREFLIGHT_REACHED_MAKE\n\t@false\n' > "$src/Makefile"
 ln -s tracked "$src/link"
 git -C "$src" init -q
 git -C "$src" add .
@@ -1757,13 +1757,13 @@ printf 'PASS: eight unresolved directory refusals and eight identical-argument r
 # makefiles must not suppress the real recipe, and private build dirs are removed.
 printf '$(error unexpected inherited makefile)\n' > "$work/foreign.mk"
 control
-for assignment in MAKEFLAGS=-n MAKEFLAGS=-t MAKEFLAGS=-q MFLAGS=-n GNUMAKEFLAGS=-n GNUMAKEFLAGS=-t GNUMAKEFLAGS=-q MAKEOVERRIDES=SYNTHETIC_OVERRIDE "MAKEFILES=$work/foreign.mk" MAKELEVEL=1 MAKELEVEL=9 'CC=false' 'CPPFLAGS=-include missing-witness-header' 'LDFLAGS=-Wl,--missing-witness-link-option' "CPATH=$work/ambient headers" "C_INCLUDE_PATH=$work/ambient headers" "GCC_EXEC_PREFIX=$work/ambient tools/" "COMPILER_PATH=$work/ambient tools" "LIBRARY_PATH=$work/ambient libraries" "LD_RUN_PATH=$work/ambient runtime libraries" GNUTARGET=not-a-bfd-target GCC_COMPARE_DEBUG=-fnot-a-real-option "DEPENDENCIES_OUTPUT=$work/ambient-deps" "SUNPRO_DEPENDENCIES=$work/ambient-deps"; do
+for assignment in MAKEFLAGS=-n MAKEFLAGS=-t MAKEFLAGS=-q MFLAGS=-n GNUMAKEFLAGS=-n GNUMAKEFLAGS=-t GNUMAKEFLAGS=-q MAKEOVERRIDES=SYNTHETIC_OVERRIDE "MAKEFILES=$work/foreign.mk" MAKELEVEL=1 MAKELEVEL=9 'CC=false' 'CFLAGS=SYNTHETIC_BAD_CFLAGS' "BUILD_DIR=$work/ambient-build" 'CPPFLAGS=-include missing-witness-header' 'LDFLAGS=-Wl,--missing-witness-link-option' "CPATH=$work/ambient headers" "C_INCLUDE_PATH=$work/ambient headers" "GCC_EXEC_PREFIX=$work/ambient tools/" "COMPILER_PATH=$work/ambient tools" "LIBRARY_PATH=$work/ambient libraries" "LD_RUN_PATH=$work/ambient runtime libraries" GNUTARGET=not-a-bfd-target GCC_COMPARE_DEBUG=-fnot-a-real-option "DEPENDENCIES_OUTPUT=$work/ambient-deps" "SUNPRO_DEPENDENCIES=$work/ambient-deps"; do
     (export "$assignment"; control)
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     control
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
 done
-printf 'PASS: twenty-four inherited Make or build environment overrides ignored and twenty-five clean controls\n'
+printf 'PASS: twenty-six inherited Make or build environment overrides ignored and twenty-seven clean controls\n'
 
 # Ignore-errors mode can run the recipe yet report success. Refusal must
 # occur at the build, not later when the missing replay artifact is checked.
