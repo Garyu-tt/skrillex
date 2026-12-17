@@ -1354,6 +1354,31 @@ cmp "$work/snapshot" "$target"
 [ "$(readlink "$dir_root/inner/hop" && printf .)" = "$(printf '../data/%s\n.' "$dir_name")" ]
 printf 'PASS: relative newline directory checkpoint refusal and identical-path repair\n'
 
+# A relative symlink through a regular file cannot resolve its child.
+# Repair only the obstructing component and retry the identical checkpoint.
+mkdir -p "$work/checkpoint-enotdir/inner"
+enotdir_root=$work/checkpoint-enotdir
+printf 'keep\n' > "$enotdir_root/blocked"
+checkpoint=$enotdir_root/entry
+ln -s inner/hop "$checkpoint"
+ln -s ../blocked/snapshot "$enotdir_root/inner/hop"
+rm -f -- "$work/checkpoint-hash-marker"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint path could not be resolved'
+require_absent "$work/checkpoint-hash-marker"
+[ "$(cat "$enotdir_root/blocked")" = keep ]
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$enotdir_root/inner/hop")" = ../blocked/snapshot ]
+mv -- "$enotdir_root/blocked" "$enotdir_root/saved"
+mkdir "$enotdir_root/blocked"
+cp -- "$work/snapshot" "$enotdir_root/blocked/snapshot"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
+[ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+[ "$(cat "$enotdir_root/saved")" = keep ]
+cmp "$work/snapshot" "$enotdir_root/blocked/snapshot"
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$enotdir_root/inner/hop")" = ../blocked/snapshot ]
+printf 'PASS: relative checkpoint non-directory component refusal and retry\n'
+
 # Directory checkpoint aliases must fail before output creation and preserve the target.
 for kind in direct chain; do
     target=$work/checkpoint-dir-target-$kind
