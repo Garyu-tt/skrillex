@@ -1129,14 +1129,7 @@ for input in bzImage initramfs.gz; do
             directory) mkdir "$inputs/$input";;
             linked-fifo) mkfifo "$work/target-$input"; ln -s "$work/target-$input" "$inputs/$input";;
         esac
-        cp "$src/.git/index" "$work/type-index-before"
-        rc=0
-        timeout 10 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
-        [ "$rc" -eq 3 ]
-        grep -Fxq "Input must be a regular file: $input" "$work/stderr"
-        require_absent "$work/results"
-        cmp "$src/.git/index" "$work/type-index-before"
-        for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+        checkpoint_observed_refusal "$work/snapshot" "Input must be a regular file: $input"
         case "$kind" in
             fifo) [ -p "$inputs/$input" ]; rm -- "$inputs/$input";;
             directory) [ -d "$inputs/$input" ]; rmdir "$inputs/$input";;
@@ -1144,12 +1137,13 @@ for input in bzImage initramfs.gz; do
             linked-fifo) [ -L "$inputs/$input" ]; [ -p "$work/target-$input" ]; rm -- "$inputs/$input" "$work/target-$input";;
         esac
         cp -- "$work/original-$input" "$inputs/$input"
-        control
+        checkpoint_observed_control "$work/snapshot"
         cmp "$work/original-$input" "$inputs/$input"
         rm -- "$inputs/$input"
     done
     ln -s "$work/original-$input" "$inputs/$input"
-    control
+    cp "$src/.git/index" "$work/special-checkpoint-index-before"
+    checkpoint_observed_control "$work/snapshot"
     [ -L "$inputs/$input" ]
     rm -- "$inputs/$input"
     mv -- "$work/original-$input" "$inputs/$input"
@@ -1169,14 +1163,7 @@ for input in bzImage initramfs.gz; do
             directory) mkdir "$target"; printf 'keep\n' > "$target/sentinel";;
             loop) ln -s "$alias" "$target";;
         esac
-        cp "$src/.git/index" "$work/type-index-before"
-        rc=0
-        timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
-        [ "$rc" -eq 3 ]
-        grep -Fxq "Input must be a regular file: $input" "$work/stderr"
-        require_absent "$work/results"
-        cmp "$src/.git/index" "$work/type-index-before"
-        for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+        checkpoint_observed_refusal "$work/snapshot" "Input must be a regular file: $input"
         [ -L "$alias" ]
         [ "$(readlink "$alias")" = "$target" ]
         case "$kind" in
@@ -1185,7 +1172,7 @@ for input in bzImage initramfs.gz; do
             loop) [ -L "$target" ]; [ "$(readlink "$target")" = "$alias" ]; rm -- "$target";;
         esac
         cp -- "$original" "$target"
-        control
+        checkpoint_observed_control "$work/snapshot"
         cmp "$original" "$target"
         [ "$(readlink "$alias")" = "$target" ]
         rm -- "$target"
