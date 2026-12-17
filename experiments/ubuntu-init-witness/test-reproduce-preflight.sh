@@ -2855,7 +2855,19 @@ printf 'PASS: thirty-four rejected synthetic replays (including twenty-five mani
     cp "$source/replay-fixture.sh" "$source/replay-alias/linux-replay"
     # A stat failure must not be trusted even when stdout contains the expected count.
     mkdir "$lifecycle/stat-bin"
-    printf '%s\n' '#!/bin/sh' 'printf "%s\n" "${ARTIFACT_LINK_COUNT-1}"' 'exit "${ARTIFACT_STAT_RC-9}"' > "$lifecycle/stat-bin/stat"
+    real_stat=$(command -v stat)
+    cat > "$lifecycle/stat-bin/stat" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 4 ] && [ "$1" = -c ] && [ "$2" = %h ] && [ "$3" = -- ]; then
+    case "$4" in
+        "$ARTIFACT_SOURCE"/.witness-build.*/linux-replay)
+            printf '%s\n' "$4" >> "$ARTIFACT_STAT_TRACE"
+            printf '%s\n' "${ARTIFACT_LINK_COUNT-1}"
+            exit "${ARTIFACT_STAT_RC-9}";;
+    esac
+fi
+exec "$ARTIFACT_REAL_STAT" "$@"
+SH
     chmod +x "$lifecycle/stat-bin/stat"
     for artifact in missing nonexec directory fifo missing-interpreter dangling linked-executable hardlinked-executable empty-executable stat-error stat-empty stat-multiple stat-malformed directory-alias recovery; do
         printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
@@ -2890,7 +2902,9 @@ printf 'PASS: thirty-four rejected synthetic replays (including twenty-five mani
         fi
         cmp "$source/.git/index" "$lifecycle/artifact-index-before"
         rc=0
+        : > "$lifecycle/artifact-stat.trace"
         (
+            export ARTIFACT_SOURCE="$source" ARTIFACT_REAL_STAT="$real_stat" ARTIFACT_STAT_TRACE="$lifecycle/artifact-stat.trace"
             case "$artifact" in
                 stat-error) export PATH="$lifecycle/stat-bin:$PATH";;
                 stat-empty) export ARTIFACT_LINK_COUNT='' ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
@@ -2929,6 +2943,11 @@ printf 'PASS: thirty-four rejected synthetic replays (including twenty-five mani
                 if [ "$artifact" = linked-executable ]; then
                     grep -Fxq 'Replay build artifact must not be a symbolic link' "$result/replay.log"
                 fi
+                case "$artifact" in stat-*)
+                    [ "$(wc -l < "$lifecycle/artifact-stat.trace")" -eq 1 ]
+                    IFS= read -r probed < "$lifecycle/artifact-stat.trace"
+                    case "$probed" in "$source"/.witness-build.*/linux-replay) ;; *) exit 1;; esac;;
+                esac
                 case "$artifact" in hardlinked-executable|stat-*)
                     grep -Fxq 'Replay build artifact must have exactly one hard link' "$result/replay.log"
                     [ "$(stat -c %h -- "$source/replay-fixture.sh")" = 1 ];;
