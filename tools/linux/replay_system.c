@@ -102,6 +102,9 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
     if (skr_x64_lapic_map(&serial->lapic, machine, SKR_X64_LAPIC_BASE) != SKR_MACHINE_OK)
         return 0;
     const SkrX64SystemConfig system = {
+#ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
+        .canonical_pair = !!profile16,
+#endif
         .idt = {.cs = 16, .ss = 24, .gdtr_base = profile16 ? SKR_LINUX_DIRECT16_GDT : GDT,
                 .gdtr_limit = 31, .gdtr_loaded = 1},
         .lapic = &serial->lapic, .port_io = ports, .port_io_context = serial,
@@ -173,6 +176,11 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
                 continue;
             break; /* No demonstrated progress; do not spin. */
         }
+        /* A paired system never needs to retry an invalid fetch. Only
+         * the original single-window runner may signal a window exit. */
+#ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
+        if (system.canonical_pair && status == SKR_X64_RUN_INVALID_PC) break;
+#endif
         if (status == SKR_X64_RUN_INVALID_PC && canonical(state.rip) &&
             ((state.rip >> 63) != (start >> 63)) && result.instructions &&
             ++transitions <= 64) continue;

@@ -204,6 +204,11 @@ typedef struct SkrX64SystemConfig {
     /* Optional sole delivery source. It may coexist with mapped LAPIC MMIO,
      * but overrides LAPIC polling and permits lapic to be NULL. */
     const SkrX64InterruptSource *interrupt_source;
+#ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
+    /* Only for full 48-bit system spans. Allow execution in the other
+     * canonical half under exactly the same fetch and paging checks. */
+    unsigned canonical_pair;
+#endif
 #ifdef SKR_LINUX_DIRECT_PROGRESS
     SkrX64ProgressObserver progress_observer;
     void *progress_context;

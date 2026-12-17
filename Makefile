@@ -182,8 +182,9 @@ $(BUILD_DIR)/exodus-alu-matrix: tests/exodus_alu_matrix.c $(SYSTEM_MATRIX) | $(B
 $(BUILD_DIR)/replay-disk: tests/replay_disk.c $(REPLAY_DISK) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+LD16_WINDOW_FLAGS = -DSKR_X64_SYSTEM_CANONICAL_PAIR
 $(BUILD_DIR)/linux-replay: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_WINDOW_FLAGS) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 check-linux-replay: $(BUILD_DIR)/linux-replay $(BUILD_DIR)/linux-replay-budget
 	"$(BUILD_DIR)/linux-replay-budget"
@@ -205,7 +206,7 @@ $(BUILD_DIR)/linux-direct16-layout: tests/linux_direct16_layout_regression.c \
 		$(LINUX_DIRECT16_LAYOUT_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-LD16_DIAGNOSTIC_FLAGS = -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87
+LD16_DIAGNOSTIC_FLAGS = $(LD16_WINDOW_FLAGS) -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87
 LD16_NATIVE_FLAGS = -Isource -Itools/linux -D_GNU_SOURCE -include tests/x64_native_fixed_cache_config.h \
 	$(LD16_DIAGNOSTIC_FLAGS) \
 	-mcpu=cortex-a57 -mno-outline-atomics -ffunction-sections -fdata-sections
@@ -259,7 +260,14 @@ $(BUILD_DIR)/ld16-high-map: tests/linux_direct16_high_map_regression.c \
 		tools/exoboot/linux_direct_cache_mmu.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
 
-.PHONY: check-linux-direct16-session check-linux-direct16-cpu check-linux-direct16-storage
+.PHONY: check-linux-direct16-session check-linux-direct16-cpu check-linux-direct16-storage check-linux-direct16-windows
+check-linux-direct16-windows: $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/aarch64/ld16-fixed-replay \
+		$(BUILD_DIR)/x64-system-syscall $(BUILD_DIR)/aarch64/x64-system-syscall
+	"$(BUILD_DIR)/x64-system-syscall"
+	$(QEMU_AARCH64) -cpu cortex-a57 "$(BUILD_DIR)/aarch64/x64-system-syscall"
+	$(PYTHON) -B tests/linux_direct16_windows.py reference "$(BUILD_DIR)/ld16-reference"
+	$(PYTHON) -B tests/linux_direct16_windows.py native $(QEMU_AARCH64) -cpu cortex-a57 "$(BUILD_DIR)/aarch64/ld16-fixed-replay"
+
 check-linux-direct16-storage: $(BUILD_DIR)/ld16-storage $(BUILD_DIR)/aarch64/ld16-storage-peer \
 		$(BUILD_DIR)/ld16-reference $(BUILD_DIR)/aarch64/ld16-fixed-replay
 	"$(BUILD_DIR)/ld16-storage"
@@ -402,7 +410,7 @@ $(BUILD_DIR)/x64-syscall: tests/x64_syscall_regression.c $(X64_SYSCALL) $(HEADER
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-system-syscall: tests/x64_system_syscall_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_WINDOW_FLAGS) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-system-fs-gs: tests/x64_system_fs_gs_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -615,7 +623,7 @@ $(BUILD_DIR)/aarch64/replay-disk: tests/replay_disk.c $(REPLAY_DISK) $(X64_TEST)
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/linux-replay: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)/aarch64
-	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_WINDOW_FLAGS) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 check-linux-replay-aarch64: $(BUILD_DIR)/aarch64/linux-replay $(BUILD_DIR)/aarch64/linux-replay-budget
 	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/linux-replay-budget"
@@ -783,7 +791,7 @@ $(BUILD_DIR)/aarch64/x64-syscall: tests/x64_syscall_regression.c $(X64_SYSCALL) 
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-syscall: tests/x64_system_syscall_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
-	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_WINDOW_FLAGS) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-fs-gs: tests/x64_system_fs_gs_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"

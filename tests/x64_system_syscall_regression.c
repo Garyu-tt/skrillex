@@ -410,11 +410,63 @@ static void verify_invalid_syscalls_and_msrs(SkrX64RunMode mode) {
     verify_msrs(&state);
 }
 
+#ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
+static void verify_paired_syscalls(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64SystemState state = initial_state();
+    SkrX64RunResult result;
+    const size_t half = (size_t)(UINT64_C(1) << 47);
+    const uint64_t alias = UINT64_C(0xffffff8000000000) |
+                           (LSTAR_VALUE & ((UINT64_C(1) << 39) - 1));
+    /* Install a supervisor-only alias for the existing handler. The
+     * original user mapping and the SYSRETQ address stay in low memory. */
+    write64(&fixture.machine, TABLE_PA + index_offset(alias, 39),
+            (TABLE_PA + PAGE_SIZE) | PTE_PRESENT);
+    fixture.user[USER_RESUME] = 0xeb;
+    fixture.user[USER_RESUME + 1] = 0xfc; /* JMP back to SYSCALL */
+    assert(run(&fixture, &state, fixture.kernel.setup_instructions + 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(state.rip == USER_VA && (state.cs & 3) == 3);
+    state.syscall.lstar = alias;
+    SkrX64SystemConfig config = {.lapic = &fixture.lapic, .canonical_pair = 1};
+    const SkrX64SystemState before = state;
+    assert(skr_x64_run_system(&fixture.machine, &paging, &config, 0, PAGE_SIZE,
+                              &state, 4, mode, &result) == SKR_X64_RUN_INVALID_ARGUMENT);
+    verify_unchanged(&before, &state);
+    config.canonical_pair = 0;
+    assert(skr_x64_run_system(&fixture.machine, &paging, &config, 0, half,
+                              &state, 4, mode, &result) == SKR_X64_RUN_INVALID_PC);
+    assert(state.rip == alias && result.instructions == 1);
+    config.canonical_pair = 1;
+    state = before;
+    const size_t cycles = 128;
+    assert(skr_x64_run_system(&fixture.machine, &paging, &config, 0, half,
+                              &state, cycles * 6, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == cycles * 6 && result.syscall_entries == cycles &&
+           result.syscall_returns == cycles && state.rip == USER_VA &&
+           state.cs == RETURN_CS && state.ss == RETURN_SS && state.registers[15] == KERNEL_MARK);
+    write64(&fixture.machine, leaf_address(KERNEL_VA), KERNEL_PA | PTE_PRESENT | PTE_NX);
+    SkrX64RunStatus status = skr_x64_run_system(&fixture.machine, &paging, &config, 0,
+                                              half, &state, 6, mode, &result);
+    assert(status != SKR_X64_RUN_BUDGET_EXHAUSTED && result.instructions == 1 &&
+           result.syscall_entries == 1 && !result.syscall_returns && state.rip == alias &&
+           result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+    puts("128 paired user/kernel SYSCALL and SYSRETQ round trips, budget and NX: PASS");
+}
+#endif
+
 int main(void) {
+#ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
+    verify_paired_syscalls(SKR_X64_RUN_REFERENCE);
+#endif
     verify_round_trip(SKR_X64_RUN_REFERENCE);
     verify_invalid_syscalls_and_msrs(SKR_X64_RUN_REFERENCE);
     puts("AMD64 system -> USIR -> guest WRMSR, SYSCALL and SYSRETQ: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
+#ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
+        verify_paired_syscalls(SKR_X64_RUN_NATIVE);
+#endif
         verify_round_trip(SKR_X64_RUN_NATIVE);
         verify_invalid_syscalls_and_msrs(SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> guest WRMSR, SYSCALL and SYSRETQ: PASS");

@@ -14,6 +14,15 @@ an older Linux Direct command to load it.
   PIT/RTC time and serial I/O for both hosted replay and the native guest
   session. A session retains its translation cache across calls. Memory
   permissions and guest instruction bytes are still checked on reuse.
+* Profile16 selects both canonical halves in the paged system runner.
+  Build every translation unit of this variant with
+  `SKR_X64_SYSTEM_CANONICAL_PAIR` because the opt-in field is part of the
+  system configuration. Only a complete 2^47-byte half may opt in.
+  Each fetch uses its full linear address and is clipped to the end of
+  its own window. Noncanonical targets, missing pages and NX still fault.
+  This removes an artificial exit at the 65th low/high transition.
+  The original single-window contract, instruction budgets and call
+  budgets remain in force for their respective callers.
 * `tools/exoboot/linux_direct16_session.c` takes validated backing views.
   It clears all banks, populates them and runs guest code. A terminal HLT
   alone cannot establish a userspace witness. The runtime has no guest
@@ -66,6 +75,7 @@ d=build/ld16-a57
 make BUILD_DIR="$d" check-linux-direct16 check-linux-replay
 make BUILD_DIR="$d" check-linux-direct16-session linux-direct16-runtime
 make BUILD_DIR="$d" check-linux-direct16-cpu
+make BUILD_DIR="$d" check-linux-direct16-windows
 sh tests/check_x64_native_fixed_cache.sh
 FIXED_CACHE_ASSOC=1 sh tests/check_x64_native_fixed_cache.sh
 ```
@@ -76,6 +86,12 @@ bank with DS BTS and LOCK BTR. It tests CF, then reads the actual command line
 and initrd through the boot parameters, transmits `cI` and halts. Expect 13
 retired instructions, one call and two bytes. No EL3 state or STOP is
 synthesized by this test.
+
+The window regression uses a supervisor alias to cross the boundary
+192 times in one slice. It also checks the exact 134-instruction budget,
+the canonical hole and an unmapped upper PML4 entry. A separate test
+uses a ring-3 loop and a ring-0 handler for 128 SYSCALL/SYSRETQ pairs,
+then checks a prohibited instruction fetch after setting NX.
 
 The optional two-way variant is from the Profile15 experiment at
 `ba6b7be1`. It uses the same arena and the same 128 slots in 64 sets.
@@ -122,10 +138,10 @@ No snapshot, resume or late timer override is used.
 d=build/ld16-a57
 make BUILD_DIR="$d" check-linux-direct16-cpu
 "$d/ld16-reference" "$kernel" "$initrd" 1536 3200000000 reference \
-  --profile16 --progress=25000000 >"$d/serial.log" 2>"$d/replay.log"
+  --profile16 --progress=25000000 >"$d/reference-serial.log" 2>"$d/reference-replay.log"
 qemu-aarch64 -cpu cortex-a57 "$d/aarch64/ld16-fixed-replay" \
   "$kernel" "$initrd" 1536 3200000000 native --profile16 --progress=25000000 \
-  >"$d/serial.log" 2>"$d/replay.log"
+  >"$d/native-serial.log" 2>"$d/native-replay.log"
 ```
 
 The dedicated reference and A57 binaries share the partial x87 diagnostic

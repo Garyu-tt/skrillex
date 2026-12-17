@@ -2116,6 +2116,13 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     if ((!code && !space->paging) || !canonical_span(code_start, code_size) ||
         !instruction_budget)
         return SKR_X64_RUN_INVALID_ARGUMENT;
+#ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
+    const int paired = space->system && space->system->canonical_pair;
+    if (paired && (space->system->canonical_pair != 1 || !space->paging ||
+                   code_size != (UINT64_C(1) << 47) ||
+                   (code_start && code_start != UINT64_C(0xffff800000000000))))
+        return SKR_X64_RUN_INVALID_ARGUMENT;
+#endif
 #ifdef SKR_X64_REFERENCE_ONLY
     if (mode != SKR_X64_RUN_REFERENCE) return SKR_X64_RUN_INVALID_ARGUMENT;
 #else
@@ -2301,6 +2308,13 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             active_space.cpl = cpu.idt.cs & 3u;
         }
         uint64_t pc = result->guest_pc;
+#ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
+        /* Select the window before calculating the decode limit. Keep
+         * the complete linear PC for fetch, translation and cache keys.
+         * The hole between the windows fails the normal range check. */
+        if (paired)
+            code_start = pc >> 63 ? UINT64_C(0xffff800000000000) : 0;
+#endif
         if (pc < code_start || pc - code_start >= code_size) {
             status = SKR_X64_RUN_INVALID_PC;
             goto finish;
