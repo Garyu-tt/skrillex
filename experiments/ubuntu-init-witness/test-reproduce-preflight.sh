@@ -637,6 +637,12 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-file) cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-find-failure) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
+            printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-newline) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
+            name=$(printf '\n.'); name=${name%.}
+            cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT/$name" || exit 98
+            printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-nonempty) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
             cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT/hidden" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
@@ -656,6 +662,15 @@ fi
 exec "$WITNESS_REAL_MKTEMP" "$@"
 SH
 chmod +x "$work/reservation-bin/mktemp"
+reservation_real_find=$(command -v find)
+cat > "$work/reservation-bin/find" <<'SH'
+#!/bin/sh
+if [ "${STAGED_ALLOCATION_FAIL:-}" = shaped-find-failure ] && [ "$1" = "$STAGED_ALLOCATION_OUTPUT" ]; then
+    exit 9
+fi
+exec "$WITNESS_REAL_FIND" "$@"
+SH
+chmod +x "$work/reservation-bin/find"
 # Observe the results leaf reservation separately from the private build.
 reservation_real_mkdir=$(command -v mkdir)
 cat > "$work/reservation-bin/mkdir" <<'SH'
@@ -670,7 +685,7 @@ reservation_marker=$work/reservation-allocation
 reservation_invoke() {
     rm -f -- "$reservation_marker"
     rc=0
-    PATH="$work/reservation-bin:$PATH" WITNESS_BUILD_TEMPLATE="$src/.witness-build.XXXXXXXX" WITNESS_RESERVATION_MARKER="$reservation_marker" WITNESS_REAL_MKTEMP="$reservation_real_mktemp" WITNESS_REAL_MKDIR="$reservation_real_mkdir" WITNESS_RESULTS_LEAF="$1" timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "${2:-$work/snapshot}" "$1" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    PATH="$work/reservation-bin:$PATH" WITNESS_BUILD_TEMPLATE="$src/.witness-build.XXXXXXXX" WITNESS_RESERVATION_MARKER="$reservation_marker" WITNESS_REAL_MKTEMP="$reservation_real_mktemp" WITNESS_REAL_FIND="$reservation_real_find" WITNESS_REAL_MKDIR="$reservation_real_mkdir" WITNESS_RESULTS_LEAF="$1" timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "${2:-$work/snapshot}" "$1" > "$work/stdout" 2> "$work/stderr" || rc=$?
 }
 # Reject direct and symlinked results inside the pinned source without touching it.
 ln -s "$src" "$work/source-alias"
@@ -1428,7 +1443,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty; do
+    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty shaped-newline shaped-find-failure; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1455,6 +1470,12 @@ chmod +x "$work/combined-realpath-bin/realpath"
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Abcd-123
             STAGED_ALLOCATION_PAYLOAD=$work/allocation-sentinel-before
             export STAGED_ALLOCATION_PAYLOAD
+        elif [ "$allocation_case" = shaped-find-failure ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Find1234
+        elif [ "$allocation_case" = shaped-newline ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Line1234
+            STAGED_ALLOCATION_PAYLOAD=$work/allocation-sentinel-before
+            export STAGED_ALLOCATION_PAYLOAD
         elif [ "$allocation_case" = shaped-nonempty ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Full1234
             STAGED_ALLOCATION_PAYLOAD=$work/allocation-sentinel-before
@@ -1467,7 +1488,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
         if [ "$allocation_case" = false-success ] || [ "$allocation_case" = shaped-punctuation ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator returned an invalid path' "$work/stderr"
-        elif [ "$allocation_case" = shaped-nonempty ]; then
+        elif [ "$allocation_case" = shaped-nonempty ] || [ "$allocation_case" = shaped-newline ] || [ "$allocation_case" = shaped-find-failure ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator did not return an empty directory' "$work/stderr"
         elif [ "$allocation_case" = shaped-alias ] || [ "$allocation_case" = shaped-file ] || [ "$allocation_case" = shaped-missing ] || [ "$allocation_case" = shaped-dangling ] || [ "$allocation_case" = shaped-fifo ]; then
@@ -1501,6 +1522,15 @@ chmod +x "$work/combined-realpath-bin/realpath"
             shaped-punctuation)
                 cmp "$work/allocation-sentinel-before" "$STAGED_ALLOCATION_OUTPUT/sentinel"
                 rm -- "$STAGED_ALLOCATION_OUTPUT/sentinel"
+                rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
+            shaped-find-failure)
+                [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
+                rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
+            shaped-newline)
+                [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
+                name=$(printf '\n.'); name=${name%.}
+                cmp "$work/allocation-sentinel-before" "$STAGED_ALLOCATION_OUTPUT/$name"
+                rm -- "$STAGED_ALLOCATION_OUTPUT/$name"
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-nonempty)
                 [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
