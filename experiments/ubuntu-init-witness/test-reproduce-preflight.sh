@@ -532,7 +532,7 @@ reservation_marker=$work/reservation-allocation
 reservation_invoke() {
     rm -f -- "$reservation_marker"
     rc=0
-    PATH="$work/reservation-bin:$PATH" WITNESS_BUILD_TEMPLATE="$src/.witness-build.XXXXXXXX" WITNESS_RESERVATION_MARKER="$reservation_marker" WITNESS_REAL_MKTEMP="$reservation_real_mktemp" timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$1" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    PATH="$work/reservation-bin:$PATH" WITNESS_BUILD_TEMPLATE="$src/.witness-build.XXXXXXXX" WITNESS_RESERVATION_MARKER="$reservation_marker" WITNESS_REAL_MKTEMP="$reservation_real_mktemp" timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "${2:-$work/snapshot}" "$1" > "$work/stdout" 2> "$work/stderr" || rc=$?
 }
 # Reject direct and symlinked results inside the pinned source without touching it.
 ln -s "$src" "$work/source-alias"
@@ -806,18 +806,30 @@ for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
         wrong-checkpoint) checkpoint=$work/retry-wrong; printf 'wrong\n' > "$checkpoint";;
         directory-checkpoint) checkpoint=$work/retry-checkpoint-dir; mkdir "$checkpoint";;
     esac
-    invoke "$src" "$checkpoint"
-    [ "$rc" -ne 0 ]
-    [ ! -e "$work/results" ]
+    cp "$src/.git/index" "$work/input-refusal-index-before"
+    reservation_invoke "$work/results" "$checkpoint"
+    require_absent "$reservation_marker"
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/input-refusal-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     case "$kind" in
-        wrong-input) [ "$(cat "$inputs/bzImage")" = wrong ];;
-        missing-input) [ ! -e "$inputs/bzImage" ];;
-        wrong-checkpoint) [ "$(cat "$checkpoint")" = wrong ];;
-        directory-checkpoint) [ -d "$checkpoint" ];;
+        wrong-input) [ "$rc" -eq 1 ]; [ "$(cat "$inputs/bzImage")" = wrong ];;
+        missing-input) [ "$rc" -eq 3 ]; [ ! -e "$inputs/bzImage" ];;
+        wrong-checkpoint) [ "$rc" -eq 3 ]; [ "$(cat "$checkpoint")" = wrong ];;
+        directory-checkpoint) [ "$rc" -eq 3 ]; [ -d "$checkpoint" ];;
     esac
     printf 'fixture\n' > "$inputs/bzImage"
     # No removal or recreation of the requested results path before retry.
-    control
+    reservation_invoke "$work/results"
+    [ "$rc" -eq 2 ]
+    [ "$(cat "$reservation_marker")" = allocation ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+    require_absent "$work/results/replay.log"
+    require_absent "$work/results/serial.log"
+    require_absent "$work/results/RESULT-SHA256SUMS"
+    cmp "$src/.git/index" "$work/input-refusal-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rm -rf -- "$work/results"
 done
 printf 'PASS: four input refusals without output creation and four same-path retries\n'
 
