@@ -1368,6 +1368,8 @@ cat > "$work/checkpoint-awk-bin/awk" <<'SH'
 #!/bin/sh
 case "${2-}" in
     */evidence/CHECKPOINT-SHA256SUMS)
+        printf 'manifest called\n' >> "$WITNESS_MANIFEST_MARKER"
+        if [ "$WITNESS_AWK_MODE" = control ]; then exec "$WITNESS_REAL_AWK" "$@"; fi
         if [ "$WITNESS_AWK_MODE" = partial ]; then "$WITNESS_REAL_AWK" "$@" || exit 18; fi
         echo 'synthetic checkpoint manifest read failure' >&2
         exit 17
@@ -1376,20 +1378,35 @@ esac
 exec "$WITNESS_REAL_AWK" "$@"
 SH
 chmod +x "$work/checkpoint-awk-bin/awk"
+checkpoint_stage_sha=$(command -v sha256sum)
+cat > "$work/checkpoint-awk-bin/sha256sum" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 0 ]; then
+    printf 'checkpoint hash called\n' >> "$WITNESS_CHECKPOINT_STAGE"
+fi
+exec "$WITNESS_REAL_SHA" "$@"
+SH
+chmod +x "$work/checkpoint-awk-bin/sha256sum"
 for mode in empty partial; do
+    rm -f -- "$work/checkpoint-awk-stage" "$work/checkpoint-awk-manifest"
     cp "$src/.git/index" "$work/checkpoint-awk-index"
-    PATH="$work/checkpoint-awk-bin:$PATH" WITNESS_REAL_AWK="$checkpoint_real_awk" WITNESS_AWK_MODE="$mode" reservation_invoke "$work/results"
+    PATH="$work/checkpoint-awk-bin:$PATH" WITNESS_REAL_AWK="$checkpoint_real_awk" WITNESS_AWK_MODE="$mode" WITNESS_REAL_SHA="$checkpoint_stage_sha" WITNESS_CHECKPOINT_STAGE="$work/checkpoint-awk-stage" WITNESS_MANIFEST_MARKER="$work/checkpoint-awk-manifest" reservation_invoke "$work/results"
     [ "$rc" -eq 3 ]
+    require_absent "$work/checkpoint-awk-stage"
+    [ "$(cat "$work/checkpoint-awk-manifest")" = 'manifest called' ]
     grep -Fxq 'Checkpoint digest manifest could not be read' "$work/stderr"
     grep -Fxq 'synthetic checkpoint manifest read failure' "$work/stderr"
     require_absent "$reservation_marker"
     require_absent "$work/results"
     cmp "$src/.git/index" "$work/checkpoint-awk-index"
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
-    digest_control
+    rm -f -- "$work/checkpoint-awk-manifest"
+    PATH="$work/checkpoint-awk-bin:$PATH" WITNESS_REAL_AWK="$checkpoint_real_awk" WITNESS_AWK_MODE=control WITNESS_REAL_SHA="$checkpoint_stage_sha" WITNESS_CHECKPOINT_STAGE="$work/checkpoint-awk-stage" WITNESS_MANIFEST_MARKER="$work/checkpoint-awk-manifest" digest_control
+    [ "$(cat "$work/checkpoint-awk-stage")" = 'checkpoint hash called' ]
+    [ "$(cat "$work/checkpoint-awk-manifest")" = 'manifest called' ]
     cmp "$src/.git/index" "$work/checkpoint-awk-index"
 done
-printf 'PASS: two checkpoint manifest read refusals and clean retries\n'
+printf 'PASS: two checkpoint manifest read refusals before hashing and clean retries\n'
 
 # Correct digest output cannot override a failing verification command.
 guest_hash_real=$(command -v sha256sum)
