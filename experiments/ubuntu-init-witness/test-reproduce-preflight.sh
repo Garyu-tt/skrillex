@@ -345,23 +345,29 @@ mkdir "$work/git-discovery-failure"
 cat > "$work/git-discovery-failure/git" <<'GIT'
 #!/bin/sh
 printf '%s\n' "$*" >> "$WITNESS_GIT_CALLS"
+if [ "${WITNESS_DISCOVERY_PARTIAL:-no}" = yes ]; then
+    printf 'GIT_DIR\nGIT_INDEX_FILE\n'
+fi
 exit 17
 GIT
 chmod +x "$work/git-discovery-failure/git"
 cp "$src/.git/index" "$work/discovery-index-before"
 : > "$work/discovery-calls"
-rc=0
-PATH="$work/git-discovery-failure:$PATH" WITNESS_GIT_CALLS="$work/discovery-calls" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
-[ "$rc" -eq 4 ]
-grep -Fxq 'Source Git override list could not be read' "$work/stderr"
-[ "$(cat "$work/discovery-calls")" = 'rev-parse --local-env-vars' ]
-require_absent "$work/results"
-cmp "$src/.git/index" "$work/discovery-index-before"
-[ "$(cat "$src/tracked")" = original ]
-for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
-control
-cmp "$src/.git/index" "$work/discovery-index-before"
-printf 'PASS: Git override discovery failure and clean retry\n'
+for partial in no yes; do
+    : > "$work/discovery-calls"
+    rc=0
+    WITNESS_DISCOVERY_PARTIAL="$partial" PATH="$work/git-discovery-failure:$PATH" WITNESS_GIT_CALLS="$work/discovery-calls" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 4 ]
+    grep -Fxq 'Source Git override list could not be read' "$work/stderr"
+    [ "$(cat "$work/discovery-calls")" = 'rev-parse --local-env-vars' ]
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/discovery-index-before"
+    [ "$(cat "$src/tracked")" = original ]
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    control
+    cmp "$src/.git/index" "$work/discovery-index-before"
+done
+printf 'PASS: Git override discovery failure with empty or partial output and clean retries\n'
 # Keep a fixed minimum contract as well as exercising the installed Git's list.
 local_git_vars=$(git rev-parse --local-env-vars)
 for required in GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT; do
