@@ -633,7 +633,7 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
     printf 'allocation\n' >> "$WITNESS_RESERVATION_MARKER"
     if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ]; then printf 'allocate\n' >> "$STAGED_PREFLIGHT_TRACE"; fi
     case "${STAGED_ALLOCATION_FAIL:-no}" in
-        shaped-alias|shaped-dangling) ln -s -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT" || exit 98
+        shaped-alias|shaped-dangling|shaped-cycle) ln -s -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-file) cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
@@ -1422,7 +1422,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo; do
+    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-cycle; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1447,13 +1447,17 @@ chmod +x "$work/combined-realpath-bin/realpath"
             export STAGED_ALLOCATION_PAYLOAD
         elif [ "$allocation_case" = shaped-fifo ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Fifo1234
+        elif [ "$allocation_case" = shaped-cycle ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Loop1234
+            STAGED_ALLOCATION_PAYLOAD=.witness-build.Loop1234
+            export STAGED_ALLOCATION_PAYLOAD
         fi
         export STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
         reservation_invoke "$work/results" "$work/snapshot"
         if [ "$allocation_case" = false-success ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator returned an invalid path' "$work/stderr"
-        elif [ "$allocation_case" = shaped-alias ] || [ "$allocation_case" = shaped-file ] || [ "$allocation_case" = shaped-missing ] || [ "$allocation_case" = shaped-dangling ] || [ "$allocation_case" = shaped-fifo ]; then
+        elif [ "$allocation_case" = shaped-alias ] || [ "$allocation_case" = shaped-file ] || [ "$allocation_case" = shaped-missing ] || [ "$allocation_case" = shaped-dangling ] || [ "$allocation_case" = shaped-fifo ] || [ "$allocation_case" = shaped-cycle ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator did not return a real directory' "$work/stderr"
         else
@@ -1480,6 +1484,10 @@ chmod +x "$work/combined-realpath-bin/realpath"
                 [ -L "$STAGED_ALLOCATION_OUTPUT" ]
                 [ "$(readlink "$STAGED_ALLOCATION_OUTPUT")" = "$work/allocation-missing" ]
                 require_absent "$work/allocation-missing"
+                rm -- "$STAGED_ALLOCATION_OUTPUT" ;;
+            shaped-cycle)
+                [ -L "$STAGED_ALLOCATION_OUTPUT" ]
+                [ "$(readlink "$STAGED_ALLOCATION_OUTPUT")" = .witness-build.Loop1234 ]
                 rm -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-fifo)
                 [ -p "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
