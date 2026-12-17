@@ -851,10 +851,14 @@ cat > "$work/allocation-bin/mktemp" <<'SH'
 #!/bin/sh
 if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
     printf 'allocation\n' >> "$WITNESS_ALLOCATION_MARKER"
-    if [ "$WITNESS_ALLOCATION_FAIL" = yes ]; then
-        echo SYNTHETIC_BUILD_ALLOCATION_FAILURE >&2
-        exit 9
-    fi
+    case "$WITNESS_ALLOCATION_FAIL" in
+        yes|stdout)
+            if [ "$WITNESS_ALLOCATION_FAIL" = stdout ]; then
+                printf '%s\n' "${WITNESS_BUILD_TEMPLATE%XXXXXXXX}plausible"
+            fi
+            echo SYNTHETIC_BUILD_ALLOCATION_FAILURE >&2
+            exit 9;;
+    esac
 fi
 exec "$WITNESS_REAL_MKTEMP" "$@"
 SH
@@ -904,6 +908,20 @@ chmod +x "$work/allocation-bin/mktemp" "$work/allocation-bin/make"
     [ -z "$(ls -A -- "$result")" ]
     cmp "$src/.git/index" "$work/allocation-index-before"
     for leftover in "$src"/.witness-build.*; do require_absent "$leftover"; done
+    # A plausible path on stdout does not make a failed mktemp successful.
+    export WITNESS_ALLOCATION_FAIL=stdout
+    rc=0
+    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result-stdout" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    [ "$rc" -eq 9 ]
+    grep -Fxq SYNTHETIC_BUILD_ALLOCATION_FAILURE "$work/stderr"
+    [ "$(cat "$WITNESS_ALLOCATION_MARKER")" = allocation ]
+    require_absent "$WITNESS_MAKE_MARKER"
+    [ -d "$result-stdout" ] && [ ! -L "$result-stdout" ] || exit 1
+    [ -z "$(ls -A -- "$result-stdout")" ]
+    cmp "$src/.git/index" "$work/allocation-index-before"
+    for leftover in "$src"/.witness-build.*; do require_absent "$leftover"; done
+    export WITNESS_ALLOCATION_FAIL=no
+    rm -- "$WITNESS_ALLOCATION_MARKER"
     # A fresh results path may proceed and clean its temporary build directory.
     rc=0
     sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result-retry" > "$work/stdout" 2> "$work/stderr" || rc=$?
@@ -915,7 +933,7 @@ chmod +x "$work/allocation-bin/mktemp" "$work/allocation-bin/make"
     cmp "$src/.git/index" "$work/allocation-index-before"
     for leftover in "$src"/.witness-build.*; do require_absent "$leftover"; done
 )
-printf 'PASS: allocation failure, occupied reservation refusal and fresh retry\n'
+printf 'PASS: two allocation failures, occupied reservation refusal and fresh retry\n'
 
 # Refused inputs must not consume the requested fresh results directory.
 for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
