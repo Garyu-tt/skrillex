@@ -1415,8 +1415,22 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cmp "$src/.git/index" "$work/special-checkpoint-index-before"
     cmp "$work/staged-snapshot-original" "$work/snapshot"
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
-    rmdir -- "$work/results"
+    # Repair allocation without removing the reserved leaf: it must still
+    # refuse at reservation, not allocate or reuse the previous output.
     unset STAGED_ALLOCATION_FAIL
+    : > "$STAGED_PREFLIGHT_TRACE"
+    rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    reservation_invoke "$work/results" "$work/snapshot"
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+    printf 'checkpoint\nresults\nhash\nreserve\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    require_absent "$reservation_marker"
+    [ -d "$work/results" ] && [ ! -L "$work/results" ]
+    [ -z "$(ls -A -- "$work/results")" ]
+    cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+    cmp "$work/staged-snapshot-original" "$work/snapshot"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rmdir -- "$work/results"
     : > "$STAGED_PREFLIGHT_TRACE"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     checkpoint_observed_control "$work/snapshot"
