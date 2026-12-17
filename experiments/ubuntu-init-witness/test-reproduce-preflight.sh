@@ -1311,8 +1311,15 @@ chmod +x "$work/combined-realpath-bin/realpath"
     export CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" CHECKPOINT_HASH_MODE=control
     rm -f -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     cp -- "$work/snapshot" "$work/staged-snapshot-original"
+    cp -- "$src/evidence/CHECKPOINT-SHA256SUMS" "$work/staged-checkpoint-manifest"
+    cp -- "$src/evidence/INPUT-SHA256SUMS" "$work/staged-input-manifest"
+    staged_manifests_unchanged() {
+        cmp "$work/staged-checkpoint-manifest" "$src/evidence/CHECKPOINT-SHA256SUMS"
+        cmp "$work/staged-input-manifest" "$src/evidence/INPUT-SHA256SUMS"
+    }
     export CHECKPOINT_RESOLVE_MODE=full RESULTS_RESOLVE_MODE=full
     checkpoint_observed_refusal "$work/snapshot" 'Checkpoint path could not be resolved'
+    staged_manifests_unchanged
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     cmp "$work/staged-snapshot-original" "$work/snapshot"
     require_absent "$RESULTS_RESOLVE_MARKER"
@@ -1320,6 +1327,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     rm -- "$CHECKPOINT_RESOLVE_MARKER"
     export CHECKPOINT_RESOLVE_MODE=control
     reservation_invoke "$work/results"
+    staged_manifests_unchanged
     [ "$rc" -eq 2 ]
     grep -Fxq 'Results path could not be resolved' "$work/stderr"
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
@@ -1333,6 +1341,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cmp "$work/staged-snapshot-original" "$work/snapshot"
     export RESULTS_RESOLVE_MODE=control CHECKPOINT_HASH_MODE=full
     checkpoint_observed_refusal "$work/snapshot" 'Checkpoint digest could not be read'
+    staged_manifests_unchanged
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
@@ -1347,6 +1356,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(wc -c < "$work/staged-snapshot-incorrect")" -eq "$(wc -c < "$work/staged-snapshot-original")" ]
     cp -- "$work/staged-snapshot-incorrect" "$work/snapshot"
     checkpoint_observed_refusal "$work/snapshot" 'Checkpoint digest mismatch'
+    staged_manifests_unchanged
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
@@ -1354,6 +1364,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$work/staged-snapshot-original" "$work/snapshot"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     checkpoint_observed_control "$work/snapshot"
+    staged_manifests_unchanged
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
