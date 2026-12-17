@@ -105,7 +105,7 @@ done
     cd "$inputs"
     sha256sum -c "$src/evidence/INPUT-SHA256SUMS"
 ) || { echo 'Input digest verification failed' >&2; exit 3; }
-expected=$(awk 'NR==1{print $1}' "$src/evidence/CHECKPOINT-SHA256SUMS")
+expected=$(awk 'NR==1{print $1}' "$src/evidence/CHECKPOINT-SHA256SUMS") || { echo 'Checkpoint manifest could not be read' >&2; exit 3; }
 # Hash stdin to avoid filename-dependent escaping and preserve hash-command failure.
 [ -f "$snapshot" ] || { echo 'Checkpoint must be a regular file' >&2; exit 3; }
 actual=$(sha256sum < "$snapshot") || { echo 'Checkpoint digest could not be read' >&2; exit 3; }
