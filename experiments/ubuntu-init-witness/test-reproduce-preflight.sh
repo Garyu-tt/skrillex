@@ -1379,6 +1379,29 @@ cmp "$work/snapshot" "$enotdir_root/blocked/snapshot"
 [ "$(readlink "$enotdir_root/inner/hop")" = ../blocked/snapshot ]
 printf 'PASS: relative checkpoint non-directory component refusal and retry\n'
 
+# A hardlinked checkpoint with incorrect bytes must not reserve output.
+# Correct the original inode in place, preserving both names and the request.
+hardlink_target=$work/checkpoint-hardlink-target
+checkpoint=$work/checkpoint-hardlink-alias
+printf 'incorrect checkpoint\n' > "$hardlink_target"
+ln -- "$hardlink_target" "$checkpoint"
+hardlink_inode=$(stat -c '%d:%i' -- "$hardlink_target")
+rm -f -- "$work/checkpoint-hash-marker"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint digest mismatch'
+[ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+[ "$(cat "$hardlink_target")" = 'incorrect checkpoint' ]
+[ "$hardlink_target" -ef "$checkpoint" ]
+[ "$(stat -c '%d:%i' -- "$checkpoint")" = "$hardlink_inode" ]
+cat "$work/snapshot" > "$hardlink_target"
+rm -f -- "$work/checkpoint-hash-marker"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
+[ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+[ "$hardlink_target" -ef "$checkpoint" ]
+[ "$(stat -c '%d:%i' -- "$checkpoint")" = "$hardlink_inode" ]
+cmp "$work/snapshot" "$hardlink_target"
+cmp "$work/snapshot" "$checkpoint"
+printf 'PASS: wrong-digest hardlinked checkpoint refusal and same-inode repair\n'
+
 # Directory checkpoint aliases must fail before output creation and preserve the target.
 for kind in direct chain; do
     target=$work/checkpoint-dir-target-$kind
