@@ -1336,6 +1336,39 @@ chmod +x "$work/combined-realpath-bin/realpath"
 )
 printf 'PASS: resolver failure precedence and staged same-path recovery\n'
 
+# A bad results resolver must win even when the checkpoint bytes are invalid.
+(
+    export PATH="$work/results-realpath-bin:$work/checkpoint-hash-bin:$PATH"
+    export CHECKPOINT_REAL_REALPATH="$checkpoint_real_realpath" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum"
+    export RESULTS_RESOLVE_MARKER="$work/results-resolve-marker" CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" CHECKPOINT_HASH_MODE=control
+    cp "$work/snapshot" "$work/resolver-original-snapshot"
+    printf 'wrong checkpoint for resolver precedence\n' > "$work/snapshot"
+    rm -f -- "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    export RESULTS_RESOLVE_MODE=full
+    cp "$src/.git/index" "$work/special-checkpoint-index-before"
+    reservation_invoke "$work/results"
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results path could not be resolved' "$work/stderr"
+    [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
+    require_absent "$CHECKPOINT_HASH_MARKER"
+    require_absent "$reservation_marker"
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rm -- "$RESULTS_RESOLVE_MARKER"
+    export RESULTS_RESOLVE_MODE=control
+    checkpoint_observed_refusal "$work/snapshot" 'Checkpoint digest mismatch'
+    [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
+    [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
+    [ "$(cat "$work/snapshot")" = 'wrong checkpoint for resolver precedence' ]
+    cp "$work/resolver-original-snapshot" "$work/snapshot"
+    rm -- "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    checkpoint_observed_control "$work/snapshot"
+    [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
+    [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
+)
+printf 'PASS: results resolver before checkpoint digest and staged recovery\n'
+
 # A FIFO checkpoint (including a symlink to it) must fail before hashing.
 # Bound the command so a regression cannot wait indefinitely for a writer.
 for kind in fifo alias; do
