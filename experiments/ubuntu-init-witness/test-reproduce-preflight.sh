@@ -1306,6 +1306,30 @@ for kind in direct chain; do
 done
 printf 'PASS: two directory alias refusals and two identical-argument retries\n'
 
+# Observe the actual guest digest stage, including attempts that leave no output.
+guest_type_real_sha=$(command -v sha256sum)
+mkdir "$work/guest-type-bin"
+cat > "$work/guest-type-bin/sha256sum" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 2 ] && [ "$1" = -c ]; then
+    case "$2" in
+        */INPUT-SHA256SUMS) printf 'guest hash called\n' >> "$GUEST_TYPE_HASH_MARKER";;
+    esac
+fi
+exec "$GUEST_TYPE_REAL_SHA" "$@"
+SH
+chmod +x "$work/guest-type-bin/sha256sum"
+guest_type_invoke() {
+    rm -f -- "$work/guest-type-hash-marker"
+    PATH="$work/guest-type-bin:$PATH" GUEST_TYPE_REAL_SHA="$guest_type_real_sha" GUEST_TYPE_HASH_MARKER="$work/guest-type-hash-marker" reservation_invoke "$work/results"
+}
+guest_type_control() {
+    cp "$work/type-index-before" "$work/special-checkpoint-index-before"
+    rm -f -- "$work/guest-type-hash-marker"
+    PATH="$work/guest-type-bin:$PATH" GUEST_TYPE_REAL_SHA="$guest_type_real_sha" GUEST_TYPE_HASH_MARKER="$work/guest-type-hash-marker" checkpoint_observed_control "$work/snapshot"
+    [ "$(cat "$work/guest-type-hash-marker")" = 'guest hash called' ]
+}
+
 # Both guest inputs must be regular files before digesting. Bound the negative
 # invocation so a regression to reading a FIFO fails rather than hanging CI.
 for input in bzImage initramfs.gz; do
@@ -1318,7 +1342,9 @@ for input in bzImage initramfs.gz; do
         esac
         cp "$src/.git/index" "$work/type-index-before"
         rc=0
-        timeout 10 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        guest_type_invoke
+        require_absent "$work/guest-type-hash-marker"
+        require_absent "$reservation_marker"
         [ "$rc" -eq 3 ]
         grep -Fxq "Input must be a regular file: $input" "$work/stderr"
         require_absent "$work/results"
@@ -1331,7 +1357,7 @@ for input in bzImage initramfs.gz; do
             linked-fifo) [ -L "$inputs/$input" ]; [ -p "$work/target-$input" ]; rm -- "$inputs/$input" "$work/target-$input";;
         esac
         cp -- "$work/original-$input" "$inputs/$input"
-        control
+        guest_type_control
         cmp "$work/original-$input" "$inputs/$input"
         rm -- "$inputs/$input"
     done
@@ -1358,7 +1384,9 @@ for input in bzImage initramfs.gz; do
         esac
         cp "$src/.git/index" "$work/type-index-before"
         rc=0
-        timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        guest_type_invoke
+        require_absent "$work/guest-type-hash-marker"
+        require_absent "$reservation_marker"
         [ "$rc" -eq 3 ]
         grep -Fxq "Input must be a regular file: $input" "$work/stderr"
         require_absent "$work/results"
@@ -1372,7 +1400,7 @@ for input in bzImage initramfs.gz; do
             loop) [ -L "$target" ]; [ "$(readlink "$target")" = "$alias" ]; rm -- "$target";;
         esac
         cp -- "$original" "$target"
-        control
+        guest_type_control
         cmp "$original" "$target"
         [ "$(readlink "$alias")" = "$target" ]
         rm -- "$target"
