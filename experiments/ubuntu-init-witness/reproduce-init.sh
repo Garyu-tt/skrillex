@@ -183,8 +183,11 @@ if [ ! -f "$build_path/linux-replay" ] || [ ! -x "$build_path/linux-replay" ] ||
     exit 1
 fi
 # A regular artifact must not share its inode with a pre-existing file.
+# GNU stat emits exactly one count followed by one newline. Preserve framing.
+expected_single_link='1
+.'
 if [ -f "$build_path/linux-replay" ]; then
-    if ! links=$(stat -c %h -- "$build_path/linux-replay") || [ "$links" != 1 ]; then
+    if ! links=$(stat -c %h -- "$build_path/linux-replay" && printf .) || [ "$links" != "$expected_single_link" ]; then
         : > "$out/serial.log"
         echo 'Replay build artifact must have exactly one hard link' > "$out/replay.log"
         exit 1
@@ -223,7 +226,7 @@ trap - 0
         echo 'Result manifest allocator did not return an empty regular file' >&2
         exit 1
     fi
-    if ! manifest_links=$(stat -c %h -- "$manifest") || [ "$manifest_links" != 1 ]; then
+    if ! manifest_links=$(stat -c %h -- "$manifest" && printf .) || [ "$manifest_links" != "$expected_single_link" ]; then
         echo 'Result manifest allocator did not return a singly linked file' >&2
         exit 1
     fi
