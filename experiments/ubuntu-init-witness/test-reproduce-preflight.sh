@@ -1464,7 +1464,28 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cmp "$src/.git/index" "$work/special-checkpoint-index-before"
     cmp "$work/staged-snapshot-original" "$work/snapshot"
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
-    rm -- "$work/fresh-results/build.log"
+    # A relative symlink to the occupied leaf must also refuse reservation
+    # without replacing the alias or modifying the failed-build evidence.
+    ln -s fresh-results "$work/fresh-results-alias"
+    : > "$STAGED_PREFLIGHT_TRACE"
+    rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    reservation_invoke "$work/fresh-results-alias" "$work/snapshot"
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+    printf 'checkpoint\nresults\nhash\nreserve\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    require_absent "$reservation_marker"
+    [ -L "$work/fresh-results-alias" ]
+    [ "$(readlink -- "$work/fresh-results-alias")" = fresh-results ]
+    cmp "$work/staged-fresh-log" "$work/fresh-results/build.log"
+    require_absent "$work/fresh-results/replay.log"
+    require_absent "$work/fresh-results/serial.log"
+    require_absent "$work/fresh-results/RESULT-SHA256SUMS"
+    [ -d "$work/results" ] && [ ! -L "$work/results" ]
+    [ -z "$(ls -A -- "$work/results")" ]
+    cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+    cmp "$work/staged-snapshot-original" "$work/snapshot"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rm -- "$work/fresh-results-alias" "$work/fresh-results/build.log"
     rmdir -- "$work/fresh-results" "$work/results"
     : > "$STAGED_PREFLIGHT_TRACE"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
