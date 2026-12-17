@@ -1472,6 +1472,34 @@ for input in bzImage initramfs.gz; do
 done
 printf 'PASS: four guest input digest refusals and four same-path retries\n'
 
+# Failure of the checkpoint digest must not be masked by valid guest digests.
+# A repaired guest pair is not sufficient until the same checkpoint is repaired.
+cp "$work/snapshot" "$work/combined-original-snapshot"
+cp "$inputs/bzImage" "$work/combined-original-kernel"
+printf 'wrong checkpoint\n' > "$work/snapshot"
+printf 'wrong kernel\n' > "$inputs/bzImage"
+cp "$src/.git/index" "$work/combined-index"
+LC_ALL=C reservation_invoke "$work/results"
+[ "$rc" -eq 3 ]
+grep -Fxq 'Input digest verification failed' "$work/stderr"
+require_absent "$reservation_marker"
+require_absent "$work/results"
+cmp "$src/.git/index" "$work/combined-index"
+cp "$work/combined-original-kernel" "$inputs/bzImage"
+LC_ALL=C reservation_invoke "$work/results"
+[ "$rc" -eq 3 ]
+grep -Fxq 'bzImage: OK' "$work/stdout"
+grep -Fxq 'initramfs.gz: OK' "$work/stdout"
+grep -Fxq 'Checkpoint digest mismatch' "$work/stderr"
+require_absent "$reservation_marker"
+require_absent "$work/results"
+cmp "$src/.git/index" "$work/combined-index"
+[ "$(cat "$work/snapshot")" = 'wrong checkpoint' ]
+cp "$work/combined-original-snapshot" "$work/snapshot"
+digest_control
+cmp "$src/.git/index" "$work/combined-index"
+printf 'PASS: independent guest and checkpoint digest failures and complete recovery\n'
+
 # Both digests must pass; repairing only one must not create results.
 for input in bzImage initramfs.gz; do
     cp -- "$inputs/$input" "$work/pair-original-$input"
