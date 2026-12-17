@@ -2869,10 +2869,10 @@ fi
 exec "$ARTIFACT_REAL_STAT" "$@"
 SH
     chmod +x "$lifecycle/stat-bin/stat"
-    for artifact in missing nonexec directory fifo missing-interpreter dangling linked-executable hardlinked-executable empty-executable stat-error stat-empty stat-multiple stat-malformed directory-alias recovery; do
+    for artifact in missing nonexec directory fifo missing-interpreter dangling linked-executable hardlinked-executable empty-executable stat-error stat-empty stat-multiple stat-malformed directory-alias recovery-stat recovery; do
         printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
         case "$artifact" in
-            nonexec|stat-error|stat-empty|stat-multiple|stat-malformed|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
+            nonexec|stat-error|stat-empty|stat-multiple|stat-malformed|recovery-stat|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
             directory) printf '\t%s\n' '@mkdir "$@"' >> "$source/Makefile";;
             fifo) printf '\t%s\n' '@mkfifo "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
             empty-executable) printf '\t%s\n' '@touch "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
@@ -2882,7 +2882,7 @@ SH
             hardlinked-executable) printf '\t%s\n' '@ln replay-fixture.sh "$@"' >> "$source/Makefile";;
             directory-alias) printf '\t%s\n' '@rmdir "$(BUILD_DIR)"' '@ln -s replay-alias "$(BUILD_DIR)"' >> "$source/Makefile";;
         esac
-        case "$artifact" in recovery|stat-*) printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile";; esac
+        case "$artifact" in recovery|recovery-stat|stat-*) printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile";; esac
         git -C "$source" add .
         git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m "artifact-$artifact"
         fixture_pin=$(git -C "$source" rev-parse HEAD)
@@ -2910,6 +2910,7 @@ SH
                 stat-empty) export ARTIFACT_LINK_COUNT='' ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
                 stat-multiple) export ARTIFACT_LINK_COUNT=2 ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
                 stat-malformed) export ARTIFACT_LINK_COUNT=1x ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
+                recovery-stat) export ARTIFACT_LINK_COUNT=1 ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
@@ -2921,8 +2922,13 @@ SH
         done
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
+        case "$artifact" in stat-*|recovery-stat)
+                    [ "$(wc -l < "$lifecycle/artifact-stat.trace")" -eq 1 ]
+                    IFS= read -r probed < "$lifecycle/artifact-stat.trace"
+                    case "$probed" in "$source"/.witness-build.*/linux-replay) ;; *) exit 1;; esac;;
+        esac
         case "$artifact" in
-            recovery)
+            recovery|recovery-stat)
                 [ "$rc" -eq 0 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
@@ -2943,11 +2949,6 @@ SH
                 if [ "$artifact" = linked-executable ]; then
                     grep -Fxq 'Replay build artifact must not be a symbolic link' "$result/replay.log"
                 fi
-                case "$artifact" in stat-*)
-                    [ "$(wc -l < "$lifecycle/artifact-stat.trace")" -eq 1 ]
-                    IFS= read -r probed < "$lifecycle/artifact-stat.trace"
-                    case "$probed" in "$source"/.witness-build.*/linux-replay) ;; *) exit 1;; esac;;
-                esac
                 case "$artifact" in hardlinked-executable|stat-*)
                     grep -Fxq 'Replay build artifact must have exactly one hard link' "$result/replay.log"
                     [ "$(stat -c %h -- "$source/replay-fixture.sh")" = 1 ];;
@@ -2957,4 +2958,4 @@ SH
         esac
     done
 )
-printf 'PASS: thirteen build-error refusals, fourteen unusable artifact refusals and seven successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals, fourteen unusable artifact refusals and eight successful synthetic controls\n'
