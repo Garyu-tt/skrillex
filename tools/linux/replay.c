@@ -72,6 +72,7 @@ typedef struct ReplayDevices {
     uint32_t pci_address;
     SkrX64Pic8259 pic;
     SkrX64Pit8254 pit;
+    SkrX64Rtc rtc;
 } ReplayDevices;
 static void com1_irq(void *context, unsigned level) {
     (void)skr_x64_pic8259_set_irq(context, SKR_X64_UART16550_COM1_IRQ, level);
@@ -100,6 +101,8 @@ static SkrMachineStatus ports(void *opaque, uint16_t port, unsigned width,
     if (device != SKR_MACHINE_UNMAPPED) return device;
     device = skr_x64_pit8254_port_io(&s->pit, port, width, write, value);
     if (device != SKR_MACHINE_UNMAPPED) return device;
+    device = skr_x64_rtc_port_io(&s->rtc, port, width, write, value);
+    if (device != SKR_MACHINE_UNMAPPED) return device;
     /* PCI configuration mechanism #1: an empty bus, no fabricated devices.
        The address latch is readable; absent functions return all ones.
        Only aligned, architecturally sized accesses to this window work. */
@@ -115,6 +118,8 @@ static SkrMachineStatus ports(void *opaque, uint16_t port, unsigned width,
         return SKR_MACHINE_OK;
     }
     if (width != 1) return SKR_MACHINE_DEVICE_FAULT;
+    /* The legacy byte output delay is ordered by the synchronous bus. */
+    if (port == 0xed && write) return SKR_MACHINE_OK;
     if (port == 0x80) {
         if (!write) *value = 0;
         return SKR_MACHINE_OK;
@@ -299,6 +304,8 @@ int main(int argc, char **argv) {
     serial.uart.msr = 0xb0;
     skr_x64_uart16550_connect_irq(&serial.uart, com1_irq, &serial.pic);
     skr_x64_pit8254_init(&serial.pit);
+    skr_x64_rtc_init(&serial.rtc);
+    skr_x64_rtc_advance(&serial.rtc, &serial.pic, 0);
     const SkrX64InterruptSource interrupt_source = skr_x64_pic8259_source(&serial.pic);
     if (skr_x64_lapic_map(&lapic, &machine, SKR_X64_LAPIC_BASE) != SKR_MACHINE_OK) goto done;
     if (media_path) {
@@ -370,6 +377,7 @@ int main(int argc, char **argv) {
             accounting_fault = 1;
             break;
         }
+        skr_x64_rtc_advance(&serial.rtc, &serial.pic, result.instructions);
         if (skr_linux_replay_progress_due(previous_progress, total,
                                           progress_interval)) {
             fprintf(stderr, "progress retired=%" PRIu64 " calls=%" PRIu64
@@ -378,7 +386,7 @@ int main(int argc, char **argv) {
             previous_progress = total;
         }
         if (status == SKR_X64_RUN_HALTED && calls < max_calls && total < budget &&
-            skr_linux_replay_wake(&serial.pit, &serial.pic, &state, &idle))
+            skr_linux_replay_wake(&serial.pit, &serial.pic, &state, &idle, &serial.rtc))
             continue;
         if (status == SKR_X64_RUN_BUDGET_EXHAUSTED && total < budget) {
             if (result.instructions ||
@@ -396,10 +404,10 @@ int main(int argc, char **argv) {
             accounting_fault ? "runner accounting fault" :
             skr_x64_run_status_name(status), state.rip, total, result.stop_opcode,
             result.memory_address, (unsigned)result.port_io_port, calls, state.registers[1]);
-    if (idle.pending_wakes || idle.pit_wakes)
+    if (idle.pending_wakes || idle.pit_wakes || idle.rtc_wakes)
         fprintf(stderr, "hlt pending-wakes=%" PRIu64 " pit-wakes=%" PRIu64
-                        " idle-ticks=%" PRIu64 "\n",
-                idle.pending_wakes, idle.pit_wakes, idle.ticks);
+                        " rtc-wakes=%" PRIu64 " idle-ticks=%" PRIu64 "\n",
+                idle.pending_wakes, idle.pit_wakes, idle.rtc_wakes, idle.ticks);
     if (!accounting_fault && calls == max_calls && total < budget &&
         status == SKR_X64_RUN_BUDGET_EXHAUSTED)
         fprintf(stderr, "runner-call limit reached\n");
