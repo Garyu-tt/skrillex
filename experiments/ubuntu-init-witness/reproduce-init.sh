@@ -231,7 +231,8 @@ trap - 0
     trap 'exit 1' HUP INT TERM
     sha256sum build.log serial.log replay.log > "$manifest"
     # A successful exit alone does not establish that all three records exist.
-    if ! LC_ALL=C awk '
+    # Require all three newline-terminated records, not an unterminated last line.
+    if ! manifest_lines=$(wc -l < "$manifest") || [ "$manifest_lines" != 3 ] || ! LC_ALL=C awk '
         BEGIN { name[1]="build.log"; name[2]="serial.log"; name[3]="replay.log" }
         NR > 3 || length($0) != 66 + length(name[NR]) ||
         substr($0,1,64) ~ /[^0-9a-f]/ ||
