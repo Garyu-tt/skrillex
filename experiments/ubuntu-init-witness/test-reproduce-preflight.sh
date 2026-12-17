@@ -848,7 +848,18 @@ for kind in absent dangling wrong-target directory-target; do
         wrong-target) printf 'wrong\n' > "$target";;
         directory-target) mkdir "$target";;
     esac
+    # Deliberately age tracked stat metadata before both refusal and retry.
+    touch -t 200101010000 "$src/tracked"
+    git -C "$src" update-index --refresh
+    touch -t 200001010000 "$src/tracked"
     cp "$src/.git/index" "$work/checkpoint-index-before"
+    cp "$work/checkpoint-index-before" "$work/checkpoint-index-refresh-control"
+    GIT_INDEX_FILE="$work/checkpoint-index-refresh-control" git -C "$src" update-index --refresh
+    if cmp -s "$work/checkpoint-index-before" "$work/checkpoint-index-refresh-control"; then
+        echo 'Checkpoint path fixture failed to create stale index metadata' >&2
+        exit 1
+    fi
+    cmp "$src/.git/index" "$work/checkpoint-index-before"
     reservation_invoke "$work/results" "$checkpoint"
     require_absent "$reservation_marker"
     [ "$rc" -eq 3 ]
