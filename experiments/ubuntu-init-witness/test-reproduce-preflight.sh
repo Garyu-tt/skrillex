@@ -422,6 +422,31 @@ cmp "$src/.git/index" "$work/same-replace-index-before"
 control
 cmp "$src/.git/index" "$work/same-replace-index-before"
 printf 'PASS: same-tree replacement refusal and stale-index recovery\n'
+# Packed replacement refs must be rejected just like loose refs. Keep the
+# packed ref bytes and stale caller index intact, then retry after repair.
+touch -t 200101010000 "$src/tracked"
+git -C "$src" update-index --refresh
+touch -t 200001010000 "$src/tracked"
+git -C "$src" replace "$pin" "$same_replacement"
+git -C "$src" pack-refs --all
+require_absent "$src/.git/refs/replace/$pin"
+grep -Fxq "$same_replacement refs/replace/$pin" "$src/.git/packed-refs"
+cp "$src/.git/packed-refs" "$work/packed-replace-before"
+cp "$src/.git/index" "$work/packed-replace-index-before"
+refuse "$src" 'Source checkout must not contain Git replacement refs'
+cmp "$src/.git/packed-refs" "$work/packed-replace-before"
+[ "$(cat "$src/tracked")" = original ]
+git -C "$src" replace -d "$pin"
+cp "$work/packed-replace-index-before" "$work/packed-replace-refresh-control"
+GIT_INDEX_FILE="$work/packed-replace-refresh-control" git -C "$src" update-index --refresh
+if cmp -s "$work/packed-replace-index-before" "$work/packed-replace-refresh-control"; then
+    echo 'Packed replacement fixture failed to create stale index metadata' >&2
+    exit 1
+fi
+cmp "$src/.git/index" "$work/packed-replace-index-before"
+control
+cmp "$src/.git/index" "$work/packed-replace-index-before"
+printf 'PASS: packed replacement refusal and stale-index recovery\n'
 
 # A local core.filemode=false must not hide a changed executable bit.
 control
