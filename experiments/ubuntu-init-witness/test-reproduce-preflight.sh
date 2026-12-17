@@ -517,27 +517,6 @@ git -C "$src" config --unset core.ignoreCase
 control
 printf 'PASS: two case-collision refusals and four clean controls\n'
 
-# Reject direct and symlinked results inside the pinned source without touching it.
-ln -s "$src" "$work/source-alias"
-ln -s "$src/forbidden-output" "$work/dangling-output"
-for result_dir in "$src" "$src/forbidden-output" "$work/source-alias/forbidden-output" "$work/dangling-output"; do
-    rc=0
-    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result_dir" > "$work/stdout" 2> "$work/stderr" || rc=$?
-    [ "$rc" -eq 2 ]
-    grep -Fxq 'Results must be outside the source checkout' "$work/stderr"
-    [ ! -e "$src/forbidden-output" ]
-    [ ! -e "$src/build.log" ]
-    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
-    [ "$(cat "$src/tracked")" = original ]
-    # A fresh sibling with the same path prefix is allowed.
-    rc=0
-    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$src-results" > "$work/stdout" 2> "$work/stderr" || rc=$?
-    [ "$rc" -ne 0 ]
-    grep -Fxq PREFLIGHT_REACHED_MAKE "$src-results/build.log"
-    rm -rf -- "$src-results"
-done
-[ -L "$work/source-alias" ]
-[ -L "$work/dangling-output" ]
 # Observe transient allocation even if the private build is cleaned up later.
 reservation_real_mktemp=$(command -v mktemp)
 mkdir "$work/reservation-bin"
@@ -555,6 +534,30 @@ reservation_invoke() {
     rc=0
     PATH="$work/reservation-bin:$PATH" WITNESS_BUILD_TEMPLATE="$src/.witness-build.XXXXXXXX" WITNESS_RESERVATION_MARKER="$reservation_marker" WITNESS_REAL_MKTEMP="$reservation_real_mktemp" timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$1" > "$work/stdout" 2> "$work/stderr" || rc=$?
 }
+# Reject direct and symlinked results inside the pinned source without touching it.
+ln -s "$src" "$work/source-alias"
+ln -s "$src/forbidden-output" "$work/dangling-output"
+for result_dir in "$src" "$src/forbidden-output" "$work/source-alias/forbidden-output" "$work/dangling-output"; do
+    cp "$src/.git/index" "$work/source-results-index-before"
+    reservation_invoke "$result_dir"
+    require_absent "$reservation_marker"
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results must be outside the source checkout' "$work/stderr"
+    cmp "$src/.git/index" "$work/source-results-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    [ ! -e "$src/forbidden-output" ]
+    [ ! -e "$src/build.log" ]
+    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    [ "$(cat "$src/tracked")" = original ]
+    # A fresh sibling with the same path prefix is allowed.
+    reservation_invoke "$src-results"
+    [ "$(cat "$reservation_marker")" = allocation ]
+    [ "$rc" -ne 0 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$src-results/build.log"
+    rm -rf -- "$src-results"
+done
+[ -L "$work/source-alias" ]
+[ -L "$work/dangling-output" ]
 # Never reuse or overwrite an existing results directory, including via an alias.
 mkdir "$work/existing-results"
 printf 'keep\n' > "$work/existing-results/build.log"
