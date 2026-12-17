@@ -399,6 +399,29 @@ git -C "$src" replace -d "$pin"
 git -C "$src" reset --hard "$pin" >/dev/null
 control
 printf 'PASS: Git replacement refusal and two clean controls\n'
+# Replacement refs are forbidden even when the replacement has exactly the
+# pinned tree. Preserve a stale caller index across refusal and repair.
+touch -t 200101010000 "$src/tracked"
+git -C "$src" update-index --refresh
+touch -t 200001010000 "$src/tracked"
+same_tree=$(git -C "$src" rev-parse "$pin^{tree}")
+same_replacement=$(printf 'same tree replacement\n' | git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit-tree "$same_tree" -p "$pin")
+git -C "$src" replace "$pin" "$same_replacement"
+cp "$src/.git/index" "$work/same-replace-index-before"
+refuse "$src" 'Source checkout must not contain Git replacement refs'
+[ "$(git -C "$src" rev-parse "refs/replace/$pin")" = "$same_replacement" ]
+[ "$(cat "$src/tracked")" = original ]
+git -C "$src" replace -d "$pin"
+cp "$work/same-replace-index-before" "$work/same-replace-refresh-control"
+GIT_INDEX_FILE="$work/same-replace-refresh-control" git -C "$src" update-index --refresh
+if cmp -s "$work/same-replace-index-before" "$work/same-replace-refresh-control"; then
+    echo 'Same-tree replacement fixture failed to create stale index metadata' >&2
+    exit 1
+fi
+cmp "$src/.git/index" "$work/same-replace-index-before"
+control
+cmp "$src/.git/index" "$work/same-replace-index-before"
+printf 'PASS: same-tree replacement refusal and stale-index recovery\n'
 
 # A local core.filemode=false must not hide a changed executable bit.
 control
