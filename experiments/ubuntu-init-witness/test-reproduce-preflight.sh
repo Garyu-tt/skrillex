@@ -1202,6 +1202,9 @@ if [ "$#" -eq 0 ]; then
     fi
     exit 9
 fi
+if [ "${STAGED_PREFLIGHT_TRACE:-}" ] && [ "$#" -eq 2 ] && [ "$1" = -c ]; then
+    printf 'inputs\n' >> "$STAGED_PREFLIGHT_TRACE"
+fi
 exec "$CHECKPOINT_REAL_SHA256SUM" "$@"
 SH
 chmod +x "$work/checkpoint-hash-bin/sha256sum"
@@ -1346,7 +1349,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
-    printf 'checkpoint\nresults\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    printf 'checkpoint\nresults\ninputs\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
     : > "$STAGED_PREFLIGHT_TRACE"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     # Repair the hash utility itself, but refuse incorrect checkpoint bytes
@@ -1363,7 +1366,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     cmp "$work/staged-snapshot-incorrect" "$work/snapshot"
-    printf 'checkpoint\nresults\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    printf 'checkpoint\nresults\ninputs\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
     : > "$STAGED_PREFLIGHT_TRACE"
     cp -- "$work/staged-snapshot-original" "$work/snapshot"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
@@ -1372,7 +1375,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     cmp "$work/staged-snapshot-original" "$work/snapshot"
-    printf 'checkpoint\nresults\nhash\nallocation\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    printf 'checkpoint\nresults\ninputs\nhash\nallocation\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
     : > "$STAGED_PREFLIGHT_TRACE"
 )
 printf 'PASS: resolver and hash failure precedence, digest mismatch and staged same-path recovery\n'
