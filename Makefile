@@ -218,11 +218,24 @@ $(BUILD_DIR)/aarch64/ld16-fixed-replay: tools/linux/replay.c $(REPLAY_PLATFORM) 
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static \
 		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
 
-$(BUILD_DIR)/aarch64/ld16-session: tests/ld16_native_session.c tools/exoboot/linux_direct16_session.c \
+LD16_SESSION = tests/ld16_native_session.c tools/exoboot/linux_direct16_session.c \
 		tools/exoboot/linux_direct16_session.h tools/linux/replay_system.c tools/linux/replay_system.h \
 		tools/linux/replay_clock.h tools/linux/replay_budget.h $(LINUX_DIRECT16_SOURCES) \
 		source/linux_direct16_report.c $(X64_LEGACY_IRQ) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG) \
-		$(X64_NATIVE_BORROWED_TEST) source/native_code.c $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+		$(X64_NATIVE_BORROWED_TEST) source/native_code.c $(LD16_FIXED) $(HEADERS)
+LD16_STORAGE = tools/exoboot/linux_direct16_storage.c tools/exoboot/linux_direct16_storage.h
+
+$(BUILD_DIR)/ld16-storage: tests/linux_direct16_storage_regression.c $(LD16_STORAGE) \
+		source/linux_direct16_abi.c source/virtio_block.c $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/ld16-storage-peer: $(LD16_SESSION) $(LD16_STORAGE) $(VIRTIO_MMIO) \
+		tests/ld16_storage_peer.h tools/linux/replay_disk.h | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static -UNDEBUG \
+		-mgeneral-regs-only -mstrict-align -ffreestanding -fno-builtin -DSKR_LINUX_DIRECT16_STORAGE \
+		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
+
+$(BUILD_DIR)/aarch64/ld16-session: $(LD16_SESSION) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static -UNDEBUG \
 		-mgeneral-regs-only -mstrict-align -ffreestanding -fno-builtin \
 		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
@@ -236,20 +249,36 @@ $(BUILD_DIR)/ld16-abi-map: tests/linux_direct16_abi_map_regression.c source/linu
 		tools/exoboot/linux_direct_cache_mmu.h $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< source/linux_direct16_abi.c $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/ld16-completion: tests/linux_direct16_completion_regression.c \
+		source/linux_direct16_abi.c source/linux_direct16_report.c tools/exoboot/linux_direct16_completion.h \
+		tools/exoboot/linux_direct16_session.h tools/exoboot/linux_direct16_map.h \
+		tools/exoboot/linux_direct_cache_mmu.h $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/ld16-high-map: tests/linux_direct16_high_map_regression.c \
 		tools/exoboot/linux_direct_cache_mmu.h | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
 
-.PHONY: check-linux-direct16-session check-linux-direct16-cpu
+.PHONY: check-linux-direct16-session check-linux-direct16-cpu check-linux-direct16-storage
+check-linux-direct16-storage: $(BUILD_DIR)/ld16-storage $(BUILD_DIR)/aarch64/ld16-storage-peer \
+		$(BUILD_DIR)/ld16-reference $(BUILD_DIR)/aarch64/ld16-fixed-replay
+	"$(BUILD_DIR)/ld16-storage"
+	$(PYTHON) -B tests/linux_direct16_storage.py reference "$(BUILD_DIR)/ld16-reference"
+	$(PYTHON) -B tests/linux_direct16_storage.py native $(QEMU_AARCH64) -cpu cortex-a57 "$(BUILD_DIR)/aarch64/ld16-fixed-replay"
+ifneq ($(LD16_STORAGE_PEER),)
+	$(PYTHON) -B tests/linux_direct16_storage.py --peer "$(LD16_STORAGE_PEER)" native $(QEMU_AARCH64) -cpu cortex-a57 "$(BUILD_DIR)/aarch64/ld16-storage-peer"
+endif
+
 check-linux-direct16-cpu: $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/aarch64/ld16-fixed-replay
 	$(PYTHON) -B tests/linux_direct16_cpu_profile.py reference "$<"
 	$(PYTHON) -B tests/linux_direct16_cpu_profile.py native $(QEMU_AARCH64) -cpu cortex-a57 "$(BUILD_DIR)/aarch64/ld16-fixed-replay"
 
 check-linux-direct16-session: $(BUILD_DIR)/aarch64/ld16-session $(BUILD_DIR)/ld16-map \
-		$(BUILD_DIR)/ld16-high-map $(BUILD_DIR)/ld16-abi-map
+		$(BUILD_DIR)/ld16-high-map $(BUILD_DIR)/ld16-abi-map $(BUILD_DIR)/ld16-completion
 	"$(BUILD_DIR)/ld16-map"
 	"$(BUILD_DIR)/ld16-high-map"
 	"$(BUILD_DIR)/ld16-abi-map"
+	"$(BUILD_DIR)/ld16-completion"
 	$(PYTHON) -B -c "import sys,pathlib;sys.path.insert(0,'tests');from linux_replay_cli import image;pathlib.Path(sys.argv[1]).write_bytes(image(bit_rmw=True))" "$(BUILD_DIR)/ld16-test-kernel"
 	$(QEMU_AARCH64) -cpu cortex-a57 "$<" "$(BUILD_DIR)/ld16-test-kernel"
 

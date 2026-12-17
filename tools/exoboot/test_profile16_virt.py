@@ -18,6 +18,24 @@ BASE = 0xb0200000
 STOP = 0x504f5453
 
 
+def linked_ttbr0(path, runtime, work):
+    """Resolve the linked BSS address independently of guest readback."""
+    elf = path.with_suffix(".elf")
+    raw = work / "from-elf.bin"
+    subprocess.run([os.environ.get("OBJCOPY", "aarch64-linux-gnu-objcopy"),
+                    "-O", "binary", elf, raw], check=True)
+    if raw.read_bytes() != runtime:
+        raise ValueError("ELF and runtime image differ")
+    symbols = subprocess.check_output([os.environ.get("NM", "aarch64-linux-gnu-nm"),
+                                       "--defined-only", elf], text=True)
+    offsets = [int(fields[0], 16) for fields in map(str.split, symbols.splitlines())
+               if len(fields) == 3 and fields[1:] == ["b", "cache_mmu_tables"]]
+    if (len(offsets) != 1 or offsets[0] % 4096
+            or not 0x4000 <= offsets[0] <= 0x100000 - 6 * 4096):
+        raise ValueError("expected six aligned table pages in the runtime BSS")
+    return BASE + offsets[0]
+
+
 def qmp(proc, command, **arguments):
     req = json.dumps(dict(execute=command, arguments=arguments))
     proc.stdin.write(req + "\n")
@@ -122,6 +140,7 @@ def main():
     (out / "inputs.json").write_text(json.dumps(hashes, indent=2) + "\n")
     with tempfile.TemporaryDirectory() as folder:
         work = Path(folder)
+        ttbr0 = linked_ttbr0(args.runtime, runtime, work)
         helper = work / "codec"
         subprocess.run([os.environ.get("HOST_CC", "cc"), "-Iinclude", "-std=c11",
                         "-Wall", "-Wextra", "-Werror", "-Wpedantic",
@@ -136,7 +155,8 @@ def main():
         (work / "mailbox").write_bytes(initial)
         (out / "input.bin").write_bytes(initial)
         raw = run_virt(work, out, args.timeout)
-        checks = json.loads(subprocess.check_output([helper, "verify"], input=raw))
+        checks = json.loads(subprocess.check_output(
+            [helper, "verify", hex(ttbr0)], input=initial + raw))
     w = struct.unpack("<1024I", raw)
 
     def pair(n):
@@ -151,7 +171,7 @@ def main():
     matched = (sum(line.removesuffix(b"\r") == args.expect_line.encode()
                    for line in lines) if args.expect_line is not None else None)
     status = dict(platform="qemu-virt", synthetic=not args.kernel, state=w[336],
-                  current_el=w[337], exception=w[338], esr=hex(pair(339)),
+                  expected_ttbr0=hex(ttbr0), current_el=w[337], exception=w[338], esr=hex(pair(339)),
                   elr=hex(pair(341)), far=hex(pair(343)), mmu=w[345], layout=w[346],
                   run_status=w[347], retired=pair(348), calls=pair(350),
                   rip=hex(pair(352)), opcode=w[354], port=w[355], serial_bytes=total,

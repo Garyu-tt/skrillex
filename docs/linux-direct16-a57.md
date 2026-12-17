@@ -145,3 +145,55 @@ A board run requires an authorized Profile16 receiver, an exclusive RAM
 lease that excludes all live owners and DMA, matching input and mailbox
 contracts, and a verified recovery path. A static map or a prior successful
 slot write does not establish those conditions.
+
+## Validating terminal evidence
+
+Keep the matching ELF beside the raw image. The observer regenerates the
+raw image with objcopy and obtains the address of the six table pages
+from the ELF symbol table. The report must name this exact TTBR0.
+The validator binds all 704 input bytes to the original request, checks
+the projected layout and EL3 state, and verifies both copies of the stack
+and terminal telemetry. It checks the CRC over the entire serial ring.
+A valid halt alone cannot confirm execution of the init process.
+
+The following compares a synthetic high-bank terminal page with an
+independently compiled Exoboot validator. Set `EXO` to the Exoboot tree.
+
+```sh
+d=build/ld16-a57
+make BUILD_DIR="$d" "$d/ld16-completion"
+cc -std=c11 -O2 -Wall -Wextra -Werror -Wpedantic -I"$EXO/bdk" \
+  "$EXO/tests/exoboot_linux_direct16_completion.c" -o "$d/check-terminal"
+"$d/ld16-completion" --emit | "$d/check-terminal" --check
+```
+
+## Guest block transactions on a host
+
+The optional `SKR_LINUX_DIRECT16_STORAGE` build connects the existing
+VirtIO MMIO and PIC model to a synchronous sector service. It is confined
+to the hosted test. The isolated virt image rejects storage reservations.
+The service requires a fresh generation, distinct 64 KiB buffers inside
+the decoded reservation, and RAW media. The second device is an optional
+read-only ISO. An uncertain completion retires both devices until independent
+transport recovery. See Exoboot's LD16 memory document for the wire format.
+
+```sh
+mkdir -p "$d"
+cc -std=c11 -O2 -Wall -Wextra -Werror -Wpedantic -I"$EXO/bdk" \
+  "$EXO/tests/exoboot_linux_direct16_storage_peer.c" -o "$d/storage-peer"
+make BUILD_DIR="$d" LD16_STORAGE_PEER="$d/storage-peer" check-linux-direct16-storage
+# Use an existing read-only ISO9660 image instead of the generated test fixture.
+python3 -B tests/linux_direct16_storage.py --iso "$ISO" --peer "$d/storage-peer" \
+  native qemu-aarch64 -cpu cortex-a57 "$d/aarch64/ld16-storage-peer"
+```
+
+The first synthetic AMD64 guest programs queues in the second RAM bank.
+It reads 512 bytes at the ISO primary descriptor into the third bank,
+writes RAW sector 5 and requests FLUSH. The independent test service uses
+a private 4096-byte temporary file. It syncs, closes and reopens that file
+read-only, detaches the ISO and checks the complete file. A fresh guest
+returns the sector through COM1. No user-provided RAW is opened.
+Omitting `LD16_STORAGE_PEER` still exercises the client regression and
+hosted reference and Fixed128 replay paths with disposable files. A physical
+storage session also needs a real owner, cache handoff, deadlines, DMA
+retirement and qualified recovery.

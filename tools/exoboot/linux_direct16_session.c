@@ -33,11 +33,60 @@ static void progress(void *context, uint64_t retired, uint64_t calls, uint64_t r
     put64(c->words, RIP, rip);
 }
 
+#ifdef SKR_LINUX_DIRECT16_STORAGE
+#include "replay_disk.h"
+
+typedef struct {
+    SkrVirtioMmio mmio;
+    SkrX64Pic8259 *pic;
+    unsigned irq;
+} Ld16Drive;
+
+static void drive_irq(void *context, unsigned level) {
+    Ld16Drive *drive = context;
+    (void)skr_x64_pic8259_set_irq(drive->pic, drive->irq, level);
+}
+
+static int attach_drive(Ld16Drive *drive, SkrMachine *machine, SkrX64Pic8259 *pic,
+                        SkrVirtioBlock *block, uint64_t base, unsigned irq) {
+    if (!block->size) return 1;
+    drive->pic = pic;
+    drive->irq = irq;
+    if (skr_virtio_mmio_map(&drive->mmio, machine, base, block) != SKR_MACHINE_OK)
+        return 0;
+    skr_virtio_mmio_connect_irq(&drive->mmio, drive_irq, drive);
+    return 1;
+}
+
 unsigned ld16_run_guest(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
                         const SkrLinuxDirect16BackingView *views, size_t count,
                         Console *c, SkrLinuxDirect16Report *report) {
+    return ld16_run_guest_storage(runtime, in, views, count, c, report, NULL);
+}
+
+unsigned ld16_run_guest_storage(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
+                                const SkrLinuxDirect16BackingView *views, size_t count,
+                                Console *c, SkrLinuxDirect16Report *report,
+                                SkrLd16Storage *storage) {
+#else
+unsigned ld16_run_guest(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
+                        const SkrLinuxDirect16BackingView *views, size_t count,
+                        Console *c, SkrLinuxDirect16Report *report) {
+#endif
     if (!in || !views || !c || !c->words || !c->serial || !report ||
         count != in->ram_count) return BAD_INPUT;
+    /* The isolated virt startup already rejects service spans in ld16_virt_spans. */
+#ifndef SKR_LINUX_DIRECT16_VIRT
+    const int service = in->storage_service || in->storage_service_reservation_size ||
+                        in->storage_generation;
+#ifdef SKR_LINUX_DIRECT16_STORAGE
+    if (!!storage != service || (storage && !skr_ld16_storage_ready(storage,
+        in->storage_generation, (uintptr_t)in->storage_service,
+        in->storage_service_reservation_size))) return BAD_INPUT;
+#else
+    if (service) return BAD_INPUT;
+#endif
+#endif
     const SkrLinuxDirect16PhysicalRange arena = {
         SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA,
         SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA_BYTES
@@ -50,8 +99,16 @@ unsigned ld16_run_guest(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
         in, &arena, 1, &layout);
     if (m[LAYOUT_STATUS] || layout.ram_count != count ||
         !skr_linux_direct16_report_init(report, in, &layout, 0)) return BAD_LAYOUT;
-    static const char args[] =
-        "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init";
+#define LD16_ARGS "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init"
+#ifdef SKR_LINUX_DIRECT16_STORAGE
+    const char *args = LD16_ARGS;
+    if (storage) args = storage->block[1].size
+        ? LD16_ARGS REPLAY_DISK_CMDLINE REPLAY_MEDIA_CMDLINE
+        : LD16_ARGS REPLAY_DISK_CMDLINE;
+#else
+    static const char args[] = LD16_ARGS;
+#endif
+#undef LD16_ARGS
     if (skr_linux_bzimage_inspect_header(in->kernel, in->kernel_size, in->kernel_size,
                                         &image) != SKR_LINUX_BZIMAGE_OK ||
         skr_linux_direct16_scatter_zero(&layout, views, layout.ram_count) ||
@@ -61,6 +118,15 @@ unsigned ld16_run_guest(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
 
     ReplayDevices devices;
     if (!replay_devices_init(&devices, transmit, c)) return BAD_GUEST;
+#ifdef SKR_LINUX_DIRECT16_STORAGE
+    Ld16Drive drives[2] = {0};
+    if (storage &&
+        (!attach_drive(&drives[0], &machine, &devices.pic, &storage->block[0],
+                       REPLAY_DISK_BASE, REPLAY_DISK_IRQ) ||
+         !attach_drive(&drives[1], &machine, &devices.pic, &storage->block[1],
+                       REPLAY_MEDIA_BASE, REPLAY_MEDIA_IRQ)))
+        return BAD_LAYOUT;
+#endif
     const ReplayConfig config = {
         .entry = SKR_LINUX_DIRECT16_KERNEL_BASE + (image.entry_offset - image.protected_offset),
         .budget = SKR_LINUX_REPLAY_MAX_RETIRED, .max_calls = SKR_LINUX_REPLAY_MAX_CALLS,
@@ -76,6 +142,9 @@ unsigned ld16_run_guest(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
     m[PORT] = execution.result.port_io_port;
     put64(m, MEMORY, execution.result.memory_address);
     m[ACCOUNTING] = execution.accounting_fault;
+#ifdef SKR_LINUX_DIRECT16_STORAGE
+    if (storage && storage->quarantined) return BAD_GUEST;
+#endif
     /* A clean terminal halt is distinct from a verified serial witness. */
     return !execution.accounting_fault && execution.status == SKR_X64_RUN_HALTED
         ? TERMINAL : BAD_GUEST;

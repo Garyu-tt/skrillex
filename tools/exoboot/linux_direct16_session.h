@@ -23,6 +23,19 @@ typedef struct {
 } Console;
 
 
+/* The optional provider is supplied by the platform. The virt image has
+ * no storage owner and must keep rejecting storage service descriptors. */
+#ifdef SKR_LINUX_DIRECT16_STORAGE
+#ifdef SKR_LINUX_DIRECT16_VIRT
+#error "The virt launcher has no LD16 storage owner"
+#endif
+#include "linux_direct16_storage.h"
+unsigned ld16_run_guest_storage(uintptr_t runtime, const SkrLinuxDirect16Inputs *inputs,
+                                const SkrLinuxDirect16BackingView *views, size_t count,
+                                Console *console, SkrLinuxDirect16Report *report,
+                                SkrLd16Storage *storage);
+#endif
+
 /* Caller owns all views. The execution core never turns a mailbox-supplied
  * physical address into a pointer. */
 unsigned ld16_run_guest(uintptr_t runtime, const SkrLinuxDirect16Inputs *inputs,
