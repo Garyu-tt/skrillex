@@ -1244,12 +1244,15 @@ printf 'PASS: two FIFO checkpoint refusals and two identical-argument retries\n'
 # A self-referential checkpoint link must also refuse with the stable status.
 checkpoint=$work/checkpoint-loop
 ln -s "$checkpoint" "$checkpoint"
-checkpoint_observed_refusal "$checkpoint" 'Checkpoint path could not be resolved'
+rm -f -- "$work/checkpoint-hash-marker"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint path could not be resolved'
+require_absent "$work/checkpoint-hash-marker"
 [ -L "$checkpoint" ]
 [ "$(readlink "$checkpoint")" = "$checkpoint" ]
 rm -- "$checkpoint"
 ln -s "$work/snapshot" "$checkpoint"
-checkpoint_observed_control "$checkpoint"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
+[ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
 [ -L "$checkpoint" ]
 [ "$(readlink "$checkpoint")" = "$work/snapshot" ]
 printf 'PASS: checkpoint symlink loop refusal and identical-argument retry\n'
