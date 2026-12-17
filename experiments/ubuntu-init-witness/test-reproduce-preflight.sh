@@ -2386,6 +2386,7 @@ if [ "$#" -eq 3 ] && [ "$1" = -rf ] && [ "$2" = -- ]; then
         */.witness-build.*)
             if [ -n "${CLEANUP_MARKER-}" ] && [ ! -e "$CLEANUP_MARKER" ]; then
                 : > "$CLEANUP_MARKER"
+                if [ "${CLEANUP_NOOP-}" = 1 ]; then exit 0; fi
                 echo SYNTHETIC_BUILD_CLEANUP_FAILURE >&2
                 exit 9
             fi;;
@@ -2397,7 +2398,7 @@ SH
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
     : > "$lifecycle/empty-manifest"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mv-error mv-noop cleanup-error success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mv-error mv-noop cleanup-error cleanup-noop success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2408,7 +2409,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mv-error|mv-noop|cleanup-error|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mv-error|mv-noop|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2438,7 +2439,8 @@ SH
                 mktemp-nonempty|mktemp-symlink|mktemp-hardlink) export BAD_MANIFEST_TYPE="${outcome#mktemp-}" FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" EMPTY_MANIFEST_PATH="$lifecycle/empty-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 mv-noop) export MANIFEST_MV_NOOP=1 PATH="$lifecycle/mv-bin:$PATH";;
-                cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" PATH="$lifecycle/rm-bin:$PATH";;
+                cleanup-noop) export CLEANUP_NOOP=1 CLEANUP_MARKER="$lifecycle/cleanup-marker-$outcome" PATH="$lifecycle/rm-bin:$PATH";;
+                cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker-$outcome" PATH="$lifecycle/rm-bin:$PATH";;
                 success-no-cleanup) export MANIFEST_CLEANUP_FORBIDDEN=1 PATH="$lifecycle/rm-bin:$PATH";;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
@@ -2473,9 +2475,14 @@ SH
             verifier) [ "$rc" -eq 9 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
             mismatch-*) [ "$rc" -eq 1 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
             hash-error|hash-full-error) [ "$rc" -eq 9 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; grep -Fxq SYNTHETIC_MANIFEST_HASH_FAILURE "$lifecycle/stderr";;
+            cleanup-noop)
+                [ "$rc" -eq 1 ]
+                [ -f "$lifecycle/cleanup-marker-$outcome" ]
+                grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+                grep -Fxq "Private build cleanup did not complete" "$lifecycle/stderr";;
             cleanup-error)
                 [ "$rc" -eq 9 ]
-                [ -f "$lifecycle/cleanup-marker" ]
+                [ -f "$lifecycle/cleanup-marker-$outcome" ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 grep -Fxq SYNTHETIC_BUILD_CLEANUP_FAILURE "$lifecycle/stderr";;
             mktemp-foreign)
@@ -2511,7 +2518,7 @@ SH
         esac
     done
 )
-printf 'PASS: eighteen rejected synthetic replays (including ten manifest failures and one cleanup failure) and two successful controls\n'
+printf 'PASS: nineteen rejected synthetic replays (including ten manifest failures and two cleanup failures) and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
