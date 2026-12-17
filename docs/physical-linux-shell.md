@@ -60,8 +60,9 @@ If the existing supported ARM64 Linux rescue host is available on the physical
 Switch, the current static `build/aarch64/ld16-fixed-replay` can run there with
 1536 MiB, `native --profile16` and an explicitly bounded instruction/call budget.
 This is Skrillex executing on the physical host. It is not the independent
-bare-metal receiver or a guest disk installation. The first 32K instruction
-sample uses the unchanged current366 runner and original marker-only input.
+bare-metal receiver or a guest disk installation. A first 32K instruction
+sample uses the unchanged current366 runner; its receipt must identify whether
+the original marker-only input or the separately prepared shell input was used.
 
 For a later shell attempt, pair the pinned kernel with the separately generated
 shell initramfs and use `--serial-stdin`. Wait for `skrillex-p0# ` before sending
@@ -79,3 +80,59 @@ The QEMU virt BIN must not be installed in a Switch slot. The physical receiver
 still requires an independent live ownership provider and qualified handoff;
 its session has no COM1 RX transport. A host Linux run changes none of those
 bare-metal requirements. No physical deployment is performed by this builder.
+
+## RAM-only ARM64 Linux host image
+
+`make_ram_host_initramfs.py` is a separate host-image packager. It embeds a
+supplied static AArch64 BusyBox and static AArch64 `ld16-fixed-replay`, the
+pinned x86 bzImage, and the chosen guest initramfs. The guest input may be the
+original marker image or the separate shell image; its actual hash is recorded.
+It also requires the two exact XUSB firmware files recovered from the existing
+Linux 4.9 stock initramfs. It does not reuse that stock `/init`, which performs
+disk/rootfs operations outside this RAM-only scope.
+
+```sh
+python3 -B tools/linux/make_ram_host_initramfs.py \
+  --busybox /verified/static-arm64-busybox \
+  --replay /verified/static-arm64-ld16-fixed-replay \
+  --guest-kernel /verified/x86-bzImage \
+  --guest-initramfs /verified/guest-initramfs.gz \
+  --firmware-dir /verified/recovered-firmware \
+  /existing/output-parent/new-ram-host
+python3 -B tests/test_ram_host_initramfs.py -v
+```
+
+All inputs and the local scripts are checked before the fresh output directory
+is created. The output contains raw `initramfs-host.cpio.gz`, its legacy U-Boot
+wrapper `initramfs`, and `manifest.json`. The recovered `boot.scr` expects the
+**wrapped** file: Linux OS 5, AArch64 architecture 22, RAMDISK type 3, gzip
+compression 1, timestamp/load/entry zero and valid header/payload CRC32. The
+manifest binds both outputs, the newc archive, every input and the host scripts.
+Compression versions are recorded; equal toolchains and inputs produce equal
+bytes. These are packaging checks, not execution evidence.
+
+The host retains `/init` as PID 1 on RAM storage. It mounts proc, sysfs,
+devtmpfs and configfs, records host uname/device-tree/boot-ID/cmdline/uptime and
+verifies the embedded input hashes. Its only automatic guest run uses 1536 MiB,
+32768 retirements, native Profile16, 64 maximum calls and progress every 8192
+instructions. BusyBox `timeout -s TERM -k 5 30` bounds this child. Guest stdin is
+`/dev/null`; no disk is attached. Guest serial stdout and runner stderr remain
+separate under `/run/p0`, alongside raw exit status and start/end uptime.
+BusyBox preserves a raw program/signal status, not GNU timeout's status 124.
+Status 3 is a diagnostic result, not a successful guest-shell verdict.
+
+USB uses the recovered L4T ACM shape: known UDC `700d0000.xudc`, VID/PID
+`0955:7020`, one `c.2` configuration and `acm.GS0`. Manufacturer/product strings
+identify Exoboot P0. The bounded setup refuses an existing bound gadget and
+never unbinds another owner. A background getty supervisor opens `ttyGS0` and
+reopens the recovery session after exit. Blocking USB opens cannot stall PID 1
+or the sample. Its prompt is **`HOST-ARM64-p0# `**, explicitly distinct from a
+Skrillex guest shell. PID 1 survives all sample exit statuses and remains idle;
+the guest sample is never automatically repeated. No SD mount, rootfs switch,
+filesystem repair, resize, reboot, power or suspend operation is included.
+
+The recovered host kernel, DTB, bootloader configuration and this image still
+need a separately reviewed physical launch. Format validation does not promise
+that the host kernel or BusyBox runs successfully, or that the x86 guest reaches
+`/init`. Preserve the working slot A, common IPL, recovery and immutable marker
+input during that launch. Actual host/guest execution must have its own receipt.

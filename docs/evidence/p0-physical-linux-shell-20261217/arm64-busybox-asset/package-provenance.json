@@ -1,0 +1,59 @@
+{
+  "acquired_utc": "2026-12-17T22:18:09.047348+00:00",
+  "arm64_execution_performed": false,
+  "inrelease": {
+    "sha256": "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870",
+    "url": "https://deb.debian.org/debian/dists/trixie/InRelease"
+  },
+  "keyring": {
+    "package_version": "2025.1",
+    "path": "/usr/share/keyrings/debian-archive-keyring.pgp",
+    "sha256": "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017"
+  },
+  "package": {
+    "architecture": "arm64",
+    "built_using": "glibc (= 2.41-12+deb13u4)",
+    "bytes": 847552,
+    "name": "busybox-static",
+    "sha256": "c833be48abfa16bc19c4966ec93e289ff1ce5d2f1476cad3a57bd105378cd15c",
+    "source": "busybox (1:1.37.0-6)",
+    "url": "https://deb.debian.org/debian/pool/main/b/busybox/busybox-static_1.37.0-6+b9_arm64.deb",
+    "version": "1:1.37.0-6+b9"
+  },
+  "packages": {
+    "compressed_bytes": 9614816,
+    "compressed_sha256": "5b9a010e6730e4019e90fcb81c92ad59f061955890d691b7d111637d3f8d3dab",
+    "path": "main/binary-arm64/Packages.xz",
+    "uncompressed_bytes": 56177790,
+    "uncompressed_sha256": "0acef0390edcc88ec243516960a8530d5938a1fe63ce9859653ff8b68b55ec0b",
+    "url": "https://deb.debian.org/debian/dists/trixie/main/binary-arm64/by-hash/SHA256/5b9a010e6730e4019e90fcb81c92ad59f061955890d691b7d111637d3f8d3dab"
+  },
+  "physical_switch_used": false,
+  "qemu_used": false,
+  "release": {
+    "Codename": "trixie",
+    "Date": "Sat, 21 Nov 2026 09:15:44 UTC",
+    "Origin": "Debian",
+    "Suite": "stable",
+    "Valid-Until": null,
+    "Version": "13.8"
+  },
+  "role": "Separate minimal ARM64 Linux host PID1/USB/diagnostics tools; not x86-64 guest",
+  "signature": {
+    "command": [
+      "sqv",
+      "--verbose",
+      "--keyring",
+      "/usr/share/keyrings/debian-archive-keyring.pgp",
+      "--output",
+      "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-host-busybox-arm64-0614b9b/metadata/Release",
+      "--cleartext",
+      "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-host-busybox-arm64-0614b9b/metadata/InRelease"
+    ],
+    "exit_code": 0,
+    "log": "metadata/signature-verification.log",
+    "verifier": "sqv 1.3.0-3+b2"
+  },
+  "status": "VERIFIED_ARM64_PACKAGE_NOT_EXECUTED",
+  "system_install_performed": false
+}

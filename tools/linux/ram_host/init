@@ -1,0 +1,56 @@
+#!/p0/busybox sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# This PID 1 remains in the unpacked RAM filesystem. It never mounts a disk.
+B=/p0/busybox
+export PATH=/p0/bin HOME=/root TERM=linux LC_ALL=C
+export PS1='HOST-ARM64-p0# '
+trap ':' HUP INT TERM
+
+"$B" mount -t proc proc /proc || printf 'P0 host: proc mount failed\n'
+"$B" mount -t sysfs sysfs /sys || printf 'P0 host: sysfs mount failed\n'
+"$B" mount -t devtmpfs devtmpfs /dev || printf 'P0 host: devtmpfs mount failed\n'
+"$B" mkdir -p /run/p0
+printf 'Exoboot P0 HOST ARM64 RAM environment; not the x86 guest shell.\n'
+"$B" uname -a > /run/p0/uname.txt 2>&1
+for fact in cmdline uptime meminfo cpuinfo; do
+    "$B" cat "/proc/$fact" > "/run/p0/$fact.txt" 2>&1
+done
+"$B" cat /proc/sys/kernel/random/boot_id > /run/p0/boot_id.txt 2>&1
+"$B" tr '\000' '\n' < /proc/device-tree/compatible > /run/p0/dt-compatible.txt
+"$B" tr '\000' '\n' < /proc/device-tree/model > /run/p0/dt-model.txt
+"$B" dmesg > /run/p0/kernel-before.log 2>&1
+
+# Only this bounded child configures our new gadget. A failed setup does not
+# terminate PID 1, unbind another gadget, or prevent console evidence capture.
+if /p0/usb-setup.sh > /run/p0/usb-setup.log 2>&1; then
+    printf '0\n' > /run/p0/usb-setup-status.txt
+    # getty's open of ttyGS0 may block until the USB host connects. That open
+    # and every interactive session belong to this background child only.
+    (
+        while :; do
+            "$B" getty -L -n -l /p0/host-shell.sh 115200 ttyGS0 linux
+            usb_rc=$?
+            printf 'getty raw status: %s\n' "$usb_rc" >> /run/p0/usb-shell.log
+            "$B" sleep 1
+        done
+    ) >> /run/p0/usb-shell.log 2>&1 &
+else
+    usb_rc=$?
+    printf '%s\n' "$usb_rc" > /run/p0/usb-setup-status.txt
+    printf 'P0 host: USB setup failed; see RAM logs.\n'
+fi
+
+# Verification happens on the physical host. It binds the actual loaded inputs
+# without opening an SD partition. A mismatch prevents the single sample.
+if "$B" sha256sum -c /p0/inputs.sha256 > /run/p0/input-verification.log 2>&1; then
+    /p0/run-sample.sh
+else
+    printf 'NOT_RUN_INPUT_HASH_FAILURE\n' > /run/p0/sample-status.txt
+fi
+"$B" dmesg > /run/p0/kernel-after.log 2>&1
+printf 'P0 HOST ARM64: sample stage ended; USB recovery shell remains available.\n'
+# PID 1 waits for/reaps each foreground child and remains alive after any guest
+# status, including diagnostic 3, a signal, or a failed command. No test repeats.
+while :; do
+    "$B" sleep 60
+done

@@ -1,0 +1,55 @@
+{
+  "base_commit": "5fa81fe0a0cbd5676e3d2e6527e330996e5b1610",
+  "checks": [
+    "independent newc payload/metadata/hash inspection",
+    "legacy U-Boot exact contract plus header/payload CRC and corruption refusals",
+    "repeat outputs unchanged across input names/modes/mtimes",
+    "static AArch64 arch/program/load/dynamic checks",
+    "x86 bzImage header and bounded guest gzip/newc validation",
+    "real firmware-pin refusals before output creation",
+    "exclusive outputs and symlink preservation",
+    "POSIX shell syntax only"
+  ],
+  "command": "python3 -B tests/test_ram_host_initramfs.py -v",
+  "exit_code": 0,
+  "files": {
+    "tests/test_ram_host_initramfs.py": {
+      "bytes": 11961,
+      "sha256": "23e8712135d5ab14a6d83814e7c5d5403136bbecad4d7422db377ec1c1236c63"
+    },
+    "tools/linux/make_ram_host_initramfs.py": {
+      "bytes": 15174,
+      "sha256": "06e728b82d6d6c9bd6765364cd27ebefac841b44664c610324c8c4a1a52a2634"
+    },
+    "tools/linux/ram_host/host-shell.sh": {
+      "bytes": 403,
+      "sha256": "f1e751c38425ede41d0898c5d0495dcc14921f97bf3da51136edb7a81fe3d097"
+    },
+    "tools/linux/ram_host/init": {
+      "bytes": 2466,
+      "sha256": "df1a7992922525cd2cb40a7f934b7682d5288f81f76cce75acd87c3ed500bd2b"
+    },
+    "tools/linux/ram_host/run-sample.sh": {
+      "bytes": 1051,
+      "sha256": "1694137a696b12ab78c7418ad6302ec5bb82b6e6f5478ebc65859d3022ed2e07"
+    },
+    "tools/linux/ram_host/usb-setup.sh": {
+      "bytes": 1887,
+      "sha256": "a2c75f57f20d55c574496d3532bc386e792c25522d3cc23c220170f3e986349c"
+    }
+  },
+  "limitations": {
+    "ARM_code_executed": false,
+    "actual_image_generated": false,
+    "guest_executed": false,
+    "guest_fixture": "structural bytes, not a boot witness",
+    "init_executed": false,
+    "physical_hardware_used": false,
+    "test_firmware_pins": "in-memory structural fixtures only; production pins unchanged"
+  },
+  "reported_duration_seconds": 0.029,
+  "result": "PASS",
+  "schema": 1,
+  "stage": "host-image-source-validation",
+  "tests": 7
+}

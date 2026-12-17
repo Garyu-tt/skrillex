@@ -1,0 +1,33 @@
+{
+  "binary_executed": false,
+  "binary_sha256": "7d93682be37cf6ed46699f6fff546b80bf133cf8ec342c2d04bc23387f78bc34",
+  "method": "package manual headings, combined with previously matched complete compiled-name table",
+  "missing": [],
+  "previous_full_compiled_table_evidence": "arm64-busybox-preparation.json",
+  "required_host_applets": [
+    "cat",
+    "dmesg",
+    "echo",
+    "getty",
+    "grep",
+    "head",
+    "hexdump",
+    "ip",
+    "kill",
+    "ln",
+    "ls",
+    "mkdir",
+    "mount",
+    "printf",
+    "ps",
+    "pwd",
+    "sh",
+    "sha256sum",
+    "sleep",
+    "stty",
+    "tail",
+    "timeout",
+    "tr",
+    "uname"
+  ]
+}

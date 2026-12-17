@@ -1,0 +1,21 @@
+{
+  "blocking_findings": [],
+  "checked": [
+    "PID1 lifecycle and separate bounded guest child",
+    "raw BusyBox timeout status and uptime preservation",
+    "asynchronous getty child with explicit HOST ARM64 banner",
+    "no SD mount or reboot and one automatic sample",
+    "refusal to unbind or reuse an existing USB owner",
+    "static ELF, bounded gzip/newc, exact recovered firmware pins",
+    "exclusive outputs and legacy U-Boot header/payload CRC"
+  ],
+  "limitations": "Source approval only. The actual generated image, verified inputs, legacy wrapper and private INI require a separate final artifact manifest; no physical boot or guest shell PASS.",
+  "reviewed_test_receipt_sha256": "4bcf4473c7e2b28b342f938a6d08e925c0c151a8d56b546f3261daf3de2bf918",
+  "reviewer": "/root/extract_requirements",
+  "reviewer_ARM_or_init_execution": false,
+  "reviewer_source_mutations": false,
+  "reviewer_tests_repeated": false,
+  "schema": 1,
+  "source_identity": "all six tested source/script/test hashes and byte counts independently matched",
+  "verdict": "APPROVE_SOURCE"
+}

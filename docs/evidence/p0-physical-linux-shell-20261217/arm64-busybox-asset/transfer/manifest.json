@@ -1,0 +1,29 @@
+{
+  "base64_chars": 1354260,
+  "decoded_artifact": "busybox",
+  "decoded_bytes": 1975064,
+  "decoded_sha256": "7d93682be37cf6ed46699f6fff546b80bf133cf8ec342c2d04bc23387f78bc34",
+  "package_provenance": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-host-busybox-arm64-0614b9b/package-provenance.json",
+  "parts": [
+    {
+      "chars": 480000,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-host-busybox-arm64-0614b9b/transfer/busybox-arm64-000.b64",
+      "sha256": "d9442b2ea0851035ff140cb359f780a417b87c72efd0dbfdc577c9c2173e4e0a"
+    },
+    {
+      "chars": 480000,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-host-busybox-arm64-0614b9b/transfer/busybox-arm64-001.b64",
+      "sha256": "5de3dbec4816147df1e0f21fae8349f2d0fc065fb42412bf4f136337f5e60ece"
+    },
+    {
+      "chars": 394260,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-host-busybox-arm64-0614b9b/transfer/busybox-arm64-002.b64",
+      "sha256": "c5f889746e782c393791c3c6d2b5aac959c7155479e500639b1e11fc976f18ae"
+    }
+  ],
+  "preparation_receipt": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-host-busybox-arm64-0614b9b/arm64-busybox-preparation.json",
+  "transfer_artifact": "busybox-arm64.gz",
+  "transfer_bytes": 1015693,
+  "transfer_encoding": "base64 of gzip; gunzip once after base64 decoding",
+  "transfer_sha256": "39d883bd6dce1082c12729d4c296b6253f6af5b7ee2ed4167a1ee583a8cbdd36"
+}

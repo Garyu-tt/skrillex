@@ -1,0 +1,6 @@
+.IP \fBtimeout\fR 4
+.IX Item "timeout"
+timeout [\-s SIG] [\-k KILL_SECS] SECS PROG ARGS
+.Sp
+Run PROG. Send SIG to it if it is not gone in SECS seconds.
+Default SIG: TERM.If it still exists in KILL_SECS seconds, send KILL.

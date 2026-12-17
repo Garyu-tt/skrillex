@@ -1,0 +1,16 @@
+{
+  "source_initramfs_sha256": "9af310cb9eccfaeadebe697f4cba393e398d0638e8b3d2a4afe670e820cc4b79",
+  "source_cpio_sha256": "b93330885757dab5b44272bcd64212de6637dfd94ab6091a96456f7f0331b6a7",
+  "files": {
+    "lib/firmware/tegra21x_xusb_firmware": {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/ram-host-recovery-20261217-0bc47633/evidence/firmware/tegra21x_xusb_firmware",
+      "bytes": 124416,
+      "sha256": "81aa87872bbe7245b173d6de9e7585ae7110aad5fd2fd0a4c6e6939705875d40"
+    },
+    "lib/firmware/tegra210b01_xusb_firmware": {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/ram-host-recovery-20261217-0bc47633/evidence/firmware/tegra210b01_xusb_firmware",
+      "bytes": 122368,
+      "sha256": "de36635ad5680fdcd483dde9fe10b9bdf54633325bdc17bc7ce011e0742be6d3"
+    }
+  }
+}
