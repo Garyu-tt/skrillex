@@ -447,6 +447,25 @@ cmp "$src/.git/index" "$work/packed-replace-index-before"
 control
 cmp "$src/.git/index" "$work/packed-replace-index-before"
 printf 'PASS: packed replacement refusal and stale-index recovery\n'
+# Reject a packed replacement of an unrelated commit, not only HEAD.
+# Neither the pinned tree nor the current checkout is affected by this ref.
+unrelated=$(printf 'unrelated commit\n' | git -C "$src" -c user.name=Fixture -c user.email=fixture@example.invalid commit-tree "$same_tree")
+[ "$unrelated" != "$pin" ]
+git -C "$src" replace "$unrelated" "$same_replacement"
+git -C "$src" pack-refs --all
+require_absent "$src/.git/refs/replace/$unrelated"
+grep -Fxq "$same_replacement refs/replace/$unrelated" "$src/.git/packed-refs"
+[ "$(git -C "$src" rev-parse HEAD)" = "$pin" ]
+[ "$(git -C "$src" rev-parse 'HEAD^{tree}')" = "$same_tree" ]
+cp "$src/.git/packed-refs" "$work/unrelated-packed-before"
+cp "$src/.git/index" "$work/unrelated-index-before"
+refuse "$src" 'Source checkout must not contain Git replacement refs'
+cmp "$src/.git/packed-refs" "$work/unrelated-packed-before"
+cmp "$src/.git/index" "$work/unrelated-index-before"
+git -C "$src" replace -d "$unrelated"
+control
+cmp "$src/.git/index" "$work/unrelated-index-before"
+printf 'PASS: unrelated packed replacement refusal and clean retry\n'
 
 # A local core.filemode=false must not hide a changed executable bit.
 control
