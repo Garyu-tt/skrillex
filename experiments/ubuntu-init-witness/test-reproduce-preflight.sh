@@ -2336,6 +2336,15 @@ SH
     cat > "$lifecycle/mktemp-bin/mktemp" <<'SH'
 #!/bin/sh
 if [ "$#" -eq 1 ] && [ "$1" = .RESULT-SHA256SUMS.XXXXXXXX ]; then
+    case "${BAD_MANIFEST_TYPE-}" in
+        nonempty) printf 'foreign bytes\n' > .RESULT-SHA256SUMS.abcd1234;;
+        symlink) ln -s "$FOREIGN_MANIFEST_PATH" .RESULT-SHA256SUMS.abcd1234;;
+        hardlink) ln "$EMPTY_MANIFEST_PATH" .RESULT-SHA256SUMS.abcd1234;;
+    esac
+    if [ -n "${BAD_MANIFEST_TYPE-}" ]; then
+        printf '%s\n' .RESULT-SHA256SUMS.abcd1234
+        exit 0
+    fi
     if [ "${BAD_MANIFEST_SUFFIX-}" = 1 ]; then
         : > .RESULT-SHA256SUMS.abcd-123
         printf "%s\n" .RESULT-SHA256SUMS.abcd-123
@@ -2385,7 +2394,8 @@ SH
     chmod +x "$lifecycle/rm-bin/rm"
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error mktemp-error mktemp-foreign mktemp-suffix mv-error cleanup-error success-no-cleanup success; do
+    : > "$lifecycle/empty-manifest"
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mv-error cleanup-error success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2396,7 +2406,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|mktemp-error|mktemp-foreign|mktemp-suffix|mv-error|cleanup-error|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mv-error|cleanup-error|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2423,6 +2433,7 @@ SH
                 mktemp-error) export PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-foreign) export FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-suffix) export BAD_MANIFEST_SUFFIX=1 PATH="$lifecycle/mktemp-bin:$PATH";;
+                mktemp-nonempty|mktemp-symlink|mktemp-hardlink) export BAD_MANIFEST_TYPE="${outcome#mktemp-}" FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" EMPTY_MANIFEST_PATH="$lifecycle/empty-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" PATH="$lifecycle/rm-bin:$PATH";;
                 success-no-cleanup) export MANIFEST_CLEANUP_FORBIDDEN=1 PATH="$lifecycle/rm-bin:$PATH";;
@@ -2436,6 +2447,9 @@ SH
                 [ ! -s "$temp_manifest" ]
                 continue
             fi
+            case "$outcome:$temp_manifest" in
+                mktemp-nonempty:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-symlink:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-hardlink:"$result/.RESULT-SHA256SUMS.abcd1234") continue;;
+            esac
             require_absent "$temp_manifest"
         done
         for leftover in "$source"/.witness-build.*; do
@@ -2470,6 +2484,15 @@ SH
                 require_manifest_file "$result/.RESULT-SHA256SUMS.abcd-123"
                 [ ! -s "$result/.RESULT-SHA256SUMS.abcd-123" ]
                 grep -Fxq 'Result manifest allocator returned an invalid path' "$lifecycle/stderr";;
+            mktemp-nonempty|mktemp-symlink|mktemp-hardlink)
+                [ "$rc" -eq 1 ]
+                cmp "$lifecycle/foreign-before" "$lifecycle/foreign-manifest"
+                [ ! -s "$lifecycle/empty-manifest" ]
+                case "$outcome" in
+                    mktemp-nonempty) printf 'foreign bytes\n' | cmp - "$result/.RESULT-SHA256SUMS.abcd1234"; grep -Fxq 'Result manifest allocator did not return an empty regular file' "$lifecycle/stderr";;
+                    mktemp-symlink) [ "$(readlink "$result/.RESULT-SHA256SUMS.abcd1234")" = "$lifecycle/foreign-manifest" ]; grep -Fxq 'Result manifest allocator did not return an empty regular file' "$lifecycle/stderr";;
+                    mktemp-hardlink) [ "$result/.RESULT-SHA256SUMS.abcd1234" -ef "$lifecycle/empty-manifest" ]; [ "$(stat -c %h "$lifecycle/empty-manifest")" = 2 ]; grep -Fxq 'Result manifest allocator did not return a singly linked file' "$lifecycle/stderr";;
+                esac;;
             mktemp-error|mv-error)
                 [ "$rc" -eq 9 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
@@ -2481,7 +2504,7 @@ SH
         esac
     done
 )
-printf 'PASS: fourteen rejected synthetic replays (including six manifest failures and one cleanup failure) and two successful controls\n'
+printf 'PASS: seventeen rejected synthetic replays (including nine manifest failures and one cleanup failure) and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
