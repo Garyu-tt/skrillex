@@ -1377,6 +1377,27 @@ chmod +x "$work/combined-realpath-bin/realpath"
     : > "$STAGED_PREFLIGHT_TRACE"
     cp -- "$work/staged-snapshot-original" "$work/snapshot"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    # Once the hash succeeds, an occupied results leaf must still prevent
+    # private build allocation and preserve the existing results.
+    mkdir -- "$work/results"
+    printf 'preserve\n' > "$work/results/build.log"
+    cp -- "$work/results/build.log" "$work/staged-existing-log"
+    reservation_invoke "$work/results" "$work/snapshot"
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+    printf 'checkpoint\nresults\nhash\nreserve\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    require_absent "$reservation_marker"
+    cmp "$work/staged-existing-log" "$work/results/build.log"
+    require_absent "$work/results/serial.log"
+    require_absent "$work/results/replay.log"
+    require_absent "$work/results/RESULT-SHA256SUMS"
+    cmp "$work/staged-snapshot-original" "$work/snapshot"
+    cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rm -- "$work/results/build.log"
+    rmdir -- "$work/results"
+    : > "$STAGED_PREFLIGHT_TRACE"
+    rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     checkpoint_observed_control "$work/snapshot"
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
