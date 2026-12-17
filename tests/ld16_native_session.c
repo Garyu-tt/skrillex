@@ -16,6 +16,7 @@ enum { BANKS = 3, BANK = 512 * 1024 * 1024, ALIGN = SKR_LINUX_DIRECT16_ALIGNMENT
 
 int main(int argc, char **argv) {
 #ifdef SKR_LINUX_DIRECT16_STORAGE
+    const int high = 0;
     const int segmented = argc == 4 && !strcmp(argv[3], "--segmented");
     assert(argc == 3 || segmented);
     char *end;
@@ -29,7 +30,8 @@ int main(int argc, char **argv) {
     assert(skr_ld16_storage_init(&storage, generation, raw_bytes, !!iso, iso,
             service + 0x10000, service + 0x20000, SKR_LD16_BOUNCE_BYTES, exchange, NULL));
 #else
-    assert(argc == 2);
+    const int high = argc == 3 && !strcmp(argv[2], "--high-bank");
+    assert(argc == 2 || high);
 #endif
     FILE *file = fopen(argv[1], "rb");
     assert(file);
@@ -42,14 +44,18 @@ int main(int argc, char **argv) {
     initrd[0] = 'I';
     SkrLinuxDirect16RamDescriptor banks[BANKS] = {0};
     SkrLinuxDirect16BackingView views[BANKS];
-    for (unsigned i = 0; i < BANKS; ++i) {
-        uint8_t *data = aligned_alloc(ALIGN, BANK);
+    /* Hosted backing is separate from ABI2 physical metadata. Exercise the
+     * full-width single-bank layout without mapping any device addresses. */
+    const unsigned count = high ? 1u : BANKS;
+    const size_t bytes = high ? SKR_LINUX_DIRECT16_INSTALLER_BYTES : BANK;
+    for (unsigned i = 0; i < count; ++i) {
+        uint8_t *data = aligned_alloc(ALIGN, bytes);
         assert(data);
         banks[i].guest_base = (BANK + ALIGN) * (uint64_t)i;
-        banks[i].backing_physical = (uintptr_t)data;
-        banks[i].bytes = BANK;
-        views[i] = (SkrLinuxDirect16BackingView){(uintptr_t)data, data, BANK};
-        data[BANK - 1] = 0x4b;
+        banks[i].backing_physical = high ? UINT64_C(0x100000000) : (uintptr_t)data;
+        banks[i].bytes = bytes;
+        views[i] = (SkrLinuxDirect16BackingView){banks[i].backing_physical, data, bytes};
+        data[bytes - 1] = 0x4b;
     }
     const SkrLinuxDirect16Inputs source = {
         .kernel = kernel, .kernel_size = size, .kernel_reservation_size = ALIGN,
@@ -58,7 +64,7 @@ int main(int argc, char **argv) {
         .storage_service = service, .storage_service_reservation_size = ALIGN,
         .storage_generation = generation,
 #endif
-        .ram = banks, .ram_count = BANKS, .lease_generation = 1,
+        .ram = banks, .ram_count = count, .lease_generation = 1,
         .generation = SKR_LINUX_DIRECT16_GENERATION, .lease_digest = {0x12345678}
     };
     const uintptr_t base = (uintptr_t)staging;
@@ -74,8 +80,8 @@ int main(int argc, char **argv) {
     Console console = {(volatile uint32_t *)mailbox, mailbox + SERIAL_OFFSET};
     volatile uint32_t *m = console.words;
     SkrLinuxDirect16Report report = {0};
-    assert(ld16_run_guest(base, &in, views, BANKS - 1, &console, &report) == BAD_INPUT);
-    assert(!m[TX_LENGTH] && !m[STATE] && views[0].bytes[BANK - 1] == 0x4b);
+    assert(ld16_run_guest(base, &in, views, count - 1, &console, &report) == BAD_INPUT);
+    assert(!m[TX_LENGTH] && !m[STATE] && views[0].bytes[bytes - 1] == 0x4b);
 #ifdef SKR_LINUX_DIRECT16_STORAGE
     assert(ld16_run_guest(base, &in, views, BANKS, &console, &report) == BAD_INPUT);
     ++storage.generation;
@@ -95,7 +101,14 @@ int main(int argc, char **argv) {
     assert(!storage.sequence && !m[STATE] && views[0].bytes[BANK - 1] == 0x4b);
     unsigned result = ld16_run_guest_storage(base, &in, views, BANKS, &console, &report, &storage);
 #else
-    unsigned result = ld16_run_guest(base, &in, views, BANKS, &console, &report);
+    if (high) {
+        assert(in.ram_count == 1 && decoded[0].backing_physical == UINT64_C(0x100000000));
+        SkrLinuxDirect16BackingView truncated = views[0];
+        truncated.backing_physical = (uint32_t)truncated.backing_physical;
+        assert(ld16_run_guest(base, &in, &truncated, 1, &console, &report) == BAD_LAYOUT);
+        assert(!m[TX_LENGTH] && !m[STATE] && views[0].bytes[bytes - 1] == 0x4b);
+    }
+    unsigned result = ld16_run_guest(base, &in, views, count, &console, &report);
 #endif
     fprintf(stderr, "stage=%u layout=%u status=%u retired=%u calls=%u serial=%u\n",
            result, m[LAYOUT_STATUS], m[GUEST_STATUS], m[RETIRED], m[CALLS], m[TX_LENGTH]);
@@ -115,20 +128,24 @@ int main(int argc, char **argv) {
     free(service);
 #else
     assert(m[RETIRED] == 13 && m[CALLS] == 1);
-    assert(!memcmp(views[1].bytes + 0x1ffc, (uint8_t[8]){0}, 8));
+    assert(!memcmp(high ? views[0].bytes + 0x20201ffc : views[1].bytes + 0x1ffc,
+                   (uint8_t[8]){0}, 8));
     assert(m[TX_LENGTH] == 2 && !memcmp(console.serial, "cI", 2));
 #endif
     assert(skr_linux_direct16_report_valid(&report));
     assert(report.words[SKR_LD16_R_INPUT_CRC32C] == in.input_crc32c);
     assert(report.words[SKR_LD16_R_DESCRIPTOR_CRC32C] == in.descriptor_crc32c);
     assert(!m[CURRENT_EL] && !m[SKR_LINUX_DIRECT16_STOP_WORD]);
-    for (unsigned i = 0; i < BANKS; ++i) {
-        assert(views[i].bytes[BANK - 1] == 0);
+    assert(report.words[SKR_LD16_R_DESCRIPTOR_COUNT] == count);
+    assert(report.words[SKR_LD16_R_TOTAL_USABLE_LO] == SKR_LINUX_DIRECT16_INSTALLER_BYTES);
+    for (unsigned i = 0; i < count; ++i) {
+        assert(views[i].bytes[bytes - 1] == 0);
         free(views[i].bytes);
     }
     free(staging);
 #ifndef SKR_LINUX_DIRECT16_STORAGE
-    puts("Hosted LD16 Fixed128 split DS BTS and LOCK BTR, boot handoff, three cleared banks, COM1 cI, HLT PASS");
+    puts(high ? "Hosted LD16 Fixed128 1536 MiB at 4 GiB, truncation refused before clear, COM1 cI, HLT PASS" :
+                "Hosted LD16 Fixed128 split DS BTS and LOCK BTR, boot handoff, three cleared banks, COM1 cI, HLT PASS");
 #endif
     return 0;
 }

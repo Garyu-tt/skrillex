@@ -297,6 +297,7 @@ check-linux-direct16-session: $(BUILD_DIR)/aarch64/ld16-session $(BUILD_DIR)/ld1
 	"$(BUILD_DIR)/ld16-completion"
 	$(PYTHON) -B -c "import sys,pathlib;sys.path.insert(0,'tests');from linux_replay_cli import image;pathlib.Path(sys.argv[1]).write_bytes(image(bit_rmw=True))" "$(BUILD_DIR)/ld16-test-kernel"
 	$(QEMU_AARCH64) -cpu cortex-a57 "$<" "$(BUILD_DIR)/ld16-test-kernel"
+	$(QEMU_AARCH64) -cpu cortex-a57 "$<" "$(BUILD_DIR)/ld16-test-kernel" --high-bank
 
 .PHONY: linux-direct16-runtime
 linux-direct16-runtime:
