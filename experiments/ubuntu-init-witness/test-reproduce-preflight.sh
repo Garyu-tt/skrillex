@@ -1311,6 +1311,31 @@ cmp "$work/snapshot" "$target"
 [ "$(readlink "$relative_root/inner/hop" && printf .)" = "$(printf '../data/%s\n.' "$relative_name")" ]
 printf 'PASS: relative checkpoint chain, missing and wrong digest refusal, newline target repair\n'
 
+# An existing non-directory intermediate component is not a missing leaf.
+# Refuse before hashing or allocation; replace only that component and retry.
+nondir_root=$work/checkpoint-nondirectory
+mkdir -p "$nondir_root/inner"
+printf 'keep intermediate bytes\n' > "$nondir_root/data"
+cp -- "$nondir_root/data" "$work/nondir-before"
+checkpoint=$nondir_root/entry
+ln -s inner/hop "$checkpoint"
+ln -s ../data/snapshot "$nondir_root/inner/hop"
+rm -f -- "$work/checkpoint-hash-marker"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint path could not be resolved'
+require_absent "$work/checkpoint-hash-marker"
+cmp "$work/nondir-before" "$nondir_root/data"
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$nondir_root/inner/hop")" = ../data/snapshot ]
+rm -- "$nondir_root/data"
+mkdir -- "$nondir_root/data"
+cp -- "$work/snapshot" "$nondir_root/data/snapshot"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
+[ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+cmp "$work/snapshot" "$nondir_root/data/snapshot"
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$nondir_root/inner/hop")" = ../data/snapshot ]
+printf 'PASS: non-directory checkpoint component refusal and repair\n'
+
 # Directory checkpoint aliases must fail before output creation and preserve the target.
 for kind in direct chain; do
     target=$work/checkpoint-dir-target-$kind
