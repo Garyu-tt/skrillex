@@ -12,13 +12,19 @@
 static SkrLinuxDirectCacheMmuTables tables;
 
 static int build(const SkrLinuxDirectCacheMmuSpan *spans, uint64_t address) {
-    return skr_linux_direct_cache_mmu_build_spans(
-        &tables, address, spans, LD16_VIRT_SPANS, LD16_VIRT_SPANS, 2);
+    uint64_t tcr = 0;
+    int ok = skr_linux_direct16_mmu_build(&tables, address, spans, LD16_VIRT_SPANS, 2, &tcr);
+    assert(tcr == (ok ? UINT64_C(0x80803519) : 0));
+    return ok;
 }
 
 static void check_map(const SkrLinuxDirectCacheMmuSpan *spans) {
     memset(&tables, 0xa5, sizeof tables);
     assert(build(spans, TABLES));
+    static SkrLinuxDirectCacheMmuTables previous;
+    assert(skr_linux_direct_cache_mmu_build_spans(
+        &previous, TABLES, spans, LD16_VIRT_SPANS, LD16_VIRT_SPANS, 2));
+    assert(!memcmp(&previous, &tables, sizeof tables));
     for (size_t i = 0; i < 512; ++i) {
         const uint64_t l1 = i == 2 ? TABLES + 0x3003 : i == 3 ? TABLES + 0x4003 : 0;
         assert(tables.l1[i] == l1);

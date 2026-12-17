@@ -205,10 +205,14 @@ $(BUILD_DIR)/linux-direct16-layout: tests/linux_direct16_layout_regression.c \
 		$(LINUX_DIRECT16_LAYOUT_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+LD16_DIAGNOSTIC_FLAGS = -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87
 LD16_NATIVE_FLAGS = -Isource -Itools/linux -D_GNU_SOURCE -include tests/x64_native_fixed_cache_config.h \
-	-DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87 \
+	$(LD16_DIAGNOSTIC_FLAGS) \
 	-mcpu=cortex-a57 -mno-outline-atomics -ffunction-sections -fdata-sections
 LD16_FIXED = tests/x64_native_fixed_cache_arena.c tests/x64_native_fixed_cache_config.h source/x64_native_fixed_cache.h
+
+$(BUILD_DIR)/ld16-reference: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/ld16-fixed-replay: tools/linux/replay.c $(REPLAY_PLATFORM) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static \
@@ -224,12 +228,28 @@ $(BUILD_DIR)/aarch64/ld16-session: tests/ld16_native_session.c tools/exoboot/lin
 		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
 
 $(BUILD_DIR)/ld16-map: tests/linux_direct16_virt_map_regression.c tools/exoboot/linux_direct16_virt.h \
-		tools/exoboot/linux_direct_cache_mmu.h $(HEADERS) | $(BUILD_DIR)
+		tools/exoboot/linux_direct16_map.h tools/exoboot/linux_direct_cache_mmu.h $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
 
-.PHONY: check-linux-direct16-session
-check-linux-direct16-session: $(BUILD_DIR)/aarch64/ld16-session $(BUILD_DIR)/ld16-map
+$(BUILD_DIR)/ld16-abi-map: tests/linux_direct16_abi_map_regression.c source/linux_direct16_abi.c \
+		tools/exoboot/linux_direct16_virt.h tools/exoboot/linux_direct16_map.h \
+		tools/exoboot/linux_direct_cache_mmu.h $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< source/linux_direct16_abi.c $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/ld16-high-map: tests/linux_direct16_high_map_regression.c \
+		tools/exoboot/linux_direct_cache_mmu.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
+
+.PHONY: check-linux-direct16-session check-linux-direct16-cpu
+check-linux-direct16-cpu: $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/aarch64/ld16-fixed-replay
+	$(PYTHON) -B tests/linux_direct16_cpu_profile.py reference "$<"
+	$(PYTHON) -B tests/linux_direct16_cpu_profile.py native $(QEMU_AARCH64) -cpu cortex-a57 "$(BUILD_DIR)/aarch64/ld16-fixed-replay"
+
+check-linux-direct16-session: $(BUILD_DIR)/aarch64/ld16-session $(BUILD_DIR)/ld16-map \
+		$(BUILD_DIR)/ld16-high-map $(BUILD_DIR)/ld16-abi-map
 	"$(BUILD_DIR)/ld16-map"
+	"$(BUILD_DIR)/ld16-high-map"
+	"$(BUILD_DIR)/ld16-abi-map"
 	$(PYTHON) -B -c "import sys,pathlib;sys.path.insert(0,'tests');from linux_replay_cli import image;pathlib.Path(sys.argv[1]).write_bytes(image(bit_rmw=True))" "$(BUILD_DIR)/ld16-test-kernel"
 	$(QEMU_AARCH64) -cpu cortex-a57 "$<" "$(BUILD_DIR)/ld16-test-kernel"
 

@@ -45,7 +45,7 @@ typedef struct SkrLinuxDirectCacheMmuSpan {
     uint32_t executable;
 } SkrLinuxDirectCacheMmuSpan;
 
-/* Six fixed 4 KiB pages: one 39-bit L1, one L2 for each GiB below 4 GiB,
+/* Six fixed 4 KiB pages: one 39-bit L1, four L2 pages for distinct GiB windows,
  * and one L3 which splits the executable runtime block. Only L1 entries
  * which contain an explicitly requested span are made valid; this is storage
  * capacity, not a blanket low-memory mapping. */
@@ -176,7 +176,7 @@ static inline uint64_t skr_linux_direct_cache_mmu_block_end(
 /* Build an identity map without touching architectural state. spans[0] is
  * the executable runtime and must contain the complete fixed table object;
  * its mailbox/STOP page is mapped Normal Non-cacheable and XN through the
- * dedicated L3. Every remaining span is data-only and uses L2 blocks. */
+ * dedicated L3. Only the optional native arena can also be executable. */
 static inline int skr_linux_direct_cache_mmu_build_spans(
     SkrLinuxDirectCacheMmuTables *tables, uint64_t table_address,
     const SkrLinuxDirectCacheMmuSpan *spans, size_t span_count,
@@ -320,6 +320,90 @@ static inline int skr_linux_direct_cache_mmu_build_profile15(
         tables->l1[l1] =
             l2_address | SKR_LD_CACHE_MMU_TABLE_DESCRIPTOR;
     }
+    return 1;
+}
+
+#define SKR_LD16_VA_LIMIT (UINT64_C(1) << 39)
+#define SKR_LD16_TCR_BASE UINT64_C(0x80803519)
+enum { SKR_LD16_MMU_MAX_SPANS = 4 + 16 };
+
+/* end is exclusive. Cortex-A57 uses the original 4 KiB translation format.
+ * PS describes the output address width, independently of the 39-bit VA. */
+static inline int skr_linux_direct16_tcr_plan(
+    uint64_t mmfr0, uint64_t end, uint64_t *tcr) {
+    const unsigned parange = (unsigned)(mmfr0 & 15);
+    if (!tcr || !end || end > SKR_LD16_VA_LIMIT ||
+        ((mmfr0 >> 28) & 15) != 0 || parange > 6)
+        return 0;
+    const unsigned ps = end <= (UINT64_C(1) << 32) ? 0 :
+                        end <= (UINT64_C(1) << 36) ? 1 : 2;
+    if (ps > parange) return 0;
+    *tcr = SKR_LD16_TCR_BASE | ((uint64_t)ps << 16);
+    return 1;
+}
+
+/* Translate an independently validated LD16 lease. The legacy builder
+ * handles the low BPMP assets, native code and mailbox. Only the guest
+ * backing may require new L1 indices. Plan every L2 slot before modifying
+ * the output. These checks do not grant ownership of physical memory. */
+static inline int skr_linux_direct16_mmu_build(
+    SkrLinuxDirectCacheMmuTables *tables, uint64_t table_address,
+    const SkrLinuxDirectCacheMmuSpan *spans, size_t count, uint64_t mmfr0,
+    uint64_t *tcr) {
+    if (!tcr || !tables || !spans || count < 5 || count > SKR_LD16_MMU_MAX_SPANS ||
+        spans[0].address != SKR_LD_CACHE_MMU_PROFILE14_RUNTIME ||
+        spans[1].address != SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA ||
+        spans[1].size != SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA_BYTES)
+        return 0;
+
+    /* Low windows keep their legacy slot number. High windows may use
+     * any remaining page. A single span may cross several GiB boundaries. */
+    uint8_t slots[SKR_LD_CACHE_MMU_TABLE_ENTRIES] = {0};
+    uint64_t maximum_end = 0, planned;
+    for (size_t i = 0; i < count; ++i) {
+        const SkrLinuxDirectCacheMmuSpan *s = &spans[i];
+        const uint64_t limit = i < 4 ? SKR_LD_CACHE_MMU_ADDRESS_LIMIT : SKR_LD16_VA_LIMIT;
+        if (s->executable != (i < 2) || !s->address || !s->size ||
+            s->address >= limit || s->size > limit - s->address ||
+            ((s->address | s->size) & (SKR_LD_CACHE_MMU_BLOCK_BYTES - 1)))
+            return 0;
+        const uint64_t end = s->address + s->size;
+        for (size_t j = 0; j < i; ++j)
+            if (s->address < spans[j].address + spans[j].size && spans[j].address < end)
+                return 0;
+        if (maximum_end < end) maximum_end = end;
+        for (size_t index = (size_t)(s->address >> 30);
+             index <= (size_t)((end - 1) >> 30); ++index)
+            slots[index] = 1;
+    }
+    if (!skr_linux_direct16_tcr_plan(mmfr0, maximum_end, &planned)) return 0;
+    size_t free_slot = 0;
+    for (size_t i = SKR_LD_CACHE_MMU_L2_TABLES; i < SKR_LD_CACHE_MMU_TABLE_ENTRIES; ++i) {
+        if (!slots[i]) continue;
+        while (free_slot < SKR_LD_CACHE_MMU_L2_TABLES && slots[free_slot]) ++free_slot;
+        if (free_slot == SKR_LD_CACHE_MMU_L2_TABLES) return 0;
+        slots[i] = (uint8_t)free_slot++;
+    }
+    for (size_t i = 0; i < SKR_LD_CACHE_MMU_L2_TABLES; ++i)
+        slots[i] = (uint8_t)i;
+
+    if (!skr_linux_direct_cache_mmu_build_spans(tables, table_address, spans, 4, 4, 2))
+        return 0;
+    for (size_t i = 4; i < count; ++i) {
+        const uint64_t end = spans[i].address + spans[i].size;
+        for (uint64_t block = spans[i].address; block < end;
+             block += SKR_LD_CACHE_MMU_BLOCK_BYTES) {
+            const size_t l1 = (size_t)(block >> 30);
+            const size_t l2 = (size_t)((block >> 21) & (SKR_LD_CACHE_MMU_TABLE_ENTRIES - 1));
+            const size_t slot = slots[l1];
+            tables->l2[slot][l2] = block | SKR_LD_CACHE_MMU_BLOCK_DESCRIPTOR |
+                                   SKR_LD_CACHE_MMU_BLOCK_XN;
+            const uint64_t child = table_address + offsetof(SkrLinuxDirectCacheMmuTables, l2) +
+                                   slot * SKR_LD_CACHE_MMU_TABLE_BYTES;
+            tables->l1[l1] = child | SKR_LD_CACHE_MMU_TABLE_DESCRIPTOR;
+        }
+    }
+    *tcr = planned;
     return 1;
 }
 

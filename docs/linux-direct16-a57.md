@@ -25,6 +25,36 @@ an older Linux Direct command to load it.
   The diagnostics include partial x87 support. They do not declare a
   complete production FPU implementation.
 
+## Physical addresses in the LD16 table builder
+
+The table builder takes full, decoded ABI2 reservations. Fixed code,
+the 8 MiB arena and the two staged assets stay below 4 GiB. Guest backing
+retains all 64 address bits through the descriptor and projection steps.
+The builder checks whole 2 MiB blocks for overlap, including the arena.
+It rejects mappings beyond its 39-bit identity window or more than four
+distinct 1 GiB windows. Sparse L1 indices reuse the fixed pool of L2 pages.
+The mailbox keeps its non-cacheable, execute-never L3 mapping.
+
+For the exclusive end of the highest mapping, the builder selects the
+smallest supported [TCR_EL3.PS](https://support.arm.com/documentation/ddi0601/latest/AArch64-Registers/TCR-EL3--Translation-Control-Register--EL3-)
+among 32, 36 and 40 bits, subject to MMFR0.PARange and the 4 KiB granule.
+The runtime compares the register readback against that exact plan.
+The virt launcher still rejects all layouts except its three low banks.
+The offline table tests do not install translations on physical hardware.
+
+The ABI test also accepts a single 4096-byte vector from an independent
+producer. In separate source trees, build the Exoboot
+`tests/exoboot_linux_direct16.c` executable as `$producer`, then run
+
+```sh
+make BUILD_DIR=build/ld16-a57 build/ld16-a57/ld16-abi-map
+"$producer" --emit | build/ld16-a57/ld16-abi-map --compare
+```
+
+This compares every byte including unused slots, then decodes the page,
+checks CRC failures and walks the high bank from 4 GiB to 5.5 GiB.
+The fixture carries no board authorization.
+
 ## Short checks
 
 Run under Linux with GCC, AArch64 cross GCC and binutils, Python 3.9 or
@@ -35,7 +65,7 @@ when changing compiler flags. Make does not track changed command lines.
 d=build/ld16-a57
 make BUILD_DIR="$d" check-linux-direct16 check-linux-replay
 make BUILD_DIR="$d" check-linux-direct16-session linux-direct16-runtime
-make BUILD_DIR="$d" "$d/aarch64/ld16-fixed-replay"
+make BUILD_DIR="$d" check-linux-direct16-cpu
 sh tests/check_x64_native_fixed_cache.sh
 FIXED_CACHE_ASSOC=1 sh tests/check_x64_native_fixed_cache.sh
 ```
@@ -89,14 +119,19 @@ userspace witness. This pair does not install Ubuntu or exercise a disk.
 No snapshot, resume or late timer override is used.
 
 ```sh
-ref=build/ld16-reference
-make BUILD_DIR="$ref" CFLAGS="-O2 -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87" "$ref/linux-replay"
-"$ref/linux-replay" "$kernel" "$initrd" 1536 3200000000 reference \
-  --profile16 --progress=25000000 >"$ref/serial.log" 2>"$ref/replay.log"
+d=build/ld16-a57
+make BUILD_DIR="$d" check-linux-direct16-cpu
+"$d/ld16-reference" "$kernel" "$initrd" 1536 3200000000 reference \
+  --profile16 --progress=25000000 >"$d/serial.log" 2>"$d/replay.log"
 qemu-aarch64 -cpu cortex-a57 "$d/aarch64/ld16-fixed-replay" \
   "$kernel" "$initrd" 1536 3200000000 native --profile16 --progress=25000000 \
   >"$d/serial.log" 2>"$d/replay.log"
 ```
+
+The dedicated reference and A57 binaries share the partial x87 diagnostic
+flags. The generic `linux-replay` executable omits them by default. The
+six-instruction probe observes the actual guest CPUID bit through COM1
+before either long run. It does not test x87 arithmetic.
 
 Save each runner exit status immediately. Exit 3 also covers unsupported
 instructions. Check both the complete serial log with the handoff's

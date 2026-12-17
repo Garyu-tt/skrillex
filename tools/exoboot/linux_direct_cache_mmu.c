@@ -22,6 +22,7 @@ _Static_assert(SKR_NATIVE_CODE_BARE_METAL_BASE == SKR_LD_CACHE_MMU_PROFILE15_NAT
 #define A57_CPUECTLR_SMPEN (UINT64_C(1) << 6)
 #define A57_EL3_MAIR_WBWA_NC UINT64_C(0x44ff)
 #define A57_EL3_TCR_39BIT_WBWA UINT64_C(0x80803519)
+_Static_assert(A57_EL3_TCR_39BIT_WBWA == SKR_LD16_TCR_BASE, "shared TCR attributes");
 #define A57_EL3_SCTLR_MCI UINT64_C(0x30c51835)
 
 enum {
@@ -136,9 +137,10 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
 
     const uint64_t table_address =
         (uint64_t)(uintptr_t)&cache_mmu_tables;
+    uint64_t requested_tcr = A57_EL3_TCR_39BIT_WBWA;
 #ifdef SKR_LINUX_DIRECT16_VIRT
-    if (!skr_linux_direct_cache_mmu_build_spans(&cache_mmu_tables,
-            table_address, spans, LD16_VIRT_SPANS, LD16_VIRT_SPANS, 2))
+    if (!skr_linux_direct16_mmu_build(&cache_mmu_tables, table_address, spans,
+            LD16_VIRT_SPANS, readback->mmfr0, &requested_tcr))
         return SKR_LD_CACHE_MMU_INVALID_LAYOUT;
 #else
 #ifdef SKR_LINUX_DIRECT_NATIVE
@@ -165,7 +167,7 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
         "dsb sy\n\t"
         "isb"
         :: "r"(A57_EL3_MAIR_WBWA_NC),
-           "r"(A57_EL3_TCR_39BIT_WBWA), "r"(table_address)
+           "r"(requested_tcr), "r"(table_address)
         : "memory");
     __asm__ volatile("msr sctlr_el3, %0\n\tisb"
                      :: "r"(A57_EL3_SCTLR_MCI) : "memory");
@@ -178,7 +180,7 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
 
     if (readback->sctlr != A57_EL3_SCTLR_MCI ||
         readback->ttbr0 != table_address ||
-        readback->tcr != A57_EL3_TCR_39BIT_WBWA ||
+        readback->tcr != requested_tcr ||
         readback->mair != A57_EL3_MAIR_WBWA_NC)
         return SKR_LD_CACHE_MMU_READBACK_FAILED;
     return SKR_LD_CACHE_MMU_OK;
