@@ -192,6 +192,11 @@ cmp "$src/evidence/serial.log" "$out/serial.log"
 cmp "$src/evidence/replay.log" "$out/replay.log"
 # Clean the private build before publishing successful replay evidence.
 rm -rf -- "$build_path"
+# A successful cleanup command alone is not proof that its target disappeared.
+if [ -e "$build_path" ] || [ -L "$build_path" ]; then
+    echo 'Replay build directory could not be removed' >&2
+    exit 1
+fi
 trap - 0
 # Publish the complete checksum manifest atomically; a failing hash must not
 # leave a partial file under the success-evidence name.
