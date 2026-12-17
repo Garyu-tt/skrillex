@@ -639,6 +639,9 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-find-failure) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-child-dangling) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
+            ln -s -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT/child" || exit 98
+            printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-newline) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
             name=$(printf '\n.'); name=${name%.}
             cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT/$name" || exit 98
@@ -1443,7 +1446,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty shaped-newline shaped-find-failure; do
+    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty shaped-newline shaped-find-failure shaped-child-dangling; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1472,6 +1475,10 @@ chmod +x "$work/combined-realpath-bin/realpath"
             export STAGED_ALLOCATION_PAYLOAD
         elif [ "$allocation_case" = shaped-find-failure ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Find1234
+        elif [ "$allocation_case" = shaped-child-dangling ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Child123
+            STAGED_ALLOCATION_PAYLOAD=$work/allocation-missing
+            export STAGED_ALLOCATION_PAYLOAD
         elif [ "$allocation_case" = shaped-newline ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Line1234
             STAGED_ALLOCATION_PAYLOAD=$work/allocation-sentinel-before
@@ -1488,7 +1495,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
         if [ "$allocation_case" = false-success ] || [ "$allocation_case" = shaped-punctuation ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator returned an invalid path' "$work/stderr"
-        elif [ "$allocation_case" = shaped-nonempty ] || [ "$allocation_case" = shaped-newline ] || [ "$allocation_case" = shaped-find-failure ]; then
+        elif [ "$allocation_case" = shaped-nonempty ] || [ "$allocation_case" = shaped-newline ] || [ "$allocation_case" = shaped-find-failure ] || [ "$allocation_case" = shaped-child-dangling ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator did not return an empty directory' "$work/stderr"
         elif [ "$allocation_case" = shaped-alias ] || [ "$allocation_case" = shaped-file ] || [ "$allocation_case" = shaped-missing ] || [ "$allocation_case" = shaped-dangling ] || [ "$allocation_case" = shaped-fifo ]; then
@@ -1525,6 +1532,13 @@ chmod +x "$work/combined-realpath-bin/realpath"
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-find-failure)
                 [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
+                rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
+            shaped-child-dangling)
+                [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
+                [ -L "$STAGED_ALLOCATION_OUTPUT/child" ]
+                [ "$(readlink "$STAGED_ALLOCATION_OUTPUT/child")" = "$work/allocation-missing" ]
+                require_absent "$work/allocation-missing"
+                rm -- "$STAGED_ALLOCATION_OUTPUT/child"
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-newline)
                 [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
