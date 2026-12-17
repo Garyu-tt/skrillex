@@ -1379,6 +1379,30 @@ cmp "$work/snapshot" "$enotdir_root/blocked/snapshot"
 [ "$(readlink "$enotdir_root/inner/hop")" = ../blocked/snapshot ]
 printf 'PASS: relative checkpoint non-directory component refusal and retry\n'
 
+# A Unix socket is neither a regular checkpoint nor a directory. Refuse before
+# opening it for hashing, preserve the socket and alias, then repair only the target.
+socket_target=$work/checkpoint-unix-socket
+checkpoint=$work/checkpoint-socket-alias
+python3 -I -B - "$socket_target" <<'PY'
+import socket
+import sys
+with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as endpoint:
+    endpoint.bind(sys.argv[1])
+PY
+ln -s checkpoint-unix-socket "$checkpoint"
+rm -f -- "$work/checkpoint-hash-marker"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint must be a regular file'
+require_absent "$work/checkpoint-hash-marker"
+[ -S "$socket_target" ]
+[ "$(readlink "$checkpoint")" = checkpoint-unix-socket ]
+rm -- "$socket_target"
+cp -- "$work/snapshot" "$socket_target"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
+[ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+cmp "$work/snapshot" "$socket_target"
+[ "$(readlink "$checkpoint")" = checkpoint-unix-socket ]
+printf 'PASS: Unix socket checkpoint refusal and identical-path repair\n'
+
 # Directory checkpoint aliases must fail before output creation and preserve the target.
 for kind in direct chain; do
     target=$work/checkpoint-dir-target-$kind
