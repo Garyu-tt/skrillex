@@ -639,6 +639,9 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-find-failure) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-child-fifo) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
+            mkfifo -- "$STAGED_ALLOCATION_OUTPUT/child" || exit 98
+            printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-child-directory) mkdir -p -- "$STAGED_ALLOCATION_OUTPUT/child" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-child-dangling) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
@@ -1448,7 +1451,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty shaped-newline shaped-find-failure shaped-child-dangling shaped-child-directory; do
+    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty shaped-newline shaped-find-failure shaped-child-dangling shaped-child-directory shaped-child-fifo; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1477,6 +1480,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
             export STAGED_ALLOCATION_PAYLOAD
         elif [ "$allocation_case" = shaped-find-failure ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Find1234
+        elif [ "$allocation_case" = shaped-child-fifo ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Pipe1234
         elif [ "$allocation_case" = shaped-child-directory ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Dir12345
         elif [ "$allocation_case" = shaped-child-dangling ]; then
@@ -1499,7 +1504,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
         if [ "$allocation_case" = false-success ] || [ "$allocation_case" = shaped-punctuation ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator returned an invalid path' "$work/stderr"
-        elif [ "$allocation_case" = shaped-nonempty ] || [ "$allocation_case" = shaped-newline ] || [ "$allocation_case" = shaped-find-failure ] || [ "$allocation_case" = shaped-child-dangling ] || [ "$allocation_case" = shaped-child-directory ]; then
+        elif [ "$allocation_case" = shaped-nonempty ] || [ "$allocation_case" = shaped-newline ] || [ "$allocation_case" = shaped-find-failure ] || [ "$allocation_case" = shaped-child-dangling ] || [ "$allocation_case" = shaped-child-directory ] || [ "$allocation_case" = shaped-child-fifo ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator did not return an empty directory' "$work/stderr"
         elif [ "$allocation_case" = shaped-alias ] || [ "$allocation_case" = shaped-file ] || [ "$allocation_case" = shaped-missing ] || [ "$allocation_case" = shaped-dangling ] || [ "$allocation_case" = shaped-fifo ]; then
@@ -1536,6 +1541,11 @@ chmod +x "$work/combined-realpath-bin/realpath"
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-find-failure)
                 [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
+                rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
+            shaped-child-fifo)
+                [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
+                [ -p "$STAGED_ALLOCATION_OUTPUT/child" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT/child" ]
+                rm -- "$STAGED_ALLOCATION_OUTPUT/child"
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-child-directory)
                 [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
