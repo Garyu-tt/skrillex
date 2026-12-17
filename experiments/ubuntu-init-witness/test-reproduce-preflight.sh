@@ -436,6 +436,14 @@ cp "$src/.git/index" "$work/packed-replace-index-before"
 refuse "$src" 'Source checkout must not contain Git replacement refs'
 cmp "$src/.git/packed-refs" "$work/packed-replace-before"
 [ "$(cat "$src/tracked")" = original ]
+# Disabling Git replacement lookup must not make the stored ref admissible.
+git -C "$src" config core.useReplaceRefs false
+cp "$src/.git/config" "$work/packed-replace-config-before"
+refuse "$src" 'Source checkout must not contain Git replacement refs'
+cmp "$src/.git/config" "$work/packed-replace-config-before"
+cmp "$src/.git/packed-refs" "$work/packed-replace-before"
+cmp "$src/.git/index" "$work/packed-replace-index-before"
+git -C "$src" config --unset core.useReplaceRefs
 git -C "$src" replace -d "$pin"
 cp "$work/packed-replace-index-before" "$work/packed-replace-refresh-control"
 GIT_INDEX_FILE="$work/packed-replace-refresh-control" git -C "$src" update-index --refresh
