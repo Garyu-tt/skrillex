@@ -134,6 +134,13 @@ if [ -L "$build_path" ] || [ ! -d "$build_path" ]; then
     echo 'Private build allocator did not return a real directory' >&2
     exit 1
 fi
+# A fresh allocation must be empty; do not recursively clean a pre-existing
+# populated directory merely because the allocator returned its name.
+if ! allocation_entry=$(find "$build_path" -mindepth 1 -maxdepth 1 -print -quit) ||
+   [ -n "$allocation_entry" ]; then
+    echo 'Private build allocator did not return an empty directory' >&2
+    exit 1
+fi
 build=${build_path##*/}
 trap 'rm -rf -- "$build_path"' 0
 trap 'exit 1' HUP INT TERM
