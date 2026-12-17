@@ -243,6 +243,11 @@ $(BUILD_DIR)/aarch64/ld16-storage-peer: $(LD16_SESSION) $(LD16_STORAGE) $(VIRTIO
 		-mgeneral-regs-only -mstrict-align -ffreestanding -fno-builtin -DSKR_LINUX_DIRECT16_STORAGE \
 		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
 
+$(BUILD_DIR)/aarch64/ld16-input-session: tests/ld16_input_session.c $(filter-out tests/ld16_native_session.c,$(LD16_SESSION)) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static -UNDEBUG \
+		-mgeneral-regs-only -mstrict-align -ffreestanding -fno-builtin \
+		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections,--wrap=replay_execute -o "$@"
+
 $(BUILD_DIR)/aarch64/ld16-session: $(LD16_SESSION) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static -UNDEBUG \
 		-mgeneral-regs-only -mstrict-align -ffreestanding -fno-builtin \

@@ -103,6 +103,30 @@ make BUILD_DIR="$alt" CPPFLAGS="-Iinclude -DSKR_X64_FIXED_CACHE_2WAY=1" \
   check-linux-direct16-session linux-direct16-runtime "$alt/aarch64/ld16-fixed-replay"
 ```
 
+### Bounded ABI2 test with the actual #1523 inputs
+
+Set `producer` to the host Exoboot encoder from the interoperability
+test above. Use the original kernel and diagnostic initramfs.
+
+```sh
+d=build/ld16-a57
+make BUILD_DIR="$d" "$d/ld16-reference" "$d/aarch64/ld16-input-session"
+python3 -B tests/linux_direct16_input_session.py "$d" "$producer" "$kernel" "$initrd"
+```
+
+The script checks the two SHA-256 values and the complete external
+mailbox fixture. The Linux userspace process reserves private anonymous
+mappings at the fixture addresses, refuses a different mapping, and makes
+the inputs read-only. The ordinary session decodes a single 1536 MiB bank
+starting at 4 GiB, populates it and enters Fixed128. A link wrapper in
+this test alone stops execution after 32768 instructions and records the
+progress intervals. The comparison covers three progress records, the
+final RIP, retirement, calls, opcode, memory address, port and RCX. It
+also checks the copied initramfs against the original. The guest status
+must indicate budget exhaustion. A terminal halt would fail this test.
+The fixture has a synthetic lease digest. No EL3 startup, physical memory
+grant, kernel completion or userspace result is inferred.
+
 ## System-mode observation
 
 Use new evidence directories. The first command exercises the default
