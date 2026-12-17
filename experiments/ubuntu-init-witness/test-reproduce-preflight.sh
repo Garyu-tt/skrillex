@@ -1335,6 +1335,36 @@ digest_control() {
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     rm -rf -- "$work/results"
 }
+# Refuse a checkpoint manifest reader failure, even if it prints the correct digest.
+mkdir "$work/checkpoint-awk-bin"
+checkpoint_real_awk=$(command -v awk)
+cat > "$work/checkpoint-awk-bin/awk" <<'SH'
+#!/bin/sh
+case "${2-}" in
+    */evidence/CHECKPOINT-SHA256SUMS)
+        if [ "$WITNESS_AWK_MODE" = partial ]; then "$WITNESS_REAL_AWK" "$@" || exit 18; fi
+        echo 'synthetic checkpoint manifest read failure' >&2
+        exit 17
+        ;;
+esac
+exec "$WITNESS_REAL_AWK" "$@"
+SH
+chmod +x "$work/checkpoint-awk-bin/awk"
+for mode in empty partial; do
+    cp "$src/.git/index" "$work/checkpoint-awk-index"
+    PATH="$work/checkpoint-awk-bin:$PATH" WITNESS_REAL_AWK="$checkpoint_real_awk" WITNESS_AWK_MODE="$mode" reservation_invoke "$work/results"
+    [ "$rc" -eq 3 ]
+    grep -Fxq 'Checkpoint digest manifest could not be read' "$work/stderr"
+    grep -Fxq 'synthetic checkpoint manifest read failure' "$work/stderr"
+    require_absent "$reservation_marker"
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/checkpoint-awk-index"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    digest_control
+    cmp "$src/.git/index" "$work/checkpoint-awk-index"
+done
+printf 'PASS: two checkpoint manifest read refusals and clean retries\n'
+
 # A regular input (including an alias) must still match its pinned bytes.
 # Keep the same input/output paths for the retry after restoring the contents.
 for input in bzImage initramfs.gz; do
