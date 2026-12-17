@@ -654,8 +654,9 @@ chmod +x "$work/reservation-bin/mktemp"
 reservation_real_mkdir=$(command -v mkdir)
 cat > "$work/reservation-bin/mkdir" <<'SH'
 #!/bin/sh
-if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ] && [ "$#" -eq 2 ] && [ "$1" = -- ] && [ "$2" = "$WITNESS_RESULTS_LEAF" ]; then
-    printf 'reserve\n' >> "$STAGED_PREFLIGHT_TRACE"
+if [ "$#" -eq 2 ] && [ "$1" = -- ] && [ "$2" = "$WITNESS_RESULTS_LEAF" ]; then
+    if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ]; then printf 'reserve\n' >> "$STAGED_PREFLIGHT_TRACE"; fi
+    if [ "${SYNTHETIC_RESERVATION_NOOP:-}" = 1 ]; then exit 0; fi
 fi
 exec "$WITNESS_REAL_MKDIR" "$@"
 SH
@@ -723,6 +724,24 @@ for result_dir in "$work/existing-results" "$work/existing-alias"; do
     rm -rf -- "$work/fresh-results"
 done
 printf 'PASS: six unsafe results refusals and six fresh recovery controls\n'
+# A zero-status allocator without a new directory must not start a build or
+# overwrite existing result files. Both paths must remain recoverable.
+mkdir "$work/noop-existing"
+printf 'foreign\000bytes\n' > "$work/noop-existing/build.log"
+cp "$work/noop-existing/build.log" "$work/noop-before"
+cp "$src/.git/index" "$work/noop-index-before"
+for result_dir in "$work/noop-missing" "$work/noop-existing"; do
+    SYNTHETIC_RESERVATION_NOOP=1 reservation_invoke "$result_dir"
+    [ "$rc" -eq 2 ]
+    require_absent "$reservation_marker"
+    grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+    cmp "$work/noop-before" "$work/noop-existing/build.log"
+    cmp "$src/.git/index" "$work/noop-index-before"
+    require_absent "$work/noop-missing"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+done
+control
+printf 'PASS: false-success results reservation refusals and clean retry\n'
 
 # An existing dangling results leaf must not be converted into a fresh target.
 # Parent-directory aliases with a genuinely absent leaf remain supported.
@@ -1399,7 +1418,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     reservation_invoke "$work/results" "$work/snapshot"
     [ "$rc" -eq 2 ]
     grep -Fxq 'Results directory could not be reserved' "$work/stderr"
-    printf 'checkpoint\nresults\nhash\nreserve\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    printf 'checkpoint\nresults\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
     require_absent "$reservation_marker"
     cmp "$work/staged-existing-log" "$work/results/build.log"
     require_absent "$work/results/serial.log"
