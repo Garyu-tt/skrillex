@@ -1,0 +1,101 @@
+{
+  "archive_verification": {
+    "applet_links": "PASS",
+    "busybox_exact_bytes": "PASS",
+    "console_devices": "PASS",
+    "entry_hashes": "PASS",
+    "gzip_crc": "PASS",
+    "newc_entries": 24
+  },
+  "busybox": {
+    "built_using": "glibc (= 2.41-12+deb13u4)",
+    "bytes": 2024544,
+    "elf": {
+      "byte_order": "little",
+      "class": "ELF64",
+      "dt_needed": false,
+      "entry": "0x4a6580",
+      "load_segments": 4,
+      "machine": "x86-64",
+      "mapped_extent_bytes": 2056648,
+      "pt_interp": false,
+      "type": "ET_EXEC"
+    },
+    "license": "GPL-2.0-only",
+    "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/extracted/usr/bin/busybox",
+    "sha256": "7ae95c260622412ceba6eb9f45d68f616cdc091a1d71d6c0a08b5875bb2c31dd",
+    "source_package": "busybox (1:1.37.0-6)"
+  },
+  "generator_command": [
+    "python3",
+    "-B",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/make_shell_initramfs.py",
+    "--busybox",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/extracted/usr/bin/busybox",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/shell-input"
+  ],
+  "generator_sha256": "4efcce8f7537cbcc6ba0a375ca78a491787f18dd7f4f374395f82509af28801b",
+  "guest_cpu_compatibility_verified": false,
+  "guest_execution_performed": false,
+  "host_applet_check": {
+    "applet_count": 272,
+    "command": [
+      "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/extracted/usr/bin/busybox",
+      "--list"
+    ],
+    "exit_code": 0,
+    "host_architecture": "x86_64",
+    "missing": [],
+    "required_applets": [
+      "cat",
+      "cttyhack",
+      "echo",
+      "ls",
+      "mkdir",
+      "mount",
+      "printf",
+      "pwd",
+      "setsid",
+      "sh",
+      "sleep",
+      "uname"
+    ],
+    "scope": "host listing only; not Skrillex guest execution",
+    "stdout_sha256": "1cb6fce7156689ac5c4f60ac6d2de713bdce06d79547a59ce418cda02e3ed90f"
+  },
+  "image": {
+    "bytes": 1063719,
+    "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/shell-input/initramfs-shell.cpio.gz",
+    "sha256": "f70507a9ce1f00baac2b7b4c6b087221154edade07dabd3509e5e231515b355c"
+  },
+  "licenses": {
+    "GPL-2.txt": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
+    "busybox-static.copyright": "336d995e819d3a7a3fdbf3f5041c07094f75ee849acb3bb742b7503d45786329"
+  },
+  "manifest": {
+    "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/shell-input/manifest.json",
+    "sha256": "1f8c7170e605535ece1c82919190b8ed7d0e217537fc69bcf0dc9db4da8e0216"
+  },
+  "note": "The reviewed generator manifest remains unchanged and makes no execution claim. Separate host --list evidence confirms required applets on Yoda only. Pinned kernel is supplied separately by root; it was not read or modified here.",
+  "package_provenance_sha256": "2b136a1bfc53866412435c7cdc58a8bfff0ea50eaea3ee5a8269cfe033a9f599",
+  "physical_switch_used": false,
+  "reproducibility": {
+    "fresh_output_directories": 2,
+    "image_bytes_equal": true,
+    "manifest_bytes_equal": true,
+    "scope": "image packaging only; no guest execution",
+    "second_command": [
+      "python3",
+      "-B",
+      "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/make_shell_initramfs.py",
+      "--busybox",
+      "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/extracted/usr/bin/busybox",
+      "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/shell-input-repeat"
+    ],
+    "second_exit_code": 0
+  },
+  "scope": "Yoda x86-64 host package and archive preparation only",
+  "source_commit": "0614b9bcb763af9dc95087822013162280edbfe3",
+  "status": "IMAGE_PREPARED_HOST_APPLETS_VERIFIED",
+  "system_package_install_performed": false
+}

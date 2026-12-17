@@ -1,0 +1,258 @@
+{
+  "archive": {
+    "bytes": 2028544,
+    "format": "newc",
+    "gid": 0,
+    "mtime": 0,
+    "sha256": "248313b01516021e96906c71881a6b04a9fd0316fbf6ad24abbd809d65096a9b",
+    "uid": 0
+  },
+  "busybox": {
+    "applets_verified": false,
+    "bytes": 2024544,
+    "elf": {
+      "byte_order": "little",
+      "class": "ELF64",
+      "dt_needed": false,
+      "entry": "0x4a6580",
+      "load_segments": 4,
+      "machine": "x86-64",
+      "mapped_extent_bytes": 2056648,
+      "pt_interp": false,
+      "type": "ET_EXEC"
+    },
+    "required_applets": [
+      "cat",
+      "cttyhack",
+      "echo",
+      "ls",
+      "mkdir",
+      "mount",
+      "printf",
+      "pwd",
+      "setsid",
+      "sh",
+      "sleep",
+      "uname"
+    ],
+    "sha256": "7ae95c260622412ceba6eb9f45d68f616cdc091a1d71d6c0a08b5875bb2c31dd"
+  },
+  "compatibility": {
+    "cpu_compatibility_verified": false,
+    "elf_load_format_validated": true,
+    "guest_execution_performed": false,
+    "note": "ELF validation does not prove BusyBox applets or Skrillex CPU compatibility; SSE/SSE2 and full x87 support are not established by this image.",
+    "physical_execution_verified": false
+  },
+  "entries": [
+    {
+      "bytes": 0,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "040755",
+      "name": "bin",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 2024544,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "100755",
+      "name": "bin/busybox",
+      "sha256": "7ae95c260622412ceba6eb9f45d68f616cdc091a1d71d6c0a08b5875bb2c31dd"
+    },
+    {
+      "bytes": 7,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "120777",
+      "name": "bin/cat",
+      "sha256": "9d75f0d7c398df565d7ac04c6819b62d6d8f9560f5eb4672596ecd8f7e96ae91"
+    },
+    {
+      "bytes": 7,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "120777",
+      "name": "bin/cttyhack",
+      "sha256": "9d75f0d7c398df565d7ac04c6819b62d6d8f9560f5eb4672596ecd8f7e96ae91"
+    },
+    {
+      "bytes": 7,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "120777",
+      "name": "bin/echo",
+      "sha256": "9d75f0d7c398df565d7ac04c6819b62d6d8f9560f5eb4672596ecd8f7e96ae91"
+    },
+    {
+      "bytes": 7,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "120777",
+      "name": "bin/ls",
+      "sha256": "9d75f0d7c398df565d7ac04c6819b62d6d8f9560f5eb4672596ecd8f7e96ae91"
+    },
+    {
+      "bytes": 7,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "120777",
+      "name": "bin/mkdir",
+      "sha256": "9d75f0d7c398df565d7ac04c6819b62d6d8f9560f5eb4672596ecd8f7e96ae91"
+    },
+    {
+      "bytes": 7,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "120777",
+      "name": "bin/mount",
+      "sha256": "9d75f0d7c398df565d7ac04c6819b62d6d8f9560f5eb4672596ecd8f7e96ae91"
+    },
+    {
+      "bytes": 7,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "120777",
+      "name": "bin/printf",
+      "sha256": "9d75f0d7c398df565d7ac04c6819b62d6d8f9560f5eb4672596ecd8f7e96ae91"
+    },
+    {
+      "bytes": 7,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "120777",
+      "name": "bin/pwd",
+      "sha256": "9d75f0d7c398df565d7ac04c6819b62d6d8f9560f5eb4672596ecd8f7e96ae91"
+    },
+    {
+      "bytes": 7,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "120777",
+      "name": "bin/setsid",
+      "sha256": "9d75f0d7c398df565d7ac04c6819b62d6d8f9560f5eb4672596ecd8f7e96ae91"
+    },
+    {
+      "bytes": 7,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "120777",
+      "name": "bin/sh",
+      "sha256": "9d75f0d7c398df565d7ac04c6819b62d6d8f9560f5eb4672596ecd8f7e96ae91"
+    },
+    {
+      "bytes": 7,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "120777",
+      "name": "bin/sleep",
+      "sha256": "9d75f0d7c398df565d7ac04c6819b62d6d8f9560f5eb4672596ecd8f7e96ae91"
+    },
+    {
+      "bytes": 7,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "120777",
+      "name": "bin/uname",
+      "sha256": "9d75f0d7c398df565d7ac04c6819b62d6d8f9560f5eb4672596ecd8f7e96ae91"
+    },
+    {
+      "bytes": 0,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "040755",
+      "name": "dev",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "device_major": 5,
+      "device_minor": 1,
+      "mode": "020600",
+      "name": "dev/console",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "device_major": 1,
+      "device_minor": 3,
+      "mode": "020666",
+      "name": "dev/null",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "device_major": 5,
+      "device_minor": 0,
+      "mode": "020666",
+      "name": "dev/tty",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "device_major": 4,
+      "device_minor": 64,
+      "mode": "020600",
+      "name": "dev/ttyS0",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 586,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "100755",
+      "name": "init",
+      "sha256": "e882b8b18daa0ab48bdfec7d9ee7b93c5f3d42f045925c3fb3796c16087cfab9"
+    },
+    {
+      "bytes": 0,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "040755",
+      "name": "proc",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "040700",
+      "name": "root",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "040755",
+      "name": "sys",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "device_major": 0,
+      "device_minor": 0,
+      "mode": "041777",
+      "name": "tmp",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "format_version": 1,
+  "generator": {
+    "path": "tools/linux/make_shell_initramfs.py",
+    "python": "3.13.5",
+    "sha256": "4efcce8f7537cbcc6ba0a375ca78a491787f18dd7f4f374395f82509af28801b",
+    "zlib": "1.3.1"
+  },
+  "output": {
+    "bytes": 1063719,
+    "compression": "gzip",
+    "filename": "",
+    "level": 9,
+    "mtime": 0,
+    "name": "initramfs-shell.cpio.gz",
+    "sha256": "f70507a9ce1f00baac2b7b4c6b087221154edade07dabd3509e5e231515b355c"
+  },
+  "purpose": "Skrillex P0 RAM-only interactive shell input"
+}
