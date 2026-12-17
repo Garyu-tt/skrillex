@@ -1767,7 +1767,19 @@ printf 'PASS: twelve rejected synthetic replays (including four manifest failure
         fixture_pin=$(git -C "$source" rev-parse HEAD)
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
         result=$lifecycle/$outcome
+        # Refresh a known different timestamp first: successive build outcomes
+        # can use the same unchanged tracked script.
+        touch -t 200101010000 "$source/replay-fixture.sh"
+        git -C "$source" update-index --refresh
+        touch -t 200001010000 "$source/replay-fixture.sh"
         cp "$source/.git/index" "$lifecycle/build-index-before"
+        cp "$lifecycle/build-index-before" "$lifecycle/build-index-refresh-control"
+        GIT_INDEX_FILE="$lifecycle/build-index-refresh-control" git -C "$source" update-index --refresh
+        if cmp -s "$lifecycle/build-index-before" "$lifecycle/build-index-refresh-control"; then
+            echo 'Build lifecycle fixture failed to create stale index metadata' >&2
+            exit 1
+        fi
+        cmp "$source/.git/index" "$lifecycle/build-index-before"
         rc=0
         (
             case "$outcome" in
