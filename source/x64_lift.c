@@ -723,6 +723,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
      * existing application/prefix profile; System Mode needs this form
      * for the Linux printk recursion counter. */
     const int byte_inc_dec = system_mode && opcode == 0xfe;
+    /* Admit only plain System Mode word INC/DEC through the existing FF
+     * group. Keep LOCK, FS/GS and 66+REX.W outside this word profile. */
+    const int word_inc_dec = system_mode && operand16 && opcode == 0xff &&
+                            !locked && !(rex & 8u) && segment == SKR_X64_ADDRESS_FLAT;
     const int byte_operand =
         (exchange && (opcode == 0x86 || secondary == 0xc0)) ||
         ((alu_modrm || alu_accumulator) && !(opcode & 1u)) ||
@@ -737,7 +741,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !extend_move && !multiply_immediate && !multiply_register && !alu_modrm && !memory_cmpxchg &&
          !exchange && !group2 && !double_shift && !bit_scan_forward && !bit_scan_reverse &&
          !bit_test_immediate && !memory_bit_modify && !memory_bit_test && opcode != 0xff) ||
-        (operand16 && !exchange && !accumulator_exchange &&
+        (operand16 && !word_inc_dec && !exchange && !accumulator_exchange &&
          !alu_modrm && !alu_accumulator && !word_register_immediate && !memory_cmpxchg &&
          !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !sbb_accumulator && !adc_accumulator &&

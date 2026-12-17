@@ -1,0 +1,16 @@
+{
+  "aarch64_native_executed": false,
+  "binary_sha256": "ca3d74811b40dc3c24dd0579756b85b8ab90b0c1ae6f77d70c2d5dfb5659de9d",
+  "command": [
+    "build/p0-word-incdec/x64-paged",
+    "--word-incdec"
+  ],
+  "decoder_sha256": "6ad27830c98617023d58b5573fcae074655c1144548bc4faed92554cb57e7834",
+  "exit_code": 0,
+  "guest_image_or_hardware_executed": false,
+  "host_architecture": "x86_64",
+  "log_sha256": "87f867916b16edfedb45971456b984dda4afefa397f2860fdb0c36b776a3126e",
+  "scope": "Only --word-incdec; actual system-mode reference execution with synthetic paged fixture and pinned physical instruction bytes",
+  "status": "PASS",
+  "test_sha256": "366669f3221a89caca54a77271ba8216cf73685e46f7d57eb3c734250cbb2063"
+}

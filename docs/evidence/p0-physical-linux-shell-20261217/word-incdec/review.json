@@ -1,0 +1,22 @@
+{
+  "reviewer": "/root/extract_requirements",
+  "verdict": "APPROVE_SOURCE_AND_NARROW_REGRESSION",
+  "decoder_sha256": "6ad27830c98617023d58b5573fcae074655c1144548bc4faed92554cb57e7834",
+  "test_sha256": "366669f3221a89caca54a77271ba8216cf73685e46f7d57eb3c734250cbb2063",
+  "blocking_findings": [],
+  "source_review": [
+    "Admission selector is limited to system, operand16, FF, no LOCK, no REX.W and flat addressing",
+    "Existing group >1 refusal, width16 register slicing and carry-preserving ALU are unchanged",
+    "Upper48 register bits and byte-defined architectural flags are preserved correctly",
+    "Width2 split-page transaction remains atomic across data, A/D updates, flags and callbacks"
+  ],
+  "execution_evidence_reviewed_without_rerun": [
+    "Same test rejects old f889 decoder at first66FFC8 witness with exit -6",
+    "Fixed narrow reference test exits0",
+    "Hostx86_64, nativeAArch64 false, no guest image or hardware execution"
+  ],
+  "limits": [
+    "Reviewer did not rebuild or rerun tests",
+    "Passing the physical sample08 stop requires the next real Switch attempt"
+  ]
+}

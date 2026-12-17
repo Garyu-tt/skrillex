@@ -1,0 +1,14 @@
+{
+  "command": [
+    "build/p0-word-incdec-baseline/x64-paged",
+    "--word-incdec"
+  ],
+  "decoder_sha256": "5fcfd996acb18769ff0bb09e7aa3a853b1d6f2016473d655819c4bc892d607fd",
+  "exit_code": -6,
+  "expected": "Reject first exact66FFC8 physical-byte regression before16-bitFF decoder admission",
+  "guest_image_or_hardware_executed": false,
+  "log_sha256": "c52e281f63d884b4a5b69af3d306558a403b59893f0bcbf4381b8431a5e05f11",
+  "source_before_fix": "f889b46384cd33f9f322f8ef181c463de71b3bb5",
+  "status": "EXPECTED_REJECTION",
+  "test_sha256": "366669f3221a89caca54a77271ba8216cf73685e46f7d57eb3c734250cbb2063"
+}
