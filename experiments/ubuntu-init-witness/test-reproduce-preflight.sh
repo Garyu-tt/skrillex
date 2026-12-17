@@ -1241,6 +1241,30 @@ for kind in fifo alias; do
 done
 printf 'PASS: two FIFO checkpoint refusals and two identical-argument retries\n'
 
+# A nonexistent checkpoint and a dangling alias must fail before opening
+# or hashing any checkpoint, then hash exactly once on identical-path retry.
+for kind in absent dangling; do
+    target=$work/hash-missing-target-$kind
+    checkpoint=$target
+    if [ "$kind" = dangling ]; then
+        checkpoint=$work/hash-dangling-checkpoint
+        ln -s "$target" "$checkpoint"
+    fi
+    rm -f -- "$work/checkpoint-hash-marker"
+    PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint path could not be resolved'
+    require_absent "$work/checkpoint-hash-marker"
+    require_absent "$target"
+    cp -- "$work/snapshot" "$target"
+    PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
+    [ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+    cmp "$work/snapshot" "$target"
+    if [ "$kind" = dangling ]; then
+        [ -L "$checkpoint" ]
+        [ "$(readlink "$checkpoint")" = "$target" ]
+    fi
+done
+printf 'PASS: missing and dangling checkpoint refusals before hashing and two identical-argument retries\n'
+
 # A self-referential checkpoint link must also refuse with the stable status.
 checkpoint=$work/checkpoint-loop
 ln -s "$checkpoint" "$checkpoint"
