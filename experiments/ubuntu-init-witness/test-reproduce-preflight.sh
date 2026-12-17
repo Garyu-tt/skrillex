@@ -1226,6 +1226,12 @@ if [ "$#" -eq 3 ] && [ "$1" = -e ] && [ "$2" = -- ]; then
         empty) exit 9 ;;
         full) "$CHECKPOINT_REAL_REALPATH" "$@" || exit 8; exit 9 ;;
     esac
+elif [ "$#" -eq 3 ] && [ "$1" = -m ] && [ "$2" = -- ] && [ "$3" = "${RESULT_RESOLVE_PATH:-}" ]; then
+    printf 'resolve results\n' >> "$RESULT_RESOLVE_MARKER"
+    case "$RESULT_RESOLVE_MODE" in
+        empty) exit 9 ;;
+        full) "$CHECKPOINT_REAL_REALPATH" "$@" || exit 8; exit 9 ;;
+    esac
 fi
 exec "$CHECKPOINT_REAL_REALPATH" "$@"
 SH
@@ -1248,6 +1254,36 @@ chmod +x "$work/checkpoint-realpath-bin/realpath"
     done
 )
 printf 'PASS: two checkpoint canonicalizer failures before hashing and two same-path retries\n'
+
+# Results canonicalization errors are also fatal before hash or allocation.
+(
+    export PATH="$work/checkpoint-realpath-bin:$work/checkpoint-hash-bin:$PATH"
+    export CHECKPOINT_REAL_REALPATH="$checkpoint_real_realpath" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum"
+    export CHECKPOINT_RESOLVE_MARKER="$work/checkpoint-resolve-marker" CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" CHECKPOINT_HASH_MODE=control CHECKPOINT_RESOLVE_MODE=control
+    export RESULT_RESOLVE_PATH="$work/results" RESULT_RESOLVE_MARKER="$work/results-resolve-marker"
+    for mode in empty full; do
+        rm -f -- "$RESULT_RESOLVE_MARKER" "$CHECKPOINT_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+        cp "$src/.git/index" "$work/special-checkpoint-index-before"
+        export RESULT_RESOLVE_MODE="$mode"
+        reservation_invoke "$work/results"
+        [ "$rc" -eq 2 ]
+        grep -Fxq 'Results path could not be resolved' "$work/stderr"
+        [ "$(cat "$RESULT_RESOLVE_MARKER")" = 'resolve results' ]
+        [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+        require_absent "$CHECKPOINT_HASH_MARKER"
+        require_absent "$reservation_marker"
+        require_absent "$work/results"
+        cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+        for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+        rm -- "$RESULT_RESOLVE_MARKER" "$CHECKPOINT_RESOLVE_MARKER"
+        export RESULT_RESOLVE_MODE=control
+        checkpoint_observed_control "$work/snapshot"
+        [ "$(cat "$RESULT_RESOLVE_MARKER")" = 'resolve results' ]
+        [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+        [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
+    done
+)
+printf 'PASS: two results canonicalizer failures before hashing and two same-path retries\n'
 
 # A FIFO checkpoint (including a symlink to it) must fail before hashing.
 # Bound the command so a regression cannot wait indefinitely for a writer.
