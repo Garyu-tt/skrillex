@@ -63,6 +63,34 @@ staged bytes before clearing guest banks. The lease digest in ABI2
 retains its original meaning. The provider and DMA exclusion remain
 board integration work.
 
+### Independent allocation description on the host
+
+`tools/exoboot/linux_direct16_lease_wire.h` decodes L16G v1 into a private
+`Ld16BoardLease`. The caller supplies two consecutive immutable 1024-byte
+snapshots and the generation and digest pinned independently for this
+attempt. An exact match checks consistency only. It cannot prove freshness,
+DMA exclusion or ownership. This reader has no mailbox argument, supplies
+no board callback and does not change the ABI2 image or start path.
+
+| Byte offset | Little-endian field or raw bytes |
+| --- | --- |
+| 0 | ASCII `L16G`, then three u32 values for version 1, length 1024 and span count 5 through 20 |
+| 16 | u64 generation followed by 32 raw lease digest bytes |
+| 56 | Two u64 payload lengths, kernel first |
+| 72 | Two SHA-256 byte strings in the same order, followed by 24 zero bytes |
+| 160 | Twenty 24-byte slots with u64 physical base, u64 reservation bytes, u32 executable and u32 zero |
+| 640 | Sixteen u64 guest bases in bank order |
+| 768 | 252 zero bytes |
+| 1020 | u32 CRC32C over the preceding 1020 bytes |
+
+Runtime and Fixed128 are executable. Staged kernel, initramfs and guest
+banks follow in that order with execute disabled. Unused slots and guest
+bases must be zero. The `ld16-completion --check-lease` host test reads
+exactly 2048 bytes from stdin and compares the decoded result with the
+independent sixteen-bank fixture, including both manifest digests. The
+`ld16-lease-wire` regression uses an independent one-bank byte vector to
+check unused slots, mixed generations and rejection without partial output.
+
 ## Physical addresses in the LD16 table builder
 
 The table builder takes full, decoded ABI2 reservations. Fixed code,

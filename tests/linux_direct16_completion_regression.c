@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Synthetic interop fixture. No platform, CPU execution or physical memory. */
 #include "../tools/exoboot/linux_direct16_completion.h"
+#include "../tools/exoboot/linux_direct16_lease_wire.h"
 #include "linux_direct16_lease_fixture.h"
 #include "skrillex/linux_direct16_report.h"
 
@@ -35,8 +36,7 @@ static int valid(const uint8_t *snapshot, uint64_t ttbr0) {
     return ld16_completion_valid(&in, &observed, snapshot, sizeof page, ttbr0);
 }
 
-static int fixture(const SkrLinuxDirect16RamDescriptor *ram, size_t count,
-                   uint32_t guest_end, uint32_t tcr, const Ld16BoardLease *lease) {
+static SkrLinuxDirect16Inputs test_inputs(const SkrLinuxDirect16RamDescriptor *ram, size_t count) {
     /* The single-bank inputs match linux_direct16_abi_map_regression.c. */
     SkrLinuxDirect16Inputs vector = {
         .generation = SKR_LINUX_DIRECT16_GENERATION,
@@ -49,6 +49,12 @@ static int fixture(const SkrLinuxDirect16RamDescriptor *ram, size_t count,
     };
     for (unsigned i = 0; i < 8; ++i)
         vector.lease_digest[i] = 0x04030201u + i * 0x04040404u;
+    return vector;
+}
+
+static int fixture(const SkrLinuxDirect16RamDescriptor *ram, size_t count,
+                   uint32_t guest_end, uint32_t tcr, const Ld16BoardLease *lease) {
+    const SkrLinuxDirect16Inputs vector = test_inputs(ram, count);
     /* Decode the peer's actual request. The independent vector also binds the
      * initial zero state outside the request, including the stop word. */
     uint8_t expected[sizeof page] = {0};
@@ -178,7 +184,7 @@ static void check_refusals(void) {
 
 /* Test-side expectation for sixteen 96 MiB banks with 2 MiB gaps. Never
  * infer the expected bank count, placement or order from the input page. */
-static int fragmented_fixture(void) {
+static int fragmented_fixture(const Ld16BoardLease *observed) {
     Ld16BoardLease lease = ld16_test_lease;
     SkrLinuxDirect16RamDescriptor banks[16];
     lease.span_count = LD16_FIXED_SPANS + 16;
@@ -190,6 +196,12 @@ static int fragmented_fixture(void) {
         lease.spans[LD16_FIXED_SPANS + i] =
             (SkrLinuxDirectCacheMmuSpan){physical, 0x06000000, 0};
     }
+    if (observed) {
+        const SkrLinuxDirect16Inputs expected = test_inputs(banks, 16);
+        return ld16_lease_matches(observed, &expected, lease.spans, lease.span_count) &&
+               !memcmp(observed->manifest.kernel, lease.manifest.kernel, 32) &&
+               !memcmp(observed->manifest.initramfs, lease.manifest.initramfs, 32);
+    }
     return fixture(banks, 16, 0x61e00000, 0x80813519, &lease);
 }
 
@@ -197,13 +209,22 @@ int main(int argc, char **argv) {
     const SkrLinuxDirect16RamDescriptor bank = {0, UINT64_C(0x100000000), LENGTH, 0, 0};
     const int fragmented = argc == 2 && !strcmp(argv[1], "--transaction-fragmented");
     const int transaction = fragmented || (argc == 2 && !strcmp(argv[1], "--transaction"));
+    const int check_lease = argc == 2 && !strcmp(argv[1], "--check-lease");
 #if defined(_WIN32) && !defined(__CYGWIN__)
-    if (transaction && (_setmode(_fileno(stdin), _O_BINARY) == -1 ||
-                        _setmode(_fileno(stdout), _O_BINARY) == -1)) return 2;
+    if ((transaction || check_lease) && _setmode(_fileno(stdin), _O_BINARY) == -1) return 2;
+    if (transaction && _setmode(_fileno(stdout), _O_BINARY) == -1) return 2;
 #endif
+    if (check_lease) {
+        uint8_t pair[LD16_LEASE_PAIR_BYTES];
+        Ld16BoardLease lease;
+        if (fread(pair, 1, sizeof pair, stdin) != sizeof pair ||
+            fgetc(stdin) != EOF || ferror(stdin)) return 2;
+        return !(ld16_lease_decode_pair(pair, sizeof pair, ld16_test_lease.generation,
+                                      ld16_test_lease.digest, &lease) && fragmented_fixture(&lease));
+    }
     if (transaction && (fread(page, 1, sizeof page, stdin) != sizeof page ||
                         fgetc(stdin) != EOF || ferror(stdin))) return 2;
-    const int ok = fragmented ? fragmented_fixture() :
+    const int ok = fragmented ? fragmented_fixture(NULL) :
         fixture(&bank, 1, LENGTH, 0x80813519, transaction ? &ld16_test_lease : NULL);
     if (!ok) {
         fputs("Expected a fresh ABI2 high-bank test request\n", stderr);

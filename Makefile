@@ -265,8 +265,15 @@ $(BUILD_DIR)/ld16-abi-map: tests/linux_direct16_abi_map_regression.c source/linu
 		tools/exoboot/linux_direct_cache_mmu.h $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< source/linux_direct16_abi.c $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/ld16-lease-wire: tests/linux_direct16_lease_wire_regression.c source/linux_direct16_abi.c \
+		tests/linux_direct16_lease_fixture.h tools/exoboot/linux_direct16_lease_wire.h \
+		tools/exoboot/linux_direct16_receiver.h tools/exoboot/linux_direct16_session.h \
+		tools/exoboot/linux_direct16_map.h tools/exoboot/linux_direct_cache_mmu.h $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/ld16-completion: tests/linux_direct16_completion_regression.c \
 		tests/linux_direct16_lease_fixture.h tools/exoboot/linux_direct16_receiver.h \
+		tools/exoboot/linux_direct16_lease_wire.h \
 		source/linux_direct16_abi.c source/linux_direct16_report.c tools/exoboot/linux_direct16_completion.h \
 		tools/exoboot/linux_direct16_session.h tools/exoboot/linux_direct16_map.h \
 		tools/exoboot/linux_direct_cache_mmu.h $(HEADERS) | $(BUILD_DIR)
@@ -318,8 +325,10 @@ linux-direct16-runtime:
 linux-direct16-receiver:
 	CC="$(CROSS_CC)" NM="$(CROSS_NM)" sh tools/exoboot/build_linux_direct_runtime.sh "$(BUILD_DIR)/profile16-receiver" profile16-receiver
 
-check-linux-direct16-receiver: linux-direct16-receiver check-linux-direct16-startup $(BUILD_DIR)/ld16-abi-map
+check-linux-direct16-receiver: linux-direct16-receiver check-linux-direct16-startup \
+		$(BUILD_DIR)/ld16-abi-map $(BUILD_DIR)/ld16-lease-wire
 	"$(BUILD_DIR)/ld16-abi-map"
+	"$(BUILD_DIR)/ld16-lease-wire"
 	sh tests/linux_direct16_receiver.sh "$(BUILD_DIR)/profile16-receiver" "$(CROSS_CC)"
 
 $(BUILD_DIR)/linux-direct16-report: tests/linux_direct16_report_regression.c source/linux_direct16_report.c $(LINUX_DIRECT16_ABI_SOURCES) $(HEADERS) | $(BUILD_DIR)
