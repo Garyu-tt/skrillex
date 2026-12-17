@@ -1146,6 +1146,20 @@ for kind in direct chain; do
 done
 printf 'PASS: two directory alias refusals and two identical-argument retries\n'
 
+# Verify that the observer sees allocation after each repaired guest input.
+digest_control() {
+    cp "$src/.git/index" "$work/digest-control-index-before"
+    reservation_invoke "$work/results"
+    [ "$(cat "$reservation_marker")" = allocation ]
+    [ "$rc" -eq 2 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+    require_absent "$work/results/replay.log"
+    require_absent "$work/results/serial.log"
+    require_absent "$work/results/RESULT-SHA256SUMS"
+    cmp "$src/.git/index" "$work/digest-control-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rm -rf -- "$work/results"
+}
 # Both guest inputs must be regular files before digesting. Bound the negative
 # invocation so a regression to reading a FIFO fails rather than hanging CI.
 for input in bzImage initramfs.gz; do
@@ -1157,8 +1171,8 @@ for input in bzImage initramfs.gz; do
             linked-fifo) mkfifo "$work/target-$input"; ln -s "$work/target-$input" "$inputs/$input";;
         esac
         cp "$src/.git/index" "$work/type-index-before"
-        rc=0
-        timeout 10 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        reservation_invoke "$work/results"
+        require_absent "$reservation_marker"
         [ "$rc" -eq 3 ]
         grep -Fxq "Input must be a regular file: $input" "$work/stderr"
         require_absent "$work/results"
@@ -1171,12 +1185,12 @@ for input in bzImage initramfs.gz; do
             linked-fifo) [ -L "$inputs/$input" ]; [ -p "$work/target-$input" ]; rm -- "$inputs/$input" "$work/target-$input";;
         esac
         cp -- "$work/original-$input" "$inputs/$input"
-        control
+        digest_control
         cmp "$work/original-$input" "$inputs/$input"
         rm -- "$inputs/$input"
     done
     ln -s "$work/original-$input" "$inputs/$input"
-    control
+    digest_control
     [ -L "$inputs/$input" ]
     rm -- "$inputs/$input"
     mv -- "$work/original-$input" "$inputs/$input"
@@ -1197,8 +1211,8 @@ for input in bzImage initramfs.gz; do
             loop) ln -s "$alias" "$target";;
         esac
         cp "$src/.git/index" "$work/type-index-before"
-        rc=0
-        timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        reservation_invoke "$work/results"
+        require_absent "$reservation_marker"
         [ "$rc" -eq 3 ]
         grep -Fxq "Input must be a regular file: $input" "$work/stderr"
         require_absent "$work/results"
@@ -1212,7 +1226,7 @@ for input in bzImage initramfs.gz; do
             loop) [ -L "$target" ]; [ "$(readlink "$target")" = "$alias" ]; rm -- "$target";;
         esac
         cp -- "$original" "$target"
-        control
+        digest_control
         cmp "$original" "$target"
         [ "$(readlink "$alias")" = "$target" ]
         rm -- "$target"
@@ -1222,20 +1236,6 @@ for input in bzImage initramfs.gz; do
 done
 printf 'PASS: six guest input alias refusals and six identical-argument retries\n'
 
-# Verify that the observer also sees allocation after each digest repair.
-digest_control() {
-    cp "$src/.git/index" "$work/digest-control-index-before"
-    reservation_invoke "$work/results"
-    [ "$(cat "$reservation_marker")" = allocation ]
-    [ "$rc" -eq 2 ]
-    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
-    require_absent "$work/results/replay.log"
-    require_absent "$work/results/serial.log"
-    require_absent "$work/results/RESULT-SHA256SUMS"
-    cmp "$src/.git/index" "$work/digest-control-index-before"
-    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
-    rm -rf -- "$work/results"
-}
 # A regular input (including an alias) must still match its pinned bytes.
 # Keep the same input/output paths for the retry after restoring the contents.
 for input in bzImage initramfs.gz; do
