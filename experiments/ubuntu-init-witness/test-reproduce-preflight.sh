@@ -1500,6 +1500,43 @@ digest_control
 cmp "$src/.git/index" "$work/combined-index"
 printf 'PASS: independent guest and checkpoint digest failures and complete recovery\n'
 
+# Repair the checkpoint first, then each guest file independently. A good
+# checkpoint must not mask either outstanding guest digest failure.
+cp "$work/snapshot" "$work/reverse-original-snapshot"
+cp "$inputs/bzImage" "$work/reverse-original-kernel"
+cp "$inputs/initramfs.gz" "$work/reverse-original-initramfs"
+printf 'wrong checkpoint\n' > "$work/snapshot"
+printf 'wrong kernel\n' > "$inputs/bzImage"
+printf 'wrong initramfs\n' > "$inputs/initramfs.gz"
+cp "$src/.git/index" "$work/reverse-index"
+for stage in all checkpoint kernel; do
+    case "$stage" in
+        checkpoint) cp "$work/reverse-original-snapshot" "$work/snapshot";;
+        kernel) cp "$work/reverse-original-kernel" "$inputs/bzImage";;
+    esac
+    LC_ALL=C reservation_invoke "$work/results"
+    [ "$rc" -eq 3 ]
+    grep -Fxq 'Input digest verification failed' "$work/stderr"
+    grep -Fxq 'initramfs.gz: FAILED' "$work/stdout"
+    case "$stage" in
+        kernel) grep -Fxq 'bzImage: OK' "$work/stdout";;
+        *) grep -Fxq 'bzImage: FAILED' "$work/stdout";;
+    esac
+    require_absent "$reservation_marker"
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/reverse-index"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    [ "$(cat "$inputs/initramfs.gz")" = 'wrong initramfs' ]
+    if [ "$stage" != all ]; then cmp "$work/snapshot" "$work/reverse-original-snapshot"; fi
+done
+cp "$work/reverse-original-initramfs" "$inputs/initramfs.gz"
+digest_control
+cmp "$src/.git/index" "$work/reverse-index"
+cmp "$work/snapshot" "$work/reverse-original-snapshot"
+cmp "$inputs/bzImage" "$work/reverse-original-kernel"
+cmp "$inputs/initramfs.gz" "$work/reverse-original-initramfs"
+printf 'PASS: checkpoint-first repair does not mask outstanding guest digests\n'
+
 # Both digests must pass; repairing only one must not create results.
 for input in bzImage initramfs.gz; do
     cp -- "$inputs/$input" "$work/pair-original-$input"
