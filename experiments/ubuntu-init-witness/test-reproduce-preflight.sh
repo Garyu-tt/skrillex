@@ -1299,6 +1299,30 @@ cmp "$work/snapshot" "$target"
 [ "$(readlink "$relative_root/inner/hop" && printf .)" = "$(printf '../data/%s\n.' "$relative_name")" ]
 printf 'PASS: relative checkpoint chain and newline target repair\n'
 
+# A relative two-link cycle must refuse before hashing; repair just the
+# second link, retaining the entry alias and retrying the identical path.
+mkdir -p "$work/checkpoint-cycle/inner"
+cycle_root=$work/checkpoint-cycle
+checkpoint=$cycle_root/entry
+hop=$cycle_root/inner/hop
+ln -s inner/hop "$checkpoint"
+ln -s ../entry "$hop"
+rm -f -- "$work/checkpoint-hash-marker"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint path could not be resolved'
+require_absent "$work/checkpoint-hash-marker"
+[ -L "$checkpoint" ] && [ -L "$hop" ]
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$hop")" = ../entry ]
+cp -- "$work/snapshot" "$cycle_root/snapshot"
+rm -- "$hop"
+ln -s ../snapshot "$hop"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
+[ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$hop")" = ../snapshot ]
+cmp "$work/snapshot" "$cycle_root/snapshot"
+printf 'PASS: relative checkpoint cycle refusal and single-link repair\n'
+
 # Directory checkpoint aliases must fail before output creation and preserve the target.
 for kind in direct chain; do
     target=$work/checkpoint-dir-target-$kind
