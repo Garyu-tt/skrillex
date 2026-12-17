@@ -364,12 +364,22 @@ cmp "$src/.git/index" "$work/discovery-index-before"
 printf 'PASS: Git override discovery failure and clean retry\n'
 # Keep a fixed minimum contract as well as exercising the installed Git's list.
 local_git_vars=$(git rev-parse --local-env-vars)
-for required in GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT; do
+for required in GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT GIT_NO_REPLACE_OBJECTS GIT_REPLACE_REF_BASE; do
     printf '%s\n' "$local_git_vars" | grep -Fxq "$required"
 done
 for name in $local_git_vars; do
     for value in '' "$work/override"; do
+        touch -t 200101010000 "$src/tracked"
+        git -C "$src" update-index --refresh
+        touch -t 200001010000 "$src/tracked"
         cp "$src/.git/index" "$work/override-index-before"
+        cp "$work/override-index-before" "$work/override-refresh-control"
+        GIT_INDEX_FILE="$work/override-refresh-control" git -C "$src" update-index --refresh
+        if cmp -s "$work/override-index-before" "$work/override-refresh-control"; then
+            echo "Git override fixture failed to create stale index metadata: $name" >&2
+            exit 1
+        fi
+        cmp "$src/.git/index" "$work/override-index-before"
         rc=0
         env "$name=$value" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
         [ "$rc" -eq 4 ]
