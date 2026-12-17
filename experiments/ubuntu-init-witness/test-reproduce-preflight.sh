@@ -1257,6 +1257,25 @@ PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_re
 [ "$(readlink "$checkpoint")" = "$work/snapshot" ]
 printf 'PASS: checkpoint symlink loop refusal and identical-argument retry\n'
 
+# A dangling checkpoint link must not be hashed or create output; repairing
+# only the target must allow the exact same requested path to reach Make.
+target=$work/checkpoint-dangling-target
+checkpoint=$work/checkpoint-dangling-link
+ln -s "$target" "$checkpoint"
+rm -f -- "$work/checkpoint-hash-marker"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint path could not be resolved'
+require_absent "$work/checkpoint-hash-marker"
+require_absent "$target"
+[ -L "$checkpoint" ]
+[ "$(readlink "$checkpoint")" = "$target" ]
+cp -- "$work/snapshot" "$target"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
+[ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+cmp "$work/snapshot" "$target"
+[ -L "$checkpoint" ]
+[ "$(readlink "$checkpoint")" = "$target" ]
+printf 'PASS: dangling checkpoint refusal and identical-path retry\n'
+
 # Directory checkpoint aliases must fail before output creation and preserve the target.
 for kind in direct chain; do
     target=$work/checkpoint-dir-target-$kind
