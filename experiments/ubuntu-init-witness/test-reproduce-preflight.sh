@@ -637,6 +637,8 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-file) cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-output-newline) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
+            printf '%s\n\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-find-failure) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-child-fifo) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
@@ -1451,7 +1453,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty shaped-newline shaped-find-failure shaped-child-dangling shaped-child-directory shaped-child-fifo; do
+    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty shaped-newline shaped-find-failure shaped-child-dangling shaped-child-directory shaped-child-fifo shaped-output-newline; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1478,6 +1480,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Abcd-123
             STAGED_ALLOCATION_PAYLOAD=$work/allocation-sentinel-before
             export STAGED_ALLOCATION_PAYLOAD
+        elif [ "$allocation_case" = shaped-output-newline ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Out12345
         elif [ "$allocation_case" = shaped-find-failure ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Find1234
         elif [ "$allocation_case" = shaped-child-fifo ]; then
@@ -1501,7 +1505,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
         fi
         export STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
         reservation_invoke "$work/results" "$work/snapshot"
-        if [ "$allocation_case" = false-success ] || [ "$allocation_case" = shaped-punctuation ]; then
+        if [ "$allocation_case" = false-success ] || [ "$allocation_case" = shaped-punctuation ] || [ "$allocation_case" = shaped-output-newline ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator returned an invalid path' "$work/stderr"
         elif [ "$allocation_case" = shaped-nonempty ] || [ "$allocation_case" = shaped-newline ] || [ "$allocation_case" = shaped-find-failure ] || [ "$allocation_case" = shaped-child-dangling ] || [ "$allocation_case" = shaped-child-directory ] || [ "$allocation_case" = shaped-child-fifo ]; then
@@ -1539,7 +1543,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
                 cmp "$work/allocation-sentinel-before" "$STAGED_ALLOCATION_OUTPUT/sentinel"
                 rm -- "$STAGED_ALLOCATION_OUTPUT/sentinel"
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
-            shaped-find-failure)
+            shaped-find-failure|shaped-output-newline)
                 [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-child-fifo)
@@ -2489,6 +2493,11 @@ if [ "$#" -eq 1 ] && [ "$1" = .RESULT-SHA256SUMS.XXXXXXXX ]; then
         printf '%s\n' .RESULT-SHA256SUMS.abcd1234
         exit 0
     fi
+    if [ "${BAD_MANIFEST_NEWLINE-}" = 1 ]; then
+        : > .RESULT-SHA256SUMS.abcd1234
+        printf '%s\n\n' .RESULT-SHA256SUMS.abcd1234
+        exit 0
+    fi
     if [ "${BAD_MANIFEST_SUFFIX-}" = 1 ]; then
         : > .RESULT-SHA256SUMS.abcd-123
         printf "%s\n" .RESULT-SHA256SUMS.abcd-123
@@ -2545,7 +2554,7 @@ SH
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
     : > "$lifecycle/empty-manifest"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mv-error mv-noop cleanup-error cleanup-noop success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest mktemp-error mktemp-foreign mktemp-suffix mktemp-newline mktemp-nonempty mktemp-symlink mktemp-hardlink mv-error mv-noop cleanup-error cleanup-noop success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2556,7 +2565,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mv-error|mv-noop|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-newline|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mv-error|mv-noop|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2585,6 +2594,7 @@ SH
                 mktemp-error) export PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-foreign) export FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-suffix) export BAD_MANIFEST_SUFFIX=1 PATH="$lifecycle/mktemp-bin:$PATH";;
+                mktemp-newline) export BAD_MANIFEST_NEWLINE=1 PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-nonempty|mktemp-symlink|mktemp-hardlink) export BAD_MANIFEST_TYPE="${outcome#mktemp-}" FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" EMPTY_MANIFEST_PATH="$lifecycle/empty-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 mv-noop) export MANIFEST_MV_NOOP=1 PATH="$lifecycle/mv-bin:$PATH";;
@@ -2602,7 +2612,7 @@ SH
                 continue
             fi
             case "$outcome:$temp_manifest" in
-                mktemp-nonempty:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-symlink:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-hardlink:"$result/.RESULT-SHA256SUMS.abcd1234") continue;;
+                mktemp-newline:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-nonempty:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-symlink:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-hardlink:"$result/.RESULT-SHA256SUMS.abcd1234") continue;;
             esac
             require_absent "$temp_manifest"
         done
@@ -2647,6 +2657,11 @@ SH
                 [ "$rc" -eq 1 ]
                 cmp "$lifecycle/foreign-before" "$lifecycle/foreign-manifest"
                 grep -Fxq 'Result manifest allocator returned an invalid path' "$lifecycle/stderr";;
+            mktemp-newline)
+                [ "$rc" -eq 1 ]
+                require_manifest_file "$result/.RESULT-SHA256SUMS.abcd1234"
+                [ ! -s "$result/.RESULT-SHA256SUMS.abcd1234" ]
+                grep -Fxq 'Result manifest allocator returned an invalid path' "$lifecycle/stderr";;
             mktemp-suffix)
                 [ "$rc" -eq 1 ]
                 require_manifest_file "$result/.RESULT-SHA256SUMS.abcd-123"
@@ -2676,7 +2691,7 @@ SH
         esac
     done
 )
-printf 'PASS: twenty-five rejected synthetic replays (including sixteen manifest failures and two cleanup failures) and two successful controls\n'
+printf 'PASS: twenty-six rejected synthetic replays (including seventeen manifest failures and two cleanup failures) and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
