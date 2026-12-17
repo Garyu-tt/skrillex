@@ -538,6 +538,23 @@ for result_dir in "$src" "$src/forbidden-output" "$work/source-alias/forbidden-o
 done
 [ -L "$work/source-alias" ]
 [ -L "$work/dangling-output" ]
+# Observe transient allocation even if the private build is cleaned up later.
+reservation_real_mktemp=$(command -v mktemp)
+mkdir "$work/reservation-bin"
+cat > "$work/reservation-bin/mktemp" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
+    printf 'allocation\n' >> "$WITNESS_RESERVATION_MARKER"
+fi
+exec "$WITNESS_REAL_MKTEMP" "$@"
+SH
+chmod +x "$work/reservation-bin/mktemp"
+reservation_marker=$work/reservation-allocation
+reservation_invoke() {
+    rm -f -- "$reservation_marker"
+    rc=0
+    PATH="$work/reservation-bin:$PATH" WITNESS_BUILD_TEMPLATE="$src/.witness-build.XXXXXXXX" WITNESS_RESERVATION_MARKER="$reservation_marker" WITNESS_REAL_MKTEMP="$reservation_real_mktemp" timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$1" > "$work/stdout" 2> "$work/stderr" || rc=$?
+}
 # Never reuse or overwrite an existing results directory, including via an alias.
 mkdir "$work/existing-results"
 printf 'keep\n' > "$work/existing-results/build.log"
@@ -545,7 +562,8 @@ ln -s "$work/existing-results" "$work/existing-alias"
 for result_dir in "$work/existing-results" "$work/existing-alias"; do
     cp "$src/.git/index" "$work/reservation-index-before"
     rc=0
-    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result_dir" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    reservation_invoke "$result_dir"
+    require_absent "$reservation_marker"
     [ "$rc" -eq 2 ]
     grep -Fxq 'Results directory could not be reserved' "$work/stderr"
     cmp "$src/.git/index" "$work/reservation-index-before"
@@ -571,7 +589,8 @@ for suffix in '' / /.; do
     ln -s "$target" "$alias"
     rc=0
     cp "$src/.git/index" "$work/reservation-matrix-index-before"
-    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$alias$suffix" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    reservation_invoke "$alias$suffix"
+    require_absent "$reservation_marker"
     [ "$rc" -eq 2 ]
     grep -Fxq 'Results directory could not be reserved' "$work/stderr"
     cmp "$src/.git/index" "$work/reservation-matrix-index-before"
@@ -583,7 +602,8 @@ for suffix in '' / /.; do
     rm -- "$alias"
     # Repair the leaf path and prove the build is reached.
     rc=0
-    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$alias" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    reservation_invoke "$alias"
+    [ "$(cat "$reservation_marker")" = allocation ]
     [ "$rc" -ne 0 ]
     grep -Fxq PREFLIGHT_REACHED_MAKE "$alias/build.log"
     rm -rf -- "$alias"
@@ -604,7 +624,8 @@ mkdir -p "$work/results-outside/nested"
 ln -s "$work/results-outside/nested" "$work/results-alias-outside"
 for leaf in fresh 'fresh with space'; do
     rc=0
-    sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results-alias-into-source/../$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    reservation_invoke "$work/results-alias-into-source/../$leaf"
+    require_absent "$reservation_marker"
     [ "$rc" -eq 2 ]
     grep -Fxq 'Results must be outside the source checkout' "$work/stderr"
     require_absent "$src/$leaf"
@@ -628,7 +649,8 @@ for parent in missing-parent not-directory dangling-parent file-parent-alias; do
     for leaf in unused-result 'unused result'; do
         rc=0
         cp "$src/.git/index" "$work/reservation-matrix-index-before"
-        sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/$parent/../$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        reservation_invoke "$work/$parent/../$leaf"
+        require_absent "$reservation_marker"
         [ "$rc" -eq 2 ]
         grep -Fxq 'Results directory could not be reserved' "$work/stderr"
         cmp "$src/.git/index" "$work/reservation-matrix-index-before"
