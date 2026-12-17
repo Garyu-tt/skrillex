@@ -211,6 +211,17 @@ trap - 0
     trap 'rm -f -- "$manifest"' 0
     trap 'exit 1' HUP INT TERM
     sha256sum build.log serial.log replay.log > "$manifest"
+    # A successful exit alone does not establish that all three records exist.
+    if ! LC_ALL=C awk '
+        BEGIN { name[1]="build.log"; name[2]="serial.log"; name[3]="replay.log" }
+        NR > 3 || length($0) != 66 + length(name[NR]) ||
+        substr($0,1,64) ~ /[^0-9a-f]/ ||
+        substr($0,65) != "  " name[NR] { bad=1 }
+        END { exit (bad || NR != 3) }
+    ' "$manifest"; then
+        echo 'Result manifest hash output incomplete or invalid' >&2
+        exit 1
+    fi
     mv -T -- "$manifest" RESULT-SHA256SUMS
     if [ -e "$manifest" ] || [ -L "$manifest" ] || [ -L RESULT-SHA256SUMS ] || [ ! -f RESULT-SHA256SUMS ]; then
         echo 'Result manifest publication did not complete' >&2
