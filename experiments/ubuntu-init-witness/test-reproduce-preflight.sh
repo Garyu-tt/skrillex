@@ -764,7 +764,18 @@ chmod +x "$work/allocation-bin/mktemp" "$work/allocation-bin/make"
     export WITNESS_ALLOCATION_MARKER="$work/allocation-marker" WITNESS_MAKE_MARKER="$work/make-marker"
     export WITNESS_ALLOCATION_FAIL=yes
     result=$work/allocation-results
+    # Prime stale metadata and prove that a normal refresh changes index bytes.
+    touch -t 200101010000 "$src/tracked"
+    git -C "$src" update-index --refresh
+    touch -t 200001010000 "$src/tracked"
     cp "$src/.git/index" "$work/allocation-index-before"
+    cp "$work/allocation-index-before" "$work/allocation-index-refresh-control"
+    GIT_INDEX_FILE="$work/allocation-index-refresh-control" git -C "$src" update-index --refresh
+    if cmp -s "$work/allocation-index-before" "$work/allocation-index-refresh-control"; then
+        echo 'Allocation lifecycle fixture failed to create stale index metadata' >&2
+        exit 1
+    fi
+    cmp "$src/.git/index" "$work/allocation-index-before"
     rc=0
     sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result" > "$work/stdout" 2> "$work/stderr" || rc=$?
     [ "$rc" -eq 9 ]
@@ -780,10 +791,12 @@ chmod +x "$work/allocation-bin/mktemp" "$work/allocation-bin/make"
     rm -- "$WITNESS_ALLOCATION_MARKER"
     rc=0
     sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result" > "$work/stdout" 2> "$work/stderr" || rc=$?
-    [ "$rc" -ne 0 ]
+    [ "$rc" -eq 2 ]
     require_absent "$WITNESS_ALLOCATION_MARKER"
     require_absent "$WITNESS_MAKE_MARKER"
     [ -z "$(ls -A -- "$result")" ]
+    cmp "$src/.git/index" "$work/allocation-index-before"
+    for leftover in "$src"/.witness-build.*; do require_absent "$leftover"; done
     # A fresh results path may proceed and clean its temporary build directory.
     rc=0
     sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result-retry" > "$work/stdout" 2> "$work/stderr" || rc=$?
