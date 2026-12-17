@@ -1334,13 +1334,25 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    # Repair the hash utility itself, but refuse incorrect checkpoint bytes
+    # even when both path resolvers and the digest command succeed.
     export CHECKPOINT_HASH_MODE=control
+    cp -- "$work/snapshot" "$work/staged-snapshot-original"
+    printf 'staged incorrect bytes\n' > "$work/snapshot"
+    checkpoint_observed_refusal "$work/snapshot" 'Checkpoint digest mismatch'
+    [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+    [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
+    [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
+    [ "$(cat "$work/snapshot")" = 'staged incorrect bytes' ]
+    cp -- "$work/staged-snapshot-original" "$work/snapshot"
+    rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     checkpoint_observed_control "$work/snapshot"
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
+    cmp "$work/staged-snapshot-original" "$work/snapshot"
 )
-printf 'PASS: resolver and hash failure precedence and staged same-path recovery\n'
+printf 'PASS: resolver and hash failure precedence, digest mismatch and staged same-path recovery\n'
 
 # A FIFO checkpoint (including a symlink to it) must fail before hashing.
 # Bound the command so a regression cannot wait indefinitely for a writer.
