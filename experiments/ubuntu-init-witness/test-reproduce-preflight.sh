@@ -1335,6 +1335,46 @@ digest_control() {
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     rm -rf -- "$work/results"
 }
+# Correct digest output cannot override a failing verification command.
+guest_hash_real=$(command -v sha256sum)
+mkdir "$work/guest-hash-bin"
+cat > "$work/guest-hash-bin/sha256sum" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 2 ] && [ "$1" = -c ]; then
+    case "$2" in
+        */INPUT-SHA256SUMS)
+            if [ "$GUEST_HASH_MODE" = complete ]; then
+                "$GUEST_HASH_REAL" "$@" || exit $?
+            fi
+            echo SYNTHETIC_GUEST_HASH_FAILURE >&2
+            exit 9;;
+    esac
+fi
+exec "$GUEST_HASH_REAL" "$@"
+SH
+chmod +x "$work/guest-hash-bin/sha256sum"
+for mode in silent complete; do
+    cp "$src/.git/index" "$work/guest-hash-index"
+    cp "$inputs/bzImage" "$work/guest-hash-kernel"
+    cp "$inputs/initramfs.gz" "$work/guest-hash-initramfs"
+    PATH="$work/guest-hash-bin:$PATH" GUEST_HASH_MODE="$mode" GUEST_HASH_REAL="$guest_hash_real" LC_ALL=C reservation_invoke "$work/results"
+    [ "$rc" -eq 3 ]
+    grep -Fxq SYNTHETIC_GUEST_HASH_FAILURE "$work/stderr"
+    grep -Fxq 'Input digest verification failed' "$work/stderr"
+    if [ "$mode" = complete ]; then
+        grep -Fxq 'bzImage: OK' "$work/stdout"
+        grep -Fxq 'initramfs.gz: OK' "$work/stdout"
+    fi
+    require_absent "$reservation_marker"
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/guest-hash-index"
+    cmp "$inputs/bzImage" "$work/guest-hash-kernel"
+    cmp "$inputs/initramfs.gz" "$work/guest-hash-initramfs"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    digest_control
+done
+printf 'PASS: two guest hash command refusals and clean same-path retries\n'
+
 # A regular input (including an alias) must still match its pinned bytes.
 # Keep the same input/output paths for the retry after restoring the contents.
 for input in bzImage initramfs.gz; do
