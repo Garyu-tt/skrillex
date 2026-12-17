@@ -113,7 +113,7 @@ actual=${actual%% *}
 [ "$expected" = "$actual" ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
 # Reserve the fresh results directory only after all input checks pass.
 # Reserve the requested leaf, not the resolved target of an existing dangling link.
-mkdir -- "$4"
+mkdir -- "$4" || { echo 'Results directory could not be reserved' >&2; exit 2; }
 flags='-O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87 -DSKR_DIAGNOSTIC_TRAMPOLINE_RAM -DSKR_DIAGNOSTIC_LONG_REPLAY -DSKR_DIAGNOSTIC_SAMPLE_LATE -DSKR_DIAGNOSTIC_LATE_PIT_DIVISOR=8 -DSKR_DIAGNOSTIC_UART_TX_IRQ'
 # Integrate the fresh-build witness: do not inherit GNU Make control options.
 build_path=$(mktemp -d "$src/.witness-build.XXXXXXXX")
