@@ -1343,7 +1343,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
-    [ "$(cat "$work/snapshot")" = 'staged incorrect bytes' ]
+    # Command substitution strips trailing newlines; compare every byte.
+    printf 'staged incorrect bytes\n' | cmp - "$work/snapshot"
     cp -- "$work/staged-snapshot-original" "$work/snapshot"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     checkpoint_observed_control "$work/snapshot"
