@@ -215,6 +215,13 @@ LD16_FIXED = tests/x64_native_fixed_cache_arena.c tests/x64_native_fixed_cache_c
 $(BUILD_DIR)/ld16-reference: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/ld16-host-measure: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_LD16_HOST_MEASURE $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+.PHONY: check-linux-direct16-measure
+check-linux-direct16-measure: $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-host-measure
+	$(PYTHON) -B tests/linux_direct16_measure.py "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/ld16-host-measure"
+
 $(BUILD_DIR)/aarch64/ld16-fixed-replay: tools/linux/replay.c $(REPLAY_PLATFORM) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static \
 		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"

@@ -157,6 +157,16 @@ Compare progress using retired count, call count and RIP. A matching prefix
 only proves that prefix. These 1536 MiB experiments are separate from the
 original 512 MiB acceptance series and from physical Switch acceptance.
 
+For a host trace that reaches the 3,200,000,000-instruction stop while
+the guest is still making progress, a separate measurement target can
+measure the remaining distance. Use `make BUILD_DIR="$d" check-linux-direct16-measure`
+to build and test it. The resulting `ld16-host-measure` accepts only
+reference mode with `--profile16`, no disks, media, serial input or custom
+command line. Its maximum is 440,000 calls times 8,192 instructions per
+call. Short slices can exhaust the call budget first. Its evidence carries
+`host-measurement-only`. Keep its output separate from acceptance runs.
+Neither target changes the firmware budgets or the standard replay ceiling.
+
 A board run requires an authorized Profile16 receiver, an exclusive RAM
 lease that excludes all live owners and DMA, matching input and mailbox
 contracts, and a verified recovery path. A static map or a prior successful

@@ -95,6 +95,13 @@ static int receive_input(SkrX64Uart16550 *uart, void *opaque) {
 }
 
 int main(int argc, char **argv) {
+#ifdef SKR_LD16_HOST_MEASURE
+    /* Dedicated hosted reference measurement. The call ceiling and
+     * maximum slice size set an independent, finite upper bound. */
+    const uint64_t retired_limit = SKR_LINUX_REPLAY_MAX_CALLS * SKR_LINUX_REPLAY_SLICE;
+#else
+    const uint64_t retired_limit = SKR_LINUX_REPLAY_MAX_RETIRED;
+#endif
     uint64_t mib, budget, max_calls = SKR_LINUX_REPLAY_MAX_CALLS;
     uint64_t progress_interval = 0;
     int seen_max_calls = 0, seen_progress = 0, invalid_option = 0;
@@ -106,7 +113,7 @@ int main(int argc, char **argv) {
     if (argc < 6 || argc > 13 || sizeof(size_t) < 8 ||
         !number(argv[3], &mib) ||
         mib < 32 || mib > 3072 || !number(argv[4], &budget) ||
-        !budget || budget > SKR_LINUX_REPLAY_MAX_RETIRED ||
+        !budget || budget > retired_limit ||
         (strcmp(argv[5], "reference") && strcmp(argv[5], "native")))
         invalid_option = 1;
     for (int i = 6; !invalid_option && i < argc; ++i) {
@@ -149,6 +156,11 @@ int main(int argc, char **argv) {
     }
     if (!invalid_option && (profile16 ? ((mib != 1536 && mib != 3072) || !strcmp(argv[2], "-"))
                                       : mib > 1024)) invalid_option = 1;
+#ifdef SKR_LD16_HOST_MEASURE
+    if (!invalid_option && (!profile16 || strcmp(argv[5], "reference") ||
+        serial_input || custom || disk_path || media_path))
+        invalid_option = 1;
+#endif
     if (invalid_option) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
@@ -156,6 +168,10 @@ int main(int argc, char **argv) {
         return 2;
     }
     const size_t ram_size = (size_t)mib * MIB;
+#ifdef SKR_LD16_HOST_MEASURE
+    fprintf(stderr, "host-measurement-only budget=%" PRIu64 " max-calls=%" PRIu64 "\n",
+            budget, max_calls);
+#endif
     size_t kernel_size = 0, initrd_size = 0;
     uint8_t *kernel = read_input(argv[1], &kernel_size, 128u * MIB);
     uint8_t *initrd = strcmp(argv[2], "-") ?
