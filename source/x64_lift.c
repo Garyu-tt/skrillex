@@ -719,6 +719,10 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int extend_accumulator = opcode == 0x98;
     const int sign_accumulator_pair = opcode == 0x99;
     const int byte_register_immediate = opcode >= 0xb0 && opcode <= 0xb7;
+    /* FE /0 and /1 use byte operands, including with REX.W. Keep the
+     * existing application/prefix profile; System Mode needs this form
+     * for the Linux printk recursion counter. */
+    const int byte_inc_dec = system_mode && opcode == 0xfe;
     const int byte_operand =
         (exchange && (opcode == 0x86 || secondary == 0xc0)) ||
         ((alu_modrm || alu_accumulator) && !(opcode & 1u)) ||
@@ -727,7 +731,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         opcode == 0x10 || opcode == 0x12 || opcode == 0x14 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
         opcode == 0x20 || opcode == 0x22 || opcode == 0x28 || opcode == 0x2a ||
-        opcode == 0x30 || opcode == 0x32 || or_al || cmp_al;
+        opcode == 0x30 || opcode == 0x32 || or_al || cmp_al || byte_inc_dec;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !cmov &&
          !extend_move && !multiply_immediate && !multiply_register && !alu_modrm && !memory_cmpxchg &&
@@ -1068,7 +1072,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         decoded.compare_only = test_group || group == 7;
         position += count;
-    } else if (opcode == 0xff) {
+    } else if (opcode == 0xff || byte_inc_dec) {
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
         const unsigned group = (modrm >> 3) & 7u;
@@ -1087,6 +1091,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             if (locked || segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
             decoded.kind = X64_ALU_IMMEDIATE;
             decoded.destination = (modrm & 7u) | rm_extension;
+            if (byte_inc_dec)
+                decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
         }
         decoded.operation = group ? USIR_OP_ISUB : USIR_OP_IADD;
         decoded.immediate = 1;

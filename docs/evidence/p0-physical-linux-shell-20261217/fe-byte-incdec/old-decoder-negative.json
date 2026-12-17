@@ -1,0 +1,14 @@
+{
+  "command": [
+    "build/p0-byte-incdec-baseline/x64-paged",
+    "--byte-incdec"
+  ],
+  "decoder_sha256": "ab805b34b43633aeed3636fdd99f39cbf7d8a00d32312895507ad09d68cbb33b",
+  "exit_code": -6,
+  "expected": "Reject first exact FE4D00 physical-byte regression before the decoder fix",
+  "guest_image_or_hardware_executed": false,
+  "log_sha256": "70bad2fdc7422656ed0889c9b4181afb62d652b07d2164987bd8eb14a1486a35",
+  "source_before_fix": "8a90763ed174fca36645e8dc039864b35d9c76ca",
+  "status": "EXPECTED_REJECTION",
+  "test_sha256": "d7a7483846408947fd73be0221b4d8122064a8932ab45e20ed3abe3a745b1c02"
+}
