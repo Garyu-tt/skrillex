@@ -1675,8 +1675,16 @@ SH
         git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m "$outcome"
         fixture_pin=$(git -C "$source" rev-parse HEAD)
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
-        # Preserve the caller index byte-for-byte, including on late failures.
+        # Deliberately stale metadata: a normal refresh must change a copy of the index.
+        touch -t 200001010000 "$source/replay-fixture.sh"
         cp "$source/.git/index" "$lifecycle/index-before"
+        cp "$lifecycle/index-before" "$lifecycle/index-refresh-control"
+        GIT_INDEX_FILE="$lifecycle/index-refresh-control" git -C "$source" update-index --refresh
+        if cmp -s "$lifecycle/index-before" "$lifecycle/index-refresh-control"; then
+            echo 'Replay lifecycle fixture failed to create stale index metadata' >&2
+            exit 1
+        fi
+        cmp "$source/.git/index" "$lifecycle/index-before"
         result=$lifecycle/$outcome
         rc=0
         (
