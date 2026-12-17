@@ -5,7 +5,7 @@ if [ "$#" -ne 4 ]; then
     exit 2
 fi
 # Do not let an inherited Git environment redirect repository identity or index checks.
-local_git_vars=$(git rev-parse --local-env-vars)
+local_git_vars=$(git rev-parse --local-env-vars) || { echo 'Source Git override list could not be read' >&2; exit 4; }
 for name in $local_git_vars; do
     if printenv "$name" >/dev/null; then
         echo "Source verification requires an unset Git override: $name" >&2
