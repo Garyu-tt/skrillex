@@ -2363,7 +2363,9 @@ SH
 #!/bin/sh
 if [ "$#" -eq 4 ] && [ "$1" = -T ] && [ "$2" = -- ] && [ "$4" = RESULT-SHA256SUMS ]; then
     case "$3" in
-        .RESULT-SHA256SUMS.*) echo SYNTHETIC_MANIFEST_MV_FAILURE >&2; exit 9;;
+        .RESULT-SHA256SUMS.*)
+            if [ "${MANIFEST_MV_NOOP-}" = 1 ]; then exit 0; fi
+            echo SYNTHETIC_MANIFEST_MV_FAILURE >&2; exit 9;;
     esac
 fi
 exec "$REAL_MV" "$@"
@@ -2395,7 +2397,7 @@ SH
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
     : > "$lifecycle/empty-manifest"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mv-error cleanup-error success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mv-error mv-noop cleanup-error success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2406,7 +2408,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mv-error|cleanup-error|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mv-error|mv-noop|cleanup-error|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2435,6 +2437,7 @@ SH
                 mktemp-suffix) export BAD_MANIFEST_SUFFIX=1 PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-nonempty|mktemp-symlink|mktemp-hardlink) export BAD_MANIFEST_TYPE="${outcome#mktemp-}" FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" EMPTY_MANIFEST_PATH="$lifecycle/empty-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
+                mv-noop) export MANIFEST_MV_NOOP=1 PATH="$lifecycle/mv-bin:$PATH";;
                 cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" PATH="$lifecycle/rm-bin:$PATH";;
                 success-no-cleanup) export MANIFEST_CLEANUP_FORBIDDEN=1 PATH="$lifecycle/rm-bin:$PATH";;
             esac
@@ -2493,6 +2496,10 @@ SH
                     mktemp-symlink) [ "$(readlink "$result/.RESULT-SHA256SUMS.abcd1234")" = "$lifecycle/foreign-manifest" ]; grep -Fxq 'Result manifest allocator did not return an empty regular file' "$lifecycle/stderr";;
                     mktemp-hardlink) [ "$result/.RESULT-SHA256SUMS.abcd1234" -ef "$lifecycle/empty-manifest" ]; [ "$(stat -c %h "$lifecycle/empty-manifest")" = 2 ]; grep -Fxq 'Result manifest allocator did not return a singly linked file' "$lifecycle/stderr";;
                 esac;;
+            mv-noop)
+                [ "$rc" -eq 1 ]
+                grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+                grep -Fxq "Result manifest publication did not complete" "$lifecycle/stderr";;
             mktemp-error|mv-error)
                 [ "$rc" -eq 9 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
@@ -2504,7 +2511,7 @@ SH
         esac
     done
 )
-printf 'PASS: seventeen rejected synthetic replays (including nine manifest failures and one cleanup failure) and two successful controls\n'
+printf 'PASS: eighteen rejected synthetic replays (including ten manifest failures and one cleanup failure) and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
