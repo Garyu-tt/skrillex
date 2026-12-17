@@ -1195,9 +1195,23 @@ for input in bzImage initramfs.gz; do
 done
 printf 'PASS: six guest input alias refusals and six identical-argument retries\n'
 
+# Ensure each digest refusal and retry can detect an accidental Git stat-cache refresh.
+digest_stale_index() {
+    touch -t 200101010000 "$src/evidence/INPUT-SHA256SUMS"
+    git -C "$src" update-index --refresh
+    touch -t 200001010000 "$src/evidence/INPUT-SHA256SUMS"
+    cp "$src/.git/index" "$1"
+    cp "$1" "$work/digest-refresh-control"
+    GIT_INDEX_FILE="$work/digest-refresh-control" git -C "$src" update-index --refresh
+    if cmp -s "$1" "$work/digest-refresh-control"; then
+        echo 'Digest fixture failed to create stale index metadata' >&2
+        exit 1
+    fi
+    cmp "$src/.git/index" "$1"
+}
 # Verify that the observer also sees allocation after each digest repair.
 digest_control() {
-    cp "$src/.git/index" "$work/digest-control-index-before"
+    digest_stale_index "$work/digest-control-index-before"
     reservation_invoke "$work/results"
     [ "$(cat "$reservation_marker")" = allocation ]
     [ "$rc" -eq 2 ]
@@ -1223,7 +1237,7 @@ for input in bzImage initramfs.gz; do
             target=$alias
         fi
         printf 'wrong\n' > "$target"
-        cp "$src/.git/index" "$work/digest-index-before"
+        digest_stale_index "$work/digest-index-before"
         LC_ALL=C reservation_invoke "$work/results"
         require_absent "$reservation_marker"
         [ "$rc" -eq 1 ]
@@ -1263,7 +1277,7 @@ for first in bzImage initramfs.gz; do
     esac
     printf 'wrong-first\n' > "$inputs/$first"
     printf 'wrong-second\n' > "$inputs/$second"
-    cp "$src/.git/index" "$work/digest-index-before"
+    digest_stale_index "$work/digest-index-before"
     LC_ALL=C reservation_invoke "$work/results"
     require_absent "$reservation_marker"
     [ "$rc" -eq 1 ]
@@ -1275,7 +1289,7 @@ for first in bzImage initramfs.gz; do
     [ "$(cat "$inputs/$first")" = wrong-first ]
     [ "$(cat "$inputs/$second")" = wrong-second ]
     cp -- "$work/pair-original-$first" "$inputs/$first"
-    cp "$src/.git/index" "$work/digest-index-before"
+    digest_stale_index "$work/digest-index-before"
     LC_ALL=C reservation_invoke "$work/results"
     require_absent "$reservation_marker"
     [ "$rc" -eq 1 ]
