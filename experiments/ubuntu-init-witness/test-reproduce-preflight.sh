@@ -105,6 +105,9 @@ cmp "$src/.git/index" "$work/packed-index-before"
 printf 'PASS: unreadable replacement refs refusal and clean retry\n'
 # Invalid diff-only configuration must be distinguished from changed bytes.
 for key in diff.algorithm diff.mnemonicPrefix diff.renames; do
+    touch -t 200101010000 "$src/tracked"
+    git -C "$src" update-index --refresh
+    touch -t 200001010000 "$src/tracked"
     git -C "$src" config "$key" invalid
     cp "$src/.git/config" "$work/diff-config-before"
     cp "$src/.git/index" "$work/diff-index-before"
@@ -113,12 +116,22 @@ for key in diff.algorithm diff.mnemonicPrefix diff.renames; do
     cmp "$src/.git/index" "$work/diff-index-before"
     [ "$(cat "$src/tracked")" = original ]
     git -C "$src" config --unset "$key"
+    cp "$work/diff-index-before" "$work/diff-index-refresh-control"
+    GIT_INDEX_FILE="$work/diff-index-refresh-control" git -C "$src" update-index --refresh
+    if cmp -s "$work/diff-index-before" "$work/diff-index-refresh-control"; then
+        echo 'Invalid diff config fixture failed to create stale index metadata' >&2
+        exit 1
+    fi
+    cmp "$src/.git/index" "$work/diff-index-before"
     control
     cmp "$src/.git/index" "$work/diff-index-before"
 done
 printf 'PASS: unreadable Git diff refusals and clean retries\n'
 # Invalid status-only configuration must refuse without changing caller files.
 for key in status.relativePaths status.showUntrackedFiles; do
+    touch -t 200101010000 "$src/tracked"
+    git -C "$src" update-index --refresh
+    touch -t 200001010000 "$src/tracked"
     git -C "$src" config "$key" invalid
     cp "$src/.git/config" "$work/status-config-before"
     cp "$src/.git/index" "$work/status-index-before"
@@ -128,6 +141,13 @@ for key in status.relativePaths status.showUntrackedFiles; do
     cmp "$src/.git/index" "$work/status-index-before"
     [ "$(cat "$src/tracked")" = original ]
     git -C "$src" config --unset "$key"
+    cp "$work/status-index-before" "$work/status-index-refresh-control"
+    GIT_INDEX_FILE="$work/status-index-refresh-control" git -C "$src" update-index --refresh
+    if cmp -s "$work/status-index-before" "$work/status-index-refresh-control"; then
+        echo 'Invalid status config fixture failed to create stale index metadata' >&2
+        exit 1
+    fi
+    cmp "$src/.git/index" "$work/status-index-before"
     control
     cmp "$src/.git/index" "$work/status-index-before"
 done
