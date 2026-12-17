@@ -1325,6 +1325,35 @@ cmp "$work/snapshot" "$target"
 [ "$(readlink "$fifo_root/inner/hop" && printf .)" = "$(printf '../data/%s\n.' "$fifo_name")" ]
 printf 'PASS: relative newline FIFO checkpoint refusal and identical-path repair\n'
 
+# A relative chain ending at a newline-named directory must refuse before opening
+# it for hashing; repair just the target while preserving both links.
+mkdir -p "$work/relative-dir/inner" "$work/relative-dir/data"
+dir_root=$work/relative-dir
+dir_name=$(printf 'checkpoint\n.')
+dir_name=${dir_name%.}
+target=$dir_root/data/$dir_name
+checkpoint=$dir_root/entry
+ln -s inner/hop "$checkpoint"
+ln -s "../data/$dir_name" "$dir_root/inner/hop"
+mkdir "$target"
+printf 'keep\n' > "$target/sentinel"
+rm -f -- "$work/checkpoint-hash-marker"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint must be a regular file'
+require_absent "$work/checkpoint-hash-marker"
+[ -d "$target" ]
+[ "$(cat "$target/sentinel")" = keep ]
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$dir_root/inner/hop" && printf .)" = "$(printf '../data/%s\n.' "$dir_name")" ]
+rm -- "$target/sentinel"
+rmdir -- "$target"
+cp -- "$work/snapshot" "$target"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
+[ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+cmp "$work/snapshot" "$target"
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$dir_root/inner/hop" && printf .)" = "$(printf '../data/%s\n.' "$dir_name")" ]
+printf 'PASS: relative newline directory checkpoint refusal and identical-path repair\n'
+
 # Directory checkpoint aliases must fail before output creation and preserve the target.
 for kind in direct chain; do
     target=$work/checkpoint-dir-target-$kind
