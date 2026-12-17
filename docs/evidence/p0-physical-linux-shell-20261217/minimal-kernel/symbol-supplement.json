@@ -1,0 +1,21 @@
+{
+  "artifacts": {
+    "arch/x86/boot/compressed/vmlinux": {
+      "bytes": 1162608,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/arch/x86/boot/compressed/vmlinux",
+      "sha256": "5cc9fca204c3a09dbeb606940fbd7de5ca49a7a2fd51d24163d66b7053051b43"
+    },
+    "arch/x86/boot/compressed/vmlinux.bin": {
+      "bytes": 9672904,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/arch/x86/boot/compressed/vmlinux.bin",
+      "sha256": "d454902e0962aec99c79248803b4a3a938994e1e9fc21248ad9959dbf7e64e17"
+    },
+    "arch/x86/boot/vmlinux.bin": {
+      "bytes": 1152000,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/arch/x86/boot/vmlinux.bin",
+      "sha256": "07320db43e44462c2955e6e79d0f9227afdb0c76bf969ad852d86085fa5d8d16"
+    }
+  },
+  "scope": "Original delivered candidate decompressor/raw images for exact physical RIP attribution",
+  "status": "PRESERVED"
+}

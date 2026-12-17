@@ -1,0 +1,21 @@
+Package: bison
+Source: bison (2:3.8.2+dfsg-1)
+Version: 2:3.8.2+dfsg-1+b2
+Installed-Size: 3118
+Maintainer: Chuan-kai Lin <cklin@debian.org>
+Architecture: amd64
+Depends: m4, libc6 (>= 2.38)
+Suggests: bison-doc
+Description: YACC-compatible parser generator
+Multi-Arch: foreign
+Homepage: https://www.gnu.org/software/bison/
+Description-md5: 3b8154d16aa228f689bcd81364e7088c
+Tag: devel::code-generator, devel::lang:c, devel::lang:c++, devel::library,
+ implemented-in::c, interface::commandline, role::devel-lib,
+ role::program, scope::utility, suite::gnu, works-with::software:source
+Section: devel
+Priority: optional
+Filename: pool/main/b/bison/bison_3.8.2+dfsg-1+b2_amd64.deb
+Size: 1169636
+MD5sum: e0cd40c1e934acb8eca3681ee65dcb3d
+SHA256: ce6eb1f7aad18850e32d223a68f54bcbe756d74f138c8ec5460ad9d220f4d335

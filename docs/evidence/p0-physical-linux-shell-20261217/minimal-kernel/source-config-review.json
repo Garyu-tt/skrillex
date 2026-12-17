@@ -1,0 +1,35 @@
+{
+  "approval_source": "Independent agent final verdict recorded verbatim in substance; no kernel/source changes were requested after final config.",
+  "config_sha256": "2950548ec391eadca3bfcc1cb25df50b94761264289ed6203427626b63b5bc81",
+  "configure_receipt_sha256": "a57731ef4fcf2d0e83a9154f9cf172a77c85778cbd41d0b7e906e6dc946c34bc",
+  "findings_closed": [
+    "Supported INPUT=n and VT=n remove keyboard/mouse clients and video console",
+    "Independent SERIO defaults remain after INPUT=n; explicit SERIO=n removes i8042 bus probe",
+    "Resolved x86-64 HPET/APIC/IO_APIC selections disclosed; supported runtime parameters checked"
+  ],
+  "fragment_sha256": "b0dd72bba87360914ae40f9f5cec1cdac947c08b8f62764d37b9d5e28e4ddfb7",
+  "independently_compared_to_authenticated_source_tar": [
+    "arch/x86/Kconfig",
+    "arch/x86/Kconfig.cpu",
+    "arch/x86/boot/compressed/head_64.S",
+    "arch/x86/include/asm/required-features.h",
+    "arch/x86/include/asm/cpufeature.h",
+    "arch/x86/kernel/fpu/init.c",
+    "arch/x86/kernel/head_64.S",
+    "arch/x86/kernel/verify_cpu.S"
+  ],
+  "limits": [
+    "Linux/BusyBox baseline ISA compatibility remains unproven until actual execution",
+    "Legacy128MiB uses clock1 and retains64 canonical-domain-transition bound",
+    "Guest /init and interactive shell require separate physical serial/challenge evidence"
+  ],
+  "reviewer": "/root/extract_requirements",
+  "scope": [
+    "Read-only source/config review; no repeat build or guest tests",
+    "Critical source identity covers exactly the eight listed files, not a byte audit of the full tree",
+    "Build and actual Skr header/zero-page validation receipts accepted from author without repeating them",
+    "No physical device or console access by reviewer"
+  ],
+  "source_provenance_sha256": "78a991db347ebfa650a72400c54cdabb3c31d8e54cf58fb6733f5799f127a79e",
+  "verdict": "APPROVE_FOR_BOUNDED_PHYSICAL_ATTEMPT"
+}

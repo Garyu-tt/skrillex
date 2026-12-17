@@ -1,0 +1,45 @@
+Using /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/.config as base
+Merging /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config
+Value of CONFIG_HPET_TIMER is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_HPET_TIMER=y
+New value: # CONFIG_HPET_TIMER is not set
+
+Value of CONFIG_DEBUG_KERNEL is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_DEBUG_KERNEL=y
+New value: # CONFIG_DEBUG_KERNEL is not set
+
+Value of CONFIG_INPUT is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_INPUT=y
+New value: # CONFIG_INPUT is not set
+
+Value of CONFIG_VT is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_VT=y
+New value: # CONFIG_VT is not set
+
+Value of CONFIG_RD_BZIP2 is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_RD_BZIP2=y
+New value: # CONFIG_RD_BZIP2 is not set
+
+Value of CONFIG_RD_LZMA is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_RD_LZMA=y
+New value: # CONFIG_RD_LZMA is not set
+
+Value of CONFIG_RD_XZ is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_RD_XZ=y
+New value: # CONFIG_RD_XZ is not set
+
+Value of CONFIG_RD_LZO is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_RD_LZO=y
+New value: # CONFIG_RD_LZO is not set
+
+Value of CONFIG_RD_LZ4 is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_RD_LZ4=y
+New value: # CONFIG_RD_LZ4 is not set
+
+Value of CONFIG_RD_ZSTD is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_RD_ZSTD=y
+New value: # CONFIG_RD_ZSTD is not set
+
+#
+# merged configuration written to /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/.config (needs make)
+#

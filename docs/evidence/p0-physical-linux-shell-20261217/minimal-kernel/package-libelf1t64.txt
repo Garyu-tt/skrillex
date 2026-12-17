@@ -1,0 +1,20 @@
+Package: libelf1t64
+Source: elfutils
+Version: 0.192-4
+Installed-Size: 1228
+Maintainer: Debian Elfutils Maintainers <debian-gcc@lists.debian.org>
+Architecture: amd64
+Replaces: libelf1
+Provides: libelf1 (= 0.192-4)
+Depends: libc6 (>= 2.38), libzstd1 (>= 1.5.5), zlib1g (>= 1:1.1.4)
+Breaks: libelf1 (<< 0.192-4)
+Description: library to read and write ELF files
+Multi-Arch: same
+Homepage: https://sourceware.org/elfutils/
+Description-md5: 0e9f703e8803a8baa9314c41c8b7ee96
+Section: libs
+Priority: optional
+Filename: pool/main/e/elfutils/libelf1t64_0.192-4_amd64.deb
+Size: 189408
+MD5sum: 906aacb5a1d743e4945a8690fb5fd59b
+SHA256: 94497b7e17b6f574a0605b380d454e20d3f01a9c63b70c2a2263f679d30053e1

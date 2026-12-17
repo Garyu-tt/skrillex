@@ -1,0 +1,123 @@
+{
+  "config_sha256": "cf0002e8e12cf40cf2573d9f94a57f9fedf18da375002256d54fc4e7aeef541e",
+  "configuration_delta": "Supported Kconfig only; source unchanged. Serial-only INPUT/VT disabled; gzip is sole external-initrd decompressor, KERNEL_LZ4 unchanged.",
+  "disabled_features": [
+    "INPUT",
+    "VT",
+    "RD_BZIP2",
+    "RD_LZMA",
+    "RD_XZ",
+    "RD_LZO",
+    "RD_LZ4",
+    "RD_ZSTD"
+  ],
+  "environment": {
+    "BISON_PKGDATADIR": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/share/bison",
+    "KBUILD_BUILD_HOST": "p0",
+    "KBUILD_BUILD_TIMESTAMP": "Thu Jan 1 00:00:00 UTC 1970",
+    "KBUILD_BUILD_USER": "exoboot",
+    "KBUILD_BUILD_VERSION": "1",
+    "KCONFIG_NOTIMESTAMP": "1",
+    "LC_ALL": "C",
+    "LD_LIBRARY_PATH": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu",
+    "M4": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/m4",
+    "PATH": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/bin:/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin:/usr/bin:/bin",
+    "PKG_CONFIG_LIBDIR": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/lib/x86_64-linux-gnu/pkgconfig",
+    "PKG_CONFIG_SYSROOT_DIR": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools",
+    "SOURCE_DATE_EPOCH": "0",
+    "TZ": "UTC"
+  },
+  "forced_x86_64_features": {
+    "HPET_TIMER": "y",
+    "X86_IO_APIC": "y",
+    "X86_LOCAL_APIC": "y"
+  },
+  "fragment_sha256": "d896bbc510c8537768792ab8f9933b7f5bd44b9fdb75b82166921175f504fb89",
+  "initial_candidate_retained": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/initial-candidate",
+  "kernel_executed": false,
+  "make_arguments": [
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/make",
+    "-C",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/linux-source-6.12",
+    "O=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1",
+    "ARCH=x86_64",
+    "CC=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/bin/cc",
+    "HOSTCC=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/bin/cc",
+    "LD=/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/ld",
+    "AR=/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/ar",
+    "NM=/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/nm",
+    "OBJCOPY=/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objcopy",
+    "OBJDUMP=/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "STRIP=/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/strip",
+    "HOSTCFLAGS=-O2 -I/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/include",
+    "HOSTLDFLAGS=-L/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/lib/x86_64-linux-gnu",
+    "KCFLAGS=-ffile-prefix-map=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/linux-source-6.12=. -ffile-prefix-map=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1=build"
+  ],
+  "required_features": {
+    "64BIT": "y",
+    "BINFMT_ELF": "y",
+    "BINFMT_SCRIPT": "y",
+    "BLK_DEV_INITRD": "y",
+    "DEVTMPFS": "y",
+    "EARLY_PRINTK": "y",
+    "FUTEX": "y",
+    "HZ_100": "y",
+    "HZ_PERIODIC": "y",
+    "KERNEL_LZ4": "y",
+    "MULTIUSER": "y",
+    "POSIX_TIMERS": "y",
+    "PROC_FS": "y",
+    "RD_GZIP": "y",
+    "RELOCATABLE": "y",
+    "SERIAL_8250": "y",
+    "SERIAL_8250_CONSOLE": "y",
+    "SYSFS": "y",
+    "TTY": "y",
+    "X86_64": "y"
+  },
+  "source_provenance_sha256": "78a991db347ebfa650a72400c54cdabb3c31d8e54cf58fb6733f5799f127a79e",
+  "status": "SERIAL_CONFIG_READY_FOR_REVIEW",
+  "system_install": false,
+  "tool_files": {
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/bc": {
+      "bytes": 97048,
+      "sha256": "9f396ad00dff938ecfb98613b2802a7fbfa6e76024e931df3e50df872e8a263c"
+    },
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/bison": {
+      "bytes": 557856,
+      "sha256": "39fc36c38e29481dc3be2d08652e0564b9ea9aa297e38ed21ff0da0ff36967e8"
+    },
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/flex": {
+      "bytes": 439120,
+      "sha256": "2f756d9099e5e926d938e916b342b36f11e209a413e2bbedee059fa4a87560bf"
+    },
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/lz4": {
+      "bytes": 119888,
+      "sha256": "7dae18ceaff6814a75c5d7cc25a9b396e8b71943b521f3e9227769ffb051c0af"
+    },
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/make": {
+      "bytes": 278448,
+      "sha256": "8a229baf64671988cfb5af43ba3070c6ce7214cf32bcf96155115559d1466fa7"
+    },
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/as": {
+      "bytes": 795184,
+      "sha256": "07dd8551ea0aa065975e4dddb8e1bb7dc308d12d54eca22c3858db79467c7cb9"
+    },
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/gcc": {
+      "bytes": 1162264,
+      "sha256": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f"
+    },
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/ld": {
+      "bytes": 1861256,
+      "sha256": "d2766988b6a1b1d1518cdc09242e726d1f24e151e16410ada3092b11ffd9081b"
+    },
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/libexec/gcc/x86_64-linux-gnu/14/cc1": {
+      "bytes": 34148896,
+      "sha256": "02675980109a4a5496cddf67d5286de57942759edc830deaa525e36f9a2a0291"
+    },
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/libexec/gcc/x86_64-linux-gnu/14/collect2": {
+      "bytes": 422136,
+      "sha256": "ea31a4cebd9df1b6428c463428d461ccecfe66c897936409d5b2cde0b3af9e27"
+    }
+  }
+}

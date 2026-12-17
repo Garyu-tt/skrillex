@@ -1,0 +1,20 @@
+Package: liblz4-1
+Source: lz4
+Version: 1.10.0-4
+Installed-Size: 173
+Maintainer: Nobuhiro Iwamatsu <iwamatsu@debian.org>
+Architecture: amd64
+Replaces: liblz4-1a
+Depends: libc6 (>= 2.14), libxxhash0 (>= 0.6.5)
+Breaks: liblz4-1a
+Description: Fast LZ compression algorithm library - runtime
+Multi-Arch: same
+Homepage: https://github.com/lz4/lz4
+Description-md5: c21cacb9494ced3b87993140a583422c
+Tag: role::shared-lib
+Section: libs
+Priority: optional
+Filename: pool/main/l/lz4/liblz4-1_1.10.0-4_amd64.deb
+Size: 63900
+MD5sum: 51b7605581fe76fa57b450f5890aca91
+SHA256: c31ec4c7c82755a38b2f3fe066fc0c5518cc91a601a268fbcd19bdacb1f22e1e

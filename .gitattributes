@@ -1,3 +1,5 @@
 # Keep upstream notice bytes intact, including their original whitespace.
 third_party/*.LICENSE.txt -text -whitespace
 LICENSE -text
+# Preserve the authenticated kernel package's license notices byte-for-byte.
+docs/evidence/p0-physical-linux-shell-20261217/minimal-kernel/licenses/* -text -whitespace

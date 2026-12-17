@@ -1,0 +1,19 @@
+Package: m4
+Version: 1.4.19-8
+Installed-Size: 683
+Maintainer: Santiago Vila <sanvila@debian.org>
+Architecture: amd64
+Depends: libc6 (>= 2.38)
+Suggests: m4-doc
+Description: macro processing language
+Multi-Arch: foreign
+Homepage: https://www.gnu.org/software/m4/
+Description-md5: 4d2d2315ae3e9465f92825939c8db872
+Tag: devel::interpreter, implemented-in::c, interface::commandline,
+ role::program, scope::utility, suite::gnu
+Section: interpreters
+Priority: optional
+Filename: pool/main/m/m4/m4_1.4.19-8_amd64.deb
+Size: 293956
+MD5sum: b8930535a1c1d8e826c51aac95e01537
+SHA256: 221b3e224708c1da2a1a88b6824380593579b2254ae7d914afa14cbd5d343334
