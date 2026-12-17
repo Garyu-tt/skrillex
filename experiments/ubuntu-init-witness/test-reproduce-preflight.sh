@@ -1315,6 +1315,15 @@ fi
 exec "$CHECKPOINT_REAL_REALPATH" "$@"
 SH
 chmod +x "$work/combined-realpath-bin/realpath"
+# Record the actual Make invocation in the staged trace, not just recipe output.
+staged_real_make=$(command -v make)
+cat > "$work/combined-realpath-bin/make" <<'SH'
+#!/bin/sh
+printf 'make\n' >> "$STAGED_PREFLIGHT_TRACE"
+exec "$STAGED_REAL_MAKE" "$@"
+SH
+chmod +x "$work/combined-realpath-bin/make"
+
 # When both resolvers fail, the checkpoint failure wins and results resolution
 # is not attempted. Repair one fault at a time without changing the paths.
 (
@@ -1325,6 +1334,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     export CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" CHECKPOINT_HASH_MODE=control
     rm -f -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     export STAGED_PREFLIGHT_TRACE="$work/staged-preflight-trace"
+    export STAGED_REAL_MAKE="$staged_real_make"
     : > "$STAGED_PREFLIGHT_TRACE"
     cp -- "$work/snapshot" "$work/staged-snapshot-original"
     export CHECKPOINT_RESOLVE_MODE=full RESULTS_RESOLVE_MODE=full
@@ -1382,7 +1392,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     cmp "$work/staged-snapshot-original" "$work/snapshot"
-    printf 'checkpoint\nresults\nhash\nreserve\nallocate\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    printf 'checkpoint\nresults\nhash\nreserve\nallocate\nmake\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
     : > "$STAGED_PREFLIGHT_TRACE"
 )
 printf 'PASS: resolver and hash failure precedence, digest mismatch and staged same-path recovery\n'
