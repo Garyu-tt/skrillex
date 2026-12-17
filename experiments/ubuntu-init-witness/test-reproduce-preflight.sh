@@ -1285,6 +1285,43 @@ printf 'PASS: two checkpoint canonicalizer failures before hashing and two same-
 )
 printf 'PASS: two results canonicalizer failures before hashing and two same-path retries\n'
 
+# Simultaneous resolver failures must preserve checkpoint precedence and short-circuit.
+(
+    export PATH="$work/checkpoint-realpath-bin:$work/checkpoint-hash-bin:$PATH"
+    export CHECKPOINT_REAL_REALPATH="$checkpoint_real_realpath" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum"
+    export CHECKPOINT_RESOLVE_MARKER="$work/checkpoint-resolve-marker" CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" CHECKPOINT_HASH_MODE=control
+    export RESULT_RESOLVE_PATH="$work/results" RESULT_RESOLVE_MARKER="$work/results-resolve-marker"
+    for checkpoint_mode in empty full; do
+        for results_mode in empty full; do
+            rm -f -- "$RESULT_RESOLVE_MARKER" "$CHECKPOINT_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+            export CHECKPOINT_RESOLVE_MODE="$checkpoint_mode" RESULT_RESOLVE_MODE="$results_mode"
+            checkpoint_observed_refusal "$work/snapshot" 'Checkpoint path could not be resolved'
+            [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+            require_absent "$RESULT_RESOLVE_MARKER"
+            require_absent "$CHECKPOINT_HASH_MARKER"
+            rm -- "$CHECKPOINT_RESOLVE_MARKER"
+            export CHECKPOINT_RESOLVE_MODE=control
+            reservation_invoke "$work/results"
+            [ "$rc" -eq 2 ]
+            grep -Fxq 'Results path could not be resolved' "$work/stderr"
+            [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+            [ "$(cat "$RESULT_RESOLVE_MARKER")" = 'resolve results' ]
+            require_absent "$CHECKPOINT_HASH_MARKER"
+            require_absent "$reservation_marker"
+            require_absent "$work/results"
+            cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+            for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+            rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULT_RESOLVE_MARKER"
+            export RESULT_RESOLVE_MODE=control
+            checkpoint_observed_control "$work/snapshot"
+            [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+            [ "$(cat "$RESULT_RESOLVE_MARKER")" = 'resolve results' ]
+            [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
+        done
+    done
+)
+printf 'PASS: four dual resolver refusals, four partial repairs and four same-path retries\n'
+
 # A FIFO checkpoint (including a symlink to it) must fail before hashing.
 # Bound the command so a regression cannot wait indefinitely for a writer.
 for kind in fifo alias; do
