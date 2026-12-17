@@ -1256,13 +1256,18 @@ for kind in direct chain; do
         checkpoint=$work/checkpoint-dir-chain
         ln -s "$alias" "$checkpoint"
     fi
-    checkpoint_observed_refusal "$checkpoint" 'Checkpoint must be a regular file'
+    # A directory can be opened for stdin redirection on Linux. Observe
+    # the real hash wrapper to prove the regular-file guard runs first.
+    rm -f -- "$work/checkpoint-hash-marker"
+    PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint must be a regular file'
+    require_absent "$work/checkpoint-hash-marker"
     [ "$(cat "$target/sentinel")" = keep ]
     [ "$(readlink "$alias")" = "$target" ]
     rm -- "$target/sentinel"
     rmdir "$target"
     cp -- "$work/snapshot" "$target"
-    checkpoint_observed_control "$checkpoint"
+    PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
+    [ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
     cmp "$work/snapshot" "$target"
     [ "$(readlink "$alias")" = "$target" ]
     if [ "$kind" = chain ]; then
