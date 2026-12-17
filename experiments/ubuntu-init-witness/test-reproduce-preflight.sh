@@ -1289,6 +1289,53 @@ chmod +x "$work/results-realpath-bin/realpath"
 )
 printf 'PASS: two results canonicalizer failures before hashing and two same-path retries\n'
 
+mkdir "$work/combined-realpath-bin"
+cat > "$work/combined-realpath-bin/realpath" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 3 ] && [ "$2" = -- ]; then
+    case "$1" in
+        -e) exec "$CHECKPOINT_RESOLVER" "$@" ;;
+        -m) exec "$RESULTS_RESOLVER" "$@" ;;
+    esac
+fi
+exec "$CHECKPOINT_REAL_REALPATH" "$@"
+SH
+chmod +x "$work/combined-realpath-bin/realpath"
+# When both resolvers fail, the checkpoint failure wins and results resolution
+# is not attempted. Repair one fault at a time without changing the paths.
+(
+    export PATH="$work/combined-realpath-bin:$work/checkpoint-hash-bin:$PATH"
+    export CHECKPOINT_REAL_REALPATH="$checkpoint_real_realpath" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum"
+    export CHECKPOINT_RESOLVER="$work/checkpoint-realpath-bin/realpath" RESULTS_RESOLVER="$work/results-realpath-bin/realpath"
+    export CHECKPOINT_RESOLVE_MARKER="$work/checkpoint-resolve-marker" RESULTS_RESOLVE_MARKER="$work/results-resolve-marker"
+    export CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" CHECKPOINT_HASH_MODE=control
+    rm -f -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    export CHECKPOINT_RESOLVE_MODE=full RESULTS_RESOLVE_MODE=full
+    checkpoint_observed_refusal "$work/snapshot" 'Checkpoint path could not be resolved'
+    [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+    require_absent "$RESULTS_RESOLVE_MARKER"
+    require_absent "$CHECKPOINT_HASH_MARKER"
+    rm -- "$CHECKPOINT_RESOLVE_MARKER"
+    export CHECKPOINT_RESOLVE_MODE=control
+    reservation_invoke "$work/results"
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results path could not be resolved' "$work/stderr"
+    [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+    [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
+    require_absent "$CHECKPOINT_HASH_MARKER"
+    require_absent "$reservation_marker"
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER"
+    export RESULTS_RESOLVE_MODE=control
+    checkpoint_observed_control "$work/snapshot"
+    [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+    [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
+    [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
+)
+printf 'PASS: resolver failure precedence and staged same-path recovery\n'
+
 # A FIFO checkpoint (including a symlink to it) must fail before hashing.
 # Bound the command so a regression cannot wait indefinitely for a writer.
 for kind in fifo alias; do
