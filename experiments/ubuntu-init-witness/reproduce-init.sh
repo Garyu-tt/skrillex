@@ -106,6 +106,12 @@ done
     sha256sum -c "$src/evidence/INPUT-SHA256SUMS"
 ) || { echo 'Input digest verification failed' >&2; exit 3; }
 expected=$(awk 'NR==1{print $1}' "$src/evidence/CHECKPOINT-SHA256SUMS") || { echo 'Checkpoint digest manifest could not be read' >&2; exit 3; }
+# Equality is only meaningful for a canonical SHA-256 token. Refuse a
+# successful but malformed manifest read before invoking the checkpoint hash.
+case "$expected" in
+    *[!0123456789abcdef]*) echo 'Checkpoint digest mismatch' >&2; exit 3 ;;
+esac
+[ "${#expected}" -eq 64 ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
 # Hash stdin to avoid filename-dependent escaping and preserve hash-command failure.
 [ -f "$snapshot" ] || { echo 'Checkpoint must be a regular file' >&2; exit 3; }
 actual=$(sha256sum < "$snapshot") || { echo 'Checkpoint digest could not be read' >&2; exit 3; }
