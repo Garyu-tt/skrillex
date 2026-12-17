@@ -1424,6 +1424,22 @@ chmod +x "$work/combined-realpath-bin/realpath"
         cmp "$src/.git/index" "$work/special-checkpoint-index-before"
         cmp "$work/staged-snapshot-original" "$work/snapshot"
         for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+        # Consolidate the reserved-leaf refusal from #1622 for both
+        # allocator failure modes. Repairing allocation is not authorization
+        # to reuse an already reserved results directory.
+        unset STAGED_ALLOCATION_FAIL
+        : > "$STAGED_PREFLIGHT_TRACE"
+        rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+        reservation_invoke "$work/results" "$work/snapshot"
+        [ "$rc" -eq 2 ]
+        grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+        printf 'checkpoint\nresults\nhash\nreserve\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+        require_absent "$reservation_marker"
+        [ -d "$work/results" ] && [ ! -L "$work/results" ]
+        [ -z "$(ls -A -- "$work/results")" ]
+        cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+        cmp "$work/staged-snapshot-original" "$work/snapshot"
+        for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
         rmdir -- "$work/results"
         [ "$(cat "$STAGED_ALLOCATION_OUTPUT/sentinel")" = unrelated ]
         [ "$(ls -A -- "$STAGED_ALLOCATION_OUTPUT")" = sentinel ]
