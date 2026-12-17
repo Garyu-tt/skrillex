@@ -637,8 +637,10 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-file) cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
-        shaped-nonempty) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
-            cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT/hidden" || exit 98
+        shaped-nonempty|shaped-find-fail) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
+            if [ "$STAGED_ALLOCATION_FAIL" = shaped-nonempty ]; then
+                cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT/$WITNESS_NEWLINE_NAME" || exit 98
+            fi
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-fifo) mkfifo -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
@@ -656,6 +658,22 @@ fi
 exec "$WITNESS_REAL_MKTEMP" "$@"
 SH
 chmod +x "$work/reservation-bin/mktemp"
+reservation_real_find=$(command -v find)
+export WITNESS_REAL_FIND="$reservation_real_find"
+WITNESS_NEWLINE_NAME='
+
+'
+export WITNESS_NEWLINE_NAME
+cat > "$work/reservation-bin/find" <<'SH'
+#!/bin/sh
+if [ "${STAGED_ALLOCATION_FAIL:-}" = shaped-find-fail ] && [ "$1" = "$STAGED_ALLOCATION_OUTPUT" ]; then
+    echo STAGED_ENUMERATION_FAILURE >&2
+    exit 9
+fi
+exec "$WITNESS_REAL_FIND" "$@"
+SH
+chmod +x "$work/reservation-bin/find"
+
 # Observe the results leaf reservation separately from the private build.
 reservation_real_mkdir=$(command -v mkdir)
 cat > "$work/reservation-bin/mkdir" <<'SH'
@@ -1428,7 +1446,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty; do
+    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty shaped-find-fail; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1459,6 +1477,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Full1234
             STAGED_ALLOCATION_PAYLOAD=$work/allocation-sentinel-before
             export STAGED_ALLOCATION_PAYLOAD
+        elif [ "$allocation_case" = shaped-find-fail ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Find1234
         elif [ "$allocation_case" = shaped-fifo ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Fifo1234
         fi
@@ -1467,7 +1487,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
         if [ "$allocation_case" = false-success ] || [ "$allocation_case" = shaped-punctuation ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator returned an invalid path' "$work/stderr"
-        elif [ "$allocation_case" = shaped-nonempty ]; then
+        elif [ "$allocation_case" = shaped-nonempty ] || [ "$allocation_case" = shaped-find-fail ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator did not return an empty directory' "$work/stderr"
         elif [ "$allocation_case" = shaped-alias ] || [ "$allocation_case" = shaped-file ] || [ "$allocation_case" = shaped-missing ] || [ "$allocation_case" = shaped-dangling ] || [ "$allocation_case" = shaped-fifo ]; then
@@ -1504,8 +1524,12 @@ chmod +x "$work/combined-realpath-bin/realpath"
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-nonempty)
                 [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
-                cmp "$work/allocation-sentinel-before" "$STAGED_ALLOCATION_OUTPUT/hidden"
-                rm -- "$STAGED_ALLOCATION_OUTPUT/hidden"
+                cmp "$work/allocation-sentinel-before" "$STAGED_ALLOCATION_OUTPUT/$WITNESS_NEWLINE_NAME"
+                rm -- "$STAGED_ALLOCATION_OUTPUT/$WITNESS_NEWLINE_NAME"
+                rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
+            shaped-find-fail)
+                grep -Fxq STAGED_ENUMERATION_FAILURE "$work/stderr"
+                [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-fifo)
                 [ -p "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
