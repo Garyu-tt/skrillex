@@ -1314,6 +1314,16 @@ chmod +x "$work/combined-realpath-bin/realpath"
     export CHECKPOINT_RESOLVE_MARKER="$work/checkpoint-resolve-marker" RESULTS_RESOLVE_MARKER="$work/results-resolve-marker"
     export CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" CHECKPOINT_HASH_MODE=control
     rm -f -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    # Observe even transient Make invocation before the accepted allocation boundary.
+    export STAGED_REAL_MAKE="$(command -v make)"
+    mkdir "$work/staged-make-bin"
+    cat > "$work/staged-make-bin/make" <<'SH'
+#!/bin/sh
+printf 'make\n' >> "$STAGED_PREFLIGHT_TRACE"
+exec "$STAGED_REAL_MAKE" "$@"
+SH
+    chmod +x "$work/staged-make-bin/make"
+    export PATH="$work/staged-make-bin:$PATH"
     export STAGED_PREFLIGHT_TRACE="$work/staged-preflight-trace"
     : > "$STAGED_PREFLIGHT_TRACE"
     cp -- "$work/snapshot" "$work/staged-snapshot-original"
@@ -1372,7 +1382,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     cmp "$work/staged-snapshot-original" "$work/snapshot"
-    printf 'checkpoint\nresults\nhash\nallocation\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    printf 'checkpoint\nresults\nhash\nallocation\nmake\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
     : > "$STAGED_PREFLIGHT_TRACE"
 )
 printf 'PASS: resolver and hash failure precedence, digest mismatch and staged same-path recovery\n'
