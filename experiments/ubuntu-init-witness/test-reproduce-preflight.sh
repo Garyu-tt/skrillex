@@ -631,6 +631,7 @@ cat > "$work/reservation-bin/mktemp" <<'SH'
 #!/bin/sh
 if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
     printf 'allocation\n' >> "$WITNESS_RESERVATION_MARKER"
+    if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ]; then printf 'allocation\n' >> "$STAGED_PREFLIGHT_TRACE"; fi
 fi
 exec "$WITNESS_REAL_MKTEMP" "$@"
 SH
@@ -1371,7 +1372,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     cmp "$work/staged-snapshot-original" "$work/snapshot"
-    printf 'checkpoint\nresults\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    printf 'checkpoint\nresults\nhash\nallocation\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
     : > "$STAGED_PREFLIGHT_TRACE"
 )
 printf 'PASS: resolver and hash failure precedence, digest mismatch and staged same-path recovery\n'
