@@ -1551,6 +1551,7 @@ FIXTURE
         git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm "$outcome"
         fixture_pin=$(git -C "$source" rev-parse HEAD)
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
+        cp "$source/.git/index" "$lifecycle/index-before"
         result=$lifecycle/$outcome
         rc=0
         if [ "$outcome" = recovery ]; then
@@ -1558,15 +1559,22 @@ FIXTURE
         else
             PYTHONOPTIMIZE=1 PYTHONPATH="$lifecycle/ambient-python" sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         fi
+        cmp "$source/.git/index" "$lifecycle/index-before"
+        for leftover in "$source"/.witness-build.* "$result"/.RESULT-SHA256SUMS.*; do
+            require_absent "$leftover"
+        done
         cmp "$source/evidence/serial.log" "$result/serial.log"
-        [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
+        [ -z "$(git --no-optional-locks -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
         if [ "$outcome" = success ] || [ "$outcome" = recovery ]; then
             [ "$rc" -eq 0 ]
             cmp "$source/evidence/replay.log" "$result/replay.log"
-            (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum -c RESULT-SHA256SUMS)
+            (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS)
         else
-            [ "$rc" -ne 0 ]
+            case "$outcome" in
+                verifier-refusal) [ "$rc" -eq 9 ];;
+                *) [ "$rc" -eq 1 ];;
+            esac
             require_absent "$result/RESULT-SHA256SUMS"
             [ "$(cat "$result/replay.log")" = 'synthetic trace' ]
             if [ "$outcome" = assert-refusal ]; then
