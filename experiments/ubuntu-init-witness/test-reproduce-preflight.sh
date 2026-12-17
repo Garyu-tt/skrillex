@@ -1552,12 +1552,25 @@ FIXTURE
         fixture_pin=$(git -C "$source" rev-parse HEAD)
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
         result=$lifecycle/$outcome
+        # Refresh a disposable index as a positive control for stale metadata.
+        touch -t 200101010000 "$source/replay-fixture.sh"
+        git -C "$source" update-index --refresh
+        touch -t 200001010000 "$source/replay-fixture.sh"
+        cp "$source/.git/index" "$lifecycle/python-index-before"
+        cp "$lifecycle/python-index-before" "$lifecycle/python-index-refresh-control"
+        GIT_INDEX_FILE="$lifecycle/python-index-refresh-control" git -C "$source" update-index --refresh
+        if cmp -s "$lifecycle/python-index-before" "$lifecycle/python-index-refresh-control"; then
+            echo 'Python lifecycle fixture failed to create stale index metadata' >&2
+            exit 1
+        fi
+        cmp "$source/.git/index" "$lifecycle/python-index-before"
         rc=0
         if [ "$outcome" = recovery ]; then
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         else
             PYTHONOPTIMIZE=1 PYTHONPATH="$lifecycle/ambient-python" sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result" > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         fi
+        cmp "$source/.git/index" "$lifecycle/python-index-before"
         cmp "$source/evidence/serial.log" "$result/serial.log"
         [ -z "$(git -C "$source" status --porcelain --untracked-files=all --ignored)" ]
         [ "$(git -C "$source" rev-parse HEAD)" = "$fixture_pin" ]
