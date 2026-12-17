@@ -1168,6 +1168,20 @@ for input in bzImage initramfs.gz; do
 done
 printf 'PASS: six guest input alias refusals and six identical-argument retries\n'
 
+# Verify that the observer also sees allocation after each digest repair.
+digest_control() {
+    cp "$src/.git/index" "$work/digest-control-index-before"
+    reservation_invoke "$work/results"
+    [ "$(cat "$reservation_marker")" = allocation ]
+    [ "$rc" -eq 2 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+    require_absent "$work/results/replay.log"
+    require_absent "$work/results/serial.log"
+    require_absent "$work/results/RESULT-SHA256SUMS"
+    cmp "$src/.git/index" "$work/digest-control-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rm -rf -- "$work/results"
+}
 # A regular input (including an alias) must still match its pinned bytes.
 # Keep the same input/output paths for the retry after restoring the contents.
 for input in bzImage initramfs.gz; do
@@ -1183,7 +1197,8 @@ for input in bzImage initramfs.gz; do
         fi
         printf 'wrong\n' > "$target"
         cp "$src/.git/index" "$work/digest-index-before"
-        LC_ALL=C invoke "$src"
+        LC_ALL=C reservation_invoke "$work/results"
+        require_absent "$reservation_marker"
         [ "$rc" -eq 1 ]
         grep -Fxq "$input: FAILED" "$work/stdout"
         require_absent "$work/results"
@@ -1195,7 +1210,7 @@ for input in bzImage initramfs.gz; do
             [ "$(readlink "$alias")" = "$target" ]
         fi
         cp -- "$original" "$target"
-        control
+        digest_control
         cmp "$original" "$target"
         if [ "$kind" = linked ]; then
             [ -L "$alias" ]
@@ -1222,7 +1237,8 @@ for first in bzImage initramfs.gz; do
     printf 'wrong-first\n' > "$inputs/$first"
     printf 'wrong-second\n' > "$inputs/$second"
     cp "$src/.git/index" "$work/digest-index-before"
-    LC_ALL=C invoke "$src"
+    LC_ALL=C reservation_invoke "$work/results"
+    require_absent "$reservation_marker"
     [ "$rc" -eq 1 ]
     grep -Fxq 'bzImage: FAILED' "$work/stdout"
     grep -Fxq 'initramfs.gz: FAILED' "$work/stdout"
@@ -1233,7 +1249,8 @@ for first in bzImage initramfs.gz; do
     [ "$(cat "$inputs/$second")" = wrong-second ]
     cp -- "$work/pair-original-$first" "$inputs/$first"
     cp "$src/.git/index" "$work/digest-index-before"
-    LC_ALL=C invoke "$src"
+    LC_ALL=C reservation_invoke "$work/results"
+    require_absent "$reservation_marker"
     [ "$rc" -eq 1 ]
     grep -Fxq "$first: OK" "$work/stdout"
     grep -Fxq "$second: FAILED" "$work/stdout"
@@ -1243,7 +1260,7 @@ for first in bzImage initramfs.gz; do
     cmp "$work/pair-original-$first" "$inputs/$first"
     [ "$(cat "$inputs/$second")" = wrong-second ]
     cp -- "$work/pair-original-$second" "$inputs/$second"
-    control
+    digest_control
     cmp "$work/pair-original-$first" "$inputs/$first"
     cmp "$work/pair-original-$second" "$inputs/$second"
 done
