@@ -1338,12 +1338,15 @@ chmod +x "$work/combined-realpath-bin/realpath"
     # even when both path resolvers and the digest command succeed.
     export CHECKPOINT_HASH_MODE=control
     cp -- "$work/snapshot" "$work/staged-snapshot-original"
-    printf 'staged incorrect bytes\n' > "$work/snapshot"
+    # Include NUL and trailing newlines: shell command substitution cannot
+    # establish byte-for-byte preservation of a binary checkpoint.
+    printf 'staged\000incorrect bytes\n\n' > "$work/staged-snapshot-incorrect"
+    cp -- "$work/staged-snapshot-incorrect" "$work/snapshot"
     checkpoint_observed_refusal "$work/snapshot" 'Checkpoint digest mismatch'
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
-    [ "$(cat "$work/snapshot")" = 'staged incorrect bytes' ]
+    cmp "$work/staged-snapshot-incorrect" "$work/snapshot"
     cp -- "$work/staged-snapshot-original" "$work/snapshot"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     checkpoint_observed_control "$work/snapshot"
