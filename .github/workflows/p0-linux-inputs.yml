@@ -9,6 +9,7 @@ on:
       - 'tools/linux/ram_host/**'
       - 'tests/test_shell_initramfs.py'
       - 'tests/test_ram_host_initramfs.py'
+      - 'tests/test_ram_host_console_initramfs.py'
   push:
     branches: [main]
     paths:
@@ -18,6 +19,7 @@ on:
       - 'tools/linux/ram_host/**'
       - 'tests/test_shell_initramfs.py'
       - 'tests/test_ram_host_initramfs.py'
+      - 'tests/test_ram_host_console_initramfs.py'
   workflow_dispatch:
 
 permissions:

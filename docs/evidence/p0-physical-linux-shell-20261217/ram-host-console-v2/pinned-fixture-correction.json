@@ -1,0 +1,16 @@
+{
+  "command": [
+    "python3",
+    "-B",
+    "tests/test_ram_host_console_initramfs.py",
+    "InteractivePackaging.test_v1_payload_tree_remains_pinned_and_has_no_console",
+    "-v"
+  ],
+  "exit_code": 0,
+  "seconds": 0.168,
+  "log_sha256": "089b8db7239df20cb1c74e9f772845ce31fd71be4dea6dd2adb097cf3360d01b",
+  "test_source_sha256": "46f58932b5902e02b81a0e1cb67731b5c9c479a44f585f1c01bf7c6cbfe56aa5",
+  "reason": "Freeze exact guest gzip fixture input bytes across Python versions; runtime source and six passed native BusyBox transport cases unchanged.",
+  "guest_kernel_executed": false,
+  "physical_hardware_used": false
+}

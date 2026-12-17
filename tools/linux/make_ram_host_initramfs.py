@@ -27,12 +27,15 @@ FIRMWARE = {
     "tegra210b01_xusb_firmware": (122368, "de36635ad5680fdcd483dde9fe10b9bdf54633325bdc17bc7ce011e0742be6d3"),
 }
 SCRIPTS = ("init", "usb-setup.sh", "host-shell.sh", "run-sample.sh")
+INTERACTIVE_SCRIPTS = ("host-shell.sh", "run-sample.sh", "guest-state.sh",
+                       "guest-send.sh", "guest-follow.sh", "guest-console.sh")
 APPLETS = tuple(sorted((
     "cat", "dmesg", "echo", "getty", "grep", "head", "hexdump", "ip", "kill",
     "ln", "ls", "mkdir", "mount", "printf", "ps", "pwd", "sh", "sha256sum",
     "sleep", "stty", "tail", "timeout", "tr", "uname",
 )))
 MAX_ELF = 32 * 1024 * 1024
+INTERACTIVE_APPLETS = tuple(sorted(set(APPLETS) | {"dd", "mkfifo", "mv", "rmdir", "wc"}))
 MAX_KERNEL = 64 * 1024 * 1024
 MAX_INITRD = 16 * 1024 * 1024
 MAX_ARCHIVE = 128 * 1024 * 1024
@@ -170,7 +173,16 @@ def legacy_ramdisk(image):
     return header + image
 
 
-def build(busybox_path, replay_path, kernel_path, initrd_path, firmware_dir, output):
+def build(busybox_path, replay_path, kernel_path, initrd_path, firmware_dir, output,
+          *, interactive_guest=False, guest_layout=None):
+    if type(interactive_guest) is not bool:
+        raise ValueError("interactive_guest must be a boolean")
+    if guest_layout is not None and not interactive_guest:
+        raise ValueError("guest layout requires --interactive-guest")
+    if guest_layout not in (None, "legacy128", "profile16"):
+        raise ValueError("guest layout must be legacy128 or profile16")
+    if interactive_guest:
+        guest_layout = guest_layout or "legacy128"
     supplied = {
         "p0/busybox": read_regular(busybox_path, 8 * 1024 * 1024),
         "p0/ld16-fixed-replay": read_regular(replay_path, MAX_ELF),
@@ -186,6 +198,15 @@ def build(busybox_path, replay_path, kernel_path, initrd_path, firmware_dir, out
             raise ValueError(f"firmware does not match the recovered stock kernel input: {name}")
         supplied["lib/firmware/" + name] = data
     scripts = {name: read_regular(HERE / "ram_host" / name, 65536) for name in SCRIPTS}
+    applets = APPLETS
+    if interactive_guest:
+        scripts.update({name: read_regular(HERE / "ram_host" / "v2" / name, 65536)
+                        for name in INTERACTIVE_SCRIPTS})
+        if scripts["run-sample.sh"].count(b"@GUEST_LAYOUT@") != 1:
+            raise ValueError("interactive sample requires exactly one layout marker")
+        scripts["run-sample.sh"] = scripts["run-sample.sh"].replace(
+            b"@GUEST_LAYOUT@", guest_layout.encode("ascii"))
+        applets = INTERACTIVE_APPLETS
     if any(not data.startswith(b"#!/p0/busybox sh\n") for data in scripts.values()):
         raise ValueError("host scripts require the packaged static ARM64 interpreter")
     input_hashes = "".join(f"{sha256(data)}  /{name}\n" for name, data in sorted(supplied.items())).encode("ascii")
@@ -199,7 +220,7 @@ def build(busybox_path, replay_path, kernel_path, initrd_path, firmware_dir, out
              for name, data in supplied.items()]
     tree += [("init" if name == "init" else "p0/" + name, 0o100755, data, 0, 0)
              for name, data in scripts.items()]
-    tree += [("p0/bin/" + name, 0o120777, b"../busybox", 0, 0) for name in APPLETS]
+    tree += [("p0/bin/" + name, 0o120777, b"../busybox", 0, 0) for name in applets]
     tree.sort(key=lambda item: item[0])
     archive = b"".join(newc_entry(name, index, mode, data, major, minor)
                        for index, (name, mode, data, major, minor) in enumerate(tree, 1))
@@ -220,7 +241,7 @@ def build(busybox_path, replay_path, kernel_path, initrd_path, firmware_dir, out
         "inputs": [{"archive_path": name, "bytes": len(data), "sha256": sha256(data),
                     "format_validation": checks.get(name, {"matches_recovered_stock_firmware": True})}
                    for name, data in sorted(supplied.items())],
-        "required_busybox_applets": list(APPLETS), "applets_verified_by_generator": False,
+        "required_busybox_applets": list(applets), "applets_verified_by_generator": False,
         "scripts": {name: sha256(data) for name, data in sorted(scripts.items())},
         "archive": {"format": "newc", "bytes": len(archive), "sha256": sha256(archive), "mtime": 0, "uid": 0, "gid": 0},
         "outputs": {name: {"bytes": len(data), "sha256": sha256(data)} for name, data in outputs.items()},
@@ -238,6 +259,29 @@ def build(busybox_path, replay_path, kernel_path, initrd_path, firmware_dir, out
         "entries": [{"name": name, "mode": f"{mode:06o}", "bytes": len(data), "sha256": sha256(data),
                      "device_major": major, "device_minor": minor} for name, mode, data, major, minor in tree],
     }
+    if interactive_guest:
+        manifest["format_version"] = 2
+        manifest["purpose"] = "RAM-only ARM64 Linux host for one bounded interactive Skrillex sample"
+        manifest["sample"] = {
+            "guest_layout": guest_layout, "guest_mib": 128 if guest_layout == "legacy128" else 1536,
+            "retired_limit": 3200000000, "max_calls": 440000, "progress": 4000000,
+            "engine": "native", "profile16": guest_layout == "profile16",
+            "timeout_seconds": 600, "kill_after_seconds": 5, "automatic_runs": 1,
+            "guest_stdin": "/run/p0/guest-v2/input FIFO, parent keeper until child exit",
+            "serial_stdin": True, "disks": [],
+            "cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr "
+                       "maxcpus=1 rdinit=/init nolapic noapic acpi=off hpet=disable",
+        }
+        manifest["interactive_console"] = {
+            "command": "/p0/guest-console.sh", "escape_line": "~.",
+            "host_terminal_echo": False, "guest_stdout": "/run/p0/guest-v2/serial.log",
+            "runner_stderr": "/run/p0/guest-v2/runner.log",
+            "send_line_max_bytes": 512, "send_timeout_seconds": 2, "send_kill_after_seconds": 1,
+            "live_identity": "PID plus Linux proc starttime; reject exit or final raw-status",
+            "console_exit": "Restore host terminal; no guest kill, restart or cap extension",
+            "queued_input_on_exit": "Bounded discard of queued guest input before restoring host terminal; no input is evaluated by the console",
+            "qualification": "Transport only; host input echo and send success are not guest responses.",
+        }
     metadata = (json.dumps(manifest, sort_keys=True, indent=2) + "\n").encode("utf-8")
     # Complete validation before exclusive creation. Interrupted writes leave a
     # fresh partial directory for inspection, never a silently replaced result.
@@ -255,10 +299,16 @@ def main():
     parser.add_argument("--guest-kernel", required=True, type=Path)
     parser.add_argument("--guest-initramfs", required=True, type=Path)
     parser.add_argument("--firmware-dir", required=True, type=Path)
+    parser.add_argument("--interactive-guest", action="store_true",
+                        help="opt in to one bounded v2 sample and a separate guest console")
+    parser.add_argument("--guest-layout", choices=("legacy128", "profile16"),
+                        help="requires --interactive-guest; v2 defaults to legacy128")
     parser.add_argument("output", type=Path, help="fresh directory beneath an existing parent")
     args = parser.parse_args()
     try:
-        manifest = build(args.busybox, args.replay, args.guest_kernel, args.guest_initramfs, args.firmware_dir, args.output)
+        manifest = build(args.busybox, args.replay, args.guest_kernel, args.guest_initramfs,
+                         args.firmware_dir, args.output, interactive_guest=args.interactive_guest,
+                         guest_layout=args.guest_layout)
     except (OSError, ValueError) as error:
         parser.exit(1, f"{error}\n")
     for name, item in manifest["outputs"].items():

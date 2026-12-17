@@ -1,0 +1,79 @@
+{
+  "schema": "skrillex.p0.ram-host-console-v2.review.v1",
+  "base_commit": "f889b46384cd33f9f322f8ef181c463de71b3bb5",
+  "sources": {
+    "tools/linux/make_ram_host_initramfs.py": "962433e23cdf286151fd3b084e05006b1f8b678e20dc912bdb328eff9d6b51d5",
+    "tests/test_ram_host_console_initramfs.py": "fdfeec0aa37c216cb89c3352c9608831e2f42b53fa7afc35ba566382813778ef",
+    ".github/workflows/p0-linux-inputs.yml": "ee88e7317c79b5ab6c3074a62569d3d34f9df489f2f5f3018fc3c8fc3f92f027",
+    "tools/linux/ram_host/v2/guest-console.sh": "9d7ac9935d9ca9360b816e93093f483facaf8420a88d50eb07e968f70e249a6c",
+    "tools/linux/ram_host/v2/guest-follow.sh": "afd770e61282586a7f2948efc1ddcea86c31fd5f9dff8ea70971cad4f1572024",
+    "tools/linux/ram_host/v2/guest-send.sh": "2351fff6d0cc59000d812f1d7e3160a06feea7e9e3efeee6a85c9bf034bc3bae",
+    "tools/linux/ram_host/v2/guest-state.sh": "39644b0fae5beab319b272414493d2a6b9c3c00d79be3733019099f9bf499f75",
+    "tools/linux/ram_host/v2/host-shell.sh": "e1dc01a4d178f3e3d6820bca69ec5dd7ea731f793a68ddec88c8f0ccfdfc3a03",
+    "tools/linux/ram_host/v2/run-sample.sh": "4d544185bf939acc9287917c67ad4c9ae1ddefe04c39ae2ce73c8eb93d3cf0b9"
+  },
+  "scope": "Opt-in packaging plus native fake-runner transport; no ARM code, kernel, hardware, SD or global installation operations.",
+  "default_v1_payload_comparison": {
+    "status": "PASS",
+    "unchanged_outputs": [
+      "initramfs-host.cpio.gz",
+      "initramfs"
+    ],
+    "manifest_only_initial_change": "generator.sha256 records the actual changed generator",
+    "comparison": "Same supplied fixture bytes, same Python/zlib before/after; separate pinned CPIO regression freezes gzip input bytes across Python versions."
+  },
+  "validation": {
+    "native_posix_final_nine_cases": "PASS before queued-input refinement; affected two cases PASS after refinement",
+    "native_busybox_first": "8/9 passed; six runtime cases all passed. One host-version-dependent gzip fixture failed a fixed CPIO pin. Original failure retained.",
+    "fixture_correction": "Freeze the exact 130-byte gzip fixture input; single affected case PASS, without weakening the CPIO pin.",
+    "queued_input_negative_control": {
+      "before_console_sha256": "575913b92bc4cf01ee7e3e18382d5c4a995193f65f5182c0b2346f81be1ce006",
+      "test": "test_guest_exit_wakes_idle_read_and_drains_final_stdout with an unfinished guest line",
+      "actual_before": "unfinished-guest-command\\n",
+      "expected": "\\n",
+      "outcome": "FAIL as expected, proving pending guest input could reach a subsequent host reader"
+    },
+    "queued_input_fix": "Both affected PTY cases PASS on local POSIX and pinned native BusyBox. No broad repeat.",
+    "post_native_metadata_only_delta": "Clarify queued_input_on_exit to avoid an absolute atomic-delivery guarantee; six runtime scripts and tested cases unchanged."
+  },
+  "review": {
+    "initial": "Independent reviewer APPROVE_SOURCE_AND_NATIVE_HOST_TRANSPORT_TESTS for initial implementation and native transport cases.",
+    "queued_input_delta": "Independent FINAL APPROVE after reading the two native PTY results, reproduced partial-input leak, exact console/test hashes and corrected metadata-only qualification. No repeated broad tests.",
+    "final_console_sha256": "9d7ac9935d9ca9360b816e93093f483facaf8420a88d50eb07e968f70e249a6c",
+    "final_generator_sha256": "962433e23cdf286151fd3b084e05006b1f8b678e20dc912bdb328eff9d6b51d5"
+  },
+  "guest_init_verified": false,
+  "guest_interactive_shell_verified": false,
+  "physical_hardware_used": false,
+  "deployment_performed": false,
+  "artifacts": {
+    "native-busybox-tests.json": {
+      "bytes": 515,
+      "sha256": "e0041ac98ad50a3615e04e5f0789162c7301fba25c9ee65093991ca84fa25061"
+    },
+    "native-busybox-tests.log": {
+      "bytes": 2600,
+      "sha256": "90a90c213e4a974c75a121037dcf30a965cb23532ee6d6df61c64cfc3a6f1c56"
+    },
+    "pinned-fixture-correction.json": {
+      "bytes": 626,
+      "sha256": "27dcf17e2e3630dfdf06ac5d06b22471afa80242fda4cc9ece1a3d42ea1c86b6"
+    },
+    "pinned-fixture-correction.log": {
+      "bytes": 246,
+      "sha256": "089b8db7239df20cb1c74e9f772845ce31fd71be4dea6dd2adb097cf3360d01b"
+    },
+    "queued-input-discard.json": {
+      "bytes": 1749,
+      "sha256": "5ddfd0e90888e1eec11fdff11f1b5977e05248b4919a970555fe1840ad05b083"
+    },
+    "queued-input-discard.log": {
+      "bytes": 424,
+      "sha256": "dc1f7944b44e29c7ff1307722a82a4dcc4e830facaba3af05326e8d9f476a673"
+    },
+    "v1-fixture-before.json": {
+      "bytes": 17622,
+      "sha256": "7b605b18b43fde5bfec6c57e5a64335ed7478a5bc3af5af38f6d253fc24e3906"
+    }
+  }
+}

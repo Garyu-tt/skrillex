@@ -1,0 +1,599 @@
+{
+  "manifest.json": {
+    "bytes": 16052,
+    "sha256": "d84d517fc3c416759d45f2fc741b2386afecd62c5466ec3349ddbe6ab4f132df"
+  },
+  "initramfs": {
+    "bytes": 3673,
+    "sha256": "e2f8751ba18d70dd9e2167782b737b82b9f393d51717e3eeda54f39b0b0e7749"
+  },
+  "initramfs-host.cpio.gz": {
+    "bytes": 3609,
+    "sha256": "8968049564197590783c2f48d1d8025f278bc455f46383093f4bcd1aa944fbb0"
+  },
+  "manifest": {
+    "format_version": 1,
+    "purpose": "RAM-only ARM64 Linux host for one physical Skrillex sample",
+    "generator": {
+      "path": "tools/linux/make_ram_host_initramfs.py",
+      "sha256": "06e728b82d6d6c9bd6765364cd27ebefac841b44664c610324c8c4a1a52a2634",
+      "packing_helper_sha256": "4efcce8f7537cbcc6ba0a375ca78a491787f18dd7f4f374395f82509af28801b",
+      "python": "3.12.16",
+      "zlib": "1.4"
+    },
+    "inputs": [
+      {
+        "archive_path": "guest/bzImage",
+        "bytes": 8192,
+        "sha256": "961851f74135ffe228039314a7d49e1f60b5934b9554e169438058346c4441d8",
+        "format_validation": {
+          "boot_protocol": "0x020f",
+          "xloadflags": 1,
+          "setup_bytes": 2560
+        }
+      },
+      {
+        "archive_path": "guest/initramfs.gz",
+        "bytes": 130,
+        "sha256": "9b75c2cf6827eaf567c1a050299c1615fc276fbeee94e35fe6f6f8ed0355edbc",
+        "format_validation": {
+          "archive_bytes": 752,
+          "archive_sha256": "ef154bfdd45307e31ef17cb9140f9c7b8abb32d0cef22729655306752e2141fa",
+          "entries": 1
+        }
+      },
+      {
+        "archive_path": "lib/firmware/tegra210b01_xusb_firmware",
+        "bytes": 53,
+        "sha256": "ae703c1bcc2ef8288a08a3afaa285d384b7bdea6452476883ba5b288887873c2",
+        "format_validation": {
+          "matches_recovered_stock_firmware": true
+        }
+      },
+      {
+        "archive_path": "lib/firmware/tegra21x_xusb_firmware",
+        "bytes": 50,
+        "sha256": "b534c3973e6a2cbce6263ec3ffeb0b9623b026bd78d9982f3854d9a4286fe75c",
+        "format_validation": {
+          "matches_recovered_stock_firmware": true
+        }
+      },
+      {
+        "archive_path": "p0/busybox",
+        "bytes": 512,
+        "sha256": "3a59189caef26231d27ba4cb5002be64ff287ee6eb9471651f09f54048add017",
+        "format_validation": {
+          "class": "ELF64",
+          "byte_order": "little",
+          "machine": "AArch64",
+          "machine_number": 183,
+          "type": "ET_EXEC",
+          "entry": "0x400100",
+          "load_segments": 1,
+          "mapped_extent_bytes": 512,
+          "pt_interp": false,
+          "dt_needed": false
+        }
+      },
+      {
+        "archive_path": "p0/ld16-fixed-replay",
+        "bytes": 512,
+        "sha256": "3a59189caef26231d27ba4cb5002be64ff287ee6eb9471651f09f54048add017",
+        "format_validation": {
+          "class": "ELF64",
+          "byte_order": "little",
+          "machine": "AArch64",
+          "machine_number": 183,
+          "type": "ET_EXEC",
+          "entry": "0x400100",
+          "load_segments": 1,
+          "mapped_extent_bytes": 512,
+          "pt_interp": false,
+          "dt_needed": false
+        }
+      }
+    ],
+    "required_busybox_applets": [
+      "cat",
+      "dmesg",
+      "echo",
+      "getty",
+      "grep",
+      "head",
+      "hexdump",
+      "ip",
+      "kill",
+      "ln",
+      "ls",
+      "mkdir",
+      "mount",
+      "printf",
+      "ps",
+      "pwd",
+      "sh",
+      "sha256sum",
+      "sleep",
+      "stty",
+      "tail",
+      "timeout",
+      "tr",
+      "uname"
+    ],
+    "applets_verified_by_generator": false,
+    "scripts": {
+      "host-shell.sh": "f1e751c38425ede41d0898c5d0495dcc14921f97bf3da51136edb7a81fe3d097",
+      "init": "df1a7992922525cd2cb40a7f934b7682d5288f81f76cce75acd87c3ed500bd2b",
+      "run-sample.sh": "1694137a696b12ab78c7418ad6302ec5bb82b6e6f5478ebc65859d3022ed2e07",
+      "usb-setup.sh": "a2c75f57f20d55c574496d3532bc386e792c25522d3cc23c220170f3e986349c"
+    },
+    "archive": {
+      "format": "newc",
+      "bytes": 23040,
+      "sha256": "fc9d0f27c3d6e60e97ce145377009ee9560abd12126fbcacae038dbedb60715c",
+      "mtime": 0,
+      "uid": 0,
+      "gid": 0
+    },
+    "outputs": {
+      "initramfs-host.cpio.gz": {
+        "bytes": 3609,
+        "sha256": "8968049564197590783c2f48d1d8025f278bc455f46383093f4bcd1aa944fbb0"
+      },
+      "initramfs": {
+        "bytes": 3673,
+        "sha256": "e2f8751ba18d70dd9e2167782b737b82b9f393d51717e3eeda54f39b0b0e7749"
+      }
+    },
+    "legacy_ramdisk": {
+      "name": "Exoboot P0 RAM host",
+      "timestamp": 0,
+      "load": 0,
+      "entry": 0,
+      "os": 5,
+      "arch": 22,
+      "type": 3,
+      "compression": 1,
+      "header_crc32": "a89dacd7",
+      "payload_crc32": "4d333e94",
+      "payload": "initramfs-host.cpio.gz"
+    },
+    "sample": {
+      "guest_mib": 1536,
+      "retired_limit": 32768,
+      "max_calls": 64,
+      "progress": 8192,
+      "engine": "native",
+      "profile16": true,
+      "timeout_seconds": 30,
+      "kill_after_seconds": 5,
+      "automatic_runs": 1,
+      "guest_stdin": "/dev/null",
+      "disks": []
+    },
+    "scope": {
+      "input_execution_performed": false,
+      "physical_execution_verified": false,
+      "guest_shell_verified": false,
+      "baremetal_receiver_verified": false,
+      "note": "ELF/header validation is not CPU or boot compatibility evidence. USB shell is HOST ARM64. Only RAM paths are used; no SD mount, rootfs transition, reboot or repeated automatic sample."
+    },
+    "entries": [
+      {
+        "name": "dev",
+        "mode": "040755",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "dev/console",
+        "mode": "020600",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 5,
+        "device_minor": 1
+      },
+      {
+        "name": "dev/null",
+        "mode": "020666",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 1,
+        "device_minor": 3
+      },
+      {
+        "name": "dev/tty",
+        "mode": "020666",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 5,
+        "device_minor": 0
+      },
+      {
+        "name": "dev/tty0",
+        "mode": "020600",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 4,
+        "device_minor": 0
+      },
+      {
+        "name": "etc",
+        "mode": "040755",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "guest",
+        "mode": "040755",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "guest/bzImage",
+        "mode": "100444",
+        "bytes": 8192,
+        "sha256": "961851f74135ffe228039314a7d49e1f60b5934b9554e169438058346c4441d8",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "guest/initramfs.gz",
+        "mode": "100444",
+        "bytes": 130,
+        "sha256": "9b75c2cf6827eaf567c1a050299c1615fc276fbeee94e35fe6f6f8ed0355edbc",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "init",
+        "mode": "100755",
+        "bytes": 2466,
+        "sha256": "df1a7992922525cd2cb40a7f934b7682d5288f81f76cce75acd87c3ed500bd2b",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "lib",
+        "mode": "040755",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "lib/firmware",
+        "mode": "040755",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "lib/firmware/tegra210b01_xusb_firmware",
+        "mode": "100444",
+        "bytes": 53,
+        "sha256": "ae703c1bcc2ef8288a08a3afaa285d384b7bdea6452476883ba5b288887873c2",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "lib/firmware/tegra21x_xusb_firmware",
+        "mode": "100444",
+        "bytes": 50,
+        "sha256": "b534c3973e6a2cbce6263ec3ffeb0b9623b026bd78d9982f3854d9a4286fe75c",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0",
+        "mode": "040755",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin",
+        "mode": "040755",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/cat",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/dmesg",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/echo",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/getty",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/grep",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/head",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/hexdump",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/ip",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/kill",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/ln",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/ls",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/mkdir",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/mount",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/printf",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/ps",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/pwd",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/sh",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/sha256sum",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/sleep",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/stty",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/tail",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/timeout",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/tr",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/bin/uname",
+        "mode": "120777",
+        "bytes": 10,
+        "sha256": "6d8866e2f75578e83420ce892adb904c8cc08f33fda43d20c17ff1d500b43011",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/busybox",
+        "mode": "100755",
+        "bytes": 512,
+        "sha256": "3a59189caef26231d27ba4cb5002be64ff287ee6eb9471651f09f54048add017",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/host-shell.sh",
+        "mode": "100755",
+        "bytes": 403,
+        "sha256": "f1e751c38425ede41d0898c5d0495dcc14921f97bf3da51136edb7a81fe3d097",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/inputs.sha256",
+        "mode": "100444",
+        "bytes": 542,
+        "sha256": "3b5f2be1f6e01b51eb65e0c3bdff58be8cd277a7c31b939fd5097211c8eddc5f",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/ld16-fixed-replay",
+        "mode": "100755",
+        "bytes": 512,
+        "sha256": "3a59189caef26231d27ba4cb5002be64ff287ee6eb9471651f09f54048add017",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/run-sample.sh",
+        "mode": "100755",
+        "bytes": 1051,
+        "sha256": "1694137a696b12ab78c7418ad6302ec5bb82b6e6f5478ebc65859d3022ed2e07",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "p0/usb-setup.sh",
+        "mode": "100755",
+        "bytes": 1887,
+        "sha256": "a2c75f57f20d55c574496d3532bc386e792c25522d3cc23c220170f3e986349c",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "proc",
+        "mode": "040755",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "root",
+        "mode": "040700",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "run",
+        "mode": "040755",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "run/p0",
+        "mode": "040755",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "sys",
+        "mode": "040755",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      },
+      {
+        "name": "tmp",
+        "mode": "041777",
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "device_major": 0,
+        "device_minor": 0
+      }
+    ]
+  }
+}
