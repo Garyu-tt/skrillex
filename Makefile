@@ -69,14 +69,17 @@ LINUX_DIRECT_COMMON_SOURCES = source/linux_direct_runtime_abi.c $(LINUX_BZIMAGE)
 	source/x64_lapic.c source/x64_interrupt.c source/x64_syscall.c source/x64_cpuid.c
 LINUX_DIRECT_LEGACY_SOURCES = source/linux_direct.c $(LINUX_DIRECT_COMMON_SOURCES)
 LINUX_DIRECT_PLATFORM_SOURCES = source/linux_direct_platform.c $(LINUX_DIRECT_COMMON_SOURCES)
+LINUX_DIRECT16_ABI_SOURCES = source/linux_direct16_abi.c
+LINUX_DIRECT16_LAYOUT_SOURCES = source/linux_direct16_layout.c $(LINUX_BZIMAGE) $(MACHINE)
+LINUX_DIRECT16_SOURCES = $(LINUX_DIRECT16_ABI_SOURCES) $(LINUX_DIRECT16_LAYOUT_SOURCES)
 # Host verification exercises the additive platform API.  The qualified
 # profile-14 runtime rules below deliberately use the frozen legacy source.
 LINUX_DIRECT_SOURCES = $(LINUX_DIRECT_PLATFORM_SOURCES)
 HOST_TESTS = legacy usir usir-opt emitter cache pipeline native native-bare-metal translated-pe memory-transaction \
 	pe64-image elf64-image linux-bzimage x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
-	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config x64-native-borrowed linux-direct-report linux-direct-progress linux-direct-cache-mmu
+	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config x64-native-borrowed linux-direct-report linux-direct-progress linux-direct-cache-mmu linux-direct16-abi linux-direct16-layout
 AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed linux-bzimage machine x64-aot virtio-split \
-	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-progress linux-direct-cache-mmu
+	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-progress linux-direct-cache-mmu linux-direct16-abi linux-direct16-layout
 
 .PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
 	check-x64-native-borrowed-contracts \
@@ -84,6 +87,10 @@ AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed 
 	check-x64-native-borrowed-freestanding check-isa switch cpu-fixture switch-gpu \
 	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
 	check-shader check-superopt x64-fixtures x64-aot-fixture check-x64-cli \
+	linux-direct16-abi linux-direct16-layout \
+	linux-direct16-abi-aarch64 linux-direct16-layout-aarch64 \
+	check-linux-direct16 check-linux-direct16-large \
+	check-linux-direct16-aarch64 check-linux-direct16-cpp-linkage \
 	linux-direct-elf4 linux-direct-elf4-aarch64 linux-direct-runtime \
 	linux-direct-runtime-platform \
 	linux-direct-runtime-progress linux-direct-runtime-cache-v3
@@ -138,6 +145,28 @@ $(BUILD_DIR)/elf64-image: tests/elf64_image_regression.c source/elf64_image.c $(
 
 $(BUILD_DIR)/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/linux-direct16-abi: tests/linux_direct16_abi_regression.c \
+		$(LINUX_DIRECT16_ABI_SOURCES) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/linux-direct16-layout: tests/linux_direct16_layout_regression.c \
+		$(LINUX_DIRECT16_SOURCES) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+linux-direct16-abi: $(BUILD_DIR)/linux-direct16-abi
+	"$<"
+
+linux-direct16-layout: $(BUILD_DIR)/linux-direct16-layout
+	"$<"
+
+check-linux-direct16: $(BUILD_DIR)/linux-direct16-abi \
+		$(BUILD_DIR)/linux-direct16-layout check-linux-direct16-cpp-linkage
+	"$(BUILD_DIR)/linux-direct16-abi"
+	"$(BUILD_DIR)/linux-direct16-layout"
+
+check-linux-direct16-large: $(BUILD_DIR)/linux-direct16-layout
+	"$(BUILD_DIR)/linux-direct16-layout" --large
 
 $(BUILD_DIR)/linux-direct-elf4: tools/linux/linux_direct_elf4_verify.c $(LINUX_DIRECT_SOURCES) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LINUX_DIRECT_DEFINES) $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -304,6 +333,47 @@ check-x64-cpp-linkage: \
 		fi; \
 	done
 
+$(BUILD_DIR)/linux-direct16-c-linkage.o: source/linux_direct16_abi.c \
+		$(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -c $< -o "$@"
+
+$(BUILD_DIR)/linux-direct16-cpp-linkage-direct-first.o: \
+		tests/linux_direct16_cpp_linkage_direct_first.cpp \
+		$(HEADERS) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(CXXWARN) -c $< -o "$@"
+
+$(BUILD_DIR)/linux-direct16-cpp-linkage-machine-first.o: \
+		tests/linux_direct16_cpp_linkage_machine_first.cpp \
+		$(HEADERS) | $(BUILD_DIR)
+	$(CXX) $(CPPFLAGS) $(CXXFLAGS) $(CXXWARN) -c $< -o "$@"
+
+$(BUILD_DIR)/linux-direct16-cpp-linkage-direct-first: \
+		$(BUILD_DIR)/linux-direct16-cpp-linkage-direct-first.o \
+		$(BUILD_DIR)/linux-direct16-c-linkage.o
+	$(CXX) $(CXXFLAGS) $^ $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/linux-direct16-cpp-linkage-machine-first: \
+		$(BUILD_DIR)/linux-direct16-cpp-linkage-machine-first.o \
+		$(BUILD_DIR)/linux-direct16-c-linkage.o
+	$(CXX) $(CXXFLAGS) $^ $(LDFLAGS) -o "$@"
+
+check-linux-direct16-cpp-linkage: \
+		$(BUILD_DIR)/linux-direct16-cpp-linkage-direct-first \
+		$(BUILD_DIR)/linux-direct16-cpp-linkage-machine-first
+	"$(BUILD_DIR)/linux-direct16-cpp-linkage-direct-first"
+	"$(BUILD_DIR)/linux-direct16-cpp-linkage-machine-first"
+	@set -e; for order in direct-first machine-first; do \
+		undefined="$$($(NM) -u "$(BUILD_DIR)/linux-direct16-cpp-linkage-$$order.o")"; \
+		printf '%s\n' "$$undefined" | awk '{print $$NF}' | \
+			grep -Fx skr_linux_direct16_encode_inputs >/dev/null; \
+		printf '%s\n' "$$undefined" | awk '{print $$NF}' | \
+			grep -Fx skr_linux_direct16_report_valid >/dev/null; \
+		if printf '%s\n' "$$undefined" | awk '{print $$NF}' | \
+			grep -Eq '^_Z.*skr_linux_direct16_'; then \
+			echo "C++ profile16 linkage leaked for $$order include order" >&2; exit 1; \
+		fi; \
+	done
+
 $(BUILD_DIR)/aarch64/emitter: tests/aarch64_emit_regression.c $(CORE) $(EMITTER) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
@@ -375,6 +445,29 @@ $(BUILD_DIR)/aarch64/x64-native-borrowed: tests/x64_native_borrowed_regression.c
 
 $(BUILD_DIR)/aarch64/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/linux-direct16-abi: \
+		tests/linux_direct16_abi_regression.c \
+		$(LINUX_DIRECT16_ABI_SOURCES) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static \
+		$(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/linux-direct16-layout: \
+		tests/linux_direct16_layout_regression.c \
+		$(LINUX_DIRECT16_SOURCES) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static \
+		$(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+linux-direct16-abi-aarch64: $(BUILD_DIR)/aarch64/linux-direct16-abi
+	$(QEMU_AARCH64) "$<"
+
+linux-direct16-layout-aarch64: $(BUILD_DIR)/aarch64/linux-direct16-layout
+	$(QEMU_AARCH64) "$<"
+
+check-linux-direct16-aarch64: $(BUILD_DIR)/aarch64/linux-direct16-abi \
+		$(BUILD_DIR)/aarch64/linux-direct16-layout
+	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/linux-direct16-abi"
+	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/linux-direct16-layout"
 
 $(BUILD_DIR)/aarch64/linux-direct-elf4: tools/linux/linux_direct_elf4_verify.c $(LINUX_DIRECT_SOURCES) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LINUX_DIRECT_DEFINES) \
@@ -598,7 +691,8 @@ check-x64-cli: host x64-fixtures x64-aot-fixture
 		"$(BUILD_DIR)/SkrillexX64-entry.skraot"
 
 check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) \
-	check-x64-native-borrowed-contracts check-x64-cpp-linkage check-x64-cli
+	check-x64-native-borrowed-contracts check-x64-cpp-linkage \
+	check-linux-direct16-cpp-linkage check-x64-cli
 	"$(BUILD_DIR)/skrillex"
 	@set -e; for test in $(HOST_TESTS); do "$(BUILD_DIR)/$$test"; done
 
