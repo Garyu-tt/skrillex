@@ -633,6 +633,7 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
     printf 'allocation\n' >> "$WITNESS_RESERVATION_MARKER"
     if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ]; then printf 'allocate\n' >> "$STAGED_PREFLIGHT_TRACE"; fi
     case "${STAGED_ALLOCATION_FAIL:-no}" in
+        false-success) printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         partial) printf '%s\n' "$STAGED_ALLOCATION_OUTPUT" ;;
         yes) ;;
         *) exec "$WITNESS_REAL_MKTEMP" "$@" ;;
@@ -1415,7 +1416,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling; do
+    for allocation_case in yes partial alias dangling false-success; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1427,8 +1428,13 @@ chmod +x "$work/combined-realpath-bin/realpath"
         fi
         export STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
         reservation_invoke "$work/results" "$work/snapshot"
-        [ "$rc" -eq 9 ]
-        grep -Fxq STAGED_ALLOCATION_FAILURE "$work/stderr"
+        if [ "$allocation_case" = false-success ]; then
+            [ "$rc" -eq 1 ]
+            grep -Fxq 'Private build allocator returned an invalid path' "$work/stderr"
+        else
+            [ "$rc" -eq 9 ]
+            grep -Fxq STAGED_ALLOCATION_FAILURE "$work/stderr"
+        fi
         printf 'checkpoint\nresults\nhash\nreserve\nallocate\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
         [ "$(cat "$reservation_marker")" = allocation ]
         [ -d "$work/results" ] && [ ! -L "$work/results" ]
