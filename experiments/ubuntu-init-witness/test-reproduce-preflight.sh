@@ -504,6 +504,35 @@ git -C "$src" config --unset core.ignoreCase
 control
 printf 'PASS: two case-collision refusals and four clean controls\n'
 
+# Failure to resolve an output path must be an explicit usage refusal, before
+# creating output or touching the source index. Keep the actual realpath for
+# input resolution and inject the failure only for the output (-m).
+mkdir "$work/results-realpath-failure"
+cat > "$work/results-realpath-failure/realpath" <<'REALPATH'
+#!/bin/sh
+if [ "$1" = -m ]; then
+    printf '%s\n' "$*" >> "$WITNESS_REALPATH_CALLS"
+    exit 17
+fi
+exec "$WITNESS_REALPATH" "$@"
+REALPATH
+chmod +x "$work/results-realpath-failure/realpath"
+realpath_bin=$(command -v realpath)
+cp "$src/.git/index" "$work/results-resolution-index"
+: > "$work/results-resolution-calls"
+rc=0
+PATH="$work/results-realpath-failure:$PATH" WITNESS_REALPATH="$realpath_bin" WITNESS_REALPATH_CALLS="$work/results-resolution-calls" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+[ "$rc" -eq 2 ]
+grep -Fxq 'Results directory could not be resolved' "$work/stderr"
+[ "$(cat "$work/results-resolution-calls")" = "-m -- $work/results" ]
+require_absent "$work/results"
+cmp "$src/.git/index" "$work/results-resolution-index"
+[ "$(cat "$src/tracked")" = original ]
+for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+control
+cmp "$src/.git/index" "$work/results-resolution-index"
+printf 'PASS: output path resolution refusal and clean retry\n'
+
 # Reject direct and symlinked results inside the pinned source without touching it.
 ln -s "$src" "$work/source-alias"
 ln -s "$src/forbidden-output" "$work/dangling-output"
