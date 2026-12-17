@@ -122,7 +122,15 @@ actual=${actual%% *}
 mkdir -- "$4" || { echo 'Results directory could not be reserved' >&2; exit 2; }
 flags='-O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87 -DSKR_DIAGNOSTIC_TRAMPOLINE_RAM -DSKR_DIAGNOSTIC_LONG_REPLAY -DSKR_DIAGNOSTIC_SAMPLE_LATE -DSKR_DIAGNOSTIC_LATE_PIT_DIVISOR=8 -DSKR_DIAGNOSTIC_UART_TX_IRQ'
 # Integrate the fresh-build witness: do not inherit GNU Make control options.
-build_path=$(mktemp -d "$src/.witness-build.XXXXXXXX")
+# Preserve allocator stdout exactly; command substitution otherwise drops
+# every trailing newline, which could turn malformed output into a valid path.
+newline='
+'
+build_path=$(mktemp -d "$src/.witness-build.XXXXXXXX" && printf .)
+case "$build_path" in
+    *"$newline".) build_path=${build_path%??} ;;
+    *) echo 'Private build allocator returned an invalid path' >&2; exit 1 ;;
+esac
 # Do not arm cleanup or invoke Make on an unrelated allocator result.
 case "$build_path" in
     "$src"/.witness-build.????????) ;;
@@ -210,7 +218,11 @@ trap - 0
 # leave a partial file under the success-evidence name.
 (
     cd "$out"
-    manifest=$(mktemp .RESULT-SHA256SUMS.XXXXXXXX)
+    manifest=$(mktemp .RESULT-SHA256SUMS.XXXXXXXX && printf .)
+    case "$manifest" in
+        *"$newline".) manifest=${manifest%??} ;;
+        *) echo 'Result manifest allocator returned an invalid path' >&2; exit 1 ;;
+    esac
     # Never redirect output or arm cleanup on an unrelated allocator result.
     case "$manifest" in
         .RESULT-SHA256SUMS.????????) ;;
