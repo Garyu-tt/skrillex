@@ -1334,6 +1334,12 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    export CHECKPOINT_HASH_MODE=mismatch
+    checkpoint_observed_refusal "$work/snapshot" 'Checkpoint digest mismatch'
+    [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+    [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
+    [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
+    rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     export CHECKPOINT_HASH_MODE=control
     checkpoint_observed_control "$work/snapshot"
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
