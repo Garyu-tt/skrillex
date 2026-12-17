@@ -1,0 +1,63 @@
+# B130 takeover continuity — Skrillex
+
+## Current development line
+
+Continue from `integration/b130-ubuntu-20261217`, based on the exact requested
+`704b7117047be380b02634d2673022a04a2b4084`. The unchanged baseline is also kept on
+`handoff/b130-20261217`. The reviewable continuation is
+[PR #1656](https://github.com/Garyu-tt/skrillex/pull/1656).
+
+The paired Exoboot line is `integration/b130-shared-ui-20261217`, based on
+`965380620dc0f23f4b975fa1b462eb6da7cea4c9`. Its
+[cross-project continuity](https://github.com/Garyu-tt/exoboot/blob/integration/b130-shared-ui-20261217/CONTINUITY.md)
+records the common interface, firmware integration and current build receipts.
+This file is a navigation entry point, not a second independent work queue.
+
+## Owner constraints
+
+The owner authorized safe source changes and supported testing. Keep working
+Switch slot A and the common IPL unchanged. Historical trial-A or deployment
+instructions do not override this explicit constraint. No physical deployment,
+reboot, SD mutation or trial activation was performed by this takeover.
+
+The original laptop package `B130-20261217-213655` remains unchanged. The
+continuation checkouts are isolated under `Documents/Exoboot-Skrillex-Continuation/`.
+Do not replace the current replay/clock code with older snapshot files. All 16
+uncommitted source files and the otherwise-missing media descriptor base have
+preserved recovery branches; the full 2,968-file package remains the original
+archive of build outputs and other historical material.
+
+## Completed source work and evidence
+
+Read [docs/B130-TAKEOVER-20261217.md](docs/B130-TAKEOVER-20261217.md) and its
+evidence directory before choosing a new check. Cross-tool forwarding, ABI2/common
+test registration, C++ linkage coverage and v1/v2 machine/media description
+compatibility are integrated. Native and AArch64 checks passed. Two clean
+Profile16 builds produced identical runtime BIN/ELF and receiver object bytes.
+These are build and synthetic/runtime-contract results, not physical boot proof.
+
+The original Ubuntu `/init` witness is preserved at `aa5d3d7` and in B130's
+embedded bundle. It resumes a trusted pre-exec checkpoint. The specific
+diagnostic VERW/LTR decoder conflict is already fixed in B130 by `888f553c` and
+has coexistence coverage. Do not reimplement that fix or rerun long replay merely
+because the unchanged historical witness still documents the old defect.
+
+## Remaining physical boundary
+
+Do not supply a dummy `skr_linux_direct16_platform_owns`, turn a local pin into
+ownership evidence, or suppress admission failures to get a receiver to link.
+Independent physical ownership, DMA/display/SMMU exclusion and qualified CPU
+reset/handoff remain unresolved. The low pool was insufficient; the 1,536 MiB
+high-memory local reservation does not establish these independent properties.
+
+The restored media API parses descriptions and checks supplied resource limits.
+It does not open disk/ISO files, create or format media, allocate guest RAM or
+start the installer. Full Ubuntu installer execution, a persistent installed
+rootfs, cold boot and execution on the physical Switch Lite are separate pending
+acceptance stages.
+
+Use existing receipts when inputs and scope are unchanged. Repeat a check only
+for a changed source/tool input, a concrete unresolved failure or a required
+gate. Preserve failed attempts and distinguish native host, QEMU, build-only,
+checkpoint-resume and physical results. Publish new source and evidence on an
+isolated branch and keep exact commit identities in the report.
