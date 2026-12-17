@@ -127,6 +127,17 @@ Run under Linux with GCC, AArch64 cross GCC and binutils, Python 3.9 or
 newer, qemu-aarch64 and qemu-system-aarch64. Use separate build directories
 when changing compiler flags. Make does not track changed command lines.
 
+The `linux-direct16-runtime` and `linux-direct16-receiver` Make targets
+select AArch64 tools through `CROSS_CC`, `CROSS_NM`, `CROSS_OBJCOPY` and
+`CROSS_READELF`. These are executable paths, including
+paths containing spaces; host `CC` or `NM` overrides do not select the virt
+image toolchain. The relocatable receiver uses only `CROSS_CC` and
+`CROSS_NM`. When calling `build_linux_direct_runtime.sh` directly, use its
+`CC`, `NM`, `OBJCOPY` and `READELF` environment variables instead.
+`make check-linux-direct16-build-tools` checks this delegation without a
+cross compiler: its recording compiler exits before producing any object
+or image. This check is not a runtime build or an ownership qualification.
+
 ```sh
 d=build/ld16-a57
 make BUILD_DIR="$d" check-linux-direct16 check-linux-replay
