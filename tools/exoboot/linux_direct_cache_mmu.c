@@ -10,8 +10,15 @@
 #error "the cache/MMU experiment requires the diagnostic progress journal"
 #endif
 
+#ifdef SKR_LINUX_DIRECT16_ABI2
+#if SKR_LINUX_DIRECT16_ABI2 != 1 || !defined(SKR_X64_NATIVE_FIXED_CACHE)
+#error "ABI2 requires the fixed native arena"
+#endif
 #ifdef SKR_LINUX_DIRECT16_VIRT
 #include "linux_direct16_virt.h"
+#else
+#include "linux_direct16_map.h"
+#endif
 _Static_assert(SKR_NATIVE_CODE_BARE_METAL_BASE == SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA &&
                SKR_NATIVE_CODE_BARE_METAL_BYTES == SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA_BYTES,
                "fixed emitter must match mapped A57 arena");
@@ -91,7 +98,7 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_prepare(
     return SKR_LD_CACHE_MMU_OK;
 }
 
-#ifdef SKR_LINUX_DIRECT16_VIRT
+#ifdef SKR_LINUX_DIRECT16_ABI2
 SkrLinuxDirectCacheMmuStatus skr_linux_direct16_mmu_enable(
     uint32_t current_el, uint8_t *runtime, const SkrLinuxDirect16Inputs *inputs,
 #else
@@ -106,10 +113,19 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
     if (!(readback->cpuectlr & A57_CPUECTLR_SMPEN))
         return SKR_LD_CACHE_MMU_SMPEN_FAILED;
 
+#ifdef SKR_LINUX_DIRECT16_ABI2
 #ifdef SKR_LINUX_DIRECT16_VIRT
     SkrLinuxDirectCacheMmuSpan spans[LD16_VIRT_SPANS];
+    const size_t span_count = LD16_VIRT_SPANS;
     if (!ld16_virt_spans((uintptr_t)runtime, inputs, spans))
         return SKR_LD_CACHE_MMU_INVALID_LAYOUT;
+#else
+    SkrLinuxDirectCacheMmuSpan spans[SKR_LD16_MMU_MAX_SPANS];
+    const size_t span_count = ld16_decoded_spans(
+        (uintptr_t)runtime, inputs, spans, SKR_LD16_MMU_MAX_SPANS);
+    if (!span_count || skr_linux_direct16_platform_owns(inputs, spans, span_count) != 1)
+        return SKR_LD_CACHE_MMU_INVALID_LAYOUT;
+#endif
 #else
     const SkrLinuxDirectCacheMmuSpan spans[] = {
         {(uint64_t)(uintptr_t)runtime, SKR_LINUX_DIRECT_RUNTIME_BYTES, 1},
@@ -138,9 +154,9 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
     const uint64_t table_address =
         (uint64_t)(uintptr_t)&cache_mmu_tables;
     uint64_t requested_tcr = A57_EL3_TCR_39BIT_WBWA;
-#ifdef SKR_LINUX_DIRECT16_VIRT
+#ifdef SKR_LINUX_DIRECT16_ABI2
     if (!skr_linux_direct16_mmu_build(&cache_mmu_tables, table_address, spans,
-            LD16_VIRT_SPANS, readback->mmfr0, &requested_tcr))
+            span_count, readback->mmfr0, &requested_tcr))
         return SKR_LD_CACHE_MMU_INVALID_LAYOUT;
 #else
 #ifdef SKR_LINUX_DIRECT_NATIVE

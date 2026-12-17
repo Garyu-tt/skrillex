@@ -38,7 +38,7 @@ case "$variant" in
         progress_define=-DSKR_LINUX_DIRECT_PROGRESS=1
         cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
         cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
-        engine_flags="-DSKR_LINUX_DIRECT16_VIRT=1
+        engine_flags="-DSKR_LINUX_DIRECT16_ABI2=1 -DSKR_LINUX_DIRECT16_VIRT=1
 -DSKR_X64_SYSTEM_CANONICAL_PAIR
 -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87
 -DSKR_X64_NATIVE_BORROWED=1 -DSKR_X64_NATIVE_FIXED_CACHE=1

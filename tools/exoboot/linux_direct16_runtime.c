@@ -3,7 +3,8 @@
 #include "linux_direct16_virt.h"
 #include "linux_direct16_session.h"
 
-#if !defined(SKR_LINUX_DIRECT16_VIRT) || !defined(SKR_X64_NATIVE_FIXED_CACHE)
+#if !defined(SKR_LINUX_DIRECT16_ABI2) || !defined(SKR_LINUX_DIRECT16_VIRT) || \
+    !defined(SKR_X64_NATIVE_FIXED_CACHE)
 #error "The standalone test image requires its virt lease and fixed native arena"
 #endif
 

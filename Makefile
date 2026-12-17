@@ -227,6 +227,7 @@ $(BUILD_DIR)/aarch64/ld16-fixed-replay: tools/linux/replay.c tools/linux/replay_
 		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
 
 LD16_SESSION = tests/ld16_native_session.c tools/exoboot/linux_direct16_session.c source/linux_direct_sha256.h \
+		tools/exoboot/linux_direct_cache_mmu.h \
 		tools/exoboot/linux_direct16_session.h tools/linux/replay_system.c tools/linux/replay_system.h \
 		tools/linux/replay_clock.h tools/linux/replay_budget.h $(LINUX_DIRECT16_SOURCES) \
 		source/linux_direct16_report.c $(X64_LEGACY_IRQ) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG) \
@@ -304,7 +305,10 @@ check-linux-direct16-session: $(BUILD_DIR)/aarch64/ld16-session $(BUILD_DIR)/ld1
 	$(QEMU_AARCH64) -cpu cortex-a57 "$<" "$(BUILD_DIR)/ld16-test-kernel"
 	$(QEMU_AARCH64) -cpu cortex-a57 "$<" "$(BUILD_DIR)/ld16-test-kernel" --high-bank
 
-.PHONY: linux-direct16-runtime
+.PHONY: check-linux-direct16-startup linux-direct16-runtime
+check-linux-direct16-startup: | $(BUILD_DIR)/aarch64
+	sh tests/linux_direct16_startup.sh "$(BUILD_DIR)/aarch64" "$(CROSS_CC)" "$(CROSS_NM)"
+
 linux-direct16-runtime:
 	sh tools/exoboot/build_linux_direct_runtime.sh "$(BUILD_DIR)/profile16-virt" profile16-virt
 
