@@ -36,7 +36,7 @@ static int valid(const uint8_t *snapshot, uint64_t ttbr0) {
 }
 
 static int fixture(const SkrLinuxDirect16RamDescriptor *ram, size_t count,
-                   uint32_t guest_end, uint32_t tcr, int transaction) {
+                   uint32_t guest_end, uint32_t tcr, const Ld16BoardLease *lease) {
     /* The single-bank inputs match linux_direct16_abi_map_regression.c. */
     SkrLinuxDirect16Inputs vector = {
         .generation = SKR_LINUX_DIRECT16_GENERATION,
@@ -53,15 +53,16 @@ static int fixture(const SkrLinuxDirect16RamDescriptor *ram, size_t count,
      * initial zero state outside the request, including the stop word. */
     uint8_t expected[sizeof page] = {0};
     assert(!skr_linux_direct16_encode_inputs(RUNTIME, &vector, expected, sizeof expected));
-    if (!transaction) memcpy(page, expected, sizeof page);
+    if (!lease) memcpy(page, expected, sizeof page);
     volatile uint8_t *stop = NULL;
-    if (skr_linux_direct16_decode_inputs(RUNTIME, page, sizeof page, &in, decoded, &stop) ||
-        memcmp(page, expected, sizeof page)) return 0;
-    if (transaction) {
+    if (skr_linux_direct16_decode_inputs(RUNTIME, page, sizeof page, &in, decoded, &stop))
+        return 0;
+    if (lease) {
         SkrLinuxDirectCacheMmuSpan spans[SKR_LD16_MMU_MAX_SPANS];
         const size_t n = ld16_decoded_spans(RUNTIME, &in, spans, SKR_LD16_MMU_MAX_SPANS);
-        if (!ld16_lease_matches(&ld16_test_lease, &in, spans, n)) return 0;
+        if (!ld16_lease_matches(lease, &in, spans, n)) return 0;
     }
+    if (memcmp(page, expected, sizeof page)) return 0;
     SkrLinuxDirect16Layout layout = {
         .ram_count = in.ram_count, .total_usable_bytes = LENGTH, .guest_end = guest_end,
         .boot_required_end = 0x04c00000, .initrd_address = guest_end - 4096,
@@ -175,16 +176,36 @@ static void check_refusals(void) {
     assert(valid(page, TABLE_BASE));
 }
 
+/* Test-side expectation for sixteen 96 MiB banks with 2 MiB gaps. Never
+ * infer the expected bank count, placement or order from the input page. */
+static int fragmented_fixture(void) {
+    Ld16BoardLease lease = ld16_test_lease;
+    SkrLinuxDirect16RamDescriptor banks[16];
+    lease.span_count = LD16_FIXED_SPANS + 16;
+    for (size_t i = 0; i < 16; ++i) {
+        const uint64_t guest = i * UINT64_C(0x06200000);
+        const uint64_t physical = UINT64_C(0x100400000) + guest;
+        banks[i] = (SkrLinuxDirect16RamDescriptor){guest, physical, 0x06000000, 0, 0};
+        lease.guest_base[i] = guest;
+        lease.spans[LD16_FIXED_SPANS + i] =
+            (SkrLinuxDirectCacheMmuSpan){physical, 0x06000000, 0};
+    }
+    return fixture(banks, 16, 0x61e00000, 0x80813519, &lease);
+}
+
 int main(int argc, char **argv) {
     const SkrLinuxDirect16RamDescriptor bank = {0, UINT64_C(0x100000000), LENGTH, 0, 0};
-    const int transaction = argc == 2 && !strcmp(argv[1], "--transaction");
+    const int fragmented = argc == 2 && !strcmp(argv[1], "--transaction-fragmented");
+    const int transaction = fragmented || (argc == 2 && !strcmp(argv[1], "--transaction"));
 #if defined(_WIN32) && !defined(__CYGWIN__)
     if (transaction && (_setmode(_fileno(stdin), _O_BINARY) == -1 ||
                         _setmode(_fileno(stdout), _O_BINARY) == -1)) return 2;
 #endif
     if (transaction && (fread(page, 1, sizeof page, stdin) != sizeof page ||
                         fgetc(stdin) != EOF || ferror(stdin))) return 2;
-    if (!fixture(&bank, 1, LENGTH, 0x80813519, transaction)) {
+    const int ok = fragmented ? fragmented_fixture() :
+        fixture(&bank, 1, LENGTH, 0x80813519, transaction ? &ld16_test_lease : NULL);
+    if (!ok) {
         fputs("Expected a fresh ABI2 high-bank test request\n", stderr);
         return 1;
     }
@@ -197,7 +218,7 @@ int main(int argc, char **argv) {
         {0x20200000, 0xc0000000, 0x20000000, 0, 0},
         {0x40400000, 0xe0000000, 0x20000000, 0, 0}
     };
-    assert(fixture(low, 3, 0x60400000, 0x80803519, 0));
+    assert(fixture(low, 3, 0x60400000, 0x80803519, NULL));
     if (argc == 2)
         return fwrite(page, 1, sizeof page, stdout) != sizeof page || fflush(stdout) != 0;
     mutate_report(SKR_LD16_R_TOTAL_USABLE_LO, 0x60200000);
