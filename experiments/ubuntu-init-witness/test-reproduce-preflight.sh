@@ -639,6 +639,9 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-find-failure) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-dotfile) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
+            cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT/.sentinel" || exit 98
+            printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-child-hardlink) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
             ln -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT/child" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
@@ -1454,7 +1457,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty shaped-newline shaped-find-failure shaped-child-dangling shaped-child-directory shaped-child-fifo shaped-child-hardlink; do
+    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty shaped-newline shaped-find-failure shaped-child-dangling shaped-child-directory shaped-child-fifo shaped-child-hardlink shaped-dotfile; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1483,6 +1486,10 @@ chmod +x "$work/combined-realpath-bin/realpath"
             export STAGED_ALLOCATION_PAYLOAD
         elif [ "$allocation_case" = shaped-find-failure ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Find1234
+        elif [ "$allocation_case" = shaped-dotfile ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Dot12345
+            STAGED_ALLOCATION_PAYLOAD=$work/allocation-sentinel-before
+            export STAGED_ALLOCATION_PAYLOAD
         elif [ "$allocation_case" = shaped-child-hardlink ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Link1234
             STAGED_ALLOCATION_PAYLOAD=$unrelated/sentinel
@@ -1511,7 +1518,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
         if [ "$allocation_case" = false-success ] || [ "$allocation_case" = shaped-punctuation ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator returned an invalid path' "$work/stderr"
-        elif [ "$allocation_case" = shaped-nonempty ] || [ "$allocation_case" = shaped-newline ] || [ "$allocation_case" = shaped-find-failure ] || [ "$allocation_case" = shaped-child-dangling ] || [ "$allocation_case" = shaped-child-directory ] || [ "$allocation_case" = shaped-child-fifo ] || [ "$allocation_case" = shaped-child-hardlink ]; then
+        elif [ "$allocation_case" = shaped-nonempty ] || [ "$allocation_case" = shaped-newline ] || [ "$allocation_case" = shaped-find-failure ] || [ "$allocation_case" = shaped-child-dangling ] || [ "$allocation_case" = shaped-child-directory ] || [ "$allocation_case" = shaped-child-fifo ] || [ "$allocation_case" = shaped-child-hardlink ] || [ "$allocation_case" = shaped-dotfile ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator did not return an empty directory' "$work/stderr"
         elif [ "$allocation_case" = shaped-alias ] || [ "$allocation_case" = shaped-file ] || [ "$allocation_case" = shaped-missing ] || [ "$allocation_case" = shaped-dangling ] || [ "$allocation_case" = shaped-fifo ]; then
@@ -1548,6 +1555,12 @@ chmod +x "$work/combined-realpath-bin/realpath"
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-find-failure)
                 [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
+                rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
+            shaped-dotfile)
+                [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
+                [ -f "$STAGED_ALLOCATION_OUTPUT/.sentinel" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT/.sentinel" ]
+                cmp "$work/allocation-sentinel-before" "$STAGED_ALLOCATION_OUTPUT/.sentinel"
+                rm -- "$STAGED_ALLOCATION_OUTPUT/.sentinel"
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-child-hardlink)
                 [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
