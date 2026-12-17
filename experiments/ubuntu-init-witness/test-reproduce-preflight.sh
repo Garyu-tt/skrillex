@@ -2323,6 +2323,7 @@ if [ "$#" -eq 3 ] && [ "$1" = build.log ] && [ "$2" = serial.log ] && [ "$3" = r
         reordered) "$REAL_SHA256SUM" "$2" "$1" "$3"; exit 0;;
         malformed) "$REAL_SHA256SUM" "$@" | sed '1s/^./z/'; exit 0;;
         extra) "$REAL_SHA256SUM" "$@" "$1"; exit 0;;
+        wrong-digest) "$REAL_SHA256SUM" "$@" | sed "1s/^[0-9a-f]\{64\}/$(printf '%064d' 0)/"; exit 0;;
     esac
     if [ "${PARTIAL_MANIFEST_HASH-}" = 1 ]; then
         "$REAL_SHA256SUM" "$1"
@@ -2407,7 +2408,7 @@ SH
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
     : > "$lifecycle/empty-manifest"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mv-error mv-noop cleanup-error success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mv-error mv-noop cleanup-error success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2418,7 +2419,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mv-error|mv-noop|cleanup-error|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mv-error|mv-noop|cleanup-error|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2443,7 +2444,7 @@ SH
                 hash-error) export PATH="$lifecycle/hash-bin:$PATH";;
                 hash-full-error) export FULL_MANIFEST_HASH=1 PATH="$lifecycle/hash-bin:$PATH";;
                 hash-partial-success) export PARTIAL_MANIFEST_HASH=1 PATH="$lifecycle/hash-bin:$PATH";;
-                hash-duplicate|hash-reordered|hash-malformed|hash-extra) export INVALID_MANIFEST_HASH="${outcome#hash-}" PATH="$lifecycle/hash-bin:$PATH";;
+                hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest) export INVALID_MANIFEST_HASH="${outcome#hash-}" PATH="$lifecycle/hash-bin:$PATH";;
                 mktemp-error) export PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-foreign) export FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-suffix) export BAD_MANIFEST_SUFFIX=1 PATH="$lifecycle/mktemp-bin:$PATH";;
@@ -2489,6 +2490,10 @@ SH
                 [ "$rc" -eq 1 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 grep -Fxq "Result manifest hash output incomplete or invalid" "$lifecycle/stderr";;
+            hash-wrong-digest)
+                [ "$rc" -eq 1 ]
+                grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+                grep -Fxq 'Result manifest digest verification failed' "$lifecycle/stderr";;
             cleanup-error)
                 [ "$rc" -eq 9 ]
                 [ -f "$lifecycle/cleanup-marker" ]
@@ -2527,7 +2532,7 @@ SH
         esac
     done
 )
-printf 'PASS: twenty-three rejected synthetic replays (including fifteen manifest failures and one cleanup failure) and two successful controls\n'
+printf 'PASS: twenty-four rejected synthetic replays (including sixteen manifest failures and one cleanup failure) and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.

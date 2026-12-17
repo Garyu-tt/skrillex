@@ -222,6 +222,11 @@ trap - 0
         echo 'Result manifest hash output incomplete or invalid' >&2
         exit 1
     fi
+    # A structurally valid record can still carry a wrong digest.
+    if ! sha256sum --check --strict --status "$manifest"; then
+        echo 'Result manifest digest verification failed' >&2
+        exit 1
+    fi
     mv -T -- "$manifest" RESULT-SHA256SUMS
     if [ -e "$manifest" ] || [ -L "$manifest" ] || [ -L RESULT-SHA256SUMS ] || [ ! -f RESULT-SHA256SUMS ]; then
         echo 'Result manifest publication did not complete' >&2
