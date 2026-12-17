@@ -632,10 +632,13 @@ cat > "$work/reservation-bin/mktemp" <<'SH'
 if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
     printf 'allocation\n' >> "$WITNESS_RESERVATION_MARKER"
     if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ]; then printf 'allocate\n' >> "$STAGED_PREFLIGHT_TRACE"; fi
-    if [ "${STAGED_ALLOCATION_FAIL:-no}" = yes ]; then
-        echo STAGED_ALLOCATION_FAILURE >&2
-        exit 9
-    fi
+    case "${STAGED_ALLOCATION_FAIL:-no}" in
+        partial) printf '%s\n' "$STAGED_ALLOCATION_OUTPUT" ;;
+        yes) ;;
+        *) exec "$WITNESS_REAL_MKTEMP" "$@" ;;
+    esac
+    echo STAGED_ALLOCATION_FAILURE >&2
+    exit 9
 fi
 exec "$WITNESS_REAL_MKTEMP" "$@"
 SH
@@ -1404,21 +1407,30 @@ chmod +x "$work/combined-realpath-bin/realpath"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     # A successful reservation followed by allocation failure leaves only
     # the empty reserved directory; no build or success evidence may appear.
-    export STAGED_ALLOCATION_FAIL=yes
-    reservation_invoke "$work/results" "$work/snapshot"
-    [ "$rc" -eq 9 ]
-    grep -Fxq STAGED_ALLOCATION_FAILURE "$work/stderr"
-    printf 'checkpoint\nresults\nhash\nreserve\nallocate\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
-    [ "$(cat "$reservation_marker")" = allocation ]
-    [ -d "$work/results" ] && [ ! -L "$work/results" ]
-    [ -z "$(ls -A -- "$work/results")" ]
-    cmp "$src/.git/index" "$work/special-checkpoint-index-before"
-    cmp "$work/staged-snapshot-original" "$work/snapshot"
-    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
-    rmdir -- "$work/results"
-    unset STAGED_ALLOCATION_FAIL
-    : > "$STAGED_PREFLIGHT_TRACE"
-    rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    # A nonzero allocator status is authoritative even if stdout names
+    # an existing directory. Never use or remove that unrelated directory.
+    export STAGED_ALLOCATION_OUTPUT="$work/allocation-unrelated"
+    mkdir -- "$STAGED_ALLOCATION_OUTPUT"
+    printf 'unrelated\n' > "$STAGED_ALLOCATION_OUTPUT/sentinel"
+    for STAGED_ALLOCATION_FAIL in yes partial; do
+        export STAGED_ALLOCATION_FAIL
+        reservation_invoke "$work/results" "$work/snapshot"
+        [ "$rc" -eq 9 ]
+        grep -Fxq STAGED_ALLOCATION_FAILURE "$work/stderr"
+        printf 'checkpoint\nresults\nhash\nreserve\nallocate\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+        [ "$(cat "$reservation_marker")" = allocation ]
+        [ -d "$work/results" ] && [ ! -L "$work/results" ]
+        [ -z "$(ls -A -- "$work/results")" ]
+        cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+        cmp "$work/staged-snapshot-original" "$work/snapshot"
+        for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+        rmdir -- "$work/results"
+        [ "$(cat "$STAGED_ALLOCATION_OUTPUT/sentinel")" = unrelated ]
+        [ "$(ls -A -- "$STAGED_ALLOCATION_OUTPUT")" = sentinel ]
+        : > "$STAGED_PREFLIGHT_TRACE"
+        rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    done
+    unset STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
     checkpoint_observed_control "$work/snapshot"
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
