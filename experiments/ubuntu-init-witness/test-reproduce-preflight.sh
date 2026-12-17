@@ -1182,6 +1182,29 @@ checkpoint_observed_control() {
     rm -rf -- "$work/results"
 }
 
+# A failed checkpoint hash must be refused even if stdout holds a valid digest.
+mkdir "$work/checkpoint-hash-bin"
+checkpoint_real_sha256sum=$(command -v sha256sum)
+cat > "$work/checkpoint-hash-bin/sha256sum" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 0 ]; then
+    printf 'hash called\n' > "$CHECKPOINT_HASH_MARKER"
+    if [ "$CHECKPOINT_HASH_MODE" = full ]; then
+        "$CHECKPOINT_REAL_SHA256SUM" || exit 8
+    fi
+    exit 9
+fi
+exec "$CHECKPOINT_REAL_SHA256SUM" "$@"
+SH
+chmod +x "$work/checkpoint-hash-bin/sha256sum"
+for hash_mode in empty full; do
+    rm -f -- "$work/checkpoint-hash-marker"
+    PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE="$hash_mode" CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$work/snapshot" 'Checkpoint digest could not be read'
+    grep -Fxq 'hash called' "$work/checkpoint-hash-marker"
+    checkpoint_observed_control "$work/snapshot"
+done
+printf 'PASS: two checkpoint hash failures and two same-path retries\n'
+
 # A FIFO checkpoint (including a symlink to it) must fail before hashing.
 # Bound the command so a regression cannot wait indefinitely for a writer.
 for kind in fifo alias; do
