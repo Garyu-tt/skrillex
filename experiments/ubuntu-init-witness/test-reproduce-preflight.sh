@@ -1396,6 +1396,7 @@ cat > "$work/guest-hash-bin/sha256sum" <<'SH'
 if [ "$#" -eq 2 ] && [ "$1" = -c ]; then
     case "$2" in
         */INPUT-SHA256SUMS)
+            if [ "$GUEST_HASH_MODE" = control ]; then exec "$GUEST_HASH_REAL" "$@"; fi
             if [ "$GUEST_HASH_MODE" = complete ]; then
                 "$GUEST_HASH_REAL" "$@" || exit $?
             fi
@@ -1406,12 +1407,24 @@ fi
 exec "$GUEST_HASH_REAL" "$@"
 SH
 chmod +x "$work/guest-hash-bin/sha256sum"
+# Instrument the next stage, including transient execution before refusal.
+guest_hash_awk=$(command -v awk)
+cat > "$work/guest-hash-bin/awk" <<'SH'
+#!/bin/sh
+case "${2-}" in
+    */evidence/CHECKPOINT-SHA256SUMS) printf 'checkpoint manifest read\n' >> "$GUEST_HASH_STAGE_MARKER";;
+esac
+exec "$GUEST_HASH_REAL_AWK" "$@"
+SH
+chmod +x "$work/guest-hash-bin/awk"
 for mode in silent complete; do
+    rm -f -- "$work/guest-hash-stage"
     cp "$src/.git/index" "$work/guest-hash-index"
     cp "$inputs/bzImage" "$work/guest-hash-kernel"
     cp "$inputs/initramfs.gz" "$work/guest-hash-initramfs"
-    PATH="$work/guest-hash-bin:$PATH" GUEST_HASH_MODE="$mode" GUEST_HASH_REAL="$guest_hash_real" LC_ALL=C reservation_invoke "$work/results"
+    PATH="$work/guest-hash-bin:$PATH" GUEST_HASH_MODE="$mode" GUEST_HASH_REAL="$guest_hash_real" GUEST_HASH_REAL_AWK="$guest_hash_awk" GUEST_HASH_STAGE_MARKER="$work/guest-hash-stage" LC_ALL=C reservation_invoke "$work/results"
     [ "$rc" -eq 3 ]
+    require_absent "$work/guest-hash-stage"
     grep -Fxq SYNTHETIC_GUEST_HASH_FAILURE "$work/stderr"
     grep -Fxq 'Input digest verification failed' "$work/stderr"
     if [ "$mode" = complete ]; then
@@ -1424,9 +1437,10 @@ for mode in silent complete; do
     cmp "$inputs/bzImage" "$work/guest-hash-kernel"
     cmp "$inputs/initramfs.gz" "$work/guest-hash-initramfs"
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
-    digest_control
+    PATH="$work/guest-hash-bin:$PATH" GUEST_HASH_MODE=control GUEST_HASH_REAL="$guest_hash_real" GUEST_HASH_REAL_AWK="$guest_hash_awk" GUEST_HASH_STAGE_MARKER="$work/guest-hash-stage" digest_control
+    [ "$(cat "$work/guest-hash-stage")" = 'checkpoint manifest read' ]
 done
-printf 'PASS: two guest hash command refusals and clean same-path retries\n'
+printf 'PASS: two guest hash command refusals before checkpoint reads and clean same-path retries\n'
 
 # A regular input (including an alias) must still match its pinned bytes.
 # Keep the same input/output paths for the retry after restoring the contents.
