@@ -1189,6 +1189,7 @@ cat > "$work/checkpoint-hash-bin/sha256sum" <<'SH'
 #!/bin/sh
 if [ "$#" -eq 0 ]; then
     printf 'hash called\n' >> "$CHECKPOINT_HASH_MARKER"
+    if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ]; then printf 'hash\n' >> "$STAGED_PREFLIGHT_TRACE"; fi
     if [ "$CHECKPOINT_HASH_MODE" = control ]; then exec "$CHECKPOINT_REAL_SHA256SUM"; fi
     if [ "$CHECKPOINT_HASH_MODE" = mismatch ]; then
         cat >/dev/null
@@ -1222,6 +1223,7 @@ cat > "$work/checkpoint-realpath-bin/realpath" <<'SH'
 #!/bin/sh
 if [ "$#" -eq 3 ] && [ "$1" = -e ] && [ "$2" = -- ]; then
     printf 'resolve called\n' >> "$CHECKPOINT_RESOLVE_MARKER"
+    if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ]; then printf 'checkpoint\n' >> "$STAGED_PREFLIGHT_TRACE"; fi
     case "$CHECKPOINT_RESOLVE_MODE" in
         empty) exit 9 ;;
         full) "$CHECKPOINT_REAL_REALPATH" "$@" || exit 8; exit 9 ;;
@@ -1255,6 +1257,7 @@ cat > "$work/results-realpath-bin/realpath" <<'SH'
 #!/bin/sh
 if [ "$#" -eq 3 ] && [ "$1" = -m ] && [ "$2" = -- ]; then
     printf 'resolve called\n' >> "$RESULTS_RESOLVE_MARKER"
+    if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ]; then printf 'results\n' >> "$STAGED_PREFLIGHT_TRACE"; fi
     case "$RESULTS_RESOLVE_MODE" in
         empty) exit 9 ;;
         full) "$CHECKPOINT_REAL_REALPATH" "$@" || exit 8; exit 9 ;;
@@ -1310,12 +1313,16 @@ chmod +x "$work/combined-realpath-bin/realpath"
     export CHECKPOINT_RESOLVE_MARKER="$work/checkpoint-resolve-marker" RESULTS_RESOLVE_MARKER="$work/results-resolve-marker"
     export CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" CHECKPOINT_HASH_MODE=control
     rm -f -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    export STAGED_PREFLIGHT_TRACE="$work/staged-preflight-trace"
+    : > "$STAGED_PREFLIGHT_TRACE"
     cp -- "$work/snapshot" "$work/staged-snapshot-original"
     export CHECKPOINT_RESOLVE_MODE=full RESULTS_RESOLVE_MODE=full
     checkpoint_observed_refusal "$work/snapshot" 'Checkpoint path could not be resolved'
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     cmp "$work/staged-snapshot-original" "$work/snapshot"
     require_absent "$RESULTS_RESOLVE_MARKER"
+    printf 'checkpoint\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    : > "$STAGED_PREFLIGHT_TRACE"
     require_absent "$CHECKPOINT_HASH_MARKER"
     rm -- "$CHECKPOINT_RESOLVE_MARKER"
     export CHECKPOINT_RESOLVE_MODE=control
@@ -1328,6 +1335,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
     require_absent "$reservation_marker"
     require_absent "$work/results"
     cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+    printf 'checkpoint\nresults\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    : > "$STAGED_PREFLIGHT_TRACE"
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER"
     cmp "$work/staged-snapshot-original" "$work/snapshot"
@@ -1336,6 +1345,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
+    printf 'checkpoint\nresults\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    : > "$STAGED_PREFLIGHT_TRACE"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     # Repair the hash utility itself, but refuse incorrect checkpoint bytes
     # even when both path resolvers and the digest command succeed.
@@ -1351,6 +1362,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     cmp "$work/staged-snapshot-incorrect" "$work/snapshot"
+    printf 'checkpoint\nresults\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    : > "$STAGED_PREFLIGHT_TRACE"
     cp -- "$work/staged-snapshot-original" "$work/snapshot"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     checkpoint_observed_control "$work/snapshot"
@@ -1358,6 +1371,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     cmp "$work/staged-snapshot-original" "$work/snapshot"
+    printf 'checkpoint\nresults\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    : > "$STAGED_PREFLIGHT_TRACE"
 )
 printf 'PASS: resolver and hash failure precedence, digest mismatch and staged same-path recovery\n'
 
