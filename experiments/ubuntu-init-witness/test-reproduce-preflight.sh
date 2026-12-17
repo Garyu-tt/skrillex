@@ -345,18 +345,24 @@ mkdir "$work/git-discovery-failure"
 cat > "$work/git-discovery-failure/git" <<'GIT'
 #!/bin/sh
 printf '%s\n' "$*" >> "$WITNESS_GIT_CALLS"
-if [ "${WITNESS_DISCOVERY_PARTIAL:-no}" = yes ]; then
-    printf 'GIT_DIR\nGIT_INDEX_FILE\n'
-fi
+case "${WITNESS_DISCOVERY_PARTIAL:-no}" in
+    yes) printf 'GIT_DIR\nGIT_INDEX_FILE\n';;
+    full) printf '%s\n' "$WITNESS_DISCOVERY_FULL";;
+esac
 exit 17
 GIT
 chmod +x "$work/git-discovery-failure/git"
 cp "$src/.git/index" "$work/discovery-index-before"
 : > "$work/discovery-calls"
-for partial in no yes; do
+# Even complete, otherwise valid discovery output must not override a failed exit.
+discovery_full=$(git rev-parse --local-env-vars)
+cp "$work/snapshot" "$work/discovery-snapshot-before"
+cp "$src/evidence/INPUT-SHA256SUMS" "$work/discovery-inputs-before"
+cp "$src/evidence/CHECKPOINT-SHA256SUMS" "$work/discovery-checkpoint-before"
+for partial in no yes full; do
     : > "$work/discovery-calls"
     rc=0
-    WITNESS_DISCOVERY_PARTIAL="$partial" PATH="$work/git-discovery-failure:$PATH" WITNESS_GIT_CALLS="$work/discovery-calls" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    WITNESS_DISCOVERY_PARTIAL="$partial" WITNESS_DISCOVERY_FULL="$discovery_full" PATH="$work/git-discovery-failure:$PATH" WITNESS_GIT_CALLS="$work/discovery-calls" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
     [ "$rc" -eq 4 ]
     grep -Fxq 'Source Git override list could not be read' "$work/stderr"
     [ "$(cat "$work/discovery-calls")" = 'rev-parse --local-env-vars' ]
@@ -364,10 +370,16 @@ for partial in no yes; do
     cmp "$src/.git/index" "$work/discovery-index-before"
     [ "$(cat "$src/tracked")" = original ]
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    cmp "$work/snapshot" "$work/discovery-snapshot-before"
+    cmp "$src/evidence/INPUT-SHA256SUMS" "$work/discovery-inputs-before"
+    cmp "$src/evidence/CHECKPOINT-SHA256SUMS" "$work/discovery-checkpoint-before"
     control
     cmp "$src/.git/index" "$work/discovery-index-before"
+    cmp "$work/snapshot" "$work/discovery-snapshot-before"
+    cmp "$src/evidence/INPUT-SHA256SUMS" "$work/discovery-inputs-before"
+    cmp "$src/evidence/CHECKPOINT-SHA256SUMS" "$work/discovery-checkpoint-before"
 done
-printf 'PASS: Git override discovery failure with empty or partial output and clean retries\n'
+printf 'PASS: Git override discovery failure with empty, partial or full output and clean retries\n'
 # Keep a fixed minimum contract as well as exercising the installed Git's list.
 local_git_vars=$(git rev-parse --local-env-vars)
 for required in GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_COUNT; do
