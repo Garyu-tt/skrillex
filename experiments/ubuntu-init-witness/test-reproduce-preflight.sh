@@ -1416,7 +1416,9 @@ chmod +x "$work/combined-realpath-bin/realpath"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
     ln -s -- "$work/allocation-loop" "$work/allocation-loop"
-    for allocation_case in yes partial alias dangling file loop; do
+    ln -- "$unrelated/sentinel" "$work/allocation-hardlink"
+    mkfifo "$work/allocation-fifo"
+    for allocation_case in yes partial alias dangling file loop hardlink fifo; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1431,6 +1433,12 @@ chmod +x "$work/combined-realpath-bin/realpath"
         elif [ "$allocation_case" = loop ]; then
             STAGED_ALLOCATION_FAIL=partial
             STAGED_ALLOCATION_OUTPUT=$work/allocation-loop
+        elif [ "$allocation_case" = hardlink ]; then
+            STAGED_ALLOCATION_FAIL=partial
+            STAGED_ALLOCATION_OUTPUT=$work/allocation-hardlink
+        elif [ "$allocation_case" = fifo ]; then
+            STAGED_ALLOCATION_FAIL=partial
+            STAGED_ALLOCATION_OUTPUT=$work/allocation-fifo
         fi
         export STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
         reservation_invoke "$work/results" "$work/snapshot"
@@ -1453,6 +1461,9 @@ chmod +x "$work/combined-realpath-bin/realpath"
         require_absent "$work/allocation-missing"
         [ -L "$work/allocation-loop" ]
         [ "$(readlink "$work/allocation-loop")" = "$work/allocation-loop" ]
+        [ "$work/allocation-hardlink" -ef "$unrelated/sentinel" ]
+        [ ! -L "$work/allocation-hardlink" ]
+        [ -p "$work/allocation-fifo" ] && [ ! -L "$work/allocation-fifo" ]
         : > "$STAGED_PREFLIGHT_TRACE"
         rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     done
@@ -1467,6 +1478,9 @@ chmod +x "$work/combined-realpath-bin/realpath"
     require_absent "$work/allocation-missing"
     [ -L "$work/allocation-loop" ]
     [ "$(readlink "$work/allocation-loop")" = "$work/allocation-loop" ]
+    [ "$work/allocation-hardlink" -ef "$unrelated/sentinel" ]
+    [ ! -L "$work/allocation-hardlink" ]
+    [ -p "$work/allocation-fifo" ] && [ ! -L "$work/allocation-fifo" ]
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
