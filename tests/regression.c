@@ -929,6 +929,43 @@ static void x87_sign_raw_status_fixture(void){
  image=NULL;size=0;fault=0;
 }
 
+/* A failed sign instruction cannot publish even a transient trace entry.
+ * Successful retry overwrites exactly the next slot, including ring wrap. */
+static void x87_sign_trace_ring_fixture(void){
+ uint8_t code[]={0x90,0xd9,0xe0};
+ const unsigned saved_flags[]={cflag,zflag,sflag,oflag,pflag,aflag,dflag};
+ const unsigned saved_steps=steps,saved_count=trace_count;
+ TraceEntry saved_ring[TRACE_LEN];memcpy(saved_ring,trace_ring,sizeof saved_ring);
+ image=code;base=0x400000;
+ for(unsigned op=0;op<2;op++)for(unsigned slot=0;slot<TRACE_LEN;slot++)
+ for(unsigned flags=0;flags<16;flags++){
+  const uint64_t negative=UINT64_C(0xbff0000000000000),positive=UINT64_C(0x3ff0000000000000);
+  uint64_t payload=0;
+  memcpy(&fp[0],&negative,sizeof negative);fp_top=0;fp_mask=1;fp_status=0x4300;fp_control=0x37f;
+  cflag=flags&1;zflag=(flags>>1)&1;sflag=(flags>>2)&1;oflag=(flags>>3)&1;
+  trace_count=TRACE_LEN+slot;steps=256;
+  for(unsigned j=0;j<TRACE_LEN;j++)trace_ring[j]=(TraceEntry){j,j+1,0x90,j&15};
+  TraceEntry before[TRACE_LEN];memcpy(before,trace_ring,sizeof before);
+  code[2]=(uint8_t)(0xe0+op);ip=base+1;size=2;fault=0;
+  assert(!step()&&fault&&ip==base+1);
+  assert(trace_count==TRACE_LEN+slot&&steps==256&&!memcmp(before,trace_ring,sizeof before));
+  memcpy(&payload,&fp[0],sizeof payload);assert(payload==negative&&fp_status==0x4300);
+  size=sizeof code;fault=0;
+  assert(step()&&!fault&&ip==base+3);
+  assert(trace_count==TRACE_LEN+slot+1&&steps==257);
+  const TraceEntry *entry=&trace_ring[slot];
+  assert(entry->from==base+1&&entry->to==base+3&&entry->op==0xd9&&entry->flags==flags);
+  for(unsigned j=0;j<TRACE_LEN;j++)if(j!=slot)
+   assert(!memcmp(&before[j],&trace_ring[j],sizeof before[j]));
+  memcpy(&payload,&fp[0],sizeof payload);assert(payload==positive&&fp_status==0x4100);
+ }
+ memcpy(trace_ring,saved_ring,sizeof saved_ring);trace_count=saved_count;steps=saved_steps;
+ cflag=saved_flags[0];zflag=saved_flags[1];sflag=saved_flags[2];oflag=saved_flags[3];
+ pflag=saved_flags[4];aflag=saved_flags[5];dflag=saved_flags[6];
+ memset(fp,0,sizeof fp);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
+ image=NULL;size=0;fault=0;
+}
+
 static void x87_fidiv_memory_fixture(void){
  uint8_t code[12];image=code;base=0x400000;size=sizeof code;
  const int32_t divisors[]={-32768,-2,-1,0,1,2,32767,INT32_MIN,INT32_MAX};
@@ -996,4 +1033,4 @@ static void x87_control_restart_fixture(void){
  free(stack);image=stack=NULL;size=0;fault=0;
  memset(fp,0,sizeof fp);memset(r,0,sizeof r);fp_top=fp_mask=fp_status=0;fp_control=0x37f;
 }
-int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_control_restart_fixture();x87_sign_fixture();x87_sign_status_sparse_fixture();x87_sign_raw_status_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
+int main(void){setvbuf(stdout,NULL,_IONBF,0);assert(test());x87_control_restart_fixture();x87_sign_fixture();x87_sign_status_sparse_fixture();x87_sign_raw_status_fixture();x87_sign_trace_ring_fixture();x87_fidiv_memory_fixture();rotate_full_width_fixture();carry_alu8_matrix();dynamic_import_fixture();instruction_fixture();aad_fixture();aad_radix_matrix();xadd_fixture();cmpxchg_fixture();muldiv_fixture();double_shift_fixture();cmpxchg8b_fixture();tsc_fixture();user_window_fixture();file_fixture();d3d_fixture();direct_branch_fetch_fixture();popfd_fault_fixture();pushfd_fault_fixture();rep_lods_restart_fixture();rep_scas_restart_fixture();puts("Synthetic x86, imports, window, file and D3D9 reference fixtures: PASS");return 0;}
