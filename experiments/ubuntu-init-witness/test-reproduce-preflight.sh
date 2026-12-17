@@ -547,13 +547,21 @@ for result_dir in "$src" "$src/forbidden-output" "$work/source-alias/forbidden-o
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     [ ! -e "$src/forbidden-output" ]
     [ ! -e "$src/build.log" ]
-    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    [ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     [ "$(cat "$src/tracked")" = original ]
     # A fresh sibling with the same path prefix is allowed.
+    cp "$src/.git/index" "$work/source-results-control-index-before"
     reservation_invoke "$src-results"
     [ "$(cat "$reservation_marker")" = allocation ]
-    [ "$rc" -ne 0 ]
+    [ "$rc" -eq 2 ]
     grep -Fxq PREFLIGHT_REACHED_MAKE "$src-results/build.log"
+    require_absent "$src-results/replay.log"
+    require_absent "$src-results/serial.log"
+    require_absent "$src-results/RESULT-SHA256SUMS"
+    cmp "$src/.git/index" "$work/source-results-control-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    [ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    [ "$(cat "$src/tracked")" = original ]
     rm -rf -- "$src-results"
 done
 [ -L "$work/source-alias" ]
