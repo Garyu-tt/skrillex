@@ -212,6 +212,11 @@ trap - 0
     trap 'exit 1' HUP INT TERM
     sha256sum build.log serial.log replay.log > "$manifest"
     mv -T -- "$manifest" RESULT-SHA256SUMS
+    # A zero exit status alone does not establish that publication happened.
+    if [ -e "$manifest" ] || [ -L "$manifest" ] || [ ! -f RESULT-SHA256SUMS ] || [ -L RESULT-SHA256SUMS ]; then
+        echo 'Result manifest publication did not complete' >&2
+        exit 1
+    fi
     # The temporary name no longer exists after successful publication.
     trap - 0
 )
