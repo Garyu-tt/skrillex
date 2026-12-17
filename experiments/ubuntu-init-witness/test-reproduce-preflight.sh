@@ -2855,12 +2855,16 @@ printf 'PASS: thirty-four rejected synthetic replays (including twenty-five mani
     cp "$source/replay-fixture.sh" "$source/replay-alias/linux-replay"
     # A stat failure must not be trusted even when stdout contains the expected count.
     mkdir "$lifecycle/stat-bin"
-    printf '%s\n' '#!/bin/sh' 'printf "1\n"' 'exit 9' > "$lifecycle/stat-bin/stat"
+    cat > "$lifecycle/stat-bin/stat" <<'SH'
+#!/bin/sh
+printf '%s\n' "${ARTIFACT_STAT_COUNT-1}"
+exit "${ARTIFACT_STAT_RC-9}"
+SH
     chmod +x "$lifecycle/stat-bin/stat"
-    for artifact in missing nonexec directory fifo missing-interpreter dangling linked-executable hardlinked-executable empty-executable stat-error directory-alias recovery; do
+    for artifact in missing nonexec directory fifo missing-interpreter dangling linked-executable hardlinked-executable empty-executable stat-error stat-empty stat-multiple stat-malformed directory-alias recovery; do
         printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
         case "$artifact" in
-            nonexec|stat-error|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
+            nonexec|stat-error|stat-empty|stat-multiple|stat-malformed|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
             directory) printf '\t%s\n' '@mkdir "$@"' >> "$source/Makefile";;
             fifo) printf '\t%s\n' '@mkfifo "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
             empty-executable) printf '\t%s\n' '@touch "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
@@ -2870,7 +2874,7 @@ printf 'PASS: thirty-four rejected synthetic replays (including twenty-five mani
             hardlinked-executable) printf '\t%s\n' '@ln replay-fixture.sh "$@"' >> "$source/Makefile";;
             directory-alias) printf '\t%s\n' '@rmdir "$(BUILD_DIR)"' '@ln -s replay-alias "$(BUILD_DIR)"' >> "$source/Makefile";;
         esac
-        if [ "$artifact" = recovery ] || [ "$artifact" = stat-error ]; then printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile"; fi
+        if [ "$artifact" = recovery ] || [ "${artifact#stat-}" != "$artifact" ]; then printf '\t%s\n' '@chmod +x "$@"' >> "$source/Makefile"; fi
         git -C "$source" add .
         git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m "artifact-$artifact"
         fixture_pin=$(git -C "$source" rev-parse HEAD)
@@ -2891,7 +2895,12 @@ printf 'PASS: thirty-four rejected synthetic replays (including twenty-five mani
         cmp "$source/.git/index" "$lifecycle/artifact-index-before"
         rc=0
         (
-            if [ "$artifact" = stat-error ]; then export PATH="$lifecycle/stat-bin:$PATH"; fi
+            case "$artifact" in
+                stat-error) export PATH="$lifecycle/stat-bin:$PATH";;
+                stat-empty) export ARTIFACT_STAT_COUNT='' ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
+                stat-multiple) export ARTIFACT_STAT_COUNT=2 ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
+                stat-malformed) export ARTIFACT_STAT_COUNT=1x ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
+            esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         cmp "$source/.git/index" "$lifecycle/artifact-index-before"
@@ -2924,7 +2933,7 @@ printf 'PASS: thirty-four rejected synthetic replays (including twenty-five mani
                 if [ "$artifact" = linked-executable ]; then
                     grep -Fxq 'Replay build artifact must not be a symbolic link' "$result/replay.log"
                 fi
-                if [ "$artifact" = hardlinked-executable ] || [ "$artifact" = stat-error ]; then
+                if [ "$artifact" = hardlinked-executable ] || [ "${artifact#stat-}" != "$artifact" ]; then
                     grep -Fxq 'Replay build artifact must have exactly one hard link' "$result/replay.log"
                     [ "$(stat -c %h -- "$source/replay-fixture.sh")" = 1 ]
                 fi
@@ -2933,4 +2942,4 @@ printf 'PASS: thirty-four rejected synthetic replays (including twenty-five mani
         esac
     done
 )
-printf 'PASS: thirteen build-error refusals, eleven unusable artifact refusals and seven successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals, fourteen unusable artifact refusals and seven successful synthetic controls\n'
