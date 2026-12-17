@@ -1856,11 +1856,25 @@ printf 'PASS: twelve rejected synthetic replays (including four manifest failure
         fixture_pin=$(git -C "$source" rev-parse HEAD)
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
         result=$lifecycle/artifact-$artifact
+        # Ensure stale stat metadata is observable even if the tracked replay
+        # script is unchanged across artifact outcomes.
+        touch -t 200101010000 "$source/replay-fixture.sh"
+        git -C "$source" update-index --refresh
+        touch -t 200001010000 "$source/replay-fixture.sh"
+        cp "$source/.git/index" "$lifecycle/artifact-index-before"
+        cp "$lifecycle/artifact-index-before" "$lifecycle/artifact-index-refresh-control"
+        GIT_INDEX_FILE="$lifecycle/artifact-index-refresh-control" git -C "$source" update-index --refresh
+        if cmp -s "$lifecycle/artifact-index-before" "$lifecycle/artifact-index-refresh-control"; then
+            echo 'Artifact lifecycle fixture failed to create stale index metadata' >&2
+            exit 1
+        fi
+        cmp "$source/.git/index" "$lifecycle/artifact-index-before"
         rc=0
         (
             if [ "$artifact" = stat-error ]; then export PATH="$lifecycle/stat-bin:$PATH"; fi
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        cmp "$source/.git/index" "$lifecycle/artifact-index-before"
         grep -Fxq SYNTHETIC_ARTIFACT_BUILD "$result/build.log"
         # Git status does not detect an empty leaked build directory.
         for leftover in "$source"/.witness-build.*; do
