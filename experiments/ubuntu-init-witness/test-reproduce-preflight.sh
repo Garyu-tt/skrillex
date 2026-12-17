@@ -2286,6 +2286,9 @@ SH
     cat > "$lifecycle/mktemp-bin/mktemp" <<'SH'
 #!/bin/sh
 if [ "$#" -eq 1 ] && [ "$1" = .RESULT-SHA256SUMS.XXXXXXXX ]; then
+    if [ "${MANIFEST_MKTEMP_PARTIAL-}" = 1 ]; then
+        printf '%s\n' "$MANIFEST_SENTINEL"
+    fi
     echo SYNTHETIC_MANIFEST_MKTEMP_FAILURE >&2
     exit 9
 fi
@@ -2324,7 +2327,9 @@ fi
 exec "$REAL_RM" "$@"
 SH
     chmod +x "$lifecycle/rm-bin/rm"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error mktemp-error mv-error cleanup-error success-no-cleanup success; do
+    printf 'keep\000bytes\n\n' > "$lifecycle/manifest-sentinel"
+    cp "$lifecycle/manifest-sentinel" "$lifecycle/manifest-sentinel-before"
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error mktemp-error mktemp-partial-error mv-error cleanup-error success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2335,7 +2340,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|mktemp-error|mv-error|cleanup-error|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|mktemp-error|mktemp-partial-error|mv-error|cleanup-error|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2359,6 +2364,7 @@ SH
             case "$outcome" in
                 hash-error) export PATH="$lifecycle/hash-bin:$PATH";;
                 hash-full-error) export FULL_MANIFEST_HASH=1 PATH="$lifecycle/hash-bin:$PATH";;
+                mktemp-partial-error) export MANIFEST_MKTEMP_PARTIAL=1 MANIFEST_SENTINEL="$lifecycle/manifest-sentinel" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-error) export PATH="$lifecycle/mktemp-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" PATH="$lifecycle/rm-bin:$PATH";;
@@ -2367,6 +2373,7 @@ SH
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
         cmp "$source/.git/index" "$lifecycle/index-before"
+        cmp "$lifecycle/manifest-sentinel" "$lifecycle/manifest-sentinel-before"
         for temp_manifest in "$result"/.RESULT-SHA256SUMS.*; do
             require_absent "$temp_manifest"
         done
@@ -2393,18 +2400,18 @@ SH
                 [ -f "$lifecycle/cleanup-marker" ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 grep -Fxq SYNTHETIC_BUILD_CLEANUP_FAILURE "$lifecycle/stderr";;
-            mktemp-error|mv-error)
+            mktemp-error|mktemp-partial-error|mv-error)
                 [ "$rc" -eq 9 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 case "$outcome" in
-                    mktemp-error) grep -Fxq SYNTHETIC_MANIFEST_MKTEMP_FAILURE "$lifecycle/stderr";;
+                    mktemp-error|mktemp-partial-error) grep -Fxq SYNTHETIC_MANIFEST_MKTEMP_FAILURE "$lifecycle/stderr";;
                     mv-error) grep -Fxq SYNTHETIC_MANIFEST_MV_FAILURE "$lifecycle/stderr";;
                 esac;;
             success|success-no-cleanup) [ "$rc" -eq 0 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
         esac
     done
 )
-printf 'PASS: twelve rejected synthetic replays (including four manifest failures and one cleanup failure) and two successful controls\n'
+printf 'PASS: thirteen rejected synthetic replays (including five manifest failures and one cleanup failure) and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
