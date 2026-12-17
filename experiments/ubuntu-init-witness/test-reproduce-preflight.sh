@@ -1675,6 +1675,8 @@ SH
         git -C "$source" -c user.name=Fixture -c user.email=fixture@example.invalid commit -q --allow-empty -m "$outcome"
         fixture_pin=$(git -C "$source" rev-parse HEAD)
         sed "s/aa5d3d7818b006df47593e1ffb6346739e8af259/$fixture_pin/" "$here/reproduce-init.sh" > "$lifecycle/reproduce.sh"
+        # Preserve the caller index byte-for-byte, including on late failures.
+        cp "$source/.git/index" "$lifecycle/index-before"
         result=$lifecycle/$outcome
         rc=0
         (
@@ -1688,6 +1690,7 @@ SH
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
+        cmp "$source/.git/index" "$lifecycle/index-before"
         for temp_manifest in "$result"/.RESULT-SHA256SUMS.*; do
             require_absent "$temp_manifest"
         done
