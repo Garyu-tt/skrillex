@@ -1215,6 +1215,29 @@ for hash_mode in empty full mismatch; do
 done
 printf 'PASS: two checkpoint hash failures, one digest mismatch and three same-path retries\n'
 
+# Missing direct and dangling checkpoint paths must not reach the hash stage.
+for kind in direct dangling; do
+    target=$work/hash-missing-target-$kind
+    checkpoint=$target
+    if [ "$kind" = dangling ]; then
+        checkpoint=$work/hash-missing-alias
+        ln -s "$target" "$checkpoint"
+    fi
+    rm -f -- "$work/checkpoint-hash-marker"
+    PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint path could not be resolved'
+    require_absent "$work/checkpoint-hash-marker"
+    require_absent "$target"
+    cp -- "$work/snapshot" "$target"
+    PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
+    [ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+    cmp "$work/snapshot" "$target"
+    if [ "$kind" = dangling ]; then
+        [ -L "$checkpoint" ]
+        [ "$(readlink "$checkpoint")" = "$target" ]
+    fi
+done
+printf 'PASS: two missing checkpoint refusals before hashing and two repaired controls\n'
+
 # A FIFO checkpoint (including a symlink to it) must fail before hashing.
 # Bound the command so a regression cannot wait indefinitely for a writer.
 for kind in fifo alias; do
