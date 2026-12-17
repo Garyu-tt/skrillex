@@ -2554,7 +2554,15 @@ SH
     cat > "$lifecycle/stat-bin/stat" <<'SH'
 #!/bin/sh
 if [ "$#" -eq 4 ] && [ "$1" = -c ] && [ "$2" = %h ] && [ "$3" = -- ]; then
-    case "$4" in .RESULT-SHA256SUMS.*) echo SYNTHETIC_MANIFEST_STAT_FAILURE >&2; exit 9;; esac
+    case "$4" in .RESULT-SHA256SUMS.*)
+        echo SYNTHETIC_MANIFEST_STAT_FAILURE >&2
+        case "${MANIFEST_STAT_MODE-}" in
+            valid-output-failure) printf '1\n'; exit 9;;
+            malformed) printf '1 1\n'; exit 0;;
+            empty) exit 0;;
+            *) exit 9;;
+        esac;;
+    esac
 fi
 exec "$REAL_STAT" "$@"
 SH
@@ -2589,7 +2597,7 @@ SH
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
     : > "$lifecycle/empty-manifest"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error mv-error mv-noop cleanup-error cleanup-noop success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error stat-valid-output-failure stat-malformed stat-empty mv-error mv-noop cleanup-error cleanup-noop success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2600,7 +2608,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|mv-error|mv-noop|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|stat-valid-output-failure|stat-malformed|stat-empty|mv-error|mv-noop|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2630,7 +2638,7 @@ SH
                 mktemp-foreign) export FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-suffix) export BAD_MANIFEST_SUFFIX=1 PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path) export BAD_MANIFEST_TYPE="${outcome#mktemp-}" FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" EMPTY_MANIFEST_PATH="$lifecycle/empty-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
-                stat-error) export PATH="$lifecycle/stat-bin:$PATH";;
+                stat-error|stat-valid-output-failure|stat-malformed|stat-empty) export MANIFEST_STAT_MODE="${outcome#stat-}" PATH="$lifecycle/stat-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 mv-noop) export MANIFEST_MV_NOOP=1 PATH="$lifecycle/mv-bin:$PATH";;
                 cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" PATH="$lifecycle/rm-bin:$PATH";;
@@ -2646,7 +2654,7 @@ SH
                 [ ! -s "$temp_manifest" ]
                 continue
             fi
-            if [ "$outcome" = stat-error ] && [ -f "$temp_manifest" ]; then
+            if [ "${outcome#stat-}" != "$outcome" ] && [ -f "$temp_manifest" ]; then
                 require_manifest_file "$temp_manifest"
                 [ ! -s "$temp_manifest" ]
                 continue
@@ -2702,7 +2710,7 @@ SH
                 require_manifest_file "$result/.RESULT-SHA256SUMS.abcd-123"
                 [ ! -s "$result/.RESULT-SHA256SUMS.abcd-123" ]
                 grep -Fxq 'Result manifest allocator returned an invalid path' "$lifecycle/stderr";;
-            stat-error)
+            stat-error|stat-valid-output-failure|stat-malformed|stat-empty)
                 [ "$rc" -eq 1 ]
                 grep -Fxq SYNTHETIC_MANIFEST_STAT_FAILURE "$lifecycle/stderr"
                 grep -Fxq 'Result manifest allocator did not return a singly linked file' "$lifecycle/stderr"
@@ -2745,7 +2753,7 @@ SH
         esac
     done
 )
-printf 'PASS: thirty rejected synthetic replays (including twenty-one manifest failures and two cleanup failures) and two successful controls\n'
+printf 'PASS: thirty-three rejected synthetic replays (including twenty-four manifest failures and two cleanup failures) and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
