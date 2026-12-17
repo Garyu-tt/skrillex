@@ -1,6 +1,9 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "linux_direct16_session.h"
 #include "linux_direct_cache_mmu.h"
+#ifndef SKR_LINUX_DIRECT16_VIRT
+#include "linux_direct_sha256.h"
+#endif
 #include "skrillex/linux_direct16_boot.h"
 #include "skrillex/linux_direct16_report.h"
 #include "skrillex/linux_bzimage.h"
@@ -57,21 +60,28 @@ static int attach_drive(Ld16Drive *drive, SkrMachine *machine, SkrX64Pic8259 *pi
     skr_virtio_mmio_connect_irq(&drive->mmio, drive_irq, drive);
     return 1;
 }
+#elif !defined(SKR_LINUX_DIRECT16_VIRT)
+struct SkrLd16Storage;
+#endif
 
+#ifdef SKR_LINUX_DIRECT16_VIRT
+/* The isolated virt launcher has no external manifest provider. */
 unsigned ld16_run_guest(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
                         const SkrLinuxDirect16BackingView *views, size_t count,
                         Console *c, SkrLinuxDirect16Report *report) {
-    return ld16_run_guest_storage(runtime, in, views, count, c, report, NULL);
+#else
+static int matches_sha256(const uint8_t *data, size_t size, const uint8_t expected[32]) {
+    uint32_t words[8];
+    sha256(data, size, words);
+    for (unsigned i = 0; i < 8; ++i)
+        if (words[i] != be32(expected + 4 * i)) return 0;
+    return 1;
 }
 
-unsigned ld16_run_guest_storage(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
-                                const SkrLinuxDirect16BackingView *views, size_t count,
-                                Console *c, SkrLinuxDirect16Report *report,
-                                SkrLd16Storage *storage) {
-#else
-unsigned ld16_run_guest(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
-                        const SkrLinuxDirect16BackingView *views, size_t count,
-                        Console *c, SkrLinuxDirect16Report *report) {
+static unsigned run_session(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
+                            const SkrLinuxDirect16BackingView *views, size_t count,
+                            Console *c, SkrLinuxDirect16Report *report,
+                            struct SkrLd16Storage *storage, const Ld16InputManifest *manifest) {
 #endif
     if (!in || !views || !c || !c->words || !c->serial || !report ||
         count != in->ram_count) return BAD_INPUT;
@@ -84,7 +94,7 @@ unsigned ld16_run_guest(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
         in->storage_generation, (uintptr_t)in->storage_service,
         in->storage_service_reservation_size))) return BAD_INPUT;
 #else
-    if (service) return BAD_INPUT;
+    if (service || storage) return BAD_INPUT;
 #endif
 #endif
     const SkrLinuxDirect16PhysicalRange arena = {
@@ -95,8 +105,19 @@ unsigned ld16_run_guest(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
     SkrMachine machine = {0};
     SkrLinuxBzImage image;
     volatile uint32_t *m = c->words;
-    m[LAYOUT_STATUS] = skr_linux_direct16_build_layout(runtime,
+    const uint32_t layout_status = skr_linux_direct16_build_layout(runtime,
         in, &arena, 1, &layout);
+#ifndef SKR_LINUX_DIRECT16_VIRT
+    /* Validate the layout and reservations first. Check the actual staged
+     * bytes before initialising the report or clearing any guest bank. */
+    if (manifest) {
+        if (layout_status || layout.ram_count != count) return BAD_LAYOUT;
+        if (!matches_sha256(in->kernel, in->kernel_size, manifest->kernel) ||
+            !matches_sha256(in->initramfs, in->initramfs_size, manifest->initramfs))
+            return BAD_INPUT;
+    }
+#endif
+    m[LAYOUT_STATUS] = layout_status;
     if (m[LAYOUT_STATUS] || layout.ram_count != count ||
         !skr_linux_direct16_report_init(report, in, &layout, 0)) return BAD_LAYOUT;
 #define LD16_ARGS "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init"
@@ -149,3 +170,29 @@ unsigned ld16_run_guest(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
     return !execution.accounting_fault && execution.status == SKR_X64_RUN_HALTED
         ? TERMINAL : BAD_GUEST;
 }
+
+#ifndef SKR_LINUX_DIRECT16_VIRT
+unsigned ld16_run_guest(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
+                        const SkrLinuxDirect16BackingView *views, size_t count,
+                        Console *c, SkrLinuxDirect16Report *report) {
+    return run_session(runtime, in, views, count, c, report, NULL, NULL);
+}
+
+/* Only an independent caller can supply a trusted input manifest. */
+unsigned ld16_run_guest_verified(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
+                                 const SkrLinuxDirect16BackingView *views, size_t count,
+                                 Console *c, SkrLinuxDirect16Report *report,
+                                 const Ld16InputManifest *manifest) {
+    if (!manifest) return BAD_INPUT;
+    return run_session(runtime, in, views, count, c, report, NULL, manifest);
+}
+#endif
+
+#ifdef SKR_LINUX_DIRECT16_STORAGE
+unsigned ld16_run_guest_storage(uintptr_t runtime, const SkrLinuxDirect16Inputs *in,
+                                const SkrLinuxDirect16BackingView *views, size_t count,
+                                Console *c, SkrLinuxDirect16Report *report,
+                                SkrLd16Storage *storage) {
+    return run_session(runtime, in, views, count, c, report, storage, NULL);
+}
+#endif

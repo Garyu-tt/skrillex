@@ -22,6 +22,20 @@ typedef struct {
     uint8_t *serial;
 } Console;
 
+#ifndef SKR_LINUX_DIRECT16_VIRT
+/* Trusted caller data, independent of the ABI2 page and its lease digest.
+ * The owner must keep the manifest and staged bytes immutable throughout
+ * verification and population. Each digest is in standard SHA-256 byte order. */
+typedef struct {
+    uint8_t kernel[32];
+    uint8_t initramfs[32];
+} Ld16InputManifest;
+
+unsigned ld16_run_guest_verified(uintptr_t runtime, const SkrLinuxDirect16Inputs *inputs,
+                                 const SkrLinuxDirect16BackingView *views, size_t count,
+                                 Console *console, SkrLinuxDirect16Report *report,
+                                 const Ld16InputManifest *manifest);
+#endif
 
 /* The optional provider is supplied by the platform. The virt image has
  * no storage owner and must keep rejecting storage service descriptors. */

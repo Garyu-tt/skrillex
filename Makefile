@@ -70,7 +70,7 @@ LINUX_DIRECT_COMMON_SOURCES = source/linux_direct_runtime_abi.c $(LINUX_BZIMAGE)
 	source/block_cache.c source/x64_lift.c source/x64_run.c source/machine.c source/x64_mmu.c \
 	source/x64_lapic.c source/x64_interrupt.c source/x64_syscall.c source/x64_cpuid.c
 LINUX_DIRECT_LEGACY_SOURCES = source/linux_direct.c $(LINUX_DIRECT_COMMON_SOURCES)
-LINUX_DIRECT_PLATFORM_SOURCES = source/linux_direct_platform.c $(LINUX_DIRECT_COMMON_SOURCES)
+LINUX_DIRECT_PLATFORM_SOURCES = source/linux_direct_platform.c source/linux_direct_sha256.h $(LINUX_DIRECT_COMMON_SOURCES)
 LINUX_DIRECT16_ABI_SOURCES = source/linux_direct16_abi.c
 LINUX_DIRECT16_LAYOUT_SOURCES = source/linux_direct16_layout.c $(LINUX_BZIMAGE) $(MACHINE)
 LINUX_DIRECT16_SOURCES = source/linux_direct16_boot.c $(LINUX_DIRECT16_ABI_SOURCES) $(LINUX_DIRECT16_LAYOUT_SOURCES)
@@ -226,7 +226,7 @@ $(BUILD_DIR)/aarch64/ld16-fixed-replay: tools/linux/replay.c tools/linux/replay_
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static \
 		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
 
-LD16_SESSION = tests/ld16_native_session.c tools/exoboot/linux_direct16_session.c \
+LD16_SESSION = tests/ld16_native_session.c tools/exoboot/linux_direct16_session.c source/linux_direct_sha256.h \
 		tools/exoboot/linux_direct16_session.h tools/linux/replay_system.c tools/linux/replay_system.h \
 		tools/linux/replay_clock.h tools/linux/replay_budget.h $(LINUX_DIRECT16_SOURCES) \
 		source/linux_direct16_report.c $(X64_LEGACY_IRQ) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG) \

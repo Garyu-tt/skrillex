@@ -11,6 +11,7 @@
 
 enum { PREFIX = 32768 };
 static ReplayExecution observed;
+static unsigned entries;
 static void (*publish)(void *, uint64_t, uint64_t, uint64_t);
 
 static void trace(void *context, uint64_t retired, uint64_t calls, uint64_t rip) {
@@ -25,6 +26,7 @@ int __real_replay_execute(SkrMachine *, ReplayDevices *, const ReplayConfig *, R
  * the real entry point, instruction retirement, interrupts and call cap. */
 int __wrap_replay_execute(SkrMachine *m, ReplayDevices *d,
                           const ReplayConfig *config, ReplayExecution *out) {
+    ++entries;
     assert(config->profile16 && config->mode == SKR_X64_RUN_NATIVE);
     assert(config->budget == SKR_LINUX_REPLAY_MAX_RETIRED && config->budget > PREFIX);
     assert(config->max_calls == SKR_LINUX_REPLAY_MAX_CALLS);
@@ -56,7 +58,10 @@ static void load_exact(const char *path, uint8_t *buffer, size_t bytes) {
 }
 
 int main(int argc, char **argv) {
-    if (argc != 4) return 2;
+    if (argc != 5) return 2;
+    Ld16InputManifest manifest;
+    _Static_assert(sizeof manifest == 64, "expected two consecutive SHA-256 digests");
+    load_exact(argv[4], (uint8_t *)&manifest, sizeof manifest);
     const uintptr_t base = UINT64_C(0xb0200000);
     const size_t bytes = SKR_LINUX_DIRECT16_INSTALLER_BYTES;
     uint8_t *runtime = reserve(base, SKR_LINUX_DIRECT16_RUNTIME_BYTES);
@@ -80,11 +85,36 @@ int main(int argc, char **argv) {
     load_exact(argv[2], kernel, in.kernel_size);
     load_exact(argv[3], initrd, in.initramfs_size);
     assert(mprotect(kernel, 0x2000000, PROT_READ) == 0);
-    assert(mprotect(initrd, 0x200000, PROT_READ) == 0);
     const SkrLinuxDirect16BackingView view = {(uintptr_t)ram, ram, bytes};
     Console console = {(volatile uint32_t *)page, page + SERIAL_OFFSET};
     SkrLinuxDirect16Report report = {0};
-    unsigned stage = ld16_run_guest(base, &in, &view, 1, &console, &report);
+
+    /* Change one byte after file checks and ABI2 decode, without changing
+     * addresses, lengths or CRCs. Even a transient bank write must fault. */
+    uint8_t original_page[SKR_LINUX_DIRECT16_MAILBOX_BYTES];
+    console.words[LAYOUT_STATUS] = UINT32_MAX;
+    memcpy(original_page, page, sizeof original_page);
+    assert(mprotect(page, sizeof original_page, PROT_READ) == 0);
+    ram[bytes - 1] = 0xa5;
+    assert(mprotect(ram, bytes, PROT_READ) == 0);
+    initrd[in.initramfs_size - 1] ^= 1;
+    assert(mprotect(initrd, 0x200000, PROT_READ) == 0);
+    assert(ld16_run_guest_verified(base, &in, &view, 1, &console, &report, &manifest) == BAD_INPUT);
+    assert(!entries && ram[bytes - 1] == 0xa5 && !memcmp(page, original_page, sizeof original_page));
+    assert(mprotect(initrd, 0x200000, PROT_READ | PROT_WRITE) == 0);
+    initrd[in.initramfs_size - 1] ^= 1;
+    assert(mprotect(initrd, 0x200000, PROT_READ) == 0);
+    Ld16InputManifest wrong = manifest;
+    wrong.kernel[0] ^= 1;
+    assert(ld16_run_guest_verified(base, &in, &view, 1, &console, &report, &wrong) == BAD_INPUT);
+    assert(ld16_run_guest_verified(base, &in, &view, 1, &console, &report, NULL) == BAD_INPUT);
+    assert(!entries && ram[bytes - 1] == 0xa5 && !memcmp(page, original_page, sizeof original_page));
+    fprintf(stderr, "staged integrity: rejected before bank clear and guest entry\n");
+
+    assert(mprotect(ram, bytes, PROT_READ | PROT_WRITE) == 0);
+    assert(mprotect(page, sizeof original_page, PROT_READ | PROT_WRITE) == 0);
+    unsigned stage = ld16_run_guest_verified(base, &in, &view, 1, &console, &report, &manifest);
+    assert(entries == 1 && !ram[bytes - 1]);
     const uint32_t *r = report.words;
     fprintf(stderr, "hosted-abi2 stage=%u layout=%u status=%u retired=%" PRIu64
             " calls=%" PRIu64 " rip=%016" PRIx64 " initrd=%08x\n",

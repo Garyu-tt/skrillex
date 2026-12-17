@@ -115,9 +115,19 @@ python3 -B tests/linux_direct16_input_session.py "$d" "$producer" "$kernel" "$in
 ```
 
 The script checks the two SHA-256 values and the complete external
-mailbox fixture. The Linux userspace process reserves private anonymous
-mappings at the fixture addresses, refuses a different mapping, and makes
-the inputs read-only. The ordinary session decodes a single 1536 MiB bank
+mailbox fixture. It also passes the two digests from
+`docs/linux-replay-inputs.sha256` to the A57 test independently of the
+input files and ABI2 mailbox. The verified entry checks the actual staged
+bytes after layout validation and before clearing guest RAM. Its caller
+must own the views and keep both inputs immutable through population.
+The ABI2 lease digest retains its original meaning.
+
+The Linux userspace test reserves private anonymous mappings at the fixture
+addresses and refuses a different mapping. It flips one byte in its private
+initramfs copy, makes the inputs and guest bank read-only, and checks for
+rejection without changing the mailbox or entering the runner. It also tests
+an incorrect expected kernel digest and a missing manifest. With the original
+bytes restored and the input pages still protected, the session uses a single 1536 MiB bank
 starting at 4 GiB, populates it and enters Fixed128. A link wrapper in
 this test alone stops execution after 32768 instructions and records the
 progress intervals. The comparison covers three progress records, the
