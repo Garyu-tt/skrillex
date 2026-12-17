@@ -1291,13 +1291,25 @@ PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_re
 require_absent "$work/checkpoint-hash-marker"
 require_absent "$target"
 [ -L "$checkpoint" ] && [ -L "$relative_root/inner/hop" ]
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$relative_root/inner/hop" && printf .)" = "$(printf '../data/%s\n.' "$relative_name")" ]
+# A resolved path with incorrect bytes must still be refused, exactly once.
+printf 'wrong checkpoint\n' > "$target"
+cp -- "$target" "$work/relative-wrong-before"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint digest mismatch'
+[ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+cmp "$work/relative-wrong-before" "$target"
+[ -L "$checkpoint" ] && [ -L "$relative_root/inner/hop" ]
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$relative_root/inner/hop" && printf .)" = "$(printf '../data/%s\n.' "$relative_name")" ]
+rm -f -- "$work/checkpoint-hash-marker"
 cp -- "$work/snapshot" "$target"
 PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
 [ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
 cmp "$work/snapshot" "$target"
 [ "$(readlink "$checkpoint")" = inner/hop ]
 [ "$(readlink "$relative_root/inner/hop" && printf .)" = "$(printf '../data/%s\n.' "$relative_name")" ]
-printf 'PASS: relative checkpoint chain and newline target repair\n'
+printf 'PASS: relative checkpoint chain, missing and wrong digest refusal, newline target repair\n'
 
 # Directory checkpoint aliases must fail before output creation and preserve the target.
 for kind in direct chain; do
