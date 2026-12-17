@@ -1031,6 +1031,31 @@ for kind in missing directory fifo; do
 done
 printf 'PASS: three missing/special file refusals and three clean retries\n'
 
+# Prove both early refusal and the identical-path retry reach the allocation
+# boundary without relying on the later cleanup to hide transient builds.
+checkpoint_observed_refusal() {
+    cp "$src/.git/index" "$work/special-checkpoint-index-before"
+    reservation_invoke "$work/results" "$1"
+    [ "$rc" -eq 3 ]
+    grep -Fxq "$2" "$work/stderr"
+    require_absent "$reservation_marker"
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+}
+checkpoint_observed_control() {
+    reservation_invoke "$work/results" "$1"
+    [ "$(cat "$reservation_marker")" = allocation ]
+    [ "$rc" -eq 2 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+    require_absent "$work/results/replay.log"
+    require_absent "$work/results/serial.log"
+    require_absent "$work/results/RESULT-SHA256SUMS"
+    cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rm -rf -- "$work/results"
+}
+
 # A FIFO checkpoint (including a symlink to it) must fail before hashing.
 # Bound the command so a regression cannot wait indefinitely for a writer.
 for kind in fifo alias; do
@@ -1041,15 +1066,11 @@ for kind in fifo alias; do
         checkpoint=$work/checkpoint-fifo-alias-path
         ln -s "$target" "$checkpoint"
     fi
-    rc=0
-    timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$checkpoint" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
-    [ "$rc" -eq 3 ]
-    [ ! -e "$work/results" ]
-    grep -Fxq 'Checkpoint must be a regular file' "$work/stderr"
+    checkpoint_observed_refusal "$checkpoint" 'Checkpoint must be a regular file'
     [ -p "$target" ]
     rm -- "$target"
     cp -- "$work/snapshot" "$target"
-    control "$checkpoint"
+    checkpoint_observed_control "$checkpoint"
     cmp "$work/snapshot" "$target"
     if [ "$kind" = alias ]; then
         [ -L "$checkpoint" ]
@@ -1061,16 +1082,12 @@ printf 'PASS: two FIFO checkpoint refusals and two identical-argument retries\n'
 # A self-referential checkpoint link must also refuse with the stable status.
 checkpoint=$work/checkpoint-loop
 ln -s "$checkpoint" "$checkpoint"
-rc=0
-timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$checkpoint" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
-[ "$rc" -eq 3 ]
-grep -Fxq 'Checkpoint path could not be resolved' "$work/stderr"
-[ ! -e "$work/results" ]
+checkpoint_observed_refusal "$checkpoint" 'Checkpoint path could not be resolved'
 [ -L "$checkpoint" ]
 [ "$(readlink "$checkpoint")" = "$checkpoint" ]
 rm -- "$checkpoint"
 ln -s "$work/snapshot" "$checkpoint"
-control "$checkpoint"
+checkpoint_observed_control "$checkpoint"
 [ -L "$checkpoint" ]
 [ "$(readlink "$checkpoint")" = "$work/snapshot" ]
 printf 'PASS: checkpoint symlink loop refusal and identical-argument retry\n'
@@ -1087,16 +1104,13 @@ for kind in direct chain; do
         checkpoint=$work/checkpoint-dir-chain
         ln -s "$alias" "$checkpoint"
     fi
-    invoke "$src" "$checkpoint"
-    [ "$rc" -eq 3 ]
-    [ ! -e "$work/results" ]
-    grep -Fxq 'Checkpoint must be a regular file' "$work/stderr"
+    checkpoint_observed_refusal "$checkpoint" 'Checkpoint must be a regular file'
     [ "$(cat "$target/sentinel")" = keep ]
     [ "$(readlink "$alias")" = "$target" ]
     rm -- "$target/sentinel"
     rmdir "$target"
     cp -- "$work/snapshot" "$target"
-    control "$checkpoint"
+    checkpoint_observed_control "$checkpoint"
     cmp "$work/snapshot" "$target"
     [ "$(readlink "$alias")" = "$target" ]
     if [ "$kind" = chain ]; then
