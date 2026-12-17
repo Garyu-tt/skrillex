@@ -1,0 +1,163 @@
+{
+    "directory":  "C:\\Users\\mIrbI\\Documents\\Exoboot-Skrillex-Handoff\\B130-20261217-213655\\worktree-snapshot",
+    "repos":  22,
+    "verified_files":  2968,
+    "verified_bytes":  1044571429,
+    "skipped":  0,
+    "rows":  [
+                 {
+                     "repo":  "exoboot",
+                     "head":  "46b741f4f51efd6525c22e1aa53caa2538a34815",
+                     "files":  2,
+                     "bytes":  14102,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-1431-audit",
+                     "head":  "960b0d103d497f8ee797968ed5957a1d43396cae",
+                     "files":  4,
+                     "bytes":  2339431,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-1439",
+                     "head":  "5cfc7e6e53951bf038c8899be8976b6c8f4067d2",
+                     "files":  275,
+                     "bytes":  85557669,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-81-dword-and",
+                     "head":  "179d76282a8905aaec5f785c04afe9bcaab8cd73",
+                     "files":  136,
+                     "bytes":  50641418,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-d0-shr-one",
+                     "head":  "9c63a3921cf63a7f221f8a23eb61e13a5513ae30",
+                     "files":  136,
+                     "bytes":  50498079,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-dword-or-imm32",
+                     "head":  "fda927b621848363afd7923d86592bfd4622c12a",
+                     "files":  143,
+                     "bytes":  51564591,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-exodus",
+                     "head":  "0df159ac71fd90e3a88581de5e3a6ceb4fe497a2",
+                     "files":  353,
+                     "bytes":  124121148,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-group2-d1",
+                     "head":  "a6b717851bc89b2c32aae8f427238ea1298bb235",
+                     "files":  5,
+                     "bytes":  9351456,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-gs-byte-cmpxchg",
+                     "head":  "c6ebebdcf85bfec5464209a11489bea424d73e65",
+                     "files":  143,
+                     "bytes":  55860607,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-gs-dword-or",
+                     "head":  "9932d460361ce890580d4174054ecc1b7c1cd0c8",
+                     "files":  143,
+                     "bytes":  60458502,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-gs-qword-add",
+                     "head":  "0d3cdeddf6ac2336f38764ced7470bf5d2800903",
+                     "files":  137,
+                     "bytes":  50859400,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-locked-bts-imm",
+                     "head":  "e14434ddc8875c3db68a5c18a92716c5a6cbb4ab",
+                     "files":  3,
+                     "bytes":  656816,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-locked-qword-add-imm32",
+                     "head":  "f0746cae7a994626cefad011e08ea746966393f6",
+                     "files":  148,
+                     "bytes":  51253021,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-long-cold",
+                     "head":  "c159253cc66d4608d23c566c96b55d58b92c21af",
+                     "files":  156,
+                     "bytes":  61733475,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-media-descriptor",
+                     "head":  "de7b98dda7fe8f3424fa78e5d919c1fce2df5a95",
+                     "files":  133,
+                     "bytes":  42378810,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-memory-bsr32",
+                     "head":  "a5b3e5f52d75aa2aec87764aee914ca1abc3ef92",
+                     "files":  284,
+                     "bytes":  101666274,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-platform-binary-gate",
+                     "head":  "b2c3679d124a88580b80bf7f8c24caf9e90614c6",
+                     "files":  136,
+                     "bytes":  41267280,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-profile16-abi2",
+                     "head":  "b2c3679d124a88580b80bf7f8c24caf9e90614c6",
+                     "files":  24,
+                     "bytes":  2107104,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-register-bswap",
+                     "head":  "f093e44719b71d30598eb320fb07a75b350f35ec",
+                     "files":  164,
+                     "bytes":  53554947,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-runtime-platform",
+                     "head":  "4f5d7dba0f5dd5f9679f1a369c7d1d01dc4c6460",
+                     "files":  294,
+                     "bytes":  78603433,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-word-sar-one",
+                     "head":  "9beccf47583d6d1e1d9839d9f38491cc538bd331",
+                     "files":  143,
+                     "bytes":  60705978,
+                     "skipped":  0
+                 },
+                 {
+                     "repo":  "skrillex-word83-and",
+                     "head":  "29211f652feda37ec12d84e77f5d43f70e1475e2",
+                     "files":  6,
+                     "bytes":  9377888,
+                     "skipped":  0
+                 }
+             ]
+}

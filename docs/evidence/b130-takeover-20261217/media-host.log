@@ -1,0 +1,16 @@
+$ make -j1 BUILD_DIR=build/takeover-media CFLAGS=-O2 -std=c11 -Wall -Wextra -Werror -DNDEBUG build/takeover-media/exoboot-machine-draft
+mkdir -p "build/takeover-media"
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -DNDEBUG -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG tests/exoboot_machine_draft_regression.c  -o "build/takeover-media/exoboot-machine-draft"
+
+$ build/takeover-media/exoboot-machine-draft
+Machine drafts v1/v2: PASS; valid=6 invalid=51 (v1=19 v2=32) opaque=4 path-rejections=216 resource-cases=67650
+
+$ gcc -Iinclude -std=c11 -O1 -g -Wall -Wextra -Werror -Wpedantic -UNDEBUG -fsanitize=address,undefined -fno-omit-frame-pointer tests/exoboot_machine_draft_regression.c -o build/takeover-media/media-sanitized
+
+$ build/takeover-media/media-sanitized
+==22==LeakSanitizer has encountered a fatal error.
+==22==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1
+==22==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)
+
+$ ASAN_OPTIONS=detect_leaks=0:halt_on_error=1 UBSAN_OPTIONS=halt_on_error=1 build/takeover-media/media-sanitized
+Machine drafts v1/v2: PASS; valid=6 invalid=51 (v1=19 v2=32) opaque=4 path-rejections=216 resource-cases=67650

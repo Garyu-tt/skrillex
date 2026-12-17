@@ -1,0 +1,9 @@
+mkdir -p "build/takeover-aarch64/aarch64"
+/usr/bin/aarch64-linux-gnu-gcc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG -static \
+	tests/linux_direct16_abi_regression.c source/linux_direct16_abi.c  -o "build/takeover-aarch64/aarch64/linux-direct16-abi"
+/usr/bin/aarch64-linux-gnu-gcc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG -static \
+	tests/linux_direct16_layout_regression.c source/linux_direct16_boot.c source/linux_direct16_abi.c source/linux_direct16_layout.c source/linux_bzimage.c source/machine.c source/virtio_mmio.c source/virtio_block.c source/virtio_split.c  -o "build/takeover-aarch64/aarch64/linux-direct16-layout"
+qemu-aarch64 "build/takeover-aarch64/aarch64/linux-direct16-abi"
+profile16 ABI2 little-endian codec, CRC and immutable refusal: PASS
+qemu-aarch64 "build/takeover-aarch64/aarch64/linux-direct16-layout"
+profile16 1.5/3 GiB scatter layout, E820 and four-PD plan: PASS

@@ -1,0 +1,275 @@
+--- b130/skrillex-exodus/tools/linux/replay.c
++++ snapshot/skrillex-exodus/tools/linux/replay.c
+@@ -7,7 +7,7 @@
+ #include "skrillex/x64_pit8254.h"
+ #include "skrillex/x64_uart16550.h"
+ #include "replay_budget.h"
+-#include "replay_system.h"
++#include "replay_clock.h"
+ #include "replay_disk.h"
+ #include "replay_profile16.h"
+ #include "skrillex/linux_direct16.h"
+@@ -66,22 +66,22 @@
+     return (uint32_t)p[0] | (uint32_t)p[1] << 8 |
+            (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24;
+ }
+-static int transmit(void *context, uint8_t byte) {
+-    (void)context;
+-    return fputc(byte, stdout) != EOF && !fflush(stdout);
+-}
+-
+-static void show_progress(void *context, uint64_t total, uint64_t calls, uint64_t rip) {
+-    (void)context;
+-    fprintf(stderr, "progress retired=%" PRIu64 " calls=%" PRIu64
+-                    " rip=%016" PRIx64 "\n", total, calls, rip);
++typedef struct ReplayDevices {
++    SkrX64Uart16550 uart;
++    uint8_t tx;
++    uint32_t pci_address;
++    SkrX64Pic8259 pic;
++    SkrX64Pit8254 pit;
++    SkrX64Rtc rtc;
++} ReplayDevices;
++static void com1_irq(void *context, unsigned level) {
++    (void)skr_x64_pic8259_set_irq(context, SKR_X64_UART16550_COM1_IRQ, level);
+ }
+ 
+ /* Opt-in stdin. Leave a pending byte in the host until the guest has
+  * consumed RBR. Neither EOF nor an idle host console stalls guest time. */
+-static int receive_input(SkrX64Uart16550 *uart, void *opaque) {
+-    int *active = opaque;
+-    if (!*active || uart->rx_ready || (uart->mcr & SKR_X64_UART16550_LOOP)) return 1;
++static int receive_input(SkrX64Uart16550 *uart, int *active) {
++    if (!*active || uart->rx_ready) return 1;
+     struct pollfd input = {.fd = STDIN_FILENO, .events = POLLIN};
+     int ready = poll(&input, 1, 0);
+     if (ready < 0) return errno == EINTR;
+@@ -94,14 +94,49 @@
+     return skr_x64_uart16550_receive(uart, byte);
+ }
+ 
++static SkrMachineStatus ports(void *opaque, uint16_t port, unsigned width,
++                              unsigned write, uint32_t *value) {
++    ReplayDevices *s = opaque;
++    SkrMachineStatus device = skr_x64_pic8259_port_io(&s->pic, port, width, write, value);
++    if (device != SKR_MACHINE_UNMAPPED) return device;
++    device = skr_x64_pit8254_port_io(&s->pit, port, width, write, value);
++    if (device != SKR_MACHINE_UNMAPPED) return device;
++    device = skr_x64_rtc_port_io(&s->rtc, port, width, write, value);
++    if (device != SKR_MACHINE_UNMAPPED) return device;
++    /* PCI configuration mechanism #1: an empty bus, no fabricated devices.
++       The address latch is readable; absent functions return all ones.
++       Only aligned, architecturally sized accesses to this window work. */
++    if (port == 0xcf8 && width == 4) {
++        if (write) s->pci_address = *value & UINT32_C(0x80fffffc);
++        else *value = s->pci_address;
++        return SKR_MACHINE_OK;
++    }
++    if ((s->pci_address & UINT32_C(0x80000000)) && port >= 0xcfc && port <= 0xcff &&
++        (width == 1 || width == 2 || width == 4) &&
++        !(port & (width - 1)) && (unsigned)port + width <= 0xd00) {
++        if (!write) *value = UINT32_MAX >> (32 - width * 8);
++        return SKR_MACHINE_OK;
++    }
++    if (width != 1) return SKR_MACHINE_DEVICE_FAULT;
++    /* The legacy byte output delay is ordered by the synchronous bus. */
++    if (port == 0xed && write) return SKR_MACHINE_OK;
++    if (port == 0x80) {
++        if (!write) *value = 0;
++        return SKR_MACHINE_OK;
++    }
++    device = skr_x64_uart16550_port_io(&s->uart, port, width, write, value);
++    if (device == SKR_MACHINE_UNMAPPED) return SKR_MACHINE_DEVICE_FAULT;
++    if (device == SKR_MACHINE_OK && s->uart.tx_length) {
++        s->uart.tx_length = 0;
++        if (fputc(s->tx, stdout) == EOF || fflush(stdout)) return SKR_MACHINE_DEVICE_FAULT;
++    }
++    return device;
++}
++static int canonical(uint64_t address) {
++    return address <= UINT64_C(0x00007fffffffffff) ||
++           address >= UINT64_C(0xffff800000000000);
++}
+ int main(int argc, char **argv) {
+-#ifdef SKR_LD16_HOST_MEASURE
+-    /* Dedicated hosted reference measurement. The call ceiling and
+-     * maximum slice size set an independent, finite upper bound. */
+-    const uint64_t retired_limit = SKR_LINUX_REPLAY_MAX_CALLS * SKR_LINUX_REPLAY_SLICE;
+-#else
+-    const uint64_t retired_limit = SKR_LINUX_REPLAY_MAX_RETIRED;
+-#endif
+     uint64_t mib, budget, max_calls = SKR_LINUX_REPLAY_MAX_CALLS;
+     uint64_t progress_interval = 0;
+     int seen_max_calls = 0, seen_progress = 0, invalid_option = 0;
+@@ -113,7 +148,7 @@
+     if (argc < 6 || argc > 13 || sizeof(size_t) < 8 ||
+         !number(argv[3], &mib) ||
+         mib < 32 || mib > 3072 || !number(argv[4], &budget) ||
+-        !budget || budget > retired_limit ||
++        !budget || budget > SKR_LINUX_REPLAY_MAX_RETIRED ||
+         (strcmp(argv[5], "reference") && strcmp(argv[5], "native")))
+         invalid_option = 1;
+     for (int i = 6; !invalid_option && i < argc; ++i) {
+@@ -156,11 +191,6 @@
+     }
+     if (!invalid_option && (profile16 ? ((mib != 1536 && mib != 3072) || !strcmp(argv[2], "-"))
+                                       : mib > 1024)) invalid_option = 1;
+-#ifdef SKR_LD16_HOST_MEASURE
+-    if (!invalid_option && (!profile16 || strcmp(argv[5], "reference") ||
+-        serial_input || custom || disk_path || media_path))
+-        invalid_option = 1;
+-#endif
+     if (invalid_option) {
+         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
+                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
+@@ -168,10 +198,6 @@
+         return 2;
+     }
+     const size_t ram_size = (size_t)mib * MIB;
+-#ifdef SKR_LD16_HOST_MEASURE
+-    fprintf(stderr, "host-measurement-only budget=%" PRIu64 " max-calls=%" PRIu64 "\n",
+-            budget, max_calls);
+-#endif
+     size_t kernel_size = 0, initrd_size = 0;
+     uint8_t *kernel = read_input(argv[1], &kernel_size, 128u * MIB);
+     uint8_t *initrd = strcmp(argv[2], "-") ?
+@@ -271,8 +297,17 @@
+         if (skr_machine_map_ram(&machine, 0, ram, ram_size,
+                 SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE) != SKR_MACHINE_OK) goto done;
+     }
+-    ReplayDevices serial;
+-    if (!replay_devices_init(&serial, transmit, NULL)) goto done;
++    SkrX64Lapic lapic = {0};
++    ReplayDevices serial = {0};
++    skr_x64_pic8259_init(&serial.pic);
++    if (!skr_x64_uart16550_init(&serial.uart, &serial.tx, 1)) goto done;
++    serial.uart.msr = 0xb0;
++    skr_x64_uart16550_connect_irq(&serial.uart, com1_irq, &serial.pic);
++    skr_x64_pit8254_init(&serial.pit);
++    skr_x64_rtc_init(&serial.rtc);
++    skr_x64_rtc_advance(&serial.rtc, &serial.pic, 0);
++    const SkrX64InterruptSource interrupt_source = skr_x64_pic8259_source(&serial.pic);
++    if (skr_x64_lapic_map(&lapic, &machine, SKR_X64_LAPIC_BASE) != SKR_MACHINE_OK) goto done;
+     if (media_path) {
+         if (!replay_media_attach(&media, &machine, &serial.pic, media_path)) {
+             perror("Cannot attach read-only media");
+@@ -295,32 +330,81 @@
+         fprintf(stderr, "virtio-blk mode=%s bytes=%" PRIu64 "%s\n",
+                 writable ? "rw" : "ro", disk.block.size, REPLAY_DISK_CMDLINE);
+     }
+-    const ReplayConfig config = {
+-        .entry = load + (info.entry_offset - info.protected_offset),
+-        .budget = budget, .max_calls = max_calls, .interval = progress_interval,
+-        .mode = !strcmp(argv[5], "native") ? SKR_X64_RUN_NATIVE : SKR_X64_RUN_REFERENCE,
+-        .profile16 = profile16, .receive = receive_input, .context = &serial_input,
+-        .progress = show_progress
++    const SkrX64MmuConfig paging = {
++        .cr3 = profile16 ? SKR_LINUX_DIRECT16_PML4 : TABLE,
++        .physical_address_bits = 36, .write_protect = 1,
++        .nx_enabled = 1, .cr4 = SKR_X64_CR4_PAE | SKR_X64_CR4_PSE
+     };
+-    ReplayExecution execution;
+-    if (!replay_execute(&machine, &serial, &config, &execution)) {
+-        fprintf(stderr, "Runner setup or COM1 input failed\n");
+-        goto done;
+-    }
+-    const SkrX64SystemState state = execution.state;
+-    const SkrX64RunResult result = execution.result;
+-    const SkrLinuxReplayIdle idle = execution.idle;
+-    const uint64_t total = execution.retired, calls = execution.calls;
+-    const int accounting_fault = execution.accounting_fault;
+-    const SkrX64RunStatus status = execution.status;
++    const SkrX64SystemConfig system = {
++        .idt = {.cs = 16, .ss = 24, .gdtr_base = profile16 ? SKR_LINUX_DIRECT16_GDT : GDT,
++                .gdtr_limit = 31, .gdtr_loaded = 1},
++        .lapic = &lapic, .port_io = ports, .port_io_context = &serial,
++        .interrupt_source = &interrupt_source
++    };
++    SkrX64SystemState state = {
++        .registers = {[4] = profile16 ? SKR_LINUX_DIRECT16_STACK : STACK,
++                      [6] = profile16 ? SKR_LINUX_DIRECT16_BOOT_PARAMS : BOOT},
++        .rip = load + (info.entry_offset - info.protected_offset),
++        .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED,
++        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
++    };
++    const SkrX64RunMode mode = !strcmp(argv[5], "native") ? SKR_X64_RUN_NATIVE : SKR_X64_RUN_REFERENCE;
++    uint64_t total = 0;
++    SkrX64RunStatus status = SKR_X64_RUN_INVALID_PC;
++    SkrX64RunResult result = {0};
++    /* Long REP operations yield after an internal iteration quantum, possibly
++       without retiring an instruction. Resume their committed restart state.
++       Independently bound runner calls and canonical-half transitions. */
++    uint64_t calls = 0, previous_progress = 0;
++    SkrLinuxReplayIdle idle = {0};
++    unsigned transitions = 0;
++    int accounting_fault = 0;
++    for (; calls < max_calls && total < budget;) {
++        const uint64_t old_rip = state.rip, old_count = state.registers[1];
++        const uint64_t start = old_rip >> 63 ? UINT64_C(0xffff800000000000) : 0;
++        if (!canonical(old_rip)) break;
++        if (!receive_input(&serial.uart, &serial_input)) {
++            fprintf(stderr, "COM1 input failed\n");
++            goto done;
++        }
++        ++calls;
++        const uint64_t slice = budget - total < SKR_LINUX_REPLAY_SLICE ?
++                               budget - total : SKR_LINUX_REPLAY_SLICE;
++        status = skr_x64_run_system(&machine, &paging, &system, start,
++                    (size_t)(UINT64_C(1) << 47), &state, (size_t)slice, mode, &result);
++        if (!skr_linux_replay_commit_slice(&serial.pit, &serial.pic, &total,
++                                           budget, slice, &result)) {
++            accounting_fault = 1;
++            break;
++        }
++        skr_x64_rtc_advance(&serial.rtc, &serial.pic, result.instructions);
++        if (skr_linux_replay_progress_due(previous_progress, total,
++                                          progress_interval)) {
++            fprintf(stderr, "progress retired=%" PRIu64 " calls=%" PRIu64
++                            " rip=%016" PRIx64 "\n",
++                    total, calls, state.rip);
++            previous_progress = total;
++        }
++        if (status == SKR_X64_RUN_HALTED && calls < max_calls && total < budget &&
++            skr_linux_replay_wake(&serial.pit, &serial.pic, &state, &idle, &serial.rtc))
++            continue;
++        if (status == SKR_X64_RUN_BUDGET_EXHAUSTED && total < budget) {
++            if (result.instructions ||
++                (state.rip == old_rip && state.registers[1] < old_count))
++                continue;
++            break; /* No demonstrated progress; do not spin. */
++        }
++        if (status == SKR_X64_RUN_INVALID_PC && canonical(state.rip) &&
++            ((state.rip >> 63) != (start >> 63)) && result.instructions &&
++            ++transitions <= 64) continue;
++        break;
++    }
+     fprintf(stderr, "stop=%s rip=%016" PRIx64 " retired=%" PRIu64
+                     " opcode=%x memory=%016" PRIx64 " port=%04x calls=%" PRIu64 " rcx=%016" PRIx64 "\n",
+             accounting_fault ? "runner accounting fault" :
+             skr_x64_run_status_name(status), state.rip, total, result.stop_opcode,
+             result.memory_address, (unsigned)result.port_io_port, calls, state.registers[1]);
+-    if (idle.uart_wakes)
+-        fprintf(stderr, "hlt uart-wakes=%" PRIu64 "\n", idle.uart_wakes);
+-    if (idle.pending_wakes || idle.pit_wakes || idle.rtc_wakes || idle.uart_wakes)
++    if (idle.pending_wakes || idle.pit_wakes || idle.rtc_wakes)
+         fprintf(stderr, "hlt pending-wakes=%" PRIu64 " pit-wakes=%" PRIu64
+                         " rtc-wakes=%" PRIu64 " idle-ticks=%" PRIu64 "\n",
+                 idle.pending_wakes, idle.pit_wakes, idle.rtc_wakes, idle.ticks);
+@@ -330,7 +414,7 @@
+     /* Read diagnostic bytes through the final guest page tables, without
+        setting A/D bits or invoking MMIO. Never guess bytes from the file. */
+     if (!accounting_fault && status == SKR_X64_RUN_UNSUPPORTED_GUEST) {
+-        SkrX64MmuConfig active = replay_paging(profile16);
++        SkrX64MmuConfig active = paging;
+         if (state.cr3_loaded) active.cr3 = state.cr3;
+         if (state.cr4_loaded) active.cr4 = state.cr4;
+         if (state.mmu_controls_loaded) {
+@@ -338,7 +422,7 @@
+             active.write_protect = state.write_protect;
+             active.cr0_extra_flags = state.cr0_extra_flags;
+         }
+-        unsigned cpl = (state.segments_loaded ? state.cs : 16u) & 3u;
++        unsigned cpl = (state.segments_loaded ? state.cs : system.idt.cs) & 3u;
+         fprintf(stderr, "guest-bytes=");
+         for (unsigned i = 0; i < 15 && state.rip <= UINT64_MAX - i; ++i) {
+             SkrX64MmuResult probe;

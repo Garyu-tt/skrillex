@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "source_commit": "bd4a2ba92ef358ca22da9ab3ef870e7dd706552d",
+  "started_utc": "2026-12-17T20:06:24Z",
+  "scope": "host_and_aarch64_build_only",
+  "physical_device_access": false,
+  "steps": [
+    {
+      "name": "aarch64-abi",
+      "argv": [
+        "make",
+        "-j1",
+        "CROSS_CC=/usr/bin/aarch64-linux-gnu-gcc",
+        "CROSS_NM=/usr/bin/aarch64-linux-gnu-nm",
+        "CROSS_OBJCOPY=/usr/bin/aarch64-linux-gnu-objcopy",
+        "CROSS_READELF=/usr/bin/aarch64-linux-gnu-readelf",
+        "BUILD_DIR=build/takeover-aarch64",
+        "check-linux-direct16-aarch64"
+      ],
+      "exit_code": 0,
+      "seconds": 4.084
+    },
+    {
+      "name": "build-1",
+      "argv": [
+        "make",
+        "-j1",
+        "CROSS_CC=/usr/bin/aarch64-linux-gnu-gcc",
+        "CROSS_NM=/usr/bin/aarch64-linux-gnu-nm",
+        "CROSS_OBJCOPY=/usr/bin/aarch64-linux-gnu-objcopy",
+        "CROSS_READELF=/usr/bin/aarch64-linux-gnu-readelf",
+        "BUILD_DIR=build/takeover-repro-1",
+        "linux-direct16-runtime",
+        "linux-direct16-receiver",
+        "check-linux-direct16-startup"
+      ],
+      "exit_code": 0,
+      "seconds": 16.543
+    },
+    {
+      "name": "build-2",
+      "argv": [
+        "make",
+        "-j1",
+        "CROSS_CC=/usr/bin/aarch64-linux-gnu-gcc",
+        "CROSS_NM=/usr/bin/aarch64-linux-gnu-nm",
+        "CROSS_OBJCOPY=/usr/bin/aarch64-linux-gnu-objcopy",
+        "CROSS_READELF=/usr/bin/aarch64-linux-gnu-readelf",
+        "BUILD_DIR=build/takeover-repro-2",
+        "linux-direct16-runtime",
+        "linux-direct16-receiver",
+        "check-linux-direct16-startup"
+      ],
+      "exit_code": 0,
+      "seconds": 15.336
+    }
+  ],
+  "tools": {
+    "make": "GNU Make 4.4.1",
+    "aarch64-linux-gnu-gcc": "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "aarch64-linux-gnu-nm": "GNU nm (GNU Binutils for Ubuntu) 2.46",
+    "aarch64-linux-gnu-objcopy": "GNU objcopy (GNU Binutils for Ubuntu) 2.46",
+    "aarch64-linux-gnu-readelf": "GNU readelf (GNU Binutils for Ubuntu) 2.46",
+    "qemu-aarch64": "qemu-aarch64 version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu4.3)",
+    "python3": "Python 3.14.4"
+  },
+  "artifacts": {
+    "profile16-virt/linux-direct16-a57-virt.bin": {
+      "bytes": 2097152,
+      "sha256": "881690fb11e8ff9cc87b666be7ea00d49643875122fa0e64fe417619aab397ed",
+      "second_sha256": "881690fb11e8ff9cc87b666be7ea00d49643875122fa0e64fe417619aab397ed",
+      "identical": true
+    },
+    "profile16-virt/linux-direct16-a57-virt.elf": {
+      "bytes": 280896,
+      "sha256": "e201efaa71d1e59d465e4c6b785cd27a66a4b66c79a5a4c7056c3d1e46413ed6",
+      "second_sha256": "e201efaa71d1e59d465e4c6b785cd27a66a4b66c79a5a4c7056c3d1e46413ed6",
+      "identical": true
+    },
+    "profile16-receiver/linux-direct16-a57-receiver.o": {
+      "bytes": 251216,
+      "sha256": "bd82fee43dbd2759c8088b8815901d6fd54bf60a464b99ac47f7089cb43d522e",
+      "second_sha256": "bd82fee43dbd2759c8088b8815901d6fd54bf60a464b99ac47f7089cb43d522e",
+      "identical": true
+    }
+  },
+  "status": "PASS_BUILD_ONLY",
+  "finished_utc": "2026-12-17T20:07:00Z"
+}
