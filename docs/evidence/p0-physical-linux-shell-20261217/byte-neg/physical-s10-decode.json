@@ -1,0 +1,36 @@
+{
+  "kernel_version": "6.12.117",
+  "rip": "ffffffff8103e63b",
+  "symbol": "alloc_workqueue+0x29b",
+  "instruction": "41f6dc",
+  "operation": "NEG R12B (REX.B, F6 /3, ModR/M register)",
+  "disassembly": "\n/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/vmlinux:     file format elf64-x86-64\n\n\nDisassembly of section .text:\n\nffffffff8103e628 <alloc_workqueue+0x288>:\nffffffff8103e628:\t80 e2 01             \tand    dl,0x1\nffffffff8103e62b:\t48 c7 c0 e0 b4 63 81 \tmov    rax,0xffffffff8163b4e0\nffffffff8103e632:\t74 07                \tje     ffffffff8103e63b <alloc_workqueue+0x29b>\nffffffff8103e634:\t48 c7 c0 00 bb 63 81 \tmov    rax,0xffffffff8163bb00\nffffffff8103e63b:\t41 f6 dc             \tneg    r12b\nffffffff8103e63e:\t48 8b 3d 1b 82 70 00 \tmov    rdi,QWORD PTR [rip+0x70821b]        # ffffffff81746860 <pwq_cache>\nffffffff8103e645:\tbe c0 0c 00 00       \tmov    esi,0xcc0\nffffffff8103e64a:\t48 19 d2             \tsbb    rdx,rdx\nffffffff8103e64d:\t81 e2 10 03 00 00    \tand    edx,0x310\nffffffff8103e653:\t4c 8d 24 10          \tlea    r12,[rax+rdx*1]\nffffffff8103e657:\t41 8b 54 24 04       \tmov    edx,DWORD PTR [r12+0x4]\n",
+  "objdump_command": [
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "-d",
+    "-Mintel",
+    "--start-address=0xffffffff8103e628",
+    "--stop-address=0xffffffff8103e65c",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/vmlinux"
+  ],
+  "kernel_sha256": "5e43f34f7364836e86267b5510000188c989d9117b08acf325db2f5ac85e7db7",
+  "vmlinux_sha256": "7aa8ea8008c66211b06e9ce4db5b6a105974ee8c6a381efe0794005c5c199a06",
+  "System_map_sha256": "410a83b3993ccf05196bba137b98ea15bd3af760f8656f16e420d99ee84b3f1f",
+  "config_sha256": "2950548ec391eadca3bfcc1cb25df50b94761264289ed6203427626b63b5bc81",
+  "pin_provenance": "../minimal-kernel and ../apic-base/physical-s9-decode.json; unchanged physical kernel",
+  "physical": {
+    "sample": "10",
+    "runtime_source": "c2c98e2b7d0ba53b1006cce78bd037617da3ca23",
+    "runtime_sha256": "161c6495b655e98ba56b01036d3ccd7cbcbcee05dbd4fc3cea61445d9b4c140c",
+    "runtime_bytes": 926768,
+    "raw_archive": "p0-build-transfer/sample-10.tgz",
+    "archive_bytes": 2600,
+    "archive_sha256": "2e1bc82ed99c5ddec1466e51e57648afa62b3bbb344dd67cd663326a236f29ef",
+    "retired": 20384135,
+    "calls": 4519,
+    "native_syncs": 602239,
+    "raw_status": 3,
+    "elapsed_seconds": 17.99,
+    "r12b_value_recorded": false
+  }
+}

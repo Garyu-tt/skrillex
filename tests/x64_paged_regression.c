@@ -6020,6 +6020,174 @@ static void verify_system_word_inc_dec(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+/* Sample10: alloc_workqueue+0x29b in the pinned Linux6.12.117 kernel,
+ * 41 F6 DC (NEG R12B). The physical input byte was not recorded. */
+static void verify_system_byte_negate(SkrX64RunMode mode) {
+    const uint64_t rip = UINT64_C(0xffffffff8103e63b);
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED |
+                           SKR_X64_INTERRUPT_RFLAGS_IF | UINT64_C(0x400);
+    Fixture fixture;
+    init_fixture(&fixture);
+    for (unsigned level = 0; level < 3; ++level)
+        put_entry(&fixture, level, rip,
+                  (TABLE_PA + (level + 1) * PAGE) | PTE_PRESENT | PTE_WRITE);
+    put_entry(&fixture, 3, rip, CODE_PA0 | PTE_PRESENT);
+    uint8_t *code = fixture.code[0] + (rip & (PAGE - 1));
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    const struct { uint8_t rex, raw; unsigned reg, shift; } registers[] = {
+        {0x41, 4, 12, 0}, /* First assertion is the exact physical witness. */
+        {0, 0, 0, 0}, {0, 4, 0, 8}, {0, 5, 1, 8}, {0, 6, 2, 8}, {0, 7, 3, 8},
+        {0x40, 4, 4, 0}, {0x40, 5, 5, 0}, {0x40, 6, 6, 0}, {0x40, 7, 7, 0},
+        {0x41, 0, 8, 0}, {0x49, 7, 15, 0}, {0x48, 0, 0, 0}, {0x44, 1, 1, 0}
+    };
+    uint8_t unchanged[2][PAGE];
+    memcpy(unchanged, fixture.data, sizeof unchanged);
+    for (size_t sample = 0; sample < sizeof registers / sizeof registers[0]; ++sample) {
+        uint8_t bytes[3];
+        size_t length = 0;
+        if (registers[sample].rex) bytes[length++] = registers[sample].rex;
+        bytes[length++] = 0xf6;
+        bytes[length++] = (uint8_t)(0xd8 | registers[sample].raw);
+        memcpy(code, bytes, length);
+        for (unsigned input = 0; input < 256; ++input) {
+            const uint8_t output = (uint8_t)(0u - input);
+            unsigned parity = 1;
+            for (unsigned bit = 0; bit < 8; ++bit) parity ^= (output >> bit) & 1u;
+            /* Architectural RFLAGS bits; CMP_* names instead index USIR flags. */
+            const uint64_t flags = (input ? UINT64_C(0x001) : 0) |
+                (parity ? UINT64_C(0x004) : 0) | ((input & 15u) ? UINT64_C(0x010) : 0) |
+                (!output ? UINT64_C(0x040) : 0) | ((output & 0x80u) ? UINT64_C(0x080) : 0) |
+                (input == 0x80u ? UINT64_C(0x800) : 0);
+            for (unsigned previous = 0; previous <= 1; ++previous) {
+                SkrX64SystemState state = {
+                    .rip = rip, .rflags = fixed | (previous ? UINT64_C(0x8d5) : 0),
+                    .defined_flags = previous ? SKR_X64_SYSTEM_DEFINED_FLAGS : CMP_DF,
+                    .tsc = 1234
+                };
+                for (unsigned reg = 0; reg < 16; ++reg)
+                    state.registers[reg] = UINT64_C(0xfedcba9876543210) + reg;
+                const unsigned reg = registers[sample].reg, shift = registers[sample].shift;
+                const uint64_t mask = UINT64_C(0xff) << shift;
+                state.registers[reg] = (state.registers[reg] & ~mask) | ((uint64_t)input << shift);
+                uint64_t expected[16];
+                memcpy(expected, state.registers, sizeof expected);
+                expected[reg] = (expected[reg] & ~mask) | ((uint64_t)output << shift);
+                SkrX64RunResult result;
+                assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, rip,
+                                          length, &state, 1, mode, &result) ==
+                       SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == rip + length && state.tsc == 1235);
+                assert(!result.memory_width && !result.mmio_accesses && !result.exception_entries);
+                assert(!memcmp(state.registers, expected, sizeof expected));
+                assert(state.rflags == (fixed | flags));
+                assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+                if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+            }
+        }
+    }
+    assert(!memcmp(fixture.data, unchanged, sizeof unchanged));
+
+    /* The real sequence consumes NEG's carry with SBB RDX,RDX after MOVs.
+     * Omit the flag-preserving MOVs and verify that CF is defined and consumed. */
+    const uint8_t consumer[] = {0x41, 0xf6, 0xdc, 0x48, 0x19, 0xd2};
+    memcpy(code, consumer, sizeof consumer);
+    const unsigned values[] = {0, 1, 0x80, 0xff};
+    for (size_t sample = 0; sample < sizeof values / sizeof values[0]; ++sample) {
+        const uint64_t input = values[sample], upper = UINT64_C(0xfedcba9876543200);
+        SkrX64SystemState state = {
+            .registers = {[2] = UINT64_C(0x123456789abcdef0), [12] = upper | input},
+            .rip = rip, .rflags = fixed | UINT64_C(0x8d5), .defined_flags = CMP_DF
+        };
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, rip,
+                                  sizeof consumer, &state, 2, mode, &result) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 2 && state.rip == rip + sizeof consumer);
+        assert(state.registers[12] == (upper | (uint8_t)(0u - input)));
+        assert(state.registers[2] == (input ? UINT64_MAX : 0));
+        assert(state.rflags == (fixed | (input ? UINT64_C(0x95) : UINT64_C(0x44))));
+        assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+    }
+
+    /* Existing F6 /0 TEST and F7 /3 NEG keep their separate forms. */
+    const struct { uint8_t bytes[4]; unsigned length; uint64_t output, flags; } coexist[] = {
+        {{0xf6, 0xc4, 1}, 3, UINT64_C(0xfedcba9876540180), 0}, /* TEST AH,1. */
+        {{0xf7, 0xd8}, 2, UINT64_C(0x89abfe80), 0x81},         /* NEG EAX. */
+        {{0x66, 0xf7, 0xd8}, 3, UINT64_C(0xfedcba987654fe80), 0x81} /* NEG AX. */
+    };
+    for (size_t sample = 0; sample < sizeof coexist / sizeof coexist[0]; ++sample) {
+        memcpy(code, coexist[sample].bytes, coexist[sample].length);
+        SkrX64SystemState state = {
+            .registers = {[0] = UINT64_C(0xfedcba9876540180)},
+            .rip = rip, .rflags = fixed, .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+        };
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, rip,
+                                  coexist[sample].length, &state, 1, mode, &result) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == rip + coexist[sample].length);
+        assert(state.registers[0] == coexist[sample].output);
+        assert(state.rflags == (fixed | coexist[sample].flags));
+    }
+
+    unsigned calls = 0;
+    assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
+                               &calls, observed_read, observed_write) == SKR_MACHINE_OK);
+    const uint64_t leaves[] = {0, DATA_PA0 | PTE_PRESENT | PTE_NX,
+        DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_NX,
+        MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_NX};
+    const struct { uint8_t bytes[5]; unsigned length; } refused[] = {
+        {{0xf6, 0x1b}, 2},                 /* Memory NEG remains unsupported. */
+        {{0x41, 0xf6, 0x1c, 0x24}, 4},    /* Memory with SIB/REX.B. */
+        {{0xf0, 0xf6, 0x1b}, 3},          /* LOCK memory remains unsupported. */
+        {{0xf0, 0x41, 0xf6, 0xdc}, 4},    /* LOCK register is invalid. */
+        {{0x66, 0x41, 0xf6, 0xdc}, 4},
+        {{0x67, 0x41, 0xf6, 0xdc}, 4},
+        {{0x64, 0x41, 0xf6, 0xdc}, 4},
+        {{0x65, 0x41, 0xf6, 0xdc}, 4},
+        {{0xf2, 0x41, 0xf6, 0xdc}, 4},
+        {{0xf3, 0x41, 0xf6, 0xdc}, 4},
+        {{0xf6, 0xc8}, 2},                 /* Reserved group /1. */
+        {{0xf6, 0xd0}, 2}                  /* Byte NOT remains unsupported. */
+    };
+    for (size_t mapping = 0; mapping < sizeof leaves / sizeof leaves[0]; ++mapping) {
+        put_entry(&fixture, 3, DATA_VA, leaves[mapping]);
+        for (size_t sample = 0; sample < sizeof refused / sizeof refused[0]; ++sample) {
+            memcpy(code, refused[sample].bytes, refused[sample].length);
+            SkrX64SystemState state = {
+                .registers = {[0] = UINT64_C(0xfedcba9876540180), [3] = DATA_VA,
+                              [12] = DATA_VA},
+                .rip = rip, .rflags = fixed | UINT64_C(0x8d5),
+                .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS, .tsc = 1234
+            };
+            const SkrX64SystemState before = state;
+            SkrX64RunResult result;
+            assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, rip,
+                                      refused[sample].length, &state, 1, mode, &result) ==
+                   SKR_X64_RUN_UNSUPPORTED_GUEST);
+            assert(!result.instructions && state.rip == rip && state.tsc == before.tsc);
+            assert(!result.memory_width && !result.mmio_accesses && !calls);
+            assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+            assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+            assert(!memcmp(fixture.data, unchanged, sizeof unchanged));
+            assert(get_entry(&fixture, 3, DATA_VA) == leaves[mapping]);
+        }
+    }
+    UsirProgram program;
+    usir_program_init(&program);
+    const uint8_t witness[] = {0x41, 0xf6, 0xdc};
+    SkrX64LiftResult lift;
+    for (size_t length = 1; length < sizeof witness; ++length) {
+        assert(skr_x64_lift_system_block(witness, length, rip, 1, &program, &lift) == USIR_STATUS_UNSUPPORTED);
+        assert(lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    }
+    assert(skr_x64_lift_block(witness, sizeof witness, rip, &program, &lift) == USIR_STATUS_UNSUPPORTED);
+    assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
+    usir_program_free(&program);
+}
+
 static void verify_system_register_cmp_ax_immediate(SkrX64RunMode mode) {
     const uint64_t upper = UINT64_C(0xffeeddcc45670000);
     const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
@@ -7460,6 +7628,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_inc(mode);
     verify_system_byte_inc_dec(mode);
     verify_system_word_inc_dec(mode);
+    verify_system_byte_negate(mode);
     verify_system_register_cmp_ax_immediate(mode);
     verify_system_register_and_word_immediate(mode);
     verify_test_immediate_registers(mode);
@@ -7486,6 +7655,15 @@ static void verify_all(SkrX64RunMode mode) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--byte-neg")) {
+        verify_system_byte_negate(SKR_X64_RUN_REFERENCE);
+        puts("AMD64 physical NEG R12B, exhaustive byte flags, slices, carry consumer and refusal: PASS (USIR)");
+        if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
+            verify_system_byte_negate(SKR_X64_RUN_NATIVE);
+            puts("AMD64 physical NEG R12B, exhaustive byte flags, slices, carry consumer and refusal: PASS (AArch64)");
+        }
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--word-incdec")) {
         verify_system_word_inc_dec(SKR_X64_RUN_REFERENCE);
         puts("AMD64 word INC/DEC witness, flags, split stores and refusal: PASS (USIR)");

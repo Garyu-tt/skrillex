@@ -1,0 +1,35 @@
+{
+  "purpose": "Exact physical S10 byte NEG register fix; corrected architectural-RFLAGS oracle",
+  "base_commit": "c61856a43240729904faa382dbe24ade746b3324",
+  "host": "x86_64",
+  "files": [
+    {
+      "path": "source/x64_lift.c",
+      "bytes": 122507,
+      "sha256": "ed38156a8fbfdb5be8720d0cafa88776361e4769db60f4ccf5bf97c3c0d22e67"
+    },
+    {
+      "path": "tests/x64_paged_regression.c",
+      "bytes": 439761,
+      "sha256": "9e1473e5db8044764cf13e3d469fd3f054129a346f9512f119162b95c00d30fd"
+    }
+  ],
+  "build_command": [
+    "make",
+    "BUILD_DIR=build/p0-byte-neg",
+    "build/p0-byte-neg/x64-paged"
+  ],
+  "build_exit": 0,
+  "build_seconds": 6.921504261999871,
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "aarch64_native_executed": false,
+  "physical_guest_fix_executed": false,
+  "old_negative_control_note": "Historical old-production test SHA81e56ccd fails unchanged first opcode-admission assertion. Only subsequent expected RFLAGS masks/comment changed to SHA9e1473e5; old test execution is not re-labelled as the corrected test. Original fixed oracle failure is preserved separately.",
+  "run_command": [
+    "build/p0-byte-neg/x64-paged",
+    "--byte-neg"
+  ],
+  "run_exit": 0,
+  "run_seconds": 0.008519598000930273,
+  "log_sha256": "63c38d3c7f5cb83aec10efa604e5a4a52d1d90e80266ae5fce893f6eef21fd57"
+}

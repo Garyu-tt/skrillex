@@ -1,0 +1,15 @@
+{
+  "purpose": "Old c61856a production negative control for physical S10 NEG R12B witness",
+  "source_commit": "c61856a43240729904faa382dbe24ade746b3324",
+  "host": "x86_64",
+  "test_sha256": "81e56ccd0afa9d10fbe720f25227a47bbab6a283260eb9e155d5cbcdce9e31ed",
+  "build_command": [
+    "make",
+    "BUILD_DIR=build/p0-byte-neg-old",
+    "build/p0-byte-neg-old/x64-paged"
+  ],
+  "build_exit": 0,
+  "build_seconds": 7.414253857999938,
+  "run_exit": -6,
+  "log_sha256": "49f5c101e31c865e61bf1024f6ac2735535704aea92e66ac35394fb79cf7eaab"
+}

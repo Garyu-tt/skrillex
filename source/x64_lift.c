@@ -1033,9 +1033,13 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             group != 7 && !rmw_group && !byte_register_or_xor && !word_register_logical)
             return DECODE_UNSUPPORTED;
         if (!to_memory && segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
-        if (opcode == 0xf7 && group == 3 && !to_memory) {
+        /* System Mode also needs F6 /3 for Linux's NEG r12b. Keep the
+         * register-only profile; REX.W does not widen a byte operand. */
+        if ((opcode == 0xf7 || (system_mode && opcode == 0xf6)) && group == 3 && !to_memory) {
             decoded.kind = X64_NEGATE;
             decoded.destination = (modrm & 7u) | rm_extension;
+            if (byte_operand)
+                decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
             decoded.operation = USIR_OP_ISUB;
             goto complete;
         }
