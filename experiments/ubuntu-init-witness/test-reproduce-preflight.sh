@@ -633,7 +633,11 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
     printf 'allocation\n' >> "$WITNESS_RESERVATION_MARKER"
     if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ]; then printf 'allocate\n' >> "$STAGED_PREFLIGHT_TRACE"; fi
     case "${STAGED_ALLOCATION_FAIL:-no}" in
-        false-success) printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-alias) ln -s -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT" || exit 98
+            printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-file) cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT" || exit 98
+            printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        false-success|shaped-missing) printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         partial) printf '%s\n' "$STAGED_ALLOCATION_OUTPUT" ;;
         yes) ;;
         *) exec "$WITNESS_REAL_MKTEMP" "$@" ;;
@@ -1416,7 +1420,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling false-success; do
+    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1425,12 +1429,25 @@ chmod +x "$work/combined-realpath-bin/realpath"
         elif [ "$allocation_case" = dangling ]; then
             STAGED_ALLOCATION_FAIL=partial
             STAGED_ALLOCATION_OUTPUT=$work/allocation-dangling
+        elif [ "$allocation_case" = shaped-alias ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Alias123
+            STAGED_ALLOCATION_PAYLOAD=$unrelated
+            export STAGED_ALLOCATION_PAYLOAD
+        elif [ "$allocation_case" = shaped-file ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.File1234
+            STAGED_ALLOCATION_PAYLOAD=$work/allocation-sentinel-before
+            export STAGED_ALLOCATION_PAYLOAD
+        elif [ "$allocation_case" = shaped-missing ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Miss1234
         fi
         export STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
         reservation_invoke "$work/results" "$work/snapshot"
         if [ "$allocation_case" = false-success ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator returned an invalid path' "$work/stderr"
+        elif [ "$allocation_case" = shaped-alias ] || [ "$allocation_case" = shaped-file ] || [ "$allocation_case" = shaped-missing ]; then
+            [ "$rc" -eq 1 ]
+            grep -Fxq 'Private build allocator did not return a real directory' "$work/stderr"
         else
             [ "$rc" -eq 9 ]
             grep -Fxq STAGED_ALLOCATION_FAILURE "$work/stderr"
@@ -1441,6 +1458,17 @@ chmod +x "$work/combined-realpath-bin/realpath"
         [ -z "$(ls -A -- "$work/results")" ]
         cmp "$src/.git/index" "$work/special-checkpoint-index-before"
         cmp "$work/staged-snapshot-original" "$work/snapshot"
+        case "$allocation_case" in
+            shaped-alias)
+                [ -L "$STAGED_ALLOCATION_OUTPUT" ]
+                [ "$(readlink "$STAGED_ALLOCATION_OUTPUT")" = "$unrelated" ]
+                rm -- "$STAGED_ALLOCATION_OUTPUT" ;;
+            shaped-file)
+                [ -f "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
+                cmp "$work/allocation-sentinel-before" "$STAGED_ALLOCATION_OUTPUT"
+                rm -- "$STAGED_ALLOCATION_OUTPUT" ;;
+            shaped-missing) require_absent "$STAGED_ALLOCATION_OUTPUT" ;;
+        esac
         for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
         rmdir -- "$work/results"
         cmp "$work/allocation-sentinel-before" "$unrelated/sentinel"
@@ -1453,7 +1481,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
         : > "$STAGED_PREFLIGHT_TRACE"
         rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     done
-    unset STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
+    unset STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT STAGED_ALLOCATION_PAYLOAD
     checkpoint_observed_control "$work/snapshot"
     cmp "$work/allocation-sentinel-before" "$unrelated/sentinel"
     [ "$(ls -A -- "$unrelated")" = sentinel ]
