@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Independent wire-format interoperability vector. No guest memory access. */
 #include "../tools/exoboot/linux_direct16_virt.h"
-#include "../tools/exoboot/linux_direct16_receiver.h"
+#include "linux_direct16_lease_fixture.h"
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,17 +18,7 @@ static uint8_t page[SKR_LINUX_DIRECT16_MAILBOX_BYTES];
  * platform owner is implemented or linked, and no physical view is built. */
 static void check_binding(const SkrLinuxDirect16Inputs *in,
                           const SkrLinuxDirectCacheMmuSpan *spans, size_t count) {
-    const Ld16BoardLease expected = {
-        .generation = UINT64_C(0x100000011),
-        .digest = {0x04030201,0x08070605,0x0c0b0a09,0x100f0e0d,
-                   0x14131211,0x18171615,0x1c1b1a19,0x201f1e1d},
-        .kernel_size = 15128968, .initramfs_size = 209,
-        .manifest = {.kernel = {1}, .initramfs = {2}},
-        .span_count = 5,
-        .spans = {{RUNTIME,0x200000,1}, {0xb0400000,0x800000,1},
-                  {0xb4000000,0x2000000,0}, {0xb6000000,0x200000,0},
-                  {HIGH,LENGTH,0}}
-    };
+    const Ld16BoardLease expected = ld16_test_lease;
     assert(ld16_lease_matches(&expected, in, spans, count));
     assert(!ld16_lease_matches(NULL, in, spans, count));
     assert(!ld16_lease_matches(&expected, in, spans, count - 1));

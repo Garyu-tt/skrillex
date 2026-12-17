@@ -1,10 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Synthetic interop fixture. No platform, CPU execution or physical memory. */
 #include "../tools/exoboot/linux_direct16_completion.h"
+#include "linux_direct16_lease_fixture.h"
 #include "skrillex/linux_direct16_report.h"
 
 #include <assert.h>
 #include <stdio.h>
+#if defined(_WIN32) && !defined(__CYGWIN__)
+#include <fcntl.h>
+#include <io.h>
+#endif
 
 #ifdef NDEBUG
 #error Assertions are required for the completion regression
@@ -30,8 +35,8 @@ static int valid(const uint8_t *snapshot, uint64_t ttbr0) {
     return ld16_completion_valid(&in, &observed, snapshot, sizeof page, ttbr0);
 }
 
-static void fixture(const SkrLinuxDirect16RamDescriptor *ram, size_t count,
-                    uint32_t guest_end, uint32_t tcr) {
+static int fixture(const SkrLinuxDirect16RamDescriptor *ram, size_t count,
+                   uint32_t guest_end, uint32_t tcr, int transaction) {
     /* The single-bank inputs match linux_direct16_abi_map_regression.c. */
     SkrLinuxDirect16Inputs vector = {
         .generation = SKR_LINUX_DIRECT16_GENERATION,
@@ -44,15 +49,25 @@ static void fixture(const SkrLinuxDirect16RamDescriptor *ram, size_t count,
     };
     for (unsigned i = 0; i < 8; ++i)
         vector.lease_digest[i] = 0x04030201u + i * 0x04040404u;
+    /* Decode the peer's actual request. The independent vector also binds the
+     * initial zero state outside the request, including the stop word. */
+    uint8_t expected[sizeof page] = {0};
+    assert(!skr_linux_direct16_encode_inputs(RUNTIME, &vector, expected, sizeof expected));
+    if (!transaction) memcpy(page, expected, sizeof page);
     volatile uint8_t *stop = NULL;
-    assert(!skr_linux_direct16_encode_inputs(RUNTIME, &vector, page, sizeof page));
-    assert(!skr_linux_direct16_decode_inputs(RUNTIME, page, sizeof page, &in, decoded, &stop));
+    if (skr_linux_direct16_decode_inputs(RUNTIME, page, sizeof page, &in, decoded, &stop) ||
+        memcmp(page, expected, sizeof page)) return 0;
+    if (transaction) {
+        SkrLinuxDirectCacheMmuSpan spans[SKR_LD16_MMU_MAX_SPANS];
+        const size_t n = ld16_decoded_spans(RUNTIME, &in, spans, SKR_LD16_MMU_MAX_SPANS);
+        if (!ld16_lease_matches(&ld16_test_lease, &in, spans, n)) return 0;
+    }
     SkrLinuxDirect16Layout layout = {
-        .ram_count = count, .total_usable_bytes = LENGTH, .guest_end = guest_end,
+        .ram_count = in.ram_count, .total_usable_bytes = LENGTH, .guest_end = guest_end,
         .boot_required_end = 0x04c00000, .initrd_address = guest_end - 4096,
-        .initrd_size = 209, .e820_count = 2 * count + 1, .installer_capable = 1
+        .initrd_size = in.initramfs_size, .e820_count = 2 * in.ram_count + 1, .installer_capable = 1
     };
-    memcpy(layout.ram, ram, count * sizeof *ram);
+    memcpy(layout.ram, decoded, in.ram_count * sizeof *decoded);
     assert(skr_linux_direct16_report_init(&report, &in, &layout, SKR_LINUX_DIRECT16_OK));
     assert(!skr_linux_direct16_report_encode(&report, page, sizeof page));
     assert(skr_linux_direct16_report_valid(&report) && !valid(page, TABLE_BASE));
@@ -87,6 +102,7 @@ static void fixture(const SkrLinuxDirect16RamDescriptor *ram, size_t count,
     put(page, CPUECTLR, 0x40);
     assert(skr_linux_direct16_write_stop_word(page, sizeof page) == stop);
     assert(valid(page, TABLE_BASE));
+    return 1;
 }
 
 static void mutate_report(unsigned index, uint32_t value) {
@@ -161,8 +177,18 @@ static void check_refusals(void) {
 
 int main(int argc, char **argv) {
     const SkrLinuxDirect16RamDescriptor bank = {0, UINT64_C(0x100000000), LENGTH, 0, 0};
-    fixture(&bank, 1, LENGTH, 0x80813519);
-    if (argc == 2 && !strcmp(argv[1], "--emit"))
+    const int transaction = argc == 2 && !strcmp(argv[1], "--transaction");
+#if defined(_WIN32) && !defined(__CYGWIN__)
+    if (transaction && (_setmode(_fileno(stdin), _O_BINARY) == -1 ||
+                        _setmode(_fileno(stdout), _O_BINARY) == -1)) return 2;
+#endif
+    if (transaction && (fread(page, 1, sizeof page, stdin) != sizeof page ||
+                        fgetc(stdin) != EOF || ferror(stdin))) return 2;
+    if (!fixture(&bank, 1, LENGTH, 0x80813519, transaction)) {
+        fputs("Expected a fresh ABI2 high-bank test request\n", stderr);
+        return 1;
+    }
+    if (transaction || (argc == 2 && !strcmp(argv[1], "--emit")))
         return fwrite(page, 1, sizeof page, stdout) != sizeof page || fflush(stdout) != 0;
     if (argc != 1 && (argc != 2 || strcmp(argv[1], "--emit-virt"))) return 2;
     check_refusals();
@@ -171,7 +197,7 @@ int main(int argc, char **argv) {
         {0x20200000, 0xc0000000, 0x20000000, 0, 0},
         {0x40400000, 0xe0000000, 0x20000000, 0, 0}
     };
-    fixture(low, 3, 0x60400000, 0x80803519);
+    assert(fixture(low, 3, 0x60400000, 0x80803519, 0));
     if (argc == 2)
         return fwrite(page, 1, sizeof page, stdout) != sizeof page || fflush(stdout) != 0;
     mutate_report(SKR_LD16_R_TOTAL_USABLE_LO, 0x60200000);

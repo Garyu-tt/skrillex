@@ -259,12 +259,14 @@ $(BUILD_DIR)/ld16-map: tests/linux_direct16_virt_map_regression.c tools/exoboot/
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/ld16-abi-map: tests/linux_direct16_abi_map_regression.c source/linux_direct16_abi.c \
+		tests/linux_direct16_lease_fixture.h \
 		tools/exoboot/linux_direct16_receiver.h tools/exoboot/linux_direct16_session.h \
 		tools/exoboot/linux_direct16_virt.h tools/exoboot/linux_direct16_map.h \
 		tools/exoboot/linux_direct_cache_mmu.h $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< source/linux_direct16_abi.c $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/ld16-completion: tests/linux_direct16_completion_regression.c \
+		tests/linux_direct16_lease_fixture.h tools/exoboot/linux_direct16_receiver.h \
 		source/linux_direct16_abi.c source/linux_direct16_report.c tools/exoboot/linux_direct16_completion.h \
 		tools/exoboot/linux_direct16_session.h tools/exoboot/linux_direct16_map.h \
 		tools/exoboot/linux_direct_cache_mmu.h $(HEADERS) | $(BUILD_DIR)
