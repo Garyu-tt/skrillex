@@ -348,7 +348,18 @@ printf '%s\n' "$*" >> "$WITNESS_GIT_CALLS"
 exit 17
 GIT
 chmod +x "$work/git-discovery-failure/git"
+# Prime stale stat metadata so an accidental refresh cannot pass unnoticed.
+touch -t 200101010000 "$src/tracked"
+git -C "$src" update-index --refresh
+touch -t 200001010000 "$src/tracked"
 cp "$src/.git/index" "$work/discovery-index-before"
+cp "$work/discovery-index-before" "$work/discovery-refresh-control"
+GIT_INDEX_FILE="$work/discovery-refresh-control" git -C "$src" update-index --refresh
+if cmp -s "$work/discovery-index-before" "$work/discovery-refresh-control"; then
+    echo 'Git discovery fixture failed to create stale index metadata' >&2
+    exit 1
+fi
+cmp "$src/.git/index" "$work/discovery-index-before"
 : > "$work/discovery-calls"
 rc=0
 PATH="$work/git-discovery-failure:$PATH" WITNESS_GIT_CALLS="$work/discovery-calls" sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
@@ -436,6 +447,14 @@ cp "$src/.git/index" "$work/packed-replace-index-before"
 refuse "$src" 'Source checkout must not contain Git replacement refs'
 cmp "$src/.git/packed-refs" "$work/packed-replace-before"
 [ "$(cat "$src/tracked")" = original ]
+# Disabling Git replacement lookup must not make the stored ref admissible.
+git -C "$src" config core.useReplaceRefs false
+cp "$src/.git/config" "$work/packed-replace-config-before"
+refuse "$src" 'Source checkout must not contain Git replacement refs'
+cmp "$src/.git/config" "$work/packed-replace-config-before"
+cmp "$src/.git/packed-refs" "$work/packed-replace-before"
+cmp "$src/.git/index" "$work/packed-replace-index-before"
+git -C "$src" config --unset core.useReplaceRefs
 git -C "$src" replace -d "$pin"
 cp "$work/packed-replace-index-before" "$work/packed-replace-refresh-control"
 GIT_INDEX_FILE="$work/packed-replace-refresh-control" git -C "$src" update-index --refresh
