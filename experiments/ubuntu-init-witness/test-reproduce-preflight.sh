@@ -462,10 +462,25 @@ cp "$src/.git/index" "$work/unrelated-index-before"
 refuse "$src" 'Source checkout must not contain Git replacement refs'
 cmp "$src/.git/packed-refs" "$work/unrelated-packed-before"
 cmp "$src/.git/index" "$work/unrelated-index-before"
+# A partial repair is not sufficient when a second (loose) replacement exists.
+git -C "$src" replace "$pin" "$same_replacement"
+loose_ref=$src/.git/refs/replace/$pin
+[ -f "$loose_ref" ]
+cp "$loose_ref" "$work/mixed-loose-before"
+refuse "$src" 'Source checkout must not contain Git replacement refs'
+cmp "$src/.git/packed-refs" "$work/unrelated-packed-before"
+cmp "$loose_ref" "$work/mixed-loose-before"
+cmp "$src/.git/index" "$work/unrelated-index-before"
 git -C "$src" replace -d "$unrelated"
+cp "$src/.git/packed-refs" "$work/mixed-packed-after-repair"
+refuse "$src" 'Source checkout must not contain Git replacement refs'
+cmp "$src/.git/packed-refs" "$work/mixed-packed-after-repair"
+cmp "$loose_ref" "$work/mixed-loose-before"
+cmp "$src/.git/index" "$work/unrelated-index-before"
+git -C "$src" replace -d "$pin"
 control
 cmp "$src/.git/index" "$work/unrelated-index-before"
-printf 'PASS: unrelated packed replacement refusal and clean retry\n'
+printf 'PASS: mixed packed/loose replacements, partial repair refusal and clean retry\n'
 
 # A local core.filemode=false must not hide a changed executable bit.
 control
