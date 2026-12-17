@@ -1299,6 +1299,32 @@ cmp "$work/snapshot" "$target"
 [ "$(readlink "$relative_root/inner/hop" && printf .)" = "$(printf '../data/%s\n.' "$relative_name")" ]
 printf 'PASS: relative checkpoint chain and newline target repair\n'
 
+# A relative chain ending at a newline-named FIFO must refuse before opening
+# it for hashing; repair just the target while preserving both links.
+mkdir -p "$work/relative-fifo/inner" "$work/relative-fifo/data"
+fifo_root=$work/relative-fifo
+fifo_name=$(printf 'checkpoint\n.')
+fifo_name=${fifo_name%.}
+target=$fifo_root/data/$fifo_name
+checkpoint=$fifo_root/entry
+ln -s inner/hop "$checkpoint"
+ln -s "../data/$fifo_name" "$fifo_root/inner/hop"
+mkfifo "$target"
+rm -f -- "$work/checkpoint-hash-marker"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint must be a regular file'
+require_absent "$work/checkpoint-hash-marker"
+[ -p "$target" ]
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$fifo_root/inner/hop" && printf .)" = "$(printf '../data/%s\n.' "$fifo_name")" ]
+rm -- "$target"
+cp -- "$work/snapshot" "$target"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
+[ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+cmp "$work/snapshot" "$target"
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$fifo_root/inner/hop" && printf .)" = "$(printf '../data/%s\n.' "$fifo_name")" ]
+printf 'PASS: relative newline FIFO checkpoint refusal and identical-path repair\n'
+
 # Directory checkpoint aliases must fail before output creation and preserve the target.
 for kind in direct chain; do
     target=$work/checkpoint-dir-target-$kind
