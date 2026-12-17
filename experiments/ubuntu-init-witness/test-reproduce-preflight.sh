@@ -926,9 +926,15 @@ for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
         wrong-checkpoint) checkpoint=$work/retry-wrong; printf 'wrong\n' > "$checkpoint";;
         directory-checkpoint) checkpoint=$work/retry-checkpoint-dir; mkdir "$checkpoint";;
     esac
+    cp "$src/.git/index" "$work/input-refusal-index"
     invoke "$src" "$checkpoint"
-    [ "$rc" -ne 0 ]
-    [ ! -e "$work/results" ]
+    [ "$rc" -eq 3 ]
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/input-refusal-index"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    case "$kind" in
+        wrong-input) grep -Fxq 'Input digest verification failed' "$work/stderr";;
+    esac
     case "$kind" in
         wrong-input) [ "$(cat "$inputs/bzImage")" = wrong ];;
         missing-input) [ ! -e "$inputs/bzImage" ];;
@@ -1346,7 +1352,8 @@ for input in bzImage initramfs.gz; do
         cp "$src/.git/index" "$work/digest-index-before"
         LC_ALL=C reservation_invoke "$work/results"
         require_absent "$reservation_marker"
-        [ "$rc" -eq 1 ]
+        [ "$rc" -eq 3 ]
+        grep -Fxq 'Input digest verification failed' "$work/stderr"
         grep -Fxq "$input: FAILED" "$work/stdout"
         require_absent "$work/results"
         cmp "$src/.git/index" "$work/digest-index-before"
@@ -1386,7 +1393,8 @@ for first in bzImage initramfs.gz; do
     cp "$src/.git/index" "$work/digest-index-before"
     LC_ALL=C reservation_invoke "$work/results"
     require_absent "$reservation_marker"
-    [ "$rc" -eq 1 ]
+    [ "$rc" -eq 3 ]
+        grep -Fxq 'Input digest verification failed' "$work/stderr"
     grep -Fxq 'bzImage: FAILED' "$work/stdout"
     grep -Fxq 'initramfs.gz: FAILED' "$work/stdout"
     require_absent "$work/results"
@@ -1398,7 +1406,8 @@ for first in bzImage initramfs.gz; do
     cp "$src/.git/index" "$work/digest-index-before"
     LC_ALL=C reservation_invoke "$work/results"
     require_absent "$reservation_marker"
-    [ "$rc" -eq 1 ]
+    [ "$rc" -eq 3 ]
+        grep -Fxq 'Input digest verification failed' "$work/stderr"
     grep -Fxq "$first: OK" "$work/stdout"
     grep -Fxq "$second: FAILED" "$work/stdout"
     require_absent "$work/results"
