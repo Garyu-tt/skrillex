@@ -1,11 +1,15 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-/* A57 ABI2 entry for the isolated virt build. There is no Linux host here. */
+/* Shared A57 ABI2 entry. Only the isolated test build has a virt map. */
+#ifdef SKR_LINUX_DIRECT16_VIRT
 #include "linux_direct16_virt.h"
 #include "linux_direct16_session.h"
+#else
+#include "linux_direct16_receiver.h"
+#endif
 
-#if !defined(SKR_LINUX_DIRECT16_ABI2) || !defined(SKR_LINUX_DIRECT16_VIRT) || \
-    !defined(SKR_X64_NATIVE_FIXED_CACHE)
-#error "The standalone test image requires its virt lease and fixed native arena"
+#if !defined(SKR_LINUX_DIRECT16_ABI2) || !defined(SKR_X64_NATIVE_FIXED_CACHE) || \
+    defined(SKR_LINUX_DIRECT16_STORAGE)
+#error "The ABI2 entry requires the fixed native arena and no storage service"
 #endif
 
 static void put64(volatile uint32_t *words, unsigned index, uint64_t n) {
@@ -23,34 +27,55 @@ void linux_direct_runtime_main(uint8_t *runtime) {
     SkrLinuxDirect16RamDescriptor ram[SKR_LINUX_DIRECT16_MAX_DESCRIPTORS];
     SkrLinuxDirect16Report report = {0};
     SkrLinuxDirectCacheMmuReadback mmu = {0};
+#ifdef SKR_LINUX_DIRECT16_VIRT
     SkrLinuxDirectCacheMmuSpan spans[LD16_VIRT_SPANS];
+#else
+    Ld16InputManifest manifest;
+#endif
     volatile uint8_t *stop = NULL;
     unsigned state = BAD_INPUT;
 
     m[LAYOUT_STATUS] = skr_linux_direct16_decode_inputs((uintptr_t)runtime, page,
         SKR_LINUX_DIRECT16_MAILBOX_BYTES, &inputs, ram, &stop);
-    if (m[LAYOUT_STATUS] || stop != page + 4 * SKR_LINUX_DIRECT16_STOP_WORD ||
-        !ld16_virt_spans((uintptr_t)runtime, &inputs, spans)) goto done;
+    if (m[LAYOUT_STATUS] || stop != page + 4 * SKR_LINUX_DIRECT16_STOP_WORD) goto done;
+#ifdef SKR_LINUX_DIRECT16_VIRT
+    if (!ld16_virt_spans((uintptr_t)runtime, &inputs, spans)) goto done;
+#endif
 
     state = BAD_MMU;
     m[MMU_STATUS] = skr_linux_direct_cache_mmu_prepare(m[CURRENT_EL], &mmu);
     put64(m, MIDR, mmu.midr);
     put64(m, CPUECTLR, mmu.cpuectlr);
     if (m[MMU_STATUS]) goto done;
-    m[MMU_STATUS] = skr_linux_direct16_mmu_enable(m[CURRENT_EL], runtime, &inputs, &mmu);
+    m[MMU_STATUS] = skr_linux_direct16_mmu_enable(m[CURRENT_EL], runtime, &inputs,
+#ifndef SKR_LINUX_DIRECT16_VIRT
+                                                  &manifest,
+#endif
+                                                  &mmu);
     if (m[MMU_STATUS]) goto done;
 
     m[STATE] = READY;
     /* Only use identity views after the platform has validated the complete
      * lease and installed the matching EL3 tables. */
+#ifdef SKR_LINUX_DIRECT16_VIRT
     SkrLinuxDirect16BackingView views[LD16_VIRT_BANKS];
-    for (size_t i = 0; i < LD16_VIRT_BANKS; ++i)
+    const size_t count = LD16_VIRT_BANKS;
+#else
+    SkrLinuxDirect16BackingView views[SKR_LINUX_DIRECT16_MAX_DESCRIPTORS];
+    const size_t count = inputs.ram_count;
+#endif
+    for (size_t i = 0; i < count; ++i)
         views[i] = (SkrLinuxDirect16BackingView){
             .backing_physical = ram[i].backing_physical,
             .bytes = (uint8_t *)(uintptr_t)ram[i].backing_physical,
             .size = ram[i].bytes};
-    state = ld16_run_guest((uintptr_t)runtime, &inputs, views, LD16_VIRT_BANKS,
+#ifdef SKR_LINUX_DIRECT16_VIRT
+    state = ld16_run_guest((uintptr_t)runtime, &inputs, views, count,
                            &console, &report);
+#else
+    state = ld16_run_guest_verified((uintptr_t)runtime, &inputs, views, count,
+                                    &console, &report, &manifest);
+#endif
 done:
     m[TX_CRC] = skr_linux_direct16_crc32c(console.serial, RING);
     size_t first = STACK_START;

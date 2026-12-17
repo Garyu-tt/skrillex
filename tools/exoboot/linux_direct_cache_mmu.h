@@ -418,16 +418,12 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_prepare(
     uint32_t current_el, SkrLinuxDirectCacheMmuReadback *readback);
 #ifdef SKR_LINUX_DIRECT16_ABI2
 struct SkrLinuxDirect16Inputs;
-#ifndef SKR_LINUX_DIRECT16_VIRT
-/* Required from the board integration, deliberately no default. Return 1
- * only if independent live ownership evidence covers this decoded snapshot
- * and every reservation, excluding conflicting owners and DMA through STOP.
- * Mailbox contents and successful layout validation alone grant no lease. */
-int skr_linux_direct16_platform_owns(const struct SkrLinuxDirect16Inputs *inputs,
-    const SkrLinuxDirectCacheMmuSpan *spans, size_t count);
-#endif
+struct Ld16InputManifest;
 SkrLinuxDirectCacheMmuStatus skr_linux_direct16_mmu_enable(
     uint32_t current_el, uint8_t *runtime, const struct SkrLinuxDirect16Inputs *inputs,
+#ifndef SKR_LINUX_DIRECT16_VIRT
+    struct Ld16InputManifest *manifest,
+#endif
     SkrLinuxDirectCacheMmuReadback *readback);
 #else
 SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(

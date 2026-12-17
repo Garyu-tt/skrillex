@@ -259,6 +259,7 @@ $(BUILD_DIR)/ld16-map: tests/linux_direct16_virt_map_regression.c tools/exoboot/
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/ld16-abi-map: tests/linux_direct16_abi_map_regression.c source/linux_direct16_abi.c \
+		tools/exoboot/linux_direct16_receiver.h tools/exoboot/linux_direct16_session.h \
 		tools/exoboot/linux_direct16_virt.h tools/exoboot/linux_direct16_map.h \
 		tools/exoboot/linux_direct_cache_mmu.h $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< source/linux_direct16_abi.c $(LDFLAGS) -o "$@"
@@ -305,12 +306,19 @@ check-linux-direct16-session: $(BUILD_DIR)/aarch64/ld16-session $(BUILD_DIR)/ld1
 	$(QEMU_AARCH64) -cpu cortex-a57 "$<" "$(BUILD_DIR)/ld16-test-kernel"
 	$(QEMU_AARCH64) -cpu cortex-a57 "$<" "$(BUILD_DIR)/ld16-test-kernel" --high-bank
 
-.PHONY: check-linux-direct16-startup linux-direct16-runtime
+.PHONY: check-linux-direct16-startup linux-direct16-runtime linux-direct16-receiver check-linux-direct16-receiver
 check-linux-direct16-startup: | $(BUILD_DIR)/aarch64
 	sh tests/linux_direct16_startup.sh "$(BUILD_DIR)/aarch64" "$(CROSS_CC)" "$(CROSS_NM)"
 
 linux-direct16-runtime:
 	sh tools/exoboot/build_linux_direct_runtime.sh "$(BUILD_DIR)/profile16-virt" profile16-virt
+
+linux-direct16-receiver:
+	CC="$(CROSS_CC)" NM="$(CROSS_NM)" sh tools/exoboot/build_linux_direct_runtime.sh "$(BUILD_DIR)/profile16-receiver" profile16-receiver
+
+check-linux-direct16-receiver: linux-direct16-receiver check-linux-direct16-startup $(BUILD_DIR)/ld16-abi-map
+	"$(BUILD_DIR)/ld16-abi-map"
+	sh tests/linux_direct16_receiver.sh "$(BUILD_DIR)/profile16-receiver" "$(CROSS_CC)"
 
 $(BUILD_DIR)/linux-direct16-report: tests/linux_direct16_report_regression.c source/linux_direct16_report.c $(LINUX_DIRECT16_ABI_SOURCES) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"

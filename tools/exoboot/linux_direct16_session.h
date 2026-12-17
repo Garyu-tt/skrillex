@@ -26,7 +26,7 @@ typedef struct {
 /* Trusted caller data, independent of the ABI2 page and its lease digest.
  * The owner must keep the manifest and staged bytes immutable throughout
  * verification and population. Each digest is in standard SHA-256 byte order. */
-typedef struct {
+typedef struct Ld16InputManifest {
     uint8_t kernel[32];
     uint8_t initramfs[32];
 } Ld16InputManifest;

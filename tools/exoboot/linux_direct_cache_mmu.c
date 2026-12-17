@@ -17,7 +17,7 @@
 #ifdef SKR_LINUX_DIRECT16_VIRT
 #include "linux_direct16_virt.h"
 #else
-#include "linux_direct16_map.h"
+#include "linux_direct16_receiver.h"
 #endif
 _Static_assert(SKR_NATIVE_CODE_BARE_METAL_BASE == SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA &&
                SKR_NATIVE_CODE_BARE_METAL_BYTES == SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA_BYTES,
@@ -101,6 +101,9 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_prepare(
 #ifdef SKR_LINUX_DIRECT16_ABI2
 SkrLinuxDirectCacheMmuStatus skr_linux_direct16_mmu_enable(
     uint32_t current_el, uint8_t *runtime, const SkrLinuxDirect16Inputs *inputs,
+#ifndef SKR_LINUX_DIRECT16_VIRT
+    Ld16InputManifest *manifest,
+#endif
 #else
 SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
     uint32_t current_el, uint8_t *runtime,
@@ -123,7 +126,9 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
     SkrLinuxDirectCacheMmuSpan spans[SKR_LD16_MMU_MAX_SPANS];
     const size_t span_count = ld16_decoded_spans(
         (uintptr_t)runtime, inputs, spans, SKR_LD16_MMU_MAX_SPANS);
-    if (!span_count || skr_linux_direct16_platform_owns(inputs, spans, span_count) != 1)
+    Ld16BoardLease lease = {0};
+    if (!span_count || !manifest || skr_linux_direct16_platform_owns(&lease) != 1 ||
+        !ld16_lease_matches(&lease, inputs, spans, span_count))
         return SKR_LD_CACHE_MMU_INVALID_LAYOUT;
 #endif
 #else
@@ -199,5 +204,8 @@ SkrLinuxDirectCacheMmuStatus skr_linux_direct_cache_mmu_enable(
         readback->tcr != requested_tcr ||
         readback->mair != A57_EL3_MAIR_WBWA_NC)
         return SKR_LD_CACHE_MMU_READBACK_FAILED;
+#if defined(SKR_LINUX_DIRECT16_ABI2) && !defined(SKR_LINUX_DIRECT16_VIRT)
+    *manifest = lease.manifest;
+#endif
     return SKR_LD_CACHE_MMU_OK;
 }

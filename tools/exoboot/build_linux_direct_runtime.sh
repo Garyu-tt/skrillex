@@ -16,6 +16,7 @@ cache_mmu_source=
 engine_flags=-DSKR_X64_REFERENCE_ONLY=1
 set --
 direct_source="$repo/source/linux_direct.c"
+legacy_abi_source="$repo/source/linux_direct_runtime_abi.c"
 case "$variant" in
     standard) ;;
     platform)
@@ -32,13 +33,19 @@ case "$variant" in
         cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
         cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
         ;;
-    profile16-virt)
+    profile16-virt|profile16-receiver)
         image=linux-direct16-a57-virt
+        platform=-DSKR_LINUX_DIRECT16_VIRT=1
+        if [ "$variant" = profile16-receiver ]; then
+            image=linux-direct16-a57-receiver
+            platform=-USKR_LINUX_DIRECT16_VIRT
+            legacy_abi_source=
+        fi
         direct_source="$repo/tools/exoboot/linux_direct16_runtime.c"
         progress_define=-DSKR_LINUX_DIRECT_PROGRESS=1
         cache_mmu_define=-DSKR_LINUX_DIRECT_CACHE_MMU=1
         cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
-        engine_flags="-DSKR_LINUX_DIRECT16_ABI2=1 -DSKR_LINUX_DIRECT16_VIRT=1
+        engine_flags="-DSKR_LINUX_DIRECT16_ABI2=1 $platform
 -DSKR_X64_SYSTEM_CANONICAL_PAIR
 -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87
 -DSKR_X64_NATIVE_BORROWED=1 -DSKR_X64_NATIVE_FIXED_CACHE=1
@@ -76,7 +83,18 @@ $engine_flags
 -DSKR_USIR_NO_HEAP=1
 -DSKR_BLOCK_CACHE_NO_HEAP=1"
 
-# No allocator or hosted library is linked. The virt variant uses Fixed128.
+# The receiver is deliberately relocatable. There is no board owner in this
+# tree, so it must never reach the image linker or the raw slot publisher.
+if [ "$variant" = profile16-receiver ]; then
+    layout=-r
+    set -- "$@" -Wl,-u,_start
+    artifact=$image.o
+else
+    layout="-Wl,-T,$repo/tools/exoboot/linux_direct_runtime.ld"
+    artifact=$image.elf
+fi
+
+# No allocator or hosted library is linked. Both ABI2 variants use Fixed128.
 # shellcheck disable=SC2086
 "$cc" ${CPPFLAGS:-} $defines \
   -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 \
@@ -88,12 +106,12 @@ $engine_flags
   -ffunction-sections -fdata-sections -nostdlib -static -no-pie \
   -Wl,--build-id=none,--gc-sections \
   -Wl,-Map,"$out/$image.map" \
-  -Wl,-T,"$repo/tools/exoboot/linux_direct_runtime.ld" \
+  "$layout" \
   "$repo/tools/exoboot/linux_direct_runtime.S" \
   "$repo/tools/exoboot/linux_direct_runtime.c" \
   ${cache_mmu_source:+"$cache_mmu_source"} \
   "$direct_source" "$@" \
-  "$repo/source/linux_direct_runtime_abi.c" \
+  ${legacy_abi_source:+"$legacy_abi_source"} \
   "$repo/source/linux_bzimage.c" \
   "$repo/source/usir.c" \
   "$repo/source/block_cache.c" \
@@ -105,11 +123,31 @@ $engine_flags
   "$repo/source/x64_interrupt.c" \
   "$repo/source/x64_syscall.c" \
   "$repo/source/x64_cpuid.c" \
-  -lgcc -o "$out/$image.elf"
+  -lgcc -o "$out/$artifact"
 
-if [ ! -f "$out/$image.elf" ] || [ ! -f "$out/$image.map" ]; then
+if [ ! -f "$out/$artifact" ] || [ ! -f "$out/$image.map" ]; then
     echo "compiler did not produce fresh ELF and map files" >&2
     exit 1
+fi
+
+if [ "$variant" = profile16-receiver ]; then
+    "$nm" -u "$out/$artifact" >"$out/undefined"
+    LC_ALL=C sort -k2 "$out/undefined" >"$out/sorted"
+    awk '{ print $1, $2 }' "$out/sorted" >"$out/actual"
+    printf '%s\n' 'U __bss_end' 'U __bss_start' 'U skr_linux_direct16_platform_owns' >"$out/expected"
+    diff -u "$out/expected" "$out/actual"
+    "$nm" "$out/$artifact" >"$out/receiver.symbols"
+    for symbol in _start linux_direct_runtime_main skr_linux_direct16_mmu_enable ld16_run_guest_verified; do
+        grep -E " T $symbol\$" "$out/receiver.symbols"
+    done
+    if grep -Eq ' [TtWw] (ld16_run_guest|ld16_run_guest_storage|ld16_virt_spans)$' "$out/receiver.symbols"; then
+        echo "unexpected unverified runner or virt map in receiver" >&2
+        exit 1
+    fi
+    mv "$out/$image.map" "$publish/$image.map"
+    mv "$out/$artifact" "$publish/$artifact"
+    echo "ABI2 receiver object only. Requires independent platform ownership and the runtime linker script."
+    exit 0
 fi
 
 undefined=$("$nm" -u "$out/$image.elf")

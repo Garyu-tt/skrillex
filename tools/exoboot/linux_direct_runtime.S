@@ -2,6 +2,8 @@
 
 .equ MAILBOX_OFFSET, 0x1000
 #ifdef SKR_LINUX_DIRECT16_ABI2
+/* Keep the relocatable receiver independent of GCC's temporary filename. */
+.file "linux_direct_runtime.S"
 .equ REPORT_WORDS, 128
 .equ PROGRESS_PADDING_WORD, 128
 .equ PROGRESS_CLEAR_WORDS, 32

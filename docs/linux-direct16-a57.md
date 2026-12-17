@@ -27,12 +27,41 @@ an older Linux Direct command to load it.
   It clears all banks, populates them and runs guest code. A terminal HLT
   alone cannot establish a userspace witness. The runtime has no guest
   success string or ELF4 stopping condition.
-* `tools/exoboot/linux_direct16_runtime.c` checks the isolated platform
+* `tools/exoboot/linux_direct16_runtime.c` checks the selected platform
   contract, enters the A57 MMU path and publishes the ABI2 report and STOP.
   The lab reserves three 512 MiB banks, an 8 MiB native arena, 32 MiB for
   the kernel and 2 MiB for the initrd. This target accepts no storage lease.
   The diagnostics include partial x87 support. They do not declare a
   complete production FPU implementation.
+
+## A57 receiver for an independently owned board session
+
+`make BUILD_DIR=build/ld16-a57 check-linux-direct16-receiver` builds the
+freestanding receiver, checks startup and the independent ABI2 vector,
+then verifies that a final link without a platform owner fails. Its
+`profile16-receiver/linux-direct16-a57-receiver.o` is an AArch64 relocatable
+object for integration. It has no standalone image, slot or launch path.
+The test deliberately supplies no replacement ownership function.
+
+Before entering A57 startup, the loader must already own the runtime,
+mailbox and stack. Startup clears its private state. The platform must
+retain independent evidence outside those cleared areas. The synchronous
+`skr_linux_direct16_platform_owns` provider defined by the board integration
+must populate an A57-private `Ld16BoardLease` while the MMU is still off.
+Its only argument is a zeroed destination. Return exactly 1 for a live
+grant covering all reservations with conflicting access excluded through
+STOP and CPU retirement. Keep staged bytes immutable. A mailbox copy,
+a previous sample of idle DMA or an address map alone cannot do this.
+
+Before installing translations the receiver checks the generation,
+lease digest, both payload sizes, the complete reservations including
+execute permissions and the ordered guest bases against the private
+decoded request. It rejects absent digests and storage descriptors.
+After MMU readback the same grant supplies two independent SHA-256
+digests to `ld16_run_guest_verified`. The runner compares the actual
+staged bytes before clearing guest banks. The lease digest in ABI2
+retains its original meaning. The provider and DMA exclusion remain
+board integration work.
 
 ## Physical addresses in the LD16 table builder
 
