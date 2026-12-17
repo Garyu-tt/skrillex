@@ -1,0 +1,75 @@
+--- base/skrillex-exodus/tools/linux/replay_clock.h
++++ snapshot/skrillex-exodus/tools/linux/replay_clock.h
+@@ -4,11 +4,13 @@
+ 
+ #include "replay_budget.h"
+ #include "skrillex/x64_pit8254.h"
++#include "skrillex/x64_rtc.h"
+ #include "skrillex/x64_run.h"
+ 
+ typedef struct SkrLinuxReplayIdle {
+     uint64_t ticks;
+     uint64_t pit_wakes;
++    uint64_t rtc_wakes;
+     uint64_t pending_wakes;
+ } SkrLinuxReplayIdle;
+ 
+@@ -28,7 +30,7 @@
+  * the PIC or clear HLT here: System commits both during interrupt entry. */
+ static inline int skr_linux_replay_wake(
+     SkrX64Pit8254 *pit, SkrX64Pic8259 *pic, SkrX64SystemState *state,
+-    SkrLinuxReplayIdle *idle) {
++    SkrLinuxReplayIdle *idle, SkrX64Rtc *rtc) {
+     if (!state->halted || state->interrupt_shadow ||
+         !(state->rflags & SKR_X64_INTERRUPT_RFLAGS_IF))
+         return 0;
+@@ -37,22 +39,33 @@
+         ++idle->pending_wakes;
+         return 1;
+     }
+-    if (!pit->armed || !pit->counter) return 0;
+-
+-    /* Try exactly the next channel-0 deadline. Masking, priority and EOI
+-     * state are decided by the PIC. A blocked edge must not advance time. */
+-    const uint64_t ticks = pit->counter;
+-    SkrX64Pit8254 next_pit = *pit;
+-    SkrX64Pic8259 next_pic = *pic;
+-    if (!skr_x64_pit8254_advance(&next_pit, &next_pic, ticks) ||
+-        !skr_x64_pic8259_peek(&next_pic, &vector))
+-        return 0;
+-    *pit = next_pit;
+-    *pic = next_pic;
+-    state->tsc += ticks;
+-    idle->ticks += ticks;
+-    ++idle->pit_wakes;
+-    return 1;
++    /* Test both deadlines in order. An earlier masked event must not
++     * prevent the later eligible IRQ, or advance time on its own. */
++    const uint64_t timer = pit->armed ? pit->counter : 0;
++    const uint64_t clock = skr_x64_rtc_deadline(rtc);
++    const uint64_t deadlines[] = {timer < clock ? timer : clock, timer < clock ? clock : timer};
++    for (unsigned i = 0; i < 2; ++i) {
++        const uint64_t ticks = deadlines[i];
++        if (!ticks || (i && ticks == deadlines[0])) continue;
++        SkrX64Pit8254 next_pit = *pit;
++        SkrX64Pic8259 next_pic = *pic;
++        SkrX64Rtc next_rtc;
++        (void)skr_x64_pit8254_advance(&next_pit, &next_pic, ticks);
++        if (rtc) {
++            next_rtc = *rtc;
++            skr_x64_rtc_advance(&next_rtc, &next_pic, ticks);
++        }
++        if (!skr_x64_pic8259_peek(&next_pic, &vector)) continue;
++        *pit = next_pit;
++        *pic = next_pic;
++        if (rtc) { next_rtc.pic = pic; *rtc = next_rtc; }
++        state->tsc += ticks;
++        idle->ticks += ticks;
++        if (ticks == timer) ++idle->pit_wakes;
++        else ++idle->rtc_wakes;
++        return 1;
++    }
++    return 0;
+ }
+ 
+ #endif

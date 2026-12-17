@@ -1,0 +1,34 @@
+{
+  "scope": "aarch64_parser_under_user_mode_qemu",
+  "physical_device_access": false,
+  "steps": [
+    {
+      "argv": [
+        "make",
+        "-j1",
+        "CROSS_CC=/usr/bin/aarch64-linux-gnu-gcc",
+        "BUILD_DIR=build/takeover-media",
+        "CFLAGS=-O2 -std=c11 -Wall -Wextra -Werror -DNDEBUG",
+        "build/takeover-media/aarch64/exoboot-machine-draft"
+      ],
+      "exit_code": 0,
+      "output": "mkdir -p \"build/takeover-media/aarch64\"\n/usr/bin/aarch64-linux-gnu-gcc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -DNDEBUG -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG -static tests/exoboot_machine_draft_regression.c  -o \"build/takeover-media/aarch64/exoboot-machine-draft\"\n"
+    },
+    {
+      "argv": [
+        "qemu-aarch64",
+        "build/takeover-media/aarch64/exoboot-machine-draft"
+      ],
+      "exit_code": 0,
+      "output": "Machine drafts v1/v2: PASS; valid=6 invalid=51 (v1=19 v2=32) opaque=4 path-rejections=216 resource-cases=67650\n"
+    }
+  ],
+  "source_commit": "e047cbc37ea28fd1d559520576fa7d3859b9e65e",
+  "source_sha256": {
+    "Makefile": "12b73a9ed88455156deed56533bafd58cc00bb4886916d4886ba57dc9999bd5c",
+    "include/skrillex/exoboot_machine_draft.h": "48dd57442368b47952decea3b50fe7e610ce8c60c1ce339599ce84d96d440262",
+    "tests/exoboot_machine_draft_regression.c": "e45f945bfd87f8ce55a846b95b855acaf1cff5fba7bd511ed25b1d1cb5e30822"
+  },
+  "status": "PASS",
+  "finished_utc": "2026-12-17T20:17:43Z"
+}

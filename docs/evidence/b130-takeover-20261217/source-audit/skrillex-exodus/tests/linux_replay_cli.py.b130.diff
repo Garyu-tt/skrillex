@@ -1,0 +1,209 @@
+--- b130/skrillex-exodus/tests/linux_replay_cli.py
++++ snapshot/skrillex-exodus/tests/linux_replay_cli.py
+@@ -7,7 +7,7 @@
+ import sys
+ import tempfile
+ 
+-def image(long_rep=False, *, bit_rmw=False):
++def image(long_rep=False):
+     data = bytearray(4096)
+     def put(offset, fmt, value):
+         struct.pack_into("<" + fmt, data, offset, value)
+@@ -27,14 +27,6 @@
+     # Emit their first bytes through COM1, then HLT. No Linux success marker.
+     code = bytes.fromhex("ba f8 03 00 00 8b 86 28 02 00 00 8a 00 ee "
+                          "8b 86 18 02 00 00 8a 00 ee f4")
+-    if bit_rmw:
+-        # A zero qword spans two pages in the second 512 MiB bank. Early
+-        # HLT prevents the COM1 handoff if either instruction returns bad CF.
+-        code = bytes.fromhex("b8 1c 1f 20 20 "                 # base + 0xe0 = 0x20201ffc
+-                             "3e 48 0f ba a8 e0 00 00 00 00 " # DS BTS 0
+-                             "73 01 f4 "                     # JNC over HLT
+-                             "f0 48 0f ba b0 e0 00 00 00 00 " # LOCK BTR 0
+-                             "72 01 f4 ") + code             # JC over HLT
+     if long_rep:
+         # 3073 STOSB elements span three internal yields; emit every byte.
+         code = bytes.fromhex("b9 01 0c 00 00 bf 00 00 20 00 b0 5a f3 aa "
+@@ -178,8 +170,7 @@
+         assert stopped.returncode == 3 and not stopped.stdout, stopped
+         assert b"stop=unsupported guest instruction" in stopped.stderr, stopped
+         assert b"guest-bytes=490f0b" in stopped.stderr, stopped
+-        # Completing the high-byte OUT consumes one tick of the new count.
+-        # The next OUT latches 3, which must survive until the IN.
++        # Program PIT0 via the replay port bus and read back its latched count.
+         pit = image()
+         pit_code = bytes.fromhex("b0 34 e6 43 b0 04 e6 40 31 c0 e6 40 "
+                                  "e6 43 e4 40 ba f8 03 00 00 ee f4")
+@@ -187,31 +178,8 @@
+         kernel.write_bytes(pit)
+         timer = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+                                capture_output=True, timeout=30)
+-        assert timer.returncode == 3 and timer.stdout == bytes([3]), timer
++        assert timer.returncode == 3 and timer.stdout == bytes([4]), timer
+         assert b"stop=guest halted until an eligible interrupt" in timer.stderr, timer
+-        # A timer already pending or due in 97 ticks can wake STI/HLT.
+-        # At a cap no interrupt entry, clock advance or wake may be committed.
+-        for mask, reload in ((0xfe, 1), (0xfe, 100), (0xff, 100)):
+-            halted = image()
+-            ops = bytes.fromhex(f"b0 {mask:02x} e6 21 b0 10 e6 43 b0 {reload:02x} e6 40 fb f4")
+-            halted[3072:3072 + len(ops)] = ops
+-            kernel.write_bytes(halted)
+-            for budget, cap in ((100, 1), (8, 2), (100, 2)):
+-                run = subprocess.run(command + [str(kernel), str(initrd), "32", str(budget),
+-                                     "reference", f"--max-calls={cap}"],
+-                                     capture_output=True, timeout=30)
+-                assert run.returncode == 3 and not run.stdout and b"retired=8 " in run.stderr, run
+-                if mask == 0xff:
+-                    assert b"stop=guest halted until an eligible interrupt" in run.stderr, run
+-                elif cap == 1 or budget == 8:
+-                    assert b"stop=guest instruction budget exhausted" in run.stderr, run
+-                    assert (b"runner-call limit reached" in run.stderr) == (cap == 1), run
+-                else:
+-                    # No IDT is installed by this fixture. Prove the CPU tried to wake.
+-                    assert b"stop=guest interrupt or segment fault" in run.stderr, run
+-                    assert (b"pending-wakes=1" if reload == 1 else b"idle-ticks=97") in run.stderr, run
+-                    continue
+-                assert b"calls=1 " in run.stderr and b"wakes=" not in run.stderr, run
+         # Read the CMOS through the guest index/data ports and emit AL via COM1.
+         def rtc_read(*indices):
+             return b"".join(bytes((0xb0, index, 0xe6, 0x70, 0xe4, 0x71, 0xee))
+@@ -220,11 +188,11 @@
+         def rtc_write(index, value):
+             return bytes((0xb0, index, 0xe6, 0x70, 0xb0, value, 0xe6, 0x71))
+ 
+-        def io_guest(ops, expected=b"", fault_port=None):
+-            guest = image()
++        def rtc_guest(ops, expected=b"", fault_port=None):
++            rtc = image()
+             code = bytes.fromhex("ba f8 03 00 00") + ops + b"\xf4"
+-            guest[3072:3072 + len(code)] = code
+-            kernel.write_bytes(guest)
++            rtc[3072:3072 + len(code)] = code
++            kernel.write_bytes(rtc)
+             result = subprocess.run(base, capture_output=True, timeout=30)
+             assert result.returncode == 3 and result.stdout == expected, result
+             if fault_port is None:
+@@ -234,41 +202,27 @@
+                 assert f"port={fault_port:04x}".encode() in result.stderr, result
+ 
+         # 2024-01-01 Monday, midnight in 24-hour BCD, status A-D, century.
+-        io_guest(rtc_read(0x80, *range(1, 0x0e), 0x32),
+-                 bytes.fromhex("00 00 00 00 00 00 02 01 01 24 26 02 00 80 20"))
++        rtc_guest(rtc_read(0x80, *range(1, 0x0e), 0x32),
++                  bytes.fromhex("00 00 00 00 00 00 02 01 01 24 26 02 00 80 20"))
+         # Bit 7 controls NMI masking and must never become an address bit.
+         # A byte OUT to the legacy delay port must preserve the index latch.
+-        io_guest(rtc_write(0xff, 0xa5) + bytes.fromhex("e6 ed e4 71 ee")
+-                 + rtc_read(0x7f) + rtc_write(0x7f, 0x5a) + rtc_read(0xff),
+-                 bytes.fromhex("a5 a5 5a"))
++        rtc_guest(rtc_write(0xff, 0xa5) + bytes.fromhex("e6 ed e4 71 ee")
++                  + rtc_read(0x7f) + rtc_write(0x7f, 0x5a) + rtc_read(0xff),
++                  bytes.fromhex("a5 a5 5a"))
+         # Reprogram the controls, set the clock under SET, then release SET.
+-        io_guest((rtc_write(0x0a, 0x26) + rtc_write(0x0b, 0x02)) * 2
+-                 + rtc_read(0x0a, 0x0b) + rtc_write(0x8b, 0x82) + rtc_read(0x0b)
+-                 + rtc_write(0x00, 0x56) + rtc_write(0x02, 0x34) + rtc_write(0x04, 0x12)
+-                 + rtc_read(0x00, 0x02, 0x04) + rtc_write(0x0b, 0x02)
+-                 + rtc_read(0x0b, 0x80, 0x82, 0x84),
+-                 bytes.fromhex("26 02 82 56 34 12 02 56 34 12"))
++        rtc_guest((rtc_write(0x0a, 0x26) + rtc_write(0x0b, 0x02)) * 2
++                  + rtc_read(0x0a, 0x0b) + rtc_write(0x8b, 0x82) + rtc_read(0x0b)
++                  + rtc_write(0x00, 0x56) + rtc_write(0x02, 0x34) + rtc_write(0x04, 0x12)
++                  + rtc_read(0x00, 0x02, 0x04) + rtc_write(0x0b, 0x02)
++                  + rtc_read(0x0b, 0x80, 0x82, 0x84),
++                  bytes.fromhex("26 02 82 56 34 12 02 56 34 12"))
+         for port, op in (
+                 (0x70, "e4 70"), (0x70, "66 e7 70"), (0x70, "e7 70"),
+                 (0x71, "66 e5 71"), (0x71, "e5 71"), (0x71, "66 e7 71"),
+                 (0x71, "e7 71"), (0xed, "e4 ed"), (0xed, "66 e7 ed")):
+-            io_guest(bytes.fromhex(op), fault_port=port)
++            rtc_guest(bytes.fromhex(op), fault_port=port)
+         # SET inhibits updates. It is not a write-enable latch.
+-        io_guest(rtc_write(0x00, 0x12) + rtc_read(0x00), b"\x12")
+-        # Only the byte read back and retransmitted after leaving loopback
+-        # belongs to the external console. A leaked THR write yields Q NUL.
+-        io_guest(bytes.fromhex("ba fc 03 00 00 b0 10 ee ba f8 03 00 00 b0 51 ee "
+-                               "ec 88 c3 ba fc 03 00 00 31 c0 ee ba f8 03 00 00 88 d8 ee"),
+-                 b"Q")
+-        # The absent Super I/O ignores byte writes and reads back 0xff.
+-        # IN/OUT with an immediate port leaves DX pointing at COM1.
+-        for port in (0x2e, 0x2f, 0x4e, 0x4f):
+-            io_guest(bytes((0xb0, 0x87, 0xe6, port, 0xe4, port, 0xee)), b"\xff")
+-            for op in (b"\x66\xe5", b"\x66\xe7", b"\xe5", b"\xe7"):
+-                io_guest(op + bytes((port,)), fault_port=port)
+-        for port in (0x2d, 0x30, 0x4d, 0x50):
+-            for op in (0xe4, 0xe6):
+-                io_guest(bytes((op, port)), fault_port=port)
++        rtc_guest(rtc_write(0x00, 0x12) + rtc_read(0x00), b"\x12")
+         # PCI configuration address latch, absent vendor/device, ignored writes.
+         pci = image()
+         code = bytes.fromhex(
+@@ -321,7 +275,7 @@
+                 assert f"port={port:04x}".encode() in rejected.stderr, rejected
+         # Enabled data ports still reject misaligned/cross-window accesses;
+         # the address latch is only mapped for dword accesses.
+-        for port, width in ((0xcf8, 2), (0xcfb, 2), (0xcf9, 4), (0xcfa, 4),
++        for port, width in ((0xcf8, 1), (0xcf8, 2), (0xcf9, 4), (0xcfa, 4),
+                             (0xcfb, 4), (0xcfd, 2), (0xcfd, 4),
+                             (0xcfe, 4), (0xcff, 2), (0xcff, 4)):
+             for opcode in ({1: "ec", 2: "66 ed", 4: "ed"}[width],
+@@ -336,59 +290,6 @@
+                 assert rejected.returncode == 3 and not rejected.stdout, rejected
+                 assert b"stop=guest port I/O fault" in rejected.stderr, rejected
+                 assert f"port={port:04x}".encode() in rejected.stderr, rejected
+-        # Type-1 init and type-2 absence are separate from the dword latch.
+-        probe_pci = image()
+-        code = bytes.fromhex(
+-            "ba fb 0c 00 00 b0 01 ee "          # type-1 probe strobe
+-            "ba f8 0c 00 00 b8 00 00 00 80 ef " # set dword latch
+-            "ba fc 0c 00 00 66 ed "              # nonexistent vendor -> 0xffff
+-            "ba f8 03 00 00 ee c1 e8 08 ee "
+-            "ba fb 0c 00 00 31 c0 ee "          # type-2 probe strobe
+-            "ba f8 0c 00 00 ee ba fa 0c 00 00 ee "
+-            "ba f8 0c 00 00 ec "                 # type 2 open bus -> 0xff
+-            "ba f8 03 00 00 ee "
+-            "ba f8 0c 00 00 ed c1 e8 18 "        # dword latch unchanged -> 0x80
+-            "ba f8 03 00 00 ee f4")
+-        probe_pci[3072:3072 + len(code)] = code
+-        kernel.write_bytes(probe_pci)
+-        result = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+-                                capture_output=True, timeout=30)
+-        assert result.returncode == 3 and result.stdout == bytes.fromhex("ff ff ff 80"), result
+-        assert b"stop=guest halted until an eligible interrupt" in result.stderr, result
+-        for port,value in ((0xcf8,1),(0xcfa,1),(0xcfb,2)):
+-            bad = image()
+-            code = b"\xba" + struct.pack("<I", port) + bytes((0xb0,value,0xee,0xf4))
+-            bad[3072:3072 + len(code)] = code
+-            kernel.write_bytes(bad)
+-            result = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+-                                    capture_output=True, timeout=30)
+-            assert b"stop=guest port I/O fault" in result.stderr and not result.stdout, result
+-        for op, absent in (("e4 87", True), ("e6 87", False), ("e4 64", True), ("e4 60", True),
+-                           ("e6 64", False), ("e6 60", False), ("e4 63", False),
+-                           ("ba 87 00 00 00 66 ed", False), ("e4 86", False)):
+-            # Send the probe byte to COM1 through DX (port 0x3f8).
+-            code = bytes.fromhex(op+" ba f8 03 00 00 ee f4")
+-            dma_probe = image()
+-            dma_probe[3072:3072 + len(code)] = code
+-            kernel.write_bytes(dma_probe)
+-            outcome = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
+-                                     capture_output=True, timeout=30)
+-            assert outcome.returncode == 3, outcome
+-            if absent:
+-                assert outcome.stdout == b"\xff" and b"guest halted" in outcome.stderr, outcome
+-            else:
+-                assert not outcome.stdout and b"guest port I/O fault" in outcome.stderr, outcome
+-        for port in (0x2f9,0x3e9,0x2e9,0x2e7,0x300):
+-            uart = image()
+-            code = b"\xba" + struct.pack("<I",port) + bytes.fromhex("31 c0 ee ec ba f8 03 00 00 ee f4")
+-            uart[3072:3072+len(code)] = code
+-            kernel.write_bytes(uart)
+-            res = subprocess.run(command + [str(kernel),str(initrd),"32","100","reference"],
+-                                 capture_output=True,timeout=30)
+-            if port in (0x2e7,0x300):
+-                assert res.returncode==3 and not res.stdout and b"guest port I/O fault" in res.stderr,res
+-            else:
+-                assert res.returncode==3 and res.stdout==b"\xff" and b"guest halted" in res.stderr,res
+         # Unrelated ports remain fail-closed.
+         unknown_port = image()
+         unknown_port[3072:3078] = bytes.fromhex("ba 34 12 00 00 ec")

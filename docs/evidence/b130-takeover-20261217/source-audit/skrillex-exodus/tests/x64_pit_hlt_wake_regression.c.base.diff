@@ -1,0 +1,11 @@
+--- base/skrillex-exodus/tests/x64_pit_hlt_wake_regression.c
++++ snapshot/skrillex-exodus/tests/x64_pit_hlt_wake_regression.c
+@@ -85,7 +85,7 @@
+ 
+ static int wake(Fixture *f) {
+     return skr_linux_replay_wake(&f->platform.pit, &f->platform.pic,
+-                                 &f->state, &f->platform.idle);
++                                 &f->state, &f->platform.idle, NULL);
+ }
+ 
+ static void init_fixture(Fixture *f, int enable_interrupts,

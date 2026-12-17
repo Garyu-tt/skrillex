@@ -1,0 +1,95 @@
+--- b130/skrillex-profile16-abi2/tests/linux_direct16_layout_regression.c
++++ snapshot/skrillex-profile16-abi2/tests/linux_direct16_layout_regression.c
+@@ -6,7 +6,6 @@
+ #endif
+ #include "skrillex/linux_direct16.h"
+ #include "skrillex/linux_bzimage.h"
+-#include "../tools/linux/replay_disk.h"
+ 
+ #include <assert.h>
+ #include <stdio.h>
+@@ -493,66 +492,6 @@
+     assert(!"guest range must fit one sparse descriptor");
+ }
+ 
+-/* Only touch the first and last already committed guest pages. The ring
+- * lives in the first RAM descriptor and receives data in the final one. */
+-static void verify_virtio_aperture(const SkrLinuxDirect16Layout *layout,
+-                                   SkrMachine *machine) {
+-    const uint64_t base = REPLAY_DISK_BASE;
+-    assert(base == UINT64_C(0xf0000000) && layout->guest_end <= base);
+-    assert(!pde(layout, base)); /* Linux owns subsequent device mappings. */
+-    for (size_t i = 0; i < layout->e820_count; ++i)
+-        assert(layout->e820[i].address + layout->e820[i].size <= base);
+-
+-    uint8_t image[SKR_VIRTIO_BLOCK_SECTOR_SIZE];
+-    for (size_t i = 0; i < sizeof image; ++i) image[i] = (uint8_t)(i * 17 + 11);
+-    SkrVirtioBlock block;
+-    SkrVirtioMmio transport = {0};
+-    assert(skr_virtio_block_init(&block, image, sizeof image));
+-    assert(skr_virtio_mmio_map(&transport, machine, base, &block) == SKR_MACHINE_OK);
+-    assert(machine->region_count == layout->ram_count + 1);
+-    uint64_t value;
+-    assert(skr_machine_read_le(machine, base, 4, &value) == SKR_MACHINE_OK &&
+-           value == SKR_VIRTIO_MMIO_MAGIC);
+-    assert(skr_machine_read_le(machine, base + SKR_VIRTIO_MMIO_BYTES, 4, &value)
+-           == SKR_MACHINE_UNMAPPED);
+-    const uint8_t *span;
+-    assert(skr_machine_ram_span(machine, base, 4, SKR_MACHINE_READ, &span)
+-           == SKR_MACHINE_NOT_RAM);
+-
+-    enum { DESC = 0x100, AVAIL = 0x200, USED = 0x300, HEADER = 0x400 };
+-    const uint64_t output = layout->guest_end - 1024;
+-    const uint32_t setup[][2] = {
+-        {0x70, 1}, {0x70, 3}, {0x24, 1}, {0x20, 1}, {0x24, 0},
+-        {0x20, SKR_VIRTIO_BLOCK_F_RO}, {0x70, 11}, {0x38, 8},
+-        {0x80, DESC}, {0x90, AVAIL}, {0xa0, USED}, {0x44, 1}, {0x70, 15}
+-    };
+-    for (size_t i = 0; i < sizeof setup / sizeof setup[0]; ++i)
+-        assert(skr_machine_write_le(machine, base + setup[i][0], 4, setup[i][1])
+-               == SKR_MACHINE_OK);
+-    /* IN at sector 0. The writable descriptor includes the status byte. */
+-    uint8_t request[16] = {0}, descriptors[32] = {0};
+-    put_le(descriptors, HEADER, 8);
+-    put_le(descriptors + 8, sizeof request, 4);
+-    put_le(descriptors + 12, 1, 2);
+-    put_le(descriptors + 14, 1, 2);
+-    put_le(descriptors + 16, output, 8);
+-    put_le(descriptors + 24, sizeof image + 1, 4);
+-    put_le(descriptors + 28, 2, 2);
+-    assert(skr_machine_write(machine, DESC, descriptors, sizeof descriptors) == SKR_MACHINE_OK);
+-    assert(skr_machine_write(machine, HEADER, request, sizeof request) == SKR_MACHINE_OK);
+-    assert(skr_machine_write_le(machine, output + sizeof image, 1, 0xff) == SKR_MACHINE_OK);
+-    assert(skr_machine_write_le(machine, AVAIL, 8, 1u << 16) == SKR_MACHINE_OK);
+-    assert(skr_machine_write_le(machine, base + 0x50, 4, 0) == SKR_MACHINE_OK);
+-    assert(skr_virtio_mmio_irq_pending(&transport));
+-    assert(skr_machine_read_le(machine, USED + 8, 4, &value) == SKR_MACHINE_OK &&
+-           value == sizeof image + 1);
+-    assert(skr_machine_ram_span(machine, output, sizeof image + 1, SKR_MACHINE_READ, &span)
+-           == SKR_MACHINE_OK);
+-    assert(!memcmp(span, image, sizeof image) && !span[sizeof image]);
+-    assert(skr_machine_write_le(machine, base + 0x64, 4, 1) == SKR_MACHINE_OK);
+-    assert(!skr_virtio_mmio_irq_pending(&transport));
+-}
+-
+ static void verify_sparse_vector(const AlignedBuffer *kernel,
+                                  const AlignedBuffer *initramfs,
+                                  size_t descriptor_count) {
+@@ -711,8 +650,6 @@
+     assert(!memcmp(observed_boot_params, boot_params,
+                    sizeof observed_boot_params));
+ 
+-    /* Last machine operation: the borrowed VirtIO transport is scoped to this call. */
+-    verify_virtio_aperture(&layout, &machine);
+     for (size_t index = descriptor_count; index-- > 0;)
+         release_sparse(&reservations[index]);
+ }
+@@ -737,7 +674,7 @@
+     if (argc == 2) {
+         verify_sparse_vector(&kernel, &initramfs, 3);
+         verify_sparse_vector(&kernel, &initramfs, 6);
+-        puts("profile16 sparse 1.5/3 GiB first/last-page IO and VirtIO-MMIO DMA: PASS");
++        puts("profile16 sparse 1.5/3 GiB backing first/last-page IO: PASS");
+     }
+ 
+     release_aligned(&initramfs);

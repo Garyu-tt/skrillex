@@ -1,0 +1,15 @@
+{
+  "comparison_commit": "704b7117047be380b02634d2673022a04a2b4084",
+  "snapshot_bases": {
+    "skrillex-exodus": "0df159ac71fd90e3a88581de5e3a6ceb4fe497a2",
+    "skrillex-profile16-abi2": "b2c3679d124a88580b80bf7f8c24caf9e90614c6"
+  },
+  "source_files": 16,
+  "exact_matches": 9,
+  "snapshot_source_bytes": 298101,
+  "base_ancestry": {
+    "skrillex-exodus": true,
+    "skrillex-profile16-abi2": true
+  },
+  "scope": "Read-only audit of 16 source snapshots; no compile/run validation and no repository modifications."
+}

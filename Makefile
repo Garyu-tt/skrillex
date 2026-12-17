@@ -9,6 +9,8 @@ CXXWARN = -std=c++17 -Wall -Wextra -Werror -Wpedantic
 CROSS_CC ?= aarch64-linux-gnu-gcc
 CROSS_NM ?= aarch64-linux-gnu-nm
 CROSS_OBJDUMP ?= aarch64-linux-gnu-objdump
+CROSS_OBJCOPY ?= aarch64-linux-gnu-objcopy
+CROSS_READELF ?= aarch64-linux-gnu-readelf
 NM ?= nm
 QEMU_AARCH64 ?= qemu-aarch64
 PYTHON ?= python3
@@ -86,8 +88,8 @@ AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed 
 
 EXODUS_TESTS = exodus-alu-matrix exodus-cmpxchg exodus-muldiv exodus-shift-matrix \
                exodus-double-shift exodus-exchange replay-disk x64-rtc
-HOST_TESTS += $(EXODUS_TESTS)
-AARCH64_TESTS += $(EXODUS_TESTS)
+HOST_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout
+AARCH64_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout
 REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
 REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
@@ -315,17 +317,21 @@ check-linux-direct16-session: $(BUILD_DIR)/aarch64/ld16-session $(BUILD_DIR)/ld1
 	$(QEMU_AARCH64) -cpu cortex-a57 "$<" "$(BUILD_DIR)/ld16-test-kernel"
 	$(QEMU_AARCH64) -cpu cortex-a57 "$<" "$(BUILD_DIR)/ld16-test-kernel" --high-bank
 
-.PHONY: check-linux-direct16-startup linux-direct16-runtime linux-direct16-receiver check-linux-direct16-receiver
+.PHONY: check-linux-direct16-build-tools check-linux-direct16-startup linux-direct16-runtime linux-direct16-receiver check-linux-direct16-receiver
+check-linux-direct16-build-tools:
+	$(PYTHON) -B tests/test_linux_direct16_build_tools.py
+
 check-linux-direct16-startup: | $(BUILD_DIR)/aarch64
 	sh tests/linux_direct16_startup.sh "$(BUILD_DIR)/aarch64" "$(CROSS_CC)" "$(CROSS_NM)"
 
 linux-direct16-runtime:
-	sh tools/exoboot/build_linux_direct_runtime.sh "$(BUILD_DIR)/profile16-virt" profile16-virt
+	CC="$(CROSS_CC)" NM="$(CROSS_NM)" OBJCOPY="$(CROSS_OBJCOPY)" READELF="$(CROSS_READELF)" \
+		sh tools/exoboot/build_linux_direct_runtime.sh "$(BUILD_DIR)/profile16-virt" profile16-virt
 
 linux-direct16-receiver:
 	CC="$(CROSS_CC)" NM="$(CROSS_NM)" sh tools/exoboot/build_linux_direct_runtime.sh "$(BUILD_DIR)/profile16-receiver" profile16-receiver
 
-check-linux-direct16-receiver: linux-direct16-receiver check-linux-direct16-startup \
+check-linux-direct16-receiver: check-linux-direct16-build-tools linux-direct16-receiver check-linux-direct16-startup \
 		$(BUILD_DIR)/ld16-abi-map $(BUILD_DIR)/ld16-lease-wire
 	"$(BUILD_DIR)/ld16-abi-map"
 	"$(BUILD_DIR)/ld16-lease-wire"
@@ -912,8 +918,18 @@ check-x64-cli: host x64-fixtures x64-aot-fixture
 	"$(BUILD_DIR)/skrillex" --verify-x64-aot "$(BUILD_DIR)/SkrillexX64-test.elf" \
 		"$(BUILD_DIR)/SkrillexX64-entry.skraot"
 
+HOST_TESTS += exoboot-machine-draft
+AARCH64_TESTS += exoboot-machine-draft
+
+$(BUILD_DIR)/exoboot-machine-draft: tests/exoboot_machine_draft_regression.c include/skrillex/exoboot_machine_draft.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/exoboot-machine-draft: tests/exoboot_machine_draft_regression.c include/skrillex/exoboot_machine_draft.h | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $< $(LDFLAGS) -o "$@"
+
 check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) \
-	check-x64-native-borrowed-contracts check-x64-cpp-linkage check-x64-cli check-linux-replay
+	check-x64-native-borrowed-contracts check-x64-cpp-linkage \
+	check-linux-direct16-cpp-linkage check-linux-direct16-build-tools check-x64-cli check-linux-replay
 	"$(BUILD_DIR)/skrillex"
 	@set -e; for test in $(HOST_TESTS); do "$(BUILD_DIR)/$$test"; done
 

@@ -1,0 +1,18 @@
+CC="/usr/bin/aarch64-linux-gnu-gcc" NM="/usr/bin/aarch64-linux-gnu-nm" OBJCOPY="/usr/bin/aarch64-linux-gnu-objcopy" READELF="/usr/bin/aarch64-linux-gnu-readelf" \
+	sh tools/exoboot/build_linux_direct_runtime.sh "build/takeover-repro-1/profile16-virt" profile16-virt
+/usr/bin/aarch64-linux-gnu-ld.bfd: warning: build/takeover-repro-1/profile16-virt/.linux-direct16-a57-virt.LR0k4J/linux-direct16-a57-virt.elf has a LOAD segment with RWX permissions
+image-bytes 2097152
+image-sha256 881690fb11e8ff9cc87b666be7ea00d49643875122fa0e64fe417619aab397ed
+CC="/usr/bin/aarch64-linux-gnu-gcc" NM="/usr/bin/aarch64-linux-gnu-nm" sh tools/exoboot/build_linux_direct_runtime.sh "build/takeover-repro-1/profile16-receiver" profile16-receiver
+0000000000000000 T _start
+0000000000000000 T linux_direct_runtime_main
+0000000000000000 T skr_linux_direct16_mmu_enable
+0000000000000000 T ld16_run_guest_verified
+ABI2 receiver object only. Requires independent platform ownership and the runtime linker script.
+mkdir -p "build/takeover-repro-1/aarch64"
+sh tests/linux_direct16_startup.sh "build/takeover-repro-1/aarch64" "/usr/bin/aarch64-linux-gnu-gcc" "/usr/bin/aarch64-linux-gnu-nm"
+0000000000000080 a REPORT_WORDS
+0000000000000150 a RUNTIME_STATE_WORD
+0000000000000170 a STOP_WORD
+00000000000000e0 T skr_linux_direct16_mmu_enable
+                 U skr_linux_direct16_platform_owns

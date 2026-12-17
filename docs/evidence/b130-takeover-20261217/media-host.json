@@ -1,0 +1,73 @@
+{
+  "scope": "host_parser_only",
+  "source_base": "478b3b2dee125efdd21e60ce9147e673c854c7eb",
+  "assertions": "forced with -UNDEBUG after user CFLAGS",
+  "physical_device_access": false,
+  "steps": [
+    {
+      "argv": [
+        "make",
+        "-j1",
+        "BUILD_DIR=build/takeover-media",
+        "CFLAGS=-O2 -std=c11 -Wall -Wextra -Werror -DNDEBUG",
+        "build/takeover-media/exoboot-machine-draft"
+      ],
+      "exit_code": 0,
+      "output": "mkdir -p \"build/takeover-media\"\ncc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -DNDEBUG -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG tests/exoboot_machine_draft_regression.c  -o \"build/takeover-media/exoboot-machine-draft\"\n"
+    },
+    {
+      "argv": [
+        "build/takeover-media/exoboot-machine-draft"
+      ],
+      "exit_code": 0,
+      "output": "Machine drafts v1/v2: PASS; valid=6 invalid=51 (v1=19 v2=32) opaque=4 path-rejections=216 resource-cases=67650\n"
+    },
+    {
+      "argv": [
+        "gcc",
+        "-Iinclude",
+        "-std=c11",
+        "-O1",
+        "-g",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "-UNDEBUG",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/exoboot_machine_draft_regression.c",
+        "-o",
+        "build/takeover-media/media-sanitized"
+      ],
+      "exit_code": 0,
+      "output": ""
+    },
+    {
+      "argv": [
+        "build/takeover-media/media-sanitized"
+      ],
+      "exit_code": 1,
+      "output": "==22==LeakSanitizer has encountered a fatal error.\n==22==HINT: For debugging, try setting environment variable LSAN_OPTIONS=verbosity=1:log_threads=1\n==22==HINT: LeakSanitizer does not work under ptrace (strace, gdb, etc)\n"
+    },
+    {
+      "argv": [
+        "build/takeover-media/media-sanitized"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=0:halt_on_error=1",
+        "UBSAN_OPTIONS": "halt_on_error=1"
+      },
+      "exit_code": 0,
+      "output": "Machine drafts v1/v2: PASS; valid=6 invalid=51 (v1=19 v2=32) opaque=4 path-rejections=216 resource-cases=67650\n"
+    }
+  ],
+  "status": "PASS_ASAN_UBSAN_WITHOUT_LEAK_DETECTION",
+  "limitation": "Initial LeakSanitizer invocation failed because this sandbox uses ptrace. The same binary then passed with only leak detection disabled.",
+  "source_commit": "9186f6a37ce07c6551f5f13b519d9438fa66028c",
+  "source_sha256": {
+    "Makefile": "12b73a9ed88455156deed56533bafd58cc00bb4886916d4886ba57dc9999bd5c",
+    "include/skrillex/exoboot_machine_draft.h": "48dd57442368b47952decea3b50fe7e610ce8c60c1ce339599ce84d96d440262",
+    "tests/exoboot_machine_draft_regression.c": "e45f945bfd87f8ce55a846b95b855acaf1cff5fba7bd511ed25b1d1cb5e30822"
+  }
+}
