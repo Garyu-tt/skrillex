@@ -1429,7 +1429,24 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cmp "$src/.git/index" "$work/special-checkpoint-index-before"
     cmp "$work/staged-snapshot-original" "$work/snapshot"
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
-    rmdir -- "$work/results"
+    # A fresh leaf must remain usable without deleting the failed reservation.
+    : > "$STAGED_PREFLIGHT_TRACE"
+    rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    reservation_invoke "$work/fresh-results" "$work/snapshot"
+    [ "$rc" -eq 2 ]
+    printf 'checkpoint\nresults\nhash\nreserve\nallocate\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    [ "$(cat "$reservation_marker")" = allocation ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/fresh-results/build.log"
+    require_absent "$work/fresh-results/replay.log"
+    require_absent "$work/fresh-results/serial.log"
+    require_absent "$work/fresh-results/RESULT-SHA256SUMS"
+    [ -d "$work/results" ] && [ ! -L "$work/results" ]
+    [ -z "$(ls -A -- "$work/results")" ]
+    cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+    cmp "$work/staged-snapshot-original" "$work/snapshot"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rm -- "$work/fresh-results/build.log"
+    rmdir -- "$work/fresh-results" "$work/results"
     : > "$STAGED_PREFLIGHT_TRACE"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     checkpoint_observed_control "$work/snapshot"
