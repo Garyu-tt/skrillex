@@ -1409,11 +1409,19 @@ chmod +x "$work/combined-realpath-bin/realpath"
     # the empty reserved directory; no build or success evidence may appear.
     # A nonzero allocator status is authoritative even if stdout names
     # an existing directory. Never use or remove that unrelated directory.
-    export STAGED_ALLOCATION_OUTPUT="$work/allocation-unrelated"
-    mkdir -- "$STAGED_ALLOCATION_OUTPUT"
-    printf 'unrelated\n' > "$STAGED_ALLOCATION_OUTPUT/sentinel"
-    for STAGED_ALLOCATION_FAIL in yes partial; do
-        export STAGED_ALLOCATION_FAIL
+    unrelated=$work/allocation-unrelated
+    mkdir -- "$unrelated"
+    printf 'unrelated\000bytes\n\n' > "$unrelated/sentinel"
+    cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
+    ln -s -- "$unrelated" "$work/allocation-alias"
+    for allocation_case in yes partial alias; do
+        STAGED_ALLOCATION_FAIL=$allocation_case
+        STAGED_ALLOCATION_OUTPUT=$unrelated
+        if [ "$allocation_case" = alias ]; then
+            STAGED_ALLOCATION_FAIL=partial
+            STAGED_ALLOCATION_OUTPUT=$work/allocation-alias
+        fi
+        export STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
         reservation_invoke "$work/results" "$work/snapshot"
         [ "$rc" -eq 9 ]
         grep -Fxq STAGED_ALLOCATION_FAILURE "$work/stderr"
@@ -1425,8 +1433,10 @@ chmod +x "$work/combined-realpath-bin/realpath"
         cmp "$work/staged-snapshot-original" "$work/snapshot"
         for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
         rmdir -- "$work/results"
-        [ "$(cat "$STAGED_ALLOCATION_OUTPUT/sentinel")" = unrelated ]
-        [ "$(ls -A -- "$STAGED_ALLOCATION_OUTPUT")" = sentinel ]
+        cmp "$work/allocation-sentinel-before" "$unrelated/sentinel"
+        [ "$(ls -A -- "$unrelated")" = sentinel ]
+        [ -L "$work/allocation-alias" ]
+        [ "$(readlink "$work/allocation-alias")" = "$unrelated" ]
         : > "$STAGED_PREFLIGHT_TRACE"
         rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     done
