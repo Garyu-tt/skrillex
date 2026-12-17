@@ -2507,6 +2507,11 @@ SH
 #!/bin/sh
 if [ "$#" -eq 1 ] && [ "$1" = .RESULT-SHA256SUMS.XXXXXXXX ]; then
     case "${BAD_MANIFEST_TYPE-}" in
+        missing) :;;
+        failed-path) printf 'foreign bytes\n' > .RESULT-SHA256SUMS.abcd1234
+            printf '%s\n' .RESULT-SHA256SUMS.abcd1234
+            echo SYNTHETIC_MANIFEST_MKTEMP_FAILURE >&2
+            exit 9;;
         nonempty) printf 'foreign bytes\n' > .RESULT-SHA256SUMS.abcd1234;;
         symlink) ln -s "$FOREIGN_MANIFEST_PATH" .RESULT-SHA256SUMS.abcd1234;;
         hardlink) ln "$EMPTY_MANIFEST_PATH" .RESULT-SHA256SUMS.abcd1234;;
@@ -2573,7 +2578,7 @@ SH
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
     : > "$lifecycle/empty-manifest"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mv-error mv-noop cleanup-error cleanup-noop success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path mv-error mv-noop cleanup-error cleanup-noop success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2584,7 +2589,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mv-error|mv-noop|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|mv-error|mv-noop|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2613,7 +2618,7 @@ SH
                 mktemp-error) export PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-foreign) export FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-suffix) export BAD_MANIFEST_SUFFIX=1 PATH="$lifecycle/mktemp-bin:$PATH";;
-                mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo) export BAD_MANIFEST_TYPE="${outcome#mktemp-}" FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" EMPTY_MANIFEST_PATH="$lifecycle/empty-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
+                mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path) export BAD_MANIFEST_TYPE="${outcome#mktemp-}" FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" EMPTY_MANIFEST_PATH="$lifecycle/empty-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 mv-noop) export MANIFEST_MV_NOOP=1 PATH="$lifecycle/mv-bin:$PATH";;
                 cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" PATH="$lifecycle/rm-bin:$PATH";;
@@ -2630,7 +2635,7 @@ SH
                 continue
             fi
             case "$outcome:$temp_manifest" in
-                mktemp-nonempty:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-symlink:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-hardlink:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-directory:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-fifo:"$result/.RESULT-SHA256SUMS.abcd1234") continue;;
+                mktemp-nonempty:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-symlink:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-hardlink:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-directory:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-fifo:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-failed-path:"$result/.RESULT-SHA256SUMS.abcd1234") continue;;
             esac
             require_absent "$temp_manifest"
         done
@@ -2680,6 +2685,15 @@ SH
                 require_manifest_file "$result/.RESULT-SHA256SUMS.abcd-123"
                 [ ! -s "$result/.RESULT-SHA256SUMS.abcd-123" ]
                 grep -Fxq 'Result manifest allocator returned an invalid path' "$lifecycle/stderr";;
+            mktemp-missing)
+                [ "$rc" -eq 1 ]
+                require_absent "$result/.RESULT-SHA256SUMS.abcd1234"
+                grep -Fxq 'Result manifest allocator did not return an empty regular file' "$lifecycle/stderr";;
+            mktemp-failed-path)
+                [ "$rc" -eq 9 ]
+                require_manifest_file "$result/.RESULT-SHA256SUMS.abcd1234"
+                printf 'foreign bytes\n' | cmp - "$result/.RESULT-SHA256SUMS.abcd1234"
+                grep -Fxq SYNTHETIC_MANIFEST_MKTEMP_FAILURE "$lifecycle/stderr";;
             mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo)
                 [ "$rc" -eq 1 ]
                 cmp "$lifecycle/foreign-before" "$lifecycle/foreign-manifest"
@@ -2706,7 +2720,7 @@ SH
         esac
     done
 )
-printf 'PASS: twenty-seven rejected synthetic replays (including eighteen manifest failures and two cleanup failures) and two successful controls\n'
+printf 'PASS: twenty-nine rejected synthetic replays (including twenty manifest failures and two cleanup failures) and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
