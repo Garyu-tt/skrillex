@@ -1131,7 +1131,8 @@ for input in bzImage initramfs.gz; do
         esac
         cp "$src/.git/index" "$work/type-index-before"
         rc=0
-        timeout 10 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        reservation_invoke "$work/results"
+        require_absent "$reservation_marker"
         [ "$rc" -eq 3 ]
         grep -Fxq "Input must be a regular file: $input" "$work/stderr"
         require_absent "$work/results"
@@ -1144,7 +1145,8 @@ for input in bzImage initramfs.gz; do
             linked-fifo) [ -L "$inputs/$input" ]; [ -p "$work/target-$input" ]; rm -- "$inputs/$input" "$work/target-$input";;
         esac
         cp -- "$work/original-$input" "$inputs/$input"
-        control
+        cp "$work/type-index-before" "$work/special-checkpoint-index-before"
+        checkpoint_observed_control "$work/snapshot"
         cmp "$work/original-$input" "$inputs/$input"
         rm -- "$inputs/$input"
     done
@@ -1171,7 +1173,8 @@ for input in bzImage initramfs.gz; do
         esac
         cp "$src/.git/index" "$work/type-index-before"
         rc=0
-        timeout 10s sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/results" > "$work/stdout" 2> "$work/stderr" || rc=$?
+        reservation_invoke "$work/results"
+        require_absent "$reservation_marker"
         [ "$rc" -eq 3 ]
         grep -Fxq "Input must be a regular file: $input" "$work/stderr"
         require_absent "$work/results"
@@ -1185,7 +1188,8 @@ for input in bzImage initramfs.gz; do
             loop) [ -L "$target" ]; [ "$(readlink "$target")" = "$alias" ]; rm -- "$target";;
         esac
         cp -- "$original" "$target"
-        control
+        cp "$work/type-index-before" "$work/special-checkpoint-index-before"
+        checkpoint_observed_control "$work/snapshot"
         cmp "$original" "$target"
         [ "$(readlink "$alias")" = "$target" ]
         rm -- "$target"
