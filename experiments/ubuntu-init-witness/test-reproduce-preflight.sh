@@ -810,6 +810,59 @@ chmod +x "$work/allocation-bin/mktemp" "$work/allocation-bin/make"
 )
 printf 'PASS: allocation failure, occupied reservation refusal and fresh retry\n'
 
+# A transient failure to reserve a genuinely absent results leaf must not
+# allocate a private build, refresh the caller index, or consume the path.
+reservation_real_mkdir=$(command -v mkdir)
+cat > "$work/reservation-bin/mkdir" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 2 ] && [ "$1" = -- ] && [ "$2" = "$WITNESS_RESERVE_LEAF" ]; then
+    printf 'reserve\n' >> "$WITNESS_RESERVE_MARKER"
+    if [ "$WITNESS_RESERVE_FAIL" = yes ]; then
+        echo SYNTHETIC_RESERVATION_FAILURE >&2
+        exit 9
+    fi
+fi
+exec "$WITNESS_REAL_MKDIR" "$@"
+SH
+chmod +x "$work/reservation-bin/mkdir"
+(
+    export WITNESS_REAL_MKDIR="$reservation_real_mkdir"
+    export WITNESS_RESERVE_LEAF="$work/transient-reservation-results"
+    export WITNESS_RESERVE_MARKER="$work/transient-reservation-marker"
+    export WITNESS_RESERVE_FAIL=yes
+    touch -t 200101010000 "$src/tracked"
+    git -C "$src" update-index --refresh
+    touch -t 200001010000 "$src/tracked"
+    cp "$src/.git/index" "$work/transient-index-before"
+    cp "$work/transient-index-before" "$work/transient-index-control"
+    GIT_INDEX_FILE="$work/transient-index-control" git -C "$src" update-index --refresh
+    if cmp -s "$work/transient-index-before" "$work/transient-index-control"; then
+        echo 'Transient reservation fixture did not age index' >&2
+        exit 1
+    fi
+    reservation_invoke "$WITNESS_RESERVE_LEAF"
+    [ "$rc" -eq 2 ]
+    grep -Fxq SYNTHETIC_RESERVATION_FAILURE "$work/stderr"
+    grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+    [ "$(cat "$WITNESS_RESERVE_MARKER")" = reserve ]
+    require_absent "$reservation_marker"
+    require_absent "$WITNESS_RESERVE_LEAF"
+    cmp "$src/.git/index" "$work/transient-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    export WITNESS_RESERVE_FAIL=no
+    rm -- "$WITNESS_RESERVE_MARKER"
+    reservation_invoke "$WITNESS_RESERVE_LEAF"
+    [ "$rc" -eq 2 ]
+    [ "$(cat "$WITNESS_RESERVE_MARKER")" = reserve ]
+    [ "$(cat "$reservation_marker")" = allocation ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$WITNESS_RESERVE_LEAF/build.log"
+    require_absent "$WITNESS_RESERVE_LEAF/RESULT-SHA256SUMS"
+    cmp "$src/.git/index" "$work/transient-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+)
+rm -- "$work/reservation-bin/mkdir"
+printf 'PASS: transient results reservation failure and same-leaf retry\n'
+
 # Refused inputs must not consume the requested fresh results directory.
 for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
     checkpoint=$work/snapshot
