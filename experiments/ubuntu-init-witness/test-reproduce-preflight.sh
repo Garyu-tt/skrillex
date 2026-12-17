@@ -570,8 +570,12 @@ for suffix in '' / /.; do
     alias=$work/dangling-external-results
     ln -s "$target" "$alias"
     rc=0
+    cp "$src/.git/index" "$work/reservation-matrix-index-before"
     sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$alias$suffix" > "$work/stdout" 2> "$work/stderr" || rc=$?
-    [ "$rc" -ne 0 ]
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+    cmp "$src/.git/index" "$work/reservation-matrix-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     [ -L "$alias" ]
     [ "$(readlink "$alias")" = "$target" ]
     require_absent "$target"
@@ -623,8 +627,12 @@ ln -s "$work/not-directory" "$work/file-parent-alias"
 for parent in missing-parent not-directory dangling-parent file-parent-alias; do
     for leaf in unused-result 'unused result'; do
         rc=0
+        cp "$src/.git/index" "$work/reservation-matrix-index-before"
         sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/$parent/../$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
-        [ "$rc" -ne 0 ]
+        [ "$rc" -eq 2 ]
+        grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+        cmp "$src/.git/index" "$work/reservation-matrix-index-before"
+        for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
         require_absent "$work/$leaf"
         require_absent "$work/missing-parent"
         require_absent "$work/missing-target"
@@ -666,8 +674,12 @@ for kind in file fifo; do
         for suffix in '' / /.; do
             rm -f -- "$occupied_marker"
             rc=0
+            cp "$src/.git/index" "$work/reservation-matrix-index-before"
             PATH="$work/occupied-bin:$PATH" WITNESS_MKTEMP_MARKER="$occupied_marker" WITNESS_REAL_MKTEMP="$occupied_real_mktemp" timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$leaf$suffix" > "$work/stdout" 2> "$work/stderr" || rc=$?
-            [ "$rc" -ne 0 ] && [ "$rc" -ne 124 ] && [ "$rc" -ne 137 ] || exit 1
+            [ "$rc" -eq 2 ]
+            grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+            cmp "$src/.git/index" "$work/reservation-matrix-index-before"
+            for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
             require_absent "$occupied_marker"
             [ -L "$alias" ]
             [ "$(readlink "$alias")" = "$target" ]
