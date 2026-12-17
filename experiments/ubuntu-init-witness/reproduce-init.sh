@@ -122,7 +122,8 @@ trap 'rm -rf -- "$build_path"' 0
 trap 'exit 1' HUP INT TERM
 unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKEFILES MAKELEVEL
 # Use the pinned recipe's include and linker flags, not ambient build options.
-unset CPPFLAGS LDFLAGS
+# Use the pinned Makefile default compiler, not an inherited CC override.
+unset CC CPPFLAGS LDFLAGS
 # GCC-compatible compilers also inherit include search paths directly.
 unset CPATH C_INCLUDE_PATH
 # Prevent inherited GCC installation and compiler/linker search paths from
