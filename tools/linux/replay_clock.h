@@ -80,7 +80,7 @@ static inline int skr_linux_replay_clock_wake(SkrLinuxReplayClock *clock,
     }
     /* Test distinct deadlines in order. An earlier masked event must not
      * prevent the later eligible IRQ, or advance time on its own. */
-    const uint64_t timer = pit->armed ? pit->counter : 0;
+    const uint64_t timer = skr_x64_pit8254_deadline(pit);
     const uint64_t serial = uart ? skr_x64_uart16550_deadline(uart) : 0;
     uint64_t deadlines[] = {timer, skr_x64_rtc_deadline(rtc), serial};
     const unsigned count = sizeof deadlines / sizeof deadlines[0];

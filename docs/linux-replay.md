@@ -116,6 +116,15 @@ TSC and consumes the fractional phase. A pending IRQ costs no idle time.
 HLT may advance idle time to an eligible PIC interrupt within the remaining
 runner limits. Idle ticks do not consume retirement budget.
 
+For [8254 mode 4](https://www.scs.stanford.edu/20wi-cs140/pintos/specs/8254.pdf#page=15)
+the deadline is the rising edge at the end of a software-triggered strobe.
+With GATE high, one clock loads the completed write, N more bring OUT low,
+and the next clock restores OUT and raises IRQ0 on channel 0. The count
+wraps without generating a second pulse. Channel 2 uses the same counter
+with the speaker gate and no IRQ. Read-back distinguishes the pending
+load, active count and low pulse. A new completed write can retrigger
+the counter without another mode command.
+
 The runner and original synthetic test were selectively ported from
 `e6b812c35a11963d232161d454381b31c3172fc8`. They use the current production
 core; no historical branch or saved diagnostic runtime is merged here.

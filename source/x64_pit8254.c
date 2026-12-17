@@ -9,6 +9,7 @@ enum {
     MODE_INTERRUPT_ON_TERMINAL_COUNT = 0,
     MODE_RATE_GENERATOR = 2,
     MODE_SQUARE_WAVE = 3,
+    MODE_SOFTWARE_STROBE = 4,
     FULL_DIVISOR = 65536
 };
 
@@ -81,6 +82,13 @@ static int load_count(SkrX64Pit8254Channel *channel, uint16_t raw,
         count == 1)
         return 0;
     channel->reload = count;
+    if (channel->mode == MODE_SOFTWARE_STROBE) {
+        /* CR is full. Keep the old CE and OUT until the next CLK transfers
+         * the count. Partial writes never get here. Preserve latched reads. */
+        channel->armed = 1;
+        channel->null_count = 1;
+        return 1;
+    }
     channel->counter = count;
     channel->armed = 1;
     channel->null_count = 0;
@@ -117,7 +125,8 @@ static int counter_command(SkrX64Pit8254Channel *channel, unsigned number,
     if (mode == 6) mode = MODE_RATE_GENERATOR;
     if (mode == 7) mode = MODE_SQUARE_WAVE;
     if (mode != MODE_INTERRUPT_ON_TERMINAL_COUNT &&
-        mode != MODE_RATE_GENERATOR && mode != MODE_SQUARE_WAVE)
+        mode != MODE_RATE_GENERATOR && mode != MODE_SQUARE_WAVE &&
+        mode != MODE_SOFTWARE_STROBE)
         return 0;
     if (number == 2 && mode == MODE_SQUARE_WAVE) return 0;
     const uint8_t gate = channel->gate;
@@ -204,7 +213,8 @@ static int data_read(SkrX64Pit8254Channel *channel, uint8_t *value) {
         channel->status_valid = 0;
         return 1;
     }
-    if (channel->null_count && !channel->latch_valid) return 0;
+    if (channel->null_count && !channel->latch_valid &&
+        !(channel->mode == MODE_SOFTWARE_STROBE && channel->reload)) return 0;
 
     const uint16_t count = channel->latch_valid ? channel->read_latch
                                                  : visible_count(channel);
@@ -245,8 +255,47 @@ static void irq0_edge(SkrX64Pic8259 *pic) {
     (void)skr_x64_pic8259_set_irq(pic, 0, 0);
 }
 
+/* Intel 8254, mode 4. One load clock, N enabled decrements, then a
+ * one-clock low pulse. Only the trailing edge reaches the IRQ input.
+ * The counting element wraps after terminal count, without retriggering. */
+static uint64_t advance_strobe(SkrX64Pit8254Channel *channel, uint64_t ticks) {
+    if (!channel->reload || !ticks) return 0;
+    uint64_t edges = 0;
+    if (!channel->output) {
+        channel->output = 1;
+        ++edges;
+        /* A complete new write during the pulse also loads on this edge. */
+        if (!channel->null_count) channel->armed = 0;
+    }
+    if (channel->null_count) {
+        channel->counter = channel->reload;
+        channel->null_count = 0;
+        --ticks;
+    }
+    if (!channel->gate || !ticks) return edges;
+    if (channel->armed && ticks >= channel->counter) {
+        if (ticks == channel->counter) {
+            channel->output = 0;
+        } else {
+            channel->armed = 0;
+            ++edges;
+        }
+    }
+    channel->counter = (uint16_t)(channel->counter - (uint32_t)ticks);
+    return edges;
+}
+
+uint32_t skr_x64_pit8254_deadline(const SkrX64Pit8254 *pit) {
+    if (!pit || !pit->armed) return 0;
+    if (pit->mode != MODE_SOFTWARE_STROBE) return pit->counter;
+    if (!pit->output) return 1;
+    return pit->null_count ? pit->reload + 2 : pit->counter + 1;
+}
+
 static uint64_t advance_counter(SkrX64Pit8254Channel *channel,
                                 uint64_t ticks) {
+    if (channel->mode == MODE_SOFTWARE_STROBE)
+        return advance_strobe(channel, ticks);
     if (!channel->armed || !channel->reload || !channel->gate || !ticks)
         return 0;
     if (channel->mode == MODE_INTERRUPT_ON_TERMINAL_COUNT) {

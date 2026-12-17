@@ -323,6 +323,133 @@ static void test_pit_channel2_atomic_rejections(void) {
     assert(pit.channel2.write_phase == 1 && pit.channel2.null_count);
 }
 
+/* The binary mode 4 oracle observes only the ports, elapsed input clocks
+ * and IRQ0. The same counter sequence must work on channels 0 and 2. */
+static uint8_t strobe_status(SkrX64Pit8254 *pit, uint16_t port) {
+    pit_write(pit, SKR_X64_PIT8254_COMMAND, port == SKR_X64_PIT8254_CHANNEL0 ? 0xe2 : 0xe8);
+    return pit_read(pit, port);
+}
+
+static uint16_t strobe_count(SkrX64Pit8254 *pit, uint16_t port) {
+    pit_write(pit, SKR_X64_PIT8254_COMMAND, port == SKR_X64_PIT8254_CHANNEL0 ? 0xd2 : 0xd8);
+    const uint16_t low = pit_read(pit, port);
+    return (uint16_t)(low | (uint16_t)pit_read(pit, port) << 8);
+}
+
+static void test_pit_mode4(uint16_t port) {
+    const unsigned irq = port == SKR_X64_PIT8254_CHANNEL0;
+    const uint32_t counts[] = {1, 0x103, 65536};
+    for (size_t i = 0; i < sizeof counts / sizeof counts[0]; ++i) {
+        const uint32_t n = counts[i];
+        SkrX64Pic8259 pic;
+        SkrX64Pit8254 pit;
+        uint8_t vector = 0;
+        program_pic(&pic);
+        pic_write(&pic, SKR_X64_PIC8259_MASTER_DATA, 0xfe);
+        skr_x64_pit8254_init(&pit);
+        if (!irq) pit_write(&pit, SKR_X64_PIT8254_SPEAKER, 1);
+        pit_write(&pit, SKR_X64_PIT8254_COMMAND, irq ? 0x38 : 0xb8);
+        assert(strobe_status(&pit, port) == 0xf8); /* OUT high, null count. */
+        pit_write(&pit, port, (uint8_t)n);
+        assert(!skr_x64_pit8254_advance(&pit, &pic, 7));
+        assert(strobe_status(&pit, port) == 0xf8);
+        pit_write(&pit, port, (uint8_t)(n >> 8));
+        assert(!skr_x64_pit8254_advance(&pit, &pic, 0));
+        assert(strobe_status(&pit, port) == 0xf8);
+        assert(!skr_x64_pit8254_advance(&pit, &pic, 1)); /* Load CE. */
+        pit_write(&pit, SKR_X64_PIT8254_COMMAND, irq ? 0xc2 : 0xc8);
+        assert(!skr_x64_pit8254_advance(&pit, &pic, n - 1));
+        assert(pit_read(&pit, port) == 0xb8); /* Latched status precedes count. */
+        assert(pit_read(&pit, port) == (uint8_t)n);
+        assert(pit_read(&pit, port) == (uint8_t)(n >> 8));
+        assert(strobe_count(&pit, port) == 1 && strobe_status(&pit, port) == 0xb8);
+        assert(!skr_x64_pit8254_advance(&pit, &pic, 1)); /* N+1, falling edge. */
+        assert(strobe_status(&pit, port) == 0x38 && strobe_count(&pit, port) == 0);
+        assert(!skr_x64_pic8259_peek(&pic, &vector));
+        assert(skr_x64_pit8254_advance(&pit, &pic, 1) == irq); /* N+2, rising edge. */
+        assert(strobe_status(&pit, port) == 0xb8);
+        if (irq) {
+            assert(skr_x64_pic8259_peek(&pic, &vector) && vector == 0x20);
+            assert(skr_x64_pic8259_accept(&pic, vector));
+            pic_write(&pic, SKR_X64_PIC8259_MASTER_COMMAND, 0x20);
+        }
+        assert(!skr_x64_pit8254_advance(&pit, &pic, UINT64_MAX));
+        assert(pit.expirations == irq && !skr_x64_pic8259_peek(&pic, &vector));
+        assert(strobe_status(&pit, port) == 0xb8);
+    }
+}
+
+static void test_pit_mode4_retrigger(uint16_t port) {
+    const unsigned irq = port == SKR_X64_PIT8254_CHANNEL0;
+    SkrX64Pit8254 pit;
+    skr_x64_pit8254_init(&pit);
+    if (!irq) pit_write(&pit, SKR_X64_PIT8254_SPEAKER, 1);
+    pit_write(&pit, SKR_X64_PIT8254_COMMAND, irq ? 0x38 : 0xb8);
+    pit_write(&pit, port, 7);
+    pit_write(&pit, port, 0);
+    assert(!skr_x64_pit8254_advance(&pit, NULL, 3) && strobe_count(&pit, port) == 5);
+    pit_write(&pit, port, 3); /* Low byte alone leaves the old CE counting. */
+    assert(!skr_x64_pit8254_advance(&pit, NULL, 2) && strobe_count(&pit, port) == 3);
+    pit_write(&pit, port, 1);
+    assert(strobe_status(&pit, port) == 0xf8);
+    assert(!skr_x64_pit8254_advance(&pit, NULL, 1) && strobe_count(&pit, port) == 0x103);
+    assert(strobe_status(&pit, port) == 0xb8);
+    assert(!skr_x64_pit8254_advance(&pit, NULL, 0x102) && strobe_count(&pit, port) == 1);
+    assert(skr_x64_pit8254_advance(&pit, NULL, UINT64_MAX) == irq);
+    assert(strobe_status(&pit, port) == 0xb8 && pit.expirations == irq);
+}
+
+/* When the count is reprogrammed during OUT low, one clock performs
+ * both the old rising edge and the transfer of the new count. */
+static void test_strobe_deadlines(void) {
+    SkrX64Pit8254 pit;
+    skr_x64_pit8254_init(&pit);
+    assert(!skr_x64_pit8254_deadline(NULL) && !skr_x64_pit8254_deadline(&pit));
+    for (unsigned high = 0; high < 2; ++high) {
+        const unsigned n = high ? 256 : 1;
+        pit_write(&pit, SKR_X64_PIT8254_COMMAND, high ? 0x28 : 0x18);
+        assert(!skr_x64_pit8254_deadline(&pit));
+        pit_write(&pit, SKR_X64_PIT8254_CHANNEL0, 1);
+        assert(skr_x64_pit8254_deadline(&pit) == n + 2);
+        assert(!skr_x64_pit8254_advance(&pit, NULL, n + 1));
+        assert(skr_x64_pit8254_deadline(&pit) == 1);
+        pit_write(&pit, SKR_X64_PIT8254_CHANNEL0, 2);
+        assert(skr_x64_pit8254_deadline(&pit) == 1);
+        assert(skr_x64_pit8254_advance(&pit, NULL, 1) == 1);
+        assert(skr_x64_pit8254_deadline(&pit) == 2 * n + 1);
+        assert(skr_x64_pit8254_advance(&pit, NULL, 2 * n + 1) == 1);
+        assert(!skr_x64_pit8254_deadline(&pit));
+        assert(pit_read(&pit, SKR_X64_PIT8254_CHANNEL0) == 0xff);
+        pit_write(&pit, SKR_X64_PIT8254_CHANNEL0, 1);
+        assert(skr_x64_pit8254_advance(&pit, NULL, n + 1) == 0);
+        pit_write(&pit, SKR_X64_PIT8254_CHANNEL0, 2);
+        assert(skr_x64_pit8254_advance(&pit, NULL, 2 * n + 2) == 2);
+        assert(!skr_x64_pit8254_deadline(&pit));
+    }
+}
+
+static void test_pit_mode4_gate(void) {
+    SkrX64Pit8254 pit;
+    skr_x64_pit8254_init(&pit);
+    pit_write(&pit, SKR_X64_PIT8254_SPEAKER, 3);
+    pit_write(&pit, SKR_X64_PIT8254_COMMAND, 0xb8);
+    pit_write(&pit, SKR_X64_PIT8254_CHANNEL2, 5);
+    pit_write(&pit, SKR_X64_PIT8254_CHANNEL2, 0);
+    assert(!skr_x64_pit8254_advance(&pit, NULL, 3));
+    assert(strobe_count(&pit, SKR_X64_PIT8254_CHANNEL2) == 3);
+    pit_write(&pit, SKR_X64_PIT8254_SPEAKER, 2); /* Pause with speaker enabled. */
+    assert(!skr_x64_pit8254_advance(&pit, NULL, 1000));
+    assert(pit_read(&pit, SKR_X64_PIT8254_SPEAKER) == 0x22);
+    assert(strobe_count(&pit, SKR_X64_PIT8254_CHANNEL2) == 3);
+    pit_write(&pit, SKR_X64_PIT8254_SPEAKER, 3); /* Resume at 3. */
+    assert(!skr_x64_pit8254_advance(&pit, NULL, 2));
+    assert(pit_read(&pit, SKR_X64_PIT8254_SPEAKER) == 0x23);
+    assert(!skr_x64_pit8254_advance(&pit, NULL, 1));
+    assert(pit_read(&pit, SKR_X64_PIT8254_SPEAKER) == 3);
+    assert(!skr_x64_pit8254_advance(&pit, NULL, 1));
+    assert(pit_read(&pit, SKR_X64_PIT8254_SPEAKER) == 0x23);
+}
+
 int main(void) {
     test_transactional_master();
     test_priority_and_cascade();
@@ -331,6 +458,12 @@ int main(void) {
     test_pit_channel2_gate_output();
     test_pit_channel2_latch_readback();
     test_pit_channel2_atomic_rejections();
+    test_pit_mode4(SKR_X64_PIT8254_CHANNEL0);
+    test_pit_mode4(SKR_X64_PIT8254_CHANNEL2);
+    test_pit_mode4_retrigger(SKR_X64_PIT8254_CHANNEL0);
+    test_pit_mode4_retrigger(SKR_X64_PIT8254_CHANNEL2);
+    test_pit_mode4_gate();
+    test_strobe_deadlines();
     puts("x86 legacy 8259 PIC and PIT channels 0/2: PASS");
     return 0;
 }

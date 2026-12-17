@@ -34,19 +34,25 @@ def pit_elapsed(reload_at, retired):
     return retired // TSC_PER_PIT - (reload_at - 1) // TSC_PER_PIT
 
 
-def check_periodic_irq0(mode, command):
+def check_irq0(mode, command, *, strobe):
     start = 0x1000200
-    period = 1193
-    # LIDT [RIP+0x59], remap both PICs, unmask IRQ0, program PIT mode 2.
+    label = "mode 4 strobe" if strobe else "mode 2 periodic"
+    control, count = (0x38, 9) if strobe else (0x34, 1193)
+    # LIDT [RIP+0x59], remap both PICs, unmask IRQ0, program PIT0.
     setup = ((0x20, 0x11), (0xa0, 0x11), (0x21, 0x20), (0xa1, 0x28),
              (0x21, 4), (0xa1, 2), (0x21, 1), (0xa1, 1),
-             (0x21, 0xfe), (0xa1, 0xff), (0x43, 0x34),
-             (0x40, period & 0xff), (0x40, period >> 8))
+             (0x21, 0xfe), (0xa1, 0xff), (0x43, control),
+             (0x40, count & 0xff), (0x40, count >> 8))
     code = bytearray.fromhex("0f 01 1d 59 00 00 00")
     for port, value in setup:
         code.extend((0xb0, value, 0xe6, port))
-    # STI / HLT. After IRETQ, CLI, write Z to COM1 and halt with IF clear.
-    code.extend(bytes.fromhex("fb f4 fa ba f8 03 00 00 b0 5a ee f4"))
+    # In mode 4, align the first HLT with a divider edge. Keep IF set at
+    # the second HLT so an erroneously periodic strobe would wake it again.
+    delay = 3 if strobe else 0
+    code.extend(b"\x90" * delay + bytes.fromhex("fb f4"))  # STI / HLT
+    if not strobe:
+        code.append(0xfa)  # CLI after IRETQ from the periodic timer.
+    code.extend(bytes.fromhex("ba f8 03 00 00 b0 5a ee f4"))  # COM1 Z / HLT
     code.extend(bytes(0x310 - len(code)))
     struct.pack_into("<HQ", code, 0x60, 0x20f, start + 0x100)
     handler = start + 0x80
@@ -54,20 +60,23 @@ def check_periodic_irq0(mode, command):
                      handler & 0xffff, 16, 0, 0x8e, handler >> 16, 0, 0)
 
     reload_at = 1 + 2 * len(setup)
-    halted_at = reload_at + 2
-    idle = period - pit_elapsed(reload_at, halted_at)
-    for loops in (4, 1024):
+    halted_at = reload_at + delay + 2
+    # Mode 4 loads on the next clock, counts N to OUT low, then raises
+    # IRQ0 on the rising edge one clock later.
+    deadline = 1 + count + 1 if strobe else count
+    idle = deadline - pit_elapsed(reload_at, halted_at)
+    for loops in ((4,) if strobe else (4, 1024)):
         # MOV ECX,loops / DEC ECX / JNZ / MOV AL,EOI / OUT / IRETQ.
         body = b"\xb9" + struct.pack("<I", loops) + bytes.fromhex("ff c9 75 fc b0 20 e6 20 48 cf")
         code[0x80:0x80 + len(body)] = body
         run = probe(mode, command, code, 32768)
-        retired = halted_at + (4 + 2 * loops) + 5
+        retired = halted_at + (4 + 2 * loops) + (4 if strobe else 5)
         fields = {f"retired={retired}".encode(), b"calls=2", b"pit-wakes=1",
                   b"pending-wakes=0", b"rtc-wakes=0", f"idle-ticks={idle}".encode()}
         if run.stdout != b"Z" or not fields.issubset(run.stderr.split()):
-            raise SystemExit(f"{mode}: periodic IRQ0 loops={loops}, expected {retired} retired "
+            raise SystemExit(f"{mode}: {label} IRQ0 loops={loops}, expected {retired} retired "
                              f"and {idle} idle PIT ticks, COM1={run.stdout.hex()} {run.stderr!r}")
-        print(f"{mode} periodic IRQ0 loops={loops} retired={retired} idle-ticks={idle} COM1=Z")
+        print(f"{mode} {label} IRQ0 loops={loops} retired={retired} idle-ticks={idle} COM1=Z")
 
 
 def check(mode, command):
@@ -95,7 +104,8 @@ def check(mode, command):
             raise SystemExit(f"{mode}: PIT reload at {reload_at}, expected {list(expected)}, "
                              f"COM1={run.stdout.hex()} {run.stderr!r}")
         print(f"{mode} PIT reload at {reload_at} reads {list(run.stdout)} retired={retired}")
-    check_periodic_irq0(mode, command)
+    check_irq0(mode, command, strobe=False)
+    check_irq0(mode, command, strobe=True)
 
 
 if __name__ == "__main__":

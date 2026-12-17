@@ -56,14 +56,18 @@ typedef struct SkrX64Pit8254 {
 void skr_x64_pit8254_init(SkrX64Pit8254 *pit);
 
 /* Advance channels 0 and 2 by an explicit deterministic input-tick count.
- * Channel 0 implements modes 0, 2 and 3; channel 2 implements the Linux
- * calibration modes 0 and 2 and is controlled by port 0x61 gate bit 0.
+ * Channel 0 implements modes 0, 2, 3 and 4. Channel 2 implements modes
+ * 0, 2 and 4 and is controlled by port 0x61 gate bit 0.
  * The return value and expirations field describe channel 0 only. Each
  * channel-0 expiry emits one IRQ0 edge into pic; multiple expiries in one call
  * coalesce in the PIC while remaining counted here. Channel 2 never emits an
  * interrupt; its output is observable as port 0x61 bit 5. */
 uint64_t skr_x64_pit8254_advance(SkrX64Pit8254 *pit, SkrX64Pic8259 *pic,
                                 uint64_t ticks);
+
+/* Ticks to the next rising edge on channel 0, or zero if not armed.
+ * In mode 4 the visible count alone omits the load and strobe clocks. */
+uint32_t skr_x64_pit8254_deadline(const SkrX64Pit8254 *pit);
 
 /* Exact byte-wide channel-0/channel-2/command/speaker port bus, including
  * count/status read-back. Channel 1, channel-2 mode 3 and BCD operation are
