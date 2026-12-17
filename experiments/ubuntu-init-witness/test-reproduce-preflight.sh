@@ -532,7 +532,7 @@ reservation_marker=$work/reservation-allocation
 reservation_invoke() {
     rm -f -- "$reservation_marker"
     rc=0
-    PATH="$work/reservation-bin:$PATH" WITNESS_BUILD_TEMPLATE="$src/.witness-build.XXXXXXXX" WITNESS_RESERVATION_MARKER="$reservation_marker" WITNESS_REAL_MKTEMP="$reservation_real_mktemp" timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$1" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    PATH="$work/reservation-bin:$PATH" WITNESS_BUILD_TEMPLATE="$src/.witness-build.XXXXXXXX" WITNESS_RESERVATION_MARKER="$reservation_marker" WITNESS_REAL_MKTEMP="$reservation_real_mktemp" timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "${2:-$work/snapshot}" "$1" > "$work/stdout" 2> "$work/stderr" || rc=$?
 }
 # Reject direct and symlinked results inside the pinned source without touching it.
 ln -s "$src" "$work/source-alias"
@@ -835,17 +835,30 @@ for kind in absent dangling wrong-target directory-target; do
         wrong-target) printf 'wrong\n' > "$target";;
         directory-target) mkdir "$target";;
     esac
-    invoke "$src" "$checkpoint"
-    [ "$rc" -ne 0 ]
-    [ ! -e "$work/results" ]
+    cp "$src/.git/index" "$work/checkpoint-index-before"
+    reservation_invoke "$work/results" "$checkpoint"
+    require_absent "$reservation_marker"
+    [ "$rc" -eq 3 ]
+    require_absent "$work/results"
+    cmp "$src/.git/index" "$work/checkpoint-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     case "$kind" in
         absent|dangling) [ ! -e "$target" ]; [ "$rc" -eq 3 ]; grep -Fxq 'Checkpoint path could not be resolved' "$work/stderr";;
-        wrong-target) [ "$(cat "$target")" = wrong ]; [ "$rc" -eq 3 ];;
-        directory-target) [ -d "$target" ]; [ "$rc" -eq 3 ]; rmdir "$target";;
+        wrong-target) [ "$(cat "$target")" = wrong ]; grep -Fxq 'Checkpoint digest mismatch' "$work/stderr";;
+        directory-target) [ -d "$target" ]; grep -Fxq 'Checkpoint must be a regular file' "$work/stderr"; rmdir "$target";;
     esac
-    [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
+    [ -z "$(git --no-optional-locks -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     cp -- "$work/snapshot" "$target"
-    control "$checkpoint"
+    reservation_invoke "$work/results" "$checkpoint"
+    [ "$(cat "$reservation_marker")" = allocation ]
+    [ "$rc" -eq 2 ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$work/results/build.log"
+    require_absent "$work/results/replay.log"
+    require_absent "$work/results/serial.log"
+    require_absent "$work/results/RESULT-SHA256SUMS"
+    cmp "$src/.git/index" "$work/checkpoint-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    rm -rf -- "$work/results"
     cmp "$work/snapshot" "$target"
     if [ "$kind" != absent ]; then
         [ -L "$checkpoint" ]
