@@ -127,8 +127,8 @@ case "$suffix" in
     .witness-build.????????) ;;
     *) echo 'Private build allocator returned an invalid path' >&2; exit 1 ;;
 esac
-case "$suffix" in
-    *[!a-zA-Z0-9.-]*) echo 'Private build allocator returned an invalid path' >&2; exit 1 ;;
+case "${suffix#.witness-build.}" in
+    *[!0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz]*) echo 'Private build allocator returned an invalid path' >&2; exit 1 ;;
 esac
 if [ -L "$build_path" ] || [ ! -d "$build_path" ]; then
     echo 'Private build allocator did not return a real directory' >&2
