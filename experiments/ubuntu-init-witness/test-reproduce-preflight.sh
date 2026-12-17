@@ -1500,6 +1500,30 @@ digest_control
 cmp "$src/.git/index" "$work/combined-index"
 printf 'PASS: independent guest and checkpoint digest failures and complete recovery\n'
 
+# Repair the checkpoint first while the other guest input is still invalid.
+cp "$inputs/initramfs.gz" "$work/combined-original-initramfs"
+printf 'wrong checkpoint\n' > "$work/snapshot"
+printf 'wrong initramfs\n' > "$inputs/initramfs.gz"
+LC_ALL=C reservation_invoke "$work/results"
+[ "$rc" -eq 3 ]
+grep -Fxq 'Input digest verification failed' "$work/stderr"
+require_absent "$reservation_marker"
+require_absent "$work/results"
+cmp "$src/.git/index" "$work/combined-index"
+cp "$work/combined-original-snapshot" "$work/snapshot"
+LC_ALL=C reservation_invoke "$work/results"
+[ "$rc" -eq 3 ]
+grep -Fxq 'Input digest verification failed' "$work/stderr"
+require_absent "$reservation_marker"
+require_absent "$work/results"
+cmp "$src/.git/index" "$work/combined-index"
+cmp "$work/combined-original-snapshot" "$work/snapshot"
+[ "$(cat "$inputs/initramfs.gz")" = 'wrong initramfs' ]
+cp "$work/combined-original-initramfs" "$inputs/initramfs.gz"
+digest_control
+cmp "$src/.git/index" "$work/combined-index"
+printf 'PASS: checkpoint-first repair cannot bypass invalid guest input\n'
+
 # Both digests must pass; repairing only one must not create results.
 for input in bzImage initramfs.gz; do
     cp -- "$inputs/$input" "$work/pair-original-$input"
