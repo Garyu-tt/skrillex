@@ -1328,6 +1328,16 @@ cmp "$work/nondir-before" "$nondir_root/data"
 [ "$(readlink "$nondir_root/inner/hop")" = ../data/snapshot ]
 rm -- "$nondir_root/data"
 mkdir -- "$nondir_root/data"
+# Repairing path structure alone is insufficient: resolved wrong bytes must
+# still refuse before allocation. Preserve both links and retry the same path.
+printf 'wrong checkpoint after structural repair\n' > "$nondir_root/data/snapshot"
+cp -- "$nondir_root/data/snapshot" "$work/nondir-wrong-before"
+PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$checkpoint" 'Checkpoint digest mismatch'
+[ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
+cmp "$work/nondir-wrong-before" "$nondir_root/data/snapshot"
+[ "$(readlink "$checkpoint")" = inner/hop ]
+[ "$(readlink "$nondir_root/inner/hop")" = ../data/snapshot ]
+rm -f -- "$work/checkpoint-hash-marker"
 cp -- "$work/snapshot" "$nondir_root/data/snapshot"
 PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$checkpoint"
 [ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
