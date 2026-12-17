@@ -624,7 +624,8 @@ for parent in missing-parent not-directory dangling-parent file-parent-alias; do
     for leaf in unused-result 'unused result'; do
         rc=0
         sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$work/$parent/../$leaf" > "$work/stdout" 2> "$work/stderr" || rc=$?
-        [ "$rc" -ne 0 ]
+        [ "$rc" -eq 2 ]
+        grep -Fxq 'Results directory could not be reserved' "$work/stderr"
         require_absent "$work/$leaf"
         require_absent "$work/missing-parent"
         require_absent "$work/missing-target"
