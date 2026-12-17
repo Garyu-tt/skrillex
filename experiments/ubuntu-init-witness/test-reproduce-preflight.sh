@@ -1414,12 +1414,16 @@ chmod +x "$work/combined-realpath-bin/realpath"
     printf 'unrelated\000bytes\n\n' > "$unrelated/sentinel"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
-    for allocation_case in yes partial alias; do
+    ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
+    for allocation_case in yes partial alias dangling; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
             STAGED_ALLOCATION_FAIL=partial
             STAGED_ALLOCATION_OUTPUT=$work/allocation-alias
+        elif [ "$allocation_case" = dangling ]; then
+            STAGED_ALLOCATION_FAIL=partial
+            STAGED_ALLOCATION_OUTPUT=$work/allocation-dangling
         fi
         export STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
         reservation_invoke "$work/results" "$work/snapshot"
@@ -1437,11 +1441,21 @@ chmod +x "$work/combined-realpath-bin/realpath"
         [ "$(ls -A -- "$unrelated")" = sentinel ]
         [ -L "$work/allocation-alias" ]
         [ "$(readlink "$work/allocation-alias")" = "$unrelated" ]
+        [ -L "$work/allocation-dangling" ]
+        [ "$(readlink "$work/allocation-dangling")" = "$work/allocation-missing" ]
+        require_absent "$work/allocation-missing"
         : > "$STAGED_PREFLIGHT_TRACE"
         rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     done
     unset STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
     checkpoint_observed_control "$work/snapshot"
+    cmp "$work/allocation-sentinel-before" "$unrelated/sentinel"
+    [ "$(ls -A -- "$unrelated")" = sentinel ]
+    [ -L "$work/allocation-alias" ]
+    [ "$(readlink "$work/allocation-alias")" = "$unrelated" ]
+    [ -L "$work/allocation-dangling" ]
+    [ "$(readlink "$work/allocation-dangling")" = "$work/allocation-missing" ]
+    require_absent "$work/allocation-missing"
     [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
