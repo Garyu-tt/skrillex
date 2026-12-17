@@ -1866,7 +1866,13 @@ fi
 exec "$WITNESS_REAL_SHA" "$@"
 SH
 chmod +x "$work/checkpoint-shape-bin/awk" "$work/checkpoint-shape-bin/sha256sum"
-for token in '' short zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz; do
+# Exercise both adjacent length boundaries and the exact lowercase-hex contract.
+for token in '' short zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz \
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
+    "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA" \
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" \
+    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"; do
     rm -f -- "$work/checkpoint-shape-stage"
     cp "$src/.git/index" "$work/checkpoint-shape-index"
     PATH="$work/checkpoint-shape-bin:$PATH" WITNESS_REAL_AWK="$checkpoint_real_awk" WITNESS_REAL_SHA="$checkpoint_stage_sha" WITNESS_CHECKPOINT_STAGE="$work/checkpoint-shape-stage" SHAPE_MODE=bad SHAPE_TOKEN="$token" reservation_invoke "$work/results"
