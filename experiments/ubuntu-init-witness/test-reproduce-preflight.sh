@@ -543,11 +543,16 @@ mkdir "$work/existing-results"
 printf 'keep\n' > "$work/existing-results/build.log"
 ln -s "$work/existing-results" "$work/existing-alias"
 for result_dir in "$work/existing-results" "$work/existing-alias"; do
+    cp "$src/.git/index" "$work/reservation-index-before"
     rc=0
     sh "$work/reproduce.sh" "$src" "$inputs" "$work/snapshot" "$result_dir" > "$work/stdout" 2> "$work/stderr" || rc=$?
-    [ "$rc" -ne 0 ]
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+    cmp "$src/.git/index" "$work/reservation-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     [ "$(cat "$work/existing-results/build.log")" = keep ]
-    [ ! -e "$work/existing-results/serial.log" ]
+    require_absent "$work/existing-results/serial.log"
+    require_absent "$work/existing-results/replay.log"
     require_absent "$work/existing-results/RESULT-SHA256SUMS"
     [ -z "$(git -C "$src" status --porcelain --untracked-files=all --ignored)" ]
     rc=0
