@@ -1445,6 +1445,25 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cmp "$src/.git/index" "$work/special-checkpoint-index-before"
     cmp "$work/staged-snapshot-original" "$work/snapshot"
     for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    # The fresh leaf now holds failed-build evidence; retry must refuse
+    # before allocation and leave the diagnostic log intact.
+    cp -- "$work/fresh-results/build.log" "$work/staged-fresh-log"
+    : > "$STAGED_PREFLIGHT_TRACE"
+    rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    reservation_invoke "$work/fresh-results" "$work/snapshot"
+    [ "$rc" -eq 2 ]
+    grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+    printf 'checkpoint\nresults\nhash\nreserve\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    require_absent "$reservation_marker"
+    cmp "$work/staged-fresh-log" "$work/fresh-results/build.log"
+    require_absent "$work/fresh-results/replay.log"
+    require_absent "$work/fresh-results/serial.log"
+    require_absent "$work/fresh-results/RESULT-SHA256SUMS"
+    [ -d "$work/results" ] && [ ! -L "$work/results" ]
+    [ -z "$(ls -A -- "$work/results")" ]
+    cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+    cmp "$work/staged-snapshot-original" "$work/snapshot"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
     rm -- "$work/fresh-results/build.log"
     rmdir -- "$work/fresh-results" "$work/results"
     : > "$STAGED_PREFLIGHT_TRACE"
