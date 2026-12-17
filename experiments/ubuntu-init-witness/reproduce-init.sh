@@ -117,6 +117,23 @@ mkdir -- "$4" || { echo 'Results directory could not be reserved' >&2; exit 2; }
 flags='-O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87 -DSKR_DIAGNOSTIC_TRAMPOLINE_RAM -DSKR_DIAGNOSTIC_LONG_REPLAY -DSKR_DIAGNOSTIC_SAMPLE_LATE -DSKR_DIAGNOSTIC_LATE_PIT_DIVISOR=8 -DSKR_DIAGNOSTIC_UART_TX_IRQ'
 # Integrate the fresh-build witness: do not inherit GNU Make control options.
 build_path=$(mktemp -d "$src/.witness-build.XXXXXXXX")
+# Do not arm cleanup or invoke Make on an unrelated allocator result.
+case "$build_path" in
+    "$src"/.witness-build.????????) ;;
+    *) echo 'Private build allocator returned an invalid path' >&2; exit 1 ;;
+esac
+suffix=$(basename -- "$build_path")
+case "$suffix" in
+    .witness-build.????????) ;;
+    *) echo 'Private build allocator returned an invalid path' >&2; exit 1 ;;
+esac
+case "$suffix" in
+    *[!a-zA-Z0-9.-]*) echo 'Private build allocator returned an invalid path' >&2; exit 1 ;;
+esac
+if [ -L "$build_path" ] || [ ! -d "$build_path" ]; then
+    echo 'Private build allocator did not return a real directory' >&2
+    exit 1
+fi
 build=${build_path##*/}
 trap 'rm -rf -- "$build_path"' 0
 trap 'exit 1' HUP INT TERM
