@@ -631,15 +631,26 @@ cat > "$work/reservation-bin/mktemp" <<'SH'
 #!/bin/sh
 if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
     printf 'allocation\n' >> "$WITNESS_RESERVATION_MARKER"
+    if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ]; then printf 'allocate\n' >> "$STAGED_PREFLIGHT_TRACE"; fi
 fi
 exec "$WITNESS_REAL_MKTEMP" "$@"
 SH
 chmod +x "$work/reservation-bin/mktemp"
+# Observe the results leaf reservation separately from the private build.
+reservation_real_mkdir=$(command -v mkdir)
+cat > "$work/reservation-bin/mkdir" <<'SH'
+#!/bin/sh
+if [ -n "${STAGED_PREFLIGHT_TRACE:-}" ] && [ "$#" -eq 2 ] && [ "$1" = -- ] && [ "$2" = "$WITNESS_RESULTS_LEAF" ]; then
+    printf 'reserve\n' >> "$STAGED_PREFLIGHT_TRACE"
+fi
+exec "$WITNESS_REAL_MKDIR" "$@"
+SH
+chmod +x "$work/reservation-bin/mkdir"
 reservation_marker=$work/reservation-allocation
 reservation_invoke() {
     rm -f -- "$reservation_marker"
     rc=0
-    PATH="$work/reservation-bin:$PATH" WITNESS_BUILD_TEMPLATE="$src/.witness-build.XXXXXXXX" WITNESS_RESERVATION_MARKER="$reservation_marker" WITNESS_REAL_MKTEMP="$reservation_real_mktemp" timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "${2:-$work/snapshot}" "$1" > "$work/stdout" 2> "$work/stderr" || rc=$?
+    PATH="$work/reservation-bin:$PATH" WITNESS_BUILD_TEMPLATE="$src/.witness-build.XXXXXXXX" WITNESS_RESERVATION_MARKER="$reservation_marker" WITNESS_REAL_MKTEMP="$reservation_real_mktemp" WITNESS_REAL_MKDIR="$reservation_real_mkdir" WITNESS_RESULTS_LEAF="$1" timeout 30 sh "$work/reproduce.sh" "$src" "$inputs" "${2:-$work/snapshot}" "$1" > "$work/stdout" 2> "$work/stderr" || rc=$?
 }
 # Reject direct and symlinked results inside the pinned source without touching it.
 ln -s "$src" "$work/source-alias"
@@ -1371,7 +1382,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     [ "$(cat "$RESULTS_RESOLVE_MARKER")" = 'resolve called' ]
     [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
     cmp "$work/staged-snapshot-original" "$work/snapshot"
-    printf 'checkpoint\nresults\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    printf 'checkpoint\nresults\nhash\nreserve\nallocate\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
     : > "$STAGED_PREFLIGHT_TRACE"
 )
 printf 'PASS: resolver and hash failure precedence, digest mismatch and staged same-path recovery\n'
