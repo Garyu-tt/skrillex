@@ -135,8 +135,17 @@ printf 'PASS: unreadable Git status refusals and clean retries\n'
 # Even unchanged bytes with stale stat metadata must not cause Git to
 # rewrite the caller's index during successful or refused preflight.
 for kind in clean untracked ignored.o; do
+    touch -t 200101010000 "$src/tracked"
+    git -C "$src" update-index --refresh
     touch -t 200001010000 "$src/tracked"
     cp "$src/.git/index" "$work/stat-index-before"
+    cp "$work/stat-index-before" "$work/stat-index-refresh-control"
+    GIT_INDEX_FILE="$work/stat-index-refresh-control" git -C "$src" update-index --refresh
+    if cmp -s "$work/stat-index-before" "$work/stat-index-refresh-control"; then
+        echo 'Source preflight fixture failed to create stale index metadata' >&2
+        exit 1
+    fi
+    cmp "$src/.git/index" "$work/stat-index-before"
     if [ "$kind" = clean ]; then
         control
     else
