@@ -1309,6 +1309,18 @@ chmod +x "$work/combined-realpath-bin/realpath"
 staged_real_make=$(command -v make)
 cat > "$work/combined-realpath-bin/make" <<'SH'
 #!/bin/sh
+# Verify that Make uses the sole freshly allocated empty directory.
+set -eu
+source_dir=${WITNESS_BUILD_TEMPLATE%/*}
+build=
+for arg do
+    case "$arg" in BUILD_DIR=*) [ -z "$build" ] || exit 91; build=${arg#BUILD_DIR=};; esac
+done
+case "$build" in .witness-build.????????) ;; *) exit 91;; esac
+[ -d "$source_dir/$build" ] && [ ! -L "$source_dir/$build" ] || exit 91
+( set -- "$source_dir"/.witness-build.*; [ "$#" -eq 1 ] && [ "$1" = "$source_dir/$build" ] ) || exit 91
+[ -z "$(find "$source_dir/$build" -mindepth 1 -print -quit)" ] || exit 91
+[ "$#" -eq 6 ] && [ "$1" = -C ] && [ "$2" = "$source_dir" ] && [ "$6" = "$build/linux-replay" ] || exit 91
 printf 'make\n' >> "$STAGED_PREFLIGHT_TRACE"
 exec "$STAGED_REAL_MAKE" "$@"
 SH
