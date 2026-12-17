@@ -87,10 +87,13 @@ instruction counts, never wall time, and leaves guest serial stdout unchanged.
 A call limit, an accounting fault, budget exhaustion, HLT, or any other stop
 remains diagnostic exit status 3 rather than boot success.
 
-The replay bus connects caller-owned PIC and PIT models. The PIT advances by
-committed virtual CPU ticks at bounded execution-slice boundaries; this is not
-cycle-accurate timing. HLT is reported as a stop rather than fast-forwarded.
-COM1 uses the historical replay console, not the separate buffered UART model.
+The PIT, RTC and COM1 share one diagnostic tick per retired instruction.
+Before each IN or OUT, the bus advances the devices through the preceding
+instructions. A successful OUT contributes its tick to the new device state.
+The end of each bounded slice advances only the remaining ticks. In code
+without port traffic, a timer IRQ can still be delayed until the slice ends.
+HLT may advance idle time to an eligible PIC interrupt within the remaining
+runner limits. Idle ticks do not consume retirement budget.
 
 The runner and original synthetic test were selectively ported from
 `e6b812c35a11963d232161d454381b31c3172fc8`. They use the current production

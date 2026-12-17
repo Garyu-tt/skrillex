@@ -16,15 +16,32 @@ typedef struct SkrLinuxReplayIdle {
     uint64_t uart_wakes;
 } SkrLinuxReplayIdle;
 
-/* One diagnostic PIT tick per retired instruction at slice boundaries.
- * IA32_TSC is guest-writable and cannot serve as an elapsed-time counter. */
+/* One diagnostic tick per retired instruction. The cursor is local to one
+ * runner call. IA32_TSC is guest-writable and cannot measure elapsed time. */
+typedef struct SkrLinuxReplayClock {
+    SkrX64Pit8254 *pit;
+    SkrX64Pic8259 *pic;
+    SkrX64Rtc *rtc;
+    SkrX64Uart16550 *uart;
+    uint64_t elapsed;
+} SkrLinuxReplayClock;
+
+static inline void skr_linux_replay_sync(SkrLinuxReplayClock *clock, uint64_t retired) {
+    const uint64_t ticks = retired - clock->elapsed;
+    if (!ticks) return;
+    (void)skr_x64_pit8254_advance(clock->pit, clock->pic, ticks);
+    if (clock->rtc) skr_x64_rtc_advance(clock->rtc, clock->pic, ticks);
+    if (clock->uart) skr_x64_uart16550_advance(clock->uart, ticks);
+    clock->elapsed = retired;
+}
+
 static inline int skr_linux_replay_commit_slice(
-    SkrX64Pit8254 *pit, SkrX64Pic8259 *pic, uint64_t *total,
-    uint64_t budget, uint64_t slice, const SkrX64RunResult *result) {
-    if (result->instructions > slice ||
+    SkrLinuxReplayClock *clock, uint64_t *total, uint64_t budget,
+    uint64_t slice, const SkrX64RunResult *result) {
+    if (result->instructions < clock->elapsed || result->instructions > slice ||
         !skr_linux_replay_account(total, budget, result->instructions))
         return 0;
-    (void)skr_x64_pit8254_advance(pit, pic, result->instructions);
+    skr_linux_replay_sync(clock, result->instructions);
     return 1;
 }
 

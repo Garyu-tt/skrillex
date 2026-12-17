@@ -145,7 +145,8 @@ static SkrX64RunStatus run(Fixture *f, size_t budget, SkrX64RunMode mode,
     const SkrX64RunStatus status = skr_x64_run_system(
         &f->machine, &f->paging, &f->system, CODE, 0x1000,
         &f->state, budget, mode, result);
-    assert(skr_linux_replay_commit_slice(&f->platform.pit, &f->platform.pic,
+    SkrLinuxReplayClock clock = {.pit = &f->platform.pit, .pic = &f->platform.pic};
+    assert(skr_linux_replay_commit_slice(&clock,
                &f->platform.retired, SKR_LINUX_REPLAY_MAX_RETIRED, budget, result));
     return status;
 }
@@ -397,11 +398,27 @@ static void accounting_refusal_keeps_clock(void) {
     init_fixture(&fixture, 1, 1, 0xfe);
     Platform *p = &fixture.platform;
     SkrX64RunResult result = {.instructions = 4};
-    assert(!skr_linux_replay_commit_slice(&p->pit, &p->pic, &p->retired, 4, 3, &result));
-    assert(!skr_linux_replay_commit_slice(&p->pit, &p->pic, &p->retired, 3, 4, &result));
+    SkrX64Rtc rtc;
+    skr_x64_rtc_init(&rtc);
+    SerialLine line = {&p->pic, 0};
+    SkrX64Uart16550 uart;
+    arm_serial(&uart, &line);
+    SkrLinuxReplayClock clock = {.pit = &p->pit, .pic = &p->pic, .rtc = &rtc, .uart = &uart};
+    assert(!skr_linux_replay_commit_slice(&clock, &p->retired, 4, 3, &result));
+    assert(!skr_linux_replay_commit_slice(&clock, &p->retired, 3, 4, &result));
     result.instructions = 0;
-    assert(skr_linux_replay_commit_slice(&p->pit, &p->pic, &p->retired, 4, 4, &result));
+    assert(skr_linux_replay_commit_slice(&clock, &p->retired, 4, 4, &result));
     assert(!p->retired && p->pit.counter == 4 && !p->pit.expirations && !p->pic.master.irr);
+    assert(!rtc.phase && skr_x64_uart16550_deadline(&uart) == 415);
+    skr_linux_replay_sync(&clock, 2);
+    result.instructions = 1;
+    assert(!skr_linux_replay_commit_slice(&clock, &p->retired, 4, 4, &result));
+    assert(!p->retired && p->pit.counter == 2 && !p->pit.expirations);
+    assert(rtc.phase == 2 && skr_x64_uart16550_deadline(&uart) == 413);
+    result.instructions = 3;
+    assert(skr_linux_replay_commit_slice(&clock, &p->retired, 4, 4, &result));
+    assert(p->retired == 3 && p->pit.counter == 1 && !p->pit.expirations);
+    assert(rtc.phase == 3 && skr_x64_uart16550_deadline(&uart) == 412);
 }
 
 static void verify(SkrX64RunMode mode) {

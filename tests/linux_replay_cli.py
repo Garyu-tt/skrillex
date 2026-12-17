@@ -178,7 +178,8 @@ def main():
         assert stopped.returncode == 3 and not stopped.stdout, stopped
         assert b"stop=unsupported guest instruction" in stopped.stderr, stopped
         assert b"guest-bytes=490f0b" in stopped.stderr, stopped
-        # Program PIT0 via the replay port bus and read back its latched count.
+        # Completing the high-byte OUT consumes one tick of the new count.
+        # The next OUT latches 3, which must survive until the IN.
         pit = image()
         pit_code = bytes.fromhex("b0 34 e6 43 b0 04 e6 40 31 c0 e6 40 "
                                  "e6 43 e4 40 ba f8 03 00 00 ee f4")
@@ -186,7 +187,7 @@ def main():
         kernel.write_bytes(pit)
         timer = subprocess.run(command + [str(kernel), str(initrd), "32", "100", "reference"],
                                capture_output=True, timeout=30)
-        assert timer.returncode == 3 and timer.stdout == bytes([4]), timer
+        assert timer.returncode == 3 and timer.stdout == bytes([3]), timer
         assert b"stop=guest halted until an eligible interrupt" in timer.stderr, timer
         # Read the CMOS through the guest index/data ports and emit AL via COM1.
         def rtc_read(*indices):

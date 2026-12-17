@@ -11,9 +11,23 @@ static void com1_irq(void *context, unsigned level) {
     (void)skr_x64_pic8259_set_irq(context, SKR_X64_UART16550_COM1_IRQ, level);
 }
 
+typedef struct ReplayBus {
+    ReplayDevices *devices;
+    const SkrX64RunResult *result;
+    SkrLinuxReplayClock clock;
+    uint64_t slice;
+} ReplayBus;
+
 static SkrMachineStatus ports(void *opaque, uint16_t port, unsigned width,
                               unsigned write, uint32_t *value) {
-    ReplayDevices *s = opaque;
+    ReplayBus *bus = opaque;
+    ReplayDevices *s = bus->devices;
+    /* System calls the bus synchronously before retiring IN/OUT. Charge the
+     * preceding instructions to the old device state, including on a fault. */
+    const uint64_t retired = bus->result->instructions;
+    if (retired < bus->clock.elapsed || retired >= bus->slice)
+        return SKR_MACHINE_DEVICE_FAULT;
+    skr_linux_replay_sync(&bus->clock, retired);
     SkrMachineStatus device = skr_x64_pic8259_port_io(&s->pic, port, width, write, value);
     if (device != SKR_MACHINE_UNMAPPED) return device;
     device = skr_x64_pit8254_port_io(&s->pit, port, width, write, value);
@@ -101,13 +115,17 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
     const SkrX64MmuConfig paging = replay_paging(profile16);
     if (skr_x64_lapic_map(&serial->lapic, machine, SKR_X64_LAPIC_BASE) != SKR_MACHINE_OK)
         return 0;
+    SkrX64RunResult result = {0};
+    ReplayBus bus = {.devices = serial, .result = &result,
+        .clock = {.pit = &serial->pit, .pic = &serial->pic,
+                  .rtc = &serial->rtc, .uart = &serial->uart}};
     const SkrX64SystemConfig system = {
 #ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
         .canonical_pair = !!profile16,
 #endif
         .idt = {.cs = 16, .ss = 24, .gdtr_base = profile16 ? SKR_LINUX_DIRECT16_GDT : GDT,
                 .gdtr_limit = 31, .gdtr_loaded = 1},
-        .lapic = &serial->lapic, .port_io = ports, .port_io_context = serial,
+        .lapic = &serial->lapic, .port_io = ports, .port_io_context = &bus,
         .interrupt_source = &interrupt_source
     };
     SkrX64SystemState state = {
@@ -127,7 +145,6 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
 #endif
     uint64_t total = 0;
     SkrX64RunStatus status = SKR_X64_RUN_INVALID_PC;
-    SkrX64RunResult result = {0};
     /* Long REP operations yield after an internal iteration quantum, possibly
        without retiring an instruction. Resume their committed restart state.
        Independently bound runner calls and canonical-half transitions. */
@@ -146,6 +163,8 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
         ++calls;
         const uint64_t slice = budget - total < SKR_LINUX_REPLAY_SLICE ?
                                budget - total : SKR_LINUX_REPLAY_SLICE;
+        bus.slice = slice;
+        bus.clock.elapsed = 0;
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
         status = skr_x64_fixed_session_run(&session, machine, &paging, &system, start,
                     (size_t)(UINT64_C(1) << 47), &state, (size_t)slice, &result);
@@ -153,13 +172,10 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
         status = skr_x64_run_system(machine, &paging, &system, start,
                     (size_t)(UINT64_C(1) << 47), &state, (size_t)slice, config->mode, &result);
 #endif
-        if (!skr_linux_replay_commit_slice(&serial->pit, &serial->pic, &total,
-                                           budget, slice, &result)) {
+        if (!skr_linux_replay_commit_slice(&bus.clock, &total, budget, slice, &result)) {
             accounting_fault = 1;
             break;
         }
-        skr_x64_rtc_advance(&serial->rtc, &serial->pic, result.instructions);
-        skr_x64_uart16550_advance(&serial->uart, result.instructions);
         if (skr_linux_replay_progress_due(previous_progress, total,
                                           progress_interval)) {
             if (config->progress)
