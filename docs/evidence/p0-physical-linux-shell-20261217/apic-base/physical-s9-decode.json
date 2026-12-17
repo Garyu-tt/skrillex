@@ -1,0 +1,63 @@
+{
+  "kernel_version": "6.12.117",
+  "source_package": "linux-source-6.12 6.12.117-1",
+  "symbol": "check_x2apic+0x5",
+  "rip": "ffffffff816cca95",
+  "instruction": "0f32",
+  "operation": "RDMSR IA32_APIC_BASE (ECX=0x1b)",
+  "objdump_command": [
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "-d",
+    "-Mintel",
+    "--start-address=0xffffffff816cca90",
+    "--stop-address=0xffffffff816ccad0",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/vmlinux"
+  ],
+  "disassembly": "\n/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/vmlinux:     file format elf64-x86-64\n\n\nDisassembly of section .init.text:\n\nffffffff816cca90 <check_x2apic>:\nffffffff816cca90:\tb9 1b 00 00 00       \tmov    ecx,0x1b\nffffffff816cca95:\t0f 32                \trdmsr\nffffffff816cca97:\t31 c9                \txor    ecx,ecx\nffffffff816cca99:\t85 c9                \ttest   ecx,ecx\nffffffff816cca9b:\t75 2f                \tjne    ffffffff816ccacc <check_x2apic+0x3c>\nffffffff816cca9d:\t0f ba e0 0a          \tbt     eax,0xa\nffffffff816ccaa1:\t73 29                \tjae    ffffffff816ccacc <check_x2apic+0x3c>\nffffffff816ccaa3:\t48 c7 c7 ba 0e 43 81 \tmov    rdi,0xffffffff81430eba\nffffffff816ccaaa:\te8 01 c7 a6 ff       \tcall   ffffffff811391b0 <_printk>\nffffffff816ccaaf:\t48 c7 c7 06 0f 43 81 \tmov    rdi,0xffffffff81430f06\nffffffff816ccab6:\te8 f5 c6 a6 ff       \tcall   ffffffff811391b0 <_printk>\nffffffff816ccabb:\tbf 09 00 00 00       \tmov    edi,0x9\nffffffff816ccac0:\tc6 05 bd dc d7 ff 01 \tmov    BYTE PTR [rip+0xffffffffffd7dcbd],0x1        # ffffffff8144a784 <apic_is_disabled>\nffffffff816ccac7:\te9 94 f4 94 ff       \tjmp    ffffffff8101bf60 <setup_clear_cpu_cap>\nffffffff816ccacc:\tc3                   \tret\nffffffff816ccacd:\t0f 1f 00             \tnop    DWORD PTR [rax]\n",
+  "files": [
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/vmlinux",
+      "bytes": 10319968,
+      "sha256": "7aa8ea8008c66211b06e9ce4db5b6a105974ee8c6a381efe0794005c5c199a06"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/System.map",
+      "bytes": 578848,
+      "sha256": "410a83b3993ccf05196bba137b98ea15bd3af760f8656f16e420d99ee84b3f1f"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/.config",
+      "bytes": 35769,
+      "sha256": "2950548ec391eadca3bfcc1cb25df50b94761264289ed6203427626b63b5bc81"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/arch/x86/boot/bzImage",
+      "bytes": 1168384,
+      "sha256": "5e43f34f7364836e86267b5510000188c989d9117b08acf325db2f5ac85e7db7"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/linux-source-6.12/arch/x86/kernel/apic/apic.c",
+      "bytes": 68207,
+      "sha256": "e2c8a35effa4494e65345a212de5ff6ce3f133d48401a54f18b566b170d96648"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/linux-source-6.12/arch/x86/include/asm/apic.h",
+      "bytes": 15144,
+      "sha256": "a0afdfb943ef4b9c3a0de17bba95c951a09bc95b9aa9b02833772a02237aac2e"
+    }
+  ],
+  "source_check_x2apic": "#else /* CONFIG_X86_X2APIC */\nvoid __init check_x2apic(void)\n{\n\tif (!apic_is_x2apic_enabled())\n\t\treturn;\n\t/*\n\t * Checkme: Can we simply turn off x2APIC here instead of disabling the APIC?\n\t */\n\tpr_err(\"Kernel does not support x2APIC, please recompile with CONFIG_X86_X2APIC.\\n\");\n\tpr_err(\"Disabling APIC, expect reduced performance and functionality.\\n\");\n\n\tapic_is_disabled = true;\n\tsetup_clear_cpu_cap(X86_FEATURE_APIC);\n}\n\nstatic inline void try_to_enable_x2apic(int remap_mode) { }",
+  "source_apic_is_x2apic_enabled": "static inline bool apic_is_x2apic_enabled(void)\n{\n\tu64 msr;\n\n\tif (rdmsrl_safe(MSR_IA32_APICBASE, &msr))\n\t\treturn false;\n\treturn msr & X2APIC_ENABLE;\n}\n\nextern void enable_IR_x2apic(void);\n\nextern int lapic_get_maxlvt(void);\nextern void clear_local_APIC(void);\nextern void disconnect_bsp_APIC(int virt_wire_setup);\nextern void disable_local_APIC(void);\nextern void apic_soft_disable(void);\nextern void lapic_shutdown(void);",
+  "physical": {
+    "sample": "09",
+    "raw_archive": "p0-build-transfer/sample-09.tgz",
+    "archive_bytes": 1681,
+    "archive_sha256": "05a59bce842ee9d6b45f4f8e299f5c1451eb44b9f06491ea996d6b6fcf6be28c",
+    "runtime_source": "2b44e5f0109c14d5348c80a2428ae5fc019dde7c",
+    "runtime_sha256": "bbfa52805805e558e8ca84ead3ae4dfd3acbfb129a858e80b0aa966030f3fa52",
+    "retired": 12876659,
+    "calls": 3315,
+    "native_syncs": 91093,
+    "raw_status": 3
+  }
+}

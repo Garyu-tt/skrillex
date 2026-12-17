@@ -35,8 +35,28 @@ static uint32_t processor_priority(const SkrX64Lapic *lapic) {
                ? lapic->tpr : in_service_class;
 }
 
+static int lapic_global_enabled(const SkrX64Lapic *lapic) {
+    return lapic && lapic->mapped && (lapic->base_msr & SKR_X64_APIC_BASE_GLOBAL_ENABLE);
+}
+
 static int lapic_enabled(const SkrX64Lapic *lapic) {
-    return lapic && lapic->mapped && (lapic->svr & SKR_X64_LAPIC_SOFTWARE_ENABLE);
+    return lapic_global_enabled(lapic) && (lapic->svr & SKR_X64_LAPIC_SOFTWARE_ENABLE);
+}
+
+int skr_x64_lapic_read_base_msr(const SkrX64Lapic *lapic, uint64_t *value) {
+    if (!lapic || !lapic->mapped || !value) return 0;
+    *value = lapic->base_msr;
+    return 1;
+}
+
+int skr_x64_lapic_write_base_msr(SkrX64Lapic *lapic, uint64_t value) {
+    if (!lapic || !lapic->mapped ||
+        (value & ~SKR_X64_APIC_BASE_GLOBAL_ENABLE) !=
+            (lapic->base_msr & ~SKR_X64_APIC_BASE_GLOBAL_ENABLE) ||
+        ((value & SKR_X64_APIC_BASE_GLOBAL_ENABLE) && !lapic_global_enabled(lapic)))
+        return 0;
+    lapic->base_msr = value;
+    return 1;
 }
 
 int skr_x64_lapic_raise(SkrX64Lapic *lapic, unsigned vector) {
@@ -72,7 +92,7 @@ static int valid_mmio_access(uint64_t offset, size_t size) {
 
 static int lapic_mmio_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
     const SkrX64Lapic *lapic = context;
-    if (!valid_mmio_access(offset, size)) return 0;
+    if (!lapic_global_enabled(lapic) || !valid_mmio_access(offset, size)) return 0;
 
     uint32_t value;
     switch (offset) {
@@ -99,7 +119,7 @@ static int lapic_mmio_read(void *context, uint64_t offset, uint8_t *bytes, size_
 
 static int lapic_mmio_write(void *context, uint64_t offset, const uint8_t *bytes, size_t size) {
     SkrX64Lapic *lapic = context;
-    if (!valid_mmio_access(offset, size)) return 0;
+    if (!lapic_global_enabled(lapic) || !valid_mmio_access(offset, size)) return 0;
     uint32_t value = 0;
     for (unsigned i = 0; i < sizeof(value); ++i)
         value |= (uint32_t)bytes[i] << (8 * i);
@@ -126,11 +146,14 @@ static int lapic_mmio_write(void *context, uint64_t offset, const uint8_t *bytes
 
 SkrMachineStatus skr_x64_lapic_map(SkrX64Lapic *lapic, SkrMachine *machine,
                                    uint64_t base) {
-    if (!lapic || lapic->mapped || base % SKR_X64_LAPIC_BYTES != 0)
+    if (!lapic || lapic->mapped || (base & ~SKR_X64_APIC_BASE_ADDRESS_MASK))
         return SKR_MACHINE_INVALID_ARGUMENT;
     const SkrMachineStatus status = skr_machine_map_mmio(
         machine, base, SKR_X64_LAPIC_BYTES, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
         lapic, lapic_mmio_read, lapic_mmio_write);
-    if (status == SKR_MACHINE_OK) *lapic = (SkrX64Lapic){.svr = VECTOR_MASK, .mapped = 1};
+    if (status == SKR_MACHINE_OK) {
+        *lapic = (SkrX64Lapic){.svr = VECTOR_MASK, .mapped = 1,
+            .base_msr = base | SKR_X64_APIC_BASE_BSP | SKR_X64_APIC_BASE_GLOBAL_ENABLE};
+    }
     return status;
 }

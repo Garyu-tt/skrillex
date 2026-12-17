@@ -873,6 +873,23 @@ static SkrX64SyscallStatus execute_msr(SystemCpu *cpu, const AddressSpace *space
     uint32_t index = (uint32_t)registers[1];
     uint64_t *base = segment_base_msr(&cpu->segment_bases, index);
     unsigned nx_enabled = space->paging->nx_enabled;
+    if (index == SKR_X64_MSR_APIC_BASE) {
+        SkrX64Lapic *lapic = space->system->lapic;
+        uint64_t value;
+        if (!skr_x64_lapic_read_base_msr(lapic, &value))
+            return SKR_X64_SYSCALL_UNKNOWN_MSR;
+        /* Never truncate a real mapping to the CPU's advertised address width. */
+        if (value >> space->paging_capabilities->physical_address_bits)
+            return SKR_X64_SYSCALL_INVALID_VALUE;
+        if (write) {
+            value = ((uint64_t)(uint32_t)registers[2] << 32) | (uint32_t)registers[0];
+            return skr_x64_lapic_write_base_msr(lapic, value)
+                ? SKR_X64_SYSCALL_OK : SKR_X64_SYSCALL_INVALID_VALUE;
+        }
+        registers[0] = (uint32_t)value;
+        registers[2] = value >> 32;
+        return SKR_X64_SYSCALL_OK;
+    }
     if (write) {
         uint64_t value = ((uint64_t)(uint32_t)registers[2] << 32) | (uint32_t)registers[0];
         if (index == SKR_X64_MSR_EFER) {

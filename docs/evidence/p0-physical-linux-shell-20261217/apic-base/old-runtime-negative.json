@@ -1,0 +1,15 @@
+{
+  "purpose": "Old production source 2b44 negative control for exact physical sample 09 RDMSR witness",
+  "source_commit": "2b44e5f0109c14d5348c80a2428ae5fc019dde7c",
+  "host": "x86_64",
+  "test_sha256": "1afe478b62bf31d78800c41574616b0f6e8cf070f1fa36f62799b38f3546f86d",
+  "build_command": [
+    "make",
+    "BUILD_DIR=build/p0-apic-base-old",
+    "build/p0-apic-base-old/x64-system-apic-base"
+  ],
+  "build_exit": 0,
+  "build_seconds": 4.12173299800088,
+  "run_exit": -6,
+  "log_sha256": "4aa03d33620331da0fa293619d18c6de4a78291fd73690aa5fb505108904b6e7"
+}

@@ -12,6 +12,10 @@ extern "C" {
 #define SKR_X64_LAPIC_BYTES 4096u
 #define SKR_X64_LAPIC_REGISTER_STRIDE 16u
 #define SKR_X64_LAPIC_SOFTWARE_ENABLE (1u << 8)
+#define SKR_X64_MSR_APIC_BASE UINT32_C(0x1b)
+#define SKR_X64_APIC_BASE_BSP (UINT64_C(1) << 8)
+#define SKR_X64_APIC_BASE_GLOBAL_ENABLE (UINT64_C(1) << 11)
+#define SKR_X64_APIC_BASE_ADDRESS_MASK UINT64_C(0x000ffffffffff000)
 
 typedef enum SkrX64LapicRegister {
     SKR_X64_LAPIC_ID = 0x020,
@@ -29,13 +33,15 @@ typedef struct SkrX64Lapic {
     uint32_t isr[8];
     uint32_t tpr;
     uint32_t svr;
+    uint64_t base_msr; /* Actual mapped base, fixed BSP and global-enable state. */
     int mapped;
 } SkrX64Lapic;
 
 /*
- * Map a single-vCPU xAPIC at a page-aligned physical base. Zero-initialize
+ * Map a single-vCPU xAPIC at a page-aligned, at most 52-bit physical base. Zero-initialize
  * the device before mapping. A successful map sets ID, TPR, IRR and ISR to
- * zero and SVR to 0xff (software-disabled). A failed map preserves the
+ * zero and SVR to 0xff (software-disabled), with the actual base, BSP=1 and
+ * global enable set in APIC_BASE. A failed map preserves the
  * device. The caller owns its lifetime and serializes access with Machine.
  * Access supported registers with one 32-bit load or store per 16-byte slot.
  * A zero write to EOI clears the highest in-service vector, if any. TMR is
@@ -46,9 +52,22 @@ SkrMachineStatus skr_x64_lapic_map(SkrX64Lapic *lapic, SkrMachine *machine,
                                    uint64_t base);
 
 /*
+ * Bounded IA32_APIC_BASE access for this existing device owner. Reads require
+ * a mapped LAPIC and preserve the output on failure. Writes preserve the
+ * entire device on failure. The fixed mapping and BSP=1 are profile limits,
+ * not architectural read-only fields. Reserved bits, x2APIC, relocation, BSP
+ * changes and global re-enable after disable are unsupported. An accepted
+ * disable blocks all MMIO and fixed-edge delivery; the mapping stays reserved
+ * and inaccessible until the owning Machine/device are recreated. It does not
+ * disable a separate PIC interrupt source. No reset transition is modeled.
+ */
+int skr_x64_lapic_read_base_msr(const SkrX64Lapic *lapic, uint64_t *value);
+int skr_x64_lapic_write_base_msr(SkrX64Lapic *lapic, uint64_t value);
+
+/*
  * Submit one already-routed fixed edge. Returns 1 for an accepted vector
  * (including an edge that coalesced with the same pending vector). Returns
- * 0 for an unmapped or software-disabled device or a vector outside 16..255.
+ * 0 for an unmapped, globally or software-disabled device or a vector outside 16..255.
  */
 int skr_x64_lapic_raise(SkrX64Lapic *lapic, unsigned vector);
 
