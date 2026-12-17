@@ -1450,6 +1450,26 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$work/fresh-results/build.log" "$work/staged-fresh-log"
     : > "$STAGED_PREFLIGHT_TRACE"
     rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+    # Even with an occupied leaf, a bad checkpoint must be rejected before
+    # reservation. Repair the bytes, then exercise the existing leaf refusal.
+    cp -- "$work/staged-snapshot-incorrect" "$work/snapshot"
+    reservation_invoke "$work/fresh-results" "$work/snapshot"
+    [ "$rc" -eq 3 ]
+    grep -Fxq 'Checkpoint digest mismatch' "$work/stderr"
+    printf 'checkpoint\nresults\nhash\n' | cmp - "$STAGED_PREFLIGHT_TRACE"
+    require_absent "$reservation_marker"
+    cmp "$work/staged-fresh-log" "$work/fresh-results/build.log"
+    cmp "$work/staged-snapshot-incorrect" "$work/snapshot"
+    cmp "$src/.git/index" "$work/special-checkpoint-index-before"
+    [ -d "$work/results" ] && [ ! -L "$work/results" ]
+    [ -z "$(ls -A -- "$work/results")" ]
+    require_absent "$work/fresh-results/replay.log"
+    require_absent "$work/fresh-results/serial.log"
+    require_absent "$work/fresh-results/RESULT-SHA256SUMS"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    cp -- "$work/staged-snapshot-original" "$work/snapshot"
+    : > "$STAGED_PREFLIGHT_TRACE"
+    rm -- "$CHECKPOINT_RESOLVE_MARKER" "$RESULTS_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
     reservation_invoke "$work/fresh-results" "$work/snapshot"
     [ "$rc" -eq 2 ]
     grep -Fxq 'Results directory could not be reserved' "$work/stderr"
