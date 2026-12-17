@@ -2237,6 +2237,10 @@ if [ "$#" -eq 3 ] && [ "$1" = -rf ] && [ "$2" = -- ]; then
         */.witness-build.*)
             if [ -n "${CLEANUP_MARKER-}" ] && [ ! -e "$CLEANUP_MARKER" ]; then
                 : > "$CLEANUP_MARKER"
+                if [ "${CLEANUP_SILENT-}" = 1 ]; then
+                    echo SYNTHETIC_BUILD_CLEANUP_NOOP >&2
+                    exit 0
+                fi
                 echo SYNTHETIC_BUILD_CLEANUP_FAILURE >&2
                 exit 9
             fi;;
@@ -2245,7 +2249,7 @@ fi
 exec "$REAL_RM" "$@"
 SH
     chmod +x "$lifecycle/rm-bin/rm"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error mktemp-error mv-error cleanup-error success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error mktemp-error mv-error cleanup-error cleanup-noop success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2256,7 +2260,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|mktemp-error|mv-error|cleanup-error|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|mktemp-error|mv-error|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2283,6 +2287,7 @@ SH
                 mktemp-error) export PATH="$lifecycle/mktemp-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" PATH="$lifecycle/rm-bin:$PATH";;
+                cleanup-noop) export CLEANUP_SILENT=1 CLEANUP_MARKER="$lifecycle/cleanup-noop-marker" PATH="$lifecycle/rm-bin:$PATH";;
                 success-no-cleanup) export MANIFEST_CLEANUP_FORBIDDEN=1 PATH="$lifecycle/rm-bin:$PATH";;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
@@ -2314,6 +2319,11 @@ SH
                 [ -f "$lifecycle/cleanup-marker" ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 grep -Fxq SYNTHETIC_BUILD_CLEANUP_FAILURE "$lifecycle/stderr";;
+            cleanup-noop)
+                [ "$rc" -eq 1 ]
+                [ -f "$lifecycle/cleanup-noop-marker" ]
+                grep -Fxq SYNTHETIC_BUILD_CLEANUP_NOOP "$lifecycle/stderr"
+                grep -Fxq "Replay build directory could not be removed" "$lifecycle/stderr";;
             mktemp-error|mv-error)
                 [ "$rc" -eq 9 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
@@ -2325,7 +2335,7 @@ SH
         esac
     done
 )
-printf 'PASS: twelve rejected synthetic replays (including four manifest failures and one cleanup failure) and two successful controls\n'
+printf 'PASS: thirteen rejected synthetic replays (including four manifest failures and two cleanup failures) and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
