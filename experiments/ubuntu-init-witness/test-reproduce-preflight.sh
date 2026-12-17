@@ -819,6 +819,59 @@ chmod +x "$work/allocation-bin/mktemp" "$work/allocation-bin/make"
 )
 printf 'PASS: allocation failure, occupied reservation refusal and fresh retry\n'
 
+# A transient failure to reserve a genuinely absent results leaf must not
+# allocate a private build, refresh the caller index, or consume the path.
+reservation_real_mkdir=$(command -v mkdir)
+cat > "$work/reservation-bin/mkdir" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 2 ] && [ "$1" = -- ] && [ "$2" = "$WITNESS_RESERVE_LEAF" ]; then
+    printf 'reserve\n' >> "$WITNESS_RESERVE_MARKER"
+    if [ "$WITNESS_RESERVE_FAIL" = yes ]; then
+        echo SYNTHETIC_RESERVATION_FAILURE >&2
+        exit 9
+    fi
+fi
+exec "$WITNESS_REAL_MKDIR" "$@"
+SH
+chmod +x "$work/reservation-bin/mkdir"
+(
+    export WITNESS_REAL_MKDIR="$reservation_real_mkdir"
+    export WITNESS_RESERVE_LEAF="$work/transient-reservation-results"
+    export WITNESS_RESERVE_MARKER="$work/transient-reservation-marker"
+    export WITNESS_RESERVE_FAIL=yes
+    touch -t 200101010000 "$src/tracked"
+    git -C "$src" update-index --refresh
+    touch -t 200001010000 "$src/tracked"
+    cp "$src/.git/index" "$work/transient-index-before"
+    cp "$work/transient-index-before" "$work/transient-index-control"
+    GIT_INDEX_FILE="$work/transient-index-control" git -C "$src" update-index --refresh
+    if cmp -s "$work/transient-index-before" "$work/transient-index-control"; then
+        echo 'Transient reservation fixture did not age index' >&2
+        exit 1
+    fi
+    reservation_invoke "$WITNESS_RESERVE_LEAF"
+    [ "$rc" -eq 2 ]
+    grep -Fxq SYNTHETIC_RESERVATION_FAILURE "$work/stderr"
+    grep -Fxq 'Results directory could not be reserved' "$work/stderr"
+    [ "$(cat "$WITNESS_RESERVE_MARKER")" = reserve ]
+    require_absent "$reservation_marker"
+    require_absent "$WITNESS_RESERVE_LEAF"
+    cmp "$src/.git/index" "$work/transient-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+    export WITNESS_RESERVE_FAIL=no
+    rm -- "$WITNESS_RESERVE_MARKER"
+    reservation_invoke "$WITNESS_RESERVE_LEAF"
+    [ "$rc" -eq 2 ]
+    [ "$(cat "$WITNESS_RESERVE_MARKER")" = reserve ]
+    [ "$(cat "$reservation_marker")" = allocation ]
+    grep -Fxq PREFLIGHT_REACHED_MAKE "$WITNESS_RESERVE_LEAF/build.log"
+    require_absent "$WITNESS_RESERVE_LEAF/RESULT-SHA256SUMS"
+    cmp "$src/.git/index" "$work/transient-index-before"
+    for entry in "$src"/.witness-build.*; do require_absent "$entry"; done
+)
+rm -- "$work/reservation-bin/mkdir"
+printf 'PASS: transient results reservation failure and same-leaf retry\n'
+
 # Refused inputs must not consume the requested fresh results directory.
 for kind in wrong-input missing-input wrong-checkpoint directory-checkpoint; do
     checkpoint=$work/snapshot
@@ -1622,6 +1675,10 @@ printf 'PASS: synthetic isolated Python checks, cleanup and evidence publication
     cat > "$lifecycle/hash-bin/sha256sum" <<'SH'
 #!/bin/sh
 if [ "$#" -eq 3 ] && [ "$1" = build.log ] && [ "$2" = serial.log ] && [ "$3" = replay.log ]; then
+    if [ -n "${OBSERVE_MANIFEST_HASH-}" ]; then
+        printf 'hash\n' >> "$OBSERVE_MANIFEST_HASH"
+        exec "$REAL_SHA256SUM" "$@"
+    fi
     if [ "${FULL_MANIFEST_HASH-}" = 1 ]; then
         "$REAL_SHA256SUM" "$@"
     else
@@ -1715,7 +1772,8 @@ SH
                 hash-full-error) export FULL_MANIFEST_HASH=1 PATH="$lifecycle/hash-bin:$PATH";;
                 mktemp-error) export PATH="$lifecycle/mktemp-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
-                cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" PATH="$lifecycle/rm-bin:$PATH";;
+                cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" OBSERVE_MANIFEST_HASH="$lifecycle/cleanup-hash-marker" PATH="$lifecycle/rm-bin:$lifecycle/hash-bin:$PATH";;
+                success) export OBSERVE_MANIFEST_HASH="$lifecycle/success-hash-marker" PATH="$lifecycle/hash-bin:$PATH";;
                 success-no-cleanup) export MANIFEST_CLEANUP_FORBIDDEN=1 PATH="$lifecycle/rm-bin:$PATH";;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
@@ -1745,6 +1803,7 @@ SH
             cleanup-error)
                 [ "$rc" -eq 9 ]
                 [ -f "$lifecycle/cleanup-marker" ]
+                require_absent "$lifecycle/cleanup-hash-marker"
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 grep -Fxq SYNTHETIC_BUILD_CLEANUP_FAILURE "$lifecycle/stderr";;
             mktemp-error|mv-error)
@@ -1756,6 +1815,9 @@ SH
                 esac;;
             success|success-no-cleanup) [ "$rc" -eq 0 ]; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum -c RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
         esac
+        if [ "$outcome" = success ]; then
+            [ "$(cat "$lifecycle/success-hash-marker")" = hash ]
+        fi
     done
 )
 printf 'PASS: twelve rejected synthetic replays (including four manifest failures and one cleanup failure) and two successful controls\n'
