@@ -1215,6 +1215,40 @@ for hash_mode in empty full mismatch; do
 done
 printf 'PASS: two checkpoint hash failures, one digest mismatch and three same-path retries\n'
 
+# A failing canonicalizer must not be trusted even when it prints a valid path.
+mkdir "$work/checkpoint-realpath-bin"
+checkpoint_real_realpath=$(command -v realpath)
+cat > "$work/checkpoint-realpath-bin/realpath" <<'SH'
+#!/bin/sh
+if [ "$#" -eq 3 ] && [ "$1" = -e ] && [ "$2" = -- ]; then
+    printf 'resolve called\n' >> "$CHECKPOINT_RESOLVE_MARKER"
+    case "$CHECKPOINT_RESOLVE_MODE" in
+        empty) exit 9 ;;
+        full) "$CHECKPOINT_REAL_REALPATH" "$@" || exit 8; exit 9 ;;
+    esac
+fi
+exec "$CHECKPOINT_REAL_REALPATH" "$@"
+SH
+chmod +x "$work/checkpoint-realpath-bin/realpath"
+(
+    export PATH="$work/checkpoint-realpath-bin:$work/checkpoint-hash-bin:$PATH"
+    export CHECKPOINT_REAL_REALPATH="$checkpoint_real_realpath" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum"
+    export CHECKPOINT_RESOLVE_MARKER="$work/checkpoint-resolve-marker" CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" CHECKPOINT_HASH_MODE=control
+    for mode in empty full; do
+        rm -f -- "$CHECKPOINT_RESOLVE_MARKER" "$CHECKPOINT_HASH_MARKER"
+        export CHECKPOINT_RESOLVE_MODE="$mode"
+        checkpoint_observed_refusal "$work/snapshot" 'Checkpoint path could not be resolved'
+        [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+        require_absent "$CHECKPOINT_HASH_MARKER"
+        rm -- "$CHECKPOINT_RESOLVE_MARKER"
+        export CHECKPOINT_RESOLVE_MODE=control
+        checkpoint_observed_control "$work/snapshot"
+        [ "$(cat "$CHECKPOINT_RESOLVE_MARKER")" = 'resolve called' ]
+        [ "$(cat "$CHECKPOINT_HASH_MARKER")" = 'hash called' ]
+    done
+)
+printf 'PASS: two checkpoint canonicalizer failures before hashing and two same-path retries\n'
+
 # A FIFO checkpoint (including a symlink to it) must fail before hashing.
 # Bound the command so a regression cannot wait indefinitely for a writer.
 for kind in fifo alias; do
