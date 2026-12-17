@@ -91,6 +91,10 @@ for corruption in truncated signature; do
 done
 printf 'PASS: corrupt index refusals preserve bytes and permit clean retries\n'
 # A corrupt packed-refs file must be a classified source refusal.
+# Keep a genuinely stale index through the early ref failure and the repaired retry.
+touch -t 200101010000 "$src/tracked"
+git -C "$src" update-index --refresh
+touch -t 200001010000 "$src/tracked"
 printf 'broken\n' > "$src/.git/packed-refs"
 cp "$src/.git/packed-refs" "$work/packed-refs-before"
 cp "$src/.git/index" "$work/packed-index-before"
@@ -100,6 +104,13 @@ cmp "$src/.git/packed-refs" "$work/packed-refs-before"
 cmp "$src/.git/index" "$work/packed-index-before"
 [ "$(cat "$src/tracked")" = original ]
 rm -- "$src/.git/packed-refs"
+cp "$work/packed-index-before" "$work/packed-index-refresh-control"
+GIT_INDEX_FILE="$work/packed-index-refresh-control" git -C "$src" update-index --refresh
+if cmp -s "$work/packed-index-before" "$work/packed-index-refresh-control"; then
+    echo 'Packed refs fixture failed to create stale index metadata' >&2
+    exit 1
+fi
+cmp "$src/.git/index" "$work/packed-index-before"
 control
 cmp "$src/.git/index" "$work/packed-index-before"
 printf 'PASS: unreadable replacement refs refusal and clean retry\n'
