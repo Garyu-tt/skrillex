@@ -1,0 +1,100 @@
+
+build/s26-routine-complete.bin:     file format binary
+
+
+Disassembly of section .data:
+
+000000000045b2a0 <.data+0x1a0>:
+  45b2a0:	55                   	push   %rbp
+  45b2a1:	53                   	push   %rbx
+  45b2a2:	48 83 ec 08          	sub    $0x8,%rsp
+  45b2a6:	48 8b 3d 33 2e 19 00 	mov    0x192e33(%rip),%rdi        # 0x5ee0e0
+  45b2ad:	f6 87 56 03 00 00 08 	testb  $0x8,0x356(%rdi)
+  45b2b4:	0f 85 2e 01 00 00    	jne    0x45b3e8
+  45b2ba:	66 0f 76 c0          	pcmpeqd %xmm0,%xmm0
+  45b2be:	0f 29 05 5b 11 19 00 	movaps %xmm0,0x19115b(%rip)        # 0x5ec420
+  45b2c5:	e8 e6 fa ff ff       	call   0x45adb0
+  45b2ca:	48 8b 3d 37 11 19 00 	mov    0x191137(%rip),%rdi        # 0x5ec408
+  45b2d1:	48 89 c3             	mov    %rax,%rbx
+  45b2d4:	48 c1 e7 05          	shl    $0x5,%rdi
+  45b2d8:	e8 f3 54 fb ff       	call   0x4107d0
+  45b2dd:	48 89 05 1c 11 19 00 	mov    %rax,0x19111c(%rip)        # 0x5ec400
+  45b2e4:	48 89 c5             	mov    %rax,%rbp
+  45b2e7:	48 85 db             	test   %rbx,%rbx
+  45b2ea:	75 54                	jne    0x45b340
+  45b2ec:	48 85 c0             	test   %rax,%rax
+  45b2ef:	0f 84 34 01 00 00    	je     0x45b429
+  45b2f5:	48 c7 05 08 11 19 00 	movq   $0x0,0x191108(%rip)        # 0x5ec408
+  45b2fc:	00 00 00 00
+  45b300:	e8 ab fa ff ff       	call   0x45adb0
+  45b305:	48 8b 35 fc 10 19 00 	mov    0x1910fc(%rip),%rsi        # 0x5ec408
+  45b30c:	48 85 f6             	test   %rsi,%rsi
+  45b30f:	74 22                	je     0x45b333
+  45b311:	48 83 fe 01          	cmp    $0x1,%rsi
+  45b315:	0f 84 f5 00 00 00    	je     0x45b410
+  45b31b:	48 89 ef             	mov    %rbp,%rdi
+  45b31e:	e8 ed f9 ff ff       	call   0x45ad10
+  45b323:	48 c1 e6 05          	shl    $0x5,%rsi
+  45b327:	48 8b 44 2e e8       	mov    -0x18(%rsi,%rbp,1),%rax
+  45b32c:	48 89 05 dd 10 19 00 	mov    %rax,0x1910dd(%rip)        # 0x5ec410
+  45b333:	48 83 c4 08          	add    $0x8,%rsp
+  45b337:	5b                   	pop    %rbx
+  45b338:	5d                   	pop    %rbp
+  45b339:	c3                   	ret
+  45b33a:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+  45b340:	b8 3f 00 00 00       	mov    $0x3f,%eax
+  45b345:	48 39 c3             	cmp    %rax,%rbx
+  45b348:	48 0f 42 d8          	cmovb  %rax,%rbx
+  45b34c:	48 8d 7b 01          	lea    0x1(%rbx),%rdi
+  45b350:	48 c1 e7 05          	shl    $0x5,%rdi
+  45b354:	e8 77 54 fb ff       	call   0x4107d0
+  45b359:	48 85 c0             	test   %rax,%rax
+  45b35c:	0f 84 be 00 00 00    	je     0x45b420
+  45b362:	66 0f ef c0          	pxor   %xmm0,%xmm0
+  45b366:	48 c7 40 10 00 00 00 	movq   $0x0,0x10(%rax)
+  45b36d:	00
+  45b36e:	48 89 58 18          	mov    %rbx,0x18(%rax)
+  45b372:	48 89 05 17 a4 19 00 	mov    %rax,0x19a417(%rip)        # 0x5f5790
+  45b379:	0f 11 00             	movups %xmm0,(%rax)
+  45b37c:	48 85 ed             	test   %rbp,%rbp
+  45b37f:	0f 84 a4 00 00 00    	je     0x45b429
+  45b385:	48 c7 05 78 10 19 00 	movq   $0x0,0x191078(%rip)        # 0x5ec408
+  45b38c:	00 00 00 00
+  45b390:	e8 1b fa ff ff       	call   0x45adb0
+  45b395:	48 8b 35 6c 10 19 00 	mov    0x19106c(%rip),%rsi        # 0x5ec408
+  45b39c:	48 85 f6             	test   %rsi,%rsi
+  45b39f:	74 1f                	je     0x45b3c0
+  45b3a1:	48 83 fe 01          	cmp    $0x1,%rsi
+  45b3a5:	74 59                	je     0x45b400
+  45b3a7:	48 89 ef             	mov    %rbp,%rdi
+  45b3aa:	e8 61 f9 ff ff       	call   0x45ad10
+  45b3af:	48 c1 e6 05          	shl    $0x5,%rsi
+  45b3b3:	48 8b 44 2e e8       	mov    -0x18(%rsi,%rbp,1),%rax
+  45b3b8:	48 89 05 51 10 19 00 	mov    %rax,0x191051(%rip)        # 0x5ec410
+  45b3bf:	90                   	nop
+  45b3c0:	48 8b 3d c9 a3 19 00 	mov    0x19a3c9(%rip),%rdi        # 0x5f5790
+  45b3c7:	48 8b 77 10          	mov    0x10(%rdi),%rsi
+  45b3cb:	48 83 fe 01          	cmp    $0x1,%rsi
+  45b3cf:	0f 86 5e ff ff ff    	jbe    0x45b333
+  45b3d5:	48 83 c4 08          	add    $0x8,%rsp
+  45b3d9:	48 83 c7 20          	add    $0x20,%rdi
+  45b3dd:	5b                   	pop    %rbx
+  45b3de:	5d                   	pop    %rbp
+  45b3df:	e9 2c f9 ff ff       	jmp    0x45ad10
+  45b3e4:	0f 1f 40 00          	nopl   0x0(%rax)
+  45b3e8:	48 8d 35 31 10 19 00 	lea    0x191031(%rip),%rsi        # 0x5ec420
+  45b3ef:	e8 8c f8 ff ff       	call   0x45ac80
+  45b3f4:	e9 cc fe ff ff       	jmp    0x45b2c5
+  45b3f9:	0f 1f 80 00 00 00 00 	nopl   0x0(%rax)
+  45b400:	48 8b 45 08          	mov    0x8(%rbp),%rax
+  45b404:	48 89 05 05 10 19 00 	mov    %rax,0x191005(%rip)        # 0x5ec410
+  45b40b:	eb b3                	jmp    0x45b3c0
+  45b40d:	0f 1f 00             	nopl   (%rax)
+  45b410:	48 8b 45 08          	mov    0x8(%rbp),%rax
+  45b414:	48 89 05 f5 0f 19 00 	mov    %rax,0x190ff5(%rip)        # 0x5ec410
+  45b41b:	e9 13 ff ff ff       	jmp    0x45b333
+  45b420:	31 c0                	xor    %eax,%eax
+  45b422:	48 89 05 67 a3 19 00 	mov    %rax,0x19a367(%rip)        # 0x5f5790
+  45b429:	48 8d 3d 20 cd 14 00 	lea    0x14cd20(%rip),%rdi        # 0x5a8150
+  45b430:	31 c0                	xor    %eax,%eax
+  45b432:	e8 c9 b4 03 00       	call   0x496900

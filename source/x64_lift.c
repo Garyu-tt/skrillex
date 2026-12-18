@@ -464,7 +464,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     /* Observed startup uses these data movement forms. MOVDQA also has
      * a register source in the selected strcmp loop. */
-    if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x29) && !operand16) ||
+    if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x16 || opcode == 0x29) && !operand16) ||
          ((opcode == 0x6f || opcode == 0x12 || opcode == 0x16) && operand16)) && !(rex & 8u)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
@@ -481,7 +481,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         decoded.opcode = opcode == 0x6f ? SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY :
                          opcode == 0x12 ? SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY :
-                         opcode == 0x16 ? SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY :
+                         opcode == 0x16 ? (operand16 ? SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY :
+                                                      SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY) :
                          opcode == 0x10 ? SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY :
                          opcode == 0x29 ? SKR_X64_SYSTEM_MOVAPS_XMM_STORE :
                                          SKR_X64_SYSTEM_MOVUPS_XMM_STORE;
@@ -509,7 +510,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (operand16 &&
          (opcode == 0x6e || opcode == 0x60 || opcode == 0x61 || opcode == 0x62 ||
           opcode == 0x6c || opcode == 0x70 || opcode == 0x7e || opcode == 0xdb || opcode == 0xd6 ||
-          opcode == 0xef || opcode == 0x74 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb)) {
+          opcode == 0xef || opcode == 0x74 || opcode == 0x76 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         const unsigned register_operand = (modrm >> 6) == 3u;
@@ -517,7 +518,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             (opcode == 0x7e && (!(rex & 8u) || !register_operand)) ||
             ((opcode == 0x60 || opcode == 0x61 || opcode == 0x62 || opcode == 0x6c ||
                opcode == 0x70 || opcode == 0xdb || opcode == 0xef ||
-               opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb) && !register_operand) ||
+               opcode == 0x76 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb) && !register_operand) ||
             (opcode == 0xd6 && register_operand)) return decoded;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         if (register_operand) {
@@ -538,6 +539,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                              opcode == 0x7e ? SKR_X64_SYSTEM_MOVQ_GPR_XMM :
                              opcode == 0xef ? SKR_X64_SYSTEM_PXOR_REGISTER :
                              opcode == 0x74 ? SKR_X64_SYSTEM_PCMPEQB_REGISTER :
+                             opcode == 0x76 ? SKR_X64_SYSTEM_PCMPEQD_REGISTER :
                              opcode == 0xd7 ? SKR_X64_SYSTEM_PMOVMSKB_REGISTER :
                              opcode == 0xf8 ? SKR_X64_SYSTEM_PSUBB_REGISTER :
                              opcode == 0xeb ? SKR_X64_SYSTEM_POR_REGISTER :

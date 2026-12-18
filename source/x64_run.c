@@ -1386,9 +1386,11 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_PXOR_REGISTER:
         case SKR_X64_SYSTEM_PCMPEQB_REGISTER:
         case SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY:
+        case SKR_X64_SYSTEM_PCMPEQD_REGISTER:
         case SKR_X64_SYSTEM_PMOVMSKB_REGISTER:
         case SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY:
+        case SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY:
         case SKR_X64_SYSTEM_PSUBB_REGISTER:
         case SKR_X64_SYSTEM_PSLLDQ_REGISTER:
         case SKR_X64_SYSTEM_MOVDQA_REGISTER:
@@ -1564,6 +1566,13 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             for (unsigned i = 0; i < 16; ++i)
                 cpu->fx.xmm[instruction->register_index][i] =
                     cpu->fx.xmm[instruction->register_index][i] == cpu->fx.xmm[instruction->immediate][i] ? 0xff : 0;
+        } else if (opcode == SKR_X64_SYSTEM_PCMPEQD_REGISTER) {
+            uint8_t value[16];
+            const uint8_t *destination = cpu->fx.xmm[instruction->register_index];
+            const uint8_t *source = cpu->fx.xmm[instruction->immediate];
+            for (unsigned at = 0; at < sizeof value; at += 4)
+                memset(value + at, memcmp(destination + at, source + at, 4) == 0 ? 0xff : 0, 4);
+            memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
         } else if (opcode == SKR_X64_SYSTEM_PMOVMSKB_REGISTER) {
             uint32_t mask = 0;
             for (unsigned i = 0; i < 16; ++i)
@@ -1614,6 +1623,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVAPS_XMM_STORE ||
                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_STORE ||
                    opcode == SKR_X64_SYSTEM_MOVQ_XMM_STORE) {
@@ -1649,14 +1659,16 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 invalidate_all_blocks(cache, result);
             } else {
                 uint8_t value[16] = {0};
-                if (opcode == SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY || opcode == SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY)
+                const int high_half = opcode == SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY ||
+                                      opcode == SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY;
+                if (opcode == SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY || high_half)
                     memcpy(value, cpu->fx.xmm[instruction->register_index], sizeof value);
                 read_staged_data(&stage);
                 if (opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY) {
                     for (unsigned i = 0; i < sizeof value; ++i)
                         value[i] = cpu->fx.xmm[instruction->register_index][i] == stage.bytes[i] ? 0xff : 0;
                 } else {
-                    memcpy(value + (opcode == SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY ? 8 : 0), stage.bytes, width);
+                    memcpy(value + (high_half ? 8 : 0), stage.bytes, width);
                 }
                 memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
             }
