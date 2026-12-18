@@ -1,0 +1,264 @@
+{
+  "schema": "honest-hosted-final-evidence-v2",
+  "authoritative_observation": "final-observation-v2.json",
+  "boundary": {
+    "source_commit": "0d04fe6fe3e4d69ab48af848053f99de344b12d1",
+    "source_tree": "fd962c8df55d96fb0e8c19f2b8a4a079c260b5f7",
+    "binary_sha256": "9d4d932d05628f80223b6d899ec57b930cfa451221db3deca654d7d479a9ba4d",
+    "start_utc": "2026-12-18T18:17:31Z",
+    "end_utc": "2026-12-18T18:21:43Z",
+    "elapsed_seconds": 252.27265100600198,
+    "raw_exit_code": -15,
+    "supervisor_stop_reason": "supervisor-signal",
+    "guest_boundary": "Original kernel refuses absent FPU before /init; no kernel-panic marker",
+    "serial_bytes": 8768,
+    "serial_sha256": "eea51a79317678ccdfa3953ca34b8268a8ed717bfd08e43fd1ad1c67fb9270a8",
+    "latest_periodic_retired": 172225876,
+    "latest_periodic_calls": 22982,
+    "latest_periodic_rip": "ffffffff83aceae5",
+    "periodic_records": 43,
+    "exact_final_retired_available": false,
+    "original_processes": [
+      {
+        "pid": 1707533,
+        "starttime": "181171201",
+        "original_process_absent": true
+      },
+      {
+        "pid": 1707532,
+        "starttime": "181171201",
+        "original_process_absent": true
+      },
+      {
+        "pid": 1707151,
+        "starttime": "181165611",
+        "original_process_absent": true
+      }
+    ],
+    "source_disk_unchanged": true,
+    "mutable_disk_unchanged": true,
+    "guest_frame_count": 0,
+    "physical_execution": false,
+    "schema": "honest-hosted-final-observation-v2",
+    "capture_artifact_count": 1,
+    "capture_open_events": 1,
+    "frame_event_count": 0,
+    "guest_frames_observed": false,
+    "correction": {
+      "supersedes": "final-observation.json",
+      "superseded_sha256": "0c106d16a30defb3ebf58d1256bd95e9bdac6b30728ad02280ec7d5342b3f131",
+      "supersedes_export_boundary": "export-manifest.json",
+      "reason": "The initial derived summary counted capture artifacts as frames. The sole capture artifact contains one renderer-open event and no guest frame. Original raw files and the initial derived summary are preserved."
+    }
+  },
+  "files": {
+    "plan-maker-result.json": {
+      "bytes": 85,
+      "sha256": "4e69e97b0930a7e488c3c6f999a528471ee7f9b192f28e1ec94dd0d071388ff8"
+    },
+    "unpack-receipt.json": {
+      "bytes": 1059,
+      "sha256": "c91d081451838560975626508a0ec81511e2c1790eb3192bcc1868b19c639bac"
+    },
+    "cli-load.stderr": {
+      "bytes": 595,
+      "sha256": "b8f7fb3c4490f1628b9fed8426636affa586ec5f896e006743712af6e1d5e379"
+    },
+    "prepare_runtime.py": {
+      "bytes": 5188,
+      "sha256": "d9394a15048ae8b58b59921900618a8099b711c8af8da98b3d9a45a320cb17e5"
+    },
+    "make_run_plan.py": {
+      "bytes": 7190,
+      "sha256": "0ad0b3f39fa9b45d757b4820278a759b6aca209aba96aa5e160aad5da4825491"
+    },
+    "run_stock_capture.py": {
+      "bytes": 16627,
+      "sha256": "9895e78d419440d607ad1a51424905f0494e998e7d70bf34d3254bda2acc5519"
+    },
+    "preparation-start.json": {
+      "bytes": 523,
+      "sha256": "f1b7fe2d6e6b34062b3004fbcfca75d013083cfae6f08f87259fa50257d2987c"
+    },
+    "launch.json": {
+      "bytes": 617,
+      "sha256": "74c0abeb99431dc1819c32ae93b33160218eed7aaad7459d16dc51df319ac84c"
+    },
+    "validation.stdout": {
+      "bytes": 1326,
+      "sha256": "0c112408e5c6f7713f2a5ca1d77ff25e181436de7e177ed690e1d92f61b16732"
+    },
+    "disk-copy-receipt.json": {
+      "bytes": 544,
+      "sha256": "f382d7a90b2eb3c5d4794c7724328fcd7c0813ca0cef65732a4467396121e4ee"
+    },
+    "plan-maker.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "launch-intent.json": {
+      "bytes": 472,
+      "sha256": "cb21369f6cea67860c0dc4018187bab89ccef02cf2e470c087ab2b285c1b129d"
+    },
+    "prepare_only.py": {
+      "bytes": 1414,
+      "sha256": "15e2414817cbab3505d5a39abaacb21b5cda4e298e0dba37ab68842832b1c1e8"
+    },
+    "cli-load.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "validation-result.json": {
+      "bytes": 460,
+      "sha256": "5fe475aec524da0f61814e5aa473124cf0edaa72ed13a23789f40a0212833d00"
+    },
+    "validation.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "supervisor.stdout": {
+      "bytes": 205,
+      "sha256": "6a5f13315d5a0e469922ac39c657b5e08f7785c9394d45473df1a0297b873d30"
+    },
+    "runtime-preparation-result.json": {
+      "bytes": 272,
+      "sha256": "1cb0b9136e62a2ccc3967c3bea498c58d08a9bfd7e2f4917a438ee523b6be9b8"
+    },
+    "prepare-driver.stdout": {
+      "bytes": 115,
+      "sha256": "0e0f111258e24fed9d4432f5849740557dbfba7933e7c1f16c7651b5b919cb1d"
+    },
+    "independent-lock-handoff-review.json": {
+      "bytes": 1649,
+      "sha256": "2dff81ccde6d078124987531e9ed48f72c710329fd44e95f9b730bfb840b8c88"
+    },
+    "plan-maker.stdout": {
+      "bytes": 398,
+      "sha256": "b098ee6ba2bcc1581a2727a2630fb4207a6ba59941a4e5968fe39eb94bb41062"
+    },
+    "supervisor.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "prepare-driver.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "final-observation.json": {
+      "bytes": 1266,
+      "sha256": "0c106d16a30defb3ebf58d1256bd95e9bdac6b30728ad02280ec7d5342b3f131"
+    },
+    "run-plan.json": {
+      "bytes": 34772,
+      "sha256": "abf35e3489e72fe3a248205be2d4a50323efc8eb1290a88977d1d1c1ab6ef664"
+    },
+    "cli-load-result.json": {
+      "bytes": 638,
+      "sha256": "2fe097994f9b5f02503c29cf72885a3a58ffef241df5a33d3a8f014a9e5fdcbf"
+    },
+    "runtime/isa-gate-build.stdout": {
+      "bytes": 515,
+      "sha256": "13cf5f42ed1cc6ded8837199ddd6109f19f7184a49aba71847c397a0fa5ddae3"
+    },
+    "runtime/build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "runtime/isa-gate.stdout": {
+      "bytes": 284,
+      "sha256": "f13e5b0762de2a38a47d8cffe0efe41929cae7b05519ef23e45058a3a80e02ce"
+    },
+    "runtime/build.py": {
+      "bytes": 3572,
+      "sha256": "dae2ee869017c4f04dc7cc62f69e66961b47fb0063ac0a43ada620150d24637c"
+    },
+    "runtime/isa-gate.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "runtime/build.stdout": {
+      "bytes": 2788,
+      "sha256": "7b38b55e691f94b5bbd39f08ec3d4e49f4dac765f2951a520a12a65dabd55faa"
+    },
+    "runtime/build-result.json": {
+      "bytes": 2657,
+      "sha256": "38be3eebe5f9bec3d2607525cfba6b36a25ed93ed5af37d41ca6b5dd9ff5b887"
+    },
+    "runtime/source-manifest.json": {
+      "bytes": 54533,
+      "sha256": "4ccba4687cbad1a5ce0528162795bb2e1b74f714adefe86af1aa6ad5227fec91"
+    },
+    "runtime/isa-gate-build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "run-01/operator-stop-sent.json": {
+      "bytes": 105,
+      "sha256": "14a246b770ce1575b9668ce68d6ce63e3800b692f7842cffe531b9d9b8ad94ba"
+    },
+    "run-01/result.json": {
+      "bytes": 9830,
+      "sha256": "dab9495400f6f134af8a162e8c36724f982357ac8d0dd2c9b550f03369248329"
+    },
+    "run-01/runner.maps.initial": {
+      "bytes": 46122,
+      "sha256": "c18cb1da01f4934c41166c4fa4803a7b1909f3ed9190d87d0ea505ea87718460"
+    },
+    "run-01/operator-stop-runner-prefix.log": {
+      "bytes": 7825,
+      "sha256": "7ffea9e1b46e16e7db5dc04dd08c05389bba77ff0e5e6bbea712d7b5657d1966"
+    },
+    "run-01/started.json": {
+      "bytes": 7274,
+      "sha256": "817603554072099aed559a2a952dd81b5f328596cd66f17accda0146025e9520"
+    },
+    "run-01/operator-stop-serial-prefix.log": {
+      "bytes": 8768,
+      "sha256": "eea51a79317678ccdfa3953ca34b8268a8ed717bfd08e43fd1ad1c67fb9270a8"
+    },
+    "run-01/runner.log": {
+      "bytes": 7825,
+      "sha256": "7ffea9e1b46e16e7db5dc04dd08c05389bba77ff0e5e6bbea712d7b5657d1966"
+    },
+    "run-01/runner-identity.json": {
+      "bytes": 177,
+      "sha256": "2930fd1fdef5f47c2ab39896aaa89f2355483f9862aa734ae05598237ed5ac70"
+    },
+    "run-01/runner.argv.nul": {
+      "bytes": 974,
+      "sha256": "31b85f0fae14b4994df045f17d7988a73b0ed31d8140af610b759f6f8860b8c5"
+    },
+    "run-01/progress.json": {
+      "bytes": 136,
+      "sha256": "49aae4daf3a6e6e476a22dc3dc89b97aa1363cccdb63f28e88d98976013166fb"
+    },
+    "run-01/serial.log": {
+      "bytes": 8768,
+      "sha256": "eea51a79317678ccdfa3953ca34b8268a8ed717bfd08e43fd1ad1c67fb9270a8"
+    },
+    "run-01/operator-stop-request.json": {
+      "bytes": 890,
+      "sha256": "ca18d1adf155c792a1c23706406cff05dc7456cfe871510279ec42e818922f0d"
+    },
+    "capture/events.jsonl": {
+      "bytes": 139,
+      "sha256": "01c29619999e4730c807d4b471c2160d845b93f76eae71d1456171e8a2033d5b"
+    },
+    "export-manifest.json": {
+      "bytes": 8230,
+      "sha256": "9daae3d5ab9a521e3e0ec321809ce36b8f23d22ab0a41caeab79ffdf94640ce0"
+    },
+    "final-observation-v2.json": {
+      "bytes": 1879,
+      "sha256": "8c429838d02042bba258cf41dd6fb5d3c281a0e4c8449558c846ba9be147f226"
+    },
+    "correct_export_v2.py": {
+      "bytes": 2598,
+      "sha256": "4849f6bb11e1008bdeefa0c24f9cd57f496a6b52f13a42c4f19e82db6e32cf3d"
+    },
+    "correct_export_v3.py": {
+      "bytes": 2794,
+      "sha256": "c273e619942c598c8b57d4492d5ad1b398969b91f2a6dd6d0866545d9aa468ec"
+    }
+  }
+}

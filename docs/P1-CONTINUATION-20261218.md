@@ -103,8 +103,10 @@ changed to accommodate this instruction.
 | `669e879...` / `stock-desktop-fingerprint-01` | Natural exit 3 at 15:44:57 UTC after 1,862,758,333 instructions, 229321 calls. The complete executable window identifies original-loader RDSSPQ; zero GPU commands/frames. |
 | `f393c24...` / `stock-desktop-rdssp-01` | Actual `/init` at guest serial 299.168508 s, then original libc rejects the advertised CPU baseline and PID1 exits 127; kernel panic. Sealed, authorized external stop at 16:52:34 UTC, raw −15. |
 | `f393c24...` / `stock-desktop-expanded-01` | Started 16:40:54 UTC with lossless expanded CPIO. Natural exit 3 at 17:09:29 UTC, 1,258,106,569 retired / 157377 calls. Exact fingerprint matches original-loader PMINUB; no recorded `/init` marker, zero guest frames. |
+| `0d04fe6...` / `stock-baseline-honest-01` | 18:10:00–18:10:02 UTC, exit 2 before guest instructions: supervisor preflight disk lock prevented the production backend from attaching. Preserved; separate retry used a fresh disk. |
+| `0d04fe6...` / `stock-baseline-honest-02` | 18:17:31–18:21:43 UTC, actual unchanged kernel reports `Giving up, no FPU found and no math emulation present`. No `/init` or panic marker; identity-checked external stop −15. Last periodic 172,225,876 instructions, not an exact final count; zero guest frames. |
 
-All four directories are under
+All six directories are under
 `/srv/mirbi/memory/projects/p1-proshka-20261218/`. Preserve their separate
 disks, plans, binaries and logs; never relaunch into an old run directory.
 The [completed F3 packet](evidence/p1-stock-software-capture-20261218/README.md)
@@ -200,15 +202,27 @@ were fresh, so the two completed runs are not deterministic performance
 comparisons. No guest library or other guest file was modified.
 
 The continuation now integrates qualified CX8/CMPXCHG8B, MMX transfers,
-FX/MXCSR controls, a first MMX arithmetic/logic group and the independently
-qualified masked SoftFloat foundation. The original-loader and combined
+FX/MXCSR controls, MMX arithmetic/logic and compare/pack/unpack groups, the
+masked SoftFloat foundation and opt-in masked SSE/SSE2 guest arithmetic.
+The original-loader and combined
 component tests remain explicit gates. Complete x87, MMX and SSE/SSE2 behavior
 is still unfinished; individual opcode completion does not qualify a feature
 bit. CX8 alone has been newly admitted. The historical diagnostic FPU override
-is excluded from the next stock experiment: the new source freeze records
+is excluded from the completed honest-CPU control: its source freeze records
 actual leaf-1 EDX `0000a170`. No glibc classifier or guest file is changed.
 Every subsequent full attempt needs its own source/binary freeze and fresh
 mutable disk. Neither completed f393 run acquires later fixes retroactively.
+
+The [honest-CPU packet](evidence/p1-stock-honest-cpu-20261218/README.md) preserves
+both the initial attach failure and the completed no-FPU refusal, the exact
+supervisor lock-handoff fix, independent disk controls, full logs and unchanged
+source/writable disk hashes. Its corrected observation records zero guest
+frames: the initial unpublished derived summary had mistaken one capture
+artifact for one frame. That artifact contains only an `open` event. Both the
+initial summary and the explicit correction are retained with all raw bytes.
+This establishes a concrete x87 dependency before `/init` with truthful CPUID;
+portable ext80 and x87 instruction/state qualification are now the priority.
+It is a hosted control and does not replace the physical S31 result below.
 
 Read-only inspection of that exact rootfs confirms installed Plasma, KWin
 Wayland and SDDM, the graphical default target, and existing automatic login

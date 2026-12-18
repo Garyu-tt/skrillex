@@ -381,7 +381,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (primary == 0x0f && !operand16 && !repeat) {
         if (position == size) goto incomplete;
         const unsigned mmx = code[position];
-        if (mmx == 0xfc || mmx == 0xfd || mmx == 0xfe ||
+        if ((mmx >= 0x60 && mmx <= 0x6b) || (mmx >= 0x74 && mmx <= 0x76) ||
+            mmx == 0xfc || mmx == 0xfd || mmx == 0xfe ||
             mmx == 0xf8 || mmx == 0xf9 || mmx == 0xfa ||
             mmx == 0xec || mmx == 0xed || mmx == 0xe8 || mmx == 0xe9 ||
             mmx == 0xdc || mmx == 0xdd || mmx == 0xd8 || mmx == 0xd9 ||
@@ -399,6 +400,9 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             } else {
                 if (!decode_memory_address(code,size,&position,modrm,rex,pc,0,
                                            &decoded.address)) goto incomplete;
+                /* Original MMX low-unpack forms consume only m32. The high
+                 * forms, comparisons and packs require the complete m64. */
+                if (mmx >= 0x60 && mmx <= 0x62) decoded.width = 4;
                 decoded.source_segment = source_segment;
                 decoded.opcode = SKR_X64_SYSTEM_MMX_ALU_MEMORY;
             }

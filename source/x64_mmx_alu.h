@@ -3,7 +3,7 @@
 #define SKR_X64_MMX_ALU_H
 #include <stdint.h>
 
-/* Original MMX packed add/subtract and bitwise families. This helper has
+/* Original MMX integer arithmetic, comparison and permutation. This helper has
  * no architectural side effects: the executor owns faults and retirement. */
 static inline int skr_x64_mmx_alu(unsigned opcode, uint64_t left, uint64_t right,
                                  uint64_t *result) {
@@ -13,6 +13,56 @@ static inline int skr_x64_mmx_alu(unsigned opcode, uint64_t left, uint64_t right
     case 0xeb: *result = left | right; return 1;
     case 0xef: *result = left ^ right; return 1;
     default: break;
+    }
+    if ((opcode >= 0x64 && opcode <= 0x66) ||
+        (opcode >= 0x74 && opcode <= 0x76)) {
+        const unsigned bits = 8u << (opcode & 3u);
+        const uint64_t sign = UINT64_C(1) << (bits - 1);
+        const uint64_t mask = (sign << 1) - 1;
+        uint64_t value = 0;
+        for (unsigned shift = 0; shift < 64; shift += bits) {
+            const uint64_t a = (left >> shift) & mask, b = (right >> shift) & mask;
+            /* Flipping the sign bit gives the order of the signed lanes. */
+            if (opcode & 0x10u ? a == b : (a ^ sign) > (b ^ sign))
+                value |= mask << shift;
+        }
+        *result = value;
+        return 1;
+    }
+    if ((opcode >= 0x60 && opcode <= 0x62) ||
+        (opcode >= 0x68 && opcode <= 0x6a)) {
+        const unsigned bits = 8u << (opcode & 3u);
+        const uint64_t mask = (UINT64_C(1) << bits) - 1;
+        const unsigned half = opcode & 8u ? 32 : 0;
+        uint64_t value = 0;
+        for (unsigned shift = 0; shift < 32; shift += bits) {
+            value |= ((left >> (half + shift)) & mask) << (2u * shift);
+            value |= ((right >> (half + shift)) & mask) << (2u * shift + bits);
+        }
+        *result = value;
+        return 1;
+    }
+    if (opcode == 0x63 || opcode == 0x67 || opcode == 0x6b) {
+        const unsigned input_bits = opcode == 0x6b ? 32 : 16;
+        const unsigned output_bits = input_bits / 2;
+        const uint64_t modulus = UINT64_C(1) << input_bits;
+        const uint64_t mask = (UINT64_C(1) << output_bits) - 1;
+        const int64_t minimum = opcode == 0x67 ? 0 : -(int64_t)((mask + 1) / 2);
+        const int64_t maximum = opcode == 0x67 ? (int64_t)mask : (int64_t)(mask / 2);
+        uint64_t value = 0;
+        for (unsigned half = 0; half < 2; ++half) {
+            const uint64_t source = half ? right : left;
+            for (unsigned shift = 0; shift < 64; shift += input_bits) {
+                const uint64_t raw = (source >> shift) & (modulus - 1);
+                /* PACKUSWB also interprets the input words as signed. */
+                int64_t lane = (int64_t)raw - (raw & (modulus >> 1) ? (int64_t)modulus : 0);
+                if (lane < minimum) lane = minimum;
+                if (lane > maximum) lane = maximum;
+                value |= ((uint64_t)lane & mask) << (half * 32u + shift / 2);
+            }
+        }
+        *result = value;
+        return 1;
     }
     unsigned saturation;
     switch (opcode) {

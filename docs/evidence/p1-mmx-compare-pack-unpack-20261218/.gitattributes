@@ -1,0 +1,2 @@
+# Preserve raw command streams, patches and Windows receipt bytes exactly.
+* -text

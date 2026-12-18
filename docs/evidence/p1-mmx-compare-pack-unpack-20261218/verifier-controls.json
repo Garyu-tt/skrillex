@@ -1,0 +1,40 @@
+{
+  "schema": "mmx-compare-verifier-controls-v1",
+  "pass": true,
+  "verifier_sha256": "4984a85a2dda468b6738da4a2b0350cdc7323121a6e01da6558b4b2e10be02ed",
+  "source_inputs_modified": false,
+  "results": [
+    {
+      "name": "pristine",
+      "python_optimized": false,
+      "returncode": 0,
+      "expected_returncode": 0,
+      "stdout": "MMX COMPARE/PACK/UNPACK EVIDENCE PASS: 108 sealed artifacts; historical source qualification\n",
+      "stderr": ""
+    },
+    {
+      "name": "pristine-python-O",
+      "python_optimized": true,
+      "returncode": 0,
+      "expected_returncode": 0,
+      "stdout": "MMX COMPARE/PACK/UNPACK EVIDENCE PASS: 108 sealed artifacts; historical source qualification\n",
+      "stderr": ""
+    },
+    {
+      "name": "unsealed-stream-change",
+      "python_optimized": false,
+      "returncode": 1,
+      "expected_returncode": 1,
+      "stdout": "",
+      "stderr": "MMX compare/pack/unpack evidence FAIL: artifact seal: host/x64-mmx-compare-pack.stdout\n"
+    },
+    {
+      "name": "resealed-wrong-corpus",
+      "python_optimized": true,
+      "returncode": 1,
+      "expected_returncode": 1,
+      "stdout": "",
+      "stderr": "MMX compare/pack/unpack evidence FAIL: corpus: host/x64-mmx-compare-pack.stdout\n"
+    }
+  ]
+}

@@ -45,6 +45,7 @@ jobs:
           git rev-parse HEAD 'HEAD^{tree}'
           tests=(x64-system-mmx-transfer x64-system-mmx-transfer-default
                  x64-mmx-alu x64-mmx-alu-default
+                 x64-mmx-compare-pack x64-mmx-compare-pack-default
                  x64-fx-controls x64-fx-controls-default x64-pminub x64-pminub-default
                  x64-stock-isa-gate x64-stock-isa-gate-diagnostic x64-cmpxchg8b
                  x64-system-cpuid x64-system-sse-move)
@@ -62,4 +63,5 @@ jobs:
             grep -Fq 'PASS (native AArch64)' "$RUNNER_TEMP/x64-system-sse-move.log"
             grep -Fq 'AMD64 CMPXCHG8B AArch64: PASS' "$RUNNER_TEMP/x64-cmpxchg8b.log"
             grep -Fq 'MMX ALU guest native PASS' "$RUNNER_TEMP/x64-mmx-alu.log"
+            grep -Fq 'MMX compare/pack/unpack guest native PASS' "$RUNNER_TEMP/x64-mmx-compare-pack.log"
           fi

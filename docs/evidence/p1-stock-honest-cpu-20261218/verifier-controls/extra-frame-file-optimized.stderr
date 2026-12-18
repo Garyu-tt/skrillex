@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/tmp/honest-packet-negative-89m6i4y9/extra-frame-file/verify.py", line 107, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/honest-packet-negative-89m6i4y9/extra-frame-file/verify.py", line 50, in verify
+    need(sorted(p.name for p in (second/'capture').iterdir()) == ['events.jsonl'], 'unexpected capture artifact')
+  File "/tmp/honest-packet-negative-89m6i4y9/extra-frame-file/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: unexpected capture artifact

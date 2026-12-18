@@ -18,3 +18,6 @@ docs/evidence/p1-stock-rdssp-capture-20261218/run-01/runner.maps.initial -text -
 # Keep recovered CMPXCHG8B command streams byte-for-byte, including compiler trailing newlines.
 docs/evidence/p1-cmpxchg8b-20261218/**/*.stdout -text -whitespace
 docs/evidence/p1-cmpxchg8b-20261218/**/*.stderr -text -whitespace
+
+# Preserve both honest-CPU attempts and their superseded/corrected evidence exactly.
+docs/evidence/p1-stock-honest-cpu-20261218/** -text -whitespace

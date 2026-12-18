@@ -1,0 +1,208 @@
+{
+  "schema": "p1-stock-ubuntu-full-os-software-capture-v1",
+  "plan_sha256": "aad76c2e98ceb1e572db551ff3ea0e984a768ffd598a611b1f732fca7eaa8ee3",
+  "preceding_result_sha256": "1c2a5e50035d643c863c92d568c89416da3f96eee49cae80d729b8989fca0869",
+  "source_commit": "0d04fe6fe3e4d69ab48af848053f99de344b12d1",
+  "source_tree": "fd962c8df55d96fb0e8c19f2b8a4a079c260b5f7",
+  "binary_sha256": "9d4d932d05628f80223b6d899ec57b930cfa451221db3deca654d7d479a9ba4d",
+  "command": [
+    "/usr/bin/timeout",
+    "-s",
+    "TERM",
+    "-k",
+    "5",
+    "7200",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/bin/ld16-reference-software-capture",
+    "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/vmlinuz-6.8.0-151-generic",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/inputs/initrd.expanded.cpio",
+    "1536",
+    "8000000000",
+    "reference",
+    "--extended-boot-budget",
+    "--profile16",
+    "--native-kernel-zstd",
+    "--rng-seed-host",
+    "--code-fingerprint",
+    "--rtc-host",
+    "--net-user",
+    "--gpu-virgl=gl",
+    "--gpu-software-test",
+    "--gpu-output=software-rgba:1280x720:120:/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/capture",
+    "--max-calls=1100000",
+    "--progress=4000000",
+    "--disk-rw=/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/inputs/ubuntu-desktop.ext4",
+    "--serial-stdin",
+    "--cmdline=console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 root=UUID=8f40a6a7-43c6-40df-8fe1-000000000002 ro rootwait systemd.unit=graphical.target nolapic noapic acpi=off hpet=disable"
+  ],
+  "environment": {
+    "LD_LIBRARY_PATH": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/lib:/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/lib:/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu",
+    "__EGL_VENDOR_LIBRARY_FILENAMES": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+    "LIBGL_DRIVERS_PATH": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/dri",
+    "LIBGL_ALWAYS_SOFTWARE": "1",
+    "GALLIUM_DRIVER": "llvmpipe",
+    "MESA_SHADER_CACHE_DISABLE": "true",
+    "LP_NUM_THREADS": "1"
+  },
+  "physical_execution": false,
+  "host_software_renderer": true,
+  "requested_scanouts": 1,
+  "connected_scanouts": null,
+  "full_kde_acceptance": false,
+  "guest_input_commands_sent": [],
+  "original_guest_kernel_and_userspace": true,
+  "partial_x87_advertisement": false,
+  "cpuid_leaf1_edx": "0000a170",
+  "original_initrd_container_used": false,
+  "initrd_container_transformed": true,
+  "initrd_preparation": {
+    "schema": "p1-stock-initramfs-expansion-v1",
+    "input_bytes": 19657493,
+    "input_sha256": "6877e6f862d7812c061b192add26ac849f6bd8ed00d15eececda9ba590d35863",
+    "output_bytes": 38792704,
+    "output_sha256": "fa8616079b7f71ac7bbe011c8a169395a29a215497d177f749bb4de404a05874",
+    "max_output_bytes": 134217728,
+    "zlib_runtime": "1.3.1",
+    "gzip_members": 1,
+    "inserted_inter_archive_zero_bytes": 0,
+    "cpio_archives": [
+      {
+        "bytes": 11561688,
+        "sha256": "24d915add059921e30adda2dc02b19e6e70ba4191cce352624a47a7da584dd5b",
+        "entries_including_trailer": 261
+      },
+      {
+        "bytes": 27230308,
+        "sha256": "42190090694fb8d816e596f17f462692f4f13f820630b318038dad915f2fb46f",
+        "entries_including_trailer": 267
+      }
+    ],
+    "archive_sequence_sha256": "d4a2dac8841a31c0d9a211b9e9d9dcff9968724cae249238ec4083788a47927b",
+    "members": [
+      {
+        "kind": "cpio",
+        "source_offset": 0,
+        "source_bytes": 11561688,
+        "output_offset": 0,
+        "output_bytes": 11561688
+      },
+      {
+        "kind": "gzip",
+        "source_offset": 11561984,
+        "source_bytes": 8095509,
+        "source_sha256": "9dbc3b58ea5d54acde964bf2c6281210c9c230cace0496fc7c3bcd68c288905f",
+        "output_offset": 11561984,
+        "output_bytes": 27230720,
+        "decoded_sha256": "043ec66b08d33ee9db3117829e119e5d1677da52b764b2ea3688775f4dd3baf2",
+        "archives": 1
+      }
+    ],
+    "all_cpio_archive_bytes_and_order_preserved": true,
+    "guest_files_extracted_or_repacked": false,
+    "physical_execution": false,
+    "requires_new_memory_admission": true,
+    "source_path": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/initrd.img-6.8.0-151-generic",
+    "source_identity": {
+      "st_dev": 2048,
+      "st_ino": 10297456,
+      "st_mode": 33152,
+      "st_size": 19657493,
+      "st_mtime_ns": 1797582485058908373,
+      "st_ctime_ns": 1797582485726907900
+    },
+    "source_unchanged_two_hash_passes": true,
+    "output_filename": "initrd.expanded.cpio",
+    "saved_output_verified": true
+  },
+  "preceding_original_gzip_control": {
+    "directory": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/run-01",
+    "plan_sha256": "172c7560aa9a2da4bd86dc4f5e5bf6bb56e5ca13e55baac0273059d57d29c934",
+    "runner_identity": {
+      "pid": 1414534,
+      "starttime": "180268327",
+      "exe": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/runtime/bin/ld16-reference-software-capture"
+    },
+    "original_initrd_sha256": "6877e6f862d7812c061b192add26ac849f6bd8ed00d15eececda9ba590d35863",
+    "may_continue_concurrently": false,
+    "status": "FINISHED_NOT_P1_ACCEPTANCE"
+  },
+  "source_disk_before": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_nlink": 1,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "mem_available_bytes_before": 7056162816,
+  "mutable_disk_before": {
+    "st_dev": 2048,
+    "st_ino": 12787683,
+    "st_mode": 33152,
+    "st_nlink": 1,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797616994994789701,
+    "st_ctime_ns": 1797616994994789701
+  },
+  "mutable_disk_initial_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "mutable_disk_initial_verified": true,
+  "rlimit_as_bytes": 6442450944,
+  "rlimit_core_bytes": 0,
+  "nice_increment": 10,
+  "start_utc": "2026-12-18T18:10:00Z",
+  "start_uptime": "1811261.49 56148796.12",
+  "seed_value_logged": false,
+  "code_fingerprint_enabled": true,
+  "code_fingerprint_window": 15,
+  "sensitive_fault_registers_suppressed": true,
+  "completion_policy": "Continue after shell or systemd. Stop only on actual runner stop/fault, 8e9 instruction budget, 1.1m call budget, 7200-second wall bound, 256MiB per-log bound, a confirmed guest kernel panic or terminal CPU requirement refusal, or explicit owner signal. No guest commands are injected. Preserve frame progression and all logs. No automatic KDE acceptance.",
+  "timeout_pid": 1702090,
+  "timeout_starttime": "181126149",
+  "whole_guest_started": true,
+  "exit_code": 2,
+  "status": "FINISHED_NOT_P1_ACCEPTANCE",
+  "stop_reason": null,
+  "elapsed_seconds": 2.00832140003331,
+  "end_utc": "2026-12-18T18:10:02Z",
+  "end_uptime": "1811263.49 56148855.47",
+  "observed_markers": {},
+  "source_disk_after": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_nlink": 1,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "source_disk_final_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "source_disk_unchanged": true,
+  "mutable_disk_final": {
+    "bytes": 3221225472,
+    "sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202"
+  },
+  "artifacts": {
+    "progress.json": {
+      "bytes": 135,
+      "sha256": "0d15c77db11abd5ba9b002b38e81ef4079a6459430bdc1d25ab24a6180b4ab0d"
+    },
+    "runner.log": {
+      "bytes": 1254,
+      "sha256": "a2298406f6a04dcc108a8e881abd4b8509a3c1e293746652c562fd32342b9fb1"
+    },
+    "serial.log": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "started.json": {
+      "bytes": 7066,
+      "sha256": "af5a5d0242d21bb02b71293f28ee985d1e2507f1a70d69679837c71436f6e0ed"
+    }
+  },
+  "capture_artifacts": {},
+  "child_cpu_usage": {
+    "ru_utime": 1.112095,
+    "ru_stime": 0.303397,
+    "ru_maxrss": 226568
+  }
+}

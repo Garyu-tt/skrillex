@@ -112,8 +112,8 @@ HOST_TESTS += x64-cet-disabled x64-stock-isa-gate x64-stock-isa-gate-diagnostic
 AARCH64_TESTS += x64-cet-disabled x64-stock-isa-gate x64-stock-isa-gate-diagnostic
 HOST_TESTS += x64-pminub x64-pminub-default
 AARCH64_TESTS += x64-pminub x64-pminub-default
-HOST_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default x64-mmx-alu x64-mmx-alu-default
-AARCH64_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default x64-mmx-alu x64-mmx-alu-default
+HOST_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default x64-mmx-alu x64-mmx-alu-default x64-mmx-compare-pack x64-mmx-compare-pack-default
+AARCH64_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default x64-mmx-alu x64-mmx-alu-default x64-mmx-compare-pack x64-mmx-compare-pack-default
 HOST_TESTS += x64-cmpxchg8b
 AARCH64_TESTS += x64-cmpxchg8b
 HOST_TESTS += x64-fx-controls x64-fx-controls-default
@@ -762,6 +762,12 @@ $(BUILD_DIR)/x64-mmx-alu: tests/x64_mmx_alu_regression.c tests/x64_system_sse_mo
 $(BUILD_DIR)/x64-mmx-alu-default: tests/x64_mmx_alu_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/x64-mmx-compare-pack: tests/x64_mmx_compare_pack_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-compare-pack-default: tests/x64_mmx_compare_pack_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/x64-system-mmx-transfer: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
@@ -1187,6 +1193,12 @@ $(BUILD_DIR)/aarch64/x64-mmx-alu: tests/x64_mmx_alu_regression.c tests/x64_syste
 
 $(BUILD_DIR)/aarch64/x64-mmx-alu-default: tests/x64_mmx_alu_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-compare-pack: tests/x64_mmx_compare_pack_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-compare-pack-default: tests/x64_mmx_compare_pack_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-mmx-transfer: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"

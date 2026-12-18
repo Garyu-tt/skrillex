@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/tmp/honest-packet-negative-89m6i4y9/source-disk-hash-changed/verify.py", line 107, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/honest-packet-negative-89m6i4y9/source-disk-hash-changed/verify.py", line 67, in verify
+    need(result['source_disk_unchanged'] is True and result['source_disk_final_sha256'] == disk, 'source disk changed')
+  File "/tmp/honest-packet-negative-89m6i4y9/source-disk-hash-changed/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: source disk changed

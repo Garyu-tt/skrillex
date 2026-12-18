@@ -1,0 +1,104 @@
+{
+  "status": "PASS",
+  "resealed_mutations": 8,
+  "executions": 16,
+  "cases": [
+    {
+      "case": "frame-count-from-artifact",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "artifact falsely counted as guest frame"
+    },
+    {
+      "case": "frame-count-from-artifact",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "artifact falsely counted as guest frame"
+    },
+    {
+      "case": "natural-stop-overclaim",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "external stop misclassified"
+    },
+    {
+      "case": "natural-stop-overclaim",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "external stop misclassified"
+    },
+    {
+      "case": "exact-final-overclaim",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "invented exact final count"
+    },
+    {
+      "case": "exact-final-overclaim",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "invented exact final count"
+    },
+    {
+      "case": "source-disk-hash-changed",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "source disk changed"
+    },
+    {
+      "case": "source-disk-hash-changed",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "source disk changed"
+    },
+    {
+      "case": "same-writable-inode",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "retry reused first disk"
+    },
+    {
+      "case": "same-writable-inode",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "retry reused first disk"
+    },
+    {
+      "case": "physical-overclaim",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "acceptance overclaim"
+    },
+    {
+      "case": "physical-overclaim",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "acceptance overclaim"
+    },
+    {
+      "case": "extra-frame-file",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "unexpected capture artifact"
+    },
+    {
+      "case": "extra-frame-file",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "unexpected capture artifact"
+    },
+    {
+      "case": "altered-old-summary",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "correction provenance"
+    },
+    {
+      "case": "altered-old-summary",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "correction provenance"
+    }
+  ],
+  "physical_execution": false
+}

@@ -1,0 +1,209 @@
+diff --git a/Makefile b/Makefile
+index 84b9abc..d5fbe01 100644
+--- a/Makefile
++++ b/Makefile
+@@ -1428,3 +1428,6 @@ $(BUILD_DIR)/aarch64/x64-fx-controls: tests/x64_fx_controls_regression.c tests/x
+ 
+ $(BUILD_DIR)/aarch64/x64-fx-controls-default: tests/x64_fx_controls_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+ 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
++
++# Optional floating-point foundation: preserves the default guest build target.
++include tools/build/x86_softfloat.mk
+diff --git a/include/skrillex/x86_softfloat.h b/include/skrillex/x86_softfloat.h
+new file mode 100644
+index 0000000..1e35078
+--- /dev/null
++++ b/include/skrillex/x86_softfloat.h
+@@ -0,0 +1,46 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#ifndef SKR_X86_SOFTFLOAT_H
++#define SKR_X86_SOFTFLOAT_H
++#include <stdint.h>
++#ifdef __cplusplus
++extern "C" {
++#endif
++
++typedef enum {
++    SKR_X86_FLOAT_ADD,
++    SKR_X86_FLOAT_SUBTRACT,
++    SKR_X86_FLOAT_MULTIPLY,
++    SKR_X86_FLOAT_DIVIDE,
++    SKR_X86_FLOAT_SQRT
++} SkrX86FloatOperation;
++
++typedef enum {
++    SKR_X86_FLOAT_OK,
++    SKR_X86_FLOAT_INVALID_ARGUMENT,
++    SKR_X86_FLOAT_UNMASKED_UNQUALIFIED
++} SkrX86FloatStatus;
++
++/* This first arithmetic backend qualifies MASKED IEEE operations only.
++ * MXCSR[5:0] are incoming sticky flags; they do not affect the new flags.
++ * MXCSR[15:6] provide FTZ, rounding, masks and DAZ. Reserved bits are rejected.
++ * All six exception masks must be set: unmasked traps are deliberately not
++ * approximated by a masked calculation. The caller retains guest state.
++ * SQRT reads a only. Binary operations preserve x86 operand/NaN precedence.
++ * The result contains raw IEEE bits and newly raised MXCSR[5:0] flags. No CPU
++ * register, host FPU control, global state, allocation or TLS is touched.
++ * This API neither decodes guest instructions nor advertises CPUID features.
++ */
++typedef struct {
++    uint64_t bits;
++    uint32_t exceptions;
++} SkrX86FloatResult;
++
++SkrX86FloatStatus skr_x86_float32_masked(SkrX86FloatOperation operation,
++    uint32_t a, uint32_t b, uint32_t mxcsr, SkrX86FloatResult *result);
++SkrX86FloatStatus skr_x86_float64_masked(SkrX86FloatOperation operation,
++    uint64_t a, uint64_t b, uint32_t mxcsr, SkrX86FloatResult *result);
++
++#ifdef __cplusplus
++}
++#endif
++#endif
+diff --git a/source/x86_softfloat.cc b/source/x86_softfloat.cc
+new file mode 100644
+index 0000000..a6d9cba
+--- /dev/null
++++ b/source/x86_softfloat.cc
+@@ -0,0 +1,55 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#include "skrillex/x86_softfloat.h"
++#include "softfloat.h"
++
++static SkrX86FloatStatus prepare(SkrX86FloatOperation operation, uint32_t mxcsr,
++    const SkrX86FloatResult *result, softfloat_status_t *status)
++{
++    if (!result || (unsigned)operation > SKR_X86_FLOAT_SQRT || (mxcsr & ~0xffffu))
++        return SKR_X86_FLOAT_INVALID_ARGUMENT;
++    if ((mxcsr & 0x1f80u) != 0x1f80u)
++        return SKR_X86_FLOAT_UNMASKED_UNQUALIFIED;
++    *status = {};
++    status->softfloat_roundingMode = (uint8_t)((mxcsr >> 13) & 3u);
++    status->softfloat_exceptionMasks = 0x3f;
++    status->softfloat_denormals_are_zeros = (mxcsr & 0x40u) != 0;
++    status->softfloat_flush_underflow_to_zero = (mxcsr & 0x8000u) != 0;
++    status->extF80_roundingPrecision = 80;
++    return SKR_X86_FLOAT_OK;
++}
++
++extern "C" SkrX86FloatStatus skr_x86_float32_masked(SkrX86FloatOperation operation,
++    uint32_t a, uint32_t b, uint32_t mxcsr, SkrX86FloatResult *result)
++{
++    softfloat_status_t status;
++    const SkrX86FloatStatus ready = prepare(operation, mxcsr, result, &status);
++    if (ready != SKR_X86_FLOAT_OK) return ready;
++    uint32_t value = 0;
++    switch (operation) {
++    case SKR_X86_FLOAT_ADD: value = f32_add(a, b, &status); break;
++    case SKR_X86_FLOAT_SUBTRACT: value = f32_sub(a, b, &status); break;
++    case SKR_X86_FLOAT_MULTIPLY: value = f32_mul(a, b, &status); break;
++    case SKR_X86_FLOAT_DIVIDE: value = f32_div(a, b, &status); break;
++    case SKR_X86_FLOAT_SQRT: value = f32_sqrt(a, &status); break;
++    }
++    *result = {value, (uint32_t)softfloat_getExceptionFlags(&status) & 0x3fu};
++    return SKR_X86_FLOAT_OK;
++}
++
++extern "C" SkrX86FloatStatus skr_x86_float64_masked(SkrX86FloatOperation operation,
++    uint64_t a, uint64_t b, uint32_t mxcsr, SkrX86FloatResult *result)
++{
++    softfloat_status_t status;
++    const SkrX86FloatStatus ready = prepare(operation, mxcsr, result, &status);
++    if (ready != SKR_X86_FLOAT_OK) return ready;
++    uint64_t value = 0;
++    switch (operation) {
++    case SKR_X86_FLOAT_ADD: value = f64_add(a, b, &status); break;
++    case SKR_X86_FLOAT_SUBTRACT: value = f64_sub(a, b, &status); break;
++    case SKR_X86_FLOAT_MULTIPLY: value = f64_mul(a, b, &status); break;
++    case SKR_X86_FLOAT_DIVIDE: value = f64_div(a, b, &status); break;
++    case SKR_X86_FLOAT_SQRT: value = f64_sqrt(a, &status); break;
++    }
++    *result = {value, (uint32_t)softfloat_getExceptionFlags(&status) & 0x3fu};
++    return SKR_X86_FLOAT_OK;
++}
+diff --git a/source/x86_softfloat_config/config.h b/source/x86_softfloat_config/config.h
+new file mode 100644
+index 0000000..3b38edf
+--- /dev/null
++++ b/source/x86_softfloat_config/config.h
+@@ -0,0 +1,19 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++/* Standalone build configuration for the byte-preserved Bochs SoftFloat subset. */
++#ifndef SKR_X86_SOFTFLOAT_CONFIG_H
++#define SKR_X86_SOFTFLOAT_CONFIG_H
++#include <stdint.h>
++#if defined(__BYTE_ORDER__) && __BYTE_ORDER__ == __ORDER_LITTLE_ENDIAN__
++#define BX_LITTLE_ENDIAN 1
++#elif !defined(__BYTE_ORDER__)
++#error "SoftFloat requires an explicit compiler byte order"
++#endif
++#define BX_CPP_INLINE inline
++#define BX_CONST64(value) UINT64_C(value)
++/* Use portable integer primitives; no host floating point, TLS or intrinsics. */
++#define BX_HAVE_INT128 0
++#define BX_HAVE___BUILTIN_CLZ 0
++#define SOFTFLOAT_FAST_INT64 1
++#define SOFTFLOAT_FAST_DIV32TO16 1
++#define SOFTFLOAT_FAST_DIV64TO32 1
++#endif
+diff --git a/tools/build/x86_softfloat.mk b/tools/build/x86_softfloat.mk
+new file mode 100644
+index 0000000..8bf2d31
+--- /dev/null
++++ b/tools/build/x86_softfloat.mk
+@@ -0,0 +1,54 @@
++# SPDX-License-Identifier: GPL-3.0-or-later
++# Explicit foundation targets; not linked into guest execution or CPUID yet.
++CROSS_CXX ?= aarch64-linux-gnu-g++
++AR ?= ar
++CROSS_AR ?= aarch64-linux-gnu-ar
++SOFTFLOAT_ROOT = third_party/bochs-softfloat3e/upstream
++SOFTFLOAT_SOURCES = $(wildcard $(SOFTFLOAT_ROOT)/*.cc $(SOFTFLOAT_ROOT)/8086-SSE/*.cc) source/x86_softfloat.cc
++SOFTFLOAT_HEADERS = $(wildcard $(SOFTFLOAT_ROOT)/include/*.h) source/x86_softfloat_config/config.h include/skrillex/x86_softfloat.h
++SOFTFLOAT_FLAGS = -std=c++17 -Wall -Wextra -Werror -Wpedantic \
++	-fno-exceptions -fno-rtti -ffreestanding -fno-threadsafe-statics \
++	-fno-unwind-tables -fno-asynchronous-unwind-tables \
++	-Iinclude -Isource/x86_softfloat_config -I$(SOFTFLOAT_ROOT)/include
++SOFTFLOAT_OBJECTS = $(patsubst %.cc,$(BUILD_DIR)/softfloat/%.o,$(SOFTFLOAT_SOURCES))
++SOFTFLOAT_ARM_OBJECTS = $(patsubst %.cc,$(BUILD_DIR)/aarch64/softfloat/%.o,$(SOFTFLOAT_SOURCES))
++
++$(BUILD_DIR)/softfloat/%.o: %.cc $(SOFTFLOAT_HEADERS)
++	@mkdir -p "$(@D)"
++	$(CXX) $(CXXFLAGS) $(SOFTFLOAT_FLAGS) -c "$<" -o "$@"
++
++$(BUILD_DIR)/aarch64/softfloat/%.o: %.cc $(SOFTFLOAT_HEADERS)
++	@mkdir -p "$(@D)"
++	$(CROSS_CXX) $(CXXFLAGS) $(SOFTFLOAT_FLAGS) -c "$<" -o "$@"
++
++$(BUILD_DIR)/libskrillex-softfloat.a: $(SOFTFLOAT_OBJECTS)
++	$(AR) rcs "$@" $^
++
++$(BUILD_DIR)/aarch64/libskrillex-softfloat.a: $(SOFTFLOAT_ARM_OBJECTS)
++	$(CROSS_AR) rcs "$@" $^
++
++$(BUILD_DIR)/softfloat-regression.o: tests/x86_softfloat_regression.c $(SOFTFLOAT_HEADERS) source/linux_direct_sha256.h | $(BUILD_DIR)
++	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -pthread -c "$<" -o "$@"
++
++$(BUILD_DIR)/aarch64/softfloat-regression.o: tests/x86_softfloat_regression.c $(SOFTFLOAT_HEADERS) source/linux_direct_sha256.h | $(BUILD_DIR)/aarch64
++	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -pthread -c "$<" -o "$@"
++
++# Link with the C driver to detect any accidental C++ runtime dependency.
++$(BUILD_DIR)/x86-softfloat: $(BUILD_DIR)/softfloat-regression.o $(BUILD_DIR)/libskrillex-softfloat.a
++	$(CC) -pthread $^ $(LDFLAGS) -o "$@"
++
++$(BUILD_DIR)/aarch64/x86-softfloat: $(BUILD_DIR)/aarch64/softfloat-regression.o $(BUILD_DIR)/aarch64/libskrillex-softfloat.a
++	$(CROSS_CC) -static -pthread $^ $(LDFLAGS) -o "$@"
++
++.PHONY: check-x86-softfloat check-x86-softfloat-oracle check-x86-softfloat-aarch64
++check-x86-softfloat: $(BUILD_DIR)/x86-softfloat
++	$(PYTHON) tools/verify_softfloat_vendor.py
++	"$<" --expect=`cat tests/fixtures/x86_softfloat_oracle_sha256.txt`
++
++check-x86-softfloat-oracle: $(BUILD_DIR)/x86-softfloat
++	$(PYTHON) tools/verify_softfloat_vendor.py
++	"$<" --oracle --expect=`cat tests/fixtures/x86_softfloat_oracle_sha256.txt`
++
++check-x86-softfloat-aarch64: $(BUILD_DIR)/aarch64/x86-softfloat
++	$(PYTHON) tools/verify_softfloat_vendor.py
++	$(QEMU_AARCH64) "$<" --expect=`cat tests/fixtures/x86_softfloat_oracle_sha256.txt`

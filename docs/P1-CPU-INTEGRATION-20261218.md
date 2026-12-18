@@ -117,6 +117,29 @@ from these component results.
 
 ## Next boundary
 
+The exact published combined masked-SSE head `c5ba2ad647c64edfbe8114bfe70572a6c08108bb`
+(local `93cc571`, tree `728d675d38dec3e033e3a4e91b2646501df39b26`)
+subsequently passed native AMD64 and ARM64 jobs in all three dedicated workflows:
+[masked SSE 50359122902](https://github.com/Garyu-tt/skrillex/actions/runs/50359122902),
+[combined CPU 50359122885](https://github.com/Garyu-tt/skrillex/actions/runs/50359122885),
+and [CX8 50359122904](https://github.com/Garyu-tt/skrillex/actions/runs/50359122904).
+
+The next integrated MMX group, original `8d3b2d7`/`7c0a288` as
+`1458af2`/`d23e3cb`, adds six compare, three pack and six unpack operations.
+The independently qualified corpus has 450,816 native AMD64 vectors and
+16,890 guest controls. Its 135 native footprint probes establish that low
+unpacks read m32, while the other forms read m64. Separate ARM reference and
+native checks and an independent 3,145,728-case dword oracle are preserved
+in the component packet. Root reran the new corpus and the entire older SSE
+suite with the new SSE arithmetic backend enabled; both passed. Exact root
+outputs are in extension-03. No CPU bit or production enum value changed.
+
+The completed [honest-CPU hosted control](evidence/p1-stock-honest-cpu-20261218/README.md)
+now supplies a narrower next dependency: the unchanged kernel refuses missing
+FPU support before `/init`. It was externally stopped after that terminal
+refusal; it is not a successful full-OS boot. Portable ext80 and x87 memory,
+state, conversion and exception semantics are active development lanes.
+
 Complete the remaining MMX arithmetic, x87, SSE/SSE2 arithmetic, prefix,
 fault and context-state contracts before any full baseline advertisement.
 SoftFloat foundation PR #1710 supplies an independently qualified arithmetic

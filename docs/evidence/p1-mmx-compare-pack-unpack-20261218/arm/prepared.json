@@ -1,0 +1,39 @@
+{
+  "archive_sha256": "688041b8c14fe43136f2bd600e3658b10fb4e6ecc9acdf3813ae2bd748e443a5",
+  "donor_before": {
+    "Makefile": "5c6b2c800955d937ccebe66e0d9c9322ce8a3c9abb726f6821d3f6b1b2c0b73e",
+    "source/x64_lift.c": "901b25c6e1334da7c07da3a0d9ff7861a2cfd4aab99c7367f2dab986a15b83f8",
+    "source/x64_lift_internal.h": "fec6d339337e2eae4a704ce0052eaceecbf869d29b92ded1f4da09f0f35d510d",
+    "source/x64_run.c": "982407f12d5b837084504f2662d5000c84325058dbb5ac4c98a4c061a526663b",
+    "source/x64_mmx_alu.h": "bf2f1f46095482eb0591a40cca657bc7da51398e28a4e54761d49a2c985db564",
+    "tests/x64_mmx_alu_regression.c": "9f9abf11fb328998b073320ef48e82cda331ccd2b36de92245352e9c06d482a9",
+    "source/x64_cpuid.c": "bae6d1b7b4a8575c122c996ad717fc03a887fe5569408a45c369f5a110ad5694",
+    "include/skrillex/x64_lift.h": "c988007c403668eb50a2e08df9325e2b69e29c5b5b0e80010013b8067b3ceedb",
+    "tests/x64_system_mmx_transfer_regression.c": "8ecf6342c60a1cf767241f0928b5f881a42d7dcf584a6e80e697e8b469fe9319",
+    "tests/x64_system_sse_move_regression.c": "77c661a5d9f0eedb6dc7c7d1fe87b5715654383a5570e8c4a14a65c4b7aae78b"
+  },
+  "source_sha256": {
+    "Makefile": "c591d17516d082a312bce4dc0bc5c61babe31c23b6a3c961b224baaeb51fc423",
+    "include/skrillex/x64_lift.h": "c988007c403668eb50a2e08df9325e2b69e29c5b5b0e80010013b8067b3ceedb",
+    "include/skrillex/x86_softfloat.h": "938a174bae51da326e63ef8d8315f3e76d6d71b31556d9f37f1adcb98dac79fa",
+    "source/x64_cpuid.c": "bae6d1b7b4a8575c122c996ad717fc03a887fe5569408a45c369f5a110ad5694",
+    "source/x64_lift.c": "5de7aced873863c22c250dd700205e7f29d8286f278c38b5308f8bbce627d880",
+    "source/x64_lift_internal.h": "fec6d339337e2eae4a704ce0052eaceecbf869d29b92ded1f4da09f0f35d510d",
+    "source/x64_mmx_alu.h": "059b0bae74a83f27705e083412556b99a425ae79483182ebf3caff638aa12efb",
+    "source/x64_run.c": "982407f12d5b837084504f2662d5000c84325058dbb5ac4c98a4c061a526663b",
+    "source/x86_softfloat.cc": "608b1cd8aa6a5093570c0f43296a85a907b0fb913f86ec8f468950b0fac145ce",
+    "source/x86_softfloat_config/config.h": "f9d4dce92d2faa7dfe501cccbe46449f04cd7d86aeedd84642927225d5854a17",
+    "tests/x64_mmx_alu_regression.c": "9f9abf11fb328998b073320ef48e82cda331ccd2b36de92245352e9c06d482a9",
+    "tests/x64_mmx_compare_pack_regression.c": "1efd9b7ed7474101be1a8ef631a51006f6163d94364a12c29f0ea787041a2c1a",
+    "tests/x64_system_mmx_transfer_regression.c": "8ecf6342c60a1cf767241f0928b5f881a42d7dcf584a6e80e697e8b469fe9319",
+    "tests/x64_system_sse_move_regression.c": "9286f51882c102a15db6ff7f44f087dee095460125cecd11d4936b54a1afde1b",
+    "tools/build/x86_softfloat.mk": "5e2b5fd541e1855b0c11c44048e7b18112ce3dc06e81a1a4c080f23e6cc35f8e"
+  },
+  "candidate_commit": "8d3b2d7af2cbe5f7c614a98c42d7eda7c1c9a9e6",
+  "base_input_mode": "Selected build inputs reconstructed from immutable previous MMX qualification; unused foundation vendor sources not linked into these targets",
+  "host_machine": "x86_64",
+  "host_cpu": {
+    "vendor_id": "GenuineIntel",
+    "model name": "11th Gen Intel(R) Core(TM) i5-11300H @ 3.10GHz"
+  }
+}

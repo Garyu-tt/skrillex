@@ -1,0 +1,15 @@
+{
+  "pid": 1695876,
+  "argv": [
+    "/usr/bin/python3",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/prepare_runtime.py"
+  ],
+  "start_utc": "2026-12-18T18:02:16Z",
+  "whole_guest_started": false,
+  "scripts": {
+    "prepare_runtime.py": "b144845205d7bf3f5203fc97f9f98ab32915acc0b6d774691f5b0d5bad29a1e7",
+    "prepare_only.py": "801d8bd73990b4b77f87ad4715ba8edc6cfd802fba3499c62067f202d0dbd39c",
+    "run_stock_capture.py": "172c86af9da1e454887c2a6741fb13b5526f6b636203d8a59885e773ffcec961",
+    "make_run_plan.py": "6b22155d8a238949667d8a8b5b476404e0bd9a6882ed0847952c279e1888e3d1"
+  }
+}

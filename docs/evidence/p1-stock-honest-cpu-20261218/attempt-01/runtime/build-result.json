@@ -1,0 +1,52 @@
+{
+  "source_commit": "0d04fe6fe3e4d69ab48af848053f99de344b12d1",
+  "source_tree": "fd962c8df55d96fb0e8c19f2b8a4a079c260b5f7",
+  "argv": [
+    "make",
+    "-j2",
+    "build/ld16-reference-software-capture",
+    "build/replay-software-output",
+    "CC=/usr/bin/cc",
+    "CFLAGS=-O2",
+    "LD16_DIAGNOSTIC_FLAGS=-DSKR_X64_SYSTEM_CANONICAL_PAIR -DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+    "VIRGL_CPPFLAGS=-I/workspace/scratch/a6a743c60dfe/virgl-probe/native-deps/usr/include -I/workspace/scratch/a6a743c60dfe/egl-probe-validation/include -I/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src",
+    "VIRGL_LDLIBS=/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src/libvirglrenderer.so.1 -l:libepoxy.so.0",
+    "SLIRP_CFLAGS=-I/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/include/slirp",
+    "SLIRP_LIBS=/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib/libslirp.so.0",
+    "ZSTD_CFLAGS=-I/usr/include",
+    "ZSTD_LIBS=-l:libzstd.so.1"
+  ],
+  "cwd": "/workspace/scratch/2c4a84bc3181/stock-baseline-honest-01/source",
+  "physical_operations": false,
+  "whole_guest_started": false,
+  "source_changes": [],
+  "partial_x87_advertisement": false,
+  "profile_note": "Keep the actual partial executor for development while leaving unqualified CPUID.FPU clear; do not bypass the stock ISA gate.",
+  "start_utc": "2026-12-18T17:53:45Z",
+  "compiler_version": "cc (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+  "compiler_sha256": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f",
+  "recipe_sha256": "dae2ee869017c4f04dc7cc62f69e66961b47fb0063ac0a43ada620150d24637c",
+  "exit_code": 0,
+  "elapsed_seconds": 9.31268972900034,
+  "outputs": {
+    "ld16-reference-software-capture": {
+      "bytes": 392416,
+      "sha256": "9d4d932d05628f80223b6d899ec57b930cfa451221db3deca654d7d479a9ba4d"
+    },
+    "replay-software-output": {
+      "bytes": 110280,
+      "sha256": "8bd196844ade56e71c8c34112b8605d3f8cb65989bbc871213b45e6ee4df2d3a"
+    }
+  },
+  "logs": {
+    "build.stdout": {
+      "bytes": 2788,
+      "sha256": "7b38b55e691f94b5bbd39f08ec3d4e49f4dac765f2951a520a12a65dabd55faa"
+    },
+    "build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "source_clean_after": true
+}
