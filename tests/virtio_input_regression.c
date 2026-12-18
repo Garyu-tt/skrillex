@@ -642,6 +642,9 @@ static void partial_status_batch_retry(void) {
         set(&f, 0x064, 1);
         assert(skr_virtio_mmio_poll(&f.transport) == 0);
         assert(used(&f, 1) == 1 && f.feedback_calls == 3 && f.feedback_accepted == 1);
+        assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 12, 8) == 0);
         assert(reg(&f, 0x060) == 0);
         f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
         assert(skr_virtio_mmio_poll(&f.transport) == 1);
@@ -649,12 +652,168 @@ static void partial_status_batch_retry(void) {
         assert(f.feedback.value == 2 && f.input.status_events == 2);
         assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
         assert(read_value(&f, RAM_BASE + TX_USED + 12, 4) == 1);
+        assert(read_value(&f, RAM_BASE + TX_USED + 16, 4) == 0);
         assert(reg(&f, 0x060) == (suppress ? 0u : 1u));
         assert(!memcmp(f.ram + DATA0, first, sizeof first));
         assert(!memcmp(f.ram + DATA1, second, sizeof second));
         assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 4);
     }
 }
+
+/* A fault in statusq must not undo completions already published by
+ * eventq in the same poll. IRQ suppression affects only used notifications. */
+static void cross_queue_fault_preserves_event_completion(void) {
+    for (unsigned rx_suppress = 0; rx_suppress < 2; ++rx_suppress) {
+        for (unsigned tx_suppress = 0; tx_suppress < 2; ++tx_suppress) {
+            Fixture f; init(&f); start(&f);
+            const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+            const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+            assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+            memcpy(f.ram + DATA2, wire, sizeof wire);
+            descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+            descriptor(&f, 0, 1, RAM_BASE + DATA1, 8, 2, 0);
+            descriptor(&f, 1, 0, RAM_BASE + DATA2, 7, 0, 0);
+            write_value(&f, RAM_BASE + RX_AVAIL, 2, rx_suppress);
+            write_value(&f, RAM_BASE + TX_AVAIL, 2, tx_suppress);
+            offer(&f, 0, 1, 0); offer(&f, 0, 2, 1); offer(&f, 1, 1, 0);
+            assert(skr_virtio_mmio_poll(&f.transport) == 2);
+            assert(used(&f, 0) == 2 && used(&f, 1) == 0);
+            assert(read_value(&f, RAM_BASE + RX_USED + 4, 4) == 0);
+            assert(read_value(&f, RAM_BASE + RX_USED + 8, 4) == 8);
+            assert(read_value(&f, RAM_BASE + RX_USED + 12, 4) == 1);
+            assert(read_value(&f, RAM_BASE + RX_USED + 16, 4) == 8);
+            assert(read_value(&f, RAM_BASE + TX_USED + 4, 8) == 0);
+            expect_event(f.ram + DATA0, 1, 30, 1);
+            expect_event(f.ram + DATA1, 0, 0, 0);
+            assert(!memcmp(f.ram + DATA2, wire, sizeof wire));
+            assert(f.input.pending_count == 0 && f.input.events_delivered == 2);
+            assert(f.feedback_calls == 0 && f.input.status_events == 0);
+            assert(reg(&f, 0x070) == (15 | 64));
+            assert(reg(&f, 0x060) == (rx_suppress ? 2u : 3u));
+            assert(f.irq_count == 2 && f.irq[1] == 1);
+            set(&f, 0x064, 1);
+            assert(reg(&f, 0x060) == 2 && f.irq_count == 2);
+            set(&f, 0x064, 2);
+            assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(used(&f, 0) == 2 && used(&f, 1) == 0 && f.feedback_calls == 0);
+            assert(reg(&f, 0x060) == 0 && f.irq_count == 3);
+        }
+    }
+}
+
+static void status_index_rollover_retry(unsigned suppress) {
+    Fixture f; init(&f); start(&f);
+    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    memcpy(f.ram + DATA0, wire, sizeof wire);
+    descriptor(&f, 1, 0, RAM_BASE + DATA0, 8, 0, 0);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, suppress);
+    f.irq_count = 0; /* Check each edge pair before reusing the bounded log. */
+    for (unsigned n = 1; n <= UINT16_MAX; ++n) {
+        offer(&f, 1, (uint16_t)n, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 1) == (uint16_t)n);
+        assert(reg(&f, 0x060) == (suppress ? 0u : 1u));
+        set(&f, 0x064, 1);
+        assert(f.irq_count == (suppress ? 0u : 2u));
+        if (!suppress) assert(f.irq[0] == 1 && f.irq[1] == 0);
+        f.irq_count = 0;
+    }
+    assert(f.feedback_calls == UINT16_MAX && f.feedback_accepted == UINT16_MAX);
+    assert(f.input.status_events == UINT16_MAX && reg(&f, 0x060) == 0);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+    offer(&f, 1, 0, 0);
+    uint8_t old_ring[68];
+    memcpy(old_ring, f.ram + TX_USED, sizeof old_ring);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(used(&f, 1) == UINT16_MAX && f.feedback_calls == 65536u);
+    assert(f.feedback_accepted == UINT16_MAX && f.input.status_events == UINT16_MAX);
+    assert(!memcmp(old_ring, f.ram + TX_USED, sizeof old_ring));
+    assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 0);
+    assert(f.irq_count == 0);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+    assert(skr_virtio_mmio_poll(&f.transport) == 1 && used(&f, 1) == 0);
+    assert(f.feedback_calls == 65537u && f.feedback_accepted == 65536u);
+    assert(f.input.status_events == 65536u && reg(&f, 0x060) == (suppress ? 0u : 1u));
+    set(&f, 0x064, 1);
+    offer(&f, 1, 1, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1 && used(&f, 1) == 1);
+    assert(f.feedback_calls == 65538u && f.feedback_accepted == 65537u);
+    assert(f.input.status_events == 65537u && reg(&f, 0x060) == (suppress ? 0u : 1u));
+    set(&f, 0x064, 1);
+    assert(f.irq_count == (suppress ? 0u : 4u));
+    if (!suppress) assert(f.irq[0] == 1 && f.irq[1] == 0 && f.irq[2] == 1 && f.irq[3] == 0);
+    assert(!memcmp(f.ram + DATA0, wire, sizeof wire));
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 65538u);
+}
+
+
+static void input_ring_index_rollover(void) {
+    Fixture f; init(&f); start(&f);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, 1);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, 1);
+    for (unsigned i = 0; i < 65538u; ++i) {
+        if (!(i & 1u)) {
+            const SkrVirtioInputEvent report[] = {{1, 30, (int32_t)i}, {0, 0, 0}};
+            assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        }
+        write_value(&f, RAM_BASE + DATA1, 4, UINT32_C(0x00020011));
+        write_value(&f, RAM_BASE + DATA1 + 4, 4, i);
+        offer(&f, 0, (uint16_t)(i + 1u), 0);
+        offer(&f, 1, (uint16_t)(i + 1u), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        assert(used(&f, 0) == (uint16_t)(i + 1u) && used(&f, 1) == (uint16_t)(i + 1u));
+        const unsigned slot = 4u + 8u * (i & 7u);
+        assert(read_value(&f, RAM_BASE + RX_USED + slot, 4) == 0);
+        assert(read_value(&f, RAM_BASE + RX_USED + slot + 4, 4) == 8);
+        assert(read_value(&f, RAM_BASE + TX_USED + slot, 8) == 0);
+        if (i & 1u) expect_event(f.ram + DATA0, 0, 0, 0);
+        else expect_event(f.ram + DATA0, 1, 30, (int32_t)i);
+        assert(f.feedback.type == 0x11 && f.feedback.code == 2 && f.feedback.value == (int32_t)i);
+        assert(f.feedback_calls == i + 1u && f.feedback_accepted == i + 1u);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 1);
+    }
+    assert(f.input.pending_count == 0 && f.input.reports_queued == 32769u);
+    assert(f.input.events_delivered == 65538u && f.input.status_events == 65538u);
+    assert(reg(&f, 0x070) == 15 && skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(f.feedback_calls == 65538u && f.irq_count == 1);
+}
+
+
+static void report_length_boundary(void) {
+    Fixture f; init(&f); start(&f);
+    SkrVirtioInputEvent report[SKR_VIRTIO_INPUT_REPORT_EVENTS + 1u];
+    const unsigned limit = SKR_VIRTIO_INPUT_REPORT_EVENTS;
+    for (unsigned i = 0; i <= limit; ++i)
+        report[i] = (SkrVirtioInputEvent){1, 30, (int32_t)i};
+    report[limit - 1] = (SkrVirtioInputEvent){0, 0, 0};
+    report[limit] = (SkrVirtioInputEvent){0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, limit) == SKR_VIRTIO_INPUT_QUEUED);
+    SkrVirtioInput before = f.input;
+    report[limit - 1u] = (SkrVirtioInputEvent){1, 30, (int32_t)(limit - 1u)};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, limit + 1u) == SKR_VIRTIO_INPUT_INVALID);
+    report[limit - 1u] = (SkrVirtioInputEvent){0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 0) == SKR_VIRTIO_INPUT_INVALID);
+    assert(skr_virtio_input_enqueue_report(&f.input, NULL, limit) == SKR_VIRTIO_INPUT_INVALID);
+    assert(skr_virtio_input_enqueue_report(&f.input, report, limit - 1u) == SKR_VIRTIO_INPUT_INVALID);
+    report[limit - 2u] = (SkrVirtioInputEvent){0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, limit) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    for (unsigned i = 0; i < limit; ++i) {
+        offer(&f, 0, (uint16_t)(i + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        if (i == limit - 1u) expect_event(f.ram + DATA0, 0, 0, 0);
+        else expect_event(f.ram + DATA0, 1, 30, (int32_t)i);
+        assert(read_value(&f, RAM_BASE + RX_USED + 8 + 8u * (i & 7u), 4) == 8);
+    }
+    assert(f.input.pending_count == 0 && f.input.reports_queued == 1);
+    assert(f.input.events_delivered == limit && used(&f, 0) == limit);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 
 int main(void) {
     discovery_and_config();
@@ -670,6 +829,11 @@ int main(void) {
     partial_batch_fault_preserves_completion();
     partial_status_batch_fault();
     partial_status_batch_retry();
+    cross_queue_fault_preserves_event_completion();
+    status_index_rollover_retry(0);
+    status_index_rollover_retry(1);
+    input_ring_index_rollover();
+    report_length_boundary();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
