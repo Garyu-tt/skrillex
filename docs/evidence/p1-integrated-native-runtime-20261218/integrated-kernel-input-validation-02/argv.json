@@ -1,0 +1,8 @@
+[
+  "make",
+  "-j2",
+  "check-kernel-zstd",
+  "check-input-evdev",
+  "LIBEVDEV_CFLAGS=-I/workspace/scratch/a6a743c60dfe/input-validation/libevdev-1.13.7-include",
+  "LIBEVDEV_LIBS=-l:libevdev.so.2"
+]

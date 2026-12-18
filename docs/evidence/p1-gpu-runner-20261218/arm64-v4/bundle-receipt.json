@@ -1,0 +1,16 @@
+{
+  "archive": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v4/gpu-runner-arm64-addon.tar.gz",
+  "bytes": 145738,
+  "sha256": "6e80f02e2a3a5eb7b14f1a8c2017205da5bf51fe4706bc6bfa9184a5de0d2043",
+  "source_commit": "21b728b47f07727f33c2a799ab14de048d9faad5",
+  "source_tree": "4e3317f5917c90839a5a02aed7ae626ab86c053e",
+  "upstream_xorps_commit": "8fb6a41363092ca54adc783cc83ede4307f07125",
+  "binary_bytes": 295496,
+  "binary_sha256": "b4c0019d1474796dc023d1e02e04133e137844e6600e1473d849d3ea0ea20b93",
+  "manifest_sha256": "9bcaf30baed984837ba559ec8f113d027495a86a3d1346ca415379a386bfff14",
+  "qemu_native_serial_control": true,
+  "qemu_native_xorps_reused": true,
+  "native_extended_boot_controls": true,
+  "physical_execution": false,
+  "linux_boot": false
+}

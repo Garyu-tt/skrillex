@@ -1,0 +1,242 @@
+{
+  "schema": "p1-gpu-runner-arm64-v3",
+  "source_commit": "790ff4938571f2befafb3424059a5637decc2fb0",
+  "source_tree": "c21137c3354657e94ce6ffad5981663f8b3d7de6",
+  "previous_binary_source_commit": "1b58c1f8b9fddc7788fc70e57dc2c4430202cf88",
+  "upstream_xorps_commit": "8fb6a41363092ca54adc783cc83ede4307f07125",
+  "source_bundle_sha256": "4b977bc6b53a2c2d848630a3306b54c01027d8d9c38e2036e1771a5325d8889f",
+  "compiler_sha256": "50d0961827e521a7c06d7794d4b15282559a117d365a149aaca5726917ab1603",
+  "native_xorps_control": {
+    "schema": "p1-xorps-native-simd-gate-v1",
+    "upstream_cpu_commit": "8fb6a41363092ca54adc783cc83ede4307f07125",
+    "integrated_source_commit": "790ff4938571f2befafb3424059a5637decc2fb0",
+    "source_tree": "c21137c3354657e94ce6ffad5981663f8b3d7de6",
+    "source_bundle_sha256": "4b977bc6b53a2c2d848630a3306b54c01027d8d9c38e2036e1771a5325d8889f",
+    "compiler_sha256": "50d0961827e521a7c06d7794d4b15282559a117d365a149aaca5726917ab1603",
+    "compiler_identity": "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0\nCopyright (C) 2025 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+    "source_files": {
+      "source/x64_lift.c": "0c775dfd5479799042cc6e41b0f67345663f6122baf7f198579b01280a6625fb",
+      "source/x64_lift_internal.h": "c8c16a01aea3a30cbdd715c4d5f73bf08d3149acdbd9323b70c026e421a7c167",
+      "source/x64_run.c": "44faddf7d59d34d711088c68213f8bb24a3648c039f38d9f70e7baa2d7fc765e",
+      "tests/x64_system_sse_move_regression.c": "b7b735aa4d1b76fbe98352bdc4fc8bbffa073e34150613631b1cea7b95270612"
+    },
+    "qemu_aarch64_sha256": "c5eef910ffe832bf1ac6ef52ea4b2fa050971e10b21027d307a50ce5f87dcd1f",
+    "commands": [
+      {
+        "name": "compiler-identity",
+        "argv": [
+          "/usr/bin/aarch64-linux-gnu-gcc",
+          "--version"
+        ],
+        "exit_code": 0,
+        "stdout_sha256": "0958916a79285b07a23628cc3097ec28bdb27f93c67704e33617e97c0f96f7e3",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "compile-simd",
+        "argv": [
+          "make",
+          "-j2",
+          "build/aarch64/x64-system-sse-move",
+          "build/aarch64/x64-system-sse-move-default",
+          "CROSS_CC=/usr/bin/aarch64-linux-gnu-gcc"
+        ],
+        "exit_code": 0,
+        "stdout_sha256": "d251cb8e6e2d47bea2c1e06c4a566d1d00b12c27c935bf92aca5203156894e2a",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "native-x64-system-sse-move",
+        "argv": [
+          "/usr/bin/qemu-aarch64",
+          "-cpu",
+          "cortex-a57",
+          "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v3/source/build/aarch64/x64-system-sse-move"
+        ],
+        "exit_code": 0,
+        "stdout_sha256": "a7a1cb786c6eebffc4aecce48c05ef4998c6b17801531453a581caf8f05d4867",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "native-x64-system-sse-move-default",
+        "argv": [
+          "/usr/bin/qemu-aarch64",
+          "-cpu",
+          "cortex-a57",
+          "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v3/source/build/aarch64/x64-system-sse-move-default"
+        ],
+        "exit_code": 0,
+        "stdout_sha256": "2dd7bba304f69ab758a847268286850777dd588a9538aa65d84279d5c2d50758",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "tests": [
+      {
+        "name": "x64-system-sse-move",
+        "binary_bytes": 984688,
+        "binary_sha256": "277986df2b5b0374fe8d4dcfc3345e4b04f32f217460842ab81638e774ca04d7",
+        "exit_code": 0,
+        "stdout_sha256": "a7a1cb786c6eebffc4aecce48c05ef4998c6b17801531453a581caf8f05d4867",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "x64-system-sse-move-default",
+        "binary_bytes": 849232,
+        "binary_sha256": "37457037f3a4c6f17fd76a5ac58eef0aaf8bceb71829d707e499c61c34320370",
+        "exit_code": 0,
+        "stdout_sha256": "2dd7bba304f69ab758a847268286850777dd588a9538aa65d84279d5c2d50758",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    ],
+    "native_codegen_tested": true,
+    "physical_execution": false,
+    "guest_binary_modified": false,
+    "scope": "AArch64-compiled regression binaries executed by qemu-aarch64 cortex-a57. No Switch or Linux guest boot claim."
+  },
+  "base_egl_manifest_sha256": "291a18b933acdbf02c42d598e1116c8f2f7517a5ea991c2b887efe6048850c9d",
+  "base_virgl_manifest_sha256": "b3a19ac28524ccdde20dd3fbfa3cc38fdc159139179967923ae0306074ba1f87",
+  "original_checkout_unchanged": true,
+  "previous_gpu_checkout_unchanged": true,
+  "original_checkout": "366337e59c799df2ec7b2c2d0fc3b1fbcde3dc68",
+  "upstream_renderer_modified": false,
+  "guest_modified": false,
+  "physical_execution": false,
+  "controls_scope": "Native SIMD regression, private ARM64 loader startup and synthetic x86 serial stub under qemu-aarch64; no EGL device/GPU or Linux boot claim.",
+  "commands": [
+    {
+      "name": "compiler-identity",
+      "argv": [
+        "/usr/bin/aarch64-linux-gnu-gcc",
+        "--version"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "0958916a79285b07a23628cc3097ec28bdb27f93c67704e33617e97c0f96f7e3",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "compile-simd",
+      "argv": [
+        "make",
+        "-j2",
+        "build/aarch64/x64-system-sse-move",
+        "build/aarch64/x64-system-sse-move-default",
+        "CROSS_CC=/usr/bin/aarch64-linux-gnu-gcc"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "d251cb8e6e2d47bea2c1e06c4a566d1d00b12c27c935bf92aca5203156894e2a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "native-x64-system-sse-move",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v3/source/build/aarch64/x64-system-sse-move"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "a7a1cb786c6eebffc4aecce48c05ef4998c6b17801531453a581caf8f05d4867",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "native-x64-system-sse-move-default",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v3/source/build/aarch64/x64-system-sse-move-default"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "2dd7bba304f69ab758a847268286850777dd588a9538aa65d84279d5c2d50758",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "compile-runner",
+      "argv": [
+        "make",
+        "-j2",
+        "build/aarch64/ld16-fixed-replay-gpu-virgl",
+        "CROSS_CC=/usr/bin/aarch64-linux-gnu-gcc",
+        "VIRGL_CPPFLAGS=-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/dependencies/usr/include -I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/include -I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/source/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/build/src",
+        "VIRGL_LDLIBS=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib/libvirglrenderer.so.1 /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib/libepoxy.so.0 -Wl,-rpath-link,/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib -Wl,-rpath-link,/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "544c89d72cbae13cd0d4580d7d29e99ed5b11cba830c9f34a1f35fbf9d5b3244",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "qemu-loader-startup",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib/ld-linux-aarch64.so.1",
+        "--inhibit-cache",
+        "--library-path",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib:/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v3/out/ld16-fixed-replay-gpu-virgl",
+        "--invalid-option"
+      ],
+      "exit_code": 2,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "3e8acc95c4183049d3041f9e442bf476913434105d7fbefe922b81ae8c4573dc"
+    },
+    {
+      "name": "qemu-native-serial-control",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib/ld-linux-aarch64.so.1",
+        "--inhibit-cache",
+        "--library-path",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib:/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v3/out/ld16-fixed-replay-gpu-virgl",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v3/synthetic-bzImage",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v3/synthetic-initrd",
+        "32",
+        "1000",
+        "native"
+      ],
+      "exit_code": 3,
+      "stdout_sha256": "7c56375e672da7a48cfdfe08839a6fd515d444bc57ddffc2e9d5f0d3ccba5223",
+      "stderr_sha256": "cbf5bb5288c1cb916a8fb732640327b9cecbd059db4b08d261496cd9d12c60e7"
+    },
+    {
+      "name": "readelf-header",
+      "argv": [
+        "aarch64-linux-gnu-readelf",
+        "-h",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v3/out/ld16-fixed-replay-gpu-virgl"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "fa0eed0ab8e657e2af4004d60b69defb78be3f49aa2218ef9b08f12ebf4dd0b2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "readelf-dynamic",
+      "argv": [
+        "aarch64-linux-gnu-readelf",
+        "-d",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v3/out/ld16-fixed-replay-gpu-virgl"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "25eba4ab63411512d9ef9ba57dadf5421bf956600d8513aaf72978d50da5220e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "files": {
+    "build_gpu_runner_arm64_v3.py": {
+      "bytes": 8405,
+      "sha256": "51070595777f0c810b3c2d030313f5a6a2527441dcf81805c5d6826715ed30ce"
+    },
+    "ld16-fixed-replay-gpu-virgl": {
+      "bytes": 295496,
+      "sha256": "77e5a81bb196b9f78237c8bfa49b520ef12dc636840be4c40e7ca43418dec2f2"
+    },
+    "run-gpu-replay.sh": {
+      "bytes": 543,
+      "sha256": "7cdf3d4f82eabf8ca643749b95a4cc4c9b0fa74484df3109605be548f2177d88"
+    }
+  }
+}

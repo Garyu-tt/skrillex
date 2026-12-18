@@ -1,0 +1,202 @@
+{
+  "schema": 1,
+  "runner_source": "1b58c1f8b9fddc7788fc70e57dc2c4430202cf88",
+  "runner_tree": "5add96ab44144a9a1a7e4c7669df08044d744bd6",
+  "arm64_compile_pass": true,
+  "private_loader_startup_exit": 2,
+  "native_serial_stub_exit": 3,
+  "native_serial_stdout_hex": "6349",
+  "native_clc_exit": 0,
+  "physical_execution": false,
+  "original_guest_kernel_boot": false,
+  "stock_guest_gpu_driver": false,
+  "physical_presentation": false,
+  "package": {
+    "archive": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v2/gpu-runner-arm64-addon.tar.gz",
+    "bytes": 144300,
+    "sha256": "05502bc6587b313244a55f155b0c0224f6d43beaeb358347e87d0327846602b8",
+    "source_commit": "1b58c1f8b9fddc7788fc70e57dc2c4430202cf88",
+    "source_tree": "5add96ab44144a9a1a7e4c7669df08044d744bd6",
+    "binary_bytes": 295480,
+    "binary_sha256": "8fdac27db7d492d185390926f2708e7e344c9754efcf38bdfb91c1f093167ae9",
+    "manifest_sha256": "25df2360c71beb7b712261bb5fc269b295d4ab76be009777a991e9341ba5d9c4",
+    "qemu_native_serial_control": true,
+    "qemu_native_clc_exit": 0,
+    "physical_execution": false,
+    "linux_boot": false
+  },
+  "files": {
+    "README.md": {
+      "bytes": 5352,
+      "sha256": "05524d03b7383f5c48b520a359c29338f8c7c30cb7f91701d7ba1b3785717dfe"
+    },
+    "arm64-build-provenance.json": {
+      "bytes": 844,
+      "sha256": "b7c064c588d5135674d196e6ccec393425346f9c26c025f71e1bf8af7da871e9"
+    },
+    "arm64-v1/build_gpu_runner_arm64_v1.py": {
+      "bytes": 8563,
+      "sha256": "67ff945797050d33c560069ac236673af49245bd7bec5bab4600538109ad2a20"
+    },
+    "arm64-v1/clc-native.json": {
+      "bytes": 565,
+      "sha256": "4ed1e28d2378fb67ea6bdc0ccae2e4e6be495cb8488f6a95ec3e173a5175cced"
+    },
+    "arm64-v1/clc-native.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "arm64-v1/clc-native.stdout": {
+      "bytes": 201,
+      "sha256": "cf49f5b1cb8c340c05c6ad7375d531de8a93eed2515a5114f651e3a78555c77e"
+    },
+    "arm64-v1/compile-runner.stderr": {
+      "bytes": 794,
+      "sha256": "cda5b5ba75fa2b1b66a8e75c4301c43b017b4455b0a4878d651123681a917ed9"
+    },
+    "arm64-v1/compile-runner.stdout": {
+      "bytes": 2969,
+      "sha256": "293a3c3f88ceeed18ebf4476a49beabcc17c0bd9ff34f1712bc339a302278e21"
+    },
+    "arm64-v1/laptop-build-result.json": {
+      "bytes": 6233,
+      "sha256": "3d76b4eef3f1d9edfd49fcd04b607b3bb775ebb76c9f2f86b10141888b0a11d1"
+    },
+    "arm64-v2/build_gpu_runner_arm64_v2.py": {
+      "bytes": 8934,
+      "sha256": "bcaf375ac218e4a7f8003f1e44e9ac8d2724e52c26fff772f529c8fc4a763579"
+    },
+    "arm64-v2/bundle-receipt.json": {
+      "bytes": 696,
+      "sha256": "cc682600d4a4978f62863256767768f1b6f846cd69e814d7e5ca6200ba1aff41"
+    },
+    "arm64-v2/compile-runner.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "arm64-v2/compile-runner.stdout": {
+      "bytes": 2501,
+      "sha256": "0b7a7ec1e9271c84694a9503ea007f27d7b4863775dbc855a9f2e284d0cbcfc0"
+    },
+    "arm64-v2/laptop-build-result.json": {
+      "bytes": 2690,
+      "sha256": "32500389232cf6edcaebfce71b72c8cd04f9cfa75bcc3dd513315b0b14f628f8"
+    },
+    "arm64-v2/out/MANIFEST.json": {
+      "bytes": 8223,
+      "sha256": "25df2360c71beb7b712261bb5fc269b295d4ab76be009777a991e9341ba5d9c4"
+    },
+    "arm64-v2/qemu-loader-startup.stderr": {
+      "bytes": 434,
+      "sha256": "496733fbaa5a1317fbd455d5c082e7191ce364eff9623f8d18eafbaa5fb06338"
+    },
+    "arm64-v2/qemu-loader-startup.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "arm64-v2/qemu-native-serial-control.stderr": {
+      "bytes": 551,
+      "sha256": "cbf5bb5288c1cb916a8fb732640327b9cecbd059db4b08d261496cd9d12c60e7"
+    },
+    "arm64-v2/qemu-native-serial-control.stdout": {
+      "bytes": 2,
+      "sha256": "7c56375e672da7a48cfdfe08839a6fd515d444bc57ddffc2e9d5f0d3ccba5223"
+    },
+    "arm64-v2/readelf-dynamic.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "arm64-v2/readelf-dynamic.stdout": {
+      "bytes": 1689,
+      "sha256": "42ecc7029fba5a582c8eaf90f7a2da45260826bc994c94ba61849cb250bc728d"
+    },
+    "arm64-v2/readelf-header.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "arm64-v2/readelf-header.stdout": {
+      "bytes": 958,
+      "sha256": "921d332de078e5c00e2c10e835217428b6a5792c4490a7a3ec19133e03068f3d"
+    },
+    "gpu-cli.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "gpu-cli.stdout": {
+      "bytes": 118,
+      "sha256": "fdcc8b4f28e47c501a4ebb12727fc4cbcb4be8cccb92fbb70ca705bcbddbef7a"
+    },
+    "host-build-command.json": {
+      "bytes": 985,
+      "sha256": "73df0a4c9546e57757a3c2041278565058f25d3544db509ccb69bd0d6b539e21"
+    },
+    "host-build.log": {
+      "bytes": 3768,
+      "sha256": "0a68303bb743b7f3c27c22cf4c55028190534e3b6365dd6b85069f41524aaa99"
+    },
+    "host-test-commands.json": {
+      "bytes": 1249,
+      "sha256": "88b1ef41a7dc590672b9eb82051e6036ed19138a14b456f8622c4c31140c611e"
+    },
+    "independent-runner-review.json": {
+      "bytes": 1618,
+      "sha256": "48aaeceb9f85a27ae382ab6fa19a24ab0adbd3d6ec5714e46c98dcc8b9a4283f"
+    },
+    "initial-build.log": {
+      "bytes": 2430,
+      "sha256": "4f32581ea0c782d45cd6506ab36c37f0771a257a78c3d5d9d243c0cbab45d75f"
+    },
+    "net-cli.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "net-cli.stdout": {
+      "bytes": 107,
+      "sha256": "29389799db144cec883e6dd60ed27973bc1e37a10862c9cc735981ce1ccda60b"
+    },
+    "replay-gpu-gl.stderr": {
+      "bytes": 5264,
+      "sha256": "82fbf9e73a73b48aada853e943bbc88e5345fc6340d28e995d7f24f82fa7379e"
+    },
+    "replay-gpu-gl.stdout": {
+      "bytes": 129,
+      "sha256": "e8e26bcc14916c3b983c1c13445bc09203502f6710ab99875bac83af6a8f94a2"
+    },
+    "replay-gpu-gles.stderr": {
+      "bytes": 6752,
+      "sha256": "1062d79611286fded5c2e627eb9976b602b5674913edccd04f96c8a7c5d28846"
+    },
+    "replay-gpu-gles.stdout": {
+      "bytes": 129,
+      "sha256": "e8e26bcc14916c3b983c1c13445bc09203502f6710ab99875bac83af6a8f94a2"
+    },
+    "sanitizer-build.log": {
+      "bytes": 981,
+      "sha256": "fb21aaee02aa22ccabe286911e3a14367ab9e0597c2e983e1308d3d28e72edc2"
+    },
+    "sanitizer-command.json": {
+      "bytes": 1210,
+      "sha256": "fbd79ce282523050459f8cf6ec6ee8d3c1d85c64a788f8800d50c6588f0175e1"
+    },
+    "sanitizer.stderr": {
+      "bytes": 5264,
+      "sha256": "82fbf9e73a73b48aada853e943bbc88e5345fc6340d28e995d7f24f82fa7379e"
+    },
+    "sanitizer.stdout": {
+      "bytes": 129,
+      "sha256": "e8e26bcc14916c3b983c1c13445bc09203502f6710ab99875bac83af6a8f94a2"
+    },
+    "unchanged-cli.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "unchanged-cli.stdout": {
+      "bytes": 84,
+      "sha256": "120172acc9e72fa6e3dfa21fd33ce2a7ce6614d902735fd388142ade51fb9521"
+    },
+    "validation.json": {
+      "bytes": 5947,
+      "sha256": "654d1c6250eb66f3d6c00c5d813a009374fad5911a351fe987943e875e897048"
+    }
+  }
+}

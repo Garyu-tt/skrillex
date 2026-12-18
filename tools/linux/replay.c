@@ -10,7 +10,19 @@
 #include "replay_system.h"
 #include "replay_fault_report.h"
 #include "replay_disk.h"
+#include "replay_net.h"
+#include "replay_gpu.h"
+#include "replay_input.h"
+#ifdef SKR_REPLAY_HOST_OUTPUT
+#ifndef SKR_REPLAY_GPU_VIRGL
+#error SKR_REPLAY_HOST_OUTPUT requires SKR_REPLAY_GPU_VIRGL
+#endif
+#include "replay_host_output.h"
+#endif
 #include "replay_profile16.h"
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+#include "replay_kernel_zstd.h"
+#endif
 #include "skrillex/linux_direct16.h"
 #include <errno.h>
 #include <inttypes.h>
@@ -20,6 +32,7 @@
 #include <sys/stat.h>
 #include <poll.h>
 #include <unistd.h>
+#include <time.h>
 
 enum { PAGE = 4096, MIB = 1024 * 1024, BOOT = 0x90000, COMMAND = 0x91000,
        STACK = 0x8f000, TABLE = 0x1000, GDT = 0x7000 };
@@ -95,39 +108,200 @@ static int receive_input(SkrX64Uart16550 *uart, void *opaque) {
     return skr_x64_uart16550_receive(uart, byte);
 }
 
+/* A host clock is an explicit opt-in; deterministic/default replay keeps its
+ * original calendar. Program the standard CMOS interface before guest entry. */
+static int seed_host_rtc(SkrX64Rtc *rtc) {
+    time_t now = time(NULL);
+    struct tm *view = now == (time_t)-1 ? NULL : gmtime(&now);
+    if (!view || view->tm_year < -1900 || view->tm_year > 8099) return 0;
+    const struct tm utc = *view;
+    unsigned year = (unsigned)(utc.tm_year + 1900);
+    const unsigned registers[] = {11, 0, 2, 4, 6, 7, 8, 9, 0x32, 11};
+    const unsigned values[] = {0x82, (unsigned)utc.tm_sec, (unsigned)utc.tm_min,
+        (unsigned)utc.tm_hour, (unsigned)utc.tm_wday + 1, (unsigned)utc.tm_mday,
+        (unsigned)utc.tm_mon + 1, year % 100, year / 100, 2};
+    for (unsigned index = 0; index < sizeof registers / sizeof registers[0]; ++index) {
+        uint32_t reg = registers[index], value = values[index];
+        if (reg != 11) value = value / 10 * 16 + value % 10;
+        if (skr_x64_rtc_port_io(rtc, 0x70, 1, 1, &reg) != SKR_MACHINE_OK ||
+            skr_x64_rtc_port_io(rtc, 0x71, 1, 1, &value) != SKR_MACHINE_OK) return 0;
+    }
+    char selected[32];
+    if (!strftime(selected, sizeof selected, "%Y-%m-%dT%H:%M:%SZ", &utc)) return 0;
+    fprintf(stderr, "rtc-host utc=%s unix=%jd\n", selected, (intmax_t)now);
+    return 1;
+}
+
+#if defined(SKR_REPLAY_NET_USER) || defined(SKR_REPLAY_GPU_VIRGL) || defined(SKR_REPLAY_INPUT_EVDEV)
+typedef struct ReplayHostServices {
+    ReplayNet *network;
+    ReplayGpu *gpu;
+    ReplayInput *inputs;
+    unsigned input_count;
+} ReplayHostServices;
+
+/* One CPU-owned event pump. Neither native library owns guest RAM or a worker
+ * that can race CPU execution. A completed GPU IRQ must not wait for sockets. */
+static int host_service(void *context, int may_wait) {
+    ReplayHostServices *services = context;
+#ifdef SKR_REPLAY_GPU_VIRGL
+    if (services->gpu) {
+        if (!replay_gpu_poll(services->gpu)) return 0;
+        if (skr_virtio_mmio_irq_pending(&services->gpu->transport)) may_wait = 0;
+    }
+#endif
+#ifdef SKR_REPLAY_INPUT_EVDEV
+    if (services->input_count) {
+        /* Network's existing poll owns the idle wait when both are enabled.
+         * Otherwise wait on these fds only, with the same 10ms upper bound. */
+        unsigned wait = may_wait && !services->network ? 10u : 0u;
+        if (!replay_input_service(services->inputs, services->input_count, wait)) return 0;
+        if (replay_input_irq_pending(services->inputs, services->input_count)) may_wait = 0;
+    }
+#endif
+#ifdef SKR_REPLAY_NET_USER
+    if (services->network && !replay_net_service(services->network, may_wait)) return 0;
+#else
+    (void)may_wait;
+#endif
+    return 1;
+}
+#endif
+
 int main(int argc, char **argv) {
 #ifdef SKR_LD16_HOST_MEASURE
     /* Dedicated hosted reference measurement. The call ceiling and
      * maximum slice size set an independent, finite upper bound. */
-    const uint64_t retired_limit = SKR_LINUX_REPLAY_MAX_CALLS * SKR_LINUX_REPLAY_SLICE;
+    uint64_t retired_limit = SKR_LINUX_REPLAY_MAX_CALLS * SKR_LINUX_REPLAY_SLICE;
 #else
-    const uint64_t retired_limit = SKR_LINUX_REPLAY_MAX_RETIRED;
+    uint64_t retired_limit = SKR_LINUX_REPLAY_MAX_RETIRED;
 #endif
     uint64_t mib, budget, max_calls = SKR_LINUX_REPLAY_MAX_CALLS;
     uint64_t progress_interval = 0;
     int seen_max_calls = 0, seen_progress = 0, invalid_option = 0;
+    int extended_boot_budget = 0;
     ReplayDisk disk = {0}, media = {0};
+#ifdef SKR_REPLAY_NET_USER
+    ReplayNet network = {0};
+#endif
+#ifdef SKR_REPLAY_GPU_VIRGL
+    ReplayGpu graphics = {0};
+#endif
+#ifdef SKR_REPLAY_HOST_OUTPUT
+    ReplayHostOutput host_output = {0};
+#endif
+#ifdef SKR_REPLAY_INPUT_EVDEV
+    ReplayInput inputs[REPLAY_INPUT_MAX_DEVICES] = {0};
+    const char *input_paths[REPLAY_INPUT_MAX_DEVICES] = {0};
+#endif
+    unsigned input_count = 0;
     const char *disk_path = NULL, *media_path = NULL;
     ReplayProfile16 profile = {0};
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+    ReplayKernelZstd native_image = {0};
+#endif
     const char *custom = NULL;
-    int writable = 0, serial_input = 0, profile16 = 0;
-    if (argc < 6 || argc > 13 || sizeof(size_t) < 8 ||
+    int writable = 0, serial_input = 0, profile16 = 0, net_user = 0, rtc_host = 0;
+    int native_kernel = 0;
+    int gpu_api = 0, gpu_software_test = 0, seen_gpu_device = 0;
+    const char *output_options = NULL;
+    unsigned gpu_device = 0;
+    const int maximum_argc = 16
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+        + 1
+#endif
+#ifdef SKR_REPLAY_GPU_VIRGL
+        + 3
+#endif
+#ifdef SKR_REPLAY_HOST_OUTPUT
+        + 1
+#endif
+#ifdef SKR_REPLAY_INPUT_EVDEV
+        + 2 * REPLAY_INPUT_MAX_DEVICES
+#endif
+        ;
+    if (argc < 6 || argc > maximum_argc || sizeof(size_t) < 8 ||
         !number(argv[3], &mib) ||
         mib < 32 || mib > 3072 || !number(argv[4], &budget) ||
-        !budget || budget > retired_limit ||
+        !budget ||
         (strcmp(argv[5], "reference") && strcmp(argv[5], "native")))
         invalid_option = 1;
     for (int i = 6; !invalid_option && i < argc; ++i) {
         uint64_t value;
-        if (!strcmp(argv[i], "--profile16")) {
+        if (!strcmp(argv[i], "--extended-boot-budget")) {
+            if (extended_boot_budget) invalid_option = 1;
+            extended_boot_budget = 1;
+        } else if (!strcmp(argv[i], "--profile16")) {
             if (profile16) invalid_option = 1;
             profile16 = 1;
+        } else if (!strcmp(argv[i], "--native-kernel-zstd")) {
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+            if (native_kernel) invalid_option = 1;
+            native_kernel = 1;
+#else
+            invalid_option = 1;
+#endif
         } else if (!strncmp(argv[i], "--cmdline=", 10)) {
             if (custom || !argv[i][10]) invalid_option = 1;
             custom = argv[i] + 10;
         } else if (!strcmp(argv[i], "--serial-stdin")) {
             if (serial_input) invalid_option = 1;
             serial_input = 1;
+        } else if (!strcmp(argv[i], "--rtc-host")) {
+            if (rtc_host) invalid_option = 1;
+            rtc_host = 1;
+        } else if (!strcmp(argv[i], "--net-user")) {
+#ifdef SKR_REPLAY_NET_USER
+            if (net_user) invalid_option = 1;
+            net_user = 1;
+#else
+            invalid_option = 1;
+#endif
+        } else if (!strncmp(argv[i], "--gpu-virgl=", 12)) {
+#ifdef SKR_REPLAY_GPU_VIRGL
+            if (gpu_api) invalid_option = 1;
+            if (!strcmp(argv[i] + 12, "gl")) gpu_api = 1;
+            else if (!strcmp(argv[i] + 12, "gles")) gpu_api = 2;
+            else invalid_option = 1;
+#else
+            invalid_option = 1;
+#endif
+        } else if (!strncmp(argv[i], "--gpu-output=", 13)) {
+#ifdef SKR_REPLAY_HOST_OUTPUT
+            if (output_options || !argv[i][13] || strlen(argv[i] + 13) > 512)
+                invalid_option = 1;
+            else output_options = argv[i] + 13;
+#else
+            invalid_option = 1;
+#endif
+        } else if (!strcmp(argv[i], "--gpu-software-test")) {
+#ifdef SKR_REPLAY_GPU_VIRGL
+            if (gpu_software_test) invalid_option = 1;
+            gpu_software_test = 1;
+#else
+            invalid_option = 1;
+#endif
+        } else if (!strncmp(argv[i], "--gpu-device=", 13)) {
+#ifdef SKR_REPLAY_GPU_VIRGL
+            if (seen_gpu_device || !number(argv[i] + 13, &value) || value >= 64)
+                invalid_option = 1;
+            else { seen_gpu_device = 1; gpu_device = (unsigned)value; }
+#else
+            invalid_option = 1;
+#endif
+        } else if (!strcmp(argv[i], "--input-evdev")) {
+#ifdef SKR_REPLAY_INPUT_EVDEV
+            if (input_count == REPLAY_INPUT_MAX_DEVICES || i + 1 == argc ||
+                !argv[i+1][0] || argv[i+1][0] == '-') invalid_option = 1;
+            else {
+                const char *path = argv[++i];
+                for (unsigned j = 0; j < input_count; ++j)
+                    if (!strcmp(path, input_paths[j])) invalid_option = 1;
+                input_paths[input_count++] = path;
+            }
+#else
+            invalid_option = 1;
+#endif
         } else if (!strncmp(argv[i], "--media-ro=", 11)) {
             if (media_path || !argv[i][11]) invalid_option = 1;
             media_path = argv[i] + 11;
@@ -137,7 +311,7 @@ int main(int argc, char **argv) {
             writable = argv[i][8] == 'w';
         } else if (!strncmp(argv[i], "--max-calls=", 12)) {
             if (seen_max_calls || !number(argv[i] + 12, &value) || !value ||
-                value > SKR_LINUX_REPLAY_MAX_CALLS)
+                value > SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS)
                 invalid_option = 1;
             else {
                 max_calls = value;
@@ -155,20 +329,54 @@ int main(int argc, char **argv) {
             invalid_option = 1;
         }
     }
+    if (extended_boot_budget) {
+        retired_limit = SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED;
+        if (!seen_max_calls) max_calls = SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS;
+    }
+    if (!invalid_option && (budget > retired_limit || max_calls >
+            (extended_boot_budget ? SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS :
+                                    SKR_LINUX_REPLAY_MAX_CALLS))) invalid_option = 1;
+    if (!gpu_api && (gpu_software_test || seen_gpu_device || output_options)) invalid_option = 1;
+    if (output_options && gpu_device) invalid_option = 1;
+#ifndef SKR_REPLAY_GPU_VIRGL
+    (void)gpu_device;
+#endif
     if (!invalid_option && (profile16 ? ((mib != 1536 && mib != 3072) || !strcmp(argv[2], "-"))
                                       : mib > 1024)) invalid_option = 1;
 #ifdef SKR_LD16_HOST_MEASURE
     if (!invalid_option && (!profile16 || strcmp(argv[5], "reference") ||
-        serial_input || custom || disk_path || media_path))
+        serial_input || custom || disk_path || media_path || net_user || rtc_host || gpu_api ||
+        extended_boot_budget || input_count || native_kernel))
         invalid_option = 1;
 #endif
     if (invalid_option) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
-                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT]\n", argv[0]);
+                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] "
+                        "[--extended-boot-budget]"
+#ifdef SKR_REPLAY_NET_USER
+                        " [--net-user]"
+#endif
+#ifdef SKR_REPLAY_GPU_VIRGL
+                        " [--gpu-virgl=gl|gles] [--gpu-device=N] [--gpu-software-test]"
+#endif
+#ifdef SKR_REPLAY_HOST_OUTPUT
+                        " [--gpu-output=HOST_OPTIONS]"
+#endif
+#ifdef SKR_REPLAY_INPUT_EVDEV
+                        " [--input-evdev PATH] [--input-evdev PATH]"
+#endif
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+                        " [--native-kernel-zstd]"
+#endif
+                        "\n", argv[0]);
         return 2;
     }
     const size_t ram_size = (size_t)mib * MIB;
+    if (extended_boot_budget)
+        fprintf(stderr, "extended-boot-budget retired-limit=%" PRIu64
+                        " call-limit=%" PRIu64 " requested=%" PRIu64 " max-calls=%" PRIu64 "\n",
+                retired_limit, SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS, budget, max_calls);
 #ifdef SKR_LD16_HOST_MEASURE
     fprintf(stderr, "host-measurement-only budget=%" PRIu64 " max-calls=%" PRIu64 "\n",
             budget, max_calls);
@@ -191,19 +399,24 @@ int main(int argc, char **argv) {
     SkrMachine machine = {0};
     uint64_t load;
     char cmdline[PAGE];
-    /* Describe the two independent MMIO windows before any bootloader
+    /* Describe independent MMIO windows before any bootloader
      * delimiter in a supplied command line. Keep the legacy default intact. */
     const char *disk_arg = disk_path ? REPLAY_DISK_CMDLINE : "";
     const char *media_arg = media_path ? REPLAY_MEDIA_CMDLINE : "";
+    const char *net_arg = net_user ? REPLAY_NET_CMDLINE : "";
+    const char *gpu_arg = gpu_api ? REPLAY_GPU_CMDLINE : "";
+    const char *input0_arg = input_count ? REPLAY_INPUT0_CMDLINE : "";
+    const char *input1_arg = input_count > 1 ? REPLAY_INPUT1_CMDLINE : "";
+    char devices[sizeof REPLAY_DISK_CMDLINE + sizeof REPLAY_MEDIA_CMDLINE +
+                 sizeof REPLAY_NET_CMDLINE + sizeof REPLAY_GPU_CMDLINE +
+                 sizeof REPLAY_INPUT0_CMDLINE + sizeof REPLAY_INPUT1_CMDLINE];
+    snprintf(devices, sizeof devices, "%s%s%s%s%s%s", disk_arg, media_arg, net_arg, gpu_arg,
+             input0_arg, input1_arg);
     int length;
-    if (custom && (disk_path || media_path)) {
-        /* Both descriptors include a leading space. */
-        length = snprintf(cmdline, sizeof cmdline, "%s%s %s",
-                          disk_path ? disk_arg + 1 : media_arg + 1,
-                          disk_path ? media_arg : "", custom);
+    if (custom && devices[0]) {
+        length = snprintf(cmdline, sizeof cmdline, "%s %s", devices + 1, custom);
     } else {
-        length = snprintf(cmdline, sizeof cmdline, "%s%s%s", custom ? custom : command,
-                          disk_arg, media_arg);
+        length = snprintf(cmdline, sizeof cmdline, "%s%s", custom ? custom : command, devices);
     }
     const uint32_t command_max = get32(kernel + 0x238);
     if (length < 0 || (size_t)length >= sizeof cmdline ||
@@ -211,6 +424,16 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Command line exceeds boot protocol limit\n");
         goto done;
     }
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+    if (native_kernel &&
+        ((profile16 && info.preferred_address != SKR_LINUX_DIRECT16_KERNEL_BASE) ||
+         !replay_kernel_zstd_prepare(&native_image, kernel, kernel_size, cmdline))) {
+        fprintf(stderr, "Cannot prepare native decompressed original kernel\n");
+        goto done;
+    }
+#else
+    (void)native_kernel;
+#endif
     if (profile16) {
         if (!replay_profile16_prepare(&profile, &machine, kernel, kernel_size,
                                       initrd, initrd_size, (unsigned)mib, cmdline)) {
@@ -272,8 +495,19 @@ int main(int argc, char **argv) {
         if (skr_machine_map_ram(&machine, 0, ram, ram_size,
                 SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE) != SKR_MACHINE_OK) goto done;
     }
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+    if (native_kernel &&
+        (load != info.preferred_address || !replay_kernel_zstd_install(&native_image, &machine))) {
+        fprintf(stderr, "Cannot install fixed-address original kernel ELF\n");
+        goto done;
+    }
+#endif
     ReplayDevices serial;
     if (!replay_devices_init(&serial, transmit, NULL)) goto done;
+    if (rtc_host && !seed_host_rtc(&serial.rtc)) {
+        fprintf(stderr, "Cannot seed guest CMOS from host UTC\n");
+        goto done;
+    }
     if (media_path) {
         if (!replay_media_attach(&media, &machine, &serial.pic, media_path)) {
             perror("Cannot attach read-only media");
@@ -296,16 +530,85 @@ int main(int argc, char **argv) {
         fprintf(stderr, "virtio-blk mode=%s bytes=%" PRIu64 "%s\n",
                 writable ? "rw" : "ro", disk.block.size, REPLAY_DISK_CMDLINE);
     }
+#ifdef SKR_REPLAY_NET_USER
+    if (net_user) {
+        if (!replay_net_attach(&network, &machine, &serial.pic)) {
+            perror("Cannot attach native libslirp network backend");
+            goto done;
+        }
+        fprintf(stderr, "net-user libslirp=%s mac=02:53:4b:52:00:02 subnet=10.0.2.0/24"
+                        " dhcp=10.0.2.15 dns=10.0.2.3%s\n", replay_net_version(), REPLAY_NET_CMDLINE);
+    }
+#endif
+#ifdef SKR_REPLAY_GPU_VIRGL
+#ifdef SKR_REPLAY_HOST_OUTPUT
+    if (output_options && (!replay_host_output_open(&host_output, output_options, stderr) ||
+            !host_output.egl_display || !host_output.presenter)) {
+        fprintf(stderr, "Cannot open explicitly selected native GPU output\n");
+        goto done;
+    }
+#endif
+    if (gpu_api && !replay_gpu_attach(&graphics, &machine, &serial.pic,
+            (ReplayGpuOptions){.device_index = gpu_device, .gles = gpu_api == 2,
+                               .software_test = gpu_software_test, .log = stderr
+#ifdef SKR_REPLAY_HOST_OUTPUT
+                               , .presenter = host_output.presenter,
+                               .egl_display = host_output.egl_display
+#endif
+                               })) {
+        perror("Cannot attach native EGLDevice/VirGL GPU backend");
+        goto done;
+    }
+#endif
+#ifdef SKR_REPLAY_INPUT_EVDEV
+    for (unsigned i = 0; i < input_count; ++i) {
+        if (!replay_input_attach(&inputs[i], &machine, &serial.pic, i, input_paths[i], stderr)) {
+            perror("Cannot attach explicitly selected native evdev input");
+            goto done;
+        }
+    }
+    if (input_count > 1) {
+        struct stat a, b;
+        if (fstat(inputs[0].fd, &a) || fstat(inputs[1].fd, &b) ||
+            (a.st_dev == b.st_dev && a.st_ino == b.st_ino) ||
+            (S_ISCHR(a.st_mode) && S_ISCHR(b.st_mode) && a.st_rdev == b.st_rdev)) {
+            fprintf(stderr, "Native input devices must be distinct\n");
+            goto done;
+        }
+    }
+#endif
+#if defined(SKR_REPLAY_NET_USER) || defined(SKR_REPLAY_GPU_VIRGL) || defined(SKR_REPLAY_INPUT_EVDEV)
+    ReplayHostServices services = {0};
+#ifdef SKR_REPLAY_NET_USER
+    services.network = net_user ? &network : NULL;
+#endif
+#ifdef SKR_REPLAY_GPU_VIRGL
+    services.gpu = gpu_api ? &graphics : NULL;
+#endif
+#ifdef SKR_REPLAY_INPUT_EVDEV
+    services.inputs = inputs;
+    services.input_count = input_count;
+#endif
+#endif
     const ReplayConfig config = {
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+        .entry = native_kernel ? native_image.plan.entry :
+                 load + (info.entry_offset - info.protected_offset),
+#else
         .entry = load + (info.entry_offset - info.protected_offset),
+#endif
         .budget = budget, .max_calls = max_calls, .interval = progress_interval,
         .mode = !strcmp(argv[5], "native") ? SKR_X64_RUN_NATIVE : SKR_X64_RUN_REFERENCE,
         .profile16 = profile16, .receive = receive_input, .context = &serial_input,
-        .progress = show_progress
+        .progress = show_progress,
+#if defined(SKR_REPLAY_NET_USER) || defined(SKR_REPLAY_GPU_VIRGL) || defined(SKR_REPLAY_INPUT_EVDEV)
+        .service = services.network || services.gpu || services.input_count ? host_service : NULL,
+        .service_context = &services
+#endif
     };
     ReplayExecution execution;
     if (!replay_execute(&machine, &serial, &config, &execution)) {
-        fprintf(stderr, "Runner setup or COM1 input failed\n");
+        fprintf(stderr, "Runner setup, COM1 input or host event service failed\n");
         goto done;
     }
     const SkrX64SystemState state = execution.state;
@@ -410,6 +713,38 @@ int main(int argc, char **argv) {
     /* No stop status, including HLT, is a claim that Linux booted. */
     rc = 3;
 done:
+#ifdef SKR_REPLAY_INPUT_EVDEV
+    for (unsigned i = 0; i < REPLAY_INPUT_MAX_DEVICES; ++i) {
+        if (!replay_input_close(&inputs[i])) {
+            fprintf(stderr, "Native input cleanup failed\n");
+            rc = 2;
+        }
+    }
+#endif
+#ifdef SKR_REPLAY_GPU_VIRGL
+    if (!replay_gpu_close(&graphics)) {
+        fprintf(stderr, "Native GPU cleanup failed\n");
+        rc = 2;
+    }
+#endif
+#ifdef SKR_REPLAY_HOST_OUTPUT
+    if (!replay_host_output_close(&host_output)) {
+        fprintf(stderr, "Native GPU output cleanup failed\n");
+        rc = 2;
+    }
+#endif
+#ifdef SKR_REPLAY_NET_USER
+    if (network.backend)
+        fprintf(stderr, "net-user tx-packets=%" PRIu64 " tx-bytes=%" PRIu64
+                        " rx-packets=%" PRIu64 " rx-bytes=%" PRIu64
+                        " rx-dropped=%" PRIu64 " host-dropped=%" PRIu64
+                        " polls=%" PRIu64 " guest-errors=%" PRIu64 "\n",
+                network.device.tx_packets, network.device.tx_bytes,
+                network.device.rx_packets, network.device.rx_bytes,
+                network.device.rx_dropped, network.host_rx_dropped,
+                network.polls, network.guest_errors);
+    replay_net_close(&network);
+#endif
     if (media.pic)
         fprintf(stderr, "virtio-media read=%" PRIu64 " written=%" PRIu64 "\n",
                 media.read_bytes, media.written_bytes);
@@ -425,6 +760,9 @@ done:
         rc = 2;
     }
     replay_profile16_close(&profile);
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+    replay_kernel_zstd_close(&native_image);
+#endif
     free(ram); free(initrd); free(kernel);
     return rc;
 }

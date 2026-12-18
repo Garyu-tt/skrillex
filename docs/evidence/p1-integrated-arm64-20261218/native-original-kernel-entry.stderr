@@ -1,0 +1,14 @@
+native-kernel-zstd library=1.5.7 bzimage-bytes=15128968 bzimage-sha256=fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be
+native-kernel-zstd payload-offset=21196 payload-bytes=14891027 payload-sha256=2796fd00258cb50d4c5c29dcec6d74f5a856fa76e81be9bbfef51d182e3fc350 frame-bytes=14891023 trailer-bytes=4
+native-kernel-zstd elf-bytes=66692624 elf-sha256=f883f62f6ac4bc06f4e295f74f16fccf10eece84c249aee772b4297a70ddf390 fixed-base=0000000001000000 entry=0000000001000090 loads=4
+profile=16 ram-mib=1536 kernel=15128968 initrd=1
+native-kernel-zstd load=0 file-offset=2097152 physical=0000000001000000 file-bytes=37885304 memory-bytes=37885304 flags=5
+native-kernel-zstd load=1 file-offset=41943040 physical=0000000003600000 file-bytes=4689920 memory-bytes=4689920 flags=6
+native-kernel-zstd load=2 file-offset=48234496 physical=0000000003a79000 file-bytes=229376 memory-bytes=229376 flags=6
+native-kernel-zstd load=3 file-offset=48959488 physical=0000000003ab1000 file-bytes=16052224 memory-bytes=16052224 flags=7
+stop=guest instruction budget exhausted rip=000000000100084f retired=1000 opcode=0 memory=00000000036420f0 port=0000 calls=1 rcx=00000000036420f0
+guest-gpr rax=0000000000000020 rcx=00000000036420f0 rdx=0000000000000020 rbx=0000000001000000
+guest-gpr rsp=0000000003603ee0 rbp=0000000003603f48 rsi=00000000010000e3 rdi=0000000000000022
+guest-gpr r8=0000000000090000 r9=000000000000001b r10=0000000000000008 r11=0000000000000000
+guest-gpr r12=0000000000000008 r13=000000000000001f r14=0000000000000000 r15=0000000003642000
+native replay total syncs=120

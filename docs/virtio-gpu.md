@@ -145,14 +145,17 @@ commands were produced by upstream's unchanged encoder during that probe and
 are checked-in test inputs, with per-stream hashes. They do not replace a guest
 driver or implement rendering.
 
-No presentation sink is registered by the upstream adapter yet. A host may use
-`virgl_renderer_resource_get_info()` to obtain the real GL texture ID and resource
-dimensions for an in-process presenter; see the pinned
-[renderer API](https://gitlab.freedesktop.org/virgl/virglrenderer/-/blob/ca50e008863837e094747a69974dde3ae148aeaa/src/virglrenderer.h).
-Such a presenter needs compatible shared native contexts and proper display
-synchronization. Native EGLDevice/EGLOutput or a compositor-compatible context
-provider must be qualified separately. A texture ID does not establish a working
-physical display, DMA-BUF export, Wayland session or KDE desktop.
+An embedding host can explicitly register a complete `SkrVirglPresenter`. The
+adapter obtains real texture IDs and dimensions through the unchanged upstream
+`virgl_renderer_resource_get_info()` API; it forwards scanout crop, damage,
+orientation and cursor state without a physical-platform driver. The optional
+EGL provider can borrow an already initialized display from that host. Default
+runner builds remain disconnected. See [the presenter and lifetime contract](virtio-gpu-presenter.md)
+for context restoration, ownership, error completion and actual software controls.
+
+Native EGLDevice/EGLOutput or a compositor-compatible sink must be qualified
+separately. A texture ID does not establish a working physical display, DMA-BUF
+export, Wayland session or KDE desktop.
 
 ## Reproduce the checks
 

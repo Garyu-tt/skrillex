@@ -62,7 +62,7 @@ installation evidence.
 
 ## Long-cold execution boundary
 
-The runner accepts at most 3,200,000,000 retired instructions and 440,000
+By default, the runner accepts at most 3,200,000,000 retired instructions and 440,000
 runner calls, with at most 8,192 instructions requested from the core per
 call. These paired bounds cover the saved near-exec witness depth of
 3,101,022,432 retired instructions and 388,163 calls. They do not establish
@@ -86,6 +86,25 @@ not exceed the requested run budget. Progress is driven only by committed
 instruction counts, never wall time, and leaves guest serial stdout unchanged.
 A call limit, an accounting fault, budget exhaustion, HLT, or any other stop
 remains diagnostic exit status 3 rather than boot success.
+
+For an explicitly supervised original-distribution cold boot,
+`--extended-boot-budget` selects a separate finite ceiling of 8,000,000,000
+retired instructions and 1,100,000 calls. The positional instruction budget is
+still required and may be smaller; an explicit `--max-calls` may lower this
+mode's ceiling. Without the flag, the original limits and rejection behavior
+remain unchanged. The separate `ld16-host-measure` target rejects this option.
+The runner logs both selected ceilings and requested bounds before execution.
+Use a separately bounded process supervisor when testing on hardware.
+
+The motivation is the preserved 2026-12-18 cold run of the original Ubuntu
+6.8.0-151 kernel: it consumed exactly the former 3.2-billion limit during
+page-table permission auditing after init-memory release, before `/init`.
+That incomplete run and its guest watchdog warning remain failure evidence;
+selecting the larger bound does not suppress guest checks, change guest bytes,
+alter virtual time, or turn a runner stop into an acceptance result. The
+accepted S27 binary and its existing launch recipes retain their original
+bounds. Checked 64-bit accounting and the 8192-instruction maximum slice apply
+equally in both modes, including across the 32-bit counter boundary.
 
 On HLT at either ceiling, replay checks the normal interrupt wake conditions
 without advancing the devices, TSC or idle counters. If an IRQ is already

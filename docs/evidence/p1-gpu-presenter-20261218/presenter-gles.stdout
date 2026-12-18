@@ -1,0 +1,6 @@
+{"event":"actual_texture_state","api":"gles","resource":1,"format":67,"flags":1,"swizzle":[6403,6404,6405,6406]}
+{"event":"actual_texture_state","api":"gles","resource":2,"format":67,"flags":0,"swizzle":[6403,6404,6405,6406]}
+{"event":"actual_texture_state","api":"gles","resource":3,"format":1,"flags":1,"swizzle":[6403,6404,6405,6406]}
+{"event":"actual_texture_state","api":"gles","resource":4,"format":67,"flags":1,"swizzle":[6403,6404,6405,6406]}
+{"event":"actual_texture_state","api":"gles","resource":1,"format":67,"flags":1,"swizzle":[6403,6404,6405,6406]}
+{"event":"presenter_contract","api":"gles","pass":true,"software_test":true,"guest_os":false,"physical_output":false,"checks":["actual_texture_pixels","two_scanouts","crop_damage_orientation","cursor_resource_lifetime","cross_api_restore","consume_error_once","release_failure_pins_resource","borrower_does_not_terminate_display","renderer_api_change_rejected"]}

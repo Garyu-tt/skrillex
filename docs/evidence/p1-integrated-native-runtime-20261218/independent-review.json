@@ -1,0 +1,28 @@
+{
+  "schema": "p1-independent-host-output-review-v1",
+  "reviewer": "skrillex_audit",
+  "result": "PASS",
+  "scope": "source review; actual CLI failure-only tests reviewed, not rerun",
+  "findings": [],
+  "checks": [
+    "explicit host output selection and validation before hardware open",
+    "native owner opens before renderer",
+    "input then renderer and borrowed EGL provider then owner cleanup",
+    "partial factory state retained until idempotent cleanup",
+    "no implicit hardware output on default paths"
+  ],
+  "files": [
+    {
+      "path": "/workspace/scratch/a6a743c60dfe/skrillex-p1-integrated-runtime/tools/linux/replay.c",
+      "sha256": "2a7676ebbdefeb6ca79ba05017a2a704cff8cd6010828a920ffe81092e2b74b4"
+    },
+    {
+      "path": "/workspace/scratch/a6a743c60dfe/skrillex-p1-integrated-runtime/tools/linux/replay_host_output.h",
+      "sha256": "3cf45038b0ff8d7b5c633fa238a4e3592fbe4f8f2353054d201cde8a0635d52c"
+    },
+    {
+      "path": "/workspace/scratch/a6a743c60dfe/exoboot-native-presenter-p1/tools/p1/replay-native-output.c",
+      "sha256": "8793fa3036e797af10af5f89437ac5ec906c2e65643899721aa137c82233a897"
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "repository": "Garyu-tt/skrillex",
+  "pr": 1696,
+  "url": "https://github.com/Garyu-tt/skrillex/pull/1696",
+  "draft": true,
+  "merged": false,
+  "branch": "p1/integrated-native-runtime-a6a743",
+  "published_commit": "fa09be30ef5511def3e4e8a16915bffcd454a040",
+  "tree": "bd9747e03e92d9575ef713c29204a0d85b8939ad",
+  "local_source_commit": "d664a40d456fafca979ea6f6ea6b8cac2b570455",
+  "source": "GitHub connector, get_pr_info and immutable git/commits endpoint",
+  "publication_writes_performed": false
+}

@@ -1,0 +1,77 @@
+{
+  "schema": "p1-extended-boot-budget-local-validation-v1",
+  "date": "2026-12-18",
+  "base_commit": "790ff4938571f2befafb3424059a5637decc2fb0",
+  "scope": "bounded host runner configuration only; original guest bytes and virtual clock unchanged",
+  "reason": "original stock Ubuntu 6.8.0-151 cold run exhausted3.2B retired before /init after init-memory release; no unsupported opcode",
+  "original_kernel_sha256": "fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be",
+  "default_limits_unchanged": {
+    "retired": 3200000000,
+    "calls": 440000,
+    "slice": 8192
+  },
+  "explicit_limits": {
+    "flag": "--extended-boot-budget",
+    "retired": 8000000000,
+    "calls": 1100000,
+    "slice": 8192
+  },
+  "source_sha256": {
+    "tools/linux/replay.c": "3e12e7b710af55f84739e24f6f037c46f92974f4815e732309456c196b490ab1",
+    "tools/linux/replay_budget.h": "9db6d8116516731b6808d3b3879b5a1de33cfcffa2c7a0279f1f665325481067",
+    "tests/linux_replay_cli.py": "cb8e7961772d2aa12cd2f20355a44133392a0301f6ea337b2dc762f6960ca88d",
+    "tests/linux_replay_budget.c": "569dbdae36e5c9d9e7b966ee9eb6f6d7acbde1de975729370d6cc2d2735b6d14",
+    "tests/linux_direct16_measure.py": "76e227c4be38de6a98a17b398c01f982a56b43730495a6fe3cdbece9cffcf22f"
+  },
+  "observed_commands": [
+    {
+      "argv": [
+        "make",
+        "-j2",
+        "check-linux-replay"
+      ],
+      "exit_code": 0,
+      "stdout_results": [
+        "Linux replay 64-bit bounds and checked accounting: PASS",
+        "Direct bzImage entry, boot_params, initrd, COM1, PIT, CMOS, HLT and rejection: PASS"
+      ]
+    },
+    {
+      "argv": [
+        "make",
+        "-j2",
+        "build/ld16-host-measure"
+      ],
+      "exit_code": 0
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "tests/linux_direct16_measure.py",
+        "build/linux-replay",
+        "build/ld16-host-measure"
+      ],
+      "exit_code": 0,
+      "stdout_results": [
+        "Separate hosted measurement, original ceiling, devices, mode and exact bounds: PASS"
+      ]
+    }
+  ],
+  "binaries": {
+    "build/linux-replay": {
+      "bytes": 274824,
+      "sha256": "e7d0cbb855488b1d5e5b992cd43db2fd151a1787b95e1f2963cc836e99d16cd9"
+    },
+    "build/linux-replay-budget": {
+      "bytes": 15968,
+      "sha256": "e5dd8de46123e83d7938486e05314872c9f207528f33757177bf0647b80dca31"
+    },
+    "build/ld16-host-measure": {
+      "bytes": 287336,
+      "sha256": "a8c1a0f80c6cfe35e694e5957945a1bcbe96d497ec1283e622ed57d1289777f0"
+    }
+  },
+  "physical_execution": false,
+  "original_kernel_extended_boot": false
+}

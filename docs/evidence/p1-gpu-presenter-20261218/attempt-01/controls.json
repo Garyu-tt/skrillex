@@ -1,0 +1,19 @@
+{
+  "software_control": true,
+  "environment": {
+    "LIBGL_ALWAYS_SOFTWARE": "1"
+  },
+  "results": [
+    {
+      "name": "presenter",
+      "argv": [
+        "build/virtio-gpu-presenter",
+        "--software-test"
+      ],
+      "exit_code": -6,
+      "seconds": 0.2852450909995241,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "369ccb72d987cb9b924ccfefcf79f1cd8defe0635e62e7ef104cb4453c00d5dd"
+    }
+  ]
+}

@@ -3,6 +3,7 @@
 #include "../source/x64_lift_internal.h"
 
 #include <assert.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -2188,12 +2189,171 @@ static void verify_stos_ram_only(SkrX64RunMode mode) {
     assert(read_le(&fixture.machine, leaf_address(STACK_GUARD), 8) == (mmio_pa | STACK_LEAF));
 }
 
-static void verify_application_ret_stays_terminal(SkrX64RunMode mode) {
-    const uint8_t near_ret[] = {0xc3};
+static void verify_rep_ret_witness(SkrX64RunMode mode) {
+    /* Actual Alpine apk/OpenSSL stop after MOVD was fixed. RIP, RSP, RAX,
+     * RCX and flags are captured. Return-slot data was not logged: the return
+     * target, other registers, descriptor tables and paging are scaffolding. */
+    const uint64_t rip = UINT64_C(0x7f5200ee94c2), rsp = UINT64_C(0x7ffc0783b2b8);
+    const uint64_t code_pa = UINT64_C(0x990000000), target = CODE_VA + TARGET;
+    uint8_t code[PAGE] = {0}; code[rip & (PAGE - 1)] = 0xf3; code[(rip & (PAGE - 1)) + 1] = 0xc3;
+    Fixture fixture; init_fixture(&fixture); SkrMachine *machine = &fixture.machine;
+    assert(skr_machine_map_ram(machine, code_pa, code, sizeof code,
+        SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    map_page_table_path(machine, rip); map_page_table_path(machine, rsp);
+    write64(machine, leaf_address(rip), code_pa | PTE_PRESENT | PTE_USER);
+    const uint64_t stack_entry = STACK_PA0 | (STACK_LEAF & ~PTE_WRITE);
+    write64(machine, leaf_address(rsp), stack_entry);
+    write64(machine, STACK_PA0 + (rsp & (PAGE - 1)), target);
+    uint8_t stack[sizeof fixture.stack]; memcpy(stack, fixture.stack, sizeof stack);
+    SkrX64SystemState state = initial_state(rip, rsp, 3);
+    state.registers[0] = 0xa071; state.registers[1] = 0;
+    state.rflags = 0x206; state.defined_flags = 0x7b;
+    state.x87 = (SkrX64X87Environment){.control = 0x37f, .tag = 0xffff, .initialized = 1};
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    state.fx.initialized = 1; state.fx.mxcsr = 0x1f80;
+#endif
+    SkrX64SystemState expected = state; expected.registers[4] += 8;
     SkrX64RunResult result;
-    assert(skr_x64_run_code(near_ret, sizeof near_ret, CODE_VA, CODE_VA, 1, mode, &result) == SKR_X64_RUN_OK);
-    assert(result.instructions == 1 && result.guest_pc == CODE_VA + sizeof near_ret);
-    assert(result.machine.registers[4] == 0);
+    const SkrX64RunStatus status = run_at(&fixture, rip, &state, 1, mode, &result);
+    if (status != SKR_X64_RUN_BUDGET_EXHAUSTED)
+        fprintf(stderr, "Alpine REP RET witness: status=%s retired=%zu rip=%016" PRIx64 "\n",
+                skr_x64_run_status_name(status), result.instructions, state.rip);
+    assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED && result.instructions == 1);
+    assert(state.rip == target && !memcmp(state.registers, expected.registers, sizeof state.registers));
+    assert(state.rflags == expected.rflags && state.defined_flags == expected.defined_flags);
+    assert(state.cs == expected.cs && state.ss == expected.ss);
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    assert(!memcmp(&state.fx, &expected.fx, sizeof state.fx));
+#endif
+    assert(!memcmp(&state.x87, &expected.x87, sizeof state.x87));
+    assert(result.memory_address == rsp && result.memory_width == 8 && !result.mmio_accesses);
+    assert(read_le(machine, leaf_address(rsp), 8) == (stack_entry | PTE_ACCESSED));
+    assert(!memcmp(stack, fixture.stack, sizeof stack));
+}
+
+static void verify_rep_ret_stack(SkrX64RunMode mode) {
+    static const uint64_t counts[] = {0, 1, UINT64_MAX};
+    const uint64_t rip = CODE_VA + NEAR_RETURN, rsp = STACK_VA1 - 4, target = CODE_VA + TARGET;
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3)
+        for (unsigned count = 0; count < sizeof counts/sizeof counts[0]; ++count)
+            for (unsigned flags = 0; flags < 4; ++flags) {
+                Fixture fixture; init_fixture(&fixture); SkrMachine *machine = &fixture.machine;
+                fixture.code[NEAR_RETURN] = 0xf3; fixture.code[NEAR_RETURN + 1] = 0xc3;
+                assert(skr_machine_write_le(machine, STACK_PA0 + PAGE - 4, 4, (uint32_t)target) == SKR_MACHINE_OK);
+                assert(skr_machine_write_le(machine, STACK_PA1, 4, target >> 32) == SKR_MACHINE_OK);
+                write64(machine, leaf_address(STACK_VA0), STACK_PA0 | (STACK_LEAF & ~PTE_WRITE));
+                write64(machine, leaf_address(STACK_VA1), STACK_PA1 | (STACK_LEAF & ~PTE_WRITE));
+                uint8_t stack[sizeof fixture.stack]; memcpy(stack, fixture.stack, sizeof stack);
+                SkrX64SystemState state = initial_state(rip, rsp, cpl);
+                state.registers[1] = counts[count];
+                state.rflags = 0x206 | (flags & 1 ? 0x40 : 0) | (flags & 2 ? RFLAGS_DF : 0);
+                SkrX64SystemState expected = state; expected.registers[4] += 8;
+                SkrX64RunResult result;
+                assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == target);
+                assert(!memcmp(state.registers, expected.registers, sizeof state.registers));
+                assert(state.rflags == expected.rflags && state.defined_flags == expected.defined_flags);
+                assert(state.cs == expected.cs && state.ss == expected.ss && !result.mmio_accesses);
+                assert(result.memory_address == rsp && result.memory_width == 8);
+                assert(!memcmp(stack, fixture.stack, sizeof stack));
+                assert(read_le(machine, leaf_address(STACK_VA0), 8) ==
+                    (STACK_PA0 | (STACK_LEAF & ~PTE_WRITE) | PTE_ACCESSED));
+                assert(read_le(machine, leaf_address(STACK_VA1), 8) ==
+                    (STACK_PA1 | (STACK_LEAF & ~PTE_WRITE) | PTE_ACCESSED));
+            }
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) for (unsigned fault = 1; fault <= 4; ++fault) {
+        if (fault == 2 && !cpl) continue; /* supervisor pages are readable at CPL0 */
+        Fixture fixture; init_fixture(&fixture); SkrMachine *machine = &fixture.machine;
+        fixture.code[NEAR_RETURN] = 0xf3; fixture.code[NEAR_RETURN + 1] = 0xc3;
+        const uint64_t value = fault == 4 ? UINT64_C(0x0000800000000000) : target;
+        assert(skr_machine_write_le(machine, STACK_PA0 + PAGE - 4, 4, (uint32_t)value) == SKR_MACHINE_OK);
+        assert(skr_machine_write_le(machine, STACK_PA1, 4, value >> 32) == SKR_MACHINE_OK);
+        uint64_t second_entry = STACK_PA1 | STACK_LEAF;
+        unsigned calls = 0;
+        if (fault == 1) second_entry = 0;
+        if (fault == 2) second_entry &= ~PTE_USER;
+        if (fault == 3) {
+            const uint64_t mmio_pa = UINT64_C(0x880000000);
+            assert(skr_machine_map_mmio(machine, mmio_pa, PAGE, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
+                &calls, observe_stack_mmio_read, observe_stack_mmio_write) == SKR_MACHINE_OK);
+            second_entry = mmio_pa | STACK_LEAF;
+        }
+        write64(machine, leaf_address(STACK_VA1), second_entry);
+        uint8_t stack[sizeof fixture.stack]; memcpy(stack, fixture.stack, sizeof stack);
+        SkrX64SystemState state = initial_state(rip, rsp, cpl), before = state;
+        SkrX64RunResult result;
+        assert(run(&fixture, &state, 1, mode, &result) == (fault <= 2 ? SKR_X64_RUN_INTERRUPT_FAULT :
+            fault == 3 ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_EXECUTION_FAILED));
+        assert(!result.instructions && !result.mmio_accesses && !calls && state.rip == rip);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(!memcmp(stack, fixture.stack, sizeof stack));
+        assert(read_le(machine, leaf_address(STACK_VA0), 8) == (STACK_PA0 | STACK_LEAF));
+        assert(read_le(machine, leaf_address(STACK_VA1), 8) == second_entry);
+        if (fault <= 2) {
+            assert(state.cr2 == STACK_VA1 && result.mmu.linear_address == STACK_VA1);
+            assert(result.mmu.page_fault_error == ((cpl ? SKR_X64_MMU_PF_USER : 0) |
+                (fault == 2 ? SKR_X64_MMU_PF_PRESENT : 0)));
+        } else {
+            assert(result.memory_status == (fault == 3 ? SKR_MACHINE_NOT_RAM : SKR_MACHINE_RANGE));
+        }
+        write64(machine, leaf_address(STACK_VA1), STACK_PA1 | STACK_LEAF);
+        assert(skr_machine_write_le(machine, STACK_PA1, 4, target >> 32) == SKR_MACHINE_OK);
+        assert(skr_machine_write_le(machine, STACK_PA0 + PAGE - 4, 4, (uint32_t)target) == SKR_MACHINE_OK);
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == target && state.registers[4] == rsp + 8);
+        assert(state.registers[1] == before.registers[1] && state.rflags == before.rflags);
+    }
+}
+
+static void verify_rep_ret_prefix_boundaries(SkrX64RunMode mode) {
+    const uint8_t witness[] = {0xf3, 0xc3};
+    const SkrX64SystemInstruction decoded = skr_x64_decode_system(witness, sizeof witness, CODE_VA);
+    assert(decoded.opcode == SKR_X64_SYSTEM_RETURN_NEAR && decoded.length == 2);
+    assert(!decoded.repeat && !decoded.operand16 && !decoded.address32);
+    const SkrX64SystemInstruction short_code = skr_x64_decode_system(witness, 1, CODE_VA);
+    assert(short_code.incomplete && short_code.opcode == SKR_X64_SYSTEM_NONE);
+    const struct { uint8_t code[8]; size_t length; } refused[] = {
+        {{0xf2,0xc3},2}, {{0xf3,0xf3,0xc3},3}, {{0xf2,0xf3,0xc3},3}, {{0xf3,0xf2,0xc3},3},
+        {{0xf0,0xf3,0xc3},3}, {{0xf3,0xf0,0xc3},3}, {{0x66,0xf3,0xc3},3}, {{0xf3,0x66,0xc3},3},
+        {{0x67,0xf3,0xc3},3}, {{0xf3,0x67,0xc3},3}, {{0xf3,0x48,0xc3},3},
+        {{0xf3,0x64,0xc3},3}, {{0xf3,0x65,0xc3},3}, {{0xf3,0x3e,0xc3},3},
+        {{0xf3,0xc2,0,0},4}, {{0xf3,0xcb},2}, {{0xf3,0xcf},2}, {{0xf3,0xc9},2},
+        {{0xf3,0x50},2}, {{0xf3,0xff,0xd0},3}, {{0xf3,0xe8,0,0,0,0},6}, {{0xf3,0xf4},2}
+    };
+    for (unsigned i = 0; i < sizeof refused/sizeof refused[0]; ++i) {
+        Fixture fixture; init_fixture(&fixture);
+        memcpy(fixture.code, refused[i].code, refused[i].length);
+        SkrX64SystemState state = initial_state(CODE_VA, STACK_VA0 + 0x100, 3), before = state;
+        SkrX64RunResult result;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && !result.memory_width && !result.mmio_accesses);
+        assert(state.rip == before.rip && !memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(skr_x64_run_code(refused[i].code, refused[i].length, CODE_VA, CODE_VA, 1, mode,
+            &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+    }
+    Fixture fixture; init_fixture(&fixture);
+    const uint64_t rip = CODE_VA + PAGE - 1, rsp = STACK_VA1 + 0x100;
+    assert(skr_machine_map_ram(&fixture.machine, CODE_PA + PAGE - 1, (uint8_t *)witness, 1,
+        SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    write64(&fixture.machine, leaf_address(CODE_VA + PAGE), 0);
+    SkrX64SystemState state = initial_state(rip, rsp, 0), before = state;
+    SkrX64RunResult result;
+    assert(run_at(&fixture, rip, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    verify_unhandled_fault(&state, &result, rip, rsp, CODE_VA + PAGE, SKR_X64_MMU_PF_INSTRUCTION);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read_le(&fixture.machine, leaf_address(STACK_VA1), 8) == (STACK_PA1 | STACK_LEAF));
+}
+
+static void verify_application_ret_stays_terminal(SkrX64RunMode mode) {
+    const struct { uint8_t code[2]; size_t length; } forms[] = {{{0xc3},1}, {{0xf3,0xc3},2}};
+    for (unsigned i = 0; i < sizeof forms/sizeof forms[0]; ++i) {
+        SkrX64RunResult result;
+        assert(skr_x64_run_code(forms[i].code, forms[i].length, CODE_VA, CODE_VA, 1, mode, &result) == SKR_X64_RUN_OK);
+        assert(result.instructions == 1 && result.guest_pc == CODE_VA + forms[i].length);
+        assert(result.machine.registers[4] == 0);
+    }
 }
 
 static void verify_x87_environment(SkrX64RunMode mode) {
@@ -2477,6 +2637,9 @@ static void verify_address_override_relative_call(SkrX64RunMode mode) {
 }
 
 static void verify_stack(SkrX64RunMode mode) {
+    verify_rep_ret_witness(mode);
+    verify_rep_ret_stack(mode);
+    verify_rep_ret_prefix_boundaries(mode);
     verify_address_override_relative_call(mode);
     verify_x87_address32(mode);
     verify_x87_environment(mode);
@@ -2542,6 +2705,7 @@ int main(int argc, char **argv) {
     }
     assert(argc == 1);
     verify_stack(SKR_X64_RUN_REFERENCE);
+    puts("AMD64 REP RET witness, count/flags preservation and precise stack faults: PASS (USIR)");
     puts("AMD64 system -> USIR -> stack transfers, MOVS and precise faults: PASS");
     puts("AMD64 system -> USIR -> POPFQ privilege and register JMP: PASS");
     puts("AMD64 system -> USIR -> indirect memory JMP and precise faults: PASS");
@@ -2556,6 +2720,7 @@ int main(int argc, char **argv) {
     puts("AMD64 system -> USIR -> STOS widths, restart and work quantum: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_stack(SKR_X64_RUN_NATIVE);
+        puts("AMD64 REP RET witness, count/flags preservation and precise stack faults: PASS (AArch64)");
         puts("AMD64 system -> AArch64 -> stack transfers, MOVS and precise faults: PASS");
         puts("AMD64 system -> AArch64 -> POPFQ privilege and register JMP: PASS");
         puts("AMD64 system -> AArch64 -> indirect memory JMP and precise faults: PASS");

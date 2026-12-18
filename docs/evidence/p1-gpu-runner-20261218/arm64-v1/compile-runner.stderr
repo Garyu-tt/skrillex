@@ -1,0 +1,13 @@
+tools/virgl/virtio_gpu_virgl.c:2:9: error: ‘_POSIX_C_SOURCE’ redefined [-Werror]
+    2 | #define _POSIX_C_SOURCE 200809L
+      |         ^~~~~~~~~~~~~~~
+In file included from /usr/aarch64-linux-gnu/include/bits/libc-header-start.h:33,
+                 from /usr/aarch64-linux-gnu/include/stdint.h:26,
+                 from /usr/lib/gcc-cross/aarch64-linux-gnu/15/include/stdint.h:11,
+                 from ./tests/x64_native_fixed_cache_config.h:6,
+                 from <command-line>:
+/usr/aarch64-linux-gnu/include/features.h:319:10: note: this is the location of the previous definition
+  319 | # define _POSIX_C_SOURCE        202405L
+      |          ^~~~~~~~~~~~~~~
+cc1: all warnings being treated as errors
+make: *** [Makefile:284: build/aarch64/ld16-fixed-replay-gpu-virgl] Error 1

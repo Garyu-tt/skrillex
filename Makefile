@@ -41,6 +41,10 @@ VIRTIO_GPU = source/virtio_gpu.c $(VIRTIO_MMIO)
 # Optional upstream renderer adapter; the portable device has no GL dependency.
 VIRGL_CPPFLAGS ?= $(shell pkg-config --cflags virglrenderer epoxy 2>/dev/null)
 VIRGL_LDLIBS ?= $(shell pkg-config --libs virglrenderer epoxy 2>/dev/null)
+VIRTIO_INPUT = source/virtio_input.c $(VIRTIO_MMIO)
+EVDEV_INPUT = tools/linux/evdev_input.c tools/linux/evdev_input.h $(VIRTIO_INPUT)
+LIBEVDEV_CFLAGS ?= $(shell pkg-config --cflags libevdev)
+LIBEVDEV_LIBS ?= $(shell pkg-config --libs libevdev)
 X64_MMU = source/x64_mmu.c $(MACHINE)
 X64_LAPIC = source/x64_lapic.c
 X64_PCI_CONFIG = source/x64_pci_config.c
@@ -69,6 +73,10 @@ X64_NATIVE_BORROWED_FREESTANDING_FLAGS = -U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 \
 	-fno-stack-protector -fno-unwind-tables -fno-asynchronous-unwind-tables \
 	-mgeneral-regs-only -mstrict-align -fno-tree-vectorize
 LINUX_BZIMAGE = source/linux_bzimage.c
+LINUX_KERNEL_ELF = source/linux_kernel_elf.c $(MACHINE)
+REPLAY_KERNEL_ZSTD = tools/linux/replay_kernel_zstd.c tools/linux/replay_kernel_zstd.h source/linux_direct_sha256.h $(LINUX_KERNEL_ELF)
+ZSTD_CFLAGS ?=
+ZSTD_LIBS ?= -lzstd
 LINUX_DIRECT_DEFINES = -DSKR_X64_CACHE_ENTRIES=0 -DSKR_X64_REFERENCE_BORROWED=1 \
 	-DSKR_X64_REFERENCE_ONLY=1 -DSKR_USIR_NO_HEAP=1 \
 	-DSKR_BLOCK_CACHE_NO_HEAP=1
@@ -92,14 +100,25 @@ AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed 
 
 EXODUS_TESTS = exodus-alu-matrix exodus-cmpxchg exodus-muldiv exodus-shift-matrix \
                exodus-double-shift exodus-exchange replay-disk x64-rtc
-HOST_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
-AARCH64_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
-HOST_TESTS += virtio-mmio-endpoint
-AARCH64_TESTS += virtio-mmio-endpoint
-HOST_TESTS += virtio-gpu
-AARCH64_TESTS += virtio-gpu
+HOST_TESTS += x64-carry $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
+AARCH64_TESTS += x64-carry $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
+HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service virtio-gpu
+AARCH64_TESTS += virtio-mmio-endpoint virtio-net virtio-gpu
+HOST_TESTS += linux-kernel-elf
+AARCH64_TESTS += linux-kernel-elf
+VIRTIO_NET = source/virtio_net.c $(VIRTIO_MMIO)
+REPLAY_NET = tools/linux/replay_net.c tools/linux/replay_net.h $(VIRTIO_NET)
+REPLAY_GPU = tools/linux/replay_gpu.c tools/linux/replay_gpu.h tools/virgl/egl_device.c \
+	tools/virgl/egl_device.h tools/virgl/virtio_gpu_virgl.c tools/virgl/virtio_gpu_virgl.h \
+	tools/linux/replay_host_output.h $(VIRTIO_GPU)
+REPLAY_INPUT = tools/linux/replay_input.c tools/linux/replay_input.h $(EVDEV_INPUT)
+PKG_CONFIG ?= pkg-config
+SLIRP_CFLAGS ?= $(shell $(PKG_CONFIG) --cflags slirp)
+SLIRP_LIBS ?= $(shell $(PKG_CONFIG) --libs slirp)
+HOST_TESTS += virtio-input
+AARCH64_TESTS += virtio-input
 REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
-REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
+REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h tools/linux/replay_input.h tools/linux/evdev_input.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
 
 .PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
@@ -228,6 +247,99 @@ LD16_FIXED = tests/x64_native_fixed_cache_arena.c tests/x64_native_fixed_cache_c
 $(BUILD_DIR)/ld16-reference: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+# Optional native decompression; default targets have no Zstd dependency.
+$(BUILD_DIR)/ld16-reference-kernel-zstd: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_KERNEL_ZSTD) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(ZSTD_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_KERNEL_ZSTD $(filter %.c,$^) $(LDFLAGS) $(ZSTD_LIBS) -o "$@"
+
+$(BUILD_DIR)/linux-kernel-elf: tests/linux_kernel_elf_regression.c $(LINUX_KERNEL_ELF) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/linux-kernel-elf: tests/linux_kernel_elf_regression.c $(LINUX_KERNEL_ELF) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+.PHONY: check-kernel-zstd
+check-kernel-zstd: $(BUILD_DIR)/linux-kernel-elf $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-reference-kernel-zstd
+	"$(BUILD_DIR)/linux-kernel-elf"
+	$(PYTHON) -B tests/linux_kernel_zstd_cli.py "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/ld16-reference-kernel-zstd"
+
+# Optional hosted adapter. Normal/S27 targets do not link libslirp or open sockets.
+$(BUILD_DIR)/ld16-reference-net-user: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_NET) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_NET_USER $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) -o "$@"
+
+# Native graphics is opt-in. The accepted static runner keeps no EGL/VirGL dependency.
+$(BUILD_DIR)/ld16-reference-gpu-virgl: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_GPU) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_GPU_VIRGL $(filter %.c,$^) $(LDFLAGS) $(VIRGL_LDLIBS) -o "$@"
+
+# Link-time host owner is optional; this fixture exercises refusal/cleanup only.
+$(BUILD_DIR)/ld16-reference-output-test: tools/linux/replay.c tests/replay_host_output_fixture.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_GPU) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_GPU_VIRGL -DSKR_REPLAY_HOST_OUTPUT $(filter %.c,$^) $(LDFLAGS) $(VIRGL_LDLIBS) -o "$@"
+
+.PHONY: check-replay-host-output
+check-replay-host-output: $(BUILD_DIR)/linux-replay $(BUILD_DIR)/ld16-reference-output-test
+	$(PYTHON) -B tests/linux_replay_host_output_cli.py "$(BUILD_DIR)/linux-replay" "$(BUILD_DIR)/ld16-reference-output-test"
+
+$(BUILD_DIR)/ld16-reference-net-gpu: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_NET) $(REPLAY_GPU) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_NET_USER -DSKR_REPLAY_GPU_VIRGL $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) $(VIRGL_LDLIBS) -o "$@"
+
+# Explicit native input paths only; all normal/S27 targets remain independent of libevdev.
+$(BUILD_DIR)/ld16-reference-input-evdev: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_INPUT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(LIBEVDEV_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_INPUT_EVDEV $(filter %.c,$^) $(LDFLAGS) $(LIBEVDEV_LIBS) -o "$@"
+
+$(BUILD_DIR)/ld16-reference-net-gpu-input: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_NET) $(REPLAY_GPU) $(REPLAY_INPUT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(VIRGL_CPPFLAGS) $(LIBEVDEV_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_NET_USER -DSKR_REPLAY_GPU_VIRGL -DSKR_REPLAY_INPUT_EVDEV $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) $(VIRGL_LDLIBS) $(LIBEVDEV_LIBS) -o "$@"
+
+$(BUILD_DIR)/replay-input: tests/replay_input.c tests/replay_input_fixture.c tests/replay_input_fixture.h $(REPLAY_INPUT) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(LIBEVDEV_CFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) \
+		-Wl,--wrap=open,--wrap=poll,--wrap=libevdev_new_from_fd,--wrap=libevdev_next_event $(LIBEVDEV_LIBS) -o "$@"
+
+$(BUILD_DIR)/aarch64/replay-input: tests/replay_input.c tests/replay_input_fixture.c tests/replay_input_fixture.h $(REPLAY_INPUT) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(LIBEVDEV_CFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) \
+		-Wl,--wrap=open,--wrap=poll,--wrap=libevdev_new_from_fd,--wrap=libevdev_next_event $(LIBEVDEV_LIBS) -o "$@"
+
+# CLI fixture replaces only native fd/event boundaries, never a production target.
+$(BUILD_DIR)/ld16-reference-input-test: tools/linux/replay.c tests/replay_input_fixture.c tests/replay_input_fixture.h tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_INPUT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(LIBEVDEV_CFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_INPUT_EVDEV $(filter %.c,$^) $(LDFLAGS) \
+		-Wl,--wrap=open,--wrap=poll,--wrap=libevdev_new_from_fd,--wrap=libevdev_next_event $(LIBEVDEV_LIBS) -o "$@"
+
+.PHONY: check-input-evdev
+check-input-evdev: $(BUILD_DIR)/replay-input $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-reference-input-evdev $(BUILD_DIR)/ld16-reference-input-test
+	"$(BUILD_DIR)/replay-input"
+	$(PYTHON) -B tests/linux_replay_input_cli.py "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/ld16-reference-input-evdev" "$(BUILD_DIR)/ld16-reference-input-test"
+
+$(BUILD_DIR)/replay-gpu: tests/replay_gpu.c $(REPLAY_GPU) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) $(VIRGL_LDLIBS) -o "$@"
+
+$(BUILD_DIR)/virtio-gpu-presenter: tests/virtio_gpu_presenter.c tests/virtio_gpu_fixture.h $(REPLAY_GPU) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) $(VIRGL_LDLIBS) -o "$@"
+
+.PHONY: check-gpu-presenter
+check-gpu-presenter: $(BUILD_DIR)/virtio-gpu-presenter
+	"$(BUILD_DIR)/virtio-gpu-presenter" --software-test
+	"$(BUILD_DIR)/virtio-gpu-presenter" --software-test --gles
+
+.PHONY: check-gpu-virgl
+check-gpu-virgl: $(BUILD_DIR)/replay-gpu $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-reference-gpu-virgl $(BUILD_DIR)/ld16-reference-net-gpu
+	"$(BUILD_DIR)/replay-gpu" --software-test
+	"$(BUILD_DIR)/replay-gpu" --software-test --gles
+	$(PYTHON) -B tests/linux_replay_gpu_cli.py "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/ld16-reference-gpu-virgl" "$(BUILD_DIR)/ld16-reference-net-gpu"
+
+$(BUILD_DIR)/replay-net: tests/replay_net.c $(REPLAY_NET) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) -o "$@"
+
+$(BUILD_DIR)/replay-net-sigpipe: tests/replay_net_sigpipe.c tests/replay_net.c $(REPLAY_NET) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/replay_net.c,$(filter %.c,$^)) $(LDFLAGS) $(SLIRP_LIBS) \
+		-Wl,--wrap=slirp_new,--wrap=slirp_input,--wrap=slirp_pollfds_poll,--wrap=slirp_cleanup -o "$@"
+
+$(BUILD_DIR)/replay-service: tests/replay_service.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+.PHONY: check-net-user
+check-net-user: $(BUILD_DIR)/replay-net $(BUILD_DIR)/replay-net-sigpipe $(BUILD_DIR)/replay-service $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-reference-net-user
+	"$(BUILD_DIR)/replay-net"
+	"$(BUILD_DIR)/replay-net-sigpipe"
+	"$(BUILD_DIR)/replay-service"
+	$(PYTHON) -B tests/linux_replay_net_cli.py "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/ld16-reference-net-user"
+
 $(BUILD_DIR)/ld16-host-measure: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_LD16_HOST_MEASURE $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
@@ -238,6 +350,26 @@ check-linux-direct16-measure: $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-host
 $(BUILD_DIR)/aarch64/ld16-fixed-replay: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static \
 		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
+
+$(BUILD_DIR)/aarch64/ld16-fixed-replay-net-user: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(REPLAY_NET) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_REPLAY_NET_USER \
+		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections $(SLIRP_LIBS) -o "$@"
+
+$(BUILD_DIR)/aarch64/ld16-fixed-replay-gpu-virgl: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(REPLAY_GPU) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_REPLAY_GPU_VIRGL \
+		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections $(VIRGL_LDLIBS) -o "$@"
+
+$(BUILD_DIR)/aarch64/ld16-fixed-replay-net-gpu: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(REPLAY_NET) $(REPLAY_GPU) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_REPLAY_NET_USER -DSKR_REPLAY_GPU_VIRGL \
+		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections $(SLIRP_LIBS) $(VIRGL_LDLIBS) -o "$@"
+
+$(BUILD_DIR)/aarch64/ld16-fixed-replay-input-evdev: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(REPLAY_INPUT) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(LIBEVDEV_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_REPLAY_INPUT_EVDEV \
+		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections $(LIBEVDEV_LIBS) -o "$@"
+
+$(BUILD_DIR)/aarch64/ld16-fixed-replay-net-gpu-input: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(REPLAY_NET) $(REPLAY_GPU) $(REPLAY_INPUT) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(VIRGL_CPPFLAGS) $(LIBEVDEV_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_REPLAY_NET_USER -DSKR_REPLAY_GPU_VIRGL -DSKR_REPLAY_INPUT_EVDEV \
+		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections $(SLIRP_LIBS) $(VIRGL_LDLIBS) $(LIBEVDEV_LIBS) -o "$@"
 
 LD16_SESSION = tests/ld16_native_session.c tools/exoboot/linux_direct16_session.c source/linux_direct_sha256.h \
 		tools/exoboot/linux_direct_cache_mmu.h \
@@ -420,6 +552,12 @@ $(BUILD_DIR)/virtio-mmio-endpoint: tests/virtio_mmio_endpoint_regression.c $(VIR
 $(BUILD_DIR)/aarch64/virtio-mmio-endpoint: tests/virtio_mmio_endpoint_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/virtio-net: tests/virtio_net_regression.c $(VIRTIO_NET) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/virtio-net: tests/virtio_net_regression.c $(VIRTIO_NET) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/virtio-gpu: tests/virtio_gpu_regression.c tests/virtio_gpu_fixture.h $(VIRTIO_GPU) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
@@ -431,6 +569,17 @@ $(BUILD_DIR)/virtio-gpu-virgl-smoke: tests/virtio_gpu_virgl_smoke.c tests/virtio
 		tools/virgl/virtio_gpu_virgl.c tools/virgl/virtio_gpu_virgl.h $(VIRTIO_GPU) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) \
 		$(LDFLAGS) $(VIRGL_LDLIBS) -o "$@"
+
+# Optional Linux host adapter; the portable host/check targets need no libevdev.
+$(BUILD_DIR)/evdev-input: tests/evdev_input_regression.c $(EVDEV_INPUT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(LIBEVDEV_CFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) \
+		-Wl,--wrap=libevdev_new_from_fd,--wrap=libevdev_next_event $(LIBEVDEV_LIBS) -o "$@"
+
+$(BUILD_DIR)/virtio-input: tests/virtio_input_regression.c $(VIRTIO_INPUT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/virtio-input: tests/virtio_input_regression.c $(VIRTIO_INPUT) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -455,6 +604,12 @@ $(BUILD_DIR)/x64-uart16550: tests/x64_uart16550_regression.c $(X64_UART) $(HEADE
 
 $(BUILD_DIR)/x64-virtio-machine: tests/x64_virtio_machine_regression.c $(X64_TEST) $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-carry: tests/x64_carry_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-carry: tests/x64_carry_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-paged: tests/x64_paged_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"

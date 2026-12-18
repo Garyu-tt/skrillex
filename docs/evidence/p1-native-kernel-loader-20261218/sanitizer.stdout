@@ -1,0 +1,1 @@
+Kernel ELF: all four physical loads, exact entry, zero fill, bounds and atomic rejection PASS

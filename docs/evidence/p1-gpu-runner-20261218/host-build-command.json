@@ -1,0 +1,14 @@
+{
+  "cwd": "/workspace/scratch/a6a743c60dfe/skrillex-gpu-runner-p1",
+  "argv": [
+    "make",
+    "-j2",
+    "build/replay-gpu",
+    "build/ld16-reference-net-gpu",
+    "build/ld16-reference-net-user",
+    "VIRGL_CPPFLAGS=-I/workspace/scratch/a6a743c60dfe/virgl-probe/native-deps/usr/include -I/workspace/scratch/a6a743c60dfe/egl-probe-validation/include -I/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src",
+    "VIRGL_LDLIBS=-L/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -Wl,-rpath,/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -l:libvirglrenderer.so.1 -l:libepoxy.so.0",
+    "SLIRP_CFLAGS=-I/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/include/slirp",
+    "SLIRP_LIBS=/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib/libslirp.so.0"
+  ]
+}

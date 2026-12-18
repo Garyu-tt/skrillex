@@ -1,0 +1,197 @@
+{
+  "schema": 1,
+  "source_parent": "fd03f98b146999e80e2e01173c8e2aa7462e924c",
+  "source_files": {
+    "tools/linux/replay.c": {
+      "bytes": 26452,
+      "sha256": "eaa20afef65080b11a0aa1befe72d3a4ef7490f1e3ba4ea8282e1d2bdd7626ab"
+    },
+    "tools/linux/replay_gpu.c": {
+      "bytes": 4690,
+      "sha256": "3b17a18223932e23d10ffe80b9b027d5844a0116419baafecfeed74b323bda22"
+    },
+    "tools/linux/replay_gpu.h": {
+      "bytes": 1261,
+      "sha256": "102fdef2cb9bb7de1c6b6dc82f5fc973ff905d8f9b604962a7e796a644b642b6"
+    },
+    "tools/virgl/egl_device.c": {
+      "bytes": 9937,
+      "sha256": "3ba79fe9d7c2f4d514c5be864f91f36aacaf9fdd2b063725c3b40b628bf59fab"
+    },
+    "tools/virgl/egl_device.h": {
+      "bytes": 1349,
+      "sha256": "1e9c2993269f190456ff3d9afb120baa24a7dc51959e486e0f7439bd5298e848"
+    },
+    "Makefile": {
+      "bytes": 72143,
+      "sha256": "c93c34e6d1c931e116a7a275d631db50487869765969d3380a82c11705fc6aed"
+    },
+    "tests/replay_gpu.c": {
+      "bytes": 6584,
+      "sha256": "dccea182911d949ac2d93dd5b98f19a28c58a2cfa559387fff8d572c59fce643"
+    },
+    "tests/linux_replay_gpu_cli.py": {
+      "bytes": 4103,
+      "sha256": "45484db795626fcd94fe087fd4f460f25fe0df9f2f1844b3964b307ae2c85163"
+    }
+  },
+  "scope": "Host adapter controls using actual upstream virglrenderer with explicit software rendering.",
+  "software_controls": [
+    {
+      "name": "replay-gpu-gl",
+      "argv": [
+        "build/replay-gpu",
+        "--software-test"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "replay-gpu-gles",
+      "argv": [
+        "build/replay-gpu",
+        "--software-test",
+        "--gles"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "gpu-cli",
+      "argv": [
+        "python3",
+        "-B",
+        "tests/linux_replay_gpu_cli.py",
+        "build/ld16-reference",
+        "build/ld16-reference-gpu-virgl",
+        "build/ld16-reference-net-gpu"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "net-cli",
+      "argv": [
+        "python3",
+        "-B",
+        "tests/linux_replay_net_cli.py",
+        "build/ld16-reference",
+        "build/ld16-reference-net-user"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "unchanged-cli",
+      "argv": [
+        "python3",
+        "-B",
+        "tests/linux_replay_cli.py",
+        "build/ld16-reference"
+      ],
+      "exit_code": 0
+    }
+  ],
+  "native_renderer": "virglrenderer1.3.0 commit ca50e008863837e094747a69974dde3ae148aeaa",
+  "observed_software_renderer": "llvmpipe (LLVM19.1.7,256 bits), Mesa25.0.7",
+  "per_api_adapter_witness": {
+    "control_commands": 8,
+    "renderer_fences": 5,
+    "texture_bytes_read_back": 16384,
+    "contexts_created": 5,
+    "contexts_destroyed": 5,
+    "copied_from_guest_bytes": 49152,
+    "copied_to_guest_bytes": 49152,
+    "scanouts_connected": 0
+  },
+  "sanitizers": {
+    "address": true,
+    "undefined_behavior": true,
+    "leaks": false
+  },
+  "claims": {
+    "unchanged_cli": true,
+    "network_cli": true,
+    "standard_mmio_pic_wiring": true,
+    "actual_upstream_software_rendering": true,
+    "original_guest_kernel_boot": false,
+    "original_guest_virtio_gpu_module": false,
+    "hardware_acceleration_for_this_runner": false,
+    "physical_presentation": false,
+    "kde": false
+  },
+  "evidence_files": {
+    "gpu-cli.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "gpu-cli.stdout": {
+      "bytes": 118,
+      "sha256": "fdcc8b4f28e47c501a4ebb12727fc4cbcb4be8cccb92fbb70ca705bcbddbef7a"
+    },
+    "host-build-command.json": {
+      "bytes": 985,
+      "sha256": "73df0a4c9546e57757a3c2041278565058f25d3544db509ccb69bd0d6b539e21"
+    },
+    "host-build.log": {
+      "bytes": 3768,
+      "sha256": "0a68303bb743b7f3c27c22cf4c55028190534e3b6365dd6b85069f41524aaa99"
+    },
+    "host-test-commands.json": {
+      "bytes": 1249,
+      "sha256": "88b1ef41a7dc590672b9eb82051e6036ed19138a14b456f8622c4c31140c611e"
+    },
+    "independent-runner-review.json": {
+      "bytes": 1618,
+      "sha256": "48aaeceb9f85a27ae382ab6fa19a24ab0adbd3d6ec5714e46c98dcc8b9a4283f"
+    },
+    "initial-build.log": {
+      "bytes": 2430,
+      "sha256": "4f32581ea0c782d45cd6506ab36c37f0771a257a78c3d5d9d243c0cbab45d75f"
+    },
+    "net-cli.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "net-cli.stdout": {
+      "bytes": 107,
+      "sha256": "29389799db144cec883e6dd60ed27973bc1e37a10862c9cc735981ce1ccda60b"
+    },
+    "replay-gpu-gl.stderr": {
+      "bytes": 5264,
+      "sha256": "82fbf9e73a73b48aada853e943bbc88e5345fc6340d28e995d7f24f82fa7379e"
+    },
+    "replay-gpu-gl.stdout": {
+      "bytes": 129,
+      "sha256": "e8e26bcc14916c3b983c1c13445bc09203502f6710ab99875bac83af6a8f94a2"
+    },
+    "replay-gpu-gles.stderr": {
+      "bytes": 6752,
+      "sha256": "1062d79611286fded5c2e627eb9976b602b5674913edccd04f96c8a7c5d28846"
+    },
+    "replay-gpu-gles.stdout": {
+      "bytes": 129,
+      "sha256": "e8e26bcc14916c3b983c1c13445bc09203502f6710ab99875bac83af6a8f94a2"
+    },
+    "sanitizer-build.log": {
+      "bytes": 981,
+      "sha256": "fb21aaee02aa22ccabe286911e3a14367ab9e0597c2e983e1308d3d28e72edc2"
+    },
+    "sanitizer-command.json": {
+      "bytes": 1210,
+      "sha256": "fbd79ce282523050459f8cf6ec6ee8d3c1d85c64a788f8800d50c6588f0175e1"
+    },
+    "sanitizer.stderr": {
+      "bytes": 5264,
+      "sha256": "82fbf9e73a73b48aada853e943bbc88e5345fc6340d28e995d7f24f82fa7379e"
+    },
+    "sanitizer.stdout": {
+      "bytes": 129,
+      "sha256": "e8e26bcc14916c3b983c1c13445bc09203502f6710ab99875bac83af6a8f94a2"
+    },
+    "unchanged-cli.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "unchanged-cli.stdout": {
+      "bytes": 84,
+      "sha256": "120172acc9e72fa6e3dfa21fd33ce2a7ce6614d902735fd388142ade51fb9521"
+    }
+  }
+}

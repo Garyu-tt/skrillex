@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "make",
+    "-j2",
+    "build/virtio-gpu-presenter",
+    "build/replay-gpu",
+    "build/virtio-gpu",
+    "VIRGL_CPPFLAGS=-I/workspace/scratch/a6a743c60dfe/virgl-probe/native-deps/usr/include -I/workspace/scratch/a6a743c60dfe/egl-probe-validation/include -I/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src",
+    "VIRGL_LDLIBS=-L/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -Wl,-rpath,/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -l:libvirglrenderer.so.1 -l:libepoxy.so.0"
+  ],
+  "cwd": "/workspace/scratch/a6a743c60dfe/skrillex-gpu-presenter-p1",
+  "exit_code": 0,
+  "seconds": 2.9656093480007257
+}

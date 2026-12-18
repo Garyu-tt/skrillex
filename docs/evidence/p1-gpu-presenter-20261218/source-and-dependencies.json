@@ -1,0 +1,83 @@
+{
+  "source_commit": "a9993cf5150faaa3924141c68c3304498aa3281a",
+  "source_tree": "c3a676103730eed5799446ce8b646a1b328497fc",
+  "source_files": {
+    "Makefile": {
+      "bytes": 73016,
+      "sha256": "0a41b8337b4bfc30b414f00659f0595acd9ebbd5d4d5bbbd751c07c2d5fefa32"
+    },
+    "docs/virtio-gpu-presenter.md": {
+      "bytes": 9215,
+      "sha256": "d6a53e82604dd77a6c220d8a352b327965409bd17e898d931b2caaecaeb9c1aa"
+    },
+    "docs/virtio-gpu.md": {
+      "bytes": 14636,
+      "sha256": "3fe2c74b0239ef52b17d00354e5ba80a64da444ee7df0ba0fdaf84aabe5eefb6"
+    },
+    "tests/virtio_gpu_presenter.c": {
+      "bytes": 17709,
+      "sha256": "329cfb9789e2d3b1dcba5f02d8d0b20e90abfcd6ed0c8dcc27058e0c22e848bb"
+    },
+    "tools/linux/replay_gpu.c": {
+      "bytes": 6111,
+      "sha256": "d46f573dfa7da32b2a8e5d29465c70220ed0b9d6a0b7d709b080bfcff28dbe0b"
+    },
+    "tools/linux/replay_gpu.h": {
+      "bytes": 1981,
+      "sha256": "42a19114eb0db9000792d66a809df77bbb96c32fb1d80def262ad7c1661ec55d"
+    },
+    "tools/virgl/egl_device.c": {
+      "bytes": 12331,
+      "sha256": "2936030427c07334fbbe22cd42667192343e0e72416c4e21a338895cc484c5df"
+    },
+    "tools/virgl/egl_device.h": {
+      "bytes": 1882,
+      "sha256": "f85cd68bb2e2764e137d4b4ab95f71369b35c9e1bebb8aef48baf2f9d942de70"
+    },
+    "tools/virgl/virtio_gpu_virgl.c": {
+      "bytes": 16813,
+      "sha256": "33d595f994ac8fed4f41f8bc0cea1c3aeb1dcc70899dc9cf001eef801b095225"
+    },
+    "tools/virgl/virtio_gpu_virgl.h": {
+      "bytes": 3970,
+      "sha256": "54899105e9e46aee1e23d565ced0c72931e9d201eeef88b341bb8d9a02300605"
+    }
+  },
+  "dependencies": {
+    "virglrenderer": {
+      "path": "/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src/libvirglrenderer.so.1.11.0",
+      "bytes": 693224,
+      "sha256": "4f04de4a5ea194d99ad1f2031ad0088931cc29fc3be991e0890757fe0edd5ac3"
+    },
+    "epoxy": {
+      "path": "/usr/lib/x86_64-linux-gnu/libepoxy.so.0.0.0",
+      "bytes": 1246808,
+      "sha256": "508c6214d08b997e0509e74b568f1e66f574951105cb11e59d12ed74a4239f13"
+    },
+    "src/vrend/vrend_formats.c": {
+      "path": "/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src/vrend/vrend_formats.c",
+      "bytes": 43802,
+      "sha256": "1b4b48526638b7b16293e7eb552b6d6cbdea44d551358bdc02f17c99b1d86844"
+    },
+    "src/vrend/vrend_renderer.c": {
+      "path": "/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src/vrend/vrend_renderer.c",
+      "bytes": 495473,
+      "sha256": "be7e5c63fb501cb77bd5b2c13c332f8b93c49fd04d207f17d434932c237f4ea3"
+    },
+    "src/virglrenderer.h": {
+      "path": "/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src/virglrenderer.h",
+      "bytes": 19876,
+      "sha256": "0b39479c6dbad50d0b94adbd681e124d3c1a77cb0560309ed493241644730cf8"
+    }
+  },
+  "compiler_identity_sha256": "78fc11ae2c3ff7c235eb18ed90989d18f6cc864fb27027f839368cd0888deebc",
+  "test_binary": {
+    "path": "build/virtio-gpu-presenter",
+    "bytes": 96688,
+    "sha256": "f63075e17de4a2a7b4b31d93c825b737aee1b258a827aefa8359c136edd81a7e"
+  },
+  "all_recorded_raw_hashes_reverified": true,
+  "upstream_modified": false,
+  "guest_modified": false,
+  "physical_actions": false
+}

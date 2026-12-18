@@ -1,0 +1,154 @@
+{
+  "schema": "p1-gpu-runner-arm64-v2",
+  "source_commit": "1b58c1f8b9fddc7788fc70e57dc2c4430202cf88",
+  "source_tree": "5add96ab44144a9a1a7e4c7669df08044d744bd6",
+  "source_bundle_sha256": "21c4ecb8785ae19b1e55088fafe4326c4ce941c6c4d56b915242acb3376ba36a",
+  "clc_bundle_sha256": "68228b1f867ea1bbcd1bb66236341751caf26f4f554acd3a19e2583c292027e4",
+  "compiler_sha256": "50d0961827e521a7c06d7794d4b15282559a117d365a149aaca5726917ab1603",
+  "native_clc_control": {
+    "source_commit": "675a57c66387e209f2a2d90806f9c6674ee8e06e",
+    "cpu_source_commit": "2fce4f3071c74c81120d714a4cbe41726c334257",
+    "binary_sha256": "4ea101abe1b37f42fd8e98b9582e5523dd32bcd865a04ab00c4521081192f4e8",
+    "exit_code": 0,
+    "stdout": "AMD64 CLC kernel witness, 16384 flag states, CPL0/3, ADC carry and fetch/prefix boundaries: PASS (USIR)\nAMD64 CLC kernel witness, preserved flags, ADC carry and fetch/prefix boundaries: PASS (AArch64)\n",
+    "stderr": "",
+    "scope": "qemu-aarch64 cortex-a57 native/reference carry regression; no physical action"
+  },
+  "posix_fix_bundle_sha256": "3c9bf23c3cfbbf97506326886f4d0d0a73a00f1ef729153e17e0300768a79043",
+  "base_egl_manifest_sha256": "291a18b933acdbf02c42d598e1116c8f2f7517a5ea991c2b887efe6048850c9d",
+  "base_virgl_manifest_sha256": "b3a19ac28524ccdde20dd3fbfa3cc38fdc159139179967923ae0306074ba1f87",
+  "inputs": [
+    [
+      "p1-cpu-a6a743/source-v2.bundle",
+      "2749c41f6b927a0b946730044076806147e5684d9b740534e027ee61006507eb"
+    ],
+    [
+      "p1-movhlps-a6a743/source.bundle",
+      "cfe9fe142400d7b755b5ca95a9684c0022ea0b9b6a22596e05ce1a8af53496cf"
+    ],
+    [
+      "p1-alpine-vector-a6a743/source.bundle",
+      "3061583c28d4ec4c48c733dc42e57375601ee1812a3feff8df34c6f4c540f7cb"
+    ],
+    [
+      "p1-alpine-movd-a6a743/source.bundle",
+      "7df64f769e403e829a2b1f000eefd1f988e534a1640de2c7c542ed0dd4ba3e76"
+    ],
+    [
+      "p1-alpine-rep-ret-a6a743/source.bundle",
+      "204e7bd38d86db1dc3b3db045dd1f7d92aa52158ec13f1ac1e3f427bc5d9188d"
+    ],
+    [
+      "p1-alpine-movaps-a6a743/source.bundle",
+      "fe00006536e7442ebbeb63f5a2251295d5eddfb44559250d65b4cfe1e9318fab"
+    ],
+    [
+      "p1-gpu-runner-20261218-v1/source.bundle",
+      "21c4ecb8785ae19b1e55088fafe4326c4ce941c6c4d56b915242acb3376ba36a"
+    ],
+    [
+      "p1-gpu-runner-20261218-v1/clc.bundle",
+      "68228b1f867ea1bbcd1bb66236341751caf26f4f554acd3a19e2583c292027e4"
+    ],
+    [
+      "p1-gpu-runner-20261218-v2/posix.bundle",
+      "3c9bf23c3cfbbf97506326886f4d0d0a73a00f1ef729153e17e0300768a79043"
+    ]
+  ],
+  "original_checkout_unchanged": true,
+  "original_checkout": "366337e59c799df2ec7b2c2d0fc3b1fbcde3dc68",
+  "upstream_modified": false,
+  "guest_modified": false,
+  "physical_execution": false,
+  "controls_scope": "ARM64 private-loader startup and a synthetic x86 serial stub under qemu-aarch64; no EGL device/GPU or Linux boot claim.",
+  "commands": [
+    {
+      "name": "compile-runner",
+      "argv": [
+        "make",
+        "-j2",
+        "build/aarch64/ld16-fixed-replay-gpu-virgl",
+        "CROSS_CC=/usr/bin/aarch64-linux-gnu-gcc",
+        "VIRGL_CPPFLAGS=-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/dependencies/usr/include -I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/include -I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/source/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/build/src",
+        "VIRGL_LDLIBS=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib/libvirglrenderer.so.1 /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib/libepoxy.so.0 -Wl,-rpath-link,/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib -Wl,-rpath-link,/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "0b7a7ec1e9271c84694a9503ea007f27d7b4863775dbc855a9f2e284d0cbcfc0",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "qemu-loader-startup",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib/ld-linux-aarch64.so.1",
+        "--inhibit-cache",
+        "--library-path",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib:/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v2/out/ld16-fixed-replay-gpu-virgl",
+        "--invalid-option"
+      ],
+      "exit_code": 2,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "496733fbaa5a1317fbd455d5c082e7191ce364eff9623f8d18eafbaa5fb06338"
+    },
+    {
+      "name": "qemu-native-serial-control",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib/ld-linux-aarch64.so.1",
+        "--inhibit-cache",
+        "--library-path",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib:/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v2/out/ld16-fixed-replay-gpu-virgl",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v2/synthetic-bzImage",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v2/synthetic-initrd",
+        "32",
+        "1000",
+        "native"
+      ],
+      "exit_code": 3,
+      "stdout_sha256": "7c56375e672da7a48cfdfe08839a6fd515d444bc57ddffc2e9d5f0d3ccba5223",
+      "stderr_sha256": "cbf5bb5288c1cb916a8fb732640327b9cecbd059db4b08d261496cd9d12c60e7"
+    },
+    {
+      "name": "readelf-header",
+      "argv": [
+        "aarch64-linux-gnu-readelf",
+        "-h",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v2/out/ld16-fixed-replay-gpu-virgl"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "921d332de078e5c00e2c10e835217428b6a5792c4490a7a3ec19133e03068f3d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "readelf-dynamic",
+      "argv": [
+        "aarch64-linux-gnu-readelf",
+        "-d",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v2/out/ld16-fixed-replay-gpu-virgl"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "42ecc7029fba5a582c8eaf90f7a2da45260826bc994c94ba61849cb250bc728d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "files": {
+    "build_gpu_runner_arm64_v2.py": {
+      "bytes": 8934,
+      "sha256": "bcaf375ac218e4a7f8003f1e44e9ac8d2724e52c26fff772f529c8fc4a763579"
+    },
+    "ld16-fixed-replay-gpu-virgl": {
+      "bytes": 295480,
+      "sha256": "8fdac27db7d492d185390926f2708e7e344c9754efcf38bdfb91c1f093167ae9"
+    },
+    "run-gpu-replay.sh": {
+      "bytes": 543,
+      "sha256": "7cdf3d4f82eabf8ca643749b95a4cc4c9b0fa74484df3109605be548f2177d88"
+    }
+  }
+}
