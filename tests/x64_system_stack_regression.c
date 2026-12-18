@@ -2346,6 +2346,37 @@ static void verify_rep_ret_prefix_boundaries(SkrX64RunMode mode) {
     assert(read_le(&fixture.machine, leaf_address(STACK_VA1), 8) == (STACK_PA1 | STACK_LEAF));
 }
 
+static void verify_rep_ret_split_fetch_retry(SkrX64RunMode mode) {
+    Fixture fixture; init_fixture(&fixture);
+    SkrMachine *machine = &fixture.machine;
+    const uint64_t rip = CODE_VA + PAGE - 1, rsp = STACK_VA1 + 0x100;
+    const uint64_t target = CODE_VA + TARGET, second_pa = CODE_PA + 2 * PAGE;
+    uint8_t prefix[] = {0xf3}, second[PAGE] = {0xc3};
+    assert(skr_machine_map_ram(machine, CODE_PA + PAGE - 1, prefix, sizeof prefix,
+        SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(machine, second_pa, second, sizeof second,
+        SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    const uint64_t second_leaf = second_pa | PTE_PRESENT | PTE_USER;
+    write64(machine, leaf_address(CODE_VA + PAGE), second_leaf | PTE_NX);
+    write64(machine, STACK_PA1 + 0x100, target);
+    SkrX64SystemState state = initial_state(rip, rsp, 0);
+    state.registers[1] = UINT64_MAX;
+    const SkrX64SystemState before = state;
+    SkrX64RunResult result;
+    assert(run_at(&fixture, rip, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    verify_unhandled_fault(&state, &result, rip, rsp, CODE_VA + PAGE,
+        SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_INSTRUCTION);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(read_le(machine, leaf_address(STACK_VA1), 8) == (STACK_PA1 | STACK_LEAF));
+    assert(read_le(machine, STACK_PA1 + 0x100, 8) == target);
+    write64(machine, leaf_address(CODE_VA + PAGE), second_leaf);
+    assert(run_at(&fixture, rip, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == target && state.registers[4] == rsp + 8);
+    assert(state.registers[1] == before.registers[1] && state.rflags == before.rflags);
+    assert(state.defined_flags == before.defined_flags && !result.mmio_accesses);
+    assert(read_le(machine, STACK_PA1 + 0x100, 8) == target);
+}
+
 static void verify_application_ret_stays_terminal(SkrX64RunMode mode) {
     const struct { uint8_t code[2]; size_t length; } forms[] = {{{0xc3},1}, {{0xf3,0xc3},2}};
     for (unsigned i = 0; i < sizeof forms/sizeof forms[0]; ++i) {
@@ -2640,6 +2671,7 @@ static void verify_stack(SkrX64RunMode mode) {
     verify_rep_ret_witness(mode);
     verify_rep_ret_stack(mode);
     verify_rep_ret_prefix_boundaries(mode);
+    verify_rep_ret_split_fetch_retry(mode);
     verify_address_override_relative_call(mode);
     verify_x87_address32(mode);
     verify_x87_environment(mode);
