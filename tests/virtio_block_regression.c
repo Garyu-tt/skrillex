@@ -327,7 +327,72 @@ static void check_u64_capacity(void) {
     assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == 1);
 }
 
+typedef struct ScatterWrite {
+    Fixture *fixture;
+    unsigned writes, flushes;
+    uint64_t offsets[2];
+    size_t lengths[2];
+} ScatterWrite;
+
+static size_t scatter_write_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    ScatterWrite *io = context;
+    assert(offset <= sizeof io->fixture->image && size <= sizeof io->fixture->image - offset);
+    memcpy(bytes, io->fixture->image + offset, size);
+    return size;
+}
+
+static size_t scatter_write(void *context, uint64_t offset, const uint8_t *bytes, size_t size) {
+    ScatterWrite *io = context;
+    assert(io->writes < 2 && offset <= sizeof io->fixture->image &&
+           size <= sizeof io->fixture->image - offset);
+    io->offsets[io->writes] = offset;
+    io->lengths[io->writes++] = size;
+    memcpy(io->fixture->image + offset, bytes, size);
+    return size;
+}
+
+static int scatter_flush(void *context) {
+    ScatterWrite *io = context;
+    ++io->flushes;
+    return 1;
+}
+
+/* Split header and payload at uneven byte boundaries, reject an out-of-range
+ * request without touching storage, then write exactly the final sector. */
+static void check_scatter_write_boundary(void) {
+    Fixture fixture;
+    setup(&fixture);
+    ScatterWrite io = {.fixture = &fixture};
+    SkrVirtioBlockIo backend = {.context = &io, .read = scatter_write_read,
+        .write = scatter_write, .flush = scatter_flush};
+    assert(skr_virtio_block_init_io(&fixture.block, backend, sizeof fixture.image));
+    for (size_t i = 0; i < SECTOR; ++i) fixture.write_source[i] = (uint8_t)(i * 29 + 7);
+    uint8_t before[sizeof fixture.image];
+    memcpy(before, fixture.image, sizeof before);
+    descriptor(&fixture, 2, WRITE_SOURCE, 17, NEXT, 3);
+    descriptor(&fixture, 3, WRITE_SOURCE + 17, SECTOR - 17, NEXT, 4);
+    descriptor(&fixture, 4, DATA_A, 1, WRITE, 0);
+    header(&fixture, 1, 3);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(fixture.data_a[0] == 1 && io.writes == 0 && io.flushes == 0);
+    assert(!memcmp(before, fixture.image, sizeof before));
+    assert(get(fixture.used + 2, 2) == 1 && get(fixture.used + 8, 4) == 1);
+    header(&fixture, 1, 2);
+    put(fixture.avail + 6, 2, 0);
+    put(fixture.avail + 2, 2, 2);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(io.writes == 2 && io.flushes == 1);
+    assert(io.offsets[0] == 2 * SECTOR && io.lengths[0] == 17);
+    assert(io.offsets[1] == 2 * SECTOR + 17 && io.lengths[1] == SECTOR - 17);
+    assert(!memcmp(before, fixture.image, 2 * SECTOR));
+    assert(!memcmp(fixture.write_source, fixture.image + 2 * SECTOR, SECTOR));
+    assert(fixture.data_a[0] == 0 && get(fixture.used + 2, 2) == 2 &&
+           get(fixture.used + 16, 4) == 1);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.writes == 2 && io.flushes == 1);
+}
+
 int main(void) {
+    check_scatter_write_boundary();
     check_u64_capacity();
     check_short_scatter_read();
     check_reads();
