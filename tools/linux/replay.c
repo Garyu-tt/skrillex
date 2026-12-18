@@ -348,6 +348,21 @@ int main(int argc, char **argv) {
     /* Read diagnostic bytes through the final guest page tables, without
        setting A/D bits or invoking MMIO. Never guess bytes from the file. */
     if (!accounting_fault && status == SKR_X64_RUN_UNSUPPORTED_GUEST) {
+        fprintf(stderr, "guest-flags rflags=%016" PRIx64
+                        " defined=%016" PRIx64 "\n",
+                state.rflags, state.defined_flags);
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        fprintf(stderr, "guest-fx initialized=%u mxcsr=%08" PRIx32 "\n",
+                state.fx.initialized, state.fx.mxcsr);
+        if (state.fx.initialized) {
+            for (unsigned reg = 0; reg < 16; ++reg) {
+                fprintf(stderr, "guest-xmm%u bytes=", reg);
+                for (unsigned byte = 0; byte < sizeof state.fx.xmm[reg]; ++byte)
+                    fprintf(stderr, "%02x", (unsigned)state.fx.xmm[reg][byte]);
+                fputc('\n', stderr);
+            }
+        }
+#endif
         SkrX64MmuConfig active = replay_paging(profile16);
         if (state.cr3_loaded) active.cr3 = state.cr3;
         if (state.cr4_loaded) active.cr4 = state.cr4;
