@@ -1,0 +1,21 @@
+{
+  "utc": "2026-12-18T05:02:08.037082+00:00",
+  "build_command": [
+    "make",
+    "BUILD_DIR=build/net-user-sanitize",
+    "CFLAGS=-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined",
+    "LDFLAGS=-fsanitize=address,undefined",
+    "SLIRP_CFLAGS=-Ibuild/net-user-deps/include/slirp",
+    "SLIRP_LIBS=/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib/libslirp.so.0",
+    "build/net-user-sanitize/replay-net"
+  ],
+  "build_exit": 0,
+  "leak_sanitizer": false,
+  "reason": "ptrace environment; address and undefined behavior checks enabled",
+  "run_command": [
+    "build/net-user-sanitize/replay-net"
+  ],
+  "run_exit": 0,
+  "stdout": "Real libslirp 4.8.0 via VirtIO: ARP, DHCP offer/ack, DNS/router options, bounded RX/drop: PASS\n",
+  "stderr": ""
+}

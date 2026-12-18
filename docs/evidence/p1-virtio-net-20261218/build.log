@@ -1,0 +1,1 @@
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic tests/virtio_net_regression.c source/virtio_net.c source/virtio_mmio.c source/virtio_block.c source/virtio_split.c source/machine.c  -o "build/virtio-net"

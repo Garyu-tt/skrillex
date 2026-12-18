@@ -1,0 +1,127 @@
+{
+  "start_utc": "2026-12-18T05:45:22.095761+00:00",
+  "source_commit": "0dbfcf2f0c9475414dfc48cfeec2b74e3ca37b65",
+  "steps": [
+    {
+      "command": [
+        "git",
+        "clone",
+        "--no-hardlinks",
+        "--no-checkout",
+        "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-clc-a6a743/source",
+        "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source"
+      ],
+      "cwd": null,
+      "exit_code": 0,
+      "seconds": 0.03286813315935433
+    },
+    {
+      "command": [
+        "git",
+        "fetch",
+        "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source.bundle",
+        "HEAD"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.041624487144872546
+    },
+    {
+      "command": [
+        "git",
+        "checkout",
+        "--detach",
+        "0dbfcf2f0c9475414dfc48cfeec2b74e3ca37b65"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.09167829295620322
+    },
+    {
+      "command": [
+        "git",
+        "rev-parse",
+        "HEAD^{tree}"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.0025987192057073116
+    },
+    {
+      "command": [
+        "git",
+        "status",
+        "--porcelain"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.049284772016108036
+    },
+    {
+      "command": [
+        "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/make",
+        "-j2",
+        "CC=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/bin/cc",
+        "SLIRP_CFLAGS=-I/srv/mirbi/memory/projects/p1-a6a743/net-user-deps-01/root/usr/include/slirp",
+        "SLIRP_LIBS=/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu/libslirp.so.0.4.0",
+        "LDFLAGS=-Wl,-rpath-link,/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu",
+        "build/ld16-reference-net-user",
+        "build/x64-system-sse-move",
+        "build/x64-system-sse-move-default"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source",
+      "exit_code": 0,
+      "seconds": 18.693419619929045
+    },
+    {
+      "command": [
+        "build/x64-system-sse-move"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.14911733800545335
+    },
+    {
+      "command": [
+        "build/x64-system-sse-move-default"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.0017876280471682549
+    },
+    {
+      "command": [
+        "git",
+        "status",
+        "--porcelain"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.04929513996466994
+    }
+  ],
+  "physical_execution": false,
+  "source_tree": "b3ef23239a077be05d33d4e5aaab23616cac87ac",
+  "build_environment": {
+    "LD_LIBRARY_PATH": "/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu:/home/mirbi/projects/noosphere-novm-r02/compat:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/lib/x86_64-linux-gnu"
+  },
+  "artifacts": [
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source/build/ld16-reference-net-user",
+      "bytes": 301384,
+      "sha256": "0960475dc2f6e5af0d0d8f3cb5e671ba02228835f2d6d3bcf2eaff1404b4dca4"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source/build/x64-system-sse-move",
+      "bytes": 348728,
+      "sha256": "bfedbdb101f5453ecc44d643d4d4844d1dd31348c0828bf87ac419842a8632bb"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-xorps-a6a743/source/build/x64-system-sse-move-default",
+      "bytes": 207520,
+      "sha256": "e20fbb90f974b8e11dc8c57d0c871132400b9d5b6324113aa574afd9191a3a40"
+    }
+  ],
+  "status": "BUILD_AND_CONTRACT_TESTS_PASS",
+  "end_utc": "2026-12-18T05:45:41.215656+00:00"
+}

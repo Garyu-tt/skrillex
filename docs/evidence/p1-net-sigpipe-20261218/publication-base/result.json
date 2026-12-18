@@ -1,0 +1,16 @@
+{
+  "source_commit": "850b035eee8c6cc1c4efdebc299995308685cf1f",
+  "source_tree": "5a0d2b6678c99b9370dd55f465d0d69c92a4821f",
+  "command": [
+    "make",
+    "-j2",
+    "SLIRP_CFLAGS=-I/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/include/slirp",
+    "SLIRP_LIBS=/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib/libslirp.so.0",
+    "check-net-user"
+  ],
+  "ld_library_path": "/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib",
+  "integration_source_commit": "76261bf5fa9e77d06c2331fbcda164aa18af7ae2",
+  "scope": "publication-base net-only source and original adapter/service/CLI tests; not guest integration replay",
+  "exit_code": 0,
+  "elapsed_seconds": 7.803302
+}

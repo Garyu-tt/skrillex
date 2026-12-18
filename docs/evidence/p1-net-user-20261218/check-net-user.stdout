@@ -1,0 +1,6 @@
+"build/replay-net"
+Real libslirp 4.8.0 via VirtIO: ARP, DHCP offer/ack, DNS/router options, bounded RX/drop: PASS
+"build/replay-service"
+Serialized host service: delayed IRQ resumes HLT, default unchanged, wait cap/error precise: PASS
+python3 -B tests/linux_replay_net_cli.py "build/ld16-reference" "build/ld16-reference-net-user"
+Replay opt-in libslirp wiring, three distinct MMIO devices, default/host UTC and duplicate rejection: PASS

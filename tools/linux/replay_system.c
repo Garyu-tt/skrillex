@@ -156,6 +156,10 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
         const uint64_t old_rip = state.rip, old_count = state.registers[1];
         const uint64_t start = old_rip >> 63 ? UINT64_C(0xffff800000000000) : 0;
         if (!canonical(old_rip)) break;
+        if (config->service && !config->service(config->service_context, 0)) {
+            ok = 0;
+            break;
+        }
         if (config->receive && !config->receive(&serial->uart, config->context)) {
             ok = 0;
             break;
@@ -184,8 +188,20 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
         }
         if (status == SKR_X64_RUN_HALTED) {
             const int room = calls < max_calls && total < budget;
-            if (!skr_linux_replay_clock_wake(&bus.clock, &state, room ? &idle : NULL))
+            const int external_wait = config->service && state.halted &&
+                !state.interrupt_shadow && (state.rflags & SKR_X64_INTERRUPT_RFLAGS_IF);
+            if (room && external_wait && !config->service(config->service_context, 1)) {
+                ok = 0;
                 break;
+            }
+            if (!skr_linux_replay_clock_wake(&bus.clock, &state, room ? &idle : NULL)) {
+                /* External sockets can become ready without a virtual timer.
+                 * Retry only an interruptible HLT, bounded by the existing
+                 * call ceiling. Do not invent retired instructions or ticks. */
+                if (external_wait && room) continue;
+                if (external_wait && !room) status = SKR_X64_RUN_BUDGET_EXHAUSTED;
+                break;
+            }
             if (room) continue;
             /* The CPU is halted, but only the replay cap prevented wakeup.
              * Preserve the architectural state and raw result for inspection. */

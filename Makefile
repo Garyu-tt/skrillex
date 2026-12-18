@@ -90,8 +90,13 @@ EXODUS_TESTS = exodus-alu-matrix exodus-cmpxchg exodus-muldiv exodus-shift-matri
                exodus-double-shift exodus-exchange replay-disk x64-rtc
 HOST_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
 AARCH64_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
-HOST_TESTS += virtio-mmio-endpoint
-AARCH64_TESTS += virtio-mmio-endpoint
+HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service
+AARCH64_TESTS += virtio-mmio-endpoint virtio-net
+VIRTIO_NET = source/virtio_net.c $(VIRTIO_MMIO)
+REPLAY_NET = tools/linux/replay_net.c tools/linux/replay_net.h $(VIRTIO_NET)
+PKG_CONFIG ?= pkg-config
+SLIRP_CFLAGS ?= $(shell $(PKG_CONFIG) --cflags slirp)
+SLIRP_LIBS ?= $(shell $(PKG_CONFIG) --libs slirp)
 REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
 REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
@@ -222,6 +227,27 @@ LD16_FIXED = tests/x64_native_fixed_cache_arena.c tests/x64_native_fixed_cache_c
 $(BUILD_DIR)/ld16-reference: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+# Optional hosted adapter. Normal/S27 targets do not link libslirp or open sockets.
+$(BUILD_DIR)/ld16-reference-net-user: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_NET) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_NET_USER $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) -o "$@"
+
+$(BUILD_DIR)/replay-net: tests/replay_net.c $(REPLAY_NET) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) -o "$@"
+
+$(BUILD_DIR)/replay-net-sigpipe: tests/replay_net_sigpipe.c tests/replay_net.c $(REPLAY_NET) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/replay_net.c,$(filter %.c,$^)) $(LDFLAGS) $(SLIRP_LIBS) \
+		-Wl,--wrap=slirp_new,--wrap=slirp_input,--wrap=slirp_pollfds_poll,--wrap=slirp_cleanup -o "$@"
+
+$(BUILD_DIR)/replay-service: tests/replay_service.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+.PHONY: check-net-user
+check-net-user: $(BUILD_DIR)/replay-net $(BUILD_DIR)/replay-net-sigpipe $(BUILD_DIR)/replay-service $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-reference-net-user
+	"$(BUILD_DIR)/replay-net"
+	"$(BUILD_DIR)/replay-net-sigpipe"
+	"$(BUILD_DIR)/replay-service"
+	$(PYTHON) -B tests/linux_replay_net_cli.py "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/ld16-reference-net-user"
+
 $(BUILD_DIR)/ld16-host-measure: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_LD16_HOST_MEASURE $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
@@ -232,6 +258,10 @@ check-linux-direct16-measure: $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-host
 $(BUILD_DIR)/aarch64/ld16-fixed-replay: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static \
 		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
+
+$(BUILD_DIR)/aarch64/ld16-fixed-replay-net-user: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(REPLAY_NET) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_REPLAY_NET_USER \
+		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections $(SLIRP_LIBS) -o "$@"
 
 LD16_SESSION = tests/ld16_native_session.c tools/exoboot/linux_direct16_session.c source/linux_direct_sha256.h \
 		tools/exoboot/linux_direct_cache_mmu.h \
@@ -412,6 +442,12 @@ $(BUILD_DIR)/virtio-mmio-endpoint: tests/virtio_mmio_endpoint_regression.c $(VIR
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/virtio-mmio-endpoint: tests/virtio_mmio_endpoint_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/virtio-net: tests/virtio_net_regression.c $(VIRTIO_NET) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/virtio-net: tests/virtio_net_regression.c $(VIRTIO_NET) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) | $(BUILD_DIR)

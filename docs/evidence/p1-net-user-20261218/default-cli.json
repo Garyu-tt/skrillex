@@ -1,0 +1,12 @@
+{
+  "utc": "2026-12-18T05:02:00.941123+00:00",
+  "command": [
+    "python3",
+    "-B",
+    "tests/linux_replay_cli.py",
+    "build/ld16-reference"
+  ],
+  "exit_code": 0,
+  "stdout": "Direct bzImage entry, boot_params, initrd, COM1, PIT, CMOS, HLT and rejection: PASS\n",
+  "stderr": ""
+}

@@ -1,0 +1,56 @@
+{
+  "purpose": "Rebased publication source atop common transport; excludes independent CPU fixes",
+  "start_utc": "2026-12-18T05:50:28.611555+00:00",
+  "source_commit": "bbc585ce4e679db375c9d38a1b29cf97093cc9d1",
+  "source_tree": "5d3ad81d5d72b62dd737dbb1b62a9aa2930d37a2",
+  "common_commit": "17bd457e4f3b3e551aa45a34fdacfdb94be5c4a2",
+  "physical_execution": false,
+  "guest_os_execution": false,
+  "steps": [
+    {
+      "argv": [
+        "make",
+        "-j2",
+        "build/virtio-net",
+        "check-net-user",
+        "SLIRP_CFLAGS=-I/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/include/slirp",
+        "SLIRP_LIBS=/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib/libslirp.so.0"
+      ],
+      "exit_code": 0,
+      "seconds": 12.723344
+    },
+    {
+      "argv": [
+        "build/virtio-net"
+      ],
+      "exit_code": 0,
+      "seconds": 0.001708
+    }
+  ],
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "libslirp_sha256": "12ee83fb069a5be30b9e450f69a5e07eec4861f2e9b574c46a4052f086c341f3",
+  "status": "PASS",
+  "end_utc": "2026-12-18T05:50:41.343866+00:00",
+  "artifacts": {
+    "virtio-net": {
+      "bytes": 53784,
+      "sha256": "6c610f9a7d2418120d47be13e25344724dc4ccbde1e7fe682fc944a20910eb0d"
+    },
+    "replay-service": {
+      "bytes": 261816,
+      "sha256": "3f041bd41098eeb2c103198495653e996f4e66636a1236670e586a491cbaf968"
+    },
+    "ld16-reference-net-user": {
+      "bytes": 301368,
+      "sha256": "e7130f39bd3a69e1dd565ce53d9381a9774c6e6b37047f11e26071cff9faf1c1"
+    },
+    "replay-net": {
+      "bytes": 50144,
+      "sha256": "8771ad601b1f3a21eab4189200e78212a751f263c39db0aa887fc3ac1b4370de"
+    },
+    "ld16-reference": {
+      "bytes": 291672,
+      "sha256": "91d810989e0549f0bf5af129ad367a14700aac5b2d970cf86fc7bea1ba0d57fe"
+    }
+  }
+}
