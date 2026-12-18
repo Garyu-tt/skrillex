@@ -21,11 +21,41 @@ static uint32_t get_le(const uint8_t *bytes, unsigned width) {
     return value;
 }
 
+/* Strict UTF-8 scalar values, with no embedded NUL. Length zero is valid. */
+static int valid_string(const uint8_t *bytes, size_t size) {
+    for (size_t i = 0; i < size;) {
+        uint8_t first = bytes[i++];
+        if (!first) return 0;
+        if (first < 0x80) continue;
+        unsigned remaining;
+        uint8_t low = 0x80, high = 0xbf;
+        if (first >= 0xc2 && first <= 0xdf) remaining = 1;
+        else if (first >= 0xe0 && first <= 0xef) {
+            remaining = 2;
+            if (first == 0xe0) low = 0xa0;
+            if (first == 0xed) high = 0x9f;
+        } else if (first >= 0xf0 && first <= 0xf4) {
+            remaining = 3;
+            if (first == 0xf0) low = 0x90;
+            if (first == 0xf4) high = 0x8f;
+        } else return 0;
+        if (remaining > size - i || bytes[i] < low || bytes[i] > high) return 0;
+        ++i;
+        while (--remaining) {
+            if (bytes[i] < 0x80 || bytes[i] > 0xbf) return 0;
+            ++i;
+        }
+    }
+    return 1;
+}
+
 int skr_virtio_input_init(SkrVirtioInput *device, const SkrVirtioInputInfo *info,
                           SkrVirtioInputIo io) {
     if (!device || !info || info->name_size > SKR_VIRTIO_INPUT_DATA_BYTES ||
         info->serial_size > SKR_VIRTIO_INPUT_DATA_BYTES ||
-        info->properties.size > SKR_VIRTIO_INPUT_DATA_BYTES)
+        info->properties.size > SKR_VIRTIO_INPUT_DATA_BYTES ||
+        !valid_string(info->name, info->name_size) ||
+        !valid_string(info->serial, info->serial_size))
         return 0;
     for (unsigned type = 0; type < SKR_VIRTIO_INPUT_EVENT_TYPES; ++type)
         if (info->events[type].size > SKR_VIRTIO_INPUT_DATA_BYTES) return 0;

@@ -1,0 +1,107 @@
+diff --git a/docs/virtio-mmio-endpoints.md b/docs/virtio-mmio-endpoints.md
+--- a/docs/virtio-mmio-endpoints.md
++++ b/docs/virtio-mmio-endpoints.md
+@@ -38,7 +38,9 @@ The current one-queue block and two-queue network/GPU layouts configure every
+ queue. Packed rings, indirect descriptors, EVENT_IDX and unsupported transport
+ features are not offered; mapping rejects unsupported transport bits 24 through
+ 41. In particular, [VirtIO 1.3 sections 4.2.5 and 6](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html)
+-reserve ADMIN_VQ (bit 41) for future MMIO use. Device features may
++reserve ADMIN_VQ (bit 41) for future MMIO use. Section 2.2 also reserves bits
++42 through 49 for future extensions; mapping rejects all eight before installing
++an MMIO region. Device features may
+ be optional. The block adapter still requires RO for immutable media and allows
+ the driver to decline FLUSH on writable media.
+ 
+diff --git a/include/skrillex/virtio_mmio.h b/include/skrillex/virtio_mmio.h
+--- a/include/skrillex/virtio_mmio.h
++++ b/include/skrillex/virtio_mmio.h
+@@ -73,7 +73,8 @@ typedef struct SkrVirtioMmio {
+ } SkrVirtioMmio;
+ 
+ /* Map a generic endpoint. Only direct split rings are offered: unsupported
+- * transport feature bits 24..41 (except VERSION_1) are rejected. Device config
++ * transport feature bits 24..41 (except VERSION_1) and reserved bits 42..49
++ * are rejected. Device config
+  * has up to 256 bytes with aligned 1/2/4-byte access; write_config is optional. */
+ SkrMachineStatus skr_virtio_mmio_map_device(
+     SkrVirtioMmio *device, SkrMachine *machine, uint64_t base,
+diff --git a/source/virtio_mmio.c b/source/virtio_mmio.c
+--- a/source/virtio_mmio.c
++++ b/source/virtio_mmio.c
+@@ -359,8 +359,9 @@ static int mmio_write(void *context, uint64_t offset, const uint8_t *bytes, size
+ SkrMachineStatus skr_virtio_mmio_map_device(
+     SkrVirtioMmio *device, SkrMachine *machine, uint64_t base,
+     SkrVirtioMmioEndpoint endpoint) {
++    /* VirtIO 1.3 section 2.2: bits 42..49 are reserved for future extensions. */
+     const uint64_t unsupported_transport =
+-        ((UINT64_C(1) << 42) - (UINT64_C(1) << 24)) & ~SKR_VIRTIO_MMIO_F_VERSION_1;
++        ((UINT64_C(1) << 50) - (UINT64_C(1) << 24)) & ~SKR_VIRTIO_MMIO_F_VERSION_1;
+     if (!device || !machine || device->machine || base % 4 || !endpoint.device_id ||
+         !endpoint.queue_count || endpoint.queue_count > SKR_VIRTIO_MMIO_MAX_QUEUES ||
+         endpoint.config_bytes > SKR_VIRTIO_MMIO_BYTES - REG_CONFIG ||
+diff --git a/tests/virtio_input_regression.c b/tests/virtio_input_regression.c
+--- a/tests/virtio_input_regression.c
++++ b/tests/virtio_input_regression.c
+@@ -354,12 +354,44 @@ static void feedback_retry_and_errors(void) {
+     assert(f.feedback_calls == 0 && f.input.status_events == 1);
+ }
+ 
++/* An empty eventq must not starve feedback, and a blocked statusq must
++ * not prevent input delivery. Both descriptor heads are consumed once. */
++static void independent_queue_progress(void) {
++    Fixture f; init(&f); start(&f);
++    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
++    memcpy(f.ram + DATA1, wire, sizeof wire);
++    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
++    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
++    offer(&f, 0, 1, 0); offer(&f, 1, 1, 0);
++    assert(skr_virtio_mmio_poll(&f.transport) == 1);
++    assert(used(&f, 0) == 0 && used(&f, 1) == 1);
++    assert(f.feedback_calls == 1 && f.feedback_accepted == 1);
++    assert(f.ram[DATA0] == 0xa5);
++    descriptor(&f, 1, 1, RAM_BASE + DATA1, 8, 0, 0);
++    offer(&f, 1, 2, 1);
++    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
++    const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
++    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
++    assert(skr_virtio_mmio_poll(&f.transport) == 1);
++    assert(used(&f, 0) == 1 && used(&f, 1) == 1);
++    expect_event(f.ram + DATA0, 1, 30, 1);
++    assert(f.input.pending_count == 1 && f.feedback_calls == 2 && f.feedback_accepted == 1);
++    descriptor(&f, 0, 1, RAM_BASE + DATA2, 8, 2, 0);
++    offer(&f, 0, 2, 1);
++    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
++    assert(skr_virtio_mmio_poll(&f.transport) == 2);
++    assert(used(&f, 0) == 2 && used(&f, 1) == 2);
++    expect_event(f.ram + DATA2, 0, 0, 0);
++    assert(f.input.pending_count == 0 && f.feedback_calls == 3 && f.feedback_accepted == 2);
++    assert(skr_virtio_mmio_poll(&f.transport) == 0);
++}
+ int main(void) {
+     discovery_and_config();
+     whole_reports_and_scatter();
+     fifo_backpressure_and_reset();
+     receive_failure_is_atomic();
+     feedback_retry_and_errors();
++    independent_queue_progress();
+     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
+     return 0;
+ }
+diff --git a/tests/virtio_mmio_endpoint_regression.c b/tests/virtio_mmio_endpoint_regression.c
+--- a/tests/virtio_mmio_endpoint_regression.c
++++ b/tests/virtio_mmio_endpoint_regression.c
+@@ -130,6 +130,14 @@ static void check_endpoint_validation(void) {
+     assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
+     e = endpoint(&f); e.offered_features = UINT64_C(1) << 41;
+     assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
++    /* VirtIO 1.3 section 2.2 reserves every bit 42..49. Refuse before mapping. */
++    for (unsigned bit = 42; bit <= 49; ++bit) {
++        e = endpoint(&f); e.offered_features = UINT64_C(1) << bit;
++        assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
++        assert(!f.transport.machine);
++        uint64_t value = 0;
++        assert(skr_machine_read_le(&f.machine, MMIO, 4, &value) != SKR_MACHINE_OK);
++    }
+     e = endpoint(&f); e.required_features = 1;
+     assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
+     e = endpoint(&f); e.queue_count = SKR_VIRTIO_MMIO_MAX_QUEUES + 1;

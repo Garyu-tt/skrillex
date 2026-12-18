@@ -1,0 +1,5 @@
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG tests/replay_rng_seed.c tools/linux/replay_rng_seed.c source/linux_bzimage.c source/machine.c  -o "build/replay-rng-seed"
+"build/replay-rng-seed"
+SETUP_RNG_SEED transaction, provider faults, bounds, aliases and scratch erase: PASS
+python3 -B tests/linux_replay_rng_seed_cli.py "build/ld16-reference" "build/ld16-reference-rng-seed-test" "build/ld16-host-measure"
+Opt-in, translated record, native source, redacted diagnostics and CLI refusal: PASS

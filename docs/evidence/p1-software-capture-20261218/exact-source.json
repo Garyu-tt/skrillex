@@ -1,0 +1,23 @@
+{
+  "schema": "software-capture-exact-source-attestation-v1",
+  "recorded_utc": "2026-12-18T08:52:13.065167+00:00",
+  "source_commit": "fd4323a56081f04867533c02b8e7680a9f2edcf9",
+  "source_tree": "3d36cb92ccd32c933d60ccfa0013281c461686f5",
+  "source_clean": true,
+  "source_files_match_precommit_build": true,
+  "outputs": {
+    "replay-software-output": {
+      "bytes": 110280,
+      "sha256": "8bd196844ade56e71c8c34112b8605d3f8cb65989bbc871213b45e6ee4df2d3a"
+    },
+    "ld16-reference-software-capture": {
+      "bytes": 374696,
+      "sha256": "d7fc414c5fcd18f052fcfec272cbccf82005c787a1ca6301d83b34be3d6467cb"
+    }
+  },
+  "build_receipt_sha256": "682b7d77f87486ed194fe770a5560283e2d7ed358cfbb60c8aadbd4d94bc3758",
+  "control_receipt_sha256": "28768e0f76dbef50e643f0d6239e730467cffbe4254e361b91221ff8fa217a10",
+  "asan_ubsan_receipt_sha256": "2b4ecff0ef1512ccc5f857d05cb40a53f7cce165fe79bfe071d7c893762653f6",
+  "whole_guest_run": false,
+  "physical_execution": false
+}

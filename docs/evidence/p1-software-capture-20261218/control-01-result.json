@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "python3",
+    "-B",
+    "/workspace/scratch/a6a743c60dfe/skrillex-software-capture-p1/tests/linux_replay_software_output.py",
+    "/workspace/scratch/a6a743c60dfe/skrillex-software-capture-p1/build/replay-software-output",
+    "/workspace/scratch/a6a743c60dfe/skrillex-software-capture-p1/build/ld16-reference-software-capture",
+    "/workspace/scratch/a6a743c60dfe/software-capture-validation/control-01"
+  ],
+  "exit_code": 0,
+  "elapsed_seconds": 0.6172185869945679,
+  "environment": {
+    "LD_LIBRARY_PATH": "/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src:/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib"
+  },
+  "test_script_sha256": "98df7a0aa76e0747ac3a7516472a9dbfe932410b08990f50888786269b24ab87"
+}

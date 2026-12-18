@@ -109,6 +109,22 @@ def main():
             assert b"entry=0000000001000090 loads=4" in result.stderr
             assert result.stderr.count(b"native-kernel-zstd load=") == 4
 
+        # A boot record remains independent of native decompression. Inspect
+        # its metadata from the ELF entry; never print the actual host seed.
+        seeded_elf = bytearray(elf)
+        code = bytes.fromhex("48 8b be 50 02 00 00 ba f8 03 00 00 "
+                             "8b 47 08 ee 8b 47 0c ee f4")
+        seeded_elf[2 * MIB + 0x90:2 * MIB + 0x90 + len(code)] = code
+        seeded = bytearray(bz_fixture(compress(seeded_elf) +
+                                      struct.pack("<I", len(seeded_elf))))
+        struct.pack_into("<I", seeded, 0x268, 0x100)
+        struct.pack_into("<4sIII", seeded, 2816, b"LToP", 16, 16, 0x80000009)
+        for mib, extra in [("64", []), ("1536", ["--profile16"])]:
+            result = run(optional, seeded, flag + extra + ["--rng-seed-host"], mib)
+            assert result.returncode == 3 and result.stdout == b"\x09\x20", result
+            assert b"rng-seed-host setup-type=9 bytes=32" in result.stderr
+            assert b"guest-gpr" not in result.stderr and b" rcx=" not in result.stderr
+
         rejected = [(normal, fixture, flag),
                     (optional, fixture, flag + ["--native-kernel-zstd"]),
                     (optional, bytes(image()), flag)]

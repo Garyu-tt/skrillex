@@ -1,0 +1,9 @@
+{"event":"open","software_control":true,"physical_output":false,"display":[64,64],"archive_first_frames":4,"latest_after_limit":true}
+{"event":"reset","all_resource_use_stopped":true}
+{"event":"set-scanout","sequence":1,"monotonic_ns":46775877492138,"software_control":true,"physical_output":false,"scanout":0,"resource":1,"virgl_format":67,"virgl_flags":1,"resource_size":[64,64],"source":[8,4,32,24],"damage":[8,4,32,24],"gl_read_rectangle":[8,36,32,24],"bytes":3072,"sha256":"20beeb2b16bf823b5e1abb29d71c9d88d837c03233f6e22faf3792d67742acd7","encoding":"RGBA8","row_order":"unmodified-glReadPixels","cursor_composited":false,"archived":true}
+{"event":"set-scanout","sequence":2,"monotonic_ns":46775877742675,"software_control":true,"physical_output":false,"scanout":0,"resource":2,"virgl_format":1,"virgl_flags":1,"resource_size":[64,64],"source":[8,4,32,24],"damage":[8,4,32,24],"gl_read_rectangle":[8,36,32,24],"bytes":3072,"sha256":"77fe94515aaf366796a0fa3eda23164ad65f2a76c1e5b59f02e483abbd58bb5d","encoding":"RGBA8","row_order":"unmodified-glReadPixels","cursor_composited":false,"archived":true}
+{"event":"release","resource":1}
+{"event":"scanout-disabled","scanout":0}
+{"event":"release","resource":2}
+{"event":"reset","all_resource_use_stopped":true}
+{"event":"close","frames":2,"cursor_images":0,"releases":2,"resets":2,"failed":false}

@@ -1,0 +1,1 @@
+{"cpu_arch":"x86_64","immediates":256,"lane_alias_rex_memory_cases":1536,"mxcsr_unchanged":true,"aligned_memory_controls":4,"unaligned_memory_sigsegv":60,"result":"PASS"}

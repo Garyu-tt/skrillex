@@ -1,0 +1,46 @@
+{
+  "source_base": "438e188c5f18d78c90974e969407e9027626b973",
+  "source_sha256": {
+    "source/x64_lift.c": "c1b130785fcf7a38c3bc9ed992cb7f2e37d484937279fd73ee290a1dae7f730b",
+    "source/x64_lift_internal.h": "6519159271324017b0199e801908a1b076d0eafcf5c73b94425a54fd78b0b166",
+    "source/x64_run.c": "2413bc6ae121fe32d3b4bfe1649477f0b5f9bea42061a7522cbc89413a48e926",
+    "tests/x64_system_sse_move_regression.c": "42ba84a34f8350061e45f735889e92275af047e7c0fb003ed83c4aea88c76245"
+  },
+  "results": [
+    {
+      "label": "build",
+      "command": [
+        "make",
+        "-j2",
+        "build/x64-system-sse-move",
+        "build/x64-system-sse-move-default"
+      ],
+      "exit_code": 0,
+      "seconds": 7.478821098000026,
+      "stdout_sha256": "e6191eb3c0ea53d69b7ab6631b18e0d82875f5cf287d58c7ed00c7c05b77da11",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "diagnostic",
+      "command": [
+        "build/x64-system-sse-move"
+      ],
+      "exit_code": 0,
+      "seconds": 0.08700241599990477,
+      "stdout_sha256": "f1d93dddb99d9ea3885111a3b8130786973b2399f11a860efb6a6ea85c83a7c2",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "5e3498abc5f35fea56326203dd8ae76a1aa02dcecd6fbffcdf6ae0bdf59d2842"
+    },
+    {
+      "label": "default",
+      "command": [
+        "build/x64-system-sse-move-default"
+      ],
+      "exit_code": 0,
+      "seconds": 0.0010168500000418135,
+      "stdout_sha256": "2dd7bba304f69ab758a847268286850777dd588a9538aa65d84279d5c2d50758",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "f0f728876509b8fe3bfcf0c29d702f6e80fabaa1b3c417bd8010387e75080a62"
+    }
+  ]
+}

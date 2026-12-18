@@ -1,0 +1,225 @@
+{
+  "started_utc": "2026-12-18T08:02:29.552481+00:00",
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+  "source_base": "1c752c5a8bc2ace33bb04bf6d7355bfbd596feed",
+  "upstream_prs": [
+    1694,
+    1695
+  ],
+  "steps": [
+    {
+      "argv": [
+        "make",
+        "-j2",
+        "BUILD_DIR=/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build",
+        "CFLAGS=-O2 -UNDEBUG",
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-split",
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-block",
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-mmio",
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-mmio-endpoint",
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-input",
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-net",
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-gpu",
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/x64-system-sse-move",
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/x64-system-sse-move-default"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 8.095131443995342,
+      "stdout": {
+        "bytes": 3042,
+        "sha256": "00d6ee6b089a936ddc4cdf28d76c46291fc78d72d8141d21874f18be27c969f2"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-split"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.007892774003266823,
+      "stdout": {
+        "bytes": 71,
+        "sha256": "6ad86e0fb4f40268a1a28ff47d37866a902d13dadcff741d0e0d97faef30edd1"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-block"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.001636193999729585,
+      "stdout": {
+        "bytes": 57,
+        "sha256": "55ee16c83ce8ddc27042526159868b4292015eedca9634181b9a205017fe4e5c"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-mmio"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.0014492830014205538,
+      "stdout": {
+        "bytes": 68,
+        "sha256": "bb2dd76a09f6ba3b66a41b3dbdb1c27a6b45ae1731d952ad1a8bacac3f185995"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-mmio-endpoint"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.0014554970039171167,
+      "stdout": {
+        "bytes": 96,
+        "sha256": "6f29d2fdc46fcd3e2a7c96f2edafe59b55491c91e32b1efe89add7884f1d0f88"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-input"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.0014522009951178916,
+      "stdout": {
+        "bytes": 97,
+        "sha256": "8be844eb6374254bb8c2fa4da1ce572a4b12d2186616457f5639e17a1196ec77"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-net"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.001531835994683206,
+      "stdout": {
+        "bytes": 75,
+        "sha256": "1099989dfdaa1ebd37534dac3bfa52a51e8a0b19b6332fffcea086ae8eebd116"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/virtio-gpu"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.0015343299965024926,
+      "stdout": {
+        "bytes": 563,
+        "sha256": "6d6710c5d724cee6516c04b88afc728ec22256a5e2263b02adbfdfd3c7f4178b"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/x64-system-sse-move"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.1141974689962808,
+      "stdout": {
+        "bytes": 108,
+        "sha256": "0f308c2afe9daf8078e2b97b43d577b5c930caa040af09e8ed032d12be81b22b"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-review/build/x64-system-sse-move-default"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.0018386390001978725,
+      "stdout": {
+        "bytes": 62,
+        "sha256": "2dd7bba304f69ab758a847268286850777dd588a9538aa65d84279d5c2d50758"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  ],
+  "binaries": [
+    {
+      "name": "virtio-split",
+      "bytes": 30224,
+      "sha256": "8475ed364497d3ca45b8071d1e33f6c25d7d51c5a48d240859adc1a98fb2c814"
+    },
+    {
+      "name": "virtio-block",
+      "bytes": 30504,
+      "sha256": "fad19455e73a20f60cc02b404dc17b473b8e8488206fa28aeadf5a0b106ddca7"
+    },
+    {
+      "name": "virtio-mmio",
+      "bytes": 43984,
+      "sha256": "c69e3766d8187f2a16ab513f06db74fc47945985ddf6a65ba7b489ef01dbc91f"
+    },
+    {
+      "name": "virtio-mmio-endpoint",
+      "bytes": 36096,
+      "sha256": "67432310d46110c34fe38b8aa0e5d9d55a449c193602f1cf6e4b09e3b1ce2cc3"
+    },
+    {
+      "name": "virtio-input",
+      "bytes": 57464,
+      "sha256": "384a56287c2b4e717bb01fcdf7f1dc68500a599f9fef22c1f1674e8c30001783"
+    },
+    {
+      "name": "virtio-net",
+      "bytes": 53784,
+      "sha256": "babf16c0f28d2c0502d9ca7ccd1d6cb0ffed46bc8fd15f9263ebc12ef7006b96"
+    },
+    {
+      "name": "virtio-gpu",
+      "bytes": 63720,
+      "sha256": "5bc15778cca2721971663a439d355326cd3301fa9550ae7c54388777606e1fe6"
+    },
+    {
+      "name": "x64-system-sse-move",
+      "bytes": 366024,
+      "sha256": "96d34238769cff9e4aca53ba9f55576e9a6094eba4d0eee22fff689e18682bb4"
+    },
+    {
+      "name": "x64-system-sse-move-default",
+      "bytes": 207952,
+      "sha256": "8c48a806a4c9f1c7e3c38548ce100313795b5bc95e9af26a8f341293cc96d6fd"
+    }
+  ],
+  "result": "PASS",
+  "finished_utc": "2026-12-18T08:02:37.790919+00:00",
+  "tested_source_commit": "d7d34137b344b53a615d6601acac3f970d82fe6f",
+  "tested_source_tree": "266b3965d9ea7ff8195ccb00449b40fefb7bffc5",
+  "qualification": "All tests ran on the exact production/test bytes of this tree before committing. Portable/USIR controls only; no full guest or physical qualification."
+}

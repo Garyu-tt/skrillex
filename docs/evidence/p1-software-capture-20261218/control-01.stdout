@@ -1,0 +1,2 @@
+Software output actual textures: crop pixels, pack isolation, unchanged flags, bounded archive/latest, cursor/lifetime, fail-closed I/O and bounds PASS
+Software capture SHA256 oracle and translated CLI: default unchanged, actual sink selected, existing directory refused PASS

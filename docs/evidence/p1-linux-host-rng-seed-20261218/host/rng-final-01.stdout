@@ -1,0 +1,1 @@
+cc -Iinclude -O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG tests/replay_rng_seed.c tools/linux/replay_rng_seed.c source/linux_bzimage.c source/machine.c -fsanitize=address,undefined -o "build/rng-sanitize/replay-rng-seed"

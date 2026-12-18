@@ -1,0 +1,10 @@
+/workspace/scratch/36b210e80f6e/skrillex/build/replay-software-output: error while loading shared libraries: libvirglrenderer.so.1: cannot open shared object file: No such file or directory
+Traceback (most recent call last):
+  File "/workspace/scratch/36b210e80f6e/skrillex/tests/linux_replay_software_output.py", line 100, in <module>
+    main()
+  File "/workspace/scratch/36b210e80f6e/skrillex/tests/linux_replay_software_output.py", line 66, in main
+    assert result.returncode == 0, result
+           ^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: CompletedProcess(args=['/workspace/scratch/36b210e80f6e/skrillex/build/replay-software-output', '/tmp/skr-software-output-zyvr1lci'], returncode=127, stdout=b'', stderr=b'/workspace/scratch/36b210e80f6e/skrillex/build/replay-software-output: error while loading shared libraries: libvirglrenderer.so.1: cannot open shared object file: No such file or directory\n')
+make: *** [Makefile:326: check-software-output] Error 1
+make: *** Waiting for unfinished jobs....

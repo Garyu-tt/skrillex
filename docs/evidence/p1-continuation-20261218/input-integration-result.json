@@ -1,0 +1,38 @@
+{
+  "upstream_head": "bc987bed0e3213667d587c54b741f266ee903117",
+  "prs": [
+    1697,
+    1698,
+    1699,
+    1700,
+    1701,
+    1702
+  ],
+  "results": [
+    {
+      "test": "virtio-input",
+      "exit_code": 0
+    },
+    {
+      "test": "virtio-mmio",
+      "exit_code": 0
+    },
+    {
+      "test": "virtio-mmio-endpoint",
+      "exit_code": 0
+    },
+    {
+      "test": "virtio-net",
+      "exit_code": 0
+    },
+    {
+      "test": "virtio-gpu",
+      "exit_code": 0
+    },
+    {
+      "test": "virtio-block",
+      "exit_code": 0
+    }
+  ],
+  "physical_execution": false
+}

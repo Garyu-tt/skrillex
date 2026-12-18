@@ -1,0 +1,30 @@
+{
+  "source_commit": "fd4323a56081f04867533c02b8e7680a9f2edcf9",
+  "source_tree": "3d36cb92ccd32c933d60ccfa0013281c461686f5",
+  "build_argv": [
+    "make",
+    "-j2",
+    "build/asan-software/replay-software-output",
+    "BUILD_DIR=build/asan-software",
+    "CFLAGS=-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer",
+    "LDFLAGS=-fsanitize=address,undefined",
+    "CC=/usr/bin/cc",
+    "VIRGL_CPPFLAGS=-I/workspace/scratch/a6a743c60dfe/virgl-probe/native-deps/usr/include -I/workspace/scratch/a6a743c60dfe/egl-probe-validation/include -I/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src",
+    "VIRGL_LDLIBS=/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src/libvirglrenderer.so.1 -l:libepoxy.so.0",
+    "SLIRP_CFLAGS=-I/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/include/slirp",
+    "SLIRP_LIBS=/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib/libslirp.so.0",
+    "ZSTD_CFLAGS=-I/usr/include",
+    "ZSTD_LIBS=-l:libzstd.so.1"
+  ],
+  "source_clean": true,
+  "build_exit": 0,
+  "build_elapsed_seconds": 4.179438735001895,
+  "test_exit": 1,
+  "test_elapsed_seconds": 1.1674329489978845,
+  "binary_sha256": "1125d59f2627d4e58051f55b9d4ae6a12b6367b2f9ca28ab51ed3bbd86dc3e12",
+  "sanitizers": {
+    "address": true,
+    "undefined": true,
+    "leak_detection": true
+  }
+}

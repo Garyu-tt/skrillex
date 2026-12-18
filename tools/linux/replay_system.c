@@ -152,6 +152,7 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
     SkrLinuxReplayIdle idle = {0};
     unsigned transitions = 0;
     int accounting_fault = 0;
+    ReplayStatistics statistics = {0};
     for (; calls < max_calls && total < budget;) {
         const uint64_t old_rip = state.rip, old_count = state.registers[1];
         const uint64_t start = old_rip >> 63 ? UINT64_C(0xffff800000000000) : 0;
@@ -176,6 +177,7 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
         status = skr_x64_run_system(machine, &paging, &system, start,
                     (size_t)(UINT64_C(1) << 47), &state, (size_t)slice, config->mode, &result);
 #endif
+        if (config->statistics) replay_stats_accumulate(&statistics, &result);
         if (!skr_linux_replay_commit_slice(&bus.clock, &total, budget, slice, &result)) {
             accounting_fault = 1;
             break;
@@ -184,6 +186,10 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
                                           progress_interval)) {
             if (config->progress)
                 config->progress(config->context, total, calls, state.rip);
+            if (config->statistics) {
+                replay_stats_snapshot(&statistics, total, calls, state.rip, status, 0, 0);
+                config->statistics(config->statistics_context, &statistics);
+            }
             previous_progress = total;
         }
         if (status == SKR_X64_RUN_HALTED) {
@@ -227,8 +233,13 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
     if (!skr_x64_fixed_session_end(&session)) ok = 0;
 #endif
+    if (config->statistics) {
+        replay_stats_snapshot(&statistics, total, calls, state.rip, status, 1,
+                              (unsigned)accounting_fault);
+        config->statistics(config->statistics_context, &statistics);
+    }
     *out = (ReplayExecution){.state = state, .result = result, .idle = idle,
         .status = status, .retired = total, .calls = calls,
-        .accounting_fault = accounting_fault};
+        .accounting_fault = accounting_fault, .statistics = statistics};
     return ok;
 }

@@ -102,8 +102,8 @@ EXODUS_TESTS = exodus-alu-matrix exodus-cmpxchg exodus-muldiv exodus-shift-matri
                exodus-double-shift exodus-exchange replay-disk x64-rtc
 HOST_TESTS += x64-carry $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
 AARCH64_TESTS += x64-carry $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
-HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service virtio-gpu
-AARCH64_TESTS += virtio-mmio-endpoint virtio-net virtio-gpu
+HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service replay-stats virtio-gpu
+AARCH64_TESTS += virtio-mmio-endpoint virtio-net replay-stats virtio-gpu
 HOST_TESTS += linux-kernel-elf
 AARCH64_TESTS += linux-kernel-elf
 VIRTIO_NET = source/virtio_net.c $(VIRTIO_MMIO)
@@ -111,6 +111,7 @@ REPLAY_NET = tools/linux/replay_net.c tools/linux/replay_net.h $(VIRTIO_NET)
 REPLAY_GPU = tools/linux/replay_gpu.c tools/linux/replay_gpu.h tools/virgl/egl_device.c \
 	tools/virgl/egl_device.h tools/virgl/virtio_gpu_virgl.c tools/virgl/virtio_gpu_virgl.h \
 	tools/linux/replay_host_output.h $(VIRTIO_GPU)
+REPLAY_SOFTWARE_OUTPUT = tools/linux/replay_software_output.c tools/linux/replay_host_output.h source/linux_direct_sha256.h
 REPLAY_INPUT = tools/linux/replay_input.c tools/linux/replay_input.h $(EVDEV_INPUT)
 PKG_CONFIG ?= pkg-config
 SLIRP_CFLAGS ?= $(shell $(PKG_CONFIG) --cflags slirp)
@@ -118,7 +119,8 @@ SLIRP_LIBS ?= $(shell $(PKG_CONFIG) --libs slirp)
 HOST_TESTS += virtio-input
 AARCH64_TESTS += virtio-input
 REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
-REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h tools/linux/replay_input.h tools/linux/evdev_input.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
+REPLAY_RNG_SEED = tools/linux/replay_rng_seed.c tools/linux/replay_rng_seed.h $(LINUX_BZIMAGE) $(MACHINE)
+REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_stats.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h tools/linux/replay_input.h tools/linux/evdev_input.h $(REPLAY_RNG_SEED) $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
 
 .PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
@@ -222,6 +224,32 @@ check-linux-replay: $(BUILD_DIR)/linux-replay $(BUILD_DIR)/linux-replay-budget
 	"$(BUILD_DIR)/linux-replay-budget"
 	$(PYTHON) -B tests/linux_replay_cli.py "$(BUILD_DIR)/linux-replay"
 
+$(BUILD_DIR)/replay-stats: tests/replay_stats.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/linux-replay-stats-clock-test: tools/linux/replay.c tests/replay_stats_clock_fixture.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_WINDOW_FLAGS) -Dclock_gettime=replay_stats_test_clock_gettime \
+		$(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+.PHONY: check-replay-stats
+check-replay-stats: $(BUILD_DIR)/replay-stats $(BUILD_DIR)/linux-replay $(BUILD_DIR)/linux-replay-stats-clock-test
+	"$(BUILD_DIR)/replay-stats"
+	$(PYTHON) -B tests/linux_replay_stats_cli.py reference "$(BUILD_DIR)/linux-replay" --clock-fixture "$(BUILD_DIR)/linux-replay-stats-clock-test"
+
+$(BUILD_DIR)/replay-rng-seed: tests/replay_rng_seed.c $(REPLAY_RNG_SEED) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/replay-rng-seed: tests/replay_rng_seed.c $(REPLAY_RNG_SEED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/ld16-reference-rng-seed-test: tools/linux/replay.c tests/replay_rng_seed_fixture.c $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -Dgetrandom=replay_rng_seed_test_getrandom $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+.PHONY: check-replay-rng-seed
+check-replay-rng-seed: $(BUILD_DIR)/replay-rng-seed $(BUILD_DIR)/ld16-reference-rng-seed-test $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-host-measure
+	"$(BUILD_DIR)/replay-rng-seed"
+	$(PYTHON) -B tests/linux_replay_rng_seed_cli.py "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/ld16-reference-rng-seed-test" "$(BUILD_DIR)/ld16-host-measure"
+
 check-linux-replay-inputs:
 	@test -d "$(LINUX_REPLAY_INPUTS_DIR)" || { \
 		echo 'set LINUX_REPLAY_INPUTS_DIR to the directory containing all pinned inputs' >&2; \
@@ -243,6 +271,10 @@ LD16_NATIVE_FLAGS = -Isource -Itools/linux -D_GNU_SOURCE -include tests/x64_nati
 	$(LD16_DIAGNOSTIC_FLAGS) \
 	-mcpu=cortex-a57 -mno-outline-atomics -ffunction-sections -fdata-sections
 LD16_FIXED = tests/x64_native_fixed_cache_arena.c tests/x64_native_fixed_cache_config.h source/x64_native_fixed_cache.h
+
+$(BUILD_DIR)/aarch64/replay-stats: tests/replay_stats.c $(REPLAY_PLATFORM) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static -UNDEBUG \
+		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
 
 $(BUILD_DIR)/ld16-reference: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -280,6 +312,18 @@ check-replay-host-output: $(BUILD_DIR)/linux-replay $(BUILD_DIR)/ld16-reference-
 
 $(BUILD_DIR)/ld16-reference-net-gpu: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_NET) $(REPLAY_GPU) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_NET_USER -DSKR_REPLAY_GPU_VIRGL $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) $(VIRGL_LDLIBS) -o "$@"
+
+# Explicit software control with real texture capture. No default target or
+# physical output selection is changed; the caller supplies a NEW directory.
+$(BUILD_DIR)/ld16-reference-software-capture: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_NET) $(REPLAY_GPU) $(REPLAY_KERNEL_ZSTD) $(REPLAY_SOFTWARE_OUTPUT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(VIRGL_CPPFLAGS) $(ZSTD_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_NET_USER -DSKR_REPLAY_GPU_VIRGL -DSKR_REPLAY_KERNEL_ZSTD -DSKR_REPLAY_HOST_OUTPUT $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) $(VIRGL_LDLIBS) $(ZSTD_LIBS) -o "$@"
+
+$(BUILD_DIR)/replay-software-output: tests/replay_software_output.c tests/virtio_gpu_fixture.h $(REPLAY_SOFTWARE_OUTPUT) $(REPLAY_GPU) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) $(VIRGL_LDLIBS) -o "$@"
+
+.PHONY: check-software-output
+check-software-output: $(BUILD_DIR)/replay-software-output $(BUILD_DIR)/ld16-reference-software-capture
+	$(PYTHON) -B tests/linux_replay_software_output.py "$(BUILD_DIR)/replay-software-output" "$(BUILD_DIR)/ld16-reference-software-capture"
 
 # Explicit native input paths only; all normal/S27 targets remain independent of libevdev.
 $(BUILD_DIR)/ld16-reference-input-evdev: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_INPUT) $(HEADERS) | $(BUILD_DIR)
@@ -373,7 +417,7 @@ $(BUILD_DIR)/aarch64/ld16-fixed-replay-net-gpu-input: tools/linux/replay.c tools
 
 LD16_SESSION = tests/ld16_native_session.c tools/exoboot/linux_direct16_session.c source/linux_direct_sha256.h \
 		tools/exoboot/linux_direct_cache_mmu.h \
-		tools/exoboot/linux_direct16_session.h tools/linux/replay_system.c tools/linux/replay_system.h \
+		tools/exoboot/linux_direct16_session.h tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_stats.h \
 		tools/linux/replay_clock.h tools/linux/replay_budget.h $(LINUX_DIRECT16_SOURCES) \
 		source/linux_direct16_report.c $(X64_LEGACY_IRQ) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG) \
 		$(X64_NATIVE_BORROWED_TEST) source/native_code.c $(LD16_FIXED) $(HEADERS)

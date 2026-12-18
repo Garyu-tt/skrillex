@@ -1,0 +1,24 @@
+{
+  "started_utc": "2026-12-18T08:13:41.620611+00:00",
+  "commit": "082cee6e39620f35600506287057b1b79be8e5d4",
+  "tree": "364f953f1d0b2be7875b9ca1e2e1fd062a3ffb3c",
+  "argv": [
+    "make",
+    "-j2",
+    "BUILD_DIR=/workspace/scratch/a6a743c60dfe/integrated-runtime-v2-rng-review/build",
+    "check-replay-rng-seed",
+    "check-kernel-zstd",
+    "check-linux-replay"
+  ],
+  "returncode": 0,
+  "elapsed_seconds": 22.454468971998722,
+  "finished_utc": "2026-12-18T08:14:04.079357+00:00",
+  "stdout": {
+    "bytes": 7255,
+    "sha256": "8fca7ec0148cc7c4bc11b376e52ad3ac73e277481e4ff4c49231bd3e1375f862"
+  },
+  "stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}

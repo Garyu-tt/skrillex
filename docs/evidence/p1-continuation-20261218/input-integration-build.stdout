@@ -1,0 +1,6 @@
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG tests/virtio_input_regression.c source/virtio_input.c source/virtio_mmio.c source/virtio_block.c source/virtio_split.c source/machine.c  -o "build/virtio-input"
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic tests/virtio_mmio_regression.c source/virtio_mmio.c source/virtio_block.c source/virtio_split.c source/machine.c  -o "build/virtio-mmio"
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic tests/virtio_mmio_endpoint_regression.c source/virtio_mmio.c source/virtio_block.c source/virtio_split.c source/machine.c  -o "build/virtio-mmio-endpoint"
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic tests/virtio_net_regression.c source/virtio_net.c source/virtio_mmio.c source/virtio_block.c source/virtio_split.c source/machine.c  -o "build/virtio-net"
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG tests/virtio_gpu_regression.c source/virtio_gpu.c source/virtio_mmio.c source/virtio_block.c source/virtio_split.c source/machine.c  -o "build/virtio-gpu"
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic tests/virtio_block_regression.c source/virtio_block.c source/virtio_split.c source/machine.c  -o "build/virtio-block"

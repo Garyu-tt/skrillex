@@ -1,0 +1,67 @@
+{
+  "pr": 1694,
+  "head": "7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5",
+  "base": "dfc7c686070ff2f68beb56ac758332569bfbd94c",
+  "files": [
+    {
+      "sha": "743231cc586c42b30dd0031e0fed9ff731b8ee06",
+      "filename": "docs/virtio-mmio-endpoints.md",
+      "status": "modified",
+      "additions": 3,
+      "deletions": 1,
+      "changes": 4,
+      "blob_url": "https://github.com/Garyu-tt/skrillex/blob/7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5/docs%2Fvirtio-mmio-endpoints.md",
+      "raw_url": "https://github.com/Garyu-tt/skrillex/raw/7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5/docs%2Fvirtio-mmio-endpoints.md",
+      "contents_url": "https://api.github.com/repos/Garyu-tt/skrillex/contents/docs%2Fvirtio-mmio-endpoints.md?ref=7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5",
+      "patch": "@@ -38,7 +38,9 @@ The current one-queue block and two-queue network/GPU layouts configure every\n queue. Packed rings, indirect descriptors, EVENT_IDX and unsupported transport\n features are not offered; mapping rejects unsupported transport bits 24 through\n 41. In particular, [VirtIO 1.3 sections 4.2.5 and 6](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html)\n-reserve ADMIN_VQ (bit 41) for future MMIO use. Device features may\n+reserve ADMIN_VQ (bit 41) for future MMIO use. Section 2.2 also reserves bits\n+42 through 49 for future extensions; mapping rejects all eight before installing\n+an MMIO region. Device features may\n be optional. The block adapter still requires RO for immutable media and allows\n the driver to decline FLUSH on writable media.\n "
+    },
+    {
+      "sha": "fc2755cb8c34142c4df127712276a3136087ec22",
+      "filename": "include/skrillex/virtio_mmio.h",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 1,
+      "changes": 3,
+      "blob_url": "https://github.com/Garyu-tt/skrillex/blob/7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5/include%2Fskrillex%2Fvirtio_mmio.h",
+      "raw_url": "https://github.com/Garyu-tt/skrillex/raw/7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5/include%2Fskrillex%2Fvirtio_mmio.h",
+      "contents_url": "https://api.github.com/repos/Garyu-tt/skrillex/contents/include%2Fskrillex%2Fvirtio_mmio.h?ref=7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5",
+      "patch": "@@ -73,7 +73,8 @@ typedef struct SkrVirtioMmio {\n } SkrVirtioMmio;\n \n /* Map a generic endpoint. Only direct split rings are offered: unsupported\n- * transport feature bits 24..41 (except VERSION_1) are rejected. Device config\n+ * transport feature bits 24..41 (except VERSION_1) and reserved bits 42..49\n+ * are rejected. Device config\n  * has up to 256 bytes with aligned 1/2/4-byte access; write_config is optional. */\n SkrMachineStatus skr_virtio_mmio_map_device(\n     SkrVirtioMmio *device, SkrMachine *machine, uint64_t base,"
+    },
+    {
+      "sha": "a809893eb136b5b4344476a5a0bc18f889fb6a47",
+      "filename": "source/virtio_mmio.c",
+      "status": "modified",
+      "additions": 2,
+      "deletions": 1,
+      "changes": 3,
+      "blob_url": "https://github.com/Garyu-tt/skrillex/blob/7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5/source%2Fvirtio_mmio.c",
+      "raw_url": "https://github.com/Garyu-tt/skrillex/raw/7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5/source%2Fvirtio_mmio.c",
+      "contents_url": "https://api.github.com/repos/Garyu-tt/skrillex/contents/source%2Fvirtio_mmio.c?ref=7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5",
+      "patch": "@@ -359,8 +359,9 @@ static int mmio_write(void *context, uint64_t offset, const uint8_t *bytes, size\n SkrMachineStatus skr_virtio_mmio_map_device(\n     SkrVirtioMmio *device, SkrMachine *machine, uint64_t base,\n     SkrVirtioMmioEndpoint endpoint) {\n+    /* VirtIO 1.3 section 2.2: bits 42..49 are reserved for future extensions. */\n     const uint64_t unsupported_transport =\n-        ((UINT64_C(1) << 42) - (UINT64_C(1) << 24)) & ~SKR_VIRTIO_MMIO_F_VERSION_1;\n+        ((UINT64_C(1) << 50) - (UINT64_C(1) << 24)) & ~SKR_VIRTIO_MMIO_F_VERSION_1;\n     if (!device || !machine || device->machine || base % 4 || !endpoint.device_id ||\n         !endpoint.queue_count || endpoint.queue_count > SKR_VIRTIO_MMIO_MAX_QUEUES ||\n         endpoint.config_bytes > SKR_VIRTIO_MMIO_BYTES - REG_CONFIG ||"
+    },
+    {
+      "sha": "776b39be43300f547075107e8f764a404da70336",
+      "filename": "tests/virtio_input_regression.c",
+      "status": "modified",
+      "additions": 32,
+      "deletions": 0,
+      "changes": 32,
+      "blob_url": "https://github.com/Garyu-tt/skrillex/blob/7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5/tests%2Fvirtio_input_regression.c",
+      "raw_url": "https://github.com/Garyu-tt/skrillex/raw/7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5/tests%2Fvirtio_input_regression.c",
+      "contents_url": "https://api.github.com/repos/Garyu-tt/skrillex/contents/tests%2Fvirtio_input_regression.c?ref=7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5",
+      "patch": "@@ -354,12 +354,44 @@ static void feedback_retry_and_errors(void) {\n     assert(f.feedback_calls == 0 && f.input.status_events == 1);\n }\n \n+/* An empty eventq must not starve feedback, and a blocked statusq must\n+ * not prevent input delivery. Both descriptor heads are consumed once. */\n+static void independent_queue_progress(void) {\n+    Fixture f; init(&f); start(&f);\n+    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};\n+    memcpy(f.ram + DATA1, wire, sizeof wire);\n+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);\n+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);\n+    offer(&f, 0, 1, 0); offer(&f, 1, 1, 0);\n+    assert(skr_virtio_mmio_poll(&f.transport) == 1);\n+    assert(used(&f, 0) == 0 && used(&f, 1) == 1);\n+    assert(f.feedback_calls == 1 && f.feedback_accepted == 1);\n+    assert(f.ram[DATA0] == 0xa5);\n+    descriptor(&f, 1, 1, RAM_BASE + DATA1, 8, 0, 0);\n+    offer(&f, 1, 2, 1);\n+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;\n+    const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};\n+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);\n+    assert(skr_virtio_mmio_poll(&f.transport) == 1);\n+    assert(used(&f, 0) == 1 && used(&f, 1) == 1);\n+    expect_event(f.ram + DATA0, 1, 30, 1);\n+    assert(f.input.pending_count == 1 && f.feedback_calls == 2 && f.feedback_accepted == 1);\n+    descriptor(&f, 0, 1, RAM_BASE + DATA2, 8, 2, 0);\n+    offer(&f, 0, 2, 1);\n+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;\n+    assert(skr_virtio_mmio_poll(&f.transport) == 2);\n+    assert(used(&f, 0) == 2 && used(&f, 1) == 2);\n+    expect_event(f.ram + DATA2, 0, 0, 0);\n+    assert(f.input.pending_count == 0 && f.feedback_calls == 3 && f.feedback_accepted == 2);\n+    assert(skr_virtio_mmio_poll(&f.transport) == 0);\n+}\n int main(void) {\n     discovery_and_config();\n     whole_reports_and_scatter();\n     fifo_backpressure_and_reset();\n     receive_failure_is_atomic();\n     feedback_retry_and_errors();\n+    independent_queue_progress();\n     puts(\"VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS\");\n     return 0;\n }"
+    },
+    {
+      "sha": "2faa35c81fef2334101efc3b1ecf62583f0a7ed5",
+      "filename": "tests/virtio_mmio_endpoint_regression.c",
+      "status": "modified",
+      "additions": 8,
+      "deletions": 0,
+      "changes": 8,
+      "blob_url": "https://github.com/Garyu-tt/skrillex/blob/7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5/tests%2Fvirtio_mmio_endpoint_regression.c",
+      "raw_url": "https://github.com/Garyu-tt/skrillex/raw/7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5/tests%2Fvirtio_mmio_endpoint_regression.c",
+      "contents_url": "https://api.github.com/repos/Garyu-tt/skrillex/contents/tests%2Fvirtio_mmio_endpoint_regression.c?ref=7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5",
+      "patch": "@@ -130,6 +130,14 @@ static void check_endpoint_validation(void) {\n     assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);\n     e = endpoint(&f); e.offered_features = UINT64_C(1) << 41;\n     assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);\n+    /* VirtIO 1.3 section 2.2 reserves every bit 42..49. Refuse before mapping. */\n+    for (unsigned bit = 42; bit <= 49; ++bit) {\n+        e = endpoint(&f); e.offered_features = UINT64_C(1) << bit;\n+        assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);\n+        assert(!f.transport.machine);\n+        uint64_t value = 0;\n+        assert(skr_machine_read_le(&f.machine, MMIO, 4, &value) != SKR_MACHINE_OK);\n+    }\n     e = endpoint(&f); e.required_features = 1;\n     assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);\n     e = endpoint(&f); e.queue_count = SKR_VIRTIO_MMIO_MAX_QUEUES + 1;"
+    }
+  ]
+}

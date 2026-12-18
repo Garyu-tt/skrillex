@@ -1380,6 +1380,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_PUNPCKLWD_REGISTER:
         case SKR_X64_SYSTEM_PSHUFD_REGISTER:
         case SKR_X64_SYSTEM_SHUFPS_REGISTER:
+        case SKR_X64_SYSTEM_SHUFPD_REGISTER:
+        case SKR_X64_SYSTEM_SHUFPD_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVD_GPR_XMM:
         case SKR_X64_SYSTEM_MOVQ_GPR_XMM:
         case SKR_X64_SYSTEM_MOVAPS_XMM_STORE:
@@ -1650,6 +1652,16 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                        cpu->fx.xmm[instruction->register_index] + (left ? 0 : count), sizeof value - count);
             }
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
+        } else if (opcode == SKR_X64_SYSTEM_SHUFPD_REGISTER) {
+            uint8_t value[16];
+            const unsigned select = (unsigned)(instruction->immediate >> 8);
+            /* Read both old operands before committing, including dst == src.
+             * Only imm8[1:0] selects lanes; the remaining six bits are ignored.
+             * Copy payload bytes without host floating-point operations. */
+            memcpy(value, cpu->fx.xmm[instruction->register_index] + 8 * (select & 1u), 8);
+            memcpy(value + 8, cpu->fx.xmm[instruction->immediate & 15u] +
+                   8 * ((select >> 1) & 1u), 8);
+            memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
         } else if (opcode == SKR_X64_SYSTEM_PSHUFD_REGISTER || opcode == SKR_X64_SYSTEM_SHUFPS_REGISTER) {
             uint8_t value[16];
             const uint8_t *source = cpu->fx.xmm[instruction->immediate & 15u];
@@ -1684,6 +1696,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_XORPS_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_ORPS_XMM_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_SHUFPD_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY ||
@@ -1703,6 +1716,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                                    opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_XORPS_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_ORPS_XMM_MEMORY ||
+                                   opcode == SKR_X64_SYSTEM_SHUFPD_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY) ? sizeof cpu->fx.xmm[0] : 8;
             const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
@@ -1719,6 +1733,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                  opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY ||
                  opcode == SKR_X64_SYSTEM_XORPS_XMM_MEMORY ||
                  opcode == SKR_X64_SYSTEM_ORPS_XMM_MEMORY ||
+                 opcode == SKR_X64_SYSTEM_SHUFPD_XMM_MEMORY ||
                  opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY) &&
                 canonical_span(address, width) && (address & 15u))
                 return deliver_simd_fault(space, cpu, cache, result, 13u);
@@ -1736,7 +1751,11 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                     opcode == SKR_X64_SYSTEM_MOVLPS_XMM_MEMORY || high_half)
                     memcpy(value, cpu->fx.xmm[instruction->register_index], sizeof value);
                 read_staged_data(&stage);
-                if (opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY) {
+                if (opcode == SKR_X64_SYSTEM_SHUFPD_XMM_MEMORY) {
+                    const unsigned select = (unsigned)(instruction->immediate >> 8);
+                    memcpy(value, cpu->fx.xmm[instruction->register_index] + 8 * (select & 1u), 8);
+                    memcpy(value + 8, stage.bytes + 8 * ((select >> 1) & 1u), 8);
+                } else if (opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY) {
                     for (unsigned i = 0; i < sizeof value; ++i)
                         value[i] = cpu->fx.xmm[instruction->register_index][i] == stage.bytes[i] ? 0xff : 0;
                 } else if (opcode == SKR_X64_SYSTEM_XORPS_XMM_MEMORY) {
