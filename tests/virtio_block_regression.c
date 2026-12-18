@@ -330,7 +330,40 @@ static void check_sparse_write_boundary(void) {
     }
 }
 
+/* A valid starting sector does not authorize a multi-sector transfer
+ * crossing the final sector; refusal must precede any backing I/O. */
+static void check_sparse_crossing_capacity(void) {
+    const uint64_t size = UINT64_MAX - UINT64_MAX % SECTOR;
+    const uint64_t capacity = size / SECTOR;
+    Fixture fixture;
+    setup(&fixture);
+    SparseRead state = {.expected = (capacity - 1) * SECTOR, .size = size};
+    SkrVirtioBlockIo io = {.context = &state, .read = sparse_read};
+    assert(skr_virtio_block_init_io(&fixture.block, io, size));
+    header(&fixture, 0, capacity - 1);
+    descriptor(&fixture, 2, DATA_A, sizeof fixture.data_a, WRITE | NEXT, 3);
+    descriptor(&fixture, 3, DATA_B, 2 * SECTOR + 1 - sizeof fixture.data_a, WRITE, 0);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(state.calls == 0 && state.expected == (capacity - 1) * SECTOR);
+    assert(get(fixture.used + 2, 2) == 1);
+    for (size_t i = 0; i < sizeof fixture.data_a; ++i) assert(fixture.data_a[i] == 0x7d);
+    for (size_t i = 0; i + 1 < sizeof fixture.data_b; ++i) assert(fixture.data_b[i] == 0x7d);
+    assert(fixture.data_b[sizeof fixture.data_b - 1] == 1);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
+
+    /* Retry the same starting sector with a legal length on the same queue. */
+    descriptor(&fixture, 3, DATA_B, SECTOR + 1 - sizeof fixture.data_a, WRITE, 0);
+    put(fixture.avail + 4 + 2, 2, 0);
+    put(fixture.avail + 2, 2, 2);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(state.calls == 2 && state.expected == size);
+    assert(get(fixture.used + 2, 2) == 2 && get(fixture.used + 16, 4) == SECTOR + 1);
+    assert(fixture.data_b[SECTOR - sizeof fixture.data_a] == 0);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
+}
+
 int main(void) {
+    check_sparse_crossing_capacity();
     check_sparse_write_boundary();
     check_sparse_capacity_boundary();
     check_reads();
