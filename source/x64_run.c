@@ -1387,6 +1387,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_PCMPEQB_REGISTER:
         case SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY:
         case SKR_X64_SYSTEM_PCMPEQD_REGISTER:
+        case SKR_X64_SYSTEM_PADDQ_REGISTER:
         case SKR_X64_SYSTEM_PMOVMSKB_REGISTER:
         case SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY:
@@ -1584,6 +1585,15 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             const uint8_t *source = cpu->fx.xmm[instruction->immediate];
             for (unsigned at = 0; at < sizeof value; at += 4)
                 memset(value + at, memcmp(destination + at, source + at, 4) == 0 ? 0xff : 0, 4);
+            memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
+        } else if (opcode == SKR_X64_SYSTEM_PADDQ_REGISTER) {
+            uint8_t value[16];
+            for (unsigned at = 0; at < sizeof value; at += 8) {
+                /* Unsigned addition wraps separately in each 64-bit lane. */
+                const uint64_t sum = load_qword(cpu->fx.xmm[instruction->register_index] + at) +
+                                     load_qword(cpu->fx.xmm[instruction->immediate] + at);
+                for (unsigned i = 0; i < 8; ++i) value[at + i] = (uint8_t)(sum >> (8u * i));
+            }
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
         } else if (opcode == SKR_X64_SYSTEM_PMOVMSKB_REGISTER) {
             uint32_t mask = 0;

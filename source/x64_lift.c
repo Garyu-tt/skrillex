@@ -511,7 +511,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (operand16 &&
          (opcode == 0x6e || opcode == 0x60 || opcode == 0x61 || opcode == 0x62 ||
           opcode == 0x6c || opcode == 0x70 || opcode == 0x7e || opcode == 0xdb || opcode == 0xd6 ||
-          opcode == 0xef || opcode == 0x74 || opcode == 0x76 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb)) {
+          opcode == 0xef || opcode == 0x74 || opcode == 0x76 || opcode == 0xd4 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         const unsigned register_operand = (modrm >> 6) == 3u;
@@ -519,7 +519,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             (opcode == 0x7e && (!(rex & 8u) || !register_operand)) ||
             ((opcode == 0x60 || opcode == 0x61 || opcode == 0x62 || opcode == 0x6c ||
                opcode == 0x70 || opcode == 0xdb || opcode == 0xef ||
-               opcode == 0x76 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb) && !register_operand) ||
+               opcode == 0x76 || opcode == 0xd4 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb) && !register_operand) ||
             (opcode == 0xd6 && register_operand)) return decoded;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         if (register_operand) {
@@ -541,6 +541,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                              opcode == 0xef ? SKR_X64_SYSTEM_PXOR_REGISTER :
                              opcode == 0x74 ? SKR_X64_SYSTEM_PCMPEQB_REGISTER :
                              opcode == 0x76 ? SKR_X64_SYSTEM_PCMPEQD_REGISTER :
+                             opcode == 0xd4 ? SKR_X64_SYSTEM_PADDQ_REGISTER :
                              opcode == 0xd7 ? SKR_X64_SYSTEM_PMOVMSKB_REGISTER :
                              opcode == 0xf8 ? SKR_X64_SYSTEM_PSUBB_REGISTER :
                              opcode == 0xeb ? SKR_X64_SYSTEM_POR_REGISTER :
