@@ -748,13 +748,25 @@ static void verify_page_fault_sysret_return(unsigned scenario, SkrX64RunMode mod
     if (scenario == 1) state.registers[1] = UINT64_C(0x0000800000000123);
     else if (scenario == 2) state.syscall.sce = 0;
     else if (scenario == 3) state.syscall.star = UINT64_C(0xffff) << 48;
+    else if (scenario == 4) state.gdtr_loaded = 0;
     const SkrX64SystemState before = state;
     if (scenario) {
         const SkrX64SyscallStatus expected[] = {
             SKR_X64_SYSCALL_OK, SKR_X64_SYSCALL_INVALID_TARGET,
-            SKR_X64_SYSCALL_DISABLED, SKR_X64_SYSCALL_INVALID_SELECTORS
+            SKR_X64_SYSCALL_DISABLED, SKR_X64_SYSCALL_INVALID_SELECTORS,
+            SKR_X64_SYSCALL_INVALID_SELECTORS
         };
-        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_SYSCALL_FAULT);
+        if (scenario == 4) {
+            /* Exercise the runner's additional GDTR check after the MSR helper succeeds. */
+            const SkrX64SystemConfig no_gdt = {
+                .idt = {.cs = KERNEL_CS, .ss = KERNEL_SS}, .lapic = &fixture.lapic
+            };
+            assert(skr_x64_run_system(&fixture.machine, &paging, &no_gdt, KERNEL_CODE_VA,
+                                      PAGE_SIZE + sizeof user_code, &state, 1, mode,
+                                      &result) == SKR_X64_RUN_SYSCALL_FAULT);
+        } else {
+            assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_SYSCALL_FAULT);
+        }
         assert(result.syscall_status == expected[scenario]);
         assert(!result.instructions && !result.syscall_returns && !result.exception_entries);
         assert(state.page_fault_active && state.page_fault_return_rsp == saved_frame);
@@ -790,7 +802,7 @@ int main(void) {
     verify_external_source_halt(SKR_X64_RUN_REFERENCE);
     for (unsigned scenario = 0; scenario < 4; ++scenario)
         verify_relocated_page_fault_return(scenario, SKR_X64_RUN_REFERENCE);
-    for (unsigned scenario = 0; scenario < 4; ++scenario)
+    for (unsigned scenario = 0; scenario < 5; ++scenario)
         verify_page_fault_sysret_return(scenario, SKR_X64_RUN_REFERENCE);
     puts("AMD64 system -> USIR -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS");
     puts("AMD64 system -> USIR -> relocated outer IRET and preserved PF guards: PASS");
@@ -803,7 +815,7 @@ int main(void) {
         verify_external_source_halt(SKR_X64_RUN_NATIVE);
         for (unsigned scenario = 0; scenario < 4; ++scenario)
             verify_relocated_page_fault_return(scenario, SKR_X64_RUN_NATIVE);
-        for (unsigned scenario = 0; scenario < 4; ++scenario)
+        for (unsigned scenario = 0; scenario < 5; ++scenario)
             verify_page_fault_sysret_return(scenario, SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS");
         puts("AMD64 system -> AArch64 -> relocated outer IRET and preserved PF guards: PASS");
