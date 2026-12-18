@@ -361,7 +361,166 @@ static void check_maximum_direct_chain(void) {
     assert(calls == 1 && !irq);
 }
 
+
+/* Distinct guest ranges may still alias host storage. Reject every ring
+ * pair even when only its final/first byte overlaps; adjacent spans are
+ * valid. Failed initialization must leave the queue and backing bytes intact. */
+static void check_ring_host_alias_boundaries(void) {
+    enum { D = SIZE * 16, A = 4 + SIZE * 2, U = 4 + SIZE * 8 };
+    const size_t lengths[] = {D, A, U};
+    const uint64_t addresses[] = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS};
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
+    const SkrVirtioSplitLayout layout = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, SIZE};
+    for (unsigned first = 0; first < 3; ++first) {
+        for (unsigned second = 0; second < 3; ++second) {
+            if (first == second) continue;
+            for (unsigned overlap = 0; overlap <= 1; ++overlap) {
+                SkrMachine machine = {0};
+                SkrVirtioSplit queue = {0};
+                uint8_t backing[256], expected[256];
+                size_t offsets[3] = {192, 192, 192};
+                offsets[first] = 0;
+                offsets[second] = lengths[first] - overlap;
+                memset(backing, 0x7d, sizeof backing);
+                memcpy(expected, backing, sizeof backing);
+                for (unsigned i = 0; i < 3; ++i)
+                    assert(skr_machine_map_ram(&machine, addresses[i],
+                           backing + offsets[i], lengths[i], permissions[i]) ==
+                           SKR_MACHINE_OK);
+                SkrVirtioSplitStatus result = skr_virtio_split_init(&queue, &machine, layout);
+                if (overlap) {
+                    assert(result == SKR_VIRTIO_SPLIT_INVALID_LAYOUT);
+                    assert(!queue.machine && !queue.completed && !queue.layout.size);
+                } else {
+                    assert(result == SKR_VIRTIO_SPLIT_OK);
+                    assert(queue.machine == &machine && queue.layout.size == SIZE);
+                    memset(expected + offsets[2], 0, 4);
+                }
+                assert(!memcmp(backing, expected, sizeof backing));
+                if (overlap) {
+                    Fixture live;
+                    setup(&live);
+                    live.queue.completed = 3;
+                    SkrVirtioSplit prior = live.queue;
+                    assert(skr_virtio_split_init(&live.queue, &machine, layout) ==
+                           SKR_VIRTIO_SPLIT_INVALID_LAYOUT);
+                    assert(live.queue.machine == prior.machine &&
+                           live.queue.completed == prior.completed &&
+                           live.queue.layout.descriptors == prior.layout.descriptors &&
+                           live.queue.layout.available == prior.layout.available &&
+                           live.queue.layout.used == prior.layout.used &&
+                           live.queue.layout.size == prior.layout.size);
+                    assert(!memcmp(backing, expected, sizeof backing));
+                }
+            }
+        }
+    }
+}
+
+
+/* A full offered ring can contain an invalid middle head. Preserve the
+ * completed prefix, then resume exactly at the repaired slot. */
+static void check_full_ring_prefix_recovery(void) {
+    for (unsigned suppress = 0; suppress <= 1; ++suppress) {
+        Fixture fixture;
+        setup(&fixture);
+        unsigned calls = 0;
+        int irq = 1;
+        put(fixture.available, 2, suppress);
+        for (unsigned i = 0; i < SIZE; ++i) {
+            descriptor(&fixture, i, UINT64_MAX, 0, 0, 0);
+            offer(&fixture, (uint16_t)(i == 1 ? SIZE : i));
+        }
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && irq == !suppress && fixture.queue.completed == 1);
+        uint8_t prefix[sizeof fixture.used];
+        memcpy(prefix, fixture.used, sizeof prefix);
+        for (unsigned retry = 0; retry < 2; ++retry) {
+            irq = 1;
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(calls == 1 && !irq && fixture.queue.completed == 1 &&
+                   !memcmp(prefix, fixture.used, sizeof prefix));
+        }
+        put(fixture.available + 6, 2, 1);
+        for (unsigned i = 1; i < SIZE; ++i) {
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(calls == i + 1 && irq == !suppress &&
+                   fixture.queue.completed == i + 1 &&
+                   get(fixture.used + 2, 2) == i + 1);
+            for (unsigned j = 0; j <= i; ++j)
+                assert(get(fixture.used + 4 + j * 8, 4) == j &&
+                       get(fixture.used + 8 + j * 8, 4) == 0);
+        }
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == SIZE && !irq && !fixture.mmio_calls);
+    }
+}
+
+/* At maximum queue occupancy, a bad final head must not erase completed
+ * entries. After correction, service resumes at the exact pending slot. */
+static void check_full_pending_recovery(void) {
+    enum { N = SKR_VIRTIO_SPLIT_MAX_SIZE };
+    SkrMachine machine = {0};
+    SkrVirtioSplit queue;
+    uint8_t desc[N * 16] = {0}, avail[4 + N * 2] = {0}, used[4 + N * 8];
+    memset(used, 0x7d, sizeof used);
+    assert(skr_machine_map_ram(&machine, DESC_ADDRESS, desc, sizeof desc,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, AVAIL_ADDRESS, avail, sizeof avail,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, USED_ADDRESS, used, sizeof used,
+                               SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_virtio_split_init(&queue, &machine,
+           (SkrVirtioSplitLayout){DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, N}) ==
+           SKR_VIRTIO_SPLIT_OK);
+    for (unsigned i = 0; i < N; ++i) {
+        put(desc + i * 16, 8, UINT64_MAX);
+        put(avail + 4 + i * 2, 2, N - 1 - i);
+    }
+    put(avail + 4 + (N - 1) * 2, 2, N);
+    put(avail + 2, 2, N + 1);
+    unsigned calls = 0;
+    int irq = 1;
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && !queue.completed && used[4] == 0x7d);
+    put(avail + 2, 2, N);
+    put(avail, 2, 1);
+    for (unsigned i = 0; i < N - 1; ++i) {
+        assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == i + 1 && !irq && queue.completed == i + 1);
+        assert(get(used + 4 + i * 8, 4) == N - 1 - i &&
+               get(used + 8 + i * 8, 4) == 0);
+    }
+    uint8_t before[sizeof used];
+    memcpy(before, used, sizeof used);
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(calls == N - 1 && !irq && queue.completed == N - 1 &&
+           !memcmp(before, used, sizeof used));
+    put(avail + 4 + (N - 1) * 2, 2, 0);
+    put(avail, 2, 0);
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == N && irq && queue.completed == N &&
+           get(used + 2, 2) == N &&
+           !memcmp(before + 4, used + 4, (N - 1) * 8) &&
+           get(used + 4 + (N - 1) * 8, 4) == 0 &&
+           get(used + 8 + (N - 1) * 8, 4) == 0);
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == N && !irq);
+}
+
 int main(void) {
+    check_ring_host_alias_boundaries();
+    check_full_ring_prefix_recovery();
+    check_full_pending_recovery();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
     check_layout();
