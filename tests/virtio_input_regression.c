@@ -252,6 +252,39 @@ static void discovery_utf8(void) {
     assert(select_config(&f, 2, 0) == 0);
 }
 
+/* The config payload has exactly 128 bytes: accept a complete scalar at
+ * the end, never accept a truncated scalar or expose undeclared bytes. */
+static void discovery_utf8_boundary(void) {
+    Fixture f; init(&f);
+    for (unsigned which = 0; which < 2; ++which) {
+        for (unsigned width = 2; width <= 4; ++width) {
+            const uint8_t scalars[][4] = {{0xc2, 0x80}, {0xe0, 0xa0, 0x80},
+                                           {0xf0, 0x90, 0x80, 0x80}};
+            SkrVirtioInputInfo info = f.input.info;
+            uint8_t *bytes = which ? info.serial : info.name;
+            uint8_t *size = which ? &info.serial_size : &info.name_size;
+            memset(bytes, 'x', SKR_VIRTIO_INPUT_DATA_BYTES);
+            memcpy(bytes + SKR_VIRTIO_INPUT_DATA_BYTES - width, scalars[width - 2], width);
+            *size = SKR_VIRTIO_INPUT_DATA_BYTES;
+            assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+            assert(select_config(&f, which ? 2 : 1, 0) == SKR_VIRTIO_INPUT_DATA_BYTES);
+            for (unsigned i = 0; i < SKR_VIRTIO_INPUT_DATA_BYTES; ++i)
+                assert(read_value(&f, MMIO_BASE + 0x108 + i, 1) == bytes[i]);
+            const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+            assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+            const SkrVirtioInput before = f.input;
+            --*size;
+            assert(!skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+            assert(!memcmp(&before, &f.input, sizeof before));
+            *size = (uint8_t)(SKR_VIRTIO_INPUT_DATA_BYTES - width);
+            assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+            assert(select_config(&f, which ? 2 : 1, 0) == *size);
+            for (unsigned i = *size; i < SKR_VIRTIO_INPUT_DATA_BYTES; ++i)
+                assert(read_value(&f, MMIO_BASE + 0x108 + i, 1) == 0);
+        }
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -690,6 +723,7 @@ static void partial_status_batch_retry(void) {
 int main(void) {
     discovery_and_config();
     discovery_utf8();
+    discovery_utf8_boundary();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
