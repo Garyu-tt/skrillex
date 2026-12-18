@@ -12,28 +12,34 @@ typedef struct {
     uint16_t sign_exponent;
 } SkrX87Ext80;
 
-typedef enum {
+/* Fixed-width ABI types deliberately accept every uint32_t bit pattern.
+ * An unfixed enum is not suitable for validating untrusted input across
+ * C/C++ translation units (in particular with -fshort-enums). */
+typedef uint32_t SkrX87Operation;
+enum {
     SKR_X87_ADD,
     SKR_X87_SUBTRACT,
     SKR_X87_MULTIPLY,
     SKR_X87_DIVIDE,
     SKR_X87_SQRT,
     SKR_X87_ROUND_TO_INT
-} SkrX87Operation;
+};
 
-typedef enum {
+typedef uint32_t SkrX87Format;
+enum {
     SKR_X87_BINARY32,
     SKR_X87_BINARY64,
     SKR_X87_SIGNED16,
     SKR_X87_SIGNED32,
     SKR_X87_SIGNED64
-} SkrX87Format;
+};
 
-typedef enum {
+typedef uint32_t SkrX87FloatStatus;
+enum {
     SKR_X87_OK,
     SKR_X87_INVALID_ARGUMENT,
     SKR_X87_RESERVED_PRECISION
-} SkrX87FloatStatus;
+};
 
 typedef struct {
     SkrX87Ext80 value;

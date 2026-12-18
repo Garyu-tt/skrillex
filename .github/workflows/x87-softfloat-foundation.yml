@@ -15,6 +15,7 @@ on:
       - 'tools/verify_x87_softfloat*.py'
       - 'docs/evidence/p1-x87-softfloat-20261218/**'
       - 'tests/x87_softfloat_regression.c'
+      - 'tests/x87_softfloat_abi_regression.c'
       - 'tests/fixtures/x87_softfloat_oracle_sha256.txt'
   push:
     branches: ['feat/x87-softfloat-foundation-*', 'p1/continuation-20261218-proshka']
@@ -50,3 +51,12 @@ jobs:
           make -j2 CFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \
             CXXFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \
             LDFLAGS='-fsanitize=undefined' "$TARGET"
+          # An external C caller may use a different enum-size policy than the
+          # C++ backend. Invalid 32-bit wire values must not become valid opcodes.
+          for enum_flags in '' '-fshort-enums'; do
+            cc -Iinclude -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG \
+              $enum_flags -fsanitize=undefined -fno-sanitize-recover=all \
+              tests/x87_softfloat_abi_regression.c build/libskrillex-x87-softfloat.a \
+              -o build/x87-softfloat-abi
+            build/x87-softfloat-abi
+          done
