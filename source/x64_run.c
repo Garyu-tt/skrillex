@@ -1383,6 +1383,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MOVAPS_XMM_STORE:
         case SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY:
+        case SKR_X64_SYSTEM_PXOR_REGISTER:
+        case SKR_X64_SYSTEM_PCMPEQB_REGISTER:
+        case SKR_X64_SYSTEM_PMOVMSKB_REGISTER:
         case SKR_X64_SYSTEM_MOVQ_XMM_STORE:
 #endif
             break;
@@ -1539,6 +1542,19 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         } else if (opcode == SKR_X64_SYSTEM_PAND_REGISTER) {
             for (unsigned i = 0; i < 16; ++i)
                 cpu->fx.xmm[instruction->register_index][i] &= cpu->fx.xmm[instruction->immediate][i];
+        } else if (opcode == SKR_X64_SYSTEM_PXOR_REGISTER) {
+            for (unsigned i = 0; i < 16; ++i)
+                cpu->fx.xmm[instruction->register_index][i] ^= cpu->fx.xmm[instruction->immediate][i];
+        } else if (opcode == SKR_X64_SYSTEM_PCMPEQB_REGISTER) {
+            for (unsigned i = 0; i < 16; ++i)
+                cpu->fx.xmm[instruction->register_index][i] =
+                    cpu->fx.xmm[instruction->register_index][i] == cpu->fx.xmm[instruction->immediate][i] ? 0xff : 0;
+        } else if (opcode == SKR_X64_SYSTEM_PMOVMSKB_REGISTER) {
+            uint32_t mask = 0;
+            for (unsigned i = 0; i < 16; ++i)
+                mask |= (uint32_t)(cpu->fx.xmm[instruction->immediate][i] >> 7) << i;
+            result->machine.registers[instruction->register_index] = mask;
+            if (instruction->register_index == 4) arch.rsp = mask;
         } else if (opcode == SKR_X64_SYSTEM_PSHUFD_REGISTER) {
             uint8_t value[16];
             const uint8_t *source = cpu->fx.xmm[instruction->immediate & 15u];

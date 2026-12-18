@@ -1,0 +1,25 @@
+{
+  "utc": "2026-12-18T02:10:53.499851+00:00",
+  "baseline": "84663f7f7035756de939ad434261ad41e9c4d1b2",
+  "compile_command": "make -j2 BUILD_DIR=build/s22-strlen build/s22-strlen/x64-system-sse-move build/s22-strlen/x64-system-sse-move-default",
+  "compile_exit": 0,
+  "test_sha256": "ef4992aafe61c00b2851e245fa3029331a9d2c31bb01e3c5d31ee59eb5b3bf2e",
+  "scope": "Host USIR verification only; subsequent physical sample pending",
+  "runs": [
+    {
+      "binary": "build/s22-strlen/x64-system-sse-move",
+      "exit": 0,
+      "stdout": "Diagnostic SSE startup: exact S15-S22 witnesses, memset/copy/strlen branches, XMM, controls and transactions PASS (USIR)\n",
+      "stderr": "",
+      "sha256": "ecdf47ad938fb3c72a362eb0cf2a904d3164b70c35e3b45eec07abacd89ee2d8"
+    },
+    {
+      "binary": "build/s22-strlen/x64-system-sse-move-default",
+      "exit": 0,
+      "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+      "stderr": "",
+      "sha256": "a72ddd855b8e086ff01a8c6789ce8cebae724f64b25abe98f1db602a236aba89"
+    }
+  ],
+  "log_sha256": "4ef2251fdea1a3a49ee4e4db127f774b3480f891bd31b24fd220a48479ddd678"
+}

@@ -481,18 +481,20 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     }
     /* The observed startup sequence needs only these legacy SSE2 forms.
      * 66 selects XMM here, not a 16-bit operand. REX.W is only admitted for
-     * the observed MOVQ GPR transfers. Other REX.W forms, unpack/PAND
+     * the observed MOVQ GPR transfers. Other REX.W forms, vector logic
      * memory operands and other SIMD encodings remain outside this subset. */
     if (operand16 &&
-        (opcode == 0x6e || opcode == 0x60 || opcode == 0x61 || opcode == 0x62 ||
-         opcode == 0x6c || opcode == 0x70 || opcode == 0x7e || opcode == 0xdb || opcode == 0xd6)) {
+         (opcode == 0x6e || opcode == 0x60 || opcode == 0x61 || opcode == 0x62 ||
+          opcode == 0x6c || opcode == 0x70 || opcode == 0x7e || opcode == 0xdb || opcode == 0xd6 ||
+          opcode == 0xef || opcode == 0x74 || opcode == 0xd7)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         const unsigned register_operand = (modrm >> 6) == 3u;
         if (((rex & 8u) && !((opcode == 0x6e || opcode == 0x7e) && register_operand)) ||
             (opcode == 0x7e && (!(rex & 8u) || !register_operand)) ||
             ((opcode == 0x60 || opcode == 0x61 || opcode == 0x62 || opcode == 0x6c ||
-              opcode == 0x70 || opcode == 0xdb) && !register_operand) ||
+               opcode == 0x70 || opcode == 0xdb || opcode == 0xef ||
+               opcode == 0x74 || opcode == 0xd7) && !register_operand) ||
             (opcode == 0xd6 && register_operand)) return decoded;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         if (register_operand) {
@@ -511,6 +513,9 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                              opcode == 0x6c ? SKR_X64_SYSTEM_PUNPCKLQDQ_REGISTER :
                              opcode == 0x70 ? SKR_X64_SYSTEM_PSHUFD_REGISTER :
                              opcode == 0x7e ? SKR_X64_SYSTEM_MOVQ_GPR_XMM :
+                             opcode == 0xef ? SKR_X64_SYSTEM_PXOR_REGISTER :
+                             opcode == 0x74 ? SKR_X64_SYSTEM_PCMPEQB_REGISTER :
+                             opcode == 0xd7 ? SKR_X64_SYSTEM_PMOVMSKB_REGISTER :
                                               SKR_X64_SYSTEM_PAND_REGISTER;
         } else {
             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,

@@ -1,0 +1,2 @@
+physical S22 PXOR witness: status=unsupported guest instruction (5) retired=0 rip=00000000004bd2b0
+old-s22: tests/x64_system_sse_move_regression.c:596: verify_strlen_witness: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1 && s.rip == pc + 4' failed.
