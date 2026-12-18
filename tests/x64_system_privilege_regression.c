@@ -365,6 +365,7 @@ static void verify_user_page_fault(Fixture *fixture, SkrX64SystemState *state, u
                                    uint32_t expected_error, SkrX64RunMode mode) {
     const uint64_t fault_rip = state->rip;
     const uint64_t user_rsp = state->registers[4];
+    const uint16_t user_cs = state->cs, user_ss = state->ss;
     const uint64_t saved_flags = state->rflags | SKR_X64_INTERRUPT_RFLAGS_RF;
     SkrX64RunResult result;
     set_stack_guards(fixture, PF_FRAME_OFFSET, PF_FRAME_SIZE);
@@ -378,7 +379,7 @@ static void verify_user_page_fault(Fixture *fixture, SkrX64SystemState *state, u
     assert(state->page_fault_active && state->cr2 == address && state->registers[13] == address);
     assert(state->cs == KERNEL_CS && !state->ss && state->registers[4] == KERNEL_STACK_VA + PF_FRAME_OFFSET);
     assert(!(state->rflags & SKR_X64_INTERRUPT_RFLAGS_IF));
-    const uint64_t frame[] = {expected_error, fault_rip, USER_CS, saved_flags, user_rsp, USER_SS};
+    const uint64_t frame[] = {expected_error, fault_rip, user_cs, saved_flags, user_rsp, user_ss};
     verify_frame(fixture, PF_FRAME_OFFSET, frame, sizeof frame / sizeof frame[0]);
 }
 
@@ -699,6 +700,88 @@ static void verify_relocated_page_fault_return(unsigned scenario, SkrX64RunMode 
     }
 }
 
+/* A scheduler may leave a supervisor fault context through a user SYSRETQ.
+ * Execute a real #PF entry and a small guest epilogue that restores RCX, R11
+ * and RSP from its frame. SYSRETQ itself does not read or consume that frame. */
+static void verify_page_fault_sysret_return(unsigned scenario, SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint8_t epilogue[] = {
+        0x48, 0x8b, 0x4c, 0x24, 0x08, /* mov rcx,[rsp+8] */
+        0x4c, 0x8b, 0x5c, 0x24, 0x18, /* mov r11,[rsp+24] */
+        0x48, 0x8b, 0x64, 0x24, 0x20, /* mov rsp,[rsp+32] */
+        0x48, 0x0f, 0x07              /* sysretq */
+    };
+    const unsigned epilogue_offset = PF_HANDLER_OFFSET + 4;
+    assert(epilogue_offset + sizeof epilogue <= sizeof fixture.kernel);
+    memcpy(fixture.kernel + epilogue_offset, epilogue, sizeof epilogue);
+    /* SYSRETQ expects data then code descriptors in adjacent GDT slots. */
+    const uint16_t sysret_cs = USER_SS_INDEX | 3, sysret_ss = USER_CS_INDEX | 3;
+    write64(&fixture.machine, GDT_PA + USER_SS_INDEX, CODE_DESCRIPTOR | DESC_DPL3);
+    write64(&fixture.machine, GDT_PA + USER_CS_INDEX, STACK_DESCRIPTOR | DESC_DPL3);
+    const uint64_t address = SUPERVISOR_DATA_VA + DATA_OFFSET;
+    const uint64_t user_rsp = USER_STACK_VA + USER_STACK_OFFSET;
+    const uint64_t fault_rip = USER_CODE_VA + USER_FAULT_OFFSET;
+    const uint64_t sysret_rip = KERNEL_CODE_VA + epilogue_offset + sizeof epilogue - 3;
+    const uint32_t error = SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_USER;
+    SkrX64SystemState state = {
+        .registers = {[2] = address, [4] = user_rsp, [12] = UINT64_MAX},
+        .rip = fault_rip, .rflags = USER_RFLAGS,
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS,
+        .cs = sysret_cs, .ss = sysret_ss, .segments_loaded = 1,
+        .syscall = {.sce = 1, .star = (uint64_t)(USER_CS_INDEX - 8) << 48}
+    };
+    verify_user_page_fault(&fixture, &state, address, error, mode);
+    const uint64_t saved_frame = state.page_fault_return_rsp;
+    uint8_t stack_before[PAGE_SIZE], user_before[PAGE_SIZE];
+    memcpy(stack_before, fixture.kernel_stack, sizeof stack_before);
+    memcpy(user_before, fixture.user_stack, sizeof user_before);
+    const uint64_t denied_leaf = read64(&fixture.machine, leaf_address(SUPERVISOR_DATA_VA));
+    SkrX64RunResult result;
+    assert(run(&fixture, &state, 3, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 3 && !result.syscall_returns && !result.exception_entries);
+    assert(state.rip == sysret_rip && state.registers[4] == user_rsp);
+    assert(state.registers[1] == fault_rip);
+    assert(state.registers[11] == (USER_RFLAGS | SKR_X64_INTERRUPT_RFLAGS_RF));
+    assert(state.page_fault_active && state.page_fault_return_rsp == saved_frame);
+
+    if (scenario == 1) state.registers[1] = UINT64_C(0x0000800000000123);
+    else if (scenario == 2) state.syscall.sce = 0;
+    else if (scenario == 3) state.syscall.star = UINT64_C(0xffff) << 48;
+    const SkrX64SystemState before = state;
+    if (scenario) {
+        const SkrX64SyscallStatus expected[] = {
+            SKR_X64_SYSCALL_OK, SKR_X64_SYSCALL_INVALID_TARGET,
+            SKR_X64_SYSCALL_DISABLED, SKR_X64_SYSCALL_INVALID_SELECTORS
+        };
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_SYSCALL_FAULT);
+        assert(result.syscall_status == expected[scenario]);
+        assert(!result.instructions && !result.syscall_returns && !result.exception_entries);
+        assert(state.page_fault_active && state.page_fault_return_rsp == saved_frame);
+        assert(state.rip == before.rip && state.cs == before.cs && state.ss == before.ss);
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    } else {
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && result.syscall_returns == 1);
+        assert(!result.exception_entries && !result.interrupt_returns);
+        assert(state.rip == fault_rip && state.cs == sysret_cs && state.ss == sysret_ss);
+        assert(state.registers[4] == user_rsp && state.rflags == USER_RFLAGS);
+        assert(!state.page_fault_active && !state.page_fault_return_rsp);
+    }
+    assert(!memcmp(stack_before, fixture.kernel_stack, sizeof stack_before));
+    assert(!memcmp(user_before, fixture.user_stack, sizeof user_before));
+    assert(read64(&fixture.machine, leaf_address(SUPERVISOR_DATA_VA)) == denied_leaf);
+    assert(state.registers[12] == UINT64_MAX);
+    if (!scenario) {
+        /* No page rights were relaxed: the next user access must enter #PF. */
+        verify_user_page_fault(&fixture, &state, address, error, mode);
+        assert(state.page_fault_active && state.page_fault_return_rsp == saved_frame);
+        assert(read64(&fixture.machine, leaf_address(SUPERVISOR_DATA_VA)) == denied_leaf);
+        assert(state.registers[12] == UINT64_MAX);
+    }
+}
+
 int main(void) {
     verify_external_source_validation();
     verify_privilege_transitions(SKR_X64_RUN_REFERENCE);
@@ -707,8 +790,11 @@ int main(void) {
     verify_external_source_halt(SKR_X64_RUN_REFERENCE);
     for (unsigned scenario = 0; scenario < 4; ++scenario)
         verify_relocated_page_fault_return(scenario, SKR_X64_RUN_REFERENCE);
+    for (unsigned scenario = 0; scenario < 4; ++scenario)
+        verify_page_fault_sysret_return(scenario, SKR_X64_RUN_REFERENCE);
     puts("AMD64 system -> USIR -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS");
     puts("AMD64 system -> USIR -> relocated outer IRET and preserved PF guards: PASS");
+    puts("AMD64 system -> USIR -> user SYSRETQ clears PF guard only on success: PASS");
     puts("AMD64 system -> USIR -> transactional external IRQ and HLT wake: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_privilege_transitions(SKR_X64_RUN_NATIVE);
@@ -717,8 +803,11 @@ int main(void) {
         verify_external_source_halt(SKR_X64_RUN_NATIVE);
         for (unsigned scenario = 0; scenario < 4; ++scenario)
             verify_relocated_page_fault_return(scenario, SKR_X64_RUN_NATIVE);
+        for (unsigned scenario = 0; scenario < 4; ++scenario)
+            verify_page_fault_sysret_return(scenario, SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS");
         puts("AMD64 system -> AArch64 -> relocated outer IRET and preserved PF guards: PASS");
+        puts("AMD64 system -> AArch64 -> user SYSRETQ clears PF guard only on success: PASS");
         puts("AMD64 system -> AArch64 -> transactional external IRQ and HLT wake: PASS");
     }
     return 0;

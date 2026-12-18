@@ -1,0 +1,13 @@
+{
+  "command": [
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/make",
+    "-j2",
+    "CC=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/bin/cc",
+    "LDFLAGS=-static",
+    "build/ld16-reference",
+    "build/x64-system-privilege"
+  ],
+  "exit_code": 0,
+  "seconds": 11.343,
+  "patch_sha256": "b622da5b826b35232c26e7d3b6a93e4f317055e84eec9c1cfa008327271f644a"
+}

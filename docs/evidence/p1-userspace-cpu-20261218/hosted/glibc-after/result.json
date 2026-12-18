@@ -1,0 +1,45 @@
+{
+  "purpose": "Generic SYSRET page-fault guard fix: original glibc image hosted diagnostic",
+  "physical_execution": false,
+  "guest_commands_sent": [],
+  "base_commit": "796464fae024c06d781b269788fbcca54792622e",
+  "patch_sha256": "b622da5b826b35232c26e7d3b6a93e4f317055e84eec9c1cfa008327271f644a",
+  "binary_sha256": "e9e751fbb68dd3538911935895e2fb7bff3d2f9d8a8c1818d5ba87c0a42b72ec",
+  "inputs": {
+    "kernel_sha256": "5e43f34f7364836e86267b5510000188c989d9117b08acf325db2f5ac85e7db7",
+    "initrd_sha256": "f70507a9ce1f00baac2b7b4c6b087221154edade07dabd3509e5e231515b355c"
+  },
+  "command": [
+    "/usr/bin/timeout",
+    "-s",
+    "TERM",
+    "-k",
+    "5",
+    "600",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-cpu-a6a743/source/build/ld16-reference",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/arch/x86/boot/bzImage",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/shell-input/initramfs-shell.cpio.gz",
+    "1536",
+    "3200000000",
+    "reference",
+    "--profile16",
+    "--max-calls=440000",
+    "--progress=4000000",
+    "--serial-stdin",
+    "--cmdline=console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init nolapic noapic acpi=off hpet=disable"
+  ],
+  "started_utc": "2026-12-18T03:45:01Z",
+  "pid": 1648851,
+  "exit_code": 3,
+  "elapsed_seconds": 118.336112,
+  "artifacts": {
+    "serial.log": {
+      "bytes": 5269,
+      "sha256": "dc71335f4043c155fe9bfb6d902a8e6de197f337fe85059c9f2c76c03c6b6e1d"
+    },
+    "runner.log": {
+      "bytes": 3643,
+      "sha256": "551ccd72479604b68b636669446291b982407c7fe2e968fcfd6b1a242904d167"
+    }
+  }
+}

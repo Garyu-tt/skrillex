@@ -1,0 +1,5 @@
+AMD64 system -> USIR -> guest LIDT, #PF recovery and IRETQ: PASS
+AMD64 system -> USIR -> trap-gate write #PF and precise retry: PASS
+AMD64 system -> AArch64 -> guest LIDT, #PF recovery and IRETQ: PASS
+AMD64 system -> AArch64 -> trap-gate write #PF and precise retry: PASS
+AMD64 system -> AArch64 -> #PF recovery after guest CR3 switch: PASS

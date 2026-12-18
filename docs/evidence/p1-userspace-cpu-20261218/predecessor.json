@@ -1,0 +1,6 @@
+{
+  "source": "796464fae024c06d781b269788fbcca54792622e",
+  "test": "tests/x64_system_privilege_regression.c",
+  "exit_code": -6,
+  "purpose": "New SYSRET page-fault guard regression on unchanged predecessor runtime"
+}
