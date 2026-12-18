@@ -195,10 +195,35 @@ static void check_peer_ring_aliases(void) {
     assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
 }
 
+/* An invalid ACK must not clear either pending interrupt or consume work. */
+static void check_invalid_ack_preserves_pending_work(void) {
+    Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    publish(&f, 0, RAM + 0x800);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    skr_virtio_mmio_config_changed(&f.transport);
+    publish(&f, 1, RAM + 0x900);
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    const uint32_t invalid[] = {4, 5, 6, 7, UINT32_MAX};
+    assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        reject(&f, 0x064, invalid[i]);
+        assert(reg(&f, 0x060) == 3 && reg(&f, 0x0fc) == 1);
+        assert(f.irq_count == 2 && f.endpoint.completed[0] == 1 && !f.endpoint.completed[1]);
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+    set(&f, 0x064, 3);
+    assert(!skr_virtio_mmio_irq_pending(&f.transport) && f.irq_count == 3 && f.irq[2] == 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+    assert(reg(&f, 0x060) == 1 && f.irq_count == 4 && f.irq[3] == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
     check_peer_ring_aliases();
+    check_invalid_ack_preserves_pending_work();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
