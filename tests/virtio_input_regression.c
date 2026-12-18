@@ -286,6 +286,40 @@ static void fifo_backpressure_and_reset(void) {
     assert(select_config(&f, 1, 0) == 22);
 }
 
+/* Accept exactly the largest report; invalid lengths or interior SYN_REPORT
+ * markers must not mutate the already queued report or its counters. */
+static void report_length_boundary(void) {
+    Fixture f; init(&f); start(&f);
+    SkrVirtioInputEvent report[SKR_VIRTIO_INPUT_REPORT_EVENTS + 1u];
+    const unsigned limit = SKR_VIRTIO_INPUT_REPORT_EVENTS;
+    for (unsigned i = 0; i <= limit; ++i)
+        report[i] = (SkrVirtioInputEvent){1, 30, (int32_t)i};
+    report[limit - 1] = (SkrVirtioInputEvent){0, 0, 0};
+    report[limit] = (SkrVirtioInputEvent){0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, limit) == SKR_VIRTIO_INPUT_QUEUED);
+    SkrVirtioInput before = f.input;
+    report[limit - 1u] = (SkrVirtioInputEvent){1, 30, (int32_t)(limit - 1u)};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, limit + 1u) == SKR_VIRTIO_INPUT_INVALID);
+    report[limit - 1u] = (SkrVirtioInputEvent){0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 0) == SKR_VIRTIO_INPUT_INVALID);
+    assert(skr_virtio_input_enqueue_report(&f.input, NULL, limit) == SKR_VIRTIO_INPUT_INVALID);
+    assert(skr_virtio_input_enqueue_report(&f.input, report, limit - 1u) == SKR_VIRTIO_INPUT_INVALID);
+    report[limit - 2u] = (SkrVirtioInputEvent){0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, limit) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    for (unsigned i = 0; i < limit; ++i) {
+        offer(&f, 0, (uint16_t)(i + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        if (i == limit - 1u) expect_event(f.ram + DATA0, 0, 0, 0);
+        else expect_event(f.ram + DATA0, 1, 30, (int32_t)i);
+        assert(read_value(&f, RAM_BASE + RX_USED + 8 + 8u * (i & 7u), 4) == 8);
+    }
+    assert(f.input.pending_count == 0 && f.input.reports_queued == 1);
+    assert(f.input.events_delivered == limit && used(&f, 0) == limit);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 /* Distinct reports cross the physical FIFO boundary without overwriting
  * queued events. An oversized enqueue must be atomic even at wraparound. */
 static void fifo_wrap_distinct_reports(void) {
@@ -546,6 +580,7 @@ int main(void) {
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
+    report_length_boundary();
     receive_failure_is_atomic();
     feedback_retry_and_errors();
     independent_queue_progress();
