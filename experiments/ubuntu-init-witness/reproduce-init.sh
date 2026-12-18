@@ -185,7 +185,8 @@ if [ ! -f "$build_path/linux-replay" ] || [ ! -x "$build_path/linux-replay" ] ||
 fi
 # A regular artifact must not share its inode with a pre-existing file.
 if [ -f "$build_path/linux-replay" ]; then
-    if ! links=$(stat -c %h -- "$build_path/linux-replay") || [ "$links" != 1 ]; then
+    if ! links=$(stat -c %h -- "$build_path/linux-replay" && printf .) || [ "$links" != '1
+.' ]; then
         : > "$out/serial.log"
         echo 'Replay build artifact must have exactly one hard link' > "$out/replay.log"
         exit 1
@@ -224,9 +225,8 @@ trap - 0
         echo 'Result manifest allocator did not return an empty regular file' >&2
         exit 1
     fi
-    link_count_record='1
-.'
-    if ! manifest_links=$(stat -c %h -- "$manifest" && printf .) || [ "$manifest_links" != "$link_count_record" ]; then
+    if ! manifest_links=$(stat -c %h -- "$manifest" && printf .) || [ "$manifest_links" != '1
+.' ]; then
         echo 'Result manifest allocator did not return a singly linked file' >&2
         exit 1
     fi
@@ -292,7 +292,8 @@ trap - 0
         exit 1
     fi
     # The final entry must still have exclusive ownership after the rename.
-    if ! manifest_links=$(stat -c %h -- RESULT-SHA256SUMS && printf .) || [ "$manifest_links" != "$link_count_record" ]; then
+    if ! manifest_links=$(stat -c %h -- RESULT-SHA256SUMS && printf .) || [ "$manifest_links" != '1
+.' ]; then
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
