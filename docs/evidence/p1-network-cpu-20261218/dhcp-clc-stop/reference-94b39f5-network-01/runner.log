@@ -1,0 +1,109 @@
+profile=16 ram-mib=1536 kernel=2413568 initrd=3834353
+rtc-host utc=2026-12-18T05:07:24Z unix=1797570444
+net-user libslirp=4.8.0 mac=02:53:4b:52:00:02 subnet=10.0.2.0/24 dhcp=10.0.2.15 dns=10.0.2.3 virtio_mmio.device=512@0xf0002000:7
+progress retired=4005968 calls=793 rip=0000000001b7e897
+progress retired=8011856 calls=1282 rip=0000000001b7e89d
+progress retired=12017744 calls=1771 rip=0000000001b7e856
+progress retired=16023632 calls=2260 rip=0000000001b7e860
+progress retired=20026381 calls=4544 rip=ffffffff81023360
+progress retired=24028255 calls=5055 rip=ffffffff810139ff
+progress retired=28032185 calls=5563 rip=ffffffff818e4946
+progress retired=32038073 calls=6052 rip=ffffffff818e4721
+progress retired=36043961 calls=6541 rip=ffffffff818e48f5
+progress retired=40049849 calls=7030 rip=ffffffff818e4961
+progress retired=44055737 calls=7519 rip=ffffffff810ab1e8
+progress retired=48061625 calls=8008 rip=ffffffff818e494f
+progress retired=52067513 calls=8497 rip=ffffffff818e479f
+progress retired=56070102 calls=12105 rip=ffffffff818e6dd2
+progress retired=60075990 calls=12594 rip=ffffffff818e6dcc
+progress retired=64079576 calls=13235 rip=ffffffff810af142
+progress retired=68081108 calls=13896 rip=ffffffff8119b875
+progress retired=72086500 calls=14601 rip=ffffffff8119e280
+progress retired=76092819 calls=15446 rip=ffffffff8119e514
+progress retired=80095717 calls=16290 rip=ffffffff8119e289
+progress retired=84097876 calls=17145 rip=ffffffff8119e2e4
+progress retired=88100495 calls=17993 rip=ffffffff8119e2c7
+progress retired=92103934 calls=18842 rip=ffffffff8119e650
+progress retired=96110258 calls=19695 rip=ffffffff8119e2b6
+progress retired=100115018 calls=20533 rip=ffffffff8119e2c0
+progress retired=104117440 calls=21425 rip=ffffffff810af142
+progress retired=108120617 calls=22211 rip=ffffffff810c5894
+progress retired=112124725 calls=23070 rip=ffffffff810ce27a
+progress retired=116131172 calls=23919 rip=ffffffff8119e289
+progress retired=120131480 calls=24933 rip=ffffffff8119e2cd
+progress retired=124138670 calls=25754 rip=ffffffff8119f9c8
+progress retired=128143241 calls=26557 rip=ffffffff8119e55a
+progress retired=132149218 calls=27422 rip=ffffffff8119e290
+progress retired=136153390 calls=28163 rip=ffffffff8119e289
+progress retired=140160654 calls=28904 rip=ffffffff8119e657
+progress retired=144164424 calls=29775 rip=ffffffff8119e564
+progress retired=148166520 calls=30439 rip=ffffffff8119b7b3
+progress retired=152170409 calls=31186 rip=ffffffff8119c8f0
+progress retired=156174077 calls=32016 rip=ffffffff8119e2a5
+progress retired=160176316 calls=32819 rip=ffffffff8119e321
+progress retired=164181341 calls=33695 rip=ffffffff8119e315
+progress retired=168185281 calls=34778 rip=ffffffff8119e31e
+progress retired=172186736 calls=35595 rip=ffffffff8119e569
+progress retired=176191373 calls=36479 rip=ffffffff8119e285
+progress retired=180195447 calls=37362 rip=ffffffff8119e2c7
+progress retired=184196101 calls=38244 rip=ffffffff8119e5a6
+progress retired=188203242 calls=39061 rip=ffffffff8119e299
+progress retired=192207389 calls=39945 rip=ffffffff8119e2a5
+progress retired=196211878 calls=41221 rip=ffffffff8119e4fb
+progress retired=200217388 calls=42566 rip=ffffffff8119e34d
+progress retired=204225016 calls=43385 rip=ffffffff8119e2c4
+progress retired=208228356 calls=44334 rip=ffffffff8119e53f
+progress retired=212228397 calls=45201 rip=ffffffff81193ec3
+progress retired=216228848 calls=46095 rip=ffffffff81088b80
+progress retired=220235473 calls=46915 rip=ffffffff8119e36d
+progress retired=224240518 calls=47864 rip=ffffffff8119e2d2
+progress retired=228246862 calls=49159 rip=ffffffff8119e2c4
+progress retired=232252791 calls=49977 rip=ffffffff8119e610
+progress retired=236253000 calls=50925 rip=ffffffff8119faba
+progress retired=240258063 calls=52071 rip=ffffffff8119fafe
+progress retired=244264902 calls=53415 rip=ffffffff8119e556
+progress retired=248272639 calls=54277 rip=ffffffff8119e4f1
+progress retired=252276689 calls=55075 rip=ffffffff8119e289
+progress retired=256280542 calls=55874 rip=ffffffff8119e33b
+progress retired=260286468 calls=56798 rip=ffffffff8119e564
+progress retired=264287990 calls=57732 rip=ffffffff8119e2e8
+progress retired=268292907 calls=58455 rip=ffffffff810c3d47
+progress retired=272292982 calls=64777 rip=ffffffff8102adb6
+progress retired=276293001 calls=65542 rip=00007f310567461c
+progress retired=280300598 calls=66492 rip=00007f31051b893e
+progress retired=284301667 calls=66994 rip=ffffffff812d14a9
+progress retired=288306378 calls=68063 rip=00007f9e228ed358
+progress retired=292306383 calls=68558 rip=00007f9e22db68d8
+progress retired=296312715 calls=70990 rip=ffffffff812cd1ab
+progress retired=300315080 calls=71580 rip=ffffffff810ae655
+progress retired=304316049 calls=72287 rip=000055a78574ca62
+progress retired=308323420 calls=72903 rip=ffffffff810af142
+progress retired=312325008 calls=73633 rip=ffffffff8119ba7c
+progress retired=316329822 calls=74340 rip=ffffffff812dae9e
+stop=unsupported guest instruction rip=ffffffff812dd1d8 retired=317689384 opcode=f8 memory=ffff88800055403c port=0000 calls=74590 rcx=0000000000000004
+guest-gpr rax=000000012001413c rcx=0000000000000004 rdx=0000000000000025 rbx=000000002001413d
+guest-gpr rsp=ffff8880003bfa08 rbp=ffff888020369700 rsi=ffff888000554040 rdi=00007f1d2c2c7040
+guest-gpr r8=0000000000000000 r9=0000000000000000 r10=0000000000000021 r11=0000000000000001
+guest-gpr r12=0000000000000000 r13=ffff8880003bfe18 r14=0000000000000000 r15=ffff8880003bfd30
+guest-flags rflags=0000000000000202 defined=000000000000005b
+guest-fx initialized=1 mxcsr=00001f80
+guest-xmm0 bytes=a8b12a5c88550000a8b12a5c88550000
+guest-xmm1 bytes=957d0b00000000000000000000000000
+guest-xmm2 bytes=58b12a5c8855000058b12a5c88550000
+guest-xmm3 bytes=00000000000000000000000000000000
+guest-xmm4 bytes=00000000000000000000000000000000
+guest-xmm5 bytes=00000000000000000000000000000000
+guest-xmm6 bytes=00000000000000000000000000000000
+guest-xmm7 bytes=00000000000000000000000000000000
+guest-xmm8 bytes=00000000000000000000000000000000
+guest-xmm9 bytes=00000000000000000000000000000000
+guest-xmm10 bytes=00000000000000000000000000000000
+guest-xmm11 bytes=00000000000000000000000000000000
+guest-xmm12 bytes=00000000000000000000000000000000
+guest-xmm13 bytes=00000000000000000000000000000000
+guest-xmm14 bytes=00000000000000000000000000000000
+guest-xmm15 bytes=00000000000000000000000000000000
+guest-bytes=f80f1f8000000000488b1f4811d8ff
+guest-read rsi=ffff888000554040 bytes=08000400000001000800320000000000080033000000000008001b000000000008001e000000000008003d000000000008001f000100000008002800ffff0000 length=64
+guest-read rdi=00007f1d2c2c7040 bytes=00010000000000000363646e0b616c70696e656c696e7578036f7267000001000100000000000000000000000000000000000000000000000000000000000000 length=64
+net-user tx-packets=5 tx-bytes=950 rx-packets=2 rx-bytes=1180 rx-dropped=0 host-dropped=0 polls=74590 guest-errors=0

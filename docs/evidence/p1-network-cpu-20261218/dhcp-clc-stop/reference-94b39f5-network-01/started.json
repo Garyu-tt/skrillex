@@ -1,0 +1,52 @@
+{
+  "purpose": "Unmodified Alpine DHCP, DNS, verified APK HTTPS/package fetch over VirtIO-net and native libslirp; diagnostic kernel only",
+  "physical_execution": false,
+  "stock_kernel_acceptance": false,
+  "stock_os_acceptance": false,
+  "network_nonce": "052a81192a30cbed09a439a9ffb2c2a1",
+  "kernel_sha256": "de3590204d4c20df8b56aed4d4d01b9aa2d83bc467e250d3e59d770a383d0e59",
+  "initrd_sha256": "0ca2d2b3cacf835c2667a42e10982c7c47c0c91abd962294648e4513df60c169",
+  "guest_input_commands_sent": [],
+  "source_commit": "94b39f59bd2e4036a76dbc427a3aa8ed890d46a5",
+  "source_tree": "e9c04df9dfb7a239ef56580edc6b674f3226c359",
+  "binary_sha256": "134448776569ffbd3bc6a98ccd12952dd062b5d96f7d5799b2d6df9e5018d039",
+  "command": [
+    "/usr/bin/timeout",
+    "-s",
+    "TERM",
+    "-k",
+    "5",
+    "900",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source/build/ld16-reference-net-user",
+    "/srv/mirbi/memory/projects/p1-a6a743/kernel-01/build/arch/x86/boot/bzImage",
+    "/srv/mirbi/memory/projects/p1-a6a743/alpine-rootfs-06-network/initramfs-p1-alpine-3.25.1-x86_64.cpio.gz",
+    "1536",
+    "3200000000",
+    "reference",
+    "--profile16",
+    "--max-calls=440000",
+    "--progress=4000000",
+    "--serial-stdin",
+    "--net-user",
+    "--rtc-host",
+    "--cmdline=console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init nolapic noapic acpi=off hpet=disable"
+  ],
+  "mem_available_bytes_before": 13270216704,
+  "cgroup_before": {
+    "system.slice/mirbi-infra.service": {
+      "memory_max": "max",
+      "memory_current": 14558674944
+    },
+    "system.slice": {
+      "memory_max": "max",
+      "memory_current": 16299397120
+    }
+  },
+  "rlimit_as_bytes": 4294967296,
+  "nice_increment": 10,
+  "start_utc": "2026-12-18T05:07:24Z",
+  "start_host_uptime": "1764305.53 54734513.99",
+  "ld_library_path": "/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu:/home/mirbi/projects/noosphere-novm-r02/compat:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/lib/x86_64-linux-gnu",
+  "timeout_pid": 3262482,
+  "timeout_proc_starttime": "176430554"
+}

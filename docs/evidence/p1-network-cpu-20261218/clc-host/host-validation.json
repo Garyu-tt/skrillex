@@ -1,0 +1,16 @@
+[
+  {
+    "test": "x64-carry",
+    "exit": 0,
+    "seconds": 0.002282,
+    "log_sha256": "80709f6a57600f5d9710e83a2257ed48b25e969000d409f322235b398fdf2bad",
+    "binary_sha256": "df7de56f830c74368c97dab21893b701162800152bed805b3d8f64e0a181429d"
+  },
+  {
+    "test": "x64-lift",
+    "exit": 0,
+    "seconds": 0.002534,
+    "log_sha256": "259e80dbe523f182846791fd71fadc0363f890a19b82857624be6b5241b18e2e",
+    "binary_sha256": "aaa01ffac6e7cafc80bbbf73d8c3189b5025329f2fe63adc5584a5c7da6793cd"
+  }
+]

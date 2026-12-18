@@ -1,0 +1,47 @@
+
+/srv/mirbi/memory/projects/p1-a6a743/kernel-01/build/vmlinux:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+ffffffff812dd1a0 <csum_partial_copy_generic+0x90>:
+ffffffff812dd1a0:	cc                   	int3
+ffffffff812dd1a1:	48 89 1e             	mov    %rbx,(%rsi)
+ffffffff812dd1a4:	4c 89 46 08          	mov    %r8,0x8(%rsi)
+ffffffff812dd1a8:	4c 89 5e 10          	mov    %r11,0x10(%rsi)
+ffffffff812dd1ac:	48 89 56 18          	mov    %rdx,0x18(%rsi)
+ffffffff812dd1b0:	4c 89 56 20          	mov    %r10,0x20(%rsi)
+ffffffff812dd1b4:	4c 89 7e 28          	mov    %r15,0x28(%rsi)
+ffffffff812dd1b8:	4c 89 76 30          	mov    %r14,0x30(%rsi)
+ffffffff812dd1bc:	4c 89 6e 38          	mov    %r13,0x38(%rsi)
+ffffffff812dd1c0:	48 8d 7f 40          	lea    0x40(%rdi),%rdi
+ffffffff812dd1c4:	48 8d 76 40          	lea    0x40(%rsi),%rsi
+ffffffff812dd1c8:	75 96                	jne    ffffffff812dd160 <csum_partial_copy_generic+0x50>
+ffffffff812dd1ca:	4c 11 c8             	adc    %r9,%rax
+ffffffff812dd1cd:	49 89 ca             	mov    %rcx,%r10
+ffffffff812dd1d0:	83 e1 3f             	and    $0x3f,%ecx
+ffffffff812dd1d3:	c1 e9 03             	shr    $0x3,%ecx
+ffffffff812dd1d6:	74 20                	je     ffffffff812dd1f8 <csum_partial_copy_generic+0xe8>
+ffffffff812dd1d8:	f8                   	clc
+ffffffff812dd1d9:	0f 1f 80 00 00 00 00 	nopl   0x0(%rax)
+ffffffff812dd1e0:	48 8b 1f             	mov    (%rdi),%rbx
+ffffffff812dd1e3:	48 11 d8             	adc    %rbx,%rax
+ffffffff812dd1e6:	ff c9                	dec    %ecx
+ffffffff812dd1e8:	48 89 1e             	mov    %rbx,(%rsi)
+ffffffff812dd1eb:	48 8d 76 08          	lea    0x8(%rsi),%rsi
+ffffffff812dd1ef:	48 8d 7f 08          	lea    0x8(%rdi),%rdi
+ffffffff812dd1f3:	75 eb                	jne    ffffffff812dd1e0 <csum_partial_copy_generic+0xd0>
+ffffffff812dd1f5:	4c 11 c8             	adc    %r9,%rax
+ffffffff812dd1f8:	89 c3                	mov    %eax,%ebx
+ffffffff812dd1fa:	48 c1 e8 20          	shr    $0x20,%rax
+ffffffff812dd1fe:	01 d8                	add    %ebx,%eax
+ffffffff812dd200:	44 11 c8             	adc    %r9d,%eax
+ffffffff812dd203:	44 89 d1             	mov    %r10d,%ecx
+ffffffff812dd206:	83 e1 07             	and    $0x7,%ecx
+ffffffff812dd209:	d1 e9                	shr    $1,%ecx
+ffffffff812dd20b:	74 2a                	je     ffffffff812dd237 <csum_partial_copy_generic+0x127>
+ffffffff812dd20d:	ba 02 00 00 00       	mov    $0x2,%edx
+ffffffff812dd212:	31 db                	xor    %ebx,%ebx
+ffffffff812dd214:	f8                   	clc
+ffffffff812dd215:	66 66 2e 0f 1f 84 00 	data16 cs nopw 0x0(%rax,%rax,1)
+ffffffff812dd21c:	00 00 00 00 

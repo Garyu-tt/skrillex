@@ -1,0 +1,91 @@
+{
+  "start_utc": "2026-12-18T05:05:52.309200+00:00",
+  "source_commit": "94b39f59bd2e4036a76dbc427a3aa8ed890d46a5",
+  "steps": [
+    {
+      "command": [
+        "git",
+        "rev-parse",
+        "HEAD^{tree}"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.0030230849515646696
+    },
+    {
+      "command": [
+        "git",
+        "status",
+        "--porcelain"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.04848851193673909
+    },
+    {
+      "command": [
+        "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/make",
+        "-j2",
+        "CC=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/bin/cc",
+        "SLIRP_CFLAGS=-I/srv/mirbi/memory/projects/p1-a6a743/net-user-deps-01/root/usr/include/slirp",
+        "SLIRP_LIBS=/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu/libslirp.so.0.4.0",
+        "LDFLAGS=-Wl,-rpath-link,/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu",
+        "check-net-user"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source",
+      "exit_code": 0,
+      "seconds": 22.0032128340099
+    },
+    {
+      "command": [
+        "python3",
+        "-B",
+        "tests/linux_replay_cli.py",
+        "build/ld16-reference"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.27138598286546767
+    },
+    {
+      "command": [
+        "git",
+        "status",
+        "--porcelain"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.007171998033300042
+    }
+  ],
+  "physical_execution": false,
+  "prior_attempt": "build.json stopped before compile because make absent from PATH; r2 uses existing pinned make binary",
+  "source_tree": "e9c04df9dfb7a239ef56580edc6b674f3226c359",
+  "build_environment": {
+    "LD_LIBRARY_PATH": "/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu:/home/mirbi/projects/noosphere-novm-r02/compat:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/lib/x86_64-linux-gnu"
+  },
+  "artifacts": [
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source/build/ld16-reference-net-user",
+      "bytes": 301368,
+      "sha256": "134448776569ffbd3bc6a98ccd12952dd062b5d96f7d5799b2d6df9e5018d039"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source/build/ld16-reference",
+      "bytes": 295768,
+      "sha256": "2ed4bd92a48b125e114e69fb14038a83095e608d30a449f1616755d2681677aa"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source/build/replay-net",
+      "bytes": 50144,
+      "sha256": "8771ad601b1f3a21eab4189200e78212a751f263c39db0aa887fc3ac1b4370de"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source/build/replay-service",
+      "bytes": 265912,
+      "sha256": "3e803872d79f6812fecdb9207d7c068d2652df7deed9881fd96dc395bf36a087"
+    }
+  ],
+  "status": "BUILD_AND_CONTRACT_TESTS_PASS",
+  "end_utc": "2026-12-18T05:06:14.651212+00:00"
+}

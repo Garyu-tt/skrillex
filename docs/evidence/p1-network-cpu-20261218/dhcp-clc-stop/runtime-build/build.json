@@ -1,0 +1,69 @@
+{
+  "start_utc": "2026-12-18T05:04:41.353861+00:00",
+  "source_commit": "94b39f59bd2e4036a76dbc427a3aa8ed890d46a5",
+  "steps": [
+    {
+      "command": [
+        "git",
+        "clone",
+        "--no-hardlinks",
+        "--no-checkout",
+        "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-alpine-movaps-a6a743/source-r2",
+        "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source"
+      ],
+      "cwd": null,
+      "exit_code": 0,
+      "seconds": 0.029524459969252348
+    },
+    {
+      "command": [
+        "git",
+        "fetch",
+        "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source.bundle",
+        "HEAD"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.034873196156695485
+    },
+    {
+      "command": [
+        "git",
+        "checkout",
+        "--detach",
+        "94b39f59bd2e4036a76dbc427a3aa8ed890d46a5"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.08636476704850793
+    },
+    {
+      "command": [
+        "git",
+        "rev-parse",
+        "HEAD^{tree}"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.0026643620803952217
+    },
+    {
+      "command": [
+        "git",
+        "status",
+        "--porcelain"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-user-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.04726817598566413
+    }
+  ],
+  "physical_execution": false,
+  "source_tree": "e9c04df9dfb7a239ef56580edc6b674f3226c359",
+  "build_environment": {
+    "LD_LIBRARY_PATH": "/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu:/home/mirbi/projects/noosphere-novm-r02/compat:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/lib/x86_64-linux-gnu"
+  },
+  "status": "FAILED",
+  "error": "FileNotFoundError(2, 'No such file or directory')",
+  "end_utc": "2026-12-18T05:04:41.558177+00:00"
+}
