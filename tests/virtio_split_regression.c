@@ -625,8 +625,8 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
-/* Half-open host spans may touch without aliasing. Qualify every pair in
- * both host address orders, using separate guest mappings and guard bytes. */
+/* Half-open guest and host spans may both touch without aliasing.
+ * Reverse the guest address order relative to host backing for every pair. */
 static void check_init_adjacent_spans(void) {
     const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
     const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
@@ -639,15 +639,17 @@ static void check_init_adjacent_spans(void) {
             memset(backing, 0x93, sizeof backing);
             memset(backing + 1, 0, sizes[first] + sizes[second]);
             memcpy(expected, backing, sizeof expected);
-            assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, backing + 1,
+            const uint64_t second_guest = ALIAS_ADDRESS + (16 - sizes[second] % 16) % 16;
+            const uint64_t first_guest = second_guest + sizes[second];
+            assert(skr_machine_map_ram(&fixture.machine, first_guest, backing + 1,
                                        sizes[first], permissions[first]) == SKR_MACHINE_OK);
-            assert(skr_machine_map_ram(&fixture.machine, SPLIT_ADDRESS,
+            assert(skr_machine_map_ram(&fixture.machine, second_guest,
                                        backing + 1 + sizes[first], sizes[second],
                                        permissions[second]) == SKR_MACHINE_OK);
             SkrVirtioSplitLayout layout = fixture.queue.layout;
             uint64_t *addresses[] = {&layout.descriptors, &layout.available, &layout.used};
-            *addresses[first] = ALIAS_ADDRESS;
-            *addresses[second] = SPLIT_ADDRESS;
+            *addresses[first] = first_guest;
+            *addresses[second] = second_guest;
             assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) ==
                    SKR_VIRTIO_SPLIT_OK);
             assert(fixture.queue.completed == 0 && !memcmp(backing, expected, sizeof backing));
