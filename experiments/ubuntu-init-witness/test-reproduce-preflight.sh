@@ -2559,11 +2559,16 @@ SH
     export REAL_STAT
     cat > "$lifecycle/stat-bin/stat" <<'SH'
 #!/bin/sh
-if [ "$#" -eq 4 ] && [ "$1" = -c ] && [ "$2" = %h ] && [ "$3" = -- ]; then
+if [ "$#" -eq 4 ] && [ "$1" = -c ] && [ "$2" = %h ] && [ "$3" = -- ] && [ "${STAT_BAD_IDENTITY+x}" != x ]; then
     case "$4" in .RESULT-SHA256SUMS.*)
         if [ "${STAT_INVALID_COUNT+x}" = x ]; then printf '%s\n' "$STAT_INVALID_COUNT"; exit 0; fi
         if [ "${STAT_FALSE_SUCCESS:-0}" = 1 ]; then printf '1\n'; fi
         echo SYNTHETIC_MANIFEST_STAT_FAILURE >&2; exit 9;;
+    esac
+fi
+if [ "$#" -eq 4 ] && [ "$1" = -c ] && [ "$2" = '%d:%i' ] && [ "$3" = -- ]; then
+    case "$4" in .RESULT-SHA256SUMS.*|RESULT-SHA256SUMS)
+        if [ "${STAT_BAD_IDENTITY+x}" = x ]; then printf '%s\n' "$STAT_BAD_IDENTITY"; exit 0; fi;;
     esac
 fi
 exec "$REAL_STAT" "$@"
@@ -2599,7 +2604,7 @@ SH
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
     : > "$lifecycle/empty-manifest"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error stat-error-count stat-empty-count stat-multiple-count stat-malformed-count mv-error mv-noop mv-directory mv-symlink mv-hardlink mv-replacement cleanup-error cleanup-noop success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error stat-error-count stat-empty-count stat-multiple-count stat-malformed-count stat-id-no-colon stat-id-extra-colon stat-id-nondigit stat-id-empty-side mv-error mv-noop mv-directory mv-symlink mv-hardlink mv-replacement cleanup-error cleanup-noop success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2610,7 +2615,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|stat-error-count|stat-empty-count|stat-multiple-count|stat-malformed-count|mv-error|mv-noop|mv-directory|mv-symlink|mv-hardlink|mv-replacement|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|stat-error-count|stat-empty-count|stat-multiple-count|stat-malformed-count|stat-id-no-colon|stat-id-extra-colon|stat-id-nondigit|stat-id-empty-side|mv-error|mv-noop|mv-directory|mv-symlink|mv-hardlink|mv-replacement|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2645,6 +2650,10 @@ SH
                 stat-empty-count) export STAT_INVALID_COUNT='' PATH="$lifecycle/stat-bin:$PATH";;
                 stat-multiple-count) export STAT_INVALID_COUNT=2 PATH="$lifecycle/stat-bin:$PATH";;
                 stat-malformed-count) export STAT_INVALID_COUNT=1x PATH="$lifecycle/stat-bin:$PATH";;
+                stat-id-no-colon) export STAT_BAD_IDENTITY=123 PATH="$lifecycle/stat-bin:$PATH";;
+                stat-id-extra-colon) export STAT_BAD_IDENTITY=1:2:3 PATH="$lifecycle/stat-bin:$PATH";;
+                stat-id-nondigit) export STAT_BAD_IDENTITY=1:x PATH="$lifecycle/stat-bin:$PATH";;
+                stat-id-empty-side) export STAT_BAD_IDENTITY=1: PATH="$lifecycle/stat-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 mv-noop) export MANIFEST_MV_NOOP=1 PATH="$lifecycle/mv-bin:$PATH";;
                 mv-directory|mv-symlink|mv-hardlink|mv-replacement) export MANIFEST_MV_BAD_TYPE="${outcome#mv-}" PATH="$lifecycle/mv-bin:$PATH";;
@@ -2730,6 +2739,10 @@ SH
                 [ "$#" -eq 1 ]
                 require_manifest_file "$1"
                 [ ! -s "$1" ];;
+            stat-id-*)
+                [ "$rc" -eq 1 ]
+                grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+                grep -Fxq 'Result manifest identity unavailable' "$lifecycle/stderr";;
             mktemp-missing)
                 [ "$rc" -eq 1 ]
                 require_absent "$result/.RESULT-SHA256SUMS.abcd1234"
@@ -2787,7 +2800,7 @@ SH
         esac
     done
 )
-printf 'PASS: thirty-eight rejected synthetic replays (including twenty-nine manifest failures and two cleanup failures) and two successful controls\n'
+printf 'PASS: forty-two rejected synthetic replays (including thirty-three manifest failures and two cleanup failures) and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
