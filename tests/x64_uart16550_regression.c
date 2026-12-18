@@ -294,7 +294,44 @@ static void test_fifo_clock(void) {
     assert(!u.rx_ready && !skr_x64_uart16550_deadline(&u));
 }
 
+/* DLAB changes baud timing, not RX ownership or FIFO contents. */
+static void test_fifo_divisor_boundary(void) {
+    SkrX64Uart16550 u;
+    IrqTrace line = {0};
+    assert(skr_x64_uart16550_init(&u, NULL, 0));
+    skr_x64_uart16550_connect_irq(&u, observe_irq, &line);
+    write_port(&u, 4, 8);
+    write_port(&u, 1, 1);
+    write_port(&u, 2, 0x41); /* Four-byte RX trigger. */
+    write_port(&u, 3, 0x83);
+    write_port(&u, 0, 0);
+    write_port(&u, 1, 0);
+    write_port(&u, 3, 3);
+    assert(skr_x64_uart16550_receive(&u, 0xa5));
+    assert(!skr_x64_uart16550_deadline(&u) && !line.level);
+    skr_x64_uart16550_advance(&u, 10);
+    assert(!line.level && read_port(&u, 2) == 0xc1);
+    write_port(&u, 3, 0x83);
+    write_port(&u, 1, 1); /* Divisor 256, 8N1. */
+    assert(read_port(&u, 0) == 0 && read_port(&u, 1) == 1);
+    write_port(&u, 3, 3);
+    const uint64_t ticks = (UINT64_C(40) * 256 *
+        SKR_X64_UART16550_TICK_HZ + 115199) / 115200;
+    assert(skr_x64_uart16550_deadline(&u) == ticks - 10);
+    skr_x64_uart16550_advance(&u, ticks - 11);
+    assert(!line.level && skr_x64_uart16550_deadline(&u) == 1);
+    skr_x64_uart16550_advance(&u, 1);
+    assert(line.level && read_port(&u, 2) == 0xcc);
+    write_port(&u, 4, 0);
+    assert(!line.level && read_port(&u, 2) == 0xcc);
+    write_port(&u, 4, 8);
+    assert(line.level && read_port(&u, 0) == 0xa5);
+    assert(!line.level && read_port(&u, 5) == 0x60);
+    assert(!skr_x64_uart16550_deadline(&u) && !u.tx_total);
+}
+
 int main(void) {
+    test_fifo_divisor_boundary();
     test_internal_loop_and_modem();
     test_fifo_clock();
     puts("16550 loopback, FIFO depth and timing, modem deltas and IRQ: PASS");
