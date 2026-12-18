@@ -362,7 +362,48 @@ static void check_sparse_crossing_capacity(void) {
     assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
 }
 
+/* Reject a two-sector OUT crossing capacity before any write or flush,
+ * then accept the legal final sector on the same queue in both cache modes. */
+static void check_sparse_write_crossing_capacity(void) {
+    const uint64_t size = UINT64_MAX - UINT64_MAX % SECTOR;
+    const uint64_t capacity = size / SECTOR;
+    for (unsigned wb = 0; wb < 2; ++wb) {
+        Fixture fixture;
+        setup(&fixture);
+        uint8_t payload[2 * SECTOR];
+        memset(payload, 0xfe, sizeof payload);
+        assert(skr_machine_map_ram(&fixture.machine, DISK_ALIAS, payload,
+                                   sizeof payload, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+        SparseWrite state = {.expected = (capacity - 1) * SECTOR};
+        SkrVirtioBlockIo io = {.context = &state, .read = unused_read,
+                               .write = sparse_write, .flush = sparse_flush};
+        assert(skr_virtio_block_init_io(&fixture.block, io, size));
+        header(&fixture, 1, capacity - 1);
+        descriptor(&fixture, 2, DISK_ALIAS, sizeof payload, NEXT, 3);
+        descriptor(&fixture, 3, DATA_B, 1, WRITE, 0);
+        int irq = 0;
+        assert(skr_virtio_split_service(&fixture.queue,
+               wb ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+               &fixture.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(irq && get(fixture.used + 2, 2) == 1 && get(fixture.used + 8, 4) == 1);
+        assert(state.writes == 0 && state.flushes == 0 && fixture.data_b[0] == 1);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
+        descriptor(&fixture, 2, DISK_ALIAS, SECTOR, NEXT, 3);
+        put(fixture.avail + 4 + 2, 2, 0);
+        put(fixture.avail + 2, 2, 2);
+        assert(skr_virtio_split_service(&fixture.queue,
+               wb ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+               &fixture.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(irq && get(fixture.used + 2, 2) == 2 && get(fixture.used + 16, 4) == 1);
+        assert(state.writes == 1 && state.flushes == !wb && fixture.data_b[0] == 0);
+        for (size_t i = 0; i < sizeof payload; ++i) assert(payload[i] == 0xfe);
+        for (size_t i = 1; i < sizeof fixture.data_b; ++i) assert(fixture.data_b[i] == 0x7d);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
+    }
+}
+
 int main(void) {
+    check_sparse_write_crossing_capacity();
     check_sparse_crossing_capacity();
     check_sparse_write_boundary();
     check_sparse_capacity_boundary();
