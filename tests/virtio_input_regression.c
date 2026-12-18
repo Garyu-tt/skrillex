@@ -288,6 +288,36 @@ static void discovery_utf8_boundaries(void) {
     }
 }
 
+/* Each bitmap must respect its own length; invalid replacement is atomic. */
+static void discovery_bitmap_boundaries(void) {
+    Fixture f; init(&f);
+    for (unsigned which = 0; which <= SKR_VIRTIO_INPUT_EVENT_TYPES; ++which) {
+        SkrVirtioInputInfo info = f.input.info;
+        SkrVirtioInputBitmap *bitmap = which == SKR_VIRTIO_INPUT_EVENT_TYPES
+            ? &info.properties : &info.events[which];
+        unsigned select = which == SKR_VIRTIO_INPUT_EVENT_TYPES ? 0x10 : 0x11;
+        unsigned subsel = which == SKR_VIRTIO_INPUT_EVENT_TYPES ? 0 : which;
+        for (unsigned j = 0; j < SKR_VIRTIO_INPUT_DATA_BYTES; ++j)
+            bitmap->bytes[j] = (uint8_t)(j ^ which ^ 0xa5u);
+        const unsigned lengths[] = {0, 1, 127, 128};
+        for (unsigned i = 0; i < sizeof lengths / sizeof lengths[0]; ++i) {
+            bitmap->size = (uint8_t)lengths[i];
+            assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){&f, feedback}));
+            assert(select_config(&f, select, subsel) == lengths[i]);
+            for (unsigned j = 0; j < SKR_VIRTIO_INPUT_DATA_BYTES; ++j)
+                assert(read_value(&f, MMIO_BASE + 0x108 + j, 1) ==
+                       (j < lengths[i] ? bitmap->bytes[j] : 0));
+        }
+        SkrVirtioInput before = f.input;
+        bitmap->size = SKR_VIRTIO_INPUT_DATA_BYTES + 1;
+        assert(!skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+        assert(!memcmp(&before, &f.input, sizeof before));
+        assert(read_value(&f, MMIO_BASE + 0x102, 1) == SKR_VIRTIO_INPUT_DATA_BYTES);
+        for (unsigned j = 0; j < SKR_VIRTIO_INPUT_DATA_BYTES; ++j)
+            assert(read_value(&f, MMIO_BASE + 0x108 + j, 1) == bitmap->bytes[j]);
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -727,6 +757,7 @@ int main(void) {
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
+    discovery_bitmap_boundaries();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
