@@ -87,6 +87,7 @@ enum {
     X64_CACHE_BYTES = 512 * 1024,
     X64_CODE_CAPACITY = 64 * 1024,
     X64_DESCRIPTOR_OPERAND_BYTES = 10,
+    X64_STAGED_VALUE_BYTES = 16,
     X64_STRING_ITERATION_QUANTUM = 1024,
     X64_DATA_SEGMENT_MASK = (1u << SKR_X64_SEG_ES) | (1u << SKR_X64_SEG_DS) |
                            (1u << SKR_X64_SEG_FS) | (1u << SKR_X64_SEG_GS)
@@ -203,13 +204,21 @@ typedef struct RamPart {
 } RamPart;
 
 typedef struct DataStage {
-    uint8_t bytes[X64_DESCRIPTOR_OPERAND_BYTES];
+    /* Larger x87/FX images use separate buffers and the checked RAM parts. */
+    uint8_t bytes[X64_STAGED_VALUE_BYTES];
     RamPart parts[2];
     size_t part_count;
     uint64_t mmio_address;
     int is_mmio;
     SkrX64MmuAdUpdates updates;
 } DataStage;
+
+_Static_assert(X64_STAGED_VALUE_BYTES >= X64_DESCRIPTOR_OPERAND_BYTES,
+               "staged values must hold a descriptor operand");
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+_Static_assert(sizeof ((DataStage *)0)->bytes >= sizeof ((SkrX64SystemState *)0)->fx.xmm[0],
+               "staged values must hold a complete XMM operand");
+#endif
 
 typedef enum DataAccess {
     DATA_READ,
@@ -1366,6 +1375,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MOVQ_XMM_GPR:
         case SKR_X64_SYSTEM_PUNPCKLQDQ_REGISTER:
         case SKR_X64_SYSTEM_MOVUPS_XMM_STORE:
+        case SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVQ_XMM_STORE:
 #endif
             break;
@@ -1535,12 +1545,14 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
         } else if (opcode == SKR_X64_SYSTEM_MOVD_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVQ_XMM_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_STORE ||
                    opcode == SKR_X64_SYSTEM_MOVQ_XMM_STORE) {
             const int store = opcode == SKR_X64_SYSTEM_MOVQ_XMM_STORE ||
                               opcode == SKR_X64_SYSTEM_MOVUPS_XMM_STORE;
             const uint8_t width = opcode == SKR_X64_SYSTEM_MOVD_XMM_MEMORY ? 4 :
-                                  opcode == SKR_X64_SYSTEM_MOVUPS_XMM_STORE ? 16 : 8;
+                                  (opcode == SKR_X64_SYSTEM_MOVUPS_XMM_STORE ||
+                                   opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY) ? sizeof cpu->fx.xmm[0] : 8;
             const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
                                           .cpl = space->cpl};

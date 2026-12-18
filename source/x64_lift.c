@@ -359,14 +359,17 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         }
     }
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
-    /* F3 is the mandatory MOVQ prefix here, not REP. Handle only 0F 7E
-     * before the generic repeat refusal so no other opcode gains F3. */
+    /* F3 selects the observed MOVQ / MOVDQU loads here, not REP. Keep
+     * the admitted opcodes and MOVDQU memory form explicit before the
+     * generic repeat refusal so no other opcode gains F3. */
     if (repeat == 1 && primary == 0x0f && !operand16 && !(rex & 8u) &&
         source_segment == SKR_X64_ADDRESS_FLAT) {
         if (position == size) goto incomplete;
-        if (code[position++] != 0x7e) return decoded;
+        const unsigned opcode = code[position++];
+        if (opcode != 0x7e && opcode != 0x6f) return decoded;
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
+        if (opcode == 0x6f && (modrm >> 6) == 3u) return decoded;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         if ((modrm >> 6) == 3u) {
             decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
@@ -374,7 +377,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         } else {
             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
                                        &decoded.address)) goto incomplete;
-            decoded.opcode = SKR_X64_SYSTEM_MOVQ_XMM_MEMORY;
+            decoded.opcode = opcode == 0x6f ? SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY :
+                                             SKR_X64_SYSTEM_MOVQ_XMM_MEMORY;
         }
         decoded.length = position;
         return decoded;
