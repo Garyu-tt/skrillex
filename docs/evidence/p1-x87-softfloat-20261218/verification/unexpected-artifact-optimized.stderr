@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/tmp/ext80-evidence-negative-inxipmra/tools/verify_x87_softfloat_evidence.py", line 298, in <module>
+    main()
+  File "/tmp/ext80-evidence-negative-inxipmra/tools/verify_x87_softfloat_evidence.py", line 189, in main
+    seals(EVIDENCE, manifest["files"], ["manifest.json"])
+  File "/tmp/ext80-evidence-negative-inxipmra/tools/verify_x87_softfloat_evidence.py", line 71, in seals
+    require(inventory(directory) == set(records) | set(inventory_exclusions),
+  File "/tmp/ext80-evidence-negative-inxipmra/tools/verify_x87_softfloat_evidence.py", line 27, in require
+    raise ValueError(f"ext80 evidence: {detail}")
+ValueError: ext80 evidence: complete artifact inventory /tmp/ext80-evidence-negative-inxipmra/docs/evidence/p1-x87-softfloat-20261218

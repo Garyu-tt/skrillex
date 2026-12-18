@@ -1,0 +1,91 @@
+[
+  {
+    "name": "normal",
+    "argv": [
+      "python3",
+      "-B",
+      "tools/verify_x87_softfloat_evidence.py",
+      "--strict-source"
+    ],
+    "returncode": 0,
+    "seconds": 0.16977822999979253,
+    "stdout_sha256": "91b52002140c823db6a556db3457962aee895d9b56df35b435db842ad7ef70f5",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "optimized",
+    "argv": [
+      "python3",
+      "-B",
+      "-O",
+      "tools/verify_x87_softfloat_evidence.py",
+      "--strict-source"
+    ],
+    "returncode": 0,
+    "seconds": 0.3266366240022762,
+    "stdout_sha256": "91b52002140c823db6a556db3457962aee895d9b56df35b435db842ad7ef70f5",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "driver-exit-normal",
+    "argv": [
+      "python3",
+      "-B",
+      "/tmp/ext80-independent-verifier-7kgtljuf/tools/verify_x87_softfloat_evidence.py",
+      "--strict-source"
+    ],
+    "returncode": 1,
+    "expected_returncode": 1,
+    "expected_marker": "driver outcome",
+    "seconds": 0.0753482170002826,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "301f7feccececbbff19d8b5c5d332ca60833267da6e50f285f3699335316abfa"
+  },
+  {
+    "name": "driver-exit-optimized",
+    "argv": [
+      "python3",
+      "-B",
+      "-O",
+      "/tmp/ext80-independent-verifier-7kgtljuf/tools/verify_x87_softfloat_evidence.py",
+      "--strict-source"
+    ],
+    "returncode": 1,
+    "expected_returncode": 1,
+    "expected_marker": "driver outcome",
+    "seconds": 0.340013036999153,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "301f7feccececbbff19d8b5c5d332ca60833267da6e50f285f3699335316abfa"
+  },
+  {
+    "name": "prepared-source-normal",
+    "argv": [
+      "python3",
+      "-B",
+      "/tmp/ext80-independent-verifier-hc4i12z4/tools/verify_x87_softfloat_evidence.py",
+      "--strict-source"
+    ],
+    "returncode": 1,
+    "expected_returncode": 1,
+    "expected_marker": "ARM extraction identity",
+    "seconds": 0.07203432400274323,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "72876a79cd7567282cf379c686732bc5265b6b07ff9002827c354504080237e7"
+  },
+  {
+    "name": "prepared-source-optimized",
+    "argv": [
+      "python3",
+      "-B",
+      "-O",
+      "/tmp/ext80-independent-verifier-hc4i12z4/tools/verify_x87_softfloat_evidence.py",
+      "--strict-source"
+    ],
+    "returncode": 1,
+    "expected_returncode": 1,
+    "expected_marker": "ARM extraction identity",
+    "seconds": 0.22438991899980465,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "72876a79cd7567282cf379c686732bc5265b6b07ff9002827c354504080237e7"
+  }
+]

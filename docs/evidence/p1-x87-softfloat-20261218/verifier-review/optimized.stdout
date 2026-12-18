@@ -1,0 +1,3 @@
+Pinned Bochs SoftFloat3e source: 42 byte-identical files PASS
+Pinned Bochs ext80 extension: 28 byte-identical files + 42 shared files PASS
+Ext80 evidence PASS: 163 sealed artifacts; 90 source identities; AMD + Intel 995712 comparisons; AArch64 corpus; independent review; source=integrated checkout

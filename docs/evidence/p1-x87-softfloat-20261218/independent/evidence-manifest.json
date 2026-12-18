@@ -1,0 +1,93 @@
+{
+  "schema": "independent-review-artifacts-v1",
+  "files": {
+    "REVIEW.md": {
+      "bytes": 4879,
+      "sha256": "eff6f506d10ca3531c61a82067d67823599d38cb240c194badf42b6058543f9e"
+    },
+    "abi-controls.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "abi-controls.stdout": {
+      "bytes": 130,
+      "sha256": "07f844076e6a5e68b1b97ce39c448ecad3b975e745e90892948261d11a15f57c"
+    },
+    "abi_controls.c": {
+      "bytes": 3392,
+      "sha256": "acfb5ef7ca13816747fd44268280255c283f52d9c35f59b9b69f8bf45fbfe394"
+    },
+    "commands.json": {
+      "bytes": 3015,
+      "sha256": "de6a447f92e5aacf189b94644d5201e177441658e7448686bb64c5149f1bb709"
+    },
+    "compile-abi.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "compile-abi.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "disassembly-audit.json": {
+      "bytes": 1299,
+      "sha256": "4a5afc8d51fbddf161614663e7b047fcfff435102ec1e5e8c1c55c3b06addbad"
+    },
+    "disassembly.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "disassembly.stdout": {
+      "bytes": 483789,
+      "sha256": "09e18f3a83634c353884c0990b38ff065df7e5009da73861e6787ee85304863c"
+    },
+    "hardware.constprop.0.isra.0.asm": {
+      "bytes": 11827,
+      "sha256": "6408191d3da1326811f70091d411e50d19b17880484505255e3a787348a222a4"
+    },
+    "hardware.isra.0.asm": {
+      "bytes": 11466,
+      "sha256": "f220ae97026f590fe023e035511901e3ce56edde18eb14cf980c4e515e269a84"
+    },
+    "o3-check.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "o3-check.stdout": {
+      "bytes": 41563,
+      "sha256": "48a976ab5352878e5f62f7c55e1ebfd4d8eb828d55c05c2e4e6ce32fb018fd50"
+    },
+    "result.json": {
+      "bytes": 22477,
+      "sha256": "2f44a4c47d77be0e0eb22ab078b03ba7aad64afc1d8d9fe378895c7e95f63477"
+    },
+    "source-after.json": {
+      "bytes": 10704,
+      "sha256": "58aaa592db34ba47b7f445818745b8eaddd09e6ee0044004c1ceacc6e8e138ab"
+    },
+    "source-before.json": {
+      "bytes": 10704,
+      "sha256": "58aaa592db34ba47b7f445818745b8eaddd09e6ee0044004c1ceacc6e8e138ab"
+    },
+    "upstream-check.json": {
+      "bytes": 10185,
+      "sha256": "fb6f4a7846715664e348a883b66031717966faa870438da0bf5c0e57fd440fb2"
+    },
+    "vectors.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "vectors.stdout": {
+      "bytes": 120645,
+      "sha256": "557e8b1ec29afa98b32dc2a41591917243de0b6d758a3113c94b0c41334e611f"
+    },
+    "vendor-python-O.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "vendor-python-O.stdout": {
+      "bytes": 139,
+      "sha256": "4241de2b723a7efce7586c0fe19ed432581b3e86f354f4bc6274096b573daf7f"
+    }
+  }
+}

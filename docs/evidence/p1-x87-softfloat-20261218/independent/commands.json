@@ -1,0 +1,88 @@
+[
+  {
+    "name": "o3-check",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/x87-softfloat-independent-review-01/build",
+      "CFLAGS=-O3 -g -fstrict-aliasing",
+      "CXXFLAGS=-O3 -g -fstrict-aliasing",
+      "check-x87-softfloat-oracle",
+      "check-x87-softfloat"
+    ],
+    "returncode": 0,
+    "seconds": 2.6251549709995743,
+    "stdout_sha256": "48a976ab5352878e5f62f7c55e1ebfd4d8eb828d55c05c2e4e6ce32fb018fd50",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "disassembly",
+    "argv": [
+      "objdump",
+      "-drwC",
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-independent-review-01/build/x87-softfloat"
+    ],
+    "returncode": 0,
+    "seconds": 0.011243395001656609,
+    "stdout_sha256": "09e18f3a83634c353884c0990b38ff065df7e5009da73861e6787ee85304863c",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "vectors",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-independent-review-01/build/x87-softfloat",
+      "--vectors"
+    ],
+    "returncode": 0,
+    "seconds": 0.001966281997738406,
+    "stdout_sha256": "557e8b1ec29afa98b32dc2a41591917243de0b6d758a3113c94b0c41334e611f",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "compile-abi",
+    "argv": [
+      "cc",
+      "-O3",
+      "-g",
+      "-fstrict-aliasing",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-pedantic",
+      "-fsanitize=undefined",
+      "-fno-sanitize-recover=all",
+      "-I/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat/include",
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-independent-review-01/abi_controls.c",
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-independent-review-01/build/libskrillex-x87-softfloat.a",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-independent-review-01/abi_controls"
+    ],
+    "returncode": 0,
+    "seconds": 0.12155422399882809,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "abi-controls",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-independent-review-01/abi_controls"
+    ],
+    "returncode": 0,
+    "seconds": 0.003908345999661833,
+    "stdout_sha256": "07f844076e6a5e68b1b97ce39c448ecad3b975e745e90892948261d11a15f57c",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "vendor-python-O",
+    "argv": [
+      "python3",
+      "-O",
+      "tools/verify_x87_softfloat_vendor.py"
+    ],
+    "returncode": 0,
+    "seconds": 0.1710808290008572,
+    "stdout_sha256": "4241de2b723a7efce7586c0fe19ed432581b3e86f354f4bc6274096b573daf7f",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

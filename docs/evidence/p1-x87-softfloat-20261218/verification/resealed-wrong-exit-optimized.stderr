@@ -1,0 +1,13 @@
+Traceback (most recent call last):
+  File "/tmp/ext80-evidence-negative-4eqks59r/tools/verify_x87_softfloat_evidence.py", line 298, in <module>
+    main()
+  File "/tmp/ext80-evidence-negative-4eqks59r/tools/verify_x87_softfloat_evidence.py", line 197, in main
+    qualification(EVIDENCE / "host", "host", freeze)
+  File "/tmp/ext80-evidence-negative-4eqks59r/tools/verify_x87_softfloat_evidence.py", line 141, in qualification
+    runs = commands(directory, names)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/ext80-evidence-negative-4eqks59r/tools/verify_x87_softfloat_evidence.py", line 102, in commands
+    require(type(code) is int and code == expected, f"command exit {name}")
+  File "/tmp/ext80-evidence-negative-4eqks59r/tools/verify_x87_softfloat_evidence.py", line 27, in require
+    raise ValueError(f"ext80 evidence: {detail}")
+ValueError: ext80 evidence: command exit wrong-corpus
