@@ -288,6 +288,33 @@ static void discovery_utf8_boundaries(void) {
     }
 }
 
+/* Every bitmap is length-delimited; padding must never expose stale bytes.
+ * Invalid discovery replacement must preserve all previous device state. */
+static void discovery_bitmap_boundaries(void) {
+    Fixture f; init(&f);
+    const unsigned lengths[] = {0, 1, 127, 128};
+    for (unsigned slot = 0; slot <= SKR_VIRTIO_INPUT_EVENT_TYPES; ++slot) {
+        unsigned select = slot == 0 ? SKR_VIRTIO_INPUT_CFG_PROP_BITS : SKR_VIRTIO_INPUT_CFG_EV_BITS;
+        unsigned subsel = slot == 0 ? 0 : slot - 1;
+        for (unsigned i = 0; i < sizeof lengths / sizeof lengths[0]; ++i) {
+            SkrVirtioInputInfo info = f.input.info;
+            SkrVirtioInputBitmap *bitmap = slot == 0 ? &info.properties : &info.events[slot - 1];
+            bitmap->size = (uint8_t)lengths[i];
+            for (unsigned j = 0; j < SKR_VIRTIO_INPUT_DATA_BYTES; ++j)
+                bitmap->bytes[j] = (uint8_t)(0x80u | (j & 0x7fu));
+            assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){&f, feedback}));
+            assert(select_config(&f, select, subsel) == lengths[i]);
+            for (unsigned j = 0; j < SKR_VIRTIO_INPUT_DATA_BYTES; ++j)
+                assert(read_value(&f, MMIO_BASE + 0x108 + j, 1) ==
+                       (j < lengths[i] ? bitmap->bytes[j] : 0));
+            SkrVirtioInput before = f.input;
+            bitmap->size = 129;
+            assert(!skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+            assert(!memcmp(&before, &f.input, sizeof before));
+        }
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -727,6 +754,7 @@ int main(void) {
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
+    discovery_bitmap_boundaries();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
