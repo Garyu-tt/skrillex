@@ -224,7 +224,8 @@ trap - 0
         echo 'Result manifest allocator did not return an empty regular file' >&2
         exit 1
     fi
-    if ! manifest_links=$(stat -c %h -- "$manifest") || [ "$manifest_links" != 1 ]; then
+    if ! manifest_links=$(stat -c %h -- "$manifest" && printf .) || [ "$manifest_links" != '1
+.' ]; then
         echo 'Result manifest allocator did not return a singly linked file' >&2
         exit 1
     fi
@@ -288,7 +289,8 @@ trap - 0
         exit 1
     fi
     # The final entry must still have exclusive ownership after the rename.
-    if ! manifest_links=$(stat -c %h -- RESULT-SHA256SUMS) || [ "$manifest_links" != 1 ]; then
+    if ! manifest_links=$(stat -c %h -- RESULT-SHA256SUMS && printf .) || [ "$manifest_links" != '1
+.' ]; then
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
