@@ -165,6 +165,50 @@ class ExpansionTests(unittest.TestCase):
                                      ["initrd.expanded.cpio"])
                     self.assertEqual(source.read_bytes(), original)
 
+    def test_manifest_rename_failure_is_recoverable_in_fresh_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "stock.img"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            failed = base / "failed"
+            real_rename = os.rename
+            observed = []
+
+            def refuse_publish(pending, final):
+                self.assertEqual(Path(final), failed / "manifest.json")
+                self.assertFalse(Path(final).exists())
+                receipt = json.loads(Path(pending).read_text())
+                self.assertTrue(receipt["saved_output_verified"])
+                self.assertEqual(receipt["output_sha256"],
+                                 hashlib.sha256(self.main).hexdigest())
+                observed.append(receipt)
+                raise OSError("injected rename failure")
+
+            with mock.patch.object(TOOL.os, "rename", refuse_publish):
+                with self.assertRaisesRegex(OSError, "injected rename failure"):
+                    TOOL.prepare(source, failed, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(len(observed), 1)
+            self.assertEqual(sorted(p.name for p in failed.iterdir()),
+                             ["initrd.expanded.cpio"])
+            self.assertEqual((failed / "initrd.expanded.cpio").read_bytes(), self.main)
+            with self.assertRaises(FileExistsError):
+                TOOL.prepare(source, failed, pin, len(original), TOOL.DEFAULT_BYTES)
+            fresh = base / "fresh"
+
+            def observe_publish(pending, final):
+                self.assertFalse(Path(final).exists())
+                self.assertEqual(json.loads(Path(pending).read_text()), observed[0])
+                return real_rename(pending, final)
+
+            with mock.patch.object(TOOL.os, "rename", observe_publish):
+                report = TOOL.prepare(source, fresh, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(json.loads((fresh / "manifest.json").read_text()), report)
+            self.assertEqual(sorted(p.name for p in fresh.iterdir()),
+                             ["initrd.expanded.cpio", "manifest.json"])
+            self.assertEqual(source.read_bytes(), original)
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
         with tempfile.TemporaryDirectory() as tmp:
