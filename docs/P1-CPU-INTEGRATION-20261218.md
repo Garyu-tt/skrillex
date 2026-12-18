@@ -84,6 +84,17 @@ leaf-1 EDX `0000a170`; the glibc baseline gate correctly rejects it. A hosted
 control with that honest feature mask is a separate experiment, not evidence
 that the full AMD64 contract is complete.
 
+The normal Makefile hosted/native profile and the Exoboot native build script
+now also omit the partial-FPU override. This prevents a later ordinary build
+from silently restoring the historical experiment mask. The existing actual
+guest CPUID/serial probe reads all 32 EDX bits and requires CX8 while rejecting
+unqualified FPU/MMX/FXSR/SSE/SSE2 advertisements. Its real replay and PIT/IRQ
+controls pass; an explicitly built historical `0000a171` profile is correctly
+rejected by that probe. Both native build variants pass the compiler-boundary
+tool selection test. Independent source review found no blocker. Exact local
+evidence is in [the profile packet](evidence/p1-honest-cpu-profile-20261218/).
+Frozen earlier binaries and recorded experiments are unchanged.
+
 ## Next boundary
 
 Complete the remaining MMX arithmetic, x87, SSE/SSE2 arithmetic, prefix,

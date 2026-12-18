@@ -1,0 +1,8 @@
+reference CPUID.1:EDX=0000a170; partial FPU/MMX/FXSR/SSE/SSE2 clear
+reference PIT reload at 10 reads [4, 3] retired=25
+reference PIT reload at 8191 reads [4, 2] retired=8206
+reference PIT reload at 8192 reads [3, 2] retired=8207
+reference PIT reload at 8194 reads [4, 3] retired=8209
+reference mode 2 periodic IRQ0 loops=4 retired=46 idle-ticks=1193 COM1=Z
+reference mode 2 periodic IRQ0 loops=1024 retired=2086 idle-ticks=1193 COM1=Z
+reference mode 4 strobe IRQ0 loops=4 retired=48 idle-ticks=10 COM1=Z

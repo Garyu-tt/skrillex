@@ -1,0 +1,67 @@
+{
+  "base_commit": "fef2a1c868778eee21c735a48b9e924782edfc3d",
+  "production_change": "Remove incomplete FPU advertisement from normal hosted/native build recipes; actual implementation unchanged.",
+  "profile_edx": "0000a170",
+  "historical_negative_edx": "0000a171",
+  "negative_expected_rejection": true,
+  "guest_files_modified": false,
+  "physical_operations": false,
+  "files": {
+    "honest-profile-isa.stdout": {
+      "bytes": 284,
+      "sha256": "f13e5b0762de2a38a47d8cffe0efe41929cae7b05519ef23e45058a3a80e02ce"
+    },
+    "honest-profile-guest.stdout": {
+      "bytes": 504,
+      "sha256": "1c339e97fd80a4d829f9550b248b1a998e02399f7dc9b5f39902f3c32361b9b1"
+    },
+    "honest-profile-build-tools.stderr": {
+      "bytes": 100,
+      "sha256": "80711bb6e3ed48042c96684104b1597e0d2c689ac76188d687ae215a18197e77"
+    },
+    "honest-profile-build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "honest-profile-build-tools.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "honest-profile-build.stdout": {
+      "bytes": 1599,
+      "sha256": "4e5811f48e006ee44f4f6a8baba243899037caf1ebf3a05e08ae2cbc984ece27"
+    },
+    "honest-profile-isa.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "candidate.patch": {
+      "bytes": 5528,
+      "sha256": "de119ac0ca14d015f7f60c70312f2bfb0e3c3caecad2fd09aee9b3d5422200c5"
+    },
+    "honest-profile-guest.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "negative/probe.stderr": {
+      "bytes": 82,
+      "sha256": "4d47b35e3c525cf20279622eb099d1227332c78482d78a431c31529612061244"
+    },
+    "negative/probe.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "negative/result.json": {
+      "bytes": 656,
+      "sha256": "a7be60b8b3be57a923f73505c7b167d6619f5d6a53a1e704b755f2033572e7e7"
+    },
+    "negative/build.stdout": {
+      "bytes": 1076,
+      "sha256": "22979d5273d653e38cb958622b217def363bc00a096280b459af6772c4ee56c8"
+    },
+    "negative/build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  }
+}

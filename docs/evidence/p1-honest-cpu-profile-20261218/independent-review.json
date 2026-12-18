@@ -1,0 +1,15 @@
+{
+  "reviewer": "/root/softfloat_recovery",
+  "scope": "Read-only five-path root diff; no duplicate tests or physical operations",
+  "candidate_patch_sha256": "de119ac0ca14d015f7f60c70312f2bfb0e3c3caecad2fd09aee9b3d5422200c5",
+  "result": "PASS",
+  "findings": [],
+  "checks": [
+    "Hosted LD16 flags and native build script both omit the partial-FPU override",
+    "Historical explicit override and frozen artifacts remain available",
+    "Mask 0x07800001 covers exactly FPU, MMX, FXSR, SSE and SSE2; CX8 0x100 is required",
+    "Actual guest bytes serialize all four EDX bytes through EAX and serial OUT with SHR8",
+    "Probe requires exit3 and the expected HLT marker before checking exact four-byte CPUID output",
+    "CI exercises the actual reference probe and native ARM probe"
+  ]
+}

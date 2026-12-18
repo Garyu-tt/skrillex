@@ -304,7 +304,9 @@ $(BUILD_DIR)/linux-direct16-layout: tests/linux_direct16_layout_regression.c \
 		$(LINUX_DIRECT16_LAYOUT_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-LD16_DIAGNOSTIC_FLAGS = $(LD16_WINDOW_FLAGS) -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87
+# Track implemented state without advertising an incomplete x87 feature set.
+# Historical experiment recipes retain their explicit frozen override separately.
+LD16_DIAGNOSTIC_FLAGS = $(LD16_WINDOW_FLAGS) -DSKR_DIAGNOSTIC_TRACK_OS_XMM
 LD16_NATIVE_FLAGS = -Isource -Itools/linux -D_GNU_SOURCE -include tests/x64_native_fixed_cache_config.h \
 	$(LD16_DIAGNOSTIC_FLAGS) \
 	-mcpu=cortex-a57 -mno-outline-atomics -ffunction-sections -fdata-sections

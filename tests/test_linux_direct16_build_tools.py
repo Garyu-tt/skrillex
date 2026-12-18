@@ -68,6 +68,8 @@ class LinuxDirect16BuildTools(unittest.TestCase):
             )
             self.assertIn("-mcpu=cortex-a57", invocation["argv"])
             self.assertIn("-DSKR_LINUX_DIRECT16_ABI2=1", invocation["argv"])
+            self.assertFalse(any(arg.startswith("-DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87")
+                                 for arg in invocation["argv"]), invocation)
             self.assertIn(
                 "-USKR_LINUX_DIRECT16_VIRT" if variant == "receiver" else
                 "-DSKR_LINUX_DIRECT16_VIRT=1", invocation["argv"],

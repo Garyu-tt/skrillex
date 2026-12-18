@@ -1,0 +1,103 @@
+diff --git a/.github/workflows/x64-cpu-integration.yml b/.github/workflows/x64-cpu-integration.yml
+index 11f9e12..d0bc514 100644
+--- a/.github/workflows/x64-cpu-integration.yml
++++ b/.github/workflows/x64-cpu-integration.yml
+@@ -7,6 +7,7 @@ on:
+       - 'source/**'
+       - 'include/skrillex/**'
+       - 'tests/**'
++      - 'tools/exoboot/build_linux_direct_runtime.sh'
+   push:
+     branches: ['p1/continuation-*']
+     paths:
+@@ -15,6 +16,7 @@ on:
+       - 'source/**'
+       - 'include/skrillex/**'
+       - 'tests/**'
++      - 'tools/exoboot/build_linux_direct_runtime.sh'
+ permissions:
+   contents: read
+ jobs:
+@@ -52,7 +54,11 @@ jobs:
+           for test_name in "${tests[@]}"; do
+             "./build/$test_name" | tee "$RUNNER_TEMP/$test_name.log"
+           done
++          make -s build/ld16-reference
++          python3 -B tests/test_linux_direct16_build_tools.py
++          python3 -B tests/linux_direct16_cpu_profile.py reference ./build/ld16-reference
+           if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
++            python3 -B tests/linux_direct16_cpu_profile.py native ./build/ld16-reference
+             grep -Fq 'PASS (native AArch64)' "$RUNNER_TEMP/x64-system-sse-move.log"
+             grep -Fq 'AMD64 CMPXCHG8B AArch64: PASS' "$RUNNER_TEMP/x64-cmpxchg8b.log"
+             grep -Fq 'MMX ALU guest native PASS' "$RUNNER_TEMP/x64-mmx-alu.log"
+diff --git a/Makefile b/Makefile
+index d5fbe01..e6e89b1 100644
+--- a/Makefile
++++ b/Makefile
+@@ -304,7 +304,9 @@ $(BUILD_DIR)/linux-direct16-layout: tests/linux_direct16_layout_regression.c \
+ 		$(LINUX_DIRECT16_LAYOUT_TEST) $(HEADERS) | $(BUILD_DIR)
+ 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+ 
+-LD16_DIAGNOSTIC_FLAGS = $(LD16_WINDOW_FLAGS) -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87
++# Track implemented state without advertising an incomplete x87 feature set.
++# Historical experiment recipes retain their explicit frozen override separately.
++LD16_DIAGNOSTIC_FLAGS = $(LD16_WINDOW_FLAGS) -DSKR_DIAGNOSTIC_TRACK_OS_XMM
+ LD16_NATIVE_FLAGS = -Isource -Itools/linux -D_GNU_SOURCE -include tests/x64_native_fixed_cache_config.h \
+ 	$(LD16_DIAGNOSTIC_FLAGS) \
+ 	-mcpu=cortex-a57 -mno-outline-atomics -ffunction-sections -fdata-sections
+diff --git a/tests/linux_direct16_cpu_profile.py b/tests/linux_direct16_cpu_profile.py
+index 32973d0..fd77aba 100644
+--- a/tests/linux_direct16_cpu_profile.py
++++ b/tests/linux_direct16_cpu_profile.py
+@@ -80,13 +80,20 @@ def check_irq0(mode, command, *, strobe):
+ 
+ 
+ def check(mode, command):
+-    # MOV EAX,1 / CPUID / MOV EAX,EDX / MOV EDX,0x3f8 / OUT DX,AL / HLT
+-    code = bytes.fromhex("b8 01 00 00 00 0f a2 89 d0 ba f8 03 00 00 ee f4")
++    # Read all leaf-1 EDX bits through actual guest CPUID and serial OUT.
++    code = bytes.fromhex("b8 01 00 00 00 0f a2 89 d0 ba f8 03 00 00 "
++                         "ee c1 e8 08 ee c1 e8 08 ee c1 e8 08 ee f4")
+     run = probe(mode, command, code, 100)
+-    if len(run.stdout) != 1 or not (run.stdout[0] & 1):
+-        raise SystemExit(f"{mode}: diagnostic CPUID.1:EDX.FPU missing or failed probe, "
++    if len(run.stdout) != 4:
++        raise SystemExit(f"{mode}: incomplete CPUID.1:EDX serial readback, "
+                          f"COM1={run.stdout.hex()} rc={run.returncode} {run.stderr!r}")
+-    print(f"{mode} diagnostic CPUID.1:EDX low byte {run.stdout.hex()}")
++    edx = int.from_bytes(run.stdout, "little")
++    # The qualified CX8 contract is present; partial FPU/MMX/FXSR/SSE/SSE2
++    # implementations must not be presented as complete CPU features.
++    if edx & 0x07800001 or not (edx & 0x100):
++        raise SystemExit(f"{mode}: unqualified feature advertisement or missing CX8: "
++                         f"CPUID.1:EDX={edx:08x}")
++    print(f"{mode} CPUID.1:EDX={edx:08x}; partial FPU/MMX/FXSR/SSE/SSE2 clear")
+ 
+     # Position PIT0 programming within, across and just beyond an 8192-step
+     # slice. Read mode 0 immediately and after IN, OUT and ten NOPs with IF clear.
+diff --git a/tests/test_linux_direct16_build_tools.py b/tests/test_linux_direct16_build_tools.py
+index 34c6cd7..91a26e2 100644
+--- a/tests/test_linux_direct16_build_tools.py
++++ b/tests/test_linux_direct16_build_tools.py
+@@ -68,6 +68,8 @@ class LinuxDirect16BuildTools(unittest.TestCase):
+             )
+             self.assertIn("-mcpu=cortex-a57", invocation["argv"])
+             self.assertIn("-DSKR_LINUX_DIRECT16_ABI2=1", invocation["argv"])
++            self.assertFalse(any(arg.startswith("-DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87")
++                                 for arg in invocation["argv"]), invocation)
+             self.assertIn(
+                 "-USKR_LINUX_DIRECT16_VIRT" if variant == "receiver" else
+                 "-DSKR_LINUX_DIRECT16_VIRT=1", invocation["argv"],
+diff --git a/tools/exoboot/build_linux_direct_runtime.sh b/tools/exoboot/build_linux_direct_runtime.sh
+index 1a7f592..b6693a3 100644
+--- a/tools/exoboot/build_linux_direct_runtime.sh
++++ b/tools/exoboot/build_linux_direct_runtime.sh
+@@ -47,7 +47,7 @@ case "$variant" in
+         cache_mmu_source="$repo/tools/exoboot/linux_direct_cache_mmu.c"
+         engine_flags="-DSKR_LINUX_DIRECT16_ABI2=1 $platform
+ -DSKR_X64_SYSTEM_CANONICAL_PAIR
+--DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87
++-DSKR_DIAGNOSTIC_TRACK_OS_XMM
+ -DSKR_X64_NATIVE_BORROWED=1 -DSKR_X64_NATIVE_FIXED_CACHE=1
+ -DSKR_NATIVE_CODE_BARE_METAL=1 -DSKR_NATIVE_CODE_BARE_METAL_BASE=0xb0400000u
+ -DSKR_NATIVE_CODE_BARE_METAL_BYTES=0x800000u
