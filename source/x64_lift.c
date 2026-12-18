@@ -1381,6 +1381,11 @@ opcode:
     case 0x59: operation = SKR_X86_FLOAT_MULTIPLY; break;
     case 0x5e: operation = SKR_X86_FLOAT_DIVIDE; break;
     case 0x51: operation = SKR_X86_FLOAT_SQRT; break;
+    case 0x52: case 0x53:
+        if (mandatory != 0 && mandatory != 0xf3) return decoded;
+        operation = arithmetic_opcode == 0x53 ? SKR_X86_FLOAT_RECIPROCAL :
+            SKR_X86_FLOAT_RECIPROCAL_SQRT;
+        break;
     case 0x5d: operation = SKR_X86_FLOAT_MINIMUM; break;
     case 0x5f: operation = SKR_X86_FLOAT_MAXIMUM; break;
     case 0xc2: operation = SKR_X86_FLOAT_CMP_EQ; break;

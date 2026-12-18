@@ -1,0 +1,19 @@
+Local AMD64 validation; no AArch64/physical run.
+
+check-v4.log
+Pinned Bochs SoftFloat3e source: 42 byte-identical files PASS
+Legacy RCP/RSQRT: hardware=10808 API=29580 guest=11832 faults=36 PASS
+Relative-error maxima native=0.000279260042589 backend=8.94069631663e-08; architectural bound=0.0003662109375
+Legacy RCP/RSQRT: hardware=10808 API=29580 guest=11832 faults=36 PASS
+Relative-error maxima native=0.000279260042589 backend=8.94069631663e-08; architectural bound=0.0003662109375
+Legacy RCP/RSQRT default profile refusals: PASS
+Legacy RCP/RSQRT default profile refusals: PASS
+
+ubsan.log
+Legacy RCP/RSQRT: hardware=10808 API=29580 guest=11832 faults=36 PASS
+Relative-error maxima native=0.000279260042589 backend=8.94069631663e-08; architectural bound=0.0003662109375
+
+existing-unmasked.log
+SSE unmasked reference: 3584 hardware/guest controls PASS corpus=8229f8e44bdc42ddfd9f0523be34405c34b041618201f1d91597774332b768eb
+SSE unmasked control, LOCK, alignment, memory and MMIO priority PASS
+SSE #XM handler mask/IRETQ/retry PASS

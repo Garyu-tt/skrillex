@@ -23,7 +23,9 @@ typedef enum {
     SKR_X86_FLOAT_CMP_NLE,
     SKR_X86_FLOAT_CMP_ORDERED,
     SKR_X86_FLOAT_COMI,
-    SKR_X86_FLOAT_UCOMI
+    SKR_X86_FLOAT_UCOMI,
+    SKR_X86_FLOAT_RECIPROCAL,
+    SKR_X86_FLOAT_RECIPROCAL_SQRT
 } SkrX86FloatOperation;
 
 typedef enum {
@@ -35,15 +37,22 @@ typedef enum {
 /* This first arithmetic backend qualifies MASKED IEEE operations only.
  * MXCSR[5:0] are incoming sticky flags; they do not affect the new flags.
  * MXCSR[15:6] provide FTZ, rounding, masks and DAZ. Reserved bits are rejected.
- * All six exception masks must be set: unmasked traps are deliberately not
- * approximated by a masked calculation. The caller retains guest state.
- * SQRT reads a only. Binary operations preserve x86 operand/NaN precedence.
+ * Except for the no-exception reciprocal operations below, masked entry
+ * points require all six exception masks: unmasked traps are deliberately
+ * not approximated by a masked calculation. The caller retains guest state.
+ * SQRT and the reciprocal operations read a only. Binary operations preserve
+ * x86 operand/NaN precedence.
  * The result contains raw IEEE bits and newly raised MXCSR[5:0] flags. No CPU
  * register, host FPU control, global state, allocation or TLS is touched.
  * This API neither decodes guest instructions nor advertises CPUID features.
  * CMP operations return a zero/all-one lane; COMI/UCOMI return CF/PF/ZF in
  * their RFLAGS bit positions. MIN/MAX preserve the second operand on ties
  * or unordered comparisons, including its original signaling-NaN payload.
+ * RECIPROCAL/RECIPROCAL_SQRT exist only for float32. They ignore MXCSR rounding,
+ * DAZ, FTZ and exception masks, always treat denormal input as signed zero,
+ * flush tiny output and return no new exception flags. Their deterministic
+ * SoftFloat calculation satisfies the SSE approximation accuracy contract;
+ * it is not a vendor-specific approximation-bit emulation.
  */
 typedef struct {
     uint64_t bits;

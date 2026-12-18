@@ -1985,11 +1985,16 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             }
         } else if (sse_float) {
             /* Stage every arithmetic lane before committing the destination.
-             * The older masked profile retains its conservative refusal. */
+             * The masked profile refuses unmasked arithmetic except the
+             * reciprocal operations, which cannot raise SIMD FP exceptions. */
             const uint32_t mxcsr = cpu->fx.mxcsr;
+            const SkrX86FloatOperation operation =
+                (SkrX86FloatOperation)(instruction->immediate >> 8);
             if ((mxcsr & ~0xffffu)
 #ifndef SKR_DIAGNOSTIC_SSE_UNMASKED
-                || (mxcsr & 0x1f80u) != 0x1f80u
+                || ((mxcsr & 0x1f80u) != 0x1f80u &&
+                    operation != SKR_X86_FLOAT_RECIPROCAL &&
+                    operation != SKR_X86_FLOAT_RECIPROCAL_SQRT)
 #endif
                 ) {
                 result->ir_status = USIR_STATUS_UNSUPPORTED;
@@ -1997,8 +2002,6 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             }
             const unsigned lane_bytes = instruction->width;
             const unsigned operand_bytes = instruction->repeat ? lane_bytes : 16;
-            const SkrX86FloatOperation operation =
-                (SkrX86FloatOperation)(instruction->immediate >> 8);
             const int compare_flags = operation == SKR_X86_FLOAT_COMI || operation == SKR_X86_FLOAT_UCOMI;
             uint8_t source[16] = {0}, value[16];
             memcpy(value, cpu->fx.xmm[instruction->register_index], sizeof value);
@@ -2032,7 +2035,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                     left |= (uint64_t)value[offset + byte] << (8u * byte);
                     right |= (uint64_t)source[offset + byte] << (8u * byte);
                 }
-                if (operation == SKR_X86_FLOAT_SQRT) left = right;
+                if (operation == SKR_X86_FLOAT_SQRT || operation == SKR_X86_FLOAT_RECIPROCAL ||
+                    operation == SKR_X86_FLOAT_RECIPROCAL_SQRT) left = right;
                 SkrX86FloatResult lane;
                 const SkrX86FloatStatus status = lane_bytes == 4 ?
 #ifdef SKR_DIAGNOSTIC_SSE_UNMASKED

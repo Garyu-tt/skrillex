@@ -49,9 +49,43 @@ static uint64_t comparison_result(SkrX86FloatOperation op, int relation,
     }
 }
 
+static SkrX86FloatStatus approximate32(SkrX86FloatOperation operation,
+    uint32_t a, uint32_t mxcsr, SkrX86FloatResult *result)
+{
+    if (!result || (mxcsr & ~0xffffu)) return SKR_X86_FLOAT_INVALID_ARGUMENT;
+    const uint32_t sign = a & 0x80000000u;
+    const uint32_t magnitude = a & 0x7fffffffu;
+    const bool square_root = operation == SKR_X86_FLOAT_RECIPROCAL_SQRT;
+    uint32_t value;
+    if (magnitude > 0x7f800000u) {
+        value = a | 0x00400000u; // Quiet either NaN, retaining its sign/payload.
+    } else if (magnitude < 0x00800000u) {
+        value = sign | 0x7f800000u; // Both instructions treat denormals as zero.
+    } else if (square_root && sign) {
+        value = 0xffc00000u; // Negative nonzero (including -infinity): indefinite.
+    } else if (magnitude == 0x7f800000u) {
+        value = sign;
+    } else {
+        softfloat_status_t status = {};
+        status.softfloat_roundingMode = softfloat_round_near_even;
+        status.softfloat_exceptionMasks = 0x3fu;
+        // All operands/results here are normal except a tiny reciprocal.
+        // RN division, or RN sqrt followed by RN division, is substantially
+        // more accurate than the SSE 1.5*2^-12 relative-error requirement.
+        const uint32_t divisor = square_root ? f32_sqrt(a, &status) : a;
+        value = f32_div(0x3f800000u, divisor, &status);
+        if (!(value & 0x7f800000u)) value &= 0x80000000u;
+    }
+    // RCP/RSQRT never raise SIMD FP exceptions, even with unmasked MXCSR.
+    *result = {value, 0};
+    return SKR_X86_FLOAT_OK;
+}
+
 static SkrX86FloatStatus evaluate32(SkrX86FloatOperation operation,
     uint32_t a, uint32_t b, uint32_t mxcsr, SkrX86FloatResult *result, bool masked)
 {
+    if (operation == SKR_X86_FLOAT_RECIPROCAL || operation == SKR_X86_FLOAT_RECIPROCAL_SQRT)
+        return approximate32(operation, a, mxcsr, result);
     softfloat_status_t status;
     const SkrX86FloatStatus ready = prepare(operation, mxcsr, result, &status, masked);
     if (ready != SKR_X86_FLOAT_OK) return ready;

@@ -1,0 +1,29 @@
+[
+  {
+    "name": "x64-stock-cpu-init",
+    "exit_code": 0,
+    "required_marker": "Original loader vendor/raw/active/ISA path: PASS",
+    "binary_sha256": "5ccad77ba5eebc409cccad28dae4b7dbb702fffc442fade0d398151b4a73cb41",
+    "stdout_sha256": "d6858701f4ce20aff995eafad3c34963e1137acba6d83b5e17aad0f8ced453d6",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "execution": "host reference"
+  },
+  {
+    "name": "x64-stock-cpu-init-probe",
+    "exit_code": 0,
+    "required_marker": "Original loader vendor/raw/active/ISA path: PASS",
+    "binary_sha256": "217a3f4c3edc228b3f73c256f508adc257d580243e5634e1bc1f55247f95e1eb",
+    "stdout_sha256": "26a74499b14b8c266f47360a454d5846f857dcd4c73e2e71be8af98c07446945",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "execution": "host reference"
+  },
+  {
+    "name": "x64-system-syscall",
+    "exit_code": 0,
+    "required_marker": "MSR #GP(0): 84 atomic refusals, 7 CPL0/CPL3 frame/IRET recoveries, widths and bounded nesting: PASS",
+    "binary_sha256": "492bc5ca031bcd90e8a1133cc9c974451350ab48e8a1fb97a226d38b051d606c",
+    "stdout_sha256": "edd2a5287f188bbe0d2ee9ac52852d99815cf8c5dcb331790696f25dcaae9413",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "execution": "host reference"
+  }
+]

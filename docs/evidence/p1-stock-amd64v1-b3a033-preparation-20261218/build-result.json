@@ -1,0 +1,113 @@
+{
+  "local_commit": "e0443718a45e66619fb86c4fc1d027e632b36043",
+  "remote_commit": "b3a033fa20ade974e2ad7276a0cd155670b989cc",
+  "source_tree": "bb04096c8d3f56e8f28767d70463ab4d6754a1c3",
+  "defines": [
+    "SKR_DIAGNOSTIC_TRACK_OS_XMM",
+    "SKR_DIAGNOSTIC_X87_SOFTFLOAT",
+    "SKR_DIAGNOSTIC_SSE_SOFTFLOAT",
+    "SKR_DIAGNOSTIC_SSE_UNMASKED",
+    "SKR_DIAGNOSTIC_PROBE_AMD64_V1"
+  ],
+  "commands": [
+    [
+      "/usr/bin/python3",
+      "docs/evidence/p1-stock-loader-cpu-init-20261218/verify_fixture.py"
+    ],
+    [
+      "make",
+      "-s",
+      "-j2",
+      "/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build/libskrillex-x87-softfloat.a",
+      "/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build/libskrillex-softfloat.a",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build",
+      "CC=/usr/bin/cc",
+      "CXX=/usr/bin/c++",
+      "CFLAGS=-O2",
+      "CXXFLAGS=-O2",
+      "CPPFLAGS=-Iinclude -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_X87_SOFTFLOAT -DSKR_DIAGNOSTIC_SSE_SOFTFLOAT -DSKR_DIAGNOSTIC_SSE_UNMASKED -DSKR_DIAGNOSTIC_PROBE_AMD64_V1"
+    ],
+    [
+      "make",
+      "-s",
+      "-j2",
+      "/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build/x64-stock-cpu-init",
+      "/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build/x64-stock-cpu-init-probe",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build",
+      "CC=/usr/bin/cc",
+      "CXX=/usr/bin/c++",
+      "CFLAGS=-O2",
+      "CXXFLAGS=-O2"
+    ],
+    [
+      "make",
+      "-s",
+      "/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build/x64-system-syscall",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build",
+      "CC=/usr/bin/cc",
+      "CXX=/usr/bin/c++",
+      "CFLAGS=-O2",
+      "CXXFLAGS=-O2",
+      "CPPFLAGS=-Iinclude -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_X87_SOFTFLOAT -DSKR_DIAGNOSTIC_SSE_SOFTFLOAT -DSKR_DIAGNOSTIC_SSE_UNMASKED -DSKR_DIAGNOSTIC_PROBE_AMD64_V1",
+      "LDFLAGS=/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build/libskrillex-x87-softfloat.a /workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build/libskrillex-softfloat.a"
+    ],
+    [
+      "make",
+      "-s",
+      "/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build/ld16-reference-software-capture",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build",
+      "CC=/usr/bin/cc",
+      "CXX=/usr/bin/c++",
+      "CFLAGS=-O2",
+      "CXXFLAGS=-O2",
+      "CPPFLAGS=-Iinclude -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_X87_SOFTFLOAT -DSKR_DIAGNOSTIC_SSE_SOFTFLOAT -DSKR_DIAGNOSTIC_SSE_UNMASKED -DSKR_DIAGNOSTIC_PROBE_AMD64_V1",
+      "LDFLAGS=/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build/libskrillex-x87-softfloat.a /workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/build/libskrillex-softfloat.a",
+      "VIRGL_CPPFLAGS=-I/workspace/scratch/a6a743c60dfe/virgl-probe/native-deps/usr/include -I/workspace/scratch/a6a743c60dfe/egl-probe-validation/include -I/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src",
+      "VIRGL_LDLIBS=/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src/libvirglrenderer.so.1 -l:libepoxy.so.0",
+      "SLIRP_CFLAGS=-I/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/include/slirp",
+      "SLIRP_LIBS=/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib/libslirp.so.0",
+      "ZSTD_CFLAGS=-I/usr/include",
+      "ZSTD_LIBS=-l:libzstd.so.1"
+    ]
+  ],
+  "experimental_cpuid": true,
+  "physical_execution": false,
+  "started_utc": "2026-12-18T21:13:47Z",
+  "exit_code": 0,
+  "elapsed_seconds": 24.546068614999967,
+  "controls_passed": true,
+  "controls": [
+    {
+      "name": "x64-stock-cpu-init",
+      "exit_code": 0,
+      "required_marker": "Original loader vendor/raw/active/ISA path: PASS",
+      "binary_sha256": "5ccad77ba5eebc409cccad28dae4b7dbb702fffc442fade0d398151b4a73cb41",
+      "stdout_sha256": "d6858701f4ce20aff995eafad3c34963e1137acba6d83b5e17aad0f8ced453d6",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "execution": "host reference"
+    },
+    {
+      "name": "x64-stock-cpu-init-probe",
+      "exit_code": 0,
+      "required_marker": "Original loader vendor/raw/active/ISA path: PASS",
+      "binary_sha256": "217a3f4c3edc228b3f73c256f508adc257d580243e5634e1bc1f55247f95e1eb",
+      "stdout_sha256": "26a74499b14b8c266f47360a454d5846f857dcd4c73e2e71be8af98c07446945",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "execution": "host reference"
+    },
+    {
+      "name": "x64-system-syscall",
+      "exit_code": 0,
+      "required_marker": "MSR #GP(0): 84 atomic refusals, 7 CPL0/CPL3 frame/IRET recoveries, widths and bounded nesting: PASS",
+      "binary_sha256": "492bc5ca031bcd90e8a1133cc9c974451350ab48e8a1fb97a226d38b051d606c",
+      "stdout_sha256": "edd2a5287f188bbe0d2ee9ac52852d99815cf8c5dcb331790696f25dcaae9413",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "execution": "host reference"
+    }
+  ],
+  "binary_sha256": "a72f6d375db657a6183c8d479bde2a999120ee94ac8812795782cb6e545a7f83",
+  "binary_bytes": 471832,
+  "source_archive_sha256": "16a15031a6104e4180629637a0f8779dcc12bca3bf58102c7bd95bfd26506e23",
+  "source_archive_bytes": 1200126,
+  "source_clean_after": true
+}

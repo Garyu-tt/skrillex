@@ -1,0 +1,66 @@
+{
+  "archive_bytes": 1483519,
+  "archive_sha256": "36d9d5bb0ba674d8aae8297fbddd2ac930a7eb4c5f04bf63e08c4a3ec7b4da8f",
+  "files": {
+    "build_runtime.py": {
+      "bytes": 6175,
+      "sha256": "9fff186fac2008268efdf1e2e047a2275e840fd79389795621cab33bd11bf8b3"
+    },
+    "make_plan.py": {
+      "bytes": 4571,
+      "sha256": "7b77aa8d47a01b9f2441cb9950e1d14c56f30bc98e906d6187330d932ae172ef"
+    },
+    "run_hosted_probe.py": {
+      "bytes": 9961,
+      "sha256": "397883e6b4019b41c20a3f5dcda18358a7ff23523cb4748a73a35865f508081f"
+    },
+    "observe_probe.py": {
+      "bytes": 2520,
+      "sha256": "e47511f3a28ed7010e6ff4668f60bed63b9bf165e002c23faf476ae573c725aa"
+    },
+    "runtime/build-result.json": {
+      "bytes": 5599,
+      "sha256": "f76244136c2918ac0cccefd92fd250b449e4ecdef01208cd227ee1b42f64f59f"
+    },
+    "runtime/controls.json": {
+      "bytes": 1377,
+      "sha256": "13cbc61aded01de3af15336465ca2b892b5ce44b7d9c3875301e3c92960d5d68"
+    },
+    "runtime/source.tar.gz": {
+      "bytes": 1200126,
+      "sha256": "16a15031a6104e4180629637a0f8779dcc12bca3bf58102c7bd95bfd26506e23"
+    },
+    "runtime/source-manifest.json": {
+      "bytes": 117398,
+      "sha256": "9d0bbf45b77760dae1ab222b86a3a828ac91a263dc0ecd9198a87b6c77ecad04"
+    },
+    "runtime/bin/ld16-amd64v1-probe": {
+      "bytes": 471832,
+      "sha256": "a72f6d375db657a6183c8d479bde2a999120ee94ac8812795782cb6e545a7f83"
+    },
+    "runtime/x64-stock-cpu-init.stdout": {
+      "bytes": 1048,
+      "sha256": "d6858701f4ce20aff995eafad3c34963e1137acba6d83b5e17aad0f8ced453d6"
+    },
+    "runtime/x64-stock-cpu-init-probe.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "runtime/x64-stock-cpu-init-probe.stdout": {
+      "bytes": 1078,
+      "sha256": "26a74499b14b8c266f47360a454d5846f857dcd4c73e2e71be8af98c07446945"
+    },
+    "runtime/x64-stock-cpu-init.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "runtime/x64-system-syscall.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "runtime/x64-system-syscall.stdout": {
+      "bytes": 239,
+      "sha256": "edd2a5287f188bbe0d2ee9ac52852d99815cf8c5dcb331790696f25dcaae9413"
+    }
+  }
+}

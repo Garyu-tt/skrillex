@@ -1,0 +1,96 @@
+{
+  "schema": "skrillex-hosted-wsl-feasibility-v1",
+  "recorded_utc": "2026-12-18T21:30:45Z",
+  "scope": "Read-only WSL feasibility; no physical, USB or serial operations",
+  "source": {
+    "local_commit": "e0443718a45e66619fb86c4fc1d027e632b36043",
+    "remote_commit": "b3a033fa20ade974e2ad7276a0cd155670b989cc",
+    "source_tree": "bb04096c8d3f56e8f28767d70463ab4d6754a1c3",
+    "binary_sha256": "a72f6d375db657a6183c8d479bde2a999120ee94ac8812795782cb6e545a7f83"
+  },
+  "runner_cloud_path": "/workspace/scratch/2c4a84bc3181/hosted-b3a033-01/runtime/bin/ld16-amd64v1-probe",
+  "runner_bytes": 471832,
+  "runner_not_transferred_to_laptop": true,
+  "unchanged_required_physical_reserve_bytes": 4294967296,
+  "wsl": {
+    "machine": "DESKTOP-PUHG2PP",
+    "arch": "x86_64",
+    "kernel": "6.18.33.2-microsoft-standard-WSL2",
+    "mem_total_bytes": 8165912576,
+    "mem_available_bytes": 7488270336,
+    "mem_free_bytes": 6967435264,
+    "cached_bytes": 609894400,
+    "buffers_bytes": 15962112,
+    "sreclaimable_bytes": 92352512,
+    "anon_pages_bytes": 168665088,
+    "swap_free_bytes": 2147483648,
+    "memory_psi": "some/full avg10=0 avg60=0 avg300=0 total=0"
+  },
+  "windows": {
+    "total_visible_memory_kib": 16461236,
+    "free_physical_memory_kib": 1743280,
+    "free_physical_memory_bytes": 1785118720,
+    "total_virtual_memory_kib": 37399068,
+    "free_virtual_memory_kib": 5565624,
+    "vmmemWSL_pid": 13764,
+    "vmmemWSL_working_set_bytes": 836591616,
+    "vmmemWSL_private_bytes": 1496408064
+  },
+  "disk": {
+    "windows_volume_free_bytes": 37022134272,
+    "wsl_virtual_filesystem_free_bytes": 1006483714048,
+    "note": "WSL virtual filesystem capacity is not additive to physical Windows volume free space."
+  },
+  "resident_images": [
+    {
+      "role": "kernel",
+      "path": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-stock-ubuntu-desktop-a6a743-v1/vmlinuz-6.8.0-151-generic",
+      "observed_bytes": 15128968,
+      "expected_sha256_from_existing_hosted_plan": "fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be"
+    },
+    {
+      "role": "root_original",
+      "path": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-stock-ubuntu-desktop-a6a743-v1/ubuntu-desktop.ext4",
+      "observed_bytes": 3221225472,
+      "expected_sha256_from_existing_hosted_plan": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202"
+    },
+    {
+      "role": "expanded_initramfs",
+      "path": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-runtime-probe-bbd0941-02/inputs/initrd.expanded.cpio",
+      "observed_bytes": 38792704,
+      "expected_sha256_from_existing_hosted_plan": "fa8616079b7f71ac7bbe011c8a169395a29a215497d177f749bb4de404a05874"
+    },
+    {
+      "role": "compressed_base",
+      "path": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-compressed-rootfs-proshka-20261218-v1/ubuntu-desktop.skrz",
+      "observed_bytes": 682305938,
+      "expected_sha256_from_existing_hosted_plan": "91d4da61021610118583bac9bd1509312ca8f84ee63f12e548abfc27f8467d5f"
+    }
+  ],
+  "resident_image_hashes_recomputed_this_check": false,
+  "hash_note": "Read-only metadata confirmed presence/size. Expected hashes are prior original-input pins; no new whole-image scan was started after host-memory refusal.",
+  "host_dependencies": {
+    "libslirp": "/home/mirbi/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu/libslirp.so.0",
+    "libslirp_bytes": 149336,
+    "system_available": [
+      "libzstd.so.1",
+      "libepoxy.so.0",
+      "libEGL.so.1",
+      "libEGL_mesa.so.0",
+      "libLLVM.so.21.1"
+    ],
+    "virglrenderer_found_in_bounded_existing_roots": false,
+    "complete_dynamic_closure_qualified": false,
+    "note": "No package installation, dependency transfer, compile or native04 mutation."
+  },
+  "admission_satisfied": false,
+  "admission_reason": "Underlying Windows free physical memory below unchanged4GiB; WSL nominal7.49GiB is largely uncommitted balloon capacity, not reclaimable resident memory.",
+  "candidate_created_on_laptop": false,
+  "guest_started": false,
+  "cow_created": false,
+  "new_runner_pid": null,
+  "original_vm_candidate_untouched": true,
+  "services_killed": false,
+  "swap_or_memory_configuration_changed": false,
+  "resume": "Only if root requests a newly budgeted candidate: recheck host-level reserve, hash all existing images, qualify actual host dependency closure, relocate/repin exact plan and supervisor, then original initializer/MSR controls. Do not treat WSL MemAvailable alone as admission."
+}

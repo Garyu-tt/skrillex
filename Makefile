@@ -1496,6 +1496,7 @@ include tools/build/x86_softfloat.mk
 # Explicit guest arithmetic builds; ordinary runtime profiles stay unchanged.
 include tools/build/x86_sse_softfloat.mk
 include tools/build/x86_sse_unmasked.mk
+include tools/build/x86_sse_approx.mk
 include tools/build/x86_sse_bits.mk
 
 # Optional ext80 backend; does not advertise an x87 guest profile.
