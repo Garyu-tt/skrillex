@@ -123,7 +123,14 @@ actual=$(sha256sum < "$snapshot" && printf '.') || { echo 'Checkpoint digest cou
 mkdir -- "$4" || { echo 'Results directory could not be reserved' >&2; exit 2; }
 flags='-O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87 -DSKR_DIAGNOSTIC_TRAMPOLINE_RAM -DSKR_DIAGNOSTIC_LONG_REPLAY -DSKR_DIAGNOSTIC_SAMPLE_LATE -DSKR_DIAGNOSTIC_LATE_PIT_DIVISOR=8 -DSKR_DIAGNOSTIC_UART_TX_IRQ'
 # Integrate the fresh-build witness: do not inherit GNU Make control options.
-build_path=$(mktemp -d "$src/.witness-build.XXXXXXXX")
+# Preserve the allocator's record framing before accepting ownership.
+build_record=$(mktemp -d "$src/.witness-build.XXXXXXXX" && printf .) || exit $?
+build_record_suffix='
+.'
+case "$build_record" in
+    *"$build_record_suffix") build_path=${build_record%"$build_record_suffix"} ;;
+    *) echo 'Private build allocator returned an invalid path' >&2; exit 1 ;;
+esac
 # Do not arm cleanup or invoke Make on an unrelated allocator result.
 case "$build_path" in
     "$src"/.witness-build.????????) ;;

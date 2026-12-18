@@ -637,6 +637,9 @@ if [ "$#" -eq 2 ] && [ "$1" = -d ] && [ "$2" = "$WITNESS_BUILD_TEMPLATE" ]; then
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-file) cp -- "$STAGED_ALLOCATION_PAYLOAD" "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
+        shaped-extra-lf|shaped-missing-lf) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
+            if [ "$STAGED_ALLOCATION_FAIL" = shaped-extra-lf ]; then printf '%s\n\n' "$STAGED_ALLOCATION_OUTPUT"; else printf '%s' "$STAGED_ALLOCATION_OUTPUT"; fi
+            exit 0 ;;
         shaped-find-failure) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
             printf '%s\n' "$STAGED_ALLOCATION_OUTPUT"; exit 0 ;;
         shaped-dotfile) mkdir -- "$STAGED_ALLOCATION_OUTPUT" || exit 98
@@ -1470,7 +1473,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
     cp -- "$unrelated/sentinel" "$work/allocation-sentinel-before"
     ln -s -- "$unrelated" "$work/allocation-alias"
     ln -s -- "$work/allocation-missing" "$work/allocation-dangling"
-    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-nonempty shaped-newline shaped-find-failure shaped-child-dangling shaped-child-directory shaped-child-fifo shaped-child-hardlink shaped-dotfile; do
+    for allocation_case in yes partial alias dangling false-success shaped-alias shaped-file shaped-missing shaped-dangling shaped-fifo shaped-punctuation shaped-extra-lf shaped-missing-lf shaped-nonempty shaped-newline shaped-find-failure shaped-child-dangling shaped-child-directory shaped-child-fifo shaped-child-hardlink shaped-dotfile; do
         STAGED_ALLOCATION_FAIL=$allocation_case
         STAGED_ALLOCATION_OUTPUT=$unrelated
         if [ "$allocation_case" = alias ]; then
@@ -1497,6 +1500,8 @@ chmod +x "$work/combined-realpath-bin/realpath"
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Abcd-123
             STAGED_ALLOCATION_PAYLOAD=$work/allocation-sentinel-before
             export STAGED_ALLOCATION_PAYLOAD
+        elif [ "$allocation_case" = shaped-extra-lf ] || [ "$allocation_case" = shaped-missing-lf ]; then
+            STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Frame123
         elif [ "$allocation_case" = shaped-find-failure ]; then
             STAGED_ALLOCATION_OUTPUT=$src/.witness-build.Find1234
         elif [ "$allocation_case" = shaped-dotfile ]; then
@@ -1528,7 +1533,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
         fi
         export STAGED_ALLOCATION_FAIL STAGED_ALLOCATION_OUTPUT
         reservation_invoke "$work/results" "$work/snapshot"
-        if [ "$allocation_case" = false-success ] || [ "$allocation_case" = shaped-punctuation ]; then
+        if [ "$allocation_case" = false-success ] || [ "$allocation_case" = shaped-punctuation ] || [ "$allocation_case" = shaped-extra-lf ] || [ "$allocation_case" = shaped-missing-lf ]; then
             [ "$rc" -eq 1 ]
             grep -Fxq 'Private build allocator returned an invalid path' "$work/stderr"
         elif [ "$allocation_case" = shaped-nonempty ] || [ "$allocation_case" = shaped-newline ] || [ "$allocation_case" = shaped-find-failure ] || [ "$allocation_case" = shaped-child-dangling ] || [ "$allocation_case" = shaped-child-directory ] || [ "$allocation_case" = shaped-child-fifo ] || [ "$allocation_case" = shaped-child-hardlink ] || [ "$allocation_case" = shaped-dotfile ]; then
@@ -1566,7 +1571,7 @@ chmod +x "$work/combined-realpath-bin/realpath"
                 cmp "$work/allocation-sentinel-before" "$STAGED_ALLOCATION_OUTPUT/sentinel"
                 rm -- "$STAGED_ALLOCATION_OUTPUT/sentinel"
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
-            shaped-find-failure)
+            shaped-find-failure|shaped-extra-lf|shaped-missing-lf)
                 [ -d "$STAGED_ALLOCATION_OUTPUT" ] && [ ! -L "$STAGED_ALLOCATION_OUTPUT" ]
                 rmdir -- "$STAGED_ALLOCATION_OUTPUT" ;;
             shaped-dotfile)
