@@ -1,0 +1,157 @@
+{
+  "schema": "p1-virtio-gpu-arm64-smoke-v2",
+  "scope": "transport harness, no guest OS or presentation claim",
+  "source_tar_sha256": "01660bfd57c80e00fcfe7c5258e49302efbbb0fda1b6400b0773cce86fc251e8",
+  "sources": {
+    "include/skrillex/virtio_gpu.h": "5a1b372a033ae6cfc241117c9b6e70815fe737c1f6a84ea84280198cb35035c8",
+    "include/skrillex/virtio_mmio.h": "db72036a77f907c25e3a95414c54d09da65f00400f0a64d51f7e60b8403b0d0e",
+    "include/skrillex/virtio_split.h": "1d28725ce14ca3546a283a19277c7b80c01cb9b3769074022d6c32adcaf1263a",
+    "include/skrillex/virtio_block.h": "b7b2fcdb941356b75dd56dec69ea9b5d5cf6256abab6abce83d6ea6a928ab424",
+    "include/skrillex/machine.h": "07cd6facb3754729ca7f9ccaaa460deb33eac3638e52e60f91b8f89a61460766",
+    "source/virtio_gpu.c": "cfacf38d95db8f211651d4a6e5df9a1fc601073685563f913e3240f5c8ab273c",
+    "source/virtio_mmio.c": "8cd2ebcc322fbbb4640e4f2ea9a154433a192e06c018eee8b4cb8e99464135ba",
+    "source/virtio_split.c": "766d64dd1296e4af598b5b52b17970641a5830e6390666764f82e50565a58ede",
+    "source/virtio_block.c": "9aa0f186822d6a29619e18d54cf6c829d32390a0eefffd47c0e9ad0032930bb1",
+    "source/machine.c": "96bde11f8e40f28602bde025bc0ab64c269c183e215e42a3b318d81812e0b58f",
+    "tools/virgl/virtio_gpu_virgl.c": "c5c85a3e321f73d83f4d94185c7c6c92a44cd1ba3e7c1420f2b4ac73c8d1a58b",
+    "tools/virgl/virtio_gpu_virgl.h": "a512f87cc0442df7051df36c8b5242bc895991bb4390ff0294e423974ae580ea",
+    "tests/virtio_gpu_virgl_smoke.c": "ab1690445c3c2d1e176546860da80d8e00fad3947486e5f74147b4be44906630",
+    "tests/virtio_gpu_regression.c": "2a66aa3b564ab26f0237f3a841f3f775e3ddf63da9579ab1936a800cbb5fa9dc",
+    "tests/virtio_gpu_fixture.h": "e5483a4cc609ff81ec5b8d5de9f3ea9d20698e419b620803f072dd6ecbb49b37",
+    "tests/virtio_gpu_egl_fixture.h": "7c60ea7f924598b7189d425540429bd2b7b0b0d1d9dec54ce3317a7aaa19bb23",
+    "tests/fixtures/virgl_p1_commands.h": "1a3c15268a0edf6369f69fab14688dbe74859fbd2a397d8021a656618b997d56"
+  },
+  "compiler_sha256": "50d0961827e521a7c06d7794d4b15282559a117d365a149aaca5726917ab1603",
+  "base_egl_manifest_sha256": "291a18b933acdbf02c42d598e1116c8f2f7517a5ea991c2b887efe6048850c9d",
+  "base_virgl_manifest_sha256": "b3a19ac28524ccdde20dd3fbfa3cc38fdc159139179967923ae0306074ba1f87",
+  "upstream_modified": false,
+  "commands": [
+    {
+      "name": "compile-contract",
+      "argv": [
+        "/usr/bin/aarch64-linux-gnu-gcc",
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "-UNDEBUG",
+        "-Iinclude",
+        "-static",
+        "tests/virtio_gpu_regression.c",
+        "source/virtio_gpu.c",
+        "source/virtio_mmio.c",
+        "source/virtio_split.c",
+        "source/virtio_block.c",
+        "source/machine.c",
+        "-o",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-virtio-gpu-smoke-20261218-v2/virtio-gpu-contract-arm64"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "qemu-contract",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-virtio-gpu-smoke-20261218-v2/virtio-gpu-contract-arm64"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "6d6710c5d724cee6516c04b88afc728ec22256a5e2263b02adbfdfd3c7f4178b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "compile-smoke",
+      "argv": [
+        "/usr/bin/aarch64-linux-gnu-gcc",
+        "-std=c11",
+        "-O2",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "-UNDEBUG",
+        "-Iinclude",
+        "-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/dependencies/usr/include",
+        "-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/include",
+        "-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/source/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src",
+        "-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/build/src",
+        "tests/virtio_gpu_virgl_smoke.c",
+        "tools/virgl/virtio_gpu_virgl.c",
+        "source/virtio_gpu.c",
+        "source/virtio_mmio.c",
+        "source/virtio_split.c",
+        "source/virtio_block.c",
+        "source/machine.c",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib/libvirglrenderer.so.1",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib/libepoxy.so.0",
+        "-Wl,-rpath-link,/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib",
+        "-Wl,-rpath-link,/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib",
+        "-o",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-virtio-gpu-smoke-20261218-v2/out/virtio-gpu-virgl-smoke"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "qemu-loader-startup",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib/ld-linux-aarch64.so.1",
+        "--inhibit-cache",
+        "--library-path",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-virgl-probe-20261218-v1/build-v1/runtime/lib:/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-host-egl-probe-20261218-v1/build-v2/runtime/lib",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-virtio-gpu-smoke-20261218-v2/out/virtio-gpu-virgl-smoke",
+        "--invalid-option"
+      ],
+      "exit_code": 2,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "186fcb1597a9650c10f47f0f7fac499d538b0cc0f79b8b05f448602b276c1306"
+    },
+    {
+      "name": "readelf-header",
+      "argv": [
+        "aarch64-linux-gnu-readelf",
+        "-h",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-virtio-gpu-smoke-20261218-v2/out/virtio-gpu-virgl-smoke"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "401ab0b2f272162a1a120d752a35575badec814edc33d2c5ddcf86c9154e001f",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "readelf-dynamic",
+      "argv": [
+        "aarch64-linux-gnu-readelf",
+        "-d",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-virtio-gpu-smoke-20261218-v2/out/virtio-gpu-virgl-smoke"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "6de569c74c0e81f236dcb9d874e49df02504e2117ec16f93c2a21183f5e6d8c4",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "files": {
+    "SOURCE.tar.gz": {
+      "bytes": 35028,
+      "sha256": "01660bfd57c80e00fcfe7c5258e49302efbbb0fda1b6400b0773cce86fc251e8"
+    },
+    "build_transport_arm64_v2.py": {
+      "bytes": 6749,
+      "sha256": "89a1e1e35251f432b88e9f35666627965df1cf7f80751e13b8c699bda9b1aaca"
+    },
+    "run-virtio-gpu-smoke.sh": {
+      "bytes": 536,
+      "sha256": "104d785fc656c088e2279194e54f3c2fc1a37ae57d7ab4225dea365f9ecea78a"
+    },
+    "virtio-gpu-virgl-smoke": {
+      "bytes": 79168,
+      "sha256": "abc47f6c8e3727248dff590da96525c530654845eb5a418e514d014727cd8210"
+    }
+  }
+}

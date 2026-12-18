@@ -1,0 +1,25 @@
+{
+  "schema": "p1-virtio-gpu-independent-contract-review-v1",
+  "reported_by": "/root/userspace_probe",
+  "recorded_by": "/root/exoboot_audit",
+  "date": "2026-12-18",
+  "method": "read-only source review; reviewer did not repeat tests",
+  "source_sha256": {
+    "source/virtio_gpu.c": "cfacf38d95db8f211651d4a6e5df9a1fc601073685563f913e3240f5c8ab273c",
+    "include/skrillex/virtio_gpu.h": "5a1b372a033ae6cfc241117c9b6e70815fe737c1f6a84ea84280198cb35035c8"
+  },
+  "blocking_findings": [],
+  "reviewed": [
+    "SG readable-to-writable ordering",
+    "writable descriptor overlaps",
+    "RAM-only backing resolution",
+    "peer-ring and host-backing aliases",
+    "backing revalidation before shadow copies",
+    "bounded command and capset allocations and resource quotas",
+    "post-submit COMPLETE error with quarantine",
+    "retained shadow lifetime until synchronous reset",
+    "unref/detach release after successful finish"
+  ],
+  "remaining_boundary": "Upstream renderer validates format/stride and final transfer byte range against attached shadow IOV. Core checks geometry, offsets and shadow size but does not implement GPU format bpp arithmetic.",
+  "physical_or_guest_result_claim": false
+}

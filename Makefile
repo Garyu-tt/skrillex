@@ -37,6 +37,10 @@ MACHINE = source/machine.c
 VIRTIO_SPLIT = source/virtio_split.c $(MACHINE)
 VIRTIO_BLOCK = source/virtio_block.c $(VIRTIO_SPLIT)
 VIRTIO_MMIO = source/virtio_mmio.c $(VIRTIO_BLOCK)
+VIRTIO_GPU = source/virtio_gpu.c $(VIRTIO_MMIO)
+# Optional upstream renderer adapter; the portable device has no GL dependency.
+VIRGL_CPPFLAGS ?= $(shell pkg-config --cflags virglrenderer epoxy 2>/dev/null)
+VIRGL_LDLIBS ?= $(shell pkg-config --libs virglrenderer epoxy 2>/dev/null)
 X64_MMU = source/x64_mmu.c $(MACHINE)
 X64_LAPIC = source/x64_lapic.c
 X64_PCI_CONFIG = source/x64_pci_config.c
@@ -92,6 +96,8 @@ HOST_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-syste
 AARCH64_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
 HOST_TESTS += virtio-mmio-endpoint
 AARCH64_TESTS += virtio-mmio-endpoint
+HOST_TESTS += virtio-gpu
+AARCH64_TESTS += virtio-gpu
 REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
 REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
@@ -413,6 +419,18 @@ $(BUILD_DIR)/virtio-mmio-endpoint: tests/virtio_mmio_endpoint_regression.c $(VIR
 
 $(BUILD_DIR)/aarch64/virtio-mmio-endpoint: tests/virtio_mmio_endpoint_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/virtio-gpu: tests/virtio_gpu_regression.c tests/virtio_gpu_fixture.h $(VIRTIO_GPU) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/virtio-gpu: tests/virtio_gpu_regression.c tests/virtio_gpu_fixture.h $(VIRTIO_GPU) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/virtio-gpu-virgl-smoke: tests/virtio_gpu_virgl_smoke.c tests/virtio_gpu_fixture.h \
+		tests/virtio_gpu_egl_fixture.h tests/fixtures/virgl_p1_commands.h \
+		tools/virgl/virtio_gpu_virgl.c tools/virgl/virtio_gpu_virgl.h $(VIRTIO_GPU) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) \
+		$(LDFLAGS) $(VIRGL_LDLIBS) -o "$@"
 
 $(BUILD_DIR)/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"

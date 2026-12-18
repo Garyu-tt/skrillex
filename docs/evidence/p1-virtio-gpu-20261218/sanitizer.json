@@ -1,0 +1,32 @@
+{
+  "build_argv": [
+    "cc",
+    "-std=c11",
+    "-O1",
+    "-g",
+    "-fno-omit-frame-pointer",
+    "-fsanitize=address,undefined",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wpedantic",
+    "-UNDEBUG",
+    "-Iinclude",
+    "tests/virtio_gpu_regression.c",
+    "source/virtio_gpu.c",
+    "source/virtio_mmio.c",
+    "source/virtio_split.c",
+    "source/virtio_block.c",
+    "source/machine.c",
+    "-o",
+    "build/virtio-gpu-sanitized"
+  ],
+  "exit_code": 0,
+  "environment": {
+    "ASAN_OPTIONS": "detect_leaks=0:halt_on_error=1",
+    "UBSAN_OPTIONS": "halt_on_error=1"
+  },
+  "leak_sanitizer": "disabled: executor ptrace incompatibility already independently established by common transport validation",
+  "stdout_sha256": "6d6710c5d724cee6516c04b88afc728ec22256a5e2263b02adbfdfd3c7f4178b",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}
