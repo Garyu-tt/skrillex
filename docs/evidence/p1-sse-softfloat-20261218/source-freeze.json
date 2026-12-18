@@ -1,0 +1,23 @@
+{
+  "schema": "sse-softfloat-source-freeze-v1",
+  "source_commit": "1de175cc1b78287f854e2f3017a6607983290463",
+  "source_tree": "3b4d356e767829a360963b9cf1815d027ecc2f98",
+  "baseline_commit": "7d9a40acf1982c1d6649082636af077f31c84d47",
+  "corpus_sha256": "7f2c6d44b4a39dfc422668fd6d3a5034223ffd7cce45df6cc8c84fb220b2230e",
+  "source_files": {
+    "Makefile": "77c068292161d87a6ada1cb8eaac03f6e8965cb0a173fc4eaea6885598d76394",
+    "source/x64_lift.c": "857f5cbf4302d1b56370f2c61cea9bb9632d599edec18bffe2ab0c31ce3f6b28",
+    "source/x64_lift_internal.h": "0eb13e2fe79084f87cb282f1ea03cd09422a5bbc009738a374239cd46a182dc8",
+    "source/x64_run.c": "43a66559b599f43d4fc85ec69ee5e60043a633ec471c685636747ac2678b6db1",
+    "tests/x64_sse_softfloat_regression.c": "9ba8db21087d4a955e60cfa02858788fd06c0725f3121ac44637d51c8a4c4cd8",
+    "tests/fixtures/x64_sse_softfloat_sha256.txt": "82c6e9be0b31b8c0367a1c730e198e805e6f919d7f533c5385f2fc046afb7abc",
+    "tools/build/x86_sse_softfloat.mk": "9cfcee936f1f2e9fce1419537d1ed89bc5e3778614b45c27e404a4bb01ffc8d8",
+    "tests/x64_system_sse_move_regression.c": "1a66924f4902dba6bb742562c5011529c610e62048bcfb0564b7fce309ff3d82",
+    "source/x86_softfloat.cc": "608b1cd8aa6a5093570c0f43296a85a907b0fb913f86ec8f468950b0fac145ce",
+    "include/skrillex/x86_softfloat.h": "938a174bae51da326e63ef8d8315f3e76d6d71b31556d9f37f1adcb98dac79fa",
+    "tools/build/x86_softfloat.mk": "5e2b5fd541e1855b0c11c44048e7b18112ce3dc06e81a1a4c080f23e6cc35f8e",
+    "source/x64_cpuid.c": "bae6d1b7b4a8575c122c996ad717fc03a887fe5569408a45c369f5a110ad5694"
+  },
+  "production_commit": "3a78c2c15b782279a36cfb535aaaecc6af69dddb",
+  "production_tree": "4a6ea12d9638efb15e6dee6b9d70a5fecc9c9fc8"
+}

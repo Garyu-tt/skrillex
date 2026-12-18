@@ -1,0 +1,20 @@
+{
+  "archive_sha256": "52daf1581cec71d599c5065adacbee9a471aec60d448c78370b90f83e06ab4d9",
+  "qualification_commit": "1de175cc1b78287f854e2f3017a6607983290463",
+  "review_harness_patch_sha256": "4fd50d47c9ccb2218ca34c613d168b2a6ea4372b62e7d40abf3ae289abbeba55",
+  "donor_before": {
+    "head": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+    "tree": "a3a37993b2203f63f440b75341591e6fed73adf5",
+    "status": ""
+  },
+  "source_sha256": {
+    "Makefile": "77c068292161d87a6ada1cb8eaac03f6e8965cb0a173fc4eaea6885598d76394",
+    "source/x64_lift.c": "857f5cbf4302d1b56370f2c61cea9bb9632d599edec18bffe2ab0c31ce3f6b28",
+    "source/x64_lift_internal.h": "0eb13e2fe79084f87cb282f1ea03cd09422a5bbc009738a374239cd46a182dc8",
+    "source/x64_run.c": "43a66559b599f43d4fc85ec69ee5e60043a633ec471c685636747ac2678b6db1",
+    "tests/fixtures/x64_sse_softfloat_sha256.txt": "82c6e9be0b31b8c0367a1c730e198e805e6f919d7f533c5385f2fc046afb7abc",
+    "tests/x64_sse_softfloat_regression.c": "9ba8db21087d4a955e60cfa02858788fd06c0725f3121ac44637d51c8a4c4cd8",
+    "tools/build/x86_sse_softfloat.mk": "9cfcee936f1f2e9fce1419537d1ed89bc5e3778614b45c27e404a4bb01ffc8d8"
+  },
+  "staged_diff_sha256": "72d894e0792b5da8a8459c04efa02a08fbd6b0f933600f8f381f007d2b06cb3c"
+}

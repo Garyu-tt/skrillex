@@ -1,0 +1,69 @@
+{
+  "python_optimized": true,
+  "pass": true,
+  "controls": [
+    {
+      "case": "intact",
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "stdout": "Pinned Bochs SoftFloat3e source: 42 byte-identical files PASS\nMasked SSE SoftFloat evidence: PASS (145 sealed artifacts; AMD64 oracle, UBSan, independent O3, ARM reference/native corpus, default object parity; current source matches freeze)\n",
+      "stderr": "",
+      "stdout_sha256": "dadf41de88a78880076da5b7c360cdb44942a864596c1d8e6184eae9ef6b8a37",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "case": "missing",
+      "exit_code": 1,
+      "expected_exit_code": 1,
+      "stdout": "",
+      "stderr": "SSE SoftFloat evidence: FAIL: complete artifact inventory\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "a0df3fc9830d6441cde438242341ca2e7b9ee9d48a57ee613342e899961e63d3"
+    },
+    {
+      "case": "changed",
+      "exit_code": 1,
+      "expected_exit_code": 1,
+      "stdout": "",
+      "stderr": "SSE SoftFloat evidence: FAIL: artifact seal: host/review-fix-ubsan.stdout\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "1df910253ca581673a73604fd800f8452506a84777d9f1d15ebbc3ffb7362bc5"
+    },
+    {
+      "case": "extra",
+      "exit_code": 1,
+      "expected_exit_code": 1,
+      "stdout": "",
+      "stderr": "SSE SoftFloat evidence: FAIL: complete artifact inventory\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "a0df3fc9830d6441cde438242341ca2e7b9ee9d48a57ee613342e899961e63d3"
+    },
+    {
+      "case": "symlink",
+      "exit_code": 1,
+      "expected_exit_code": 1,
+      "stdout": "",
+      "stderr": "SSE SoftFloat evidence: FAIL: symlink: /tmp/sse-evidence-control-z0v8t7bs/evidence/host/review-fix-ubsan.stdout\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "0031befdd75979d27e71511fa9b89a8686a79baec4a59abff21f7d1ca705bfc3"
+    },
+    {
+      "case": "resealed-wrong-corpus",
+      "exit_code": 1,
+      "expected_exit_code": 1,
+      "stdout": "",
+      "stderr": "SSE SoftFloat evidence: FAIL: corpus result: host/review-fix-ubsan.stdout\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "0b78a44aaae7c4a632dbb4b9555009ec4fae6cf1ba35e29b1812d9c5bab99982"
+    },
+    {
+      "case": "current-source-changed",
+      "exit_code": 1,
+      "expected_exit_code": 1,
+      "stdout": "",
+      "stderr": "SSE SoftFloat evidence: FAIL: current source: Makefile\n",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "07a39024d45e8a1edc836533c6a06e3d61c3a559f02f741c63bea334cb924758"
+    }
+  ]
+}

@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "make",
+    "-j4",
+    "BUILD_DIR=/workspace/scratch/2c4a84bc3181/sse-ubsan",
+    "CFLAGS=-O2 -g -fsanitize=undefined -fno-sanitize-recover=all",
+    "CXXFLAGS=-O2 -g -fsanitize=undefined -fno-sanitize-recover=all",
+    "LDFLAGS=-fsanitize=undefined",
+    "check-x64-sse-softfloat"
+  ],
+  "exit_code": 0,
+  "seconds": 14.513800373999402,
+  "stdout_sha256": "45136775c9b203f9383b5234c5a110499a0332e4bc8c7de0602cc08872cb3881",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

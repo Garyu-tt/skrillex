@@ -2,6 +2,9 @@
 #include "x64_lift_internal.h"
 
 #include <string.h>
+#ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
+#include "skrillex/x86_softfloat.h"
+#endif
 
 enum { X64_MAX_INSTRUCTION_BYTES = 15 };
 
@@ -149,8 +152,13 @@ static int decode_memory_address(const uint8_t *code, size_t size,
 
 static unsigned byte_register_shift(unsigned *index, unsigned rex);
 
+#ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
+static SkrX64SystemInstruction decode_system_regular(const uint8_t *code, size_t size,
+                                                     uint64_t pc) {
+#else
 SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                                              uint64_t pc) {
+#endif
     SkrX64SystemInstruction decoded = {0};
     if (!size) return decoded;
     switch (code[0]) {
@@ -813,6 +821,88 @@ incomplete:
     decoded.incomplete = 1;
     return decoded;
 }
+
+
+#ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
+/* The arithmetic prefix scan is isolated from every existing opcode family.
+ * One mandatory-prefix kind is qualified (repeating that kind is harmless).
+ * Conflicting 66/F2/F3, VEX/EVEX and overlong instructions remain refused. */
+static SkrX64SystemInstruction decode_sse_float(const uint8_t *code, size_t size,
+                                                uint64_t pc) {
+    SkrX64SystemInstruction decoded = {0};
+    const size_t bounded = size < X64_MAX_INSTRUCTION_BYTES ? size : X64_MAX_INSTRUCTION_BYTES;
+    size_t position = 0;
+    unsigned rex = 0, address32 = 0, mandatory = 0, locked = 0;
+    SkrX64AddressSegment segment = SKR_X64_ADDRESS_FLAT;
+    while (position < bounded) {
+        const unsigned byte = code[position];
+        if ((byte & 0xf0u) == 0x40u) rex = byte;
+        else {
+            switch (byte) {
+            case 0x66: case 0xf2: case 0xf3:
+                if (mandatory && mandatory != byte) return decoded;
+                mandatory = byte; break;
+            case 0xf0: locked = 1; break;
+            case 0x67: address32 = 1; break;
+            case 0x64: segment = SKR_X64_ADDRESS_FS; break;
+            case 0x65: segment = SKR_X64_ADDRESS_GS; break;
+            case 0x26: case 0x2e: case 0x36: case 0x3e:
+                segment = SKR_X64_ADDRESS_FLAT; break;
+            default: goto opcode;
+            }
+            /* A legacy prefix following REX makes that REX ineffective. */
+            rex = 0;
+        }
+        ++position;
+    }
+opcode:
+    if (position + 3 > X64_MAX_INSTRUCTION_BYTES) return decoded;
+    if (position == bounded) goto incomplete;
+    if (code[position++] != 0x0f) return decoded;
+    if (position == bounded) goto incomplete;
+    unsigned operation;
+    switch (code[position++]) {
+    case 0x58: operation = SKR_X86_FLOAT_ADD; break;
+    case 0x5c: operation = SKR_X86_FLOAT_SUBTRACT; break;
+    case 0x59: operation = SKR_X86_FLOAT_MULTIPLY; break;
+    case 0x5e: operation = SKR_X86_FLOAT_DIVIDE; break;
+    case 0x51: operation = SKR_X86_FLOAT_SQRT; break;
+    default: return decoded;
+    }
+    if (position == bounded) goto incomplete;
+    const unsigned modrm = code[position++];
+    decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+    decoded.width = mandatory == 0x66 || mandatory == 0xf2 ? 8 : 4;
+    decoded.repeat = mandatory == 0xf3 ? 1 : mandatory == 0xf2 ? 2 : 0;
+    decoded.immediate = (uint64_t)operation << 8;
+    if ((modrm >> 6) == 3u) {
+        decoded.immediate |= (modrm & 7u) | ((rex & 1u) << 3);
+        decoded.opcode = SKR_X64_SYSTEM_SSE_FLOAT_REGISTER;
+    } else {
+        if (!decode_memory_address(code, bounded, &position, modrm, rex, pc, 0,
+                                   &decoded.address)) goto incomplete;
+        decoded.address.address32 = (uint8_t)address32;
+        decoded.address.width = decoded.repeat ? decoded.width : 16;
+        decoded.source_segment = segment;
+        decoded.opcode = SKR_X64_SYSTEM_SSE_FLOAT_MEMORY;
+    }
+    if (locked) decoded.opcode = SKR_X64_SYSTEM_SSE_FLOAT_LOCK_UD;
+    decoded.length = position;
+    return decoded;
+incomplete:
+    /* A 15-byte prefix/displacement exhaustion cannot become a valid form. */
+    decoded = (SkrX64SystemInstruction){0};
+    decoded.incomplete = bounded < X64_MAX_INSTRUCTION_BYTES;
+    return decoded;
+}
+
+SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
+                                             uint64_t pc) {
+    const SkrX64SystemInstruction decoded = decode_system_regular(code, size, pc);
+    if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
+    return decode_sse_float(code, size, pc);
+}
+#endif
 
 typedef enum DecodeStatus {
     DECODE_SUPPORTED,

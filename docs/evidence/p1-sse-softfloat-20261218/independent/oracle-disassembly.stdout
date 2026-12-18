@@ -1,0 +1,433 @@
+
+/workspace/scratch/2c4a84bc3181/sse-softfloat-independent-review-01/build/x64-sse-softfloat:     file format elf64-x86-64
+
+
+Disassembly of section .init:
+
+Disassembly of section .plt:
+
+Disassembly of section .plt.got:
+
+Disassembly of section .text:
+
+0000000000017970 <sf_hardware>:
+   17970:	8d 04 b6             	lea    (%rsi,%rsi,4),%eax
+   17973:	48 83 ec 48          	sub    $0x48,%rsp
+   17977:	01 d0                	add    %edx,%eax
+   17979:	44 89 4c 24 0c       	mov    %r9d,0xc(%rsp)
+   1797e:	44 8b 4c 24 50       	mov    0x50(%rsp),%r9d
+   17983:	83 f8 13             	cmp    $0x13,%eax
+   17986:	0f 87 e7 cc fe ff    	ja     4673 <sf_hardware.cold>
+   1798c:	48 8d 15 95 85 04 00 	lea    0x48595(%rip),%rdx        # 5ff28 <_IO_stdin_used+0x8f28>
+   17993:	48 63 04 82          	movslq (%rdx,%rax,4),%rax
+   17997:	48 01 d0             	add    %rdx,%rax
+   1799a:	45 85 c9             	test   %r9d,%r9d
+   1799d:	ff e0                	jmp    *%rax
+   1799f:	90                   	nop
+   179a0:	0f 84 da 03 00 00    	je     17d80 <sf_hardware+0x410>
+   179a6:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   179ab:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   179b0:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   179b4:	f2 41 0f 5e 00       	divsd  (%r8),%xmm0
+   179b9:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   179bf:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   179c4:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   179c9:	8b 44 24 1c          	mov    0x1c(%rsp),%eax
+   179cd:	66 0f 6f 44 24 20    	movdqa 0x20(%rsp),%xmm0
+   179d3:	89 47 10             	mov    %eax,0x10(%rdi)
+   179d6:	48 89 f8             	mov    %rdi,%rax
+   179d9:	0f 11 07             	movups %xmm0,(%rdi)
+   179dc:	48 83 c4 48          	add    $0x48,%rsp
+   179e0:	c3                   	ret
+   179e1:	0f 1f 80 00 00 00 00 	nopl   0x0(%rax)
+   179e8:	0f 84 c2 03 00 00    	je     17db0 <sf_hardware+0x440>
+   179ee:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   179f3:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   179f8:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   179fc:	f2 41 0f 59 00       	mulsd  (%r8),%xmm0
+   17a01:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17a07:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17a0c:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17a11:	eb b6                	jmp    179c9 <sf_hardware+0x59>
+   17a13:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+   17a18:	0f 84 c2 03 00 00    	je     17de0 <sf_hardware+0x470>
+   17a1e:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17a23:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17a28:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17a2c:	f2 41 0f 5c 00       	subsd  (%r8),%xmm0
+   17a31:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17a37:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17a3c:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17a41:	eb 86                	jmp    179c9 <sf_hardware+0x59>
+   17a43:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+   17a48:	0f 84 f2 03 00 00    	je     17e40 <sf_hardware+0x4d0>
+   17a4e:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17a53:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17a58:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17a5c:	f2 41 0f 58 00       	addsd  (%r8),%xmm0
+   17a61:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17a67:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17a6c:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17a71:	e9 53 ff ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17a76:	66 2e 0f 1f 84 00 00 00 00 00 	cs nopw 0x0(%rax,%rax,1)
+   17a80:	0f 84 3a 05 00 00    	je     17fc0 <sf_hardware+0x650>
+   17a86:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17a8b:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17a90:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17a94:	f3 41 0f 51 00       	sqrtss (%r8),%xmm0
+   17a99:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17a9f:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17aa4:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17aa9:	e9 1b ff ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17aae:	66 90                	xchg   %ax,%ax
+   17ab0:	0f 84 4a 04 00 00    	je     17f00 <sf_hardware+0x590>
+   17ab6:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17abb:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17ac0:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17ac4:	66 41 0f 5c 00       	subpd  (%r8),%xmm0
+   17ac9:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17acf:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17ad4:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17ad9:	e9 eb fe ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17ade:	66 90                	xchg   %ax,%ax
+   17ae0:	0f 84 9a 05 00 00    	je     18080 <sf_hardware+0x710>
+   17ae6:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17aeb:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17af0:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17af4:	f3 41 0f 58 00       	addss  (%r8),%xmm0
+   17af9:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17aff:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17b04:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17b09:	e9 bb fe ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17b0e:	66 90                	xchg   %ax,%ax
+   17b10:	0f 84 8a 03 00 00    	je     17ea0 <sf_hardware+0x530>
+   17b16:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17b1b:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17b20:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17b24:	41 0f 59 00          	mulps  (%r8),%xmm0
+   17b28:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17b2e:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17b33:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17b38:	e9 8c fe ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17b3d:	0f 1f 00             	nopl   (%rax)
+   17b40:	0f 84 da 04 00 00    	je     18020 <sf_hardware+0x6b0>
+   17b46:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17b4b:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17b50:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17b54:	f3 41 0f 59 00       	mulss  (%r8),%xmm0
+   17b59:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17b5f:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17b64:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17b69:	e9 5b fe ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17b6e:	66 90                	xchg   %ax,%ax
+   17b70:	0f 84 ea 03 00 00    	je     17f60 <sf_hardware+0x5f0>
+   17b76:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17b7b:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17b80:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17b84:	41 0f 51 00          	sqrtps (%r8),%xmm0
+   17b88:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17b8e:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17b93:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17b98:	e9 2c fe ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17b9d:	0f 1f 00             	nopl   (%rax)
+   17ba0:	0f 84 3a 05 00 00    	je     180e0 <sf_hardware+0x770>
+   17ba6:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17bab:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17bb0:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17bb4:	66 41 0f 5e 00       	divpd  (%r8),%xmm0
+   17bb9:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17bbf:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17bc4:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17bc9:	e9 fb fd ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17bce:	66 90                	xchg   %ax,%ax
+   17bd0:	0f 84 9a 02 00 00    	je     17e70 <sf_hardware+0x500>
+   17bd6:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17bdb:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17be0:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17be4:	41 0f 58 00          	addps  (%r8),%xmm0
+   17be8:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17bee:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17bf3:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17bf8:	e9 cc fd ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17bfd:	0f 1f 00             	nopl   (%rax)
+   17c00:	0f 84 ea 03 00 00    	je     17ff0 <sf_hardware+0x680>
+   17c06:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17c0b:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17c10:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17c14:	f3 41 0f 5e 00       	divss  (%r8),%xmm0
+   17c19:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17c1f:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17c24:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17c29:	e9 9b fd ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17c2e:	66 90                	xchg   %ax,%ax
+   17c30:	0f 84 fa 02 00 00    	je     17f30 <sf_hardware+0x5c0>
+   17c36:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17c3b:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17c40:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17c44:	66 41 0f 58 00       	addpd  (%r8),%xmm0
+   17c49:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17c4f:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17c54:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17c59:	e9 6b fd ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17c5e:	66 90                	xchg   %ax,%ax
+   17c60:	0f 84 4a 04 00 00    	je     180b0 <sf_hardware+0x740>
+   17c66:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17c6b:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17c70:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17c74:	66 41 0f 51 00       	sqrtpd (%r8),%xmm0
+   17c79:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17c7f:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17c84:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17c89:	e9 3b fd ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17c8e:	66 90                	xchg   %ax,%ax
+   17c90:	0f 84 3a 02 00 00    	je     17ed0 <sf_hardware+0x560>
+   17c96:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17c9b:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17ca0:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17ca4:	41 0f 5c 00          	subps  (%r8),%xmm0
+   17ca8:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17cae:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17cb3:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17cb8:	e9 0c fd ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17cbd:	0f 1f 00             	nopl   (%rax)
+   17cc0:	0f 84 8a 03 00 00    	je     18050 <sf_hardware+0x6e0>
+   17cc6:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17ccb:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17cd0:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17cd4:	f3 41 0f 5c 00       	subss  (%r8),%xmm0
+   17cd9:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17cdf:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17ce4:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17ce9:	e9 db fc ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17cee:	66 90                	xchg   %ax,%ax
+   17cf0:	0f 84 9a 02 00 00    	je     17f90 <sf_hardware+0x620>
+   17cf6:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17cfb:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17d00:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17d04:	41 0f 5e 00          	divps  (%r8),%xmm0
+   17d08:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17d0e:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17d13:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17d18:	e9 ac fc ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17d1d:	0f 1f 00             	nopl   (%rax)
+   17d20:	0f 84 ea 03 00 00    	je     18110 <sf_hardware+0x7a0>
+   17d26:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17d2b:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17d30:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17d34:	66 41 0f 59 00       	mulpd  (%r8),%xmm0
+   17d39:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17d3f:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17d44:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17d49:	e9 7b fc ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17d4e:	66 90                	xchg   %ax,%ax
+   17d50:	0f 84 ba 00 00 00    	je     17e10 <sf_hardware+0x4a0>
+   17d56:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17d5b:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17d60:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17d64:	f2 41 0f 51 00       	sqrtsd (%r8),%xmm0
+   17d69:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17d6f:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17d74:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17d79:	e9 4b fc ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17d7e:	66 90                	xchg   %ax,%ax
+   17d80:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17d85:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17d8a:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17d8e:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17d93:	f2 0f 5e c1          	divsd  %xmm1,%xmm0
+   17d97:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17d9d:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17da2:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17da7:	e9 1d fc ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17dac:	0f 1f 40 00          	nopl   0x0(%rax)
+   17db0:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17db5:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17dba:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17dbe:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17dc3:	f2 0f 59 c1          	mulsd  %xmm1,%xmm0
+   17dc7:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17dcd:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17dd2:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17dd7:	e9 ed fb ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17ddc:	0f 1f 40 00          	nopl   0x0(%rax)
+   17de0:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17de5:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17dea:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17dee:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17df3:	f2 0f 5c c1          	subsd  %xmm1,%xmm0
+   17df7:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17dfd:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17e02:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17e07:	e9 bd fb ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17e0c:	0f 1f 40 00          	nopl   0x0(%rax)
+   17e10:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17e15:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17e1a:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17e1e:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17e23:	f2 0f 51 c1          	sqrtsd %xmm1,%xmm0
+   17e27:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17e2d:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17e32:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17e37:	e9 8d fb ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17e3c:	0f 1f 40 00          	nopl   0x0(%rax)
+   17e40:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17e45:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17e4a:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17e4e:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17e53:	f2 0f 58 c1          	addsd  %xmm1,%xmm0
+   17e57:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17e5d:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17e62:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17e67:	e9 5d fb ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17e6c:	0f 1f 40 00          	nopl   0x0(%rax)
+   17e70:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17e75:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17e7a:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17e7e:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17e83:	0f 58 c1             	addps  %xmm1,%xmm0
+   17e86:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17e8c:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17e91:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17e96:	e9 2e fb ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17e9b:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+   17ea0:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17ea5:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17eaa:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17eae:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17eb3:	0f 59 c1             	mulps  %xmm1,%xmm0
+   17eb6:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17ebc:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17ec1:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17ec6:	e9 fe fa ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17ecb:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+   17ed0:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17ed5:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17eda:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17ede:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17ee3:	0f 5c c1             	subps  %xmm1,%xmm0
+   17ee6:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17eec:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17ef1:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17ef6:	e9 ce fa ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17efb:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+   17f00:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17f05:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17f0a:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17f0e:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17f13:	66 0f 5c c1          	subpd  %xmm1,%xmm0
+   17f17:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17f1d:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17f22:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17f27:	e9 9d fa ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17f2c:	0f 1f 40 00          	nopl   0x0(%rax)
+   17f30:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17f35:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17f3a:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17f3e:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17f43:	66 0f 58 c1          	addpd  %xmm1,%xmm0
+   17f47:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17f4d:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17f52:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17f57:	e9 6d fa ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17f5c:	0f 1f 40 00          	nopl   0x0(%rax)
+   17f60:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17f65:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17f6a:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17f6e:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17f73:	0f 51 c1             	sqrtps %xmm1,%xmm0
+   17f76:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17f7c:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17f81:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17f86:	e9 3e fa ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17f8b:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+   17f90:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17f95:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17f9a:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17f9e:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17fa3:	0f 5e c1             	divps  %xmm1,%xmm0
+   17fa6:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17fac:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17fb1:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17fb6:	e9 0e fa ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17fbb:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+   17fc0:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17fc5:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17fca:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17fce:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   17fd3:	f3 0f 51 c1          	sqrtss %xmm1,%xmm0
+   17fd7:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   17fdd:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   17fe2:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   17fe7:	e9 dd f9 ff ff       	jmp    179c9 <sf_hardware+0x59>
+   17fec:	0f 1f 40 00          	nopl   0x0(%rax)
+   17ff0:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   17ff5:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   17ffa:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   17ffe:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   18003:	f3 0f 5e c1          	divss  %xmm1,%xmm0
+   18007:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   1800d:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   18012:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   18017:	e9 ad f9 ff ff       	jmp    179c9 <sf_hardware+0x59>
+   1801c:	0f 1f 40 00          	nopl   0x0(%rax)
+   18020:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   18025:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   1802a:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   1802e:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   18033:	f3 0f 59 c1          	mulss  %xmm1,%xmm0
+   18037:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   1803d:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   18042:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   18047:	e9 7d f9 ff ff       	jmp    179c9 <sf_hardware+0x59>
+   1804c:	0f 1f 40 00          	nopl   0x0(%rax)
+   18050:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   18055:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   1805a:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   1805e:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   18063:	f3 0f 5c c1          	subss  %xmm1,%xmm0
+   18067:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   1806d:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   18072:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   18077:	e9 4d f9 ff ff       	jmp    179c9 <sf_hardware+0x59>
+   1807c:	0f 1f 40 00          	nopl   0x0(%rax)
+   18080:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   18085:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   1808a:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   1808e:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   18093:	f3 0f 58 c1          	addss  %xmm1,%xmm0
+   18097:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   1809d:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   180a2:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   180a7:	e9 1d f9 ff ff       	jmp    179c9 <sf_hardware+0x59>
+   180ac:	0f 1f 40 00          	nopl   0x0(%rax)
+   180b0:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   180b5:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   180ba:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   180be:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   180c3:	66 0f 51 c1          	sqrtpd %xmm1,%xmm0
+   180c7:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   180cd:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   180d2:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   180d7:	e9 ed f8 ff ff       	jmp    179c9 <sf_hardware+0x59>
+   180dc:	0f 1f 40 00          	nopl   0x0(%rax)
+   180e0:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   180e5:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   180ea:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   180ee:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   180f3:	66 0f 5e c1          	divpd  %xmm1,%xmm0
+   180f7:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   180fd:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   18102:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   18107:	e9 bd f8 ff ff       	jmp    179c9 <sf_hardware+0x59>
+   1810c:	0f 1f 40 00          	nopl   0x0(%rax)
+   18110:	0f ae 5c 24 18       	stmxcsr 0x18(%rsp)
+   18115:	0f ae 54 24 0c       	ldmxcsr 0xc(%rsp)
+   1811a:	f3 0f 6f 01          	movdqu (%rcx),%xmm0
+   1811e:	f3 41 0f 6f 08       	movdqu (%r8),%xmm1
+   18123:	66 0f 59 c1          	mulpd  %xmm1,%xmm0
+   18127:	f3 0f 7f 44 24 20    	movdqu %xmm0,0x20(%rsp)
+   1812d:	0f ae 5c 24 1c       	stmxcsr 0x1c(%rsp)
+   18132:	0f ae 54 24 18       	ldmxcsr 0x18(%rsp)
+   18137:	e9 8d f8 ff ff       	jmp    179c9 <sf_hardware+0x59>
+
+Disassembly of section .fini:

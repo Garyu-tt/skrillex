@@ -1,0 +1,10 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\n  \"code\": 0,\n  \"stdout\": \"[{\\\"Hash\\\":\\\"52DAF1581CEC71D599C5065ADACBEE9A471AEC60D448C78370B90F83E06AB4D9\\\",\\\"Path\\\":\\\"C:\\\\\\\\Users\\\\\\\\mIrbI\\\\\\\\Documents\\\\\\\\Exoboot-Skrillex-Continuation\\\\\\\\cab492c50379\\\\\\\\p0\\\\\\\\p1-sse-softfloat-20261218-v1\\\\\\\\payload.tgz\\\"},{\\\"Hash\\\":\\\"AD858FCB73760AA7ECA160D0DD30DAF5921786D1300BEA617BCAD4BE4E90DC59\\\",\\\"Path\\\":\\\"C:\\\\\\\\Users\\\\\\\\mIrbI\\\\\\\\Documents\\\\\\\\Exoboot-Skrillex-Continuation\\\\\\\\cab492c50379\\\\\\\\p0\\\\\\\\p1-sse-softfloat-20261218-v1\\\\\\\\driver.py\\\"},{\\\"Hash\\\":\\\"4FD50D47C9CCB2218CA34C613D168B2A6EA4372B62E7D40ABF3AE289ABBEBA55\\\",\\\"Path\\\":\\\"C:\\\\\\\\Users\\\\\\\\mIrbI\\\\\\\\Documents\\\\\\\\Exoboot-Skrillex-Continuation\\\\\\\\cab492c50379\\\\\\\\p0\\\\\\\\p1-sse-softfloat-20261218-v1\\\\\\\\review-harness.patch\\\"}]\\r\\n\",\n  \"stderr\": \"#< CLIXML\\r\\n<Objs Version=\\\"1.1.0.1\\\" xmlns=\\\"http://schemas.microsoft.com/powershell/2004/04\\\"><Obj S=\\\"progress\\\" RefId=\\\"0\\\"><TN RefId=\\\"0\\\"><T>System.Management.Automation.PSCustomObject</T><T>System.Object</T></TN><MS><I64 N=\\\"SourceId\\\">1</I64><PR N=\\\"Record\\\"><AV>�����⮢�� ���㫥� � ��ࢮ�� �ᯮ�짮�����.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj><Obj S=\\\"progress\\\" RefId=\\\"1\\\"><TNRef RefId=\\\"0\\\" /><MS><I64 N=\\\"SourceId\\\">1</I64><PR N=\\\"Record\\\"><AV>�����⮢�� ���㫥� � ��ࢮ�� �ᯮ�짮�����.</AV><AI>0</AI><Nil /><PI>-1</PI><PC>-1</PC><T>Completed</T><SR>-1</SR><SD> </SD></PR></MS></Obj></Objs>\"\n}"
+    }
+  ],
+  "structuredContent": null,
+  "isError": false
+}

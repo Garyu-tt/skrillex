@@ -1,0 +1,65 @@
+{
+  "schema": "p1-sse-independent-artifacts-v1",
+  "files": {
+    "REVIEW.md": {
+      "bytes": 5650,
+      "sha256": "1a4fd37c5d86e4830e18653b8dd8e217f966c595de44ff967e31e50038e056ae"
+    },
+    "commands.json": {
+      "bytes": 1840,
+      "sha256": "ca0852340048bf269c1470910e30cee1ce5f72a404aed9e200ba149e869ff2a1"
+    },
+    "compiler.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "compiler.stdout": {
+      "bytes": 231,
+      "sha256": "78fc11ae2c3ff7c235eb18ed90989d18f6cc864fb27027f839368cd0888deebc"
+    },
+    "execution-result.json": {
+      "bytes": 135,
+      "sha256": "c6b91f5c4a2b56fcccbe221d967c142c67c9fed7e3fb7227e01942881574238c"
+    },
+    "o3-check-final.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "o3-check-final.stdout": {
+      "bytes": 2681,
+      "sha256": "9b345414339f6d6d0229dbc1edea5242254a2a5585f69bbc8490a6a805a87782"
+    },
+    "o3-check.stderr": {
+      "bytes": 9886,
+      "sha256": "287ce64e3ca468ecec19eea49e6a849ac0a5f62cb964040e47f2a7188f5d0c79"
+    },
+    "o3-check.stdout": {
+      "bytes": 21999,
+      "sha256": "21e411c692c25a4e24042dcb1e306aeb7052d5f62c3819c60c3ca9eb5da005ef"
+    },
+    "oracle-asm-audit.json": {
+      "bytes": 886,
+      "sha256": "b397a2d269fdad353593db37533e7ab3c6c3181ff9f50bfa69724263f2d43ae5"
+    },
+    "oracle-disassembly.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "oracle-disassembly.stdout": {
+      "bytes": 22616,
+      "sha256": "5b065f4e619130b1cc54bd41ae7d393e424263e3613eee28fa5dc1c996fe1c09"
+    },
+    "review.json": {
+      "bytes": 1881,
+      "sha256": "bf4f99a1d2adb8bb4679956b4fdb3c12bec3563f2a80efef12361245b248f638"
+    },
+    "source-freeze-final.json": {
+      "bytes": 784,
+      "sha256": "38dbb743824f195c8108913ceafa9221119b90ee5e0971d96ae1f3867df014da"
+    },
+    "source-freeze.json": {
+      "bytes": 784,
+      "sha256": "cb952dfceeae1d0a84ab1a40f819dbf588f831b4cdc51f04675e84c44fb243e7"
+    }
+  }
+}

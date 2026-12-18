@@ -11,6 +11,9 @@
 #endif
 #include "x64_lift_internal.h"
 #include "x64_mmu_internal.h"
+#ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
+#include "skrillex/x86_softfloat.h"
+#endif
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
 #include "skrillex/x87_fx64_image.h"
 #include "x64_mmx_alu.h"
@@ -1316,6 +1319,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                     opcode == SKR_X64_SYSTEM_MMX_ALU_REGISTER ||
                     opcode == SKR_X64_SYSTEM_MMX_ALU_MEMORY;
 #endif
+#ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
+    const int sse_float = opcode == SKR_X64_SYSTEM_SSE_FLOAT_REGISTER ||
+                          opcode == SKR_X64_SYSTEM_SSE_FLOAT_MEMORY;
+#endif
     const int near_jump = opcode == SKR_X64_SYSTEM_JUMP_NEAR_REGISTER ||
                           opcode == SKR_X64_SYSTEM_JUMP_NEAR_MEMORY;
     SkrX64InterruptState arch = interrupt_state(result, cpu);
@@ -1378,6 +1385,11 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_FXSAVE64_MEMORY:
         case SKR_X64_SYSTEM_LDMXCSR_MEMORY:
         case SKR_X64_SYSTEM_STMXCSR_MEMORY:
+#ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
+        case SKR_X64_SYSTEM_SSE_FLOAT_REGISTER:
+        case SKR_X64_SYSTEM_SSE_FLOAT_MEMORY:
+        case SKR_X64_SYSTEM_SSE_FLOAT_LOCK_UD:
+#endif
         case SKR_X64_SYSTEM_VERW_MEMORY:
         case SKR_X64_SYSTEM_FSTP_REAL_MEMORY:
         case SKR_X64_SYSTEM_MOVD_XMM_REGISTER:
@@ -1449,6 +1461,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     }
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     const uint64_t fp_controls = space->paging ? space->paging->cr0_extra_flags : 0;
+#ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
+    if (opcode == SKR_X64_SYSTEM_SSE_FLOAT_LOCK_UD)
+        return deliver_simd_fault(space, cpu, cache, result, 6u);
+#endif
     if (mmx) {
         /* MMX uses the x87 task state and does not require CR4.OSFXSR.
          * Architectural exception priority precedes all operand accesses. */
@@ -1461,7 +1477,11 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     }
     if ((opcode >= SKR_X64_SYSTEM_MOVD_XMM_REGISTER && opcode <= SKR_X64_SYSTEM_MOVQ_XMM_STORE) ||
         opcode == SKR_X64_SYSTEM_PMINUB_REGISTER || opcode == SKR_X64_SYSTEM_PMINUB_XMM_MEMORY ||
-        opcode == SKR_X64_SYSTEM_LDMXCSR_MEMORY || opcode == SKR_X64_SYSTEM_STMXCSR_MEMORY) {
+        opcode == SKR_X64_SYSTEM_LDMXCSR_MEMORY || opcode == SKR_X64_SYSTEM_STMXCSR_MEMORY
+#ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
+        || sse_float
+#endif
+        ) {
         /* #UD precedes #NM, and both precede operand translation or MMIO.
          * This diagnostic subset does not advertise complete SSE/SSE2. */
         if ((fp_controls & SKR_X64_CR0_EM) ||
@@ -1590,6 +1610,68 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             result->machine.registers[0] = (uint32_t)value;
             result->machine.registers[2] = value >> 32;
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+#ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
+        } else if (sse_float) {
+            /* Refuse the unqualified trap path before operand reads or A/D
+             * effects. All masked lanes are staged before architectural commit. */
+            const uint32_t mxcsr = cpu->fx.mxcsr;
+            if ((mxcsr & ~0xffffu) || (mxcsr & 0x1f80u) != 0x1f80u) {
+                result->ir_status = USIR_STATUS_UNSUPPORTED;
+                return SKR_X64_RUN_UNSUPPORTED_GUEST;
+            }
+            const unsigned lane_bytes = instruction->width;
+            const unsigned operand_bytes = instruction->repeat ? lane_bytes : 16;
+            const SkrX86FloatOperation operation =
+                (SkrX86FloatOperation)(instruction->immediate >> 8);
+            uint8_t source[16] = {0}, value[16];
+            memcpy(value, cpu->fx.xmm[instruction->register_index], sizeof value);
+            DataStage stage = {0};
+            const int memory = opcode == SKR_X64_SYSTEM_SSE_FLOAT_MEMORY;
+            if (memory) {
+                uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+                if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
+                if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+                result->memory_address = address;
+                result->memory_width = (uint8_t)operand_bytes;
+                if (!instruction->repeat && canonical_span(address, operand_bytes) && (address & 15u))
+                    return deliver_simd_fault(space, cpu, cache, result, 13u);
+                const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
+                                              .cpl = space->cpl};
+                AccessFault fault = {0};
+                if (!stage_data(&checked, address, operand_bytes, DATA_READ, &stage, &fault))
+                    return report_access_fault(result, &fault, (uint8_t)operand_bytes,
+                                               SKR_X64_RUN_MEMORY_FAULT);
+                /* A guest operand may alias its page-table entry. Observe the
+                 * staged A bits without writing them until all lanes succeed. */
+                copy_staged_data(&stage, 1);
+                memcpy(source, stage.bytes, operand_bytes);
+            } else {
+                memcpy(source, cpu->fx.xmm[instruction->immediate & 15u], sizeof source);
+            }
+            uint32_t exceptions = 0;
+            for (unsigned offset = 0; offset < operand_bytes; offset += lane_bytes) {
+                uint64_t left = 0, right = 0;
+                for (unsigned byte = 0; byte < lane_bytes; ++byte) {
+                    left |= (uint64_t)value[offset + byte] << (8u * byte);
+                    right |= (uint64_t)source[offset + byte] << (8u * byte);
+                }
+                if (operation == SKR_X86_FLOAT_SQRT) left = right;
+                SkrX86FloatResult lane;
+                const SkrX86FloatStatus status = lane_bytes == 4 ?
+                    skr_x86_float32_masked(operation, (uint32_t)left, (uint32_t)right, mxcsr, &lane) :
+                    skr_x86_float64_masked(operation, left, right, mxcsr, &lane);
+                if (status != SKR_X86_FLOAT_OK) {
+                    result->ir_status = USIR_STATUS_UNSUPPORTED;
+                    return SKR_X64_RUN_UNSUPPORTED_GUEST;
+                }
+                for (unsigned byte = 0; byte < lane_bytes; ++byte)
+                    value[offset + byte] = (uint8_t)(lane.bits >> (8u * byte));
+                exceptions |= lane.exceptions;
+            }
+            if (memory) skr_x64_mmu_apply_ad(&stage.updates);
+            memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
+            cpu->fx.mxcsr = mxcsr | exceptions;
+#endif
         } else if (mmx) {
             SkrX64X87Environment *fp = &cpu->x87;
             const unsigned width = instruction->width;

@@ -1,0 +1,272 @@
+[
+  {
+    "name": "compiler",
+    "argv": [
+      "cc",
+      "--version"
+    ],
+    "exit_code": 0,
+    "seconds": 0.0018057500001305016,
+    "stdout_sha256": "78fc11ae2c3ff7c235eb18ed90989d18f6cc864fb27027f839368cd0888deebc",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "machine",
+    "argv": [
+      "uname",
+      "-a"
+    ],
+    "exit_code": 0,
+    "seconds": 0.0014323880004667444,
+    "stdout_sha256": "b27eda1a98ed5ff28ee5aa9b1bd2b0207c58319181d2a7badbba20f56d2c26fd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "cpu",
+    "argv": [
+      "lscpu"
+    ],
+    "exit_code": 1,
+    "seconds": 0.0019830270011880202,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "13b388611d74ea1337e92025f71f5af8777ff9daa19fdf196b79f3e6d6d4657c"
+  },
+  {
+    "name": "related-sse-build",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/sse-qualification/host/build-related",
+      "CPPFLAGS=-Iinclude -DSKR_DIAGNOSTIC_SSE_SOFTFLOAT",
+      "CFLAGS=-O2 -g -fsanitize=undefined -fno-sanitize-recover=all",
+      "LDFLAGS=/workspace/scratch/2c4a84bc3181/sse-ubsan/libskrillex-softfloat.a -fsanitize=undefined",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/build-related/x64-system-sse-move"
+    ],
+    "exit_code": 0,
+    "seconds": 12.106031780000194,
+    "stdout_sha256": "68962f47f0ad0ba1590b41ada3e608439d4b68634d324ee1b77a80e3ab741622",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "related-sse-run",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/build-related/x64-system-sse-move"
+    ],
+    "exit_code": 0,
+    "seconds": 0.1359427700008382,
+    "stdout_sha256": "f1d93dddb99d9ea3885111a3b8130786973b2399f11a860efb6a6ea85c83a7c2",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "runtime-build",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/sse-build",
+      "/workspace/scratch/2c4a84bc3181/sse-build/ld16-reference-softfloat"
+    ],
+    "exit_code": 0,
+    "seconds": 7.60937480100074,
+    "stdout_sha256": "35ae882fd09af283844a70d3b433dd724b39d4df219f17973978557313fdbe26",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "final-ubsan",
+    "argv": [
+      "make",
+      "-j4",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/sse-ubsan",
+      "CFLAGS=-O2 -g -fsanitize=undefined -fno-sanitize-recover=all",
+      "CXXFLAGS=-O2 -g -fsanitize=undefined -fno-sanitize-recover=all",
+      "LDFLAGS=-fsanitize=undefined",
+      "check-x64-sse-softfloat"
+    ],
+    "exit_code": 0,
+    "seconds": 16.166237585001,
+    "stdout_sha256": "f0ecf1a0aab2b7861555156741c34391610dd682fa25ab97dd2d30cc2c1faba2",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "wrong-corpus",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/sse-ubsan/x64-sse-softfloat",
+      "0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "exit_code": 1,
+    "seconds": 0.43105601200113597,
+    "stdout_sha256": "f32341c792d6a027235be500ccdf75150d4b36067748ffd95018a2672f20fc90",
+    "stderr_sha256": "b71c8ee30218f43c31396d8326ecee8a8aa053f5a63473ad85daf81e291d412d"
+  },
+  {
+    "name": "default-object-baseline-x64_lift.c",
+    "argv": [
+      "cc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/baseline/source/x64_lift.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/default-baseline-x64_lift.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 1.384782720999283,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "default-object-candidate-x64_lift.c",
+    "argv": [
+      "cc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/workspace/scratch/2c4a84bc3181/skrillex-softfloat-guest/source/x64_lift.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/default-candidate-x64_lift.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 1.5251948400000401,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "default-object-baseline-x64_run.c",
+    "argv": [
+      "cc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/baseline/source/x64_run.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/default-baseline-x64_run.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 0.9135860850001336,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "default-object-candidate-x64_run.c",
+    "argv": [
+      "cc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/workspace/scratch/2c4a84bc3181/skrillex-softfloat-guest/source/x64_run.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/default-candidate-x64_run.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 0.8200388669993117,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "previous-diagnostic-object-baseline-x64_lift.c",
+    "argv": [
+      "cc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "-c",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/baseline/source/x64_lift.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/previous-diagnostic-baseline-x64_lift.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 1.749217612999928,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "previous-diagnostic-object-candidate-x64_lift.c",
+    "argv": [
+      "cc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "-c",
+      "/workspace/scratch/2c4a84bc3181/skrillex-softfloat-guest/source/x64_lift.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/previous-diagnostic-candidate-x64_lift.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 1.736441400998956,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "previous-diagnostic-object-baseline-x64_run.c",
+    "argv": [
+      "cc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "-c",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/baseline/source/x64_run.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/previous-diagnostic-baseline-x64_run.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 1.5145563779988152,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "previous-diagnostic-object-candidate-x64_run.c",
+    "argv": [
+      "cc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "-c",
+      "/workspace/scratch/2c4a84bc3181/skrillex-softfloat-guest/source/x64_run.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/sse-qualification/host/previous-diagnostic-candidate-x64_run.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 1.3887273340005777,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

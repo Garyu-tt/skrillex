@@ -1,0 +1,193 @@
+﻿2026-12-18T18:11:27.4876412Z Current runner version: '2.338.2'
+2026-12-18T18:11:27.4902446Z ##[group]Runner Image Provisioner
+2026-12-18T18:11:27.4903433Z Hosted Compute Agent
+2026-12-18T18:11:27.4904092Z Version: 20261111.635
+2026-12-18T18:11:27.4904764Z Commit: b8a594ea514ff44cadb5342986c68b1eac6e22ed
+2026-12-18T18:11:27.4905503Z Build Date: 2026-11-11T01:49:01Z
+2026-12-18T18:11:27.4906290Z Worker ID: {c194fa67-6213-4109-9888-11d587a5649f}
+2026-12-18T18:11:27.4907226Z Region: westus
+2026-12-18T18:11:27.4907770Z Cloud: Azure
+2026-12-18T18:11:27.4908393Z ##[endgroup]
+2026-12-18T18:11:27.4910215Z ##[group]Operating System
+2026-12-18T18:11:27.4910943Z Ubuntu
+2026-12-18T18:11:27.4911571Z 24.04.5
+2026-12-18T18:11:27.4912075Z LTS
+2026-12-18T18:11:27.4912662Z ##[endgroup]
+2026-12-18T18:11:27.4913222Z ##[group]Runner Image
+2026-12-18T18:11:27.4913867Z Image: ubuntu-24.04
+2026-12-18T18:11:27.4914501Z Version: 20261129.29.1
+2026-12-18T18:11:27.4915817Z Included Software: https://github.com/actions/runner-images/blob/ubuntu24/20261129.29/images/ubuntu/Ubuntu2404-Readme.md
+2026-12-18T18:11:27.4917621Z Image Release: https://github.com/actions/runner-images/releases/tag/ubuntu24%2F20261129.29
+2026-12-18T18:11:27.4918646Z ##[endgroup]
+2026-12-18T18:11:27.4919857Z ##[group]GITHUB_TOKEN Permissions
+2026-12-18T18:11:27.4922449Z Contents: read
+2026-12-18T18:11:27.4923114Z Metadata: read
+2026-12-18T18:11:27.4923695Z ##[endgroup]
+2026-12-18T18:11:27.4925917Z Secret source: Actions
+2026-12-18T18:11:27.4927170Z Cache mode: write
+2026-12-18T18:11:27.4928023Z Prepare workflow directory
+2026-12-18T18:11:27.5284258Z Prepare all required actions
+2026-12-18T18:11:27.5362016Z Getting action download info
+2026-12-18T18:11:27.9688067Z Download action repository 'actions/checkout@v4' (SHA:11d5960a326750d5838078e36cf38b85af677262)
+2026-12-18T18:11:28.2317790Z Complete job name: integrated-cpu (ubuntu-24.04, x86_64)
+2026-12-18T18:11:28.3339326Z ##[group]Run actions/checkout@v4
+2026-12-18T18:11:28.3340259Z with:
+2026-12-18T18:11:28.3340731Z   persist-credentials: false
+2026-12-18T18:11:28.3341301Z   repository: Garyu-tt/skrillex
+2026-12-18T18:11:28.3345073Z   token: ***
+2026-12-18T18:11:28.3345526Z   ssh-strict: true
+2026-12-18T18:11:28.3345974Z   ssh-user: git
+2026-12-18T18:11:28.3346414Z   clean: true
+2026-12-18T18:11:28.3347174Z   sparse-checkout-cone-mode: true
+2026-12-18T18:11:28.3347860Z   fetch-depth: 1
+2026-12-18T18:11:28.3348307Z   fetch-tags: false
+2026-12-18T18:11:28.3348758Z   show-progress: true
+2026-12-18T18:11:28.3349215Z   lfs: false
+2026-12-18T18:11:28.3349643Z   submodules: false
+2026-12-18T18:11:28.3350099Z   set-safe-directory: true
+2026-12-18T18:11:28.3350620Z   allow-unsafe-pr-checkout: false
+2026-12-18T18:11:28.3351639Z ##[endgroup]
+2026-12-18T18:11:28.6776541Z Syncing repository: Garyu-tt/skrillex
+2026-12-18T18:11:28.6779377Z ##[group]Getting Git version info
+2026-12-18T18:11:28.6780837Z Working directory is '/home/runner/work/skrillex/skrillex'
+2026-12-18T18:11:28.6782694Z [command]/usr/bin/git version
+2026-12-18T18:11:28.6923660Z git version 2.56.1
+2026-12-18T18:11:28.6947991Z ##[endgroup]
+2026-12-18T18:11:28.6966188Z Temporarily overriding HOME='/home/runner/work/_temp/6b85f9a4-4a42-4471-ae69-e682e1ef99b5' before making global git config changes
+2026-12-18T18:11:28.6968948Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-18T18:11:28.6972791Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/skrillex/skrillex
+2026-12-18T18:11:28.7039575Z Deleting the contents of '/home/runner/work/skrillex/skrillex'
+2026-12-18T18:11:28.7052366Z ##[group]Initializing the repository
+2026-12-18T18:11:28.7068119Z [command]/usr/bin/git init /home/runner/work/skrillex/skrillex
+2026-12-18T18:11:28.7210598Z hint: Using 'master' as the name for the initial branch. This default branch name
+2026-12-18T18:11:28.7213014Z hint: will change to "main" in Git 3.0. To configure the initial branch name
+2026-12-18T18:11:28.7215205Z hint: to use in all of your new repositories, which will suppress this warning,
+2026-12-18T18:11:28.7216604Z hint: call:
+2026-12-18T18:11:28.7217324Z hint:
+2026-12-18T18:11:28.7217998Z hint: 	git config --global init.defaultBranch <name>
+2026-12-18T18:11:28.7218629Z hint:
+2026-12-18T18:11:28.7219527Z hint: Names commonly chosen instead of 'master' are 'main', 'trunk' and
+2026-12-18T18:11:28.7221048Z hint: 'development'. The just-created branch can be renamed via this command:
+2026-12-18T18:11:28.7222264Z hint:
+2026-12-18T18:11:28.7222932Z hint: 	git branch -m <name>
+2026-12-18T18:11:28.7223690Z hint:
+2026-12-18T18:11:28.7224702Z hint: Disable this message with "git config set advice.defaultBranchName false"
+2026-12-18T18:11:28.7228796Z Initialized empty Git repository in /home/runner/work/skrillex/skrillex/.git/
+2026-12-18T18:11:28.7236457Z [command]/usr/bin/git remote add origin https://github.com/Garyu-tt/skrillex
+2026-12-18T18:11:28.7323155Z ##[endgroup]
+2026-12-18T18:11:28.7324706Z ##[group]Disabling automatic garbage collection
+2026-12-18T18:11:28.7326066Z [command]/usr/bin/git config --local gc.auto 0
+2026-12-18T18:11:28.7354767Z ##[endgroup]
+2026-12-18T18:11:28.7356010Z ##[group]Setting up auth
+2026-12-18T18:11:28.7363293Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-18T18:11:28.7419846Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-18T18:11:28.7874485Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-18T18:11:28.7935573Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-18T18:11:28.8217603Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-18T18:11:28.8265159Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-18T18:11:28.8520257Z [command]/usr/bin/git config --local http.https://github.com/.extraheader AUTHORIZATION: basic ***
+2026-12-18T18:11:28.8684463Z ##[endgroup]
+2026-12-18T18:11:28.8685383Z ##[group]Fetching the repository
+2026-12-18T18:11:28.8699575Z [command]/usr/bin/git -c protocol.version=2 fetch --no-tags --prune --no-recurse-submodules --depth=1 origin +5970f7475c3b93ae8d6ec41df6d743f5df139802:refs/remotes/origin/p1/continuation-20261218-proshka
+2026-12-18T18:11:29.6740033Z From https://github.com/Garyu-tt/skrillex
+2026-12-18T18:11:29.6742468Z  * [new ref]         5970f7475c3b93ae8d6ec41df6d743f5df139802 -> origin/p1/continuation-20261218-proshka
+2026-12-18T18:11:29.6747812Z ##[endgroup]
+2026-12-18T18:11:29.6749630Z ##[group]Determining the checkout info
+2026-12-18T18:11:29.6751199Z ##[endgroup]
+2026-12-18T18:11:29.6754860Z [command]/usr/bin/git sparse-checkout disable
+2026-12-18T18:11:29.6835529Z [command]/usr/bin/git config --local --unset-all extensions.worktreeConfig
+2026-12-18T18:11:29.6880733Z ##[group]Checking out the ref
+2026-12-18T18:11:29.6893991Z [command]/usr/bin/git checkout --progress --force -B p1/continuation-20261218-proshka refs/remotes/origin/p1/continuation-20261218-proshka
+2026-12-18T18:11:29.8164330Z Switched to a new branch 'p1/continuation-20261218-proshka'
+2026-12-18T18:11:29.8171203Z branch 'p1/continuation-20261218-proshka' set up to track 'origin/p1/continuation-20261218-proshka'.
+2026-12-18T18:11:29.8181711Z ##[endgroup]
+2026-12-18T18:11:29.8241100Z [command]/usr/bin/git log -1 --format=%H
+2026-12-18T18:11:29.8279773Z 5970f7475c3b93ae8d6ec41df6d743f5df139802
+2026-12-18T18:11:29.8290781Z ##[group]Removing auth
+2026-12-18T18:11:29.8294386Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-18T18:11:29.8336568Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-18T18:11:29.8592271Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-18T18:11:29.8636104Z http.https://github.com/.extraheader
+2026-12-18T18:11:29.8647612Z [command]/usr/bin/git config --local --unset-all http.https://github.com/.extraheader
+2026-12-18T18:11:29.8697552Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-18T18:11:29.8992206Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-18T18:11:29.9050447Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-18T18:11:29.9339537Z ##[endgroup]
+2026-12-18T18:11:29.9582417Z ##[group]Run set -euo pipefail
+2026-12-18T18:11:29.9582941Z [36;1mset -euo pipefail[0m
+2026-12-18T18:11:29.9583338Z [36;1mtest "$(uname -m)" = "$EXPECTED_ARCH"[0m
+2026-12-18T18:11:29.9583748Z [36;1mgit rev-parse HEAD 'HEAD^{tree}'[0m
+2026-12-18T18:11:29.9584219Z [36;1mtests=(x64-system-mmx-transfer x64-system-mmx-transfer-default[0m
+2026-12-18T18:11:29.9584739Z [36;1m       x64-mmx-alu x64-mmx-alu-default[0m
+2026-12-18T18:11:29.9585278Z [36;1m       x64-fx-controls x64-fx-controls-default x64-pminub x64-pminub-default[0m
+2026-12-18T18:11:29.9585886Z [36;1m       x64-stock-isa-gate x64-stock-isa-gate-diagnostic x64-cmpxchg8b[0m
+2026-12-18T18:11:29.9586403Z [36;1m       x64-system-cpuid x64-system-sse-move)[0m
+2026-12-18T18:11:29.9587054Z [36;1mtargets=()[0m
+2026-12-18T18:11:29.9587528Z [36;1mfor test_name in "${tests[@]}"; do targets+=("build/$test_name"); done[0m
+2026-12-18T18:11:29.9587996Z [36;1mmake -s -j2 "${targets[@]}"[0m
+2026-12-18T18:11:29.9588396Z [36;1mfor test_name in "${tests[@]}"; do[0m
+2026-12-18T18:11:29.9588811Z [36;1m  "./build/$test_name" | tee "$RUNNER_TEMP/$test_name.log"[0m
+2026-12-18T18:11:29.9589216Z [36;1mdone[0m
+2026-12-18T18:11:29.9589486Z [36;1mmake -s build/ld16-reference[0m
+2026-12-18T18:11:29.9589911Z [36;1mpython3 -B tests/test_linux_direct16_build_tools.py[0m
+2026-12-18T18:11:29.9590508Z [36;1mpython3 -B tests/linux_direct16_cpu_profile.py reference ./build/ld16-reference[0m
+2026-12-18T18:11:29.9591074Z [36;1mif [[ "$EXPECTED_ARCH" == aarch64 ]]; then[0m
+2026-12-18T18:11:29.9591582Z [36;1m  python3 -B tests/linux_direct16_cpu_profile.py native ./build/ld16-reference[0m
+2026-12-18T18:11:29.9592212Z [36;1m  grep -Fq 'PASS (native AArch64)' "$RUNNER_TEMP/x64-system-sse-move.log"[0m
+2026-12-18T18:11:29.9592800Z [36;1m  grep -Fq 'AMD64 CMPXCHG8B AArch64: PASS' "$RUNNER_TEMP/x64-cmpxchg8b.log"[0m
+2026-12-18T18:11:29.9593384Z [36;1m  grep -Fq 'MMX ALU guest native PASS' "$RUNNER_TEMP/x64-mmx-alu.log"[0m
+2026-12-18T18:11:29.9593820Z [36;1mfi[0m
+2026-12-18T18:11:29.9646931Z shell: /usr/bin/bash --noprofile --norc -e -o pipefail {0}
+2026-12-18T18:11:29.9647518Z env:
+2026-12-18T18:11:29.9647793Z   EXPECTED_ARCH: x86_64
+2026-12-18T18:11:29.9648085Z ##[endgroup]
+2026-12-18T18:11:29.9777324Z 5970f7475c3b93ae8d6ec41df6d743f5df139802
+2026-12-18T18:12:06.1868563Z 2954ed097b639810b2f4825d8da0b080bfffc301
+2026-12-18T18:12:06.1869263Z MMX transfer/state reference PASS (1129 controls; CPUID unchanged)
+2026-12-18T18:12:06.1869797Z MMX real AMD64 oracle controls=181
+2026-12-18T18:12:06.1887848Z MMX diagnostic transfers default-disabled: PASS
+2026-12-18T18:12:06.2550595Z MMX ALU arithmetic corpus cases=89120 native=89120 sha256=6a4c7496a5e4a2853d36ec25a619710139e3ad4cc2068c4fdc1042dd0c4bc524
+2026-12-18T18:12:06.2552015Z MMX ALU guest reference PASS cases=19944; CPUID unchanged
+2026-12-18T18:12:06.2571912Z MMX ALU diagnostic default-disabled PASS
+2026-12-18T18:12:06.2688385Z FX controls: legacy/wide restore, opaque x87/FTW/TOP, FCW/FSW, all REX, MXCSR, transactions and faults PASS (USIR)
+2026-12-18T18:12:06.2704658Z Default profile: diagnostic FX controls remain unavailable PASS
+2026-12-18T18:12:06.2805137Z PMINUB: original loader block65 inputs,65536 unsigned lane pairs,512 register/REX aliases, memory/fault boundaries PASS (USIR)
+2026-12-18T18:12:06.2821519Z Default profile: diagnostic PMINUB remains unavailable PASS
+2026-12-18T18:12:06.2851348Z {"witness":"Ubuntu 2.39-0ubuntu8.8 original loader ISA gate","mode":0,"cpuid_1_edx":"0000a170","isa_1":0,"libc_needed":1,"rejected":true}
+2026-12-18T18:12:06.2852364Z Original stock ISA classifier: 128 feature combinations, 384 property branches, raw/usable controls and actual CPL3 CPUID readback: PASS (mode=0)
+2026-12-18T18:12:06.2882306Z {"witness":"Ubuntu 2.39-0ubuntu8.8 original loader ISA gate","mode":0,"cpuid_1_edx":"0000a170","isa_1":0,"libc_needed":1,"rejected":true}
+2026-12-18T18:12:06.2883983Z Original stock ISA classifier: 128 feature combinations, 384 property branches, raw/usable controls and actual CPL3 CPUID readback: PASS (mode=0)
+2026-12-18T18:12:06.2930482Z AMD64 CMPXCHG8B reference: PASS (768 matrix, 140 split permission faults; PTE alias and zero MMIO callbacks)
+2026-12-18T18:12:06.2931526Z CMPXCHG8B prefix/definedness, CPL/WP, physical read permission, 4GiB operand boundary, NX split fetch and code alias: PASS
+2026-12-18T18:12:06.3009632Z AMD64 PREFETCHT0 length and no guest memory access: PASS
+2026-12-18T18:12:06.3010826Z AMD64 BSWAP: 400 encodings x 8 values, 144 operand16 and 400 LOCK refusals: PASS
+2026-12-18T18:12:06.3011855Z AMD64 system -> USIR -> guest CPUID feature branch and INVLPG: PASS
+2026-12-18T18:12:06.4086082Z SSE startup: physical S15-S26, Alpine and Ubuntu libc/loader blocks, XMM, controls and transactions PASS (USIR)
+2026-12-18T18:12:13.0103515Z ..
+2026-12-18T18:12:13.0104748Z ----------------------------------------------------------------------
+2026-12-18T18:12:13.0105488Z Ran 2 tests in 0.101s
+2026-12-18T18:12:13.0105715Z 
+2026-12-18T18:12:13.0105871Z OK
+2026-12-18T18:12:13.0738189Z reference CPUID.1:EDX=0000a170; partial FPU/MMX/FXSR/SSE/SSE2 clear
+2026-12-18T18:12:13.0738946Z reference PIT reload at 10 reads [4, 3] retired=25
+2026-12-18T18:12:13.0739515Z reference PIT reload at 8191 reads [4, 2] retired=8206
+2026-12-18T18:12:13.0740147Z reference PIT reload at 8192 reads [3, 2] retired=8207
+2026-12-18T18:12:13.0740731Z reference PIT reload at 8194 reads [4, 3] retired=8209
+2026-12-18T18:12:13.0742744Z reference mode 2 periodic IRQ0 loops=4 retired=46 idle-ticks=1193 COM1=Z
+2026-12-18T18:12:13.0743494Z reference mode 2 periodic IRQ0 loops=1024 retired=2086 idle-ticks=1193 COM1=Z
+2026-12-18T18:12:13.0744239Z reference mode 4 strobe IRQ0 loops=4 retired=48 idle-ticks=10 COM1=Z
+2026-12-18T18:12:13.0961160Z Post job cleanup.
+2026-12-18T18:12:13.1965685Z [command]/usr/bin/git version
+2026-12-18T18:12:13.2013391Z git version 2.56.1
+2026-12-18T18:12:13.2092436Z Temporarily overriding HOME='/home/runner/work/_temp/0e931656-5b88-4f2e-9543-261d9232af9d' before making global git config changes
+2026-12-18T18:12:13.2096421Z Adding repository directory to the temporary git global config as a safe directory
+2026-12-18T18:12:13.2099860Z [command]/usr/bin/git config --global --add safe.directory /home/runner/work/skrillex/skrillex
+2026-12-18T18:12:13.2149480Z [command]/usr/bin/git config --local --name-only --get-regexp core\.sshCommand
+2026-12-18T18:12:13.2194195Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'core\.sshCommand' && git config --local --unset-all 'core.sshCommand' || :"
+2026-12-18T18:12:13.2514495Z [command]/usr/bin/git config --local --name-only --get-regexp http\.https\:\/\/github\.com\/\.extraheader
+2026-12-18T18:12:13.2559935Z [command]/usr/bin/git submodule foreach --recursive sh -c "git config --local --name-only --get-regexp 'http\.https\:\/\/github\.com\/\.extraheader' && git config --local --unset-all 'http.https://github.com/.extraheader' || :"
+2026-12-18T18:12:13.2876644Z [command]/usr/bin/git config --local --name-only --get-regexp ^includeIf\.gitdir:
+2026-12-18T18:12:13.2922603Z [command]/usr/bin/git submodule foreach --recursive git config --local --show-origin --name-only --get-regexp remote.origin.url
+2026-12-18T18:12:13.3457726Z Cleaning up orphan processes
+2026-12-18T18:12:13.3906669Z ##[warning]Node.js 20 is deprecated. The following actions target Node.js 20 but are being forced to run on Node.js 24: actions/checkout@v4. For more information see: https://github.blog/changelog/2025-09-19-deprecation-of-node-20-on-github-actions-runners/
+

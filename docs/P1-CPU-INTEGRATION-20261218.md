@@ -95,6 +95,26 @@ tool selection test. Independent source review found no blocker. Exact local
 evidence is in [the profile packet](evidence/p1-honest-cpu-profile-20261218/).
 Frozen earlier binaries and recorded experiments are unchanged.
 
+## Masked SSE/SSE2 guest arithmetic integration
+
+The separately reviewed [PR #1712](https://github.com/Garyu-tt/skrillex/pull/1712)
+adds ADD, SUB, MUL, DIV and SQRT for PS/PD/SS/SD, each with register and memory
+operands. Root integrates original commits `3a78c2`, `1de175c` and `32c4be4` as
+`3ed88d9`, `2623e3c` and `7eb100b`. The new SSE enum values are appended after
+the existing MMX ALU values, preserving all previously integrated numbers.
+
+Execution requires the separate `SKR_DIAGNOSTIC_SSE_SOFTFLOAT` opt-in and
+qualified masked MXCSR state. Unmasked exceptions remain deliberately
+unqualified. All lanes and memory effects are staged before architectural
+commit; existing profiles remain unchanged by the arithmetic feature.
+Root verified all 146 component seals, reran 32,513 guest controls and the
+native AMD64 operand-boundary oracle, checked both disabled profiles, and
+executed the entire older SSE suite plus 19,944 MMX ALU controls with the new
+SSE backend enabled. All passed. Exact root outputs are in extension-02 of
+the integration evidence. The dedicated workflow now also runs on the root
+continuation branch. No CPUID promotion or whole-guest acceptance follows
+from these component results.
+
 ## Next boundary
 
 Complete the remaining MMX arithmetic, x87, SSE/SSE2 arithmetic, prefix,

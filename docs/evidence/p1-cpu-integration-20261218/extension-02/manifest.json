@@ -1,0 +1,54 @@
+{
+  "source_commit": "7eb100bd847dda5441c85482c60b5181be038e41",
+  "source_tree": "2e85f7e10488603149320f0699df3beb75732d00",
+  "arithmetic_cases": 32513,
+  "native_operand_boundary_faults": 20,
+  "native_operand_exact_end_reads": 20,
+  "all_prior_sse_suite": "PASS USIR with new backend enabled",
+  "mmx_with_sse_backend_enabled": "PASS 89120 hardware/19944 guest",
+  "profile_ci_source": "5970f7475c3b93ae8d6ec41df6d743f5df139802",
+  "profile_ci_tree": "2954ed097b639810b2f4825d8da0b080bfffc301",
+  "physical_execution": false,
+  "files": {
+    "integration-sse-combined-mmx.stdout": {
+      "bytes": 181,
+      "sha256": "1901b99e059dd4abcea971673303304c87ad4834da32f7d00310940b6b55873e"
+    },
+    "integration-sse-combined.build.stdout": {
+      "bytes": 1326,
+      "sha256": "48de14e44e03f997467a9e9cd32e8f0c5a70fb9822ba1924dd622f1e079b9269"
+    },
+    "integration-sse-combined.build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "integration-sse-combined-sse.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "integration-sse-softfloat.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "profile-ci-job-155351064338.log": {
+      "bytes": 19389,
+      "sha256": "91f5e871cbd76c8b759460763d74107460381d6c4818133485c5c564b631d63c"
+    },
+    "integration-sse-softfloat.stdout": {
+      "bytes": 20976,
+      "sha256": "f86f9e36e6de4d8c6da72ba1cf6b68eb297484359f88496f61c8110f863e9f47"
+    },
+    "integration-sse-combined-mmx.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "integration-sse-combined-sse.stdout": {
+      "bytes": 112,
+      "sha256": "f1d93dddb99d9ea3885111a3b8130786973b2399f11a860efb6a6ea85c83a7c2"
+    },
+    "profile-ci-job-155351064565.log": {
+      "bytes": 16838,
+      "sha256": "67b2f2139e877b44206875bb4af1a4b8dd20c56f6e56c435dc8bf700d9bfbffa"
+    }
+  }
+}

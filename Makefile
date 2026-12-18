@@ -1433,3 +1433,6 @@ $(BUILD_DIR)/aarch64/x64-fx-controls-default: tests/x64_fx_controls_regression.c
 
 # Optional floating-point foundation: preserves the default guest build target.
 include tools/build/x86_softfloat.mk
+
+# Explicit guest arithmetic builds; ordinary runtime profiles stay unchanged.
+include tools/build/x86_sse_softfloat.mk
