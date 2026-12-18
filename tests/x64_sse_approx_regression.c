@@ -315,10 +315,7 @@ static void memory_controls(SkrX64RunMode mode) {
         if (problem == 3) { memmove(code + 1, code, n++); code[0] = 0xf0; f.paging.cr0_extra_flags |= SKR_X64_CR0_TS; vector = 6; }
         if (problem == 4) { pte(&f, DATA_VA, 0); vector = 14; }
         if (problem == 5) { pte(&f, DATA_VA, MMIO_PA | PTE_P | PTE_U | PTE_NX); }
-        /* Existing shared SSE_FLOAT noncanonical handling is fail-closed,
-         * not delivered #GP. Retain that limit explicitly; native below
-         * establishes the architectural result instead of hiding the gap. */
-        if (problem == 6) { s.registers[2] = UINT64_C(0x0000800000000000); }
+        if (problem == 6) { s.registers[2] = UINT64_C(0x0000800000000000); vector = 13; }
         if (problem == 7) {
             s.registers[2] += scalar ? PAGE - 2 : 1; pte(&f, DATA_VA + PAGE, 0);
             vector = scalar ? 14 : 13;
@@ -338,8 +335,6 @@ static void memory_controls(SkrX64RunMode mode) {
         } else {
             assert(!r.instructions && !r.exception_entries);
             if (vector == 14) assert(r.interrupt_vector == 14);
-            if (problem == 6) assert(status == SKR_X64_RUN_MEMORY_FAULT &&
-                r.memory_status == SKR_MACHINE_RANGE && r.memory_address == before.registers[2] && s.rip == before.rip);
         }
         assert(!memcmp(&s.fx, &before.fx, sizeof s.fx) && !memcmp(&s.x87, &before.x87, sizeof s.x87));
         assert(!(leaf(&f, DATA_VA) & (PTE_A | PTE_D)) && !(leaf(&f, DATA_VA + PAGE) & (PTE_A | PTE_D)));

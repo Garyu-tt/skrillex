@@ -128,6 +128,34 @@ static void show_statistics(void *context, const ReplayStatistics *stats) {
         stats->accounting_fault);
 }
 
+/* Guest time uses a separate, explicitly selected provider. Runtime statistics
+ * and --rtc-host alone never change deterministic guest timing. */
+static int host_monotonic_now(void *context, uint64_t *value) {
+    (void)context;
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now)) {
+        perror("Cannot sample host monotonic clock"); return 0;
+    }
+    if (now.tv_sec < 0 || now.tv_nsec < 0 || now.tv_nsec >= 1000000000L) {
+        fputs("Invalid host monotonic timestamp\n", stderr); return 0;
+    }
+    const uint64_t seconds = (uint64_t)now.tv_sec, fraction = (uint64_t)now.tv_nsec;
+    if (seconds > UINT64_MAX / SKR_REPLAY_NS_PER_SECOND ||
+        seconds * SKR_REPLAY_NS_PER_SECOND > UINT64_MAX - fraction) {
+        fputs("Host monotonic timestamp overflows uint64 nanoseconds\n", stderr); return 0;
+    }
+    *value = seconds * SKR_REPLAY_NS_PER_SECOND + fraction;
+    return 1;
+}
+static int host_monotonic_wait(void *context, uint64_t requested) {
+    (void)context;
+    if (!requested || requested > SKR_REPLAY_HOST_IDLE_MAX_NS) return 0;
+    const struct timespec delay = {.tv_sec = 0, .tv_nsec = (long)requested};
+    if (!nanosleep(&delay, NULL) || errno == EINTR) return 1;
+    perror("Cannot wait on host monotonic clock");
+    return 0;
+}
+
 /* Opt-in stdin. Leave a pending byte in the host until the guest has
  * consumed RBR. Neither EOF nor an idle host console stalls guest time. */
 static int receive_input(SkrX64Uart16550 *uart, void *opaque) {
@@ -145,7 +173,7 @@ static int receive_input(SkrX64Uart16550 *uart, void *opaque) {
     return skr_x64_uart16550_receive(uart, byte);
 }
 
-/* A host clock is an explicit opt-in; deterministic/default replay keeps its
+/* Host calendar seeding is an explicit opt-in; default replay keeps its
  * original calendar. Program the standard CMOS interface before guest entry. */
 static int seed_host_rtc(SkrX64Rtc *rtc) {
     time_t now = time(NULL);
@@ -246,10 +274,11 @@ int main(int argc, char **argv) {
     const char *custom = NULL;
     int writable = 0, serial_input = 0, profile16 = 0, net_user = 0, rtc_host = 0;
     int native_kernel = 0, rng_seed_host = 0, runtime_stats = 0, code_fingerprint = 0;
+    int clock_host = 0;
     int gpu_api = 0, gpu_software_test = 0, seen_gpu_device = 0;
     const char *output_options = NULL;
     unsigned gpu_device = 0;
-    const int maximum_argc = 19
+    const int maximum_argc = 20
 #ifdef SKR_REPLAY_KERNEL_ZSTD
         + 3
 #endif
@@ -293,6 +322,9 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--rtc-host")) {
             if (rtc_host) invalid_option = 1;
             rtc_host = 1;
+        } else if (!strcmp(argv[i], "--clock-host-monotonic")) {
+            if (clock_host) invalid_option = 1;
+            clock_host = 1;
         } else if (!strcmp(argv[i], "--rng-seed-host")) {
             if (rng_seed_host) invalid_option = 1;
             rng_seed_host = 1;
@@ -422,13 +454,13 @@ int main(int argc, char **argv) {
 #ifdef SKR_LD16_HOST_MEASURE
     if (!invalid_option && (!profile16 || strcmp(argv[5], "reference") ||
         serial_input || custom || disk_path || media_path || net_user || rtc_host || gpu_api ||
-        extended_boot_budget || input_count || native_kernel || rng_seed_host || code_fingerprint))
+        extended_boot_budget || input_count || native_kernel || rng_seed_host || code_fingerprint || clock_host))
         invalid_option = 1;
 #endif
     if (invalid_option) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
-                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] "
+                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--clock-host-monotonic] "
                         "[--extended-boot-budget] [--rng-seed-host] [--runtime-stats] [--code-fingerprint]"
 #ifdef SKR_REPLAY_NET_USER
                         " [--net-user]"
@@ -689,6 +721,9 @@ int main(int argc, char **argv) {
 #endif
 #endif
     ReplayHostStatistics statistics = {.mode = argv[5]};
+    const SkrLinuxReplayHostTimeSource time_source = {
+        .now_ns = host_monotonic_now, .wait_ns = host_monotonic_wait
+    };
     const ReplayConfig config = {
 #ifdef SKR_REPLAY_KERNEL_ZSTD
         .entry = native_kernel ? native_image.plan.entry :
@@ -702,6 +737,7 @@ int main(int argc, char **argv) {
         .progress = show_progress,
         .statistics = runtime_stats ? show_statistics : NULL,
         .statistics_context = &statistics,
+        .host_clock = clock_host ? &time_source : NULL,
 #if defined(SKR_REPLAY_NET_USER) || defined(SKR_REPLAY_GPU_VIRGL) || defined(SKR_REPLAY_INPUT_EVDEV)
         .service = services.network || services.gpu || services.input_count ? host_service : NULL,
         .service_context = &services
@@ -740,6 +776,10 @@ int main(int argc, char **argv) {
     replay_kernel_zstd_close(&native_image);
 #endif
     if (runtime_stats) start_statistics(&statistics);
+    if (clock_host)
+        fprintf(stderr, "clock-host-monotonic tsc-hz=%u device-hz=%u idle-wait-max-ns=%u\n",
+                SKR_X64_RTC_HZ * (profile16 ? SKR_LD16_CYCLES_PER_TICK : 1u),
+                SKR_X64_RTC_HZ, SKR_REPLAY_HOST_IDLE_MAX_NS);
     ReplayExecution execution;
     if (!replay_execute(&machine, &serial, &config, &execution)) {
         fprintf(stderr, "Runner setup, COM1 input or host event service failed\n");
@@ -751,6 +791,10 @@ int main(int argc, char **argv) {
     const uint64_t total = execution.retired, calls = execution.calls;
     const int accounting_fault = execution.accounting_fault;
     const SkrX64RunStatus status = execution.status;
+    if (clock_host)
+        fprintf(stderr, "clock-host-monotonic error=%s waits=%" PRIu64 " requested-wait-ns=%" PRIu64 "\n",
+                skr_linux_replay_clock_error_name(execution.clock_error),
+                execution.host_clock_waits, execution.host_clock_wait_ns);
     fprintf(stderr, "stop=%s rip=%016" PRIx64 " retired=%" PRIu64
                     " opcode=%x memory=%016" PRIx64 " port=%04x calls=%" PRIu64,
             accounting_fault ? "runner accounting fault" :

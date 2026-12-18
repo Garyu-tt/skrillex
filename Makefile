@@ -102,7 +102,7 @@ EXODUS_TESTS = exodus-alu-matrix exodus-cmpxchg exodus-muldiv exodus-shift-matri
                exodus-double-shift exodus-exchange replay-disk x64-rtc
 HOST_TESTS += x64-carry $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
 AARCH64_TESTS += x64-carry $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
-HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service replay-stats virtio-gpu
+HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service replay-host-clock replay-stats virtio-gpu
 AARCH64_TESTS += virtio-mmio-endpoint virtio-net replay-stats virtio-gpu
 HOST_TESTS += linux-kernel-elf
 AARCH64_TESTS += linux-kernel-elf
@@ -143,7 +143,7 @@ REPLAY_COMPRESSED_BLOCK = tools/linux/replay_compressed_disk.c tools/linux/repla
 REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(REPLAY_COMPRESSED_BLOCK) \
 	$(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
 REPLAY_RNG_SEED = tools/linux/replay_rng_seed.c tools/linux/replay_rng_seed.h $(LINUX_BZIMAGE) $(MACHINE)
-REPLAY_PLATFORM = tools/linux/replay_code_fingerprint.h source/linux_direct_sha256.h tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_stats.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h tools/linux/replay_input.h tools/linux/evdev_input.h $(REPLAY_RNG_SEED) $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
+REPLAY_PLATFORM = tools/linux/replay_code_fingerprint.h source/linux_direct_sha256.h tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_host_clock.h tools/linux/replay_stats.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h tools/linux/replay_input.h tools/linux/evdev_input.h $(REPLAY_RNG_SEED) $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
 
 .PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
@@ -424,6 +424,19 @@ $(BUILD_DIR)/replay-net-sigpipe: tests/replay_net_sigpipe.c tests/replay_net.c $
 
 $(BUILD_DIR)/replay-service: tests/replay_service.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/replay-host-clock: tests/replay_host_clock.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/linux-replay-host-clock-test: tools/linux/replay.c tests/replay_host_clock_fixture.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG \
+		-Dclock_gettime=replay_host_clock_test_gettime -Dnanosleep=replay_host_clock_test_nanosleep \
+		$(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+.PHONY: check-replay-host-clock
+check-replay-host-clock: $(BUILD_DIR)/replay-host-clock $(BUILD_DIR)/linux-replay $(BUILD_DIR)/linux-replay-host-clock-test
+	"$(BUILD_DIR)/replay-host-clock"
+	$(PYTHON) -B tests/linux_replay_host_clock_cli.py "$(BUILD_DIR)/linux-replay" "$(BUILD_DIR)/linux-replay-host-clock-test"
 
 .PHONY: check-net-user
 check-net-user: $(BUILD_DIR)/replay-net $(BUILD_DIR)/replay-net-sigpipe $(BUILD_DIR)/replay-service $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-reference-net-user
@@ -1497,6 +1510,7 @@ include tools/build/x86_softfloat.mk
 include tools/build/x86_sse_softfloat.mk
 include tools/build/x86_sse_unmasked.mk
 include tools/build/x86_sse_approx.mk
+include tools/build/x86_sse_address.mk
 include tools/build/x86_sse_bits.mk
 
 # Optional ext80 backend; does not advertise an x87 guest profile.
@@ -1528,3 +1542,4 @@ $(BUILD_DIR)/aarch64/x64-mmx-shift-multiply-sse: tests/x64_mmx_shift_multiply_re
 # Explicit x87 arithmetic dispatcher; CPUID and ordinary profiles are unchanged.
 include tools/build/x87_arithmetic.mk
 include tools/build/stock_cpu_init.mk
+include tools/build/clock_qualification.mk

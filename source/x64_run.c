@@ -199,6 +199,7 @@ typedef struct SystemCpu {
     unsigned resume_flag;
     unsigned id_flag;
     uint64_t tsc_base;
+    unsigned clock_polls_remaining;
 } SystemCpu;
 
 typedef struct AccessFault {
@@ -557,9 +558,31 @@ static void commit_interrupt(const SkrX64InterruptState *arch, SystemCpu *cpu,
     invalidate_all_blocks(cache, result);
 }
 
+static int read_system_tsc(const AddressSpace *space, SystemCpu *cpu,
+                           const SkrX64RunResult *result, uint64_t *value) {
+    const SkrX64TscClock *clock = space->system->tsc_clock;
+    if (!clock) {
+        *value = cpu->tsc_base + result->instructions;
+        return 1;
+    }
+    uint64_t sampled;
+    if (!clock->read(clock->context, &sampled)) return 0;
+    cpu->tsc_base = sampled;
+    cpu->clock_polls_remaining = 256;
+    *value = sampled;
+    return 1;
+}
+
 static SkrX64RunStatus poll_interrupt(const AddressSpace *space, SystemCpu *cpu,
                                       SkrBlockCache *cache, SkrX64RunResult *result) {
     const SkrX64SystemConfig *system = space->system;
+    if (system->tsc_clock) {
+        uint64_t sampled;
+        if (!cpu->clock_polls_remaining &&
+            !read_system_tsc(space, cpu, result, &sampled))
+            return SKR_X64_RUN_CLOCK_FAULT;
+        --cpu->clock_polls_remaining;
+    }
     if (system->route_interrupts)
         system->route_interrupts(system->route_context, system->lapic);
 
@@ -1749,10 +1772,18 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             if ((uint32_t)registers[1] == SKR_X64_MSR_TSC) {
                 if (opcode == SKR_X64_SYSTEM_WRMSR) {
                     const uint64_t value = ((uint64_t)(uint32_t)registers[2] << 32) | (uint32_t)registers[0];
-                    /* The retiring WRMSR is the first tick after the requested value. */
-                    cpu->tsc_base = value - result->instructions;
+                    const SkrX64TscClock *clock = space->system->tsc_clock;
+                    if (clock) {
+                        if (!clock->write(clock->context, value)) return SKR_X64_RUN_CLOCK_FAULT;
+                        cpu->tsc_base = value;
+                        cpu->clock_polls_remaining = 0;
+                    } else {
+                        /* The retiring WRMSR is the first tick after the requested value. */
+                        cpu->tsc_base = value - result->instructions;
+                    }
                 } else {
-                    const uint64_t value = cpu->tsc_base + result->instructions;
+                    uint64_t value;
+                    if (!read_system_tsc(space, cpu, result, &value)) return SKR_X64_RUN_CLOCK_FAULT;
                     registers[0] = (uint32_t)value;
                     registers[2] = value >> 32;
                 }
@@ -1777,7 +1808,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             registers[1] = identity.ecx;
             registers[2] = identity.edx;
         } else if (opcode == SKR_X64_SYSTEM_RDTSC) {
-            const uint64_t value = cpu->tsc_base + result->instructions;
+            uint64_t value;
+            if (!read_system_tsc(space, cpu, result, &value)) return SKR_X64_RUN_CLOCK_FAULT;
             result->machine.registers[0] = (uint32_t)value;
             result->machine.registers[2] = value >> 32;
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
@@ -1937,8 +1969,15 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
                 result->memory_address = address;
                 result->memory_width = (uint8_t)operand_bytes;
-                if (operand_bytes == 16 && canonical_span(address, operand_bytes) && (address & 15u))
-                    return deliver_simd_fault(space, cpu, cache, result, 13u);
+                /* Preserve wrapped-span refusal. For admitted spans the
+                 * mandatory SIMD alignment fault precedes #SS canonicality. */
+                if (operand_bytes - 1u <= UINT64_MAX - address) {
+                    if (operand_bytes == 16 && (address & 15u))
+                        return deliver_simd_fault(space, cpu, cache, result, 13u);
+                    if (!canonical_span(address, operand_bytes))
+                        return deliver_x87_fault(space, cpu, cache, result,
+                            x87_memory_segment(instruction) == SKR_X64_SEG_SS ? 12u : 13u);
+                }
                 const AddressSpace checked = {.machine = space->machine, .paging = space->paging, .cpl = space->cpl};
                 AccessFault fault = {0};
                 if (!stage_data(&checked, address, operand_bytes, DATA_READ, &stage, &fault))
@@ -2013,8 +2052,15 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
                 result->memory_address = address;
                 result->memory_width = (uint8_t)operand_bytes;
-                if (!instruction->repeat && canonical_span(address, operand_bytes) && (address & 15u))
-                    return deliver_simd_fault(space, cpu, cache, result, 13u);
+                /* As for conversions, check alignment before canonicality;
+                 * neither fault may reach operand translation or SoftFloat. */
+                if (operand_bytes - 1u <= UINT64_MAX - address) {
+                    if (operand_bytes == 16 && (address & 15u))
+                        return deliver_simd_fault(space, cpu, cache, result, 13u);
+                    if (!canonical_span(address, operand_bytes))
+                        return deliver_x87_fault(space, cpu, cache, result,
+                            x87_memory_segment(instruction) == SKR_X64_SEG_SS ? 12u : 13u);
+                }
                 const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
                                               .cpl = space->cpl};
                 AccessFault fault = {0};
@@ -4035,6 +4081,11 @@ memory_fault:
 
 finish:
     if (space->state) {
+        if (space->system->tsc_clock && status != SKR_X64_RUN_CLOCK_FAULT) {
+            uint64_t sampled;
+            if (!read_system_tsc(space, &cpu, result, &sampled))
+                status = SKR_X64_RUN_CLOCK_FAULT;
+        }
         memcpy(space->state->registers, result->machine.registers,
                sizeof space->state->registers);
         space->state->rip = result->guest_pc;
@@ -4065,7 +4116,8 @@ finish:
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
         space->state->fx = cpu.fx;
 #endif
-        space->state->tsc = cpu.tsc_base + result->instructions;
+        space->state->tsc = space->system->tsc_clock ? cpu.tsc_base :
+                            cpu.tsc_base + result->instructions;
         space->state->segment_bases = cpu.segment_bases;
         space->state->es = cpu.data_selectors[SKR_X64_SEG_ES];
         space->state->ds = cpu.data_selectors[SKR_X64_SEG_DS];
@@ -4185,6 +4237,7 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
     const int lapic_valid = system && system->lapic && system->lapic->mapped;
     if (!machine || !paging || !system ||
         (system->interrupt_source ? !source_valid : !lapic_valid) ||
+        (system->tsc_clock && (!system->tsc_clock->read || !system->tsc_clock->write)) ||
         !state || !(state->rflags & SKR_X64_INTERRUPT_RFLAGS_FIXED) ||
         (state->rflags & ~SKR_X64_SYSTEM_RFLAGS_MASK) ||
         (state->defined_flags & ~SKR_X64_SYSTEM_DEFINED_FLAGS) ||
@@ -4280,7 +4333,7 @@ const char *skr_x64_run_status_name(SkrX64RunStatus status) {
         "guest memory fault", "guest page fault", "guest interrupt or segment fault",
         "guest halted until an eligible interrupt", "guest privilege fault",
         "guest system call or MSR fault", "guest divide error recurred without retirement",
-        "guest port I/O fault"
+        "guest port I/O fault", "host clock failure"
     };
     return (unsigned)status < sizeof names / sizeof names[0] ? names[status]
                                                               : "unknown";

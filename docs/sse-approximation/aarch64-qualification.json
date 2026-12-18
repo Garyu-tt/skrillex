@@ -1,0 +1,106 @@
+{
+  "schema": "skrillex-sse-approx-aarch64-qualification-v1",
+  "date": "2026-12-18",
+  "source": {
+    "commit": "c6e936090dc7676cd1d82a3ee2c4057ddb241b93",
+    "tree": "b2d7cef0308d80d9006dae30a287694100a0ca99",
+    "archive_sha256": "cef8d37a199c8b94c8642a3d575dd7e1261bc5cdd251fff40172e2c22cea3495",
+    "selected_paths": [
+      "Makefile",
+      "include",
+      "source",
+      "third_party",
+      "tools/build",
+      "tests"
+    ],
+    "selected_files": 442,
+    "selected_bytes": 5636561,
+    "selected_manifest_sha256": "0a5512bfbab7892274d576175d573724a6a0927c5b3a219a38b5b527ca53998f",
+    "manifest_algorithm": "SHA256 of sorted path UTF-8 + NUL + lowercase SHA256(file) ASCII + NUL"
+  },
+  "environment": {
+    "kind": "laptop WSL Ubuntu, hosted QEMU user-mode",
+    "gcc_version": "15.2.0",
+    "qemu_version": "10.2.1 (Debian 1:10.2.1+ds-1ubuntu4.3)",
+    "tool_sha256": {
+      "/usr/bin/aarch64-linux-gnu-gcc": "50d0961827e521a7c06d7794d4b15282559a117d365a149aaca5726917ab1603",
+      "/usr/bin/aarch64-linux-gnu-g++": "ceb85571c9e8f663044c52232059d1e0d32cbb0992e5d1651d0cfde2efc1e075",
+      "/usr/bin/qemu-aarch64": "c5eef910ffe832bf1ac6ef52ea4b2fa050971e10b21027d307a50ce5f87dcd1f"
+    }
+  },
+  "build": {
+    "fresh_libraries": true,
+    "jobs": 2,
+    "virtual_memory_limit_kib": 2097152,
+    "make_stage_timeout_seconds": 240,
+    "run_timeout_seconds": 120,
+    "command": [
+      "qemu-aarch64",
+      "-cpu",
+      "cortex-a57",
+      "<binary>"
+    ],
+    "libraries": {
+      "libskrillex-x87-softfloat.a": "a88232293b49d520c67c84e78f583df80e2e7bbb437e61b50f169798e00bb4b1",
+      "libskrillex-softfloat.a": "05d596ce35c22ba9f7d98feb802e6f8e11c29666e31598bd09341e8d259a4433"
+    }
+  },
+  "profiles": [
+    {
+      "target": "aarch64/x64-sse-approx",
+      "defines": [
+        "SKR_DIAGNOSTIC_TRACK_OS_XMM",
+        "SKR_DIAGNOSTIC_X87_SOFTFLOAT",
+        "SKR_DIAGNOSTIC_SSE_SOFTFLOAT",
+        "SKR_DIAGNOSTIC_SSE_UNMASKED",
+        "SKR_DIAGNOSTIC_PROBE_AMD64_V1"
+      ],
+      "assertions_enabled": true,
+      "static_aarch64": true,
+      "exit_code": 0,
+      "binary_sha256": "cb0e1ec88bc927570bccd0fc583a67e0f6c9b055010f4a8097d6f18264c6c9c4"
+    },
+    {
+      "target": "aarch64/x64-sse-approx-masked",
+      "defines": [
+        "SKR_DIAGNOSTIC_TRACK_OS_XMM",
+        "SKR_DIAGNOSTIC_X87_SOFTFLOAT",
+        "SKR_DIAGNOSTIC_SSE_SOFTFLOAT"
+      ],
+      "assertions_enabled": true,
+      "static_aarch64": true,
+      "exit_code": 0,
+      "binary_sha256": "6befb815d5cc8760402bb68aedd40dacd1440f20d2036daa66a60d274806ed6a"
+    }
+  ],
+  "per_profile_result": {
+    "marker": "Legacy RCP/RSQRT: hardware=0 API=59160 guest=23664 faults=72 PASS",
+    "modes": [
+      "SKR_X64_RUN_REFERENCE",
+      "SKR_X64_RUN_NATIVE"
+    ],
+    "per_mode_api": 29580,
+    "per_mode_guest": 11832,
+    "per_mode_fault_or_refusal": 36,
+    "max_backend_relative_error": "8.94069631663e-08",
+    "architectural_limit": "0.0003662109375"
+  },
+  "retained_log_root": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-approx-bbd0941-01",
+  "logs": [
+    "build.log",
+    "full-run.log",
+    "masked-build.log",
+    "masked-run.log",
+    "source-check.txt",
+    "artifacts.sha256"
+  ],
+  "prior_attempt": "After the successful full-profile run, the first masked build included PROBE_AMD64_V1 without SSE_UNMASKED. The existing compile-time guard rejected that invalid combination (original runner exit2). Only the masked target was rebuilt using its valid profile; original log retained.",
+  "limits": [
+    "Shared SSE_FLOAT noncanonical refusal is unchanged and remains an explicitly tested architectural mismatch.",
+    "Native denotes the AArch64 runner mode; floating arithmetic uses its shared SoftFloat/system executor, not a new hardware reciprocal instruction.",
+    "Hosted QEMU execution, not physical AArch64/Switch qualification, GPU acceleration, desktop evidence or performance measurement."
+  ],
+  "physical_or_guest_operations": false,
+  "installations": false,
+  "active_runtime_changes": false
+}

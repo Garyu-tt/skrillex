@@ -105,3 +105,45 @@ limitations are unchanged. No AArch64 native execution, full-guest boot, physica
 Switch result, SIMD throughput measurement or overall AMD64-v1 completeness is
 claimed. AArch64 static targets `aarch64/x64-sse-approx` and
 `aarch64/x64-sse-approx-masked` are provided for root's next build if needed.
+
+## Follow-up hosted AArch64 qualification — 2026-12-18
+
+Both existing AArch64 targets subsequently passed their reference and native
+runner modes under `qemu-aarch64 -cpu cortex-a57`, without production edits.
+The exact published source was `c6e936090dc7676cd1d82a3ee2c4057ddb241b93`, tree
+`b2d7cef0308d80d9006dae30a287694100a0ca99` (root's equivalent of this candidate).
+An immutable archive was downloaded to a fresh owned laptop WSL directory;
+442 selected build-input files matched the local Git tree by content manifest.
+Existing gcc/g++ and QEMU pins were checked; nothing was installed.
+
+The primary target used all five current experimental definitions: TRACK_OS_XMM,
+X87_SOFTFLOAT, SSE_SOFTFLOAT, SSE_UNMASKED and PROBE_AMD64_V1, each with the
+`SKR_DIAGNOSTIC_` prefix. Assertions remained enabled and both freshly built
+numeric libraries were linked. The valid masked control omitted SSE_UNMASKED
+and PROBE_AMD64_V1; the initial attempt to retain the probe without unmasked
+traps was correctly rejected by the existing compile-time guard. That failed
+compile log is preserved; the successful primary test was not repeated.
+
+Both valid profiles returned zero with the exact aggregate marker:
+
+```text
+Legacy RCP/RSQRT: hardware=0 API=59160 guest=23664 faults=72 PASS
+Relative-error maxima native=0 backend=8.94069631663e-08; architectural bound=0.0003662109375
+```
+
+The guest/API/fault counts are twice the per-mode counts above. A future gate
+must require exit0 and this exact marker, so silently skipping native mode
+cannot pass. Native here means `SKR_X64_RUN_NATIVE` on the AArch64 build;
+floating arithmetic still uses the shared SoftFloat/system executor. Zero
+hardware cases means the actual AMD64 inline-assembly oracle is not run on ARM.
+
+Source, tool, library and binary hashes, exact definitions, resource limits and
+the retained full-log paths are in `aarch64-qualification.json`. The primary
+binary SHA256 is
+`cb0e1ec88bc927570bccd0fc583a67e0f6c9b055010f4a8097d6f18264c6c9c4`.
+Builds used at most two jobs, a 2GiB virtual-memory limit per process, 240s make
+stage limits and 120s per test. The isolated directory is
+`p0/p1-sse-approx-bbd0941-01` beneath the existing laptop continuation directory.
+No full runtime rebuild, hardware/USB/guest operation, native04/S33 change,
+shared noncanonical-gap repair, performance claim or physical qualification
+is included in this follow-up. Earlier local receipts remain unchanged.
