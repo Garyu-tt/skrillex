@@ -1,0 +1,11 @@
+{
+  "archive": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-virtio-gpu-smoke-20261218-v2/virtio-gpu-transport-arm64-addon.tar.gz",
+  "bytes": 77214,
+  "sha256": "6674909aa82d60d10d6dba821b698dea056925708044322526c7c45c957deeaa",
+  "binary_bytes": 79168,
+  "binary_sha256": "abc47f6c8e3727248dff590da96525c530654845eb5a418e514d014727cd8210",
+  "manifest_sha256": "f9418510a4140659521b32e7431cf86d387b17c0756f602dac2ee64c23bccda0",
+  "qemu_contract_exit": 0,
+  "qemu_loader_startup_exit": 2,
+  "physical_execution": false
+}

@@ -1,0 +1,57 @@
+{"event":"egl_client_extensions","value":"EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless"}
+{"event":"egl_devices","count":1,"selected":0}
+{"event":"egl_device_extensions","value":"EGL_MESA_device_software EGL_EXT_device_drm_render_node"}
+{"event":"egl_version","major":1,"minor":5}
+{"event":"egl_vendor","value":"Mesa Project"}
+{"event":"egl_display_extensions","value":"EGL_ANDROID_blob_cache EGL_EXT_config_select_group EGL_EXT_create_context_robustness EGL_EXT_image_dma_buf_import EGL_EXT_image_dma_buf_import_modifiers EGL_EXT_query_reset_notification_strategy EGL_EXT_surface_compression EGL_KHR_cl_event2 EGL_KHR_config_attribs EGL_KHR_context_flush_control EGL_KHR_create_context EGL_KHR_create_context_no_error EGL_KHR_fence_sync EGL_KHR_get_all_proc_addresses EGL_KHR_gl_colorspace EGL_KHR_gl_renderbuffer_image EGL_KHR_gl_texture_2D_image EGL_KHR_gl_texture_3D_image EGL_KHR_gl_texture_cubemap_image EGL_KHR_image_base EGL_KHR_no_config_context EGL_KHR_reusable_sync EGL_KHR_surfaceless_context EGL_EXT_pixel_format_float EGL_KHR_wait_sync EGL_MESA_configless_context EGL_MESA_gl_interop EGL_MESA_query_driver EGL_MESA_x11_native_visual_id "}
+{"event":"gl_vendor","value":"Mesa"}
+{"event":"gl_renderer","value":"llvmpipe (LLVM 19.1.7, 256 bits)"}
+{"event":"gl_version","value":"OpenGL ES 3.2 Mesa 25.0.7-2+deb13u1"}
+{"event":"glsl_version","value":"OpenGL ES GLSL ES 3.20"}
+{"event":"context_create","major":4,"minor":6,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"event":"context_create","major":4,"minor":5,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"event":"context_create","major":4,"minor":4,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"event":"context_create","major":4,"minor":3,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"event":"context_create","major":4,"minor":2,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"event":"context_create","major":4,"minor":1,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"event":"context_create","major":4,"minor":0,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"event":"context_create","major":3,"minor":3,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"event":"context_create","major":3,"minor":2,"shared":false,"compat":false,"success":true,"egl_error":12288}
+{"event":"context_create","major":3,"minor":2,"shared":false,"compat":false,"success":true,"egl_error":12288}
+{"event":"context_create","major":3,"minor":2,"shared":false,"compat":false,"success":true,"egl_error":12288}
+{"event":"virtio_capset","id":1,"version":1,"size":308,"matches_renderer":true}
+{"event":"virtio_capset","id":2,"version":2,"size":1408,"matches_renderer":true}
+{"event":"context_create","major":3,"minor":2,"shared":true,"compat":false,"success":true,"egl_error":12288}
+{"event":"fence_retired","fence":1}
+{"event":"fence_retired","fence":2}
+{"event":"fence_retired","fence":3}
+{"event":"fence_retired","fence":4}
+{"event":"fence_retired","fence":5}
+{"event":"fence_retired","fence":6}
+{"event":"fence_retired","fence":7}
+{"event":"fence_retired","fence":8}
+{"event":"virtio_readback","frame":0,"drawn":false,"blue":4096,"foreground":0,"unknown":0,"fnv1a64":"d2bfb75560f4c325"}
+{"event":"fence_retired","fence":9}
+{"event":"fence_retired","fence":10}
+{"event":"virtio_readback","frame":0,"drawn":true,"blue":2944,"foreground":1152,"unknown":0,"fnv1a64":"a5974c516a3c7525"}
+{"event":"fence_retired","fence":11}
+{"event":"fence_retired","fence":12}
+{"event":"virtio_readback","frame":1,"drawn":false,"blue":4096,"foreground":0,"unknown":0,"fnv1a64":"d2bfb75560f4c325"}
+{"event":"fence_retired","fence":13}
+{"event":"fence_retired","fence":14}
+{"event":"virtio_readback","frame":1,"drawn":true,"blue":2944,"foreground":1152,"unknown":0,"fnv1a64":"fd935965e7a08e25"}
+{"event":"fence_retired","fence":15}
+{"event":"fence_retired","fence":16}
+{"event":"fence_retired","fence":17}
+{"event":"fence_retired","fence":18}
+{"event":"fence_retired","fence":19}
+{"event":"fence_retired","fence":20}
+{"event":"partial_2d_stride","pass":true}
+{"event":"fence_retired","fence":21}
+{"event":"fence_retired","fence":22}
+{"event":"fence_retired","fence":23}
+{"event":"fence_retired","fence":24}
+{"event":"fence_retired","fence":25}
+{"event":"transport_stats","commands":29,"fence_waits":25,"copied_from_guest":279168,"copied_to_guest":279168}
+{"event":"context_create","major":3,"minor":2,"shared":false,"compat":false,"success":true,"egl_error":12288}
+{"event":"final","pass":true,"scope":"virtio_gpu_transport_harness","software_test":true,"hardware_candidate":false,"guest_os":false,"presentation":false,"contexts_created":5,"contexts_destroyed":5}

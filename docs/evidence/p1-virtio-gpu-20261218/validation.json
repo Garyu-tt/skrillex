@@ -1,0 +1,565 @@
+{
+  "schema": "skrillex-p1-virtio-gpu-host-validation-v1",
+  "scope": "standard MMIO transport harness; original guest kernel/Mesa not executed by this harness",
+  "guest_os": false,
+  "physical_hardware": false,
+  "presentation": false,
+  "hardware_acceleration_claim": false,
+  "base_common_transport": "a393cc4354ab4491fbb17bf3622d3d4d2015ddfd",
+  "common_transport_followup": "17bd457e4f3b3e551aa45a34fdacfdb94be5c4a2",
+  "renderer_source_commit": "ca50e008863837e094747a69974dde3ae148aeaa",
+  "sources": {
+    "include/skrillex/virtio_gpu.h": {
+      "bytes": 5529,
+      "sha256": "5a1b372a033ae6cfc241117c9b6e70815fe737c1f6a84ea84280198cb35035c8"
+    },
+    "source/virtio_gpu.c": {
+      "bytes": 32385,
+      "sha256": "cfacf38d95db8f211651d4a6e5df9a1fc601073685563f913e3240f5c8ab273c"
+    },
+    "tools/virgl/virtio_gpu_virgl.h": {
+      "bytes": 937,
+      "sha256": "a512f87cc0442df7051df36c8b5242bc895991bb4390ff0294e423974ae580ea"
+    },
+    "tools/virgl/virtio_gpu_virgl.c": {
+      "bytes": 7251,
+      "sha256": "c5c85a3e321f73d83f4d94185c7c6c92a44cd1ba3e7c1420f2b4ac73c8d1a58b"
+    },
+    "tests/virtio_gpu_fixture.h": {
+      "bytes": 7135,
+      "sha256": "e5483a4cc609ff81ec5b8d5de9f3ea9d20698e419b620803f072dd6ecbb49b37"
+    },
+    "tests/virtio_gpu_regression.c": {
+      "bytes": 13492,
+      "sha256": "2a66aa3b564ab26f0237f3a841f3f775e3ddf63da9579ab1936a800cbb5fa9dc"
+    },
+    "tests/virtio_gpu_virgl_smoke.c": {
+      "bytes": 10209,
+      "sha256": "ab1690445c3c2d1e176546860da80d8e00fad3947486e5f74147b4be44906630"
+    },
+    "tests/virtio_gpu_egl_fixture.h": {
+      "bytes": 9143,
+      "sha256": "7c60ea7f924598b7189d425540429bd2b7b0b0d1d9dec54ce3317a7aaa19bb23"
+    },
+    "tests/fixtures/virgl_p1_commands.h": {
+      "bytes": 6914,
+      "sha256": "1a3c15268a0edf6369f69fab14688dbe74859fbd2a397d8021a656618b997d56"
+    },
+    "Makefile": {
+      "bytes": 67171,
+      "sha256": "fab061c77ac91875d3ff02f36883fb390147575d223babf4e210886bfe528789"
+    }
+  },
+  "binaries": {
+    "build/virtio-gpu": {
+      "bytes": 63720,
+      "sha256": "355179cc901a28043fd0955cde8d7f01a2e87897fc82ff810a1bf9519c8bb805"
+    },
+    "build/virtio-gpu-virgl-smoke": {
+      "bytes": 78008,
+      "sha256": "3e3130e06a7130c45f86dd9f3e58dd629b86204707d515a35197cde065ad2668"
+    },
+    "build/virtio-gpu-sanitized": {
+      "bytes": 875800,
+      "sha256": "9fe90c4b790bc103226e8f8a4f7b9c07bd06c947cb4b040fec009e41e30fb678"
+    }
+  },
+  "dependencies": {
+    "/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src/libvirglrenderer.so.1.11.0": {
+      "bytes": 693224,
+      "sha256": "4f04de4a5ea194d99ad1f2031ad0088931cc29fc3be991e0890757fe0edd5ac3"
+    },
+    "/usr/lib/x86_64-linux-gnu/libepoxy.so.0.0.0": {
+      "bytes": 1246808,
+      "sha256": "508c6214d08b997e0509e74b568f1e66f574951105cb11e59d12ed74a4239f13"
+    }
+  },
+  "files": {
+    "arm64-bundle-receipt.json": {
+      "bytes": 556,
+      "sha256": "c919a6195b7d2b2ec6430f976cb7d21ecc98a031bcf3647fe8988486d0447db2"
+    },
+    "arm64-initial-compile-failure.stderr": {
+      "bytes": 392,
+      "sha256": "9a786f857f669e36e03b5f368844650e8757d572075b3a3101ddc0ecbf87a920"
+    },
+    "arm64-loader-startup.stderr": {
+      "bytes": 193,
+      "sha256": "186fcb1597a9650c10f47f0f7fac499d538b0cc0f79b8b05f448602b276c1306"
+    },
+    "arm64-manifest.json": {
+      "bytes": 8272,
+      "sha256": "f9418510a4140659521b32e7431cf86d387b17c0756f602dac2ee64c23bccda0"
+    },
+    "arm64-qemu-contract.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "arm64-qemu-contract.stdout": {
+      "bytes": 563,
+      "sha256": "6d6710c5d724cee6516c04b88afc728ec22256a5e2263b02adbfdfd3c7f4178b"
+    },
+    "arm64-readelf-dynamic.stdout": {
+      "bytes": 1683,
+      "sha256": "6de569c74c0e81f236dcb9d874e49df02504e2117ec16f93c2a21183f5e6d8c4"
+    },
+    "arm64-readelf-header.stdout": {
+      "bytes": 957,
+      "sha256": "401ab0b2f272162a1a120d752a35575badec814edc33d2c5ddcf86c9154e001f"
+    },
+    "build-final.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "build-final.stdout": {
+      "bytes": 829,
+      "sha256": "e88130c2a3db7f01b3eab5f06584169cacd665edd1342e13140bd2362eabd413"
+    },
+    "build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "build.stdout": {
+      "bytes": 1012,
+      "sha256": "7a9cd4e983a02dd2145511b8cdf9279d1904e90e1b5c023257687722a51e2d55"
+    },
+    "commands.json": {
+      "bytes": 2350,
+      "sha256": "03a58839d713de495fd5857102896f6fb618a5771ce3545afc0e46de96b51264"
+    },
+    "contract.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "contract.stdout": {
+      "bytes": 563,
+      "sha256": "6d6710c5d724cee6516c04b88afc728ec22256a5e2263b02adbfdfd3c7f4178b"
+    },
+    "final-commands.json": {
+      "bytes": 2086,
+      "sha256": "41cb7f703887342464af8fe8cfba00ac5ca5723616ce7d68576c06bb435ae8ad"
+    },
+    "gl-artifacts/virtio-capset-1-v1.bin": {
+      "bytes": 308,
+      "sha256": "5c15807100c290b5f5f4f2c7daf60fd284d4131b4efcf296633471eeafc88c8b"
+    },
+    "gl-artifacts/virtio-capset-2-v2.bin": {
+      "bytes": 1408,
+      "sha256": "42a0215023b816b2b666f851614141802cbe53d64ba4d7447b772f90f6f3a52b"
+    },
+    "gl-artifacts/virtio-partial-2d.rgba": {
+      "bytes": 128,
+      "sha256": "ebd9b49bbdd245fef6560793020b0100b564b85e07b688c0e10692073fc7d730"
+    },
+    "gl-artifacts/virtio-pixels-0-clear.rgba": {
+      "bytes": 16384,
+      "sha256": "c34fb4331b2d031d7c644860b54a678424c66ef12352fc165a91dc09840d98fd"
+    },
+    "gl-artifacts/virtio-pixels-0-draw.rgba": {
+      "bytes": 16384,
+      "sha256": "c8a7e867c5f35b0f2c288ea14145d27b3bf869539ac90f85c524d043f6bf7930"
+    },
+    "gl-artifacts/virtio-pixels-1-clear.rgba": {
+      "bytes": 16384,
+      "sha256": "c34fb4331b2d031d7c644860b54a678424c66ef12352fc165a91dc09840d98fd"
+    },
+    "gl-artifacts/virtio-pixels-1-draw.rgba": {
+      "bytes": 16384,
+      "sha256": "1e303de1bd11f71904104f8bfaa0c42352c3e63e00db6850a156e84870eb4791"
+    },
+    "gl-artifacts/virtio-submit-0.bin": {
+      "bytes": 636,
+      "sha256": "890191aa225f512c7699f74e307e46ab1157996ad24a72957afd4c8ae8399c19"
+    },
+    "gl-artifacts/virtio-submit-1.bin": {
+      "bytes": 228,
+      "sha256": "ec20b869b18c75817f83d01cf493b7815bdaf440bb942b310c672489de461895"
+    },
+    "gl-artifacts/virtio-submit-2.bin": {
+      "bytes": 68,
+      "sha256": "ca9022196602262da509b5755530afa106080f1f6e2efdd11edae8de25dc82b7"
+    },
+    "gl-artifacts/virtio-submit-3.bin": {
+      "bytes": 228,
+      "sha256": "91a18015525b9b2c22096a4d61fa4cb044e3a2e15e8f740c23ab9566008e5c4b"
+    },
+    "gl-final-artifacts/virtio-capset-1-v1.bin": {
+      "bytes": 308,
+      "sha256": "5c15807100c290b5f5f4f2c7daf60fd284d4131b4efcf296633471eeafc88c8b"
+    },
+    "gl-final-artifacts/virtio-capset-2-v2.bin": {
+      "bytes": 1408,
+      "sha256": "dda88fc49fd6bec4d6cefd48911cd997a0a5e8f7474ab042ced590c52f9fd33d"
+    },
+    "gl-final-artifacts/virtio-partial-2d.rgba": {
+      "bytes": 128,
+      "sha256": "ebd9b49bbdd245fef6560793020b0100b564b85e07b688c0e10692073fc7d730"
+    },
+    "gl-final-artifacts/virtio-pixels-0-clear.rgba": {
+      "bytes": 16384,
+      "sha256": "c34fb4331b2d031d7c644860b54a678424c66ef12352fc165a91dc09840d98fd"
+    },
+    "gl-final-artifacts/virtio-pixels-0-draw.rgba": {
+      "bytes": 16384,
+      "sha256": "c8a7e867c5f35b0f2c288ea14145d27b3bf869539ac90f85c524d043f6bf7930"
+    },
+    "gl-final-artifacts/virtio-pixels-1-clear.rgba": {
+      "bytes": 16384,
+      "sha256": "c34fb4331b2d031d7c644860b54a678424c66ef12352fc165a91dc09840d98fd"
+    },
+    "gl-final-artifacts/virtio-pixels-1-draw.rgba": {
+      "bytes": 16384,
+      "sha256": "1e303de1bd11f71904104f8bfaa0c42352c3e63e00db6850a156e84870eb4791"
+    },
+    "gl-final-artifacts/virtio-submit-0.bin": {
+      "bytes": 636,
+      "sha256": "890191aa225f512c7699f74e307e46ab1157996ad24a72957afd4c8ae8399c19"
+    },
+    "gl-final-artifacts/virtio-submit-1.bin": {
+      "bytes": 228,
+      "sha256": "ec20b869b18c75817f83d01cf493b7815bdaf440bb942b310c672489de461895"
+    },
+    "gl-final-artifacts/virtio-submit-2.bin": {
+      "bytes": 68,
+      "sha256": "ca9022196602262da509b5755530afa106080f1f6e2efdd11edae8de25dc82b7"
+    },
+    "gl-final-artifacts/virtio-submit-3.bin": {
+      "bytes": 228,
+      "sha256": "91a18015525b9b2c22096a4d61fa4cb044e3a2e15e8f740c23ab9566008e5c4b"
+    },
+    "gl-final.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "gl-final.stdout": {
+      "bytes": 4365,
+      "sha256": "10271e4b0ea94cd9a9030bdbac046994eb969e9af27b965974828238e0291022"
+    },
+    "gl.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "gl.stdout": {
+      "bytes": 4365,
+      "sha256": "10271e4b0ea94cd9a9030bdbac046994eb969e9af27b965974828238e0291022"
+    },
+    "gles-artifacts/virtio-capset-1-v1.bin": {
+      "bytes": 308,
+      "sha256": "d730d22040398c362dcb353ca3fc2ef4fccf1623b0ac9d4400dfb4723c291a27"
+    },
+    "gles-artifacts/virtio-capset-2-v2.bin": {
+      "bytes": 1408,
+      "sha256": "c7383a80ca2a42d5794b63ff81efe90c4d5b376bd2d9a2f4a390652f0afa71ee"
+    },
+    "gles-artifacts/virtio-partial-2d.rgba": {
+      "bytes": 128,
+      "sha256": "ebd9b49bbdd245fef6560793020b0100b564b85e07b688c0e10692073fc7d730"
+    },
+    "gles-artifacts/virtio-pixels-0-clear.rgba": {
+      "bytes": 16384,
+      "sha256": "c34fb4331b2d031d7c644860b54a678424c66ef12352fc165a91dc09840d98fd"
+    },
+    "gles-artifacts/virtio-pixels-0-draw.rgba": {
+      "bytes": 16384,
+      "sha256": "c8a7e867c5f35b0f2c288ea14145d27b3bf869539ac90f85c524d043f6bf7930"
+    },
+    "gles-artifacts/virtio-pixels-1-clear.rgba": {
+      "bytes": 16384,
+      "sha256": "c34fb4331b2d031d7c644860b54a678424c66ef12352fc165a91dc09840d98fd"
+    },
+    "gles-artifacts/virtio-pixels-1-draw.rgba": {
+      "bytes": 16384,
+      "sha256": "1e303de1bd11f71904104f8bfaa0c42352c3e63e00db6850a156e84870eb4791"
+    },
+    "gles-artifacts/virtio-submit-0.bin": {
+      "bytes": 636,
+      "sha256": "890191aa225f512c7699f74e307e46ab1157996ad24a72957afd4c8ae8399c19"
+    },
+    "gles-artifacts/virtio-submit-1.bin": {
+      "bytes": 228,
+      "sha256": "ec20b869b18c75817f83d01cf493b7815bdaf440bb942b310c672489de461895"
+    },
+    "gles-artifacts/virtio-submit-2.bin": {
+      "bytes": 68,
+      "sha256": "ca9022196602262da509b5755530afa106080f1f6e2efdd11edae8de25dc82b7"
+    },
+    "gles-artifacts/virtio-submit-3.bin": {
+      "bytes": 228,
+      "sha256": "91a18015525b9b2c22096a4d61fa4cb044e3a2e15e8f740c23ab9566008e5c4b"
+    },
+    "gles-final-artifacts/virtio-capset-1-v1.bin": {
+      "bytes": 308,
+      "sha256": "d730d22040398c362dcb353ca3fc2ef4fccf1623b0ac9d4400dfb4723c291a27"
+    },
+    "gles-final-artifacts/virtio-capset-2-v2.bin": {
+      "bytes": 1408,
+      "sha256": "c7383a80ca2a42d5794b63ff81efe90c4d5b376bd2d9a2f4a390652f0afa71ee"
+    },
+    "gles-final-artifacts/virtio-partial-2d.rgba": {
+      "bytes": 128,
+      "sha256": "ebd9b49bbdd245fef6560793020b0100b564b85e07b688c0e10692073fc7d730"
+    },
+    "gles-final-artifacts/virtio-pixels-0-clear.rgba": {
+      "bytes": 16384,
+      "sha256": "c34fb4331b2d031d7c644860b54a678424c66ef12352fc165a91dc09840d98fd"
+    },
+    "gles-final-artifacts/virtio-pixels-0-draw.rgba": {
+      "bytes": 16384,
+      "sha256": "c8a7e867c5f35b0f2c288ea14145d27b3bf869539ac90f85c524d043f6bf7930"
+    },
+    "gles-final-artifacts/virtio-pixels-1-clear.rgba": {
+      "bytes": 16384,
+      "sha256": "c34fb4331b2d031d7c644860b54a678424c66ef12352fc165a91dc09840d98fd"
+    },
+    "gles-final-artifacts/virtio-pixels-1-draw.rgba": {
+      "bytes": 16384,
+      "sha256": "1e303de1bd11f71904104f8bfaa0c42352c3e63e00db6850a156e84870eb4791"
+    },
+    "gles-final-artifacts/virtio-submit-0.bin": {
+      "bytes": 636,
+      "sha256": "890191aa225f512c7699f74e307e46ab1157996ad24a72957afd4c8ae8399c19"
+    },
+    "gles-final-artifacts/virtio-submit-1.bin": {
+      "bytes": 228,
+      "sha256": "ec20b869b18c75817f83d01cf493b7815bdaf440bb942b310c672489de461895"
+    },
+    "gles-final-artifacts/virtio-submit-2.bin": {
+      "bytes": 68,
+      "sha256": "ca9022196602262da509b5755530afa106080f1f6e2efdd11edae8de25dc82b7"
+    },
+    "gles-final-artifacts/virtio-submit-3.bin": {
+      "bytes": 228,
+      "sha256": "91a18015525b9b2c22096a4d61fa4cb044e3a2e15e8f740c23ab9566008e5c4b"
+    },
+    "gles-final.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "gles-final.stdout": {
+      "bytes": 5090,
+      "sha256": "d73188daf178e8a6d9fb1875589ea65a65d0fe03973c4d37956ab303142ba2cf"
+    },
+    "gles.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "gles.stdout": {
+      "bytes": 5090,
+      "sha256": "d73188daf178e8a6d9fb1875589ea65a65d0fe03973c4d37956ab303142ba2cf"
+    },
+    "initial-validation.json": {
+      "bytes": 12416,
+      "sha256": "406fd842d834e5fcaa84e951c71a5edff2b72fb5db9190cc90cee7291cd57e3c"
+    },
+    "sanitizer-build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "sanitizer-build.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "sanitizer.json": {
+      "bytes": 890,
+      "sha256": "d56950eebf0b67631677bdd755290e970617ca365a41c5098ff12cb8e451dd96"
+    },
+    "sanitizer.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "sanitizer.stdout": {
+      "bytes": 563,
+      "sha256": "6d6710c5d724cee6516c04b88afc728ec22256a5e2263b02adbfdfd3c7f4178b"
+    },
+    "software-rejected-final.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "software-rejected-final.stdout": {
+      "bytes": 857,
+      "sha256": "3e011a222a48357d46ecdb566821b218e1bd309dae573f3ae82dbb4526732ccc"
+    },
+    "software-rejected.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "software-rejected.stdout": {
+      "bytes": 857,
+      "sha256": "3e011a222a48357d46ecdb566821b218e1bd309dae573f3ae82dbb4526732ccc"
+    }
+  },
+  "checks": {
+    "gles": {
+      "final": {
+        "event": "final",
+        "pass": true,
+        "scope": "virtio_gpu_transport_harness",
+        "software_test": true,
+        "hardware_candidate": false,
+        "guest_os": false,
+        "presentation": false,
+        "contexts_created": 5,
+        "contexts_destroyed": 5
+      },
+      "capsets": [
+        {
+          "event": "virtio_capset",
+          "id": 1,
+          "version": 1,
+          "size": 308,
+          "matches_renderer": true
+        },
+        {
+          "event": "virtio_capset",
+          "id": 2,
+          "version": 2,
+          "size": 1408,
+          "matches_renderer": true
+        }
+      ],
+      "readbacks": [
+        {
+          "event": "virtio_readback",
+          "frame": 0,
+          "drawn": false,
+          "blue": 4096,
+          "foreground": 0,
+          "unknown": 0,
+          "fnv1a64": "d2bfb75560f4c325"
+        },
+        {
+          "event": "virtio_readback",
+          "frame": 0,
+          "drawn": true,
+          "blue": 2944,
+          "foreground": 1152,
+          "unknown": 0,
+          "fnv1a64": "a5974c516a3c7525"
+        },
+        {
+          "event": "virtio_readback",
+          "frame": 1,
+          "drawn": false,
+          "blue": 4096,
+          "foreground": 0,
+          "unknown": 0,
+          "fnv1a64": "d2bfb75560f4c325"
+        },
+        {
+          "event": "virtio_readback",
+          "frame": 1,
+          "drawn": true,
+          "blue": 2944,
+          "foreground": 1152,
+          "unknown": 0,
+          "fnv1a64": "fd935965e7a08e25"
+        }
+      ],
+      "stats": {
+        "event": "transport_stats",
+        "commands": 29,
+        "fence_waits": 25,
+        "copied_from_guest": 279168,
+        "copied_to_guest": 279168
+      },
+      "partial_2d_stride": {
+        "event": "partial_2d_stride",
+        "pass": true
+      }
+    },
+    "gl": {
+      "final": {
+        "event": "final",
+        "pass": true,
+        "scope": "virtio_gpu_transport_harness",
+        "software_test": true,
+        "hardware_candidate": false,
+        "guest_os": false,
+        "presentation": false,
+        "contexts_created": 5,
+        "contexts_destroyed": 5
+      },
+      "capsets": [
+        {
+          "event": "virtio_capset",
+          "id": 1,
+          "version": 1,
+          "size": 308,
+          "matches_renderer": true
+        },
+        {
+          "event": "virtio_capset",
+          "id": 2,
+          "version": 2,
+          "size": 1408,
+          "matches_renderer": true
+        }
+      ],
+      "readbacks": [
+        {
+          "event": "virtio_readback",
+          "frame": 0,
+          "drawn": false,
+          "blue": 4096,
+          "foreground": 0,
+          "unknown": 0,
+          "fnv1a64": "d2bfb75560f4c325"
+        },
+        {
+          "event": "virtio_readback",
+          "frame": 0,
+          "drawn": true,
+          "blue": 2944,
+          "foreground": 1152,
+          "unknown": 0,
+          "fnv1a64": "a5974c516a3c7525"
+        },
+        {
+          "event": "virtio_readback",
+          "frame": 1,
+          "drawn": false,
+          "blue": 4096,
+          "foreground": 0,
+          "unknown": 0,
+          "fnv1a64": "d2bfb75560f4c325"
+        },
+        {
+          "event": "virtio_readback",
+          "frame": 1,
+          "drawn": true,
+          "blue": 2944,
+          "foreground": 1152,
+          "unknown": 0,
+          "fnv1a64": "fd935965e7a08e25"
+        }
+      ],
+      "stats": {
+        "event": "transport_stats",
+        "commands": 29,
+        "fence_waits": 25,
+        "copied_from_guest": 279168,
+        "copied_to_guest": 279168
+      },
+      "partial_2d_stride": {
+        "event": "partial_2d_stride",
+        "pass": true
+      }
+    },
+    "contract": "PASS",
+    "asan_ubsan": "PASS; LSan explicitly disabled (executor ptrace limitation)",
+    "software_rejection": "expected exit1; no context creation",
+    "arm64_contract": "PASS under qemu-aarch64 -cpu cortex-a57",
+    "arm64_loader_startup": "expected exit2 for invalid option; native driver not exercised"
+  },
+  "arm64_bundle": {
+    "archive": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-virtio-gpu-smoke-20261218-v2/virtio-gpu-transport-arm64-addon.tar.gz",
+    "bytes": 77214,
+    "sha256": "6674909aa82d60d10d6dba821b698dea056925708044322526c7c45c957deeaa",
+    "binary_bytes": 79168,
+    "binary_sha256": "abc47f6c8e3727248dff590da96525c530654845eb5a418e514d014727cd8210",
+    "manifest_sha256": "f9418510a4140659521b32e7431cf86d387b17c0756f602dac2ee64c23bccda0",
+    "qemu_contract_exit": 0,
+    "qemu_loader_startup_exit": 2,
+    "physical_execution": false
+  }
+}

@@ -1,0 +1,49 @@
+[
+  {
+    "name": "build",
+    "argv": [
+      "make",
+      "build/virtio-gpu",
+      "build/virtio-gpu-virgl-smoke",
+      "VIRGL_CPPFLAGS=-I/workspace/scratch/a6a743c60dfe/virgl-probe/native-deps/usr/include -I/workspace/scratch/a6a743c60dfe/egl-probe-validation/include -I/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src",
+      "VIRGL_LDLIBS=-L/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -Wl,-rpath,/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -l:libvirglrenderer.so.1 -l:libepoxy.so.0"
+    ],
+    "exit_code": 0,
+    "stdout_sha256": "e88130c2a3db7f01b3eab5f06584169cacd665edd1342e13140bd2362eabd413",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "gles",
+    "argv": [
+      "build/virtio-gpu-virgl-smoke",
+      "--software-test",
+      "--gles",
+      "--output",
+      "/workspace/scratch/a6a743c60dfe/skrillex-gpu-p1/docs/evidence/p1-virtio-gpu-20261218/gles-final-artifacts"
+    ],
+    "exit_code": 0,
+    "stdout_sha256": "d73188daf178e8a6d9fb1875589ea65a65d0fe03973c4d37956ab303142ba2cf",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "gl",
+    "argv": [
+      "build/virtio-gpu-virgl-smoke",
+      "--software-test",
+      "--output",
+      "/workspace/scratch/a6a743c60dfe/skrillex-gpu-p1/docs/evidence/p1-virtio-gpu-20261218/gl-final-artifacts"
+    ],
+    "exit_code": 0,
+    "stdout_sha256": "10271e4b0ea94cd9a9030bdbac046994eb969e9af27b965974828238e0291022",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "software-rejected",
+    "argv": [
+      "build/virtio-gpu-virgl-smoke"
+    ],
+    "exit_code": 1,
+    "stdout_sha256": "3e011a222a48357d46ecdb566821b218e1bd309dae573f3ae82dbb4526732ccc",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

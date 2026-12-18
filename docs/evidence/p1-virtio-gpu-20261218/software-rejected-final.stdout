@@ -1,0 +1,5 @@
+{"event":"egl_client_extensions","value":"EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless"}
+{"event":"egl_devices","count":1,"selected":0}
+{"event":"egl_device_extensions","value":"EGL_MESA_device_software EGL_EXT_device_drm_render_node"}
+{"event":"error","stage":"software_device_rejected","code":19}
+{"event":"final","pass":false,"scope":"virtio_gpu_transport_harness","software_test":false,"hardware_candidate":false,"guest_os":false,"presentation":false,"contexts_created":0,"contexts_destroyed":0}

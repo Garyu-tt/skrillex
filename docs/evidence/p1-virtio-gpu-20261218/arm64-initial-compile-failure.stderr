@@ -1,0 +1,5 @@
+tests/virtio_gpu_virgl_smoke.c: In function ‘timeout_handler’:
+tests/virtio_gpu_virgl_smoke.c:138:11: error: ignoring return value of ‘write’ declared with attribute ‘warn_unused_result’ [-Werror=unused-result]
+  138 |     (void)write(2, message, sizeof(message) - 1); _exit(124);
+      |           ^~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+cc1: all warnings being treated as errors
