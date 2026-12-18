@@ -656,6 +656,41 @@ static void partial_status_batch_retry(void) {
     }
 }
 
+/* Drive a real 16-bit status-ring wrap, with retry exactly at the boundary. */
+static void status_index_rollover_retry(void) {
+    Fixture f; init(&f); start(&f);
+    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    memcpy(f.ram + DATA0, wire, sizeof wire);
+    descriptor(&f, 1, 0, RAM_BASE + DATA0, 8, 0, 0);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, 1);
+    for (unsigned n = 1; n <= UINT16_MAX; ++n) {
+        offer(&f, 1, (uint16_t)n, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 1) == (uint16_t)n);
+    }
+    assert(f.feedback_calls == UINT16_MAX && f.feedback_accepted == UINT16_MAX);
+    assert(f.input.status_events == UINT16_MAX && reg(&f, 0x060) == 0);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+    offer(&f, 1, 0, 0);
+    uint8_t old_ring[68];
+    memcpy(old_ring, f.ram + TX_USED, sizeof old_ring);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(used(&f, 1) == UINT16_MAX && f.feedback_calls == 65536u);
+    assert(f.feedback_accepted == UINT16_MAX && f.input.status_events == UINT16_MAX);
+    assert(!memcmp(old_ring, f.ram + TX_USED, sizeof old_ring));
+    assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 0);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+    assert(skr_virtio_mmio_poll(&f.transport) == 1 && used(&f, 1) == 0);
+    assert(f.feedback_calls == 65537u && f.feedback_accepted == 65536u);
+    assert(f.input.status_events == 65536u && reg(&f, 0x060) == 0);
+    offer(&f, 1, 1, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1 && used(&f, 1) == 1);
+    assert(f.feedback_calls == 65538u && f.feedback_accepted == 65537u);
+    assert(f.input.status_events == 65537u && reg(&f, 0x060) == 0);
+    assert(!memcmp(f.ram + DATA0, wire, sizeof wire));
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 65538u);
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -670,6 +705,7 @@ int main(void) {
     partial_batch_fault_preserves_completion();
     partial_status_batch_fault();
     partial_status_batch_retry();
+    status_index_rollover_retry();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
