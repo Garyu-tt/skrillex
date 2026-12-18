@@ -541,6 +541,113 @@ static void per_queue_interrupt_suppression(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
 }
 
+/* Exercise actual 16-bit avail/used rollover through both input queues,
+ * keeping interrupt suppression enabled until only RX is unsuppressed. */
+static void input_ring_index_rollover(void) {
+    Fixture f; init(&f); start(&f);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    memcpy(f.ram + DATA1, wire, sizeof wire);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, 1);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, 1);
+    const unsigned irq_before = f.irq_count;
+    for (unsigned i = 0; i < 65538u; ++i) {
+        if (!(i & 1u)) {
+            const SkrVirtioInputEvent report[] = {{1, 30, (int32_t)i}, {0, 0, 0}};
+            assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        }
+        if (i == 65536u) write_value(&f, RAM_BASE + RX_AVAIL, 2, 0);
+        const uint16_t index = (uint16_t)(i + 1u);
+        offer(&f, 0, index, 0);
+        offer(&f, 1, index, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        assert(used(&f, 0) == index && used(&f, 1) == index);
+        if (i & 1u) expect_event(f.ram + DATA0, 0, 0, 0);
+        else expect_event(f.ram + DATA0, 1, 30, (int32_t)i);
+        assert(f.feedback_accepted == i + 1u);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        if (i < 65536u) assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before);
+        else assert(reg(&f, 0x060) == 1 && f.irq_count == irq_before + 1);
+    }
+    assert(f.input.pending_count == 0 && f.input.events_delivered == 65538u);
+    assert(f.input.reports_queued == 32769u && f.input.status_events == 65538u);
+    assert(f.feedback_calls == 65538u);
+    set(&f, 0x064, 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before + 2);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 65538u);
+}
+
+/* A completed RX event is durable even if TX faults in the same poll.
+ * The two interrupt causes are latched and acknowledged independently. */
+static void completion_then_feedback_fault_irq(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+    memcpy(f.ram + DATA1, wire, sizeof wire);
+    offer(&f, 0, 1, 0); offer(&f, 1, 1, 0);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ERROR;
+    unsigned before = f.irq_count;
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(used(&f, 0) == 1 && used(&f, 1) == 0);
+    expect_event(f.ram + DATA0, 1, 30, 1);
+    assert(f.input.pending_count == 1 && f.feedback_calls == 1 && !f.feedback_accepted);
+    assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 3);
+    assert(f.irq_count == before + 1 && f.irq[before] == 1);
+    set(&f, 0x064, 1);
+    assert(reg(&f, 0x060) == 2 && f.irq_count == before + 1);
+    set(&f, 0x064, 2);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == before + 2 && f.irq[before+1] == 0);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+    descriptor(&f, 0, 1, RAM_BASE + DATA2, 8, 2, 0);
+    offer(&f, 0, 2, 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(used(&f, 0) == 1 && used(&f, 1) == 0 && f.feedback_calls == 1);
+    assert(f.ram[DATA2] == 0xa5 && f.input.pending_count == 1);
+    set(&f, 0x070, 0);
+    assert(!reg(&f, 0x070) && !reg(&f, 0x060) && !f.input.pending_count);
+    assert(f.input.reset_generation == 1 && f.irq_count == before + 2);
+}
+
+/* A successful receive followed by a fatal status request in one poll
+ * latches both causes. Acknowledging either one must preserve the other. */
+static void combined_interrupt_causes(void) {
+    for (unsigned first = 1; first <= 2; ++first) {
+        Fixture f; init(&f); start(&f);
+        const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+        const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+        descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+        memcpy(f.ram + DATA1, wire, sizeof wire);
+        offer(&f, 0, 1, 0); offer(&f, 1, 1, 0);
+        f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ERROR;
+        unsigned irq_before = f.irq_count;
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 0) == 1 && used(&f, 1) == 0);
+        expect_event(f.ram + DATA0, 1, 30, 1);
+        assert(f.input.pending_count == 1 && f.feedback_calls == 1);
+        assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 3);
+        assert(skr_virtio_mmio_irq_pending(&f.transport));
+        assert(f.irq_count == irq_before + 1 && f.irq[irq_before] == 1);
+        reject(&f, 0x064, 4);
+        assert(reg(&f, 0x060) == 3 && f.irq_count == irq_before + 1);
+        set(&f, 0x064, first);
+        assert(reg(&f, 0x060) == (3u ^ first));
+        assert(skr_virtio_mmio_irq_pending(&f.transport) && f.irq_count == irq_before + 1);
+        set(&f, 0x064, first);
+        assert(reg(&f, 0x060) == (3u ^ first) && f.irq_count == irq_before + 1);
+        set(&f, 0x064, 3u ^ first);
+        assert(!reg(&f, 0x060) && !skr_virtio_mmio_irq_pending(&f.transport));
+        assert(f.irq_count == irq_before + 2 && f.irq[irq_before+1] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
+        assert(reg(&f, 0x070) == (15 | 64) && f.irq_count == irq_before + 2);
+    }
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -552,6 +659,9 @@ int main(void) {
     reset_and_reconfigure();
     reset_after_feedback_fault();
     per_queue_interrupt_suppression();
+    input_ring_index_rollover();
+    completion_then_feedback_fault_irq();
+    combined_interrupt_causes();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
