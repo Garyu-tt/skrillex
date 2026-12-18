@@ -2489,9 +2489,11 @@ printf 'PASS: synthetic isolated Python checks, cleanup and evidence publication
     export REAL_SHA256SUM
     cat > "$lifecycle/hash-bin/sha256sum" <<'SH'
 #!/bin/sh
-# Only intercept the stdin hash of the already-published manifest.
-if [ "$#" -eq 0 ] && [ -f RESULT-SHA256SUMS ]; then
-    case "${FINAL_HASH_FAULT-}" in
+# Intercept the stdin hash only, with distinct pre/post-publication faults.
+if [ "$#" -eq 0 ] && [ -f build.log ] && [ -f serial.log ] && [ -f replay.log ]; then
+    fault=
+    if [ -f RESULT-SHA256SUMS ]; then fault=${FINAL_HASH_FAULT-}; else fault=${TEMP_HASH_FAULT-}; fi
+    case "$fault" in
         error) "$REAL_SHA256SUM" || exit $?; exit 9;;
         empty) cat >/dev/null; exit 0;;
         malformed) cat >/dev/null; printf 'invalid digest\n'; exit 0;;
@@ -2500,7 +2502,7 @@ if [ "$#" -eq 0 ] && [ -f RESULT-SHA256SUMS ]; then
     esac
 fi
 
-if [ -n "${FINAL_HASH_FAULT-}" ]; then exec "$REAL_SHA256SUM" "$@"; fi
+if [ -n "${FINAL_HASH_FAULT-}${TEMP_HASH_FAULT-}" ]; then exec "$REAL_SHA256SUM" "$@"; fi
 
 if [ "$#" -eq 3 ] && [ "$1" = build.log ] && [ "$2" = serial.log ] && [ "$3" = replay.log ]; then
     case "${INVALID_MANIFEST_HASH-}" in
@@ -2652,7 +2654,7 @@ SH
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
     : > "$lifecycle/empty-manifest"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest hash-missing-lf mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error stat-error-count stat-empty-count stat-multiple-count stat-extra-newline stat-missing-newline stat-malformed-count identity-malformed identity-extra-colon identity-empty-device identity-extra-newline identity-missing-newline mv-error mv-noop mv-directory mv-symlink mv-hardlink mv-replacement mv-mutation final-stat-error final-stat-empty final-stat-extra-newline final-stat-missing-newline final-stat-malformed final-identity-error final-identity-empty final-identity-malformed final-hash-error final-hash-empty final-hash-malformed final-hash-extra-lf final-hash-missing-lf cleanup-error cleanup-noop success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest hash-missing-lf temp-hash-missing-lf temp-hash-extra-lf mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error stat-error-count stat-empty-count stat-multiple-count stat-extra-newline stat-missing-newline stat-malformed-count identity-malformed identity-extra-colon identity-empty-device identity-extra-newline identity-missing-newline mv-error mv-noop mv-directory mv-symlink mv-hardlink mv-replacement mv-mutation final-stat-error final-stat-empty final-stat-extra-newline final-stat-missing-newline final-stat-malformed final-identity-error final-identity-empty final-identity-malformed final-hash-error final-hash-empty final-hash-malformed final-hash-extra-lf final-hash-missing-lf cleanup-error cleanup-noop success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2663,7 +2665,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|hash-missing-lf|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|stat-error-count|stat-empty-count|stat-multiple-count|stat-extra-newline|stat-missing-newline|stat-malformed-count|identity-malformed|identity-extra-colon|identity-empty-device|identity-extra-newline|identity-missing-newline|mv-error|mv-noop|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation|final-stat-error|final-stat-empty|final-stat-extra-newline|final-stat-missing-newline|final-stat-malformed|final-identity-error|final-identity-empty|final-identity-malformed|final-hash-error|final-hash-empty|final-hash-malformed|final-hash-extra-lf|final-hash-missing-lf|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|hash-missing-lf|temp-hash-missing-lf|temp-hash-extra-lf|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|stat-error-count|stat-empty-count|stat-multiple-count|stat-extra-newline|stat-missing-newline|stat-malformed-count|identity-malformed|identity-extra-colon|identity-empty-device|identity-extra-newline|identity-missing-newline|mv-error|mv-noop|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation|final-stat-error|final-stat-empty|final-stat-extra-newline|final-stat-missing-newline|final-stat-malformed|final-identity-error|final-identity-empty|final-identity-malformed|final-hash-error|final-hash-empty|final-hash-malformed|final-hash-extra-lf|final-hash-missing-lf|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2713,6 +2715,7 @@ SH
                 final-identity-error) export FINAL_IDENTITY_ERROR=1 PATH="$lifecycle/stat-bin:$PATH";;
                 final-identity-empty) export FINAL_IDENTITY_INVALID= PATH="$lifecycle/stat-bin:$PATH";;
                 final-identity-malformed) export FINAL_IDENTITY_INVALID=1:2:3 PATH="$lifecycle/stat-bin:$PATH";;
+                temp-hash-missing-lf|temp-hash-extra-lf) export TEMP_HASH_FAULT="${outcome#temp-hash-}" PATH="$lifecycle/hash-bin:$PATH";;
                 final-hash-error|final-hash-empty|final-hash-malformed|final-hash-extra-lf|final-hash-missing-lf) export FINAL_HASH_FAULT="${outcome#final-hash-}" PATH="$lifecycle/hash-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 mv-noop) export MANIFEST_MV_NOOP=1 PATH="$lifecycle/mv-bin:$PATH";;
@@ -2819,6 +2822,11 @@ SH
                     mktemp-directory) [ -d "$result/.RESULT-SHA256SUMS.abcd1234" ]; [ ! -L "$result/.RESULT-SHA256SUMS.abcd1234" ]; grep -Fxq 'Result manifest allocator did not return an empty regular file' "$lifecycle/stderr";;
                     mktemp-fifo) [ -p "$result/.RESULT-SHA256SUMS.abcd1234" ]; [ ! -L "$result/.RESULT-SHA256SUMS.abcd1234" ]; grep -Fxq 'Result manifest allocator did not return an empty regular file' "$lifecycle/stderr";;
                 esac;;
+            temp-hash-missing-lf|temp-hash-extra-lf)
+                [ "$rc" -eq 1 ]
+                grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+                grep -Fxq 'Result manifest digest verification failed' "$lifecycle/stderr"
+                require_absent "$result/RESULT-SHA256SUMS";;
             identity-*)
                 [ "$rc" -eq 1 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
@@ -2869,7 +2877,7 @@ SH
         esac
     done
 )
-printf 'PASS: 60 rejected synthetic replays and two successful controls\n'
+printf 'PASS: 62 rejected synthetic replays and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
