@@ -206,7 +206,60 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* The callback contract reports an initialized prefix, not the requested
+ * length. A short second span must preserve untouched bytes and complete
+ * exactly once; a newly offered request must still work normally. */
+typedef struct ShortRead {
+    const uint8_t *image;
+    unsigned calls;
+    int fail_second;
+} ShortRead;
+
+static size_t short_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    ShortRead *state = context;
+    ++state->calls;
+    if (state->fail_second && state->calls == 2) size = 17;
+    assert(offset <= 3 * SECTOR && size <= 3 * SECTOR - offset);
+    memcpy(bytes, state->image + (size_t)offset, size);
+    return size;
+}
+
+static void check_short_read_recovery(void) {
+    Fixture fixture;
+    setup(&fixture);
+    ShortRead io = {fixture.image, 0, 1};
+    assert(skr_virtio_block_init_io(&fixture.block,
+           (SkrVirtioBlockIo){.context = &io, .read = short_read}, sizeof fixture.image));
+    header(&fixture, 0, 1);
+    descriptor(&fixture, 2, DATA_A, sizeof fixture.data_a, WRITE | NEXT, 3);
+    descriptor(&fixture, 3, DATA_B, sizeof fixture.data_b, WRITE, 0);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(io.calls == 2 && fixture.queue.completed == 1);
+    assert(get(fixture.used + 2, 2) == 1 && get(fixture.used + 4, 4) == 0);
+    assert(get(fixture.used + 8, 4) == sizeof fixture.data_a + 17);
+    assert(!memcmp(fixture.data_a, fixture.image + SECTOR, sizeof fixture.data_a));
+    assert(!memcmp(fixture.data_b, fixture.image + SECTOR + sizeof fixture.data_a, 17));
+    for (size_t i = 17; i + 1 < sizeof fixture.data_b; ++i) assert(fixture.data_b[i] == 0x7d);
+    assert(fixture.data_b[sizeof fixture.data_b - 1] == 1);
+    uint8_t prior[sizeof fixture.used];
+    memcpy(prior, fixture.used, sizeof prior);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == 2);
+    assert(!memcmp(prior, fixture.used, sizeof prior));
+    io.fail_second = 0;
+    put(fixture.avail + 6, 2, 0);
+    put(fixture.avail + 2, 2, 2);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(io.calls == 4 && fixture.queue.completed == 2);
+    assert(get(fixture.used + 2, 2) == 2 && get(fixture.used + 16, 4) == 2 * SECTOR + 1);
+    assert(!memcmp(prior + 4, fixture.used + 4, 8));
+    assert(!memcmp(fixture.data_b, fixture.image + SECTOR + sizeof fixture.data_a,
+                   sizeof fixture.data_b - 1));
+    assert(fixture.data_b[sizeof fixture.data_b - 1] == 0);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == 4);
+}
+
 int main(void) {
+    check_short_read_recovery();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
