@@ -251,6 +251,12 @@ trap - 0
         echo 'Result manifest identity unavailable' >&2
         exit 1
     fi
+    # Equality of two malformed stat responses is not an inode identity.
+    case "$manifest_identity" in
+        *[!0-9:]*|:*|*:|*:*:*) echo 'Result manifest identity unavailable' >&2; exit 1;;
+        *:*) ;;
+        *) echo 'Result manifest identity unavailable' >&2; exit 1;;
+    esac
     mv -T -- "$manifest" RESULT-SHA256SUMS
     if [ -e "$manifest" ] || [ -L "$manifest" ] || [ -L RESULT-SHA256SUMS ] || [ ! -f RESULT-SHA256SUMS ]; then
         echo 'Result manifest publication did not complete' >&2
