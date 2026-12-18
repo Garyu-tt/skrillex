@@ -348,6 +348,18 @@ static void check_maximum_direct_chain(void) {
     assert(!calls && !irq && !queue.completed && get(used, 4) == 0 &&
            used[4] == 0x7d && output == 0x5a);
     uint8_t *last = desc + (N - 1) * 16;
+    /* All earlier segments are valid: a late invalid index or indirect flag
+     * must not publish a completion or call the device even at full depth. */
+    put(last + 14, 2, N);
+    assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && !queue.completed && get(used, 4) == 0 &&
+           used[4] == 0x7d && output == 0x5a);
+    put(last + 12, 2, INDIRECT);
+    assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_UNSUPPORTED);
+    assert(!calls && !irq && !queue.completed && get(used, 4) == 0 &&
+           used[4] == 0x7d && output == 0x5a);
     put(last, 8, OUTPUT_ADDRESS);
     put(last + 8, 4, 1);
     put(last + 12, 2, WRITE);
@@ -408,7 +420,42 @@ static void check_wrapped_batch_fault_repair(void) {
     assert(calls == SIZE && !interrupt && !fixture.mmio_calls);
 }
 
+/* A one-entry queue has no spare slot. A driver overrun at rollover
+ * must be rejected without consuming the valid head; repair permits progress. */
+static void check_single_entry_wrap_overrun(void) {
+    Fixture fixture;
+    setup(&fixture);
+    SkrVirtioSplitLayout layout = fixture.queue.layout;
+    layout.size = 1;
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) ==
+           SKR_VIRTIO_SPLIT_OK);
+    fixture.queue.completed = UINT16_MAX;
+    put(fixture.used + 2, 2, UINT16_MAX);
+    put(fixture.available + 2, 2, 1);
+    put(fixture.available + 4, 2, 0);
+    descriptor(&fixture, 0, UINT64_MAX, 0, 0, 0);
+    unsigned calls = 0;
+    int interrupt = 1;
+    uint8_t before[sizeof fixture.used];
+    memcpy(before, fixture.used, sizeof before);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !interrupt && fixture.queue.completed == UINT16_MAX);
+    assert(!memcmp(before, fixture.used, sizeof before));
+    put(fixture.available + 2, 2, 0);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && interrupt && fixture.queue.completed == 0);
+    assert(get(fixture.used + 2, 2) == 0 && get(fixture.used + 4, 4) == 0 &&
+           get(fixture.used + 8, 4) == 0);
+    assert(!memcmp(before + 12, fixture.used + 12, sizeof before - 12));
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !interrupt && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_single_entry_wrap_overrun();
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
