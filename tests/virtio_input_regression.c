@@ -429,6 +429,36 @@ static void reset_and_reconfigure(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
 }
 
+/* A queue fault followed by a full device reset must discard buffered input
+ * and allow a fresh driver to negotiate, without replaying the failed chain. */
+static void fault_reset_recovery(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent report[] = {{1, 42, 1}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 7, 2, 0);
+    offer(&f, 0, 1, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 2);
+    assert(f.input.pending_count == 2 && used(&f, 0) == 0);
+    set(&f, 0x070, 0);
+    assert(!reg(&f, 0x070) && !reg(&f, 0x060));
+    assert(f.input.reset_generation == 1 && !f.input.pending_count);
+    memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
+    start(&f);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    offer(&f, 0, 1, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && used(&f, 0) == 0);
+    for (unsigned i = 0; i < 8; ++i) assert(f.ram[DATA0 + i] == 0xa5);
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA0, 1, 42, 1);
+    offer(&f, 0, 2, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA0, 0, 0, 0);
+    assert(used(&f, 0) == 2 && f.input.events_delivered == 2 && !f.input.pending_count);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -437,6 +467,7 @@ int main(void) {
     feedback_retry_and_errors();
     independent_queue_progress();
     reset_and_reconfigure();
+    fault_reset_recovery();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
