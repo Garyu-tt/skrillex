@@ -288,6 +288,32 @@ static void discovery_utf8_boundaries(void) {
     }
 }
 
+/* Invalid bitmap lengths must not discard a live queued report or IO binding. */
+static void discovery_bitmap_atomicity(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(select_config(&f, 0x11, 1) == 128);
+    const SkrVirtioInput before = f.input;
+    const SkrVirtioMmio transport_before = f.transport;
+    for (unsigned i = 0; i <= SKR_VIRTIO_INPUT_EVENT_TYPES; ++i) {
+        SkrVirtioInputInfo info = f.input.info;
+        if (i == SKR_VIRTIO_INPUT_EVENT_TYPES) info.properties.size = 129;
+        else info.events[i].size = 129;
+        assert(!skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+        assert(!memcmp(&before, &f.input, sizeof before));
+        assert(!memcmp(&transport_before, &f.transport, sizeof transport_before));
+        assert(read_value(&f, MMIO_BASE + 0x187, 1) == 0x80);
+    }
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 0, 1, RAM_BASE + DATA1, 8, 2, 0);
+    offer(&f, 0, 1, 0); offer(&f, 0, 2, 1);
+    set(&f, 0x050, 0);
+    assert(used(&f, 0) == 2 && f.input.pending_count == 0);
+    expect_event(f.ram + DATA0, 1, 30, 1);
+    expect_event(f.ram + DATA1, 0, 0, 0);
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -727,6 +753,7 @@ int main(void) {
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
+    discovery_bitmap_atomicity();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
