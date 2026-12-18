@@ -114,9 +114,10 @@ esac
 [ "${#expected}" -eq 64 ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
 # Hash stdin to avoid filename-dependent escaping and preserve hash-command failure.
 [ -f "$snapshot" ] || { echo 'Checkpoint must be a regular file' >&2; exit 3; }
-actual=$(sha256sum < "$snapshot") || { echo 'Checkpoint digest could not be read' >&2; exit 3; }
-actual=${actual%% *}
-[ "$expected" = "$actual" ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
+# Append a marker only on success so command substitution retains the final LF.
+actual=$(sha256sum < "$snapshot" && printf '.') || { echo 'Checkpoint digest could not be read' >&2; exit 3; }
+[ "$actual" = "$expected  -
+." ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
 # Reserve the fresh results directory only after all input checks pass.
 # Reserve the requested leaf, not the resolved target of an existing dangling link.
 mkdir -- "$4" || { echo 'Results directory could not be reserved' >&2; exit 2; }
@@ -231,7 +232,8 @@ trap - 0
     trap 'exit 1' HUP INT TERM
     sha256sum build.log serial.log replay.log > "$manifest"
     # A successful exit alone does not establish that all three records exist.
-    if ! LC_ALL=C awk '
+    # Require all three newline-terminated records, not an unterminated last line.
+    if ! manifest_lines=$(wc -l < "$manifest") || [ "$manifest_lines" != 3 ] || ! LC_ALL=C awk '
         BEGIN { name[1]="build.log"; name[2]="serial.log"; name[3]="replay.log" }
         NR > 3 || length($0) != 66 + length(name[NR]) ||
         substr($0,1,64) ~ /[^0-9a-f]/ ||
@@ -267,6 +269,12 @@ trap - 0
         echo 'Result manifest identity unavailable' >&2
         exit 1
     fi
+    # Equality of malformed stat responses is not an inode identity.
+    case "$manifest_identity" in
+        *[!0-9:]*|:*|*:|*:*:*) echo 'Result manifest identity unavailable' >&2; exit 1;;
+        *:*) ;;
+        *) echo 'Result manifest identity unavailable' >&2; exit 1;;
+    esac
     mv -T -- "$manifest" RESULT-SHA256SUMS
     if [ -e "$manifest" ] || [ -L "$manifest" ] || [ -L RESULT-SHA256SUMS ] || [ ! -f RESULT-SHA256SUMS ]; then
         echo 'Result manifest publication did not complete' >&2
