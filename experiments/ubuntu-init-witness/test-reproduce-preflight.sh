@@ -2534,6 +2534,13 @@ SH
 #!/bin/sh
 if [ "$#" -eq 1 ] && [ "$1" = .RESULT-SHA256SUMS.XXXXXXXX ]; then
     case "${BAD_MANIFEST_TYPE-}" in
+        extra-lf|missing-lf) : > .RESULT-SHA256SUMS.abcd1234
+            if [ "$BAD_MANIFEST_TYPE" = extra-lf ]; then
+                printf '%s\n\n' .RESULT-SHA256SUMS.abcd1234
+            else
+                printf %s .RESULT-SHA256SUMS.abcd1234
+            fi
+            exit 0;;
         missing) :;;
         failed-path) printf 'foreign bytes\n' > .RESULT-SHA256SUMS.abcd1234
             printf '%s\n' .RESULT-SHA256SUMS.abcd1234
@@ -2650,7 +2657,7 @@ SH
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
     : > "$lifecycle/empty-manifest"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest hash-missing-lf mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error stat-error-count stat-empty-count stat-multiple-count stat-malformed-count identity-malformed identity-extra-colon identity-empty-device identity-extra-newline identity-missing-newline mv-error mv-noop mv-directory mv-symlink mv-hardlink mv-replacement mv-mutation final-stat-error final-stat-empty final-stat-malformed final-stat-extra-lf final-stat-missing-lf final-identity-error final-identity-empty final-identity-malformed final-hash-error final-hash-empty final-hash-malformed final-hash-extra-lf final-hash-missing-lf cleanup-error cleanup-noop success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest hash-missing-lf mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path mktemp-extra-lf mktemp-missing-lf stat-error stat-error-count stat-empty-count stat-multiple-count stat-malformed-count identity-malformed identity-extra-colon identity-empty-device identity-extra-newline identity-missing-newline mv-error mv-noop mv-directory mv-symlink mv-hardlink mv-replacement mv-mutation final-stat-error final-stat-empty final-stat-malformed final-stat-extra-lf final-stat-missing-lf final-identity-error final-identity-empty final-identity-malformed final-hash-error final-hash-empty final-hash-malformed final-hash-extra-lf final-hash-missing-lf cleanup-error cleanup-noop success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2661,7 +2668,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|hash-missing-lf|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|stat-error-count|stat-empty-count|stat-multiple-count|stat-malformed-count|identity-malformed|identity-extra-colon|identity-empty-device|identity-extra-newline|identity-missing-newline|mv-error|mv-noop|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation|final-stat-error|final-stat-empty|final-stat-malformed|final-stat-extra-lf|final-stat-missing-lf|final-identity-error|final-identity-empty|final-identity-malformed|final-hash-error|final-hash-empty|final-hash-malformed|final-hash-extra-lf|final-hash-missing-lf|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|hash-missing-lf|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|mktemp-extra-lf|mktemp-missing-lf|stat-error|stat-error-count|stat-empty-count|stat-multiple-count|stat-malformed-count|identity-malformed|identity-extra-colon|identity-empty-device|identity-extra-newline|identity-missing-newline|mv-error|mv-noop|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation|final-stat-error|final-stat-empty|final-stat-malformed|final-stat-extra-lf|final-stat-missing-lf|final-identity-error|final-identity-empty|final-identity-malformed|final-hash-error|final-hash-empty|final-hash-malformed|final-hash-extra-lf|final-hash-missing-lf|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2690,7 +2697,7 @@ SH
                 mktemp-error) export PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-foreign) export FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-suffix) export BAD_MANIFEST_SUFFIX=1 PATH="$lifecycle/mktemp-bin:$PATH";;
-                mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path) export BAD_MANIFEST_TYPE="${outcome#mktemp-}" FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" EMPTY_MANIFEST_PATH="$lifecycle/empty-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
+                mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|mktemp-extra-lf|mktemp-missing-lf) export BAD_MANIFEST_TYPE="${outcome#mktemp-}" FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" EMPTY_MANIFEST_PATH="$lifecycle/empty-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 stat-error) export PATH="$lifecycle/stat-bin:$PATH";;
                 stat-error-count) export STAT_FALSE_SUCCESS=1 PATH="$lifecycle/stat-bin:$PATH";;
                 stat-empty-count) export STAT_INVALID_COUNT='' PATH="$lifecycle/stat-bin:$PATH";;
@@ -2732,7 +2739,7 @@ SH
                 continue
             fi
             case "$outcome:$temp_manifest" in
-                mktemp-nonempty:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-symlink:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-hardlink:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-directory:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-fifo:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-failed-path:"$result/.RESULT-SHA256SUMS.abcd1234") continue;;
+                mktemp-nonempty:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-symlink:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-hardlink:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-directory:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-fifo:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-failed-path:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-extra-lf:"$result/.RESULT-SHA256SUMS.abcd1234"|mktemp-missing-lf:"$result/.RESULT-SHA256SUMS.abcd1234") continue;;
             esac
             require_absent "$temp_manifest"
         done
@@ -2795,6 +2802,11 @@ SH
                 [ "$#" -eq 1 ]
                 require_manifest_file "$1"
                 [ ! -s "$1" ];;
+            mktemp-extra-lf|mktemp-missing-lf)
+                [ "$rc" -eq 1 ]
+                require_manifest_file "$result/.RESULT-SHA256SUMS.abcd1234"
+                [ ! -s "$result/.RESULT-SHA256SUMS.abcd1234" ]
+                grep -Fxq 'Result manifest allocator returned an invalid path' "$lifecycle/stderr";;
             mktemp-missing)
                 [ "$rc" -eq 1 ]
                 require_absent "$result/.RESULT-SHA256SUMS.abcd1234"
@@ -2865,7 +2877,7 @@ SH
         esac
     done
 )
-printf 'PASS: 58 rejected synthetic replays and two successful controls\n'
+printf 'PASS: 60 rejected synthetic replays and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
@@ -2964,12 +2976,12 @@ printf 'PASS: 58 rejected synthetic replays and two successful controls\n'
     cp "$source/replay-fixture.sh" "$source/replay-alias/linux-replay"
     # A stat failure must not be trusted even when stdout contains the expected count.
     mkdir "$lifecycle/stat-bin"
-    printf '%s\n' '#!/bin/sh' 'printf "%s\n" "${ARTIFACT_LINK_COUNT-1}"' 'exit "${ARTIFACT_STAT_RC-9}"' > "$lifecycle/stat-bin/stat"
+    printf '%s\n' '#!/bin/sh' 'case "${ARTIFACT_LINK_FRAME-}" in missing) printf 1;; extra) printf "1\n\n";; *) printf "%s\n" "${ARTIFACT_LINK_COUNT-1}";; esac' 'exit "${ARTIFACT_STAT_RC-9}"' > "$lifecycle/stat-bin/stat"
     chmod +x "$lifecycle/stat-bin/stat"
-    for artifact in missing nonexec directory fifo missing-interpreter dangling linked-executable hardlinked-executable empty-executable stat-error stat-empty stat-multiple stat-malformed directory-alias recovery; do
+    for artifact in missing nonexec directory fifo missing-interpreter dangling linked-executable hardlinked-executable empty-executable stat-error stat-empty stat-multiple stat-malformed stat-extra-lf stat-missing-lf directory-alias recovery; do
         printf '%s\n\t%s\n' '$(BUILD_DIR)/linux-replay:' '@echo SYNTHETIC_ARTIFACT_BUILD' > "$source/Makefile"
         case "$artifact" in
-            nonexec|stat-error|stat-empty|stat-multiple|stat-malformed|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
+            nonexec|stat-error|stat-empty|stat-multiple|stat-malformed|stat-extra-lf|stat-missing-lf|recovery) printf '\t%s\n' '@cp replay-fixture.sh "$@"' '@chmod 0644 "$@"' >> "$source/Makefile";;
             directory) printf '\t%s\n' '@mkdir "$@"' >> "$source/Makefile";;
             fifo) printf '\t%s\n' '@mkfifo "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
             empty-executable) printf '\t%s\n' '@touch "$@"' '@chmod +x "$@"' >> "$source/Makefile";;
@@ -3005,6 +3017,8 @@ printf 'PASS: 58 rejected synthetic replays and two successful controls\n'
                 stat-empty) export ARTIFACT_LINK_COUNT='' ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
                 stat-multiple) export ARTIFACT_LINK_COUNT=2 ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
                 stat-malformed) export ARTIFACT_LINK_COUNT=1x ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
+                stat-extra-lf) export ARTIFACT_LINK_FRAME=extra ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
+                stat-missing-lf) export ARTIFACT_LINK_FRAME=missing ARTIFACT_STAT_RC=0 PATH="$lifecycle/stat-bin:$PATH";;
             esac
             sh "$lifecycle/reproduce.sh" "$source" "$guest" "$lifecycle/snapshot" "$result"
         ) > "$lifecycle/stdout" 2> "$lifecycle/stderr" || rc=$?
@@ -3047,4 +3061,4 @@ printf 'PASS: 58 rejected synthetic replays and two successful controls\n'
         esac
     done
 )
-printf 'PASS: thirteen build-error refusals, fourteen unusable artifact refusals and seven successful synthetic controls\n'
+printf 'PASS: thirteen build-error refusals, sixteen unusable artifact refusals and seven successful synthetic controls\n'

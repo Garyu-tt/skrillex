@@ -185,7 +185,8 @@ if [ ! -f "$build_path/linux-replay" ] || [ ! -x "$build_path/linux-replay" ] ||
 fi
 # A regular artifact must not share its inode with a pre-existing file.
 if [ -f "$build_path/linux-replay" ]; then
-    if ! links=$(stat -c %h -- "$build_path/linux-replay") || [ "$links" != 1 ]; then
+    if ! links=$(stat -c %h -- "$build_path/linux-replay" && printf .) || [ "$links" != '1
+.' ]; then
         : > "$out/serial.log"
         echo 'Replay build artifact must have exactly one hard link' > "$out/replay.log"
         exit 1
@@ -211,7 +212,14 @@ trap - 0
 # leave a partial file under the success-evidence name.
 (
     cd "$out"
-    manifest=$(mktemp .RESULT-SHA256SUMS.XXXXXXXX)
+    manifest_record=$(mktemp .RESULT-SHA256SUMS.XXXXXXXX && printf .)
+    # Preserve exact allocator framing; do not normalize a malformed path.
+    manifest_suffix='
+.'
+    case "$manifest_record" in
+        *"$manifest_suffix") manifest=${manifest_record%"$manifest_suffix"};;
+        *) echo 'Result manifest allocator returned an invalid path' >&2; exit 1;;
+    esac
     # Never redirect output or arm cleanup on an unrelated allocator result.
     case "$manifest" in
         .RESULT-SHA256SUMS.????????) ;;
