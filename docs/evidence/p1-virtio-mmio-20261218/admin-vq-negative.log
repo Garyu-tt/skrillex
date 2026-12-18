@@ -1,0 +1,1 @@
+virtio-mmio-admin-vq-negative: tests/virtio_mmio_endpoint_regression.c:132: check_endpoint_validation: Assertion `skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT' failed.

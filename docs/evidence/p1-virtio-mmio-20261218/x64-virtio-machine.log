@@ -1,0 +1,3 @@
+AMD64 guest -> USIR -> VirtIO-MMIO sector and IRQ: PASS
+AMD64 paged guest -> USIR -> VirtIO-MMIO sector and xAPIC IRQ/EOI: PASS
+AMD64 system -> USIR -> VirtIO-MMIO -> xAPIC/IDT/IRETQ: PASS
