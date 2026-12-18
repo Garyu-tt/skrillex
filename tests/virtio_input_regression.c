@@ -750,7 +750,45 @@ static void partial_status_batch_retry(void) {
     }
 }
 
+/* Invalid discovery replacement must leave a live input endpoint and both
+ * outstanding queues usable, not just preserve an idle discovery snapshot. */
+static void reject_active_discovery_replacement(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent report[] = {{1, 30, -7}, {0, 0, 0}};
+    const uint8_t status[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+    memcpy(f.ram + DATA1, status, sizeof status);
+    offer(&f, 0, 1, 0); offer(&f, 1, 1, 0);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA0, 1, 30, -7);
+    assert(used(&f, 0) == 1 && used(&f, 1) == 0);
+    assert(f.feedback_calls == 1 && !f.feedback_accepted && f.input.pending_count == 1);
+    assert(select_config(&f, 0x11, 3) == 8);
+    SkrVirtioInput before = f.input;
+    unsigned irq_before = f.irq_count;
+    uint8_t ram_before[sizeof f.ram]; memcpy(ram_before, f.ram, sizeof ram_before);
+    SkrVirtioInputInfo invalid = f.input.info;
+    invalid.events[SKR_VIRTIO_INPUT_EVENT_TYPES - 1].size = 129;
+    assert(!skr_virtio_input_init(&f.input, &invalid, (SkrVirtioInputIo){0}));
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(!memcmp(ram_before, f.ram, sizeof ram_before));
+    assert(f.irq_count == irq_before && reg(&f, 0x060) == 1 && reg(&f, 0x070) == 15);
+    assert(read_value(&f, MMIO_BASE + 0x100, 2) == 0x0311);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+    offer(&f, 0, 2, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    expect_event(f.ram + DATA0, 0, 0, 0);
+    assert(used(&f, 0) == 2 && used(&f, 1) == 1);
+    assert(f.feedback_calls == 2 && f.feedback_accepted == 1 && f.feedback.code == 2);
+    assert(!f.input.pending_count && f.input.events_delivered == 2 && f.input.status_events == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+}
+
 int main(void) {
+    reject_active_discovery_replacement();
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
