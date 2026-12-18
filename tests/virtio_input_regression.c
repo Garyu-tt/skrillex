@@ -576,6 +576,28 @@ static void partial_batch_fault_preserves_completion(void) {
         assert(skr_virtio_mmio_poll(&f.transport) == 0);
         assert(used(&f, 0) == 1 && used(&f, 1) == 0 && f.feedback_calls == 0);
         assert(reg(&f, 0x060) == 0 && f.irq_count == 3);
+        /* Reset after the partially completed batch: the undelivered SYN
+         * and unconsumed status descriptor must not cross generations. */
+        set(&f, 0x070, 0);
+        assert(f.input.reset_generation == 1 && f.input.pending_count == 0);
+        assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0);
+        memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
+        start(&f);
+        descriptor(&f, 0, 0, RAM_BASE + DATA2, 8, 2, 0);
+        offer(&f, 0, 1, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(used(&f, 0) == 0 && used(&f, 1) == 0 && f.feedback_calls == 0);
+        for (unsigned i = 0; i < 8; ++i) assert(f.ram[DATA2 + i] == 0xa5);
+        const SkrVirtioInputEvent fresh[] = {{1, 31, 1}, {0, 0, 0}};
+        assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        expect_event(f.ram + DATA2, 1, 31, 1);
+        offer(&f, 0, 2, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        expect_event(f.ram + DATA2, 0, 0, 0);
+        assert(used(&f, 0) == 2 && f.input.pending_count == 0);
+        assert(f.input.events_delivered == 3 && f.feedback_calls == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
     }
 }
 
