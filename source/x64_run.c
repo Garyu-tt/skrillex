@@ -190,6 +190,7 @@ typedef struct SystemCpu {
     unsigned supervisor_data_segments;
     uint64_t cr2;
     uint64_t page_fault_return_rsp;
+    size_t last_page_fault_retirement;
     size_t last_divide_error_retirement;
     size_t last_msr_fault_retirement;
     unsigned page_fault_active;
@@ -616,7 +617,11 @@ static SkrX64RunStatus poll_interrupt(const AddressSpace *space, SystemCpu *cpu,
 static SkrX64RunStatus deliver_page_fault(const AddressSpace *space, SystemCpu *cpu,
                                           SkrBlockCache *cache, SkrX64RunResult *result) {
     cpu->cr2 = result->mmu.linear_address;
-    if (cpu->page_fault_active) return SKR_X64_RUN_PAGE_FAULT;
+    /* An entered handler may fault later or schedule another kernel context.
+     * Bound only repeated delivery without guest instruction progress; the
+     * outstanding frame address is not an architectural #PF disable bit. */
+    if (cpu->last_page_fault_retirement == result->instructions)
+        return SKR_X64_RUN_PAGE_FAULT;
 
     SkrX64InterruptState arch = interrupt_state(result, cpu);
     result->interrupt_vector = SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR;
@@ -628,6 +633,7 @@ static SkrX64RunStatus deliver_page_fault(const AddressSpace *space, SystemCpu *
 
     cpu->page_fault_active = 1;
     cpu->page_fault_return_rsp = arch.rsp + sizeof(uint64_t);
+    cpu->last_page_fault_retirement = result->instructions;
     commit_interrupt(&arch, cpu, cache, result);
     result->stop_opcode = 0;
     result->ir_status = USIR_STATUS_OK;
@@ -3575,6 +3581,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                16 * sizeof result->machine.registers[0]);
     result->machine.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
     SystemCpu cpu = {.last_divide_error_retirement = SIZE_MAX,
+                     .last_page_fault_retirement = SIZE_MAX,
                      .last_msr_fault_retirement = SIZE_MAX};
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     cpu.last_fp_fault_retirement = SIZE_MAX;
@@ -3614,6 +3621,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         cpu.cr2 = space->state->cr2;
         cpu.page_fault_return_rsp = space->state->page_fault_return_rsp;
         cpu.page_fault_active = space->state->page_fault_active;
+        if (space->state->page_fault_no_progress)
+            cpu.last_page_fault_retirement = 0;
         cpu.interrupt_enabled =
             (space->state->rflags & SKR_X64_INTERRUPT_RFLAGS_IF) != 0;
         cpu.resume_flag = (space->state->rflags & SKR_X64_INTERRUPT_RFLAGS_RF) != 0;
@@ -4099,6 +4108,9 @@ finish:
         space->state->cr2 = cpu.cr2;
         space->state->page_fault_return_rsp = cpu.page_fault_return_rsp;
         space->state->page_fault_active = cpu.page_fault_active;
+        space->state->page_fault_no_progress = cpu.page_fault_active &&
+            cpu.last_page_fault_retirement != SIZE_MAX &&
+            cpu.last_page_fault_retirement == result->instructions;
         space->state->cr3 = space->paging->cr3;
         space->state->cr3_loaded = 1;
         space->state->cr4 = skr_x64_mmu_read_cr4(space->paging);
@@ -4243,6 +4255,8 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
         (state->defined_flags & ~SKR_X64_SYSTEM_DEFINED_FLAGS) ||
         (state->supervisor_data_segments & ~(unsigned)X64_DATA_SEGMENT_MASK) ||
         state->idtr_loaded > 1 || state->cr3_loaded > 1 || state->page_fault_active > 1 ||
+        state->page_fault_no_progress > 1 ||
+        (state->page_fault_no_progress && !state->page_fault_active) ||
         state->gdtr_loaded > 1 || system->idt.gdtr_loaded > 1 || state->segments_loaded > 1 ||
         (state->gdtr_loaded && !canonical_span(state->gdtr_base, 1)) ||
         (!state->gdtr_loaded && system->idt.gdtr_loaded &&

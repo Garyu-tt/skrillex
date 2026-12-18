@@ -1,0 +1,41 @@
+{
+  "schema": 1,
+  "base": "d593b58",
+  "scope": "Dependent report-field addition only; no CPU or RNG gate changes.",
+  "sources": [
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/skrillex-final-fault-diagnostics/tools/linux/replay_fault_report.h",
+      "bytes": 3994,
+      "sha256": "47bde66491f67372bef36f6df21e6eeb35f0ddce61403da59a5c6a5e5c8df559"
+    },
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/skrillex-final-fault-diagnostics/tests/linux_replay_fault_report.c",
+      "bytes": 6521,
+      "sha256": "2acfc131ad51cc9593f3f6270854be6d1bb9968a3e3a1d2946c508ea836317ce"
+    },
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/skrillex-final-fault-diagnostics/tests/linux_replay_rng_seed_cli.py",
+      "bytes": 6837,
+      "sha256": "bd48c39e73c2747bfe96e7ed7c7a43dcca6f1cbd8bca5a9c9a111141d4570880"
+    }
+  ],
+  "logs": [
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/final-fault-validation/progress-field-build.log",
+      "bytes": 347,
+      "sha256": "5af323885c55f30ba100c1cf230c8480b5ca3dd3dacc5d97d1214dc920ac58a4"
+    },
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/final-fault-validation/progress-field-result.log",
+      "bytes": 84,
+      "sha256": "0b799fdefcee5709e4e315cd91613a0bd0d9e6e07c2ff025bbbaf065ab2b26bc"
+    }
+  ],
+  "marker": "Captured replay fault state, independent delivery record and status filtering: PASS",
+  "run": "host linux-replay-fault-report only",
+  "not_rerun": [
+    "CLI",
+    "AArch64",
+    "physical"
+  ]
+}

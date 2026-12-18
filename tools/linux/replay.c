@@ -806,8 +806,12 @@ int main(int argc, char **argv) {
         const SkrX64MmuConfig initial_paging = replay_paging(profile16);
         replay_report_code_fingerprint(stderr, status, &machine, &initial_paging, &state);
     }
-    if (!accounting_fault && !rng_seed_host) {
+    /* Explicit final-fault context remains useful with host entropy enabled.
+     * It captures control/stack state only; the general register/operand dump
+     * below keeps its existing entropy gate. No per-step logging is added. */
+    if (!accounting_fault && (!rng_seed_host || code_fingerprint))
         replay_report_fault(stderr, status, &state, &result);
+    if (!accounting_fault && !rng_seed_host) {
         /* Final architectural registers distinguish reachable libc branches
            without another physical boot solely to recover an argument. */
         static const char *const names[16] = {

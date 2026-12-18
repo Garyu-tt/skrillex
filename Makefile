@@ -1543,3 +1543,4 @@ $(BUILD_DIR)/aarch64/x64-mmx-shift-multiply-sse: tests/x64_mmx_shift_multiply_re
 include tools/build/x87_arithmetic.mk
 include tools/build/stock_cpu_init.mk
 include tools/build/clock_qualification.mk
+include tools/build/pf_continuation.mk

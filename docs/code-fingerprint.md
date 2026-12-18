@@ -1,10 +1,11 @@
-# Opt-in executable-code fingerprint after an unsupported instruction
+# Explicit final code and fault diagnostics
 
-`--code-fingerprint` adds one diagnostic line after an unsupported guest
-instruction, including when `--rng-seed-host` suppresses sensitive diagnostics.
-It hashes a bounded executable-code window so a later investigation can compare
-the stop with unchanged ELF files. It does not print raw code, operand memory,
-GPRs, XMMs, flags or seed bytes, and does not change the default output policy.
+`--code-fingerprint` adds a final executable-code fingerprint after an unsupported
+guest instruction, page fault, interrupt/segment fault, or memory fault,
+including with `--rng-seed-host`. Unsupported-instruction output remains hash-only.
+For the three fault statuses, the explicit option also prints the same bounded
+code bytes and captured control/stack state described below. It never reads
+operand memory or enables the general GPR/XMM dump, and adds no per-step output.
 
 Add the option to a new bounded hosted invocation:
 
@@ -22,8 +23,10 @@ guest-code-fingerprint version=1 rip=0000000001000231 window=15 length=15 comple
 The digest covers `49 0f 0b` followed by twelve zero bytes in that synthetic code
 window. It is not a digest of the seed or operand data. The ordinary stop line
 still supplies the already available first opcode byte and retirement count.
-Without the new option, the before/after control's stdout and stderr are
-byte-identical to frozen source `5f00a9f37cb681d0f84579ee10dc63b781b581ca`.
+The original unsupported-stop qualification found stdout/stderr byte-identical
+without the option against frozen source
+`5f00a9f37cb681d0f84579ee10dc63b781b581ca`. The later fault-context extension is
+qualified separately; its ordinary fault report additionally includes RBP.
 
 ## Exact window and failure behavior
 
@@ -44,11 +47,35 @@ were available. A shorter nonempty prefix has its own SHA256 and `complete=0`.
 If the first byte is unavailable, the report has `length=0 complete=0
 sha256=unavailable`; it does not offer a misleading empty-input digest.
 
-The helper reads no operand registers or operand buffers. It cannot change the
+The code probe reads no operand registers or operand buffers. It cannot change the
 original run result, MMU fault record, architectural state, RAM or device state.
-Accounting faults and all stop statuses other than unsupported instruction
-produce no fingerprint. Duplicate/value-bearing flags are refused. The frozen
+Accounting faults and stop statuses outside the four listed above produce no
+fingerprint. Duplicate/value-bearing flags are refused. The frozen
 host-measure runner also refuses this extra diagnostic option.
+
+## Bounded final-fault context
+
+For page, interrupt/segment and memory faults, `fault-code version=1` prints
+`rip`, `window=15`, actual `length`, `complete`, and the executable prefix as
+`bytes=`. A missing first byte produces `bytes=unavailable`. This is actual
+guest RAM after execution; boot alternatives and relocations may differ from
+the original file. No stack, operand, or general RAM window is read.
+
+The existing six-line `fault-*` report accompanies this explicit request even
+when host RNG suppresses general register diagnostics. It records CS/SS, RIP,
+RSP/RBP, RFLAGS, the private PF-active and PF-no-progress flags and saved return-frame address,
+CR2/CR3/CR4 and loaded-control flags, MMU error/location, IDTR/GDTR/TR, the raw
+last interrupt-delivery result, and final-slice exception/interrupt/return
+counters. Those counters are not whole-run totals. An active-PF refusal may
+leave an earlier interrupt result intact, so it is labelled raw-last-interrupt
+rather than presented as an attempted delivery of the current fault.
+
+The two code lines plus six captured-state lines occur only at the final stop.
+Without `--code-fingerprint`, host-RNG runs retain their previous suppression.
+No new guest execution, interrupt, clock sample, MMIO operation, or A/D update
+is performed to obtain this report. S33 lacked these fields because it stopped
+on a page fault with host RNG enabled; its old state cannot be reconstructed
+retroactively by this change.
 
 ## Matching an original ELF
 
@@ -85,9 +112,9 @@ pages at nonadjacent physical frames, unavailable/NX/supervisor/MMIO/unmapped
 second pages, first-byte unavailability, final control-state overrides, current
 unsupported CR4 rejection, CPL, noncanonical boundaries, 64-bit overflow,
 unchanged bytes beyond the window, status filtering and complete state/RAM/table
-immutability. The CLI test keeps host-seed redaction enabled in both RAM layouts
-and checks that only unsupported stops receive the optional line. The final
-native x86 control's only output difference is that one line. AArch64 unit and
+immutability. The original CLI qualification kept host-seed redaction enabled
+in both RAM layouts and checked unsupported-stop output. Its final native x86
+control's only output difference was that one line. Original AArch64 unit and
 ASan/UBSan controls also pass; leak detection was disabled because of the known
 host ptrace limitation, so no leak-freedom claim is made.
 
@@ -96,3 +123,12 @@ Receipts and outputs are in
 The currently running stock Ubuntu software-capture experiment remains on its
 separate frozen `5f00a9f` binary. Do not restart or replace that active process to
 attach this option. Use it in the next newly frozen replay after integration.
+
+The final-fault extension reuses the same unit and CLI gates. It adds the exact
+original `__put_user_8` window from the S33 stop, readable/truncated/unavailable
+fault windows, all three fault statuses, RBP field distinction, and a real
+synthetic guest store into an absent PML4 range in both RAM layouts. The guest
+holds public test entropy in RAX/RCX/RSI while fault context is requested; those
+values remain absent from the output. See
+[`evidence/p1-final-fault-diagnostics-20261218/HANDOFF.md`](evidence/p1-final-fault-diagnostics-20261218/HANDOFF.md)
+for this extension's precise validation scope.

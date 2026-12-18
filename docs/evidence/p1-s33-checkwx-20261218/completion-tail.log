@@ -1,0 +1,6 @@
+[  172.574097]  kernel_init+0x68/0x200
+[  172.575652]  ret_from_fork+0x47/0x70
+[  172.577324]  ? __pfx_kernel_init+0x10/0x10
+[  172.578962]  ret_from_fork_asm+0x1b/0x30
+[  172.581237]  </TASK>
+[  194.317269] x86/mm: Checked W+X mappings: passed, no W+X pages found.

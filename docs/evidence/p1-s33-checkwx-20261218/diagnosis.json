@@ -1,0 +1,202 @@
+{
+  "schema": 1,
+  "finding": "Finite standard ESPFIX alias scan; original kernel subsequently completed kernel-page-table W+X validation. No evidence of an infinite page-table loop.",
+  "scope": "Read-only saved serial and sealed original kernel. No current-RAM dump, guest patch, restart, disabling DEBUG_WX, or runtime modification.",
+  "runtime": {
+    "name": "S33 native04",
+    "source_commit": "b3a033fa20ade974e2ad7276a0cd155670b989cc",
+    "source_tree": "bb04096c8d3f56e8f28767d70463ab4d6754a1c3",
+    "runner_sha256": "81d08ef45a43aba9d2c20e71626cb4060091c4a6a5186d9759ac7615e1a3a25d"
+  },
+  "kernel": {
+    "release": "6.8.0-151-generic #151-Ubuntu",
+    "bzimage_sha256": "fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be",
+    "config_sha256": "2a95703373dff24b38861577b0cd79869e2fd7470ed532dca4ec34b37a7701b4",
+    "source_files": [
+      {
+        "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-graphics-audit-01/kernel-symbols-01/System.map-6.8.0-151-generic",
+        "bytes": 9161619,
+        "sha256": "7b739b3017a687a719ae89ad5d43974d97e5d99fedaf0ed85015faa66eb54b50"
+      },
+      {
+        "path": "/srv/mirbi/memory/projects/p1-a6a743/stock-elf64-loader-01/vmlinux.original.elf",
+        "bytes": 66692624,
+        "sha256": "f883f62f6ac4bc06f4e295f74f16fccf10eece84c249aee772b4297a70ddf390"
+      }
+    ],
+    "config": {
+      "CONFIG_X86_ESPFIX64": "y",
+      "CONFIG_DEBUG_WX": "y",
+      "CONFIG_PREEMPT_VOLUNTARY": "y",
+      "CONFIG_PREEMPT_DYNAMIC": "y",
+      "CONFIG_SOFTLOCKUP_DETECTOR": "y",
+      "CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC": "not set"
+    },
+    "input_binding": "../p1-kernel-inflate-symbols-20261218/binding.json"
+  },
+  "watchdog": {
+    "saved_serial": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-s33-stage-bbd0941-01/observations/20261218T222702.996664Z/serial.log",
+    "retrieval": "last 90 lines only, LF normalized",
+    "snapshot_utc": "2026-12-18T22:27:02.996664Z",
+    "sample_retired": "1726285022",
+    "guest_watchdog_seconds": "172.513249",
+    "report": "soft lockup - CPU#0 stuck for 26s! [swapper/0:1]",
+    "guest_rip": "effective_prot+0x79/0xa0",
+    "sample_rip": {
+      "address": "0xffffffff810e6023",
+      "symbol": "note_page",
+      "offset": "0x313",
+      "next_symbol": "__pfx_note_page_flush"
+    },
+    "registers": {
+      "CR3": "0x363c000",
+      "RBX": "0x8000000004872121",
+      "R13": "0xffffff2059067000",
+      "R14": "0xffffff2059067000",
+      "R15": "0xffff888004871338"
+    },
+    "call_chain": [
+      "effective_prot",
+      "ptdump_pte_entry",
+      "walk_pte_range",
+      "walk_pmd_range.isra.0",
+      "walk_pud_range.isra.0",
+      "walk_p4d_range",
+      "walk_pgd_range",
+      "walk_page_range_debug",
+      "ptdump_walk_pgd",
+      "ptdump_walk_pgd_level_core",
+      "ptdump_walk_pgd_level_checkwx",
+      "mark_rodata_ro",
+      "kernel_init"
+    ]
+  },
+  "espfix": {
+    "virtual_region_start": "0xffffff0000000000",
+    "virtual_region_end_inclusive": "0xffffff7fffffffff",
+    "stripe_start": "0xffffff2000000000",
+    "stripe_end_exclusive": "0xffffff2100000000",
+    "PTE_STRIDE": 16,
+    "PTE_CLONES": 32,
+    "PMD_CLONES": 512,
+    "PUD_CLONES": 4,
+    "present_aliases_per_stack_page": 65536,
+    "leaf_callbacks_per_stripe": 1048576,
+    "PGD_index": 510,
+    "PUD_index": 129,
+    "PMD_index": 200,
+    "PTE_index": 103,
+    "leaf_slots_before_cursor": 364647,
+    "fraction_through_stripe": 0.34775447845458984,
+    "PTE_byte_offset": "0x338",
+    "PTE_physical_pointer": "0x4871338",
+    "PTE_page": "0x4871000",
+    "stack_physical_page": "0x4872000",
+    "leaf_template": "0x8000000000000121",
+    "leaf_flags": [
+      "NX",
+      "read-only",
+      "global",
+      "accessed",
+      "present"
+    ],
+    "init_top_pgt_virtual": "0xffffffff8363c000",
+    "init_top_pgt_physical": "0x363c000"
+  },
+  "exact_elf_checks": {
+    "espfix_PUD_loop": "32 bytes / 8-byte step = 4 cloned entries",
+    "espfix_PMD_loop": "4096 bytes, two stores per 16-byte step = 512 cloned entries",
+    "espfix_PTE_loop": "4096 bytes, stores at 0 and 0x80 per 0x100 step = 32 clones",
+    "pagewalk": "walk_pte_range at ffffffff8144b790 increments address by 0x1000 and pointer by 8; finite unsigned comparison to end minus 0x1000",
+    "callback": "ptdump_pte_entry saves RSI address in R13 and loads the leaf into RBX; effective_prot call returns at ffffffff814f4c9c (+0x3c)",
+    "epilogue": "effective_prot restores caller registers and clears RAX/RDX/RSI/RDI; zero epilogue registers are expected",
+    "runtime_patch_limit": "Original ELF has jump to __x86_return_thunk at effective_prot+0x79; serial code shows boot-patched RET/INT3. Original windows are not claimed as current RAM bytes."
+  },
+  "completion": {
+    "saved_serial": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-s33-stage-bbd0941-01/observations/20261218T223158.531916Z/serial.log",
+    "retrieval": "last 6 lines only, LF normalized",
+    "snapshot_utc": "2026-12-18T22:31:58.531916Z",
+    "serial": "[  194.317269] x86/mm: Checked W+X mappings: passed, no W+X pages found.",
+    "sample_retired": "1886520542",
+    "sample_calls": 237382,
+    "sample_elapsed_seconds": "3819.446327501",
+    "sample_rip": {
+      "address": "0xffffffff810e0036",
+      "symbol": "static_protections",
+      "offset": "0x6",
+      "next_symbol": "__pfx___split_large_page"
+    },
+    "terminal_exit_or_frame_claimed": false
+  },
+  "observed_intervals": {
+    "snapshot_wall_seconds": "295.535252",
+    "snapshot_retired_delta": "160235520",
+    "watchdog_to_pass_guest_seconds": "21.804020",
+    "rodata_gap_to_pass_guest_seconds": "46.891901",
+    "qualification": "Saved observation and serial intervals, not precise checkwx entry/exit cycle accounting or a prediction of remaining boot time."
+  },
+  "primary_explanatory_sources": [
+    {
+      "path": "arch/x86/kernel/espfix_64.c",
+      "sha256": "042c7ac9dc5193dd594b3fc56e6234bb484915e3c77388e107d467a7e15641ff",
+      "lines": "88-91, 162-186",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/arch/x86/kernel/espfix_64.c"
+    },
+    {
+      "path": "arch/x86/mm/dump_pagetables.c",
+      "sha256": "48b5cddb66f94faef8fa8efaadec8bda07d780801cb21ddbc12e268fdbec8258",
+      "lines": "367-443",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/arch/x86/mm/dump_pagetables.c"
+    },
+    {
+      "path": "mm/ptdump.c",
+      "sha256": "fadace359446601f8d15154ea6f7f1f4abc2bb53d6030a77904628de5a3f80cb",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/mm/ptdump.c"
+    },
+    {
+      "path": "mm/pagewalk.c",
+      "sha256": "c9395b383d831508822bb7299fba2a4880a649b6773878295cff638daf63459a",
+      "lines": "23-39, 116-298",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/mm/pagewalk.c"
+    },
+    {
+      "path": "Documentation/arch/x86/x86_64/mm.rst",
+      "sha256": "2bd852d0e6ec04d89ce17c5004eecad350d332d39ff893041cd3fea2e10446d0",
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/Documentation/arch/x86/x86_64/mm.rst"
+    }
+  ],
+  "source_qualification": "Upstream v6.8 explains the mapping and walk. Exact Ubuntu confirmation uses sealed ELF byte ranges, its System.map, config, and actual serial. No claim that Ubuntu source is identical to upstream v6.8.",
+  "excerpt_seals": [
+    {
+      "path": "first-watchdog-tail.log",
+      "bytes": 5848,
+      "lines": 90,
+      "sha256": "77852eaf90618c31f42fe85dd96bbbc46c23534ba3bf62a06181f92de7083746"
+    },
+    {
+      "path": "completion-tail.log",
+      "bytes": 266,
+      "lines": 6,
+      "sha256": "f7da101f7397fb65a151ebd89536cbe27b18a90ae497c33d17969dab755930df"
+    }
+  ],
+  "later_milestones_reported_by_root": {
+    "provenance": "Root bounded read of actual S33 full serial; root functions store s33_virtio_serial_read. Not independently reread by this lane.",
+    "virtio_blk_queue_guest_seconds": "111.645671",
+    "virtio_blk_capacity_guest_seconds": "111.664758",
+    "device": "vda",
+    "blocks": 6291456,
+    "block_bytes": 512,
+    "capacity_bytes": 3221225472,
+    "queue_counts": {
+      "default": 1,
+      "read": 0,
+      "poll": 0
+    },
+    "userspace_page_table_check_guest_seconds": "194.824138",
+    "snapshot_utc": "2026-12-18T22:34:38Z",
+    "sample_retired": "1974650078",
+    "sample_rip": "0xffffffff810e53de",
+    "root_mount_or_DRM_claimed": false
+  }
+}

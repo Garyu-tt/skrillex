@@ -11,7 +11,7 @@ import tempfile
 from linux_replay_cli import image
 
 
-def seed_image(*, supported=True, stopped=False):
+def seed_image(*, supported=True, stopped=False, faulted=False):
     data = image()
     # Kernel capability is part of the original synthetic protected image.
     struct.pack_into("<I", data, 0x268, 0x100)
@@ -27,7 +27,10 @@ def seed_image(*, supported=True, stopped=False):
         "8b 47 08 ee 8b 47 0c ee "      # type and size
         "48 8b 4f 10 48 8b 47 18 "      # private register contents
         "48 8d 77 10")                  # private operand contents
-    code += bytes.fromhex("49 0f 0b" if stopped else "f4")
+    # A canonical unmapped address exercises real post-stop delivery diagnostics.
+    # The store's data remains the private fixture in RCX, never printed.
+    code += bytes.fromhex("48 bb 00 00 00 00 00 40 00 00 48 89 0b" if faulted else
+                          "49 0f 0b" if stopped else "f4")
     data[3072:3072 + len(code)] = code
     return data
 
@@ -71,6 +74,30 @@ with tempfile.TemporaryDirectory() as temp:
                     assert chunk not in seeded.stderr
                     assert chunk.hex().encode() not in seeded.stderr
                     assert chunk[::-1].hex().encode() not in seeded.stderr
+        kernel.write_bytes(seed_image(faulted=True))
+        for fingerprint in (False, True):
+            options = ("--code-fingerprint",) if fingerprint else ()
+            failed = run(fixture, "--rng-seed-host", *options, profile=profile)
+            assert failed.returncode == 3 and failed.stdout == b"S\x09\x20", failed.stderr
+            assert b"stop=guest interrupt or segment fault" in failed.stderr, failed.stderr
+            assert all(word not in failed.stderr for word in (
+                b"guest-gpr", b"guest-xmm", b"guest-read", b"guest-bytes=", b" rcx="))
+            if fingerprint:
+                assert b"fault-cpu " in failed.stderr and b" rbp=" in failed.stderr
+                assert b" pf-active=0 pf-no-progress=0 pf-return-rsp=0000000000000000" in failed.stderr
+                assert b"fault-controls cr2=0000400000000000" in failed.stderr
+                assert b"fault-tables idtr-loaded=" in failed.stderr
+                assert b"fault-raw-last-interrupt " in failed.stderr
+                assert b"fault-final-slice exceptions=" in failed.stderr
+                assert b"bytes=48890b000000000000000000000000\n" in failed.stderr
+            else:
+                assert b"fault-cpu " not in failed.stderr and b"fault-code " not in failed.stderr
+                assert b"guest-code-fingerprint" not in failed.stderr
+            public = b"PUBLIC-TEST-SEED-NEVER-ENTROPY!!"
+            for offset in range(0, 32, 8):
+                chunk = public[offset:offset + 8]
+                assert chunk not in failed.stderr and chunk.hex().encode() not in failed.stderr
+                assert chunk[::-1].hex().encode() not in failed.stderr
     kernel.write_bytes(seed_image())
     native = run(normal, "--rng-seed-host")
     assert native.returncode == 3 and native.stdout == b"S\x09\x20", native.stderr
@@ -87,4 +114,4 @@ with tempfile.TemporaryDirectory() as temp:
     kernel.write_bytes(seed_image(supported=False))
     denied = run(fixture, "--rng-seed-host")
     assert denied.returncode == 2 and not denied.stdout and b"Cannot supply host entropy" in denied.stderr
-print("Opt-in, translated record, native source, redaction, code-only fingerprint and CLI refusal: PASS")
+print("Opt-in, translated record, native source, redaction, bounded final-fault context and CLI refusal: PASS")

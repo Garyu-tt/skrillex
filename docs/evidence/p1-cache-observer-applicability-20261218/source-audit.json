@@ -1,0 +1,138 @@
+{
+  "remote_head": "18739fc8e9c2cd0acc86c1a1a177d2d647727bc5",
+  "local_equivalent": "e64f4d0c74ff50f12ddc5a46d696ea9ac331fe2a",
+  "tree": "ebab344958f34b7d10a5e95933355022b70e8ec9",
+  "patch_sha256": "072ca787256d2d14bce8862c4cd04144aae6195a3d8cfde1ddf61d6ee4cc0609",
+  "checks": [
+    {
+      "label": "native04",
+      "commit": "e0443718a45e66619fb86c4fc1d027e632b36043",
+      "tree": "bb04096c8d3f56e8f28767d70463ab4d6754a1c3",
+      "patch_check_rc": 0,
+      "errors": ""
+    },
+    {
+      "label": "native05",
+      "commit": "23217fd3ddec56cf58b12a68263635b5a029f91d",
+      "tree": "b2d7cef0308d80d9006dae30a287694100a0ca99",
+      "patch_check_rc": 0,
+      "errors": ""
+    },
+    {
+      "label": "current",
+      "commit": "6989c52e38caec04a684e33941000c2375196e83",
+      "tree": "fd929c403882528bdab15a82a9d9dc37a71c7d22",
+      "patch_check_rc": 0,
+      "errors": ""
+    },
+    {
+      "label": "clock_candidate",
+      "commit": "ce3d34e980f703b2a0b2908b8a80cdb45413628b",
+      "tree": "2496bfa48cf364728884eaf6cff47c4dd2c6c44c",
+      "patch_check_rc": 1,
+      "errors": "error: patch failed: tools/linux/replay.c:126\nerror: tools/linux/replay.c: patch does not apply"
+    }
+  ],
+  "schema": "cache-observer-source-audit-v1",
+  "scope": "source and preserved receipts only; no code changes, builds, runtime or equipment experiments",
+  "new_runtime_tests": false,
+  "native_runtime_receipts": [
+    {
+      "label": "04",
+      "receipt_path": "/workspace/scratch/bbd0941aa1fa/runtime-build-04/artifact-audit.json",
+      "receipt_sha256": "868999aa7cddc6b05c5b26ca978d1147df2cc625092a911e900d45113ac65102",
+      "source_commit": "b3a033fa20ade974e2ad7276a0cd155670b989cc",
+      "source_tree": "bb04096c8d3f56e8f28767d70463ab4d6754a1c3",
+      "runtime_sha256": "81d08ef45a43aba9d2c20e71626cb4060091c4a6a5186d9759ac7615e1a3a25d",
+      "archive_sha256": "3638012a1f7aaf9d579776e2a8444ef2704b1ecaa47a7836e87d8a608c9ffa52",
+      "native_cache": {
+        "profile": "two-way",
+        "flags": [
+          "-DSKR_X64_FIXED_CACHE_2WAY=1"
+        ],
+        "slots": 128,
+        "arena_bytes": 8388608,
+        "slot_bytes": 65536
+      },
+      "observer_macro_source_matches": [],
+      "observer_source_search_rc": 1,
+      "required_gates": {
+        "original-stock-cpu-init-default": 0,
+        "original-stock-cpu-init-probe": 0,
+        "experimental-msr-gp": 0,
+        "native-cache-prefix": 0
+      }
+    },
+    {
+      "label": "05",
+      "receipt_path": "/workspace/scratch/bbd0941aa1fa/runtime-build-05/artifact-audit.json",
+      "receipt_sha256": "beb21d5c6ba49ed52318fefb3811d9c4a0de925bd9df7d5f8f3c14dc3441639a",
+      "source_commit": "c6e936090dc7676cd1d82a3ee2c4057ddb241b93",
+      "source_tree": "b2d7cef0308d80d9006dae30a287694100a0ca99",
+      "runtime_sha256": "801b089f31d9577c189ceae8c89c4b3fc68ddc50445df8d5ec942f4ac7c490b7",
+      "archive_sha256": "af40494b016a53263ca8bc76d1a9739879b12ad0ab5ffc854e31a7ad17513e3c",
+      "native_cache": {
+        "profile": "two-way",
+        "flags": [
+          "-DSKR_X64_FIXED_CACHE_2WAY=1"
+        ],
+        "slots": 128,
+        "arena_bytes": 8388608,
+        "slot_bytes": 65536
+      },
+      "observer_macro_source_matches": [],
+      "observer_source_search_rc": 1,
+      "required_gates": {
+        "original-stock-cpu-init-default": 0,
+        "original-stock-cpu-init-probe": 0,
+        "experimental-msr-gp": 0,
+        "experimental-sse-reciprocal": 0,
+        "native-cache-prefix": 0
+      }
+    }
+  ],
+  "qualified_production_source_seals": {
+    "include/skrillex/x64_fixed_cache_stats.h": {
+      "sha256": "c8ea4deb5307c420e0598afcac0438bd0a8b4946c15baa103d5884279ea58805",
+      "matches": true
+    },
+    "include/skrillex/x64_run.h": {
+      "sha256": "ef15d1e1f7a89cea3cc0ff3c29a87cea0fb46ac44cec6b6da78e89fe443062ca",
+      "matches": true
+    },
+    "source/x64_native_fixed_cache.h": {
+      "sha256": "9ffcf005a305302e60dc67171c36f9ca3bff11f2760f41a54ddb71b259e39ede",
+      "matches": true
+    },
+    "source/x64_run.c": {
+      "sha256": "1e0f7915d81d1945da650019e0b568691e24805e00266e511aed6f8c5c5b7311",
+      "matches": true
+    },
+    "tools/linux/replay_stats.h": {
+      "sha256": "0402ae1b065167de6309f09b5456da7dcae6e5d3d7439bd8f5e0946a8055da1b",
+      "matches": true
+    },
+    "tools/linux/replay.c": {
+      "sha256": "fb03c4a791862409c0128ea8079a7502affa2b6d99e3f32e59e94782e8a44972",
+      "matches": true
+    }
+  },
+  "native05_builder": {
+    "path": "/workspace/scratch/36b210e80f6e/exoboot/tools/p1/build_integrated_native_runtime_v2.py",
+    "sha256": "b66186950c0fa22eb79c13d9b1d181fa8c6f56ada8a6819e1e0249ca73dc71c7",
+    "explicit_observer_option": false,
+    "integrated_target_flags_variable": "REPLAY_CPU_FLAGS",
+    "runtime_observer_option": "--runtime-stats after compile-time SKR_DIAGNOSTIC_FIXED_CACHE"
+  },
+  "parent_supplied_progress": {
+    "provenance": "root message, not freshly sampled by this lane",
+    "retired": 1261666775,
+    "native_blocks": 608476072,
+    "cache_hits": 242281052,
+    "elapsed_seconds_approx": 2612,
+    "executed_reuse_fraction": 0.39817679469900336,
+    "non_reused_native_executions": 366195020,
+    "retired_per_sec_approx": 483027.0960949464,
+    "does_not_establish_miss_causes_or_time_breakdown": true
+  }
+}

@@ -22,6 +22,12 @@ static const uint8_t code[15] = {
 };
 static const char full_hash[] = "e86eb17de7b1be2978753c5a54ce733d9bd9bd2f93c50107c44baea349321b8b";
 static const char partial_hash[] = "9cf946dac42b06c687efa87dbb9833a5f64c8b0d90248811da7245724a2728ad";
+/* Original Ubuntu __put_user_8+0xd at ffffffff821f2f9d, before boot alternatives.
+ * The instruction is MOV [RCX],RAX; the rest is a bounded code window. */
+static const uint8_t put_user[15] = {
+    0x48,0x89,0x01,0x31,0xc9,0x90,0x90,0x90,0xe9,0x06,0xec,0x08,0x00,0x66,0x0f
+};
+static const char put_user_hash[] = "755ab15a5002be49efe68d0d024a1279eab0fb802410b9b0bcf0702955103505";
 
 typedef struct Fixture {
     SkrMachine machine;
@@ -64,13 +70,13 @@ static void init(Fixture *f, SkrX64SystemState *s) {
 }
 
 static size_t capture(Fixture *f, SkrX64SystemState *s, SkrX64RunStatus status,
-                      char text[256]) {
+                      char text[512]) {
     const Fixture before = *f;
     const SkrX64SystemState state_before = *s;
     FILE *out = tmpfile(); assert(out);
     replay_report_code_fingerprint(out, status, &f->machine, &f->paging, s);
     assert(!fflush(out) && !fseek(out, 0, SEEK_END));
-    const long length = ftell(out); assert(length >= 0 && length < 256);
+    const long length = ftell(out); assert(length >= 0 && length < 512);
     assert(!fseek(out, 0, SEEK_SET));
     assert(fread(text, 1, (size_t)length, out) == (size_t)length);
     text[length] = 0; assert(!fclose(out));
@@ -81,7 +87,7 @@ static size_t capture(Fixture *f, SkrX64SystemState *s, SkrX64RunStatus status,
     return (size_t)length;
 }
 static void expect(Fixture *f, SkrX64SystemState *s, unsigned length, const char *hash) {
-    char text[256], expected[256];
+    char text[512], expected[256];
     assert(capture(f, s, SKR_X64_RUN_UNSUPPORTED_GUEST, text));
     snprintf(expected, sizeof expected,
         "guest-code-fingerprint version=1 rip=%016" PRIx64
@@ -89,8 +95,21 @@ static void expect(Fixture *f, SkrX64SystemState *s, unsigned length, const char
     assert(!strcmp(text, expected));
 }
 
+static void expect_fault(Fixture *f, SkrX64SystemState *s, SkrX64RunStatus status,
+                         unsigned length, const char *hash, const char *hex) {
+    char text[512], expected[512];
+    assert(capture(f, s, status, text));
+    snprintf(expected, sizeof expected,
+        "guest-code-fingerprint version=1 rip=%016" PRIx64
+        " window=15 length=%u complete=%u sha256=%s\n"
+        "fault-code version=1 rip=%016" PRIx64
+        " window=15 length=%u complete=%u bytes=%s\n",
+        s->rip, length, length == 15, hash, s->rip, length, length == 15, hex);
+    assert(!strcmp(text, expected));
+}
+
 int main(void) {
-    Fixture f; SkrX64SystemState s; char text[256];
+    Fixture f; SkrX64SystemState s; char text[512];
     init(&f, &s); expect(&f, &s, 15, full_hash);
     /* Unhashed following bytes and operand register values do not affect it. */
     f.bytes[0x2df] ^= 0x55; memset(s.registers, 0x5a, sizeof s.registers);
@@ -109,6 +128,9 @@ int main(void) {
         if (failure == 4) entry(&f, 3, CODE_VA + PAGE, MMIO_PA | P | U);
         if (failure == 5) entry(&f, 3, CODE_VA + PAGE, UINT64_C(0x900000) | P | U);
         expect(&f, &s, failure ? 7 : 15, failure ? partial_hash : full_hash);
+        expect_fault(&f, &s, SKR_X64_RUN_PAGE_FAULT, failure ? 7 : 15,
+                     failure ? partial_hash : full_hash,
+                     failure ? "660fc6ca01488b" : "660fc6ca01488b85c0feffff488b9d");
     }
     /* Both final control state and CPL determine availability. Unknown CR4
      * bits (including currently unsupported SMEP) refuse, not guess semantics. */
@@ -141,8 +163,21 @@ int main(void) {
     }
     init(&f, &s); s.rip = UINT64_C(0x0000800000000000);
     expect(&f, &s, 0, "unavailable");
-    for (unsigned status = SKR_X64_RUN_OK; status <= SKR_X64_RUN_PORT_IO_FAULT; ++status) {
-        if (status != SKR_X64_RUN_UNSUPPORTED_GUEST)
+    expect_fault(&f, &s, SKR_X64_RUN_PAGE_FAULT, 0, "unavailable", "unavailable");
+    const SkrX64RunStatus faults[] = {
+        SKR_X64_RUN_PAGE_FAULT, SKR_X64_RUN_INTERRUPT_FAULT, SKR_X64_RUN_MEMORY_FAULT
+    };
+    for (unsigned i = 0; i < sizeof faults / sizeof faults[0]; ++i) {
+        init(&f, &s);
+        expect_fault(&f, &s, faults[i], 15, full_hash, "660fc6ca01488b85c0feffff488b9d");
+    }
+    init(&f, &s); s.rip = UINT64_C(0xffffffff821f2f9d); s.cs = 16;
+    s.page_fault_active = 1; s.page_fault_return_rsp = UINT64_C(0xffffc9000000bc08);
+    map(&f, s.rip, CODE_PA); memcpy(f.bytes + (s.rip & (PAGE - 1)), put_user, sizeof put_user);
+    expect_fault(&f, &s, SKR_X64_RUN_PAGE_FAULT, 15, put_user_hash, "48890131c9909090e906ec0800660f");
+    for (unsigned status = SKR_X64_RUN_OK; status <= SKR_X64_RUN_CLOCK_FAULT; ++status) {
+        if (status != SKR_X64_RUN_UNSUPPORTED_GUEST && status != SKR_X64_RUN_PAGE_FAULT &&
+            status != SKR_X64_RUN_INTERRUPT_FAULT && status != SKR_X64_RUN_MEMORY_FAULT)
             assert(!capture(&f, &s, (SkrX64RunStatus)status, text));
     }
     puts("Code fingerprint: original ELF bytes, bounded executable window, no MMIO/A-D/state changes PASS");

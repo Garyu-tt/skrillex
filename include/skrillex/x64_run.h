@@ -151,6 +151,7 @@ typedef struct SkrX64SystemState {
     uint64_t cr2;
     uint64_t page_fault_return_rsp; /* Frame position after discarding the error code. */
     unsigned page_fault_active;
+    unsigned page_fault_no_progress; /* Host retry guard: no retirement since successful #PF entry. */
     uint64_t cr3;
     unsigned cr3_loaded; /* Zero seeds the register from the paging configuration. */
     uint64_t gdtr_base;

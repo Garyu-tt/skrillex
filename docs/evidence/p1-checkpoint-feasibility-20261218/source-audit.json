@@ -1,0 +1,189 @@
+{
+  "schema": 1,
+  "source_commit": "759b8317eb3dcc845eb45fab706a96aee5e33773",
+  "source_tree": "8832079d20500e49c1aaabac3c8bff2b7ada729d",
+  "source_only": true,
+  "live_process_or_hardware_access": false,
+  "implementation_or_tests_run": false,
+  "conclusion": "No validated persistent replay guest-state checkpoint/resume; low-level in-process CPU continuation exists.",
+  "historical_witness": {
+    "documented_commit": "aa5d3d7",
+    "available_in_local_object_store": false,
+    "documentation": "docs/B130-TAKEOVER-20261217.md:131-139"
+  },
+  "anchors": {
+    "fresh_cpu_clock_session": "tools/linux/replay_system.c:115-173",
+    "report_only_api": "tools/linux/replay_system.h:23-60",
+    "state_schema": "include/skrillex/x64_run.h:141-190",
+    "clock_fraction": "tools/linux/replay_clock.h:21-48",
+    "virtio_transport": "include/skrillex/virtio_mmio.h:54-75",
+    "queue_reset_contract": "include/skrillex/virtio_split.h:59-78",
+    "cow_flush_generation": "tools/linux/replay_compressed_disk.c:356-369",
+    "rng_contract": "tools/linux/replay_rng_seed.h:27-55",
+    "gpu_backend_contract": "include/skrillex/virtio_gpu.h:48-87",
+    "gpu_private_state": "include/skrillex/virtio_gpu.h:101-113; source/virtio_gpu.c:22-36",
+    "targeted_fixture": "tests/x64_stock_cpu_init_regression.c; tests/fixtures/p1_ubuntu_cpu_init.h; tools/build/stock_cpu_init.mk"
+  },
+  "files": [
+    {
+      "path": "include/skrillex/machine.h",
+      "bytes": 3992,
+      "sha256": "07cd6facb3754729ca7f9ccaaa460deb33eac3638e52e60f91b8f89a61460766"
+    },
+    {
+      "path": "include/skrillex/x64_run.h",
+      "bytes": 16553,
+      "sha256": "261a5e21605f9ff506db2ecc673e65b89cfadf1596ab8eff16e2e8290008a5ef"
+    },
+    {
+      "path": "include/skrillex/virtio_mmio.h",
+      "bytes": 4817,
+      "sha256": "c1452db16a47d0f2197b1c5b56c164ea0b42960e0876bfaa7df80ecaeeeace55"
+    },
+    {
+      "path": "include/skrillex/virtio_split.h",
+      "bytes": 3221,
+      "sha256": "1d28725ce14ca3546a283a19277c7b80c01cb9b3769074022d6c32adcaf1263a"
+    },
+    {
+      "path": "include/skrillex/virtio_gpu.h",
+      "bytes": 5529,
+      "sha256": "5a1b372a033ae6cfc241117c9b6e70815fe737c1f6a84ea84280198cb35035c8"
+    },
+    {
+      "path": "include/skrillex/x64_pic8259.h",
+      "bytes": 2270,
+      "sha256": "7c44fa59afd44b514d400e0fa25f9617fc3b0643089fdf1f729de91b82f03953"
+    },
+    {
+      "path": "include/skrillex/x64_pit8254.h",
+      "bytes": 2776,
+      "sha256": "0fdf986918c04d291557296014bea1acdf93bba2a96ec2e03b11f7ce1cbdca11"
+    },
+    {
+      "path": "include/skrillex/x64_rtc.h",
+      "bytes": 1036,
+      "sha256": "269699937a182598a9cc01a52a628c99cb767c0c57f006c0b69132a775b9a84b"
+    },
+    {
+      "path": "include/skrillex/x64_uart16550.h",
+      "bytes": 3039,
+      "sha256": "e096a69d175d31426a608e7200a5feca6c5b0fafda411e982ca76bcc74482280"
+    },
+    {
+      "path": "tools/linux/replay_system.c",
+      "bytes": 12853,
+      "sha256": "65c6a2ba44281ef15f72bbaf1df067359c2f902d7511a8045c0c93940bf6edda"
+    },
+    {
+      "path": "tools/linux/replay_system.h",
+      "bytes": 2309,
+      "sha256": "a79b18736a7a384eac872c8c405abfd3a77b976f3ed51fbf98959b2d5a0b4378"
+    },
+    {
+      "path": "tools/linux/replay.c",
+      "bytes": 42194,
+      "sha256": "eeb3a3af46058d84c25304b99681f6941415955f1e1242b961e435406322d6bf"
+    },
+    {
+      "path": "tools/linux/replay_profile16.c",
+      "bytes": 6068,
+      "sha256": "3582e0917d102533ba17ab1c6c70f07557b508d2f1d3351f40704892694f60c6"
+    },
+    {
+      "path": "tools/linux/replay_clock.h",
+      "bytes": 5843,
+      "sha256": "0b73a50c5d4a812f1e1258f452ac73c4d672d0808a14af120e5a1ec1d61a1ab2"
+    },
+    {
+      "path": "tools/linux/replay_compressed_disk.c",
+      "bytes": 17426,
+      "sha256": "e28534ed107f3f9a451fcb6ac390b902b26ddfda4046c3e294cd1fbf536eb5ae"
+    },
+    {
+      "path": "tools/linux/replay_compressed_disk.h",
+      "bytes": 1852,
+      "sha256": "a66a054662e46efe7e254d30c0ca9e730b2bfc5bf26c1b616c947a77b4176885"
+    },
+    {
+      "path": "tools/linux/replay_rng_seed.h",
+      "bytes": 2589,
+      "sha256": "1458641e3d69e70a7ca85479cc139b56fe1ac752edef3cecdf6deaf63425b53e"
+    },
+    {
+      "path": "tools/linux/replay_rng_seed.c",
+      "bytes": 9397,
+      "sha256": "23a421973503ae671b5cd748727b3633d44b5f1d91787e0a56f2bd1961abc70d"
+    },
+    {
+      "path": "tools/linux/replay_input.h",
+      "bytes": 1700,
+      "sha256": "3eb61a06e2ecd17331ee04a7c612c8cac287cd348fb67c53fe69467c3d84e481"
+    },
+    {
+      "path": "tools/linux/replay_net.h",
+      "bytes": 1330,
+      "sha256": "9e6b7c63c3d843af866b6029895865a7042feb695272027dbd3fa33bfb511099"
+    },
+    {
+      "path": "source/virtio_gpu.c",
+      "bytes": 32385,
+      "sha256": "cfacf38d95db8f211651d4a6e5df9a1fc601073685563f913e3240f5c8ab273c"
+    },
+    {
+      "path": "tools/exoboot/linux_direct16_session.h",
+      "bytes": 2749,
+      "sha256": "1e84e4f18343cd8e1def3e341562069507b4a6756b59b8fbea8ecbd9f6707429"
+    },
+    {
+      "path": "tools/exoboot/linux_direct16_session.c",
+      "bytes": 8269,
+      "sha256": "633afb986151143fdbd2265f5d1a3366c8e06de86a0e89374936d207b27009a9"
+    },
+    {
+      "path": "include/skrillex/linux_direct16.h",
+      "bytes": 15141,
+      "sha256": "be1328ea06b33b6ed55ed05c2eebefa79a451bf03058fd69a04a81c5c3cd2215"
+    },
+    {
+      "path": "tests/x64_stock_cpu_init_regression.c",
+      "bytes": 11329,
+      "sha256": "9020613d2e4993b06dd6ebf7daac79c9e31659444815d989106909f1e14a00ee"
+    },
+    {
+      "path": "tests/fixtures/p1_ubuntu_cpu_init.h",
+      "bytes": 17057,
+      "sha256": "20837cd1eabcb76b72b34fef1e4a5c83a4abdd29660e5cfcffd0f605138e0c47"
+    },
+    {
+      "path": "tools/build/stock_cpu_init.mk",
+      "bytes": 1645,
+      "sha256": "81ac3a7e52248c556646028026d17597789f87260da0eba6568bda3900dcef09"
+    },
+    {
+      "path": "tools/linux/replay_code_fingerprint.h",
+      "bytes": 2351,
+      "sha256": "dabc7016a86f3aa8626c3a7cb350d556614829027c704232e141e64b532f2da8"
+    },
+    {
+      "path": "tools/linux/replay_fault_report.h",
+      "bytes": 3893,
+      "sha256": "5b58f7eb62a9061822a6e4a98cb048f4ebaab2a8b7e20ffa8132204da920a2da"
+    },
+    {
+      "path": "docs/B130-TAKEOVER-20261217.md",
+      "bytes": 8916,
+      "sha256": "afbbbd23340f56ee22b2600bef590139e8f24d7bdb9d513c0448164dadbd89a6"
+    },
+    {
+      "path": "docs/physical-linux-shell.md",
+      "bytes": 9280,
+      "sha256": "6fe4308c1f67619c7a6bd4d14132418cf1705a595a24454a5a9e481251c21b41"
+    },
+    {
+      "path": "docs/linux-direct16-a57.md",
+      "bytes": 17959,
+      "sha256": "0fa7fd0a6b77c4235de30c177c3318f70b191b50d6f94a114caa75c565b6da1d"
+    }
+  ]
+}

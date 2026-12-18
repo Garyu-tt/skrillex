@@ -34,6 +34,7 @@ int main(void) {
     state.segments_loaded = 1;
     state.rip = UINT64_C(0x4a9089);
     state.registers[4] = UINT64_C(0x7ffe16955fd0);
+    state.registers[5] = UINT64_C(0xffffc9000000bd20);
     state.rflags = UINT64_C(0x202);
     state.page_fault_active = 1;
     state.page_fault_return_rsp = UINT64_C(0xfffffe0000010fc8);
@@ -80,7 +81,8 @@ int main(void) {
     char text[4096];
     assert(capture(SKR_X64_RUN_PAGE_FAULT, &state, &result, text));
     assert(strstr(text, "fault-cpu cs=0033 ss=002b segments-loaded=1 rip=00000000004a9089"));
-    assert(strstr(text, "rsp=00007ffe16955fd0 rflags=0000000000000202 pf-active=1 "
+    assert(strstr(text, "rsp=00007ffe16955fd0 rbp=ffffc9000000bd20 rflags=0000000000000202 pf-active=1 "
+                        "pf-no-progress=0 "
                         "pf-return-rsp=fffffe0000010fc8\n"));
     assert(strstr(text, "fault-controls cr2=00000000005f5f48 cr3=0000012345678000 "
                         "cr3-loaded=1 cr4=00000000000006a0 cr4-loaded=1 "
@@ -98,15 +100,21 @@ int main(void) {
     assert(strstr(text, "fault-final-slice exceptions=2 interrupts=3 irets=5 "
                         "syscalls=7 sysrets=11 cr3-writes=13\n"));
 
+    /* Distinguish an outstanding context after progress from a retry guard. */
+    state.page_fault_no_progress = 1;
+    assert(capture(SKR_X64_RUN_PAGE_FAULT, &state, &result, text));
+    assert(strstr(text, "pf-active=1 pf-no-progress=1 pf-return-rsp=fffffe0000010fc8\n"));
+
     /* A real delivery failure has its own MMU fault; don't replace the original. */
     state.page_fault_active = 0;
+    state.page_fault_no_progress = 0;
     state.page_fault_return_rsp = 0;
     result.interrupt_status = SKR_X64_INTERRUPT_PAGE_FAULT;
     result.interrupt_vector = 14;
     result.interrupt.mmu_status = SKR_X64_MMU_PAGE_FAULT;
     result.interrupt.mmu.page_fault_error = SKR_X64_MMU_PF_WRITE;
     assert(capture(SKR_X64_RUN_INTERRUPT_FAULT, &state, &result, text));
-    assert(strstr(text, "pf-active=0 pf-return-rsp=0000000000000000\n"));
+    assert(strstr(text, "pf-active=0 pf-no-progress=0 pf-return-rsp=0000000000000000\n"));
     assert(strstr(text, "fault-access mmu-status=4 pf-error-valid=1 pf-error=00000006"));
     assert(strstr(text, "fault-raw-last-interrupt status=5 vector=14 "
                         "linear=ffff888001234000 mmu-status=4 pf-error-valid=1 pf-error=00000002"));
@@ -116,7 +124,7 @@ int main(void) {
     assert(strstr(text, "fault-access mmu-status=5 pf-error-valid=0 pf-error=00000006"));
 
     /* Budget, HLT, unsupported ISA and other exits keep their existing output. */
-    for (unsigned s = SKR_X64_RUN_OK; s <= SKR_X64_RUN_PORT_IO_FAULT; ++s) {
+    for (unsigned s = SKR_X64_RUN_OK; s <= SKR_X64_RUN_CLOCK_FAULT; ++s) {
         if (s == SKR_X64_RUN_PAGE_FAULT || s == SKR_X64_RUN_INTERRUPT_FAULT ||
             s == SKR_X64_RUN_MEMORY_FAULT)
             continue;

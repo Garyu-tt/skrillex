@@ -1,0 +1,75 @@
+{
+  "schema": 1,
+  "windows": [
+    {
+      "name": "__put_user_8",
+      "address": "0xffffffff821f2f90",
+      "bytes": 32,
+      "sha256": "7a173ef1c6c14b0822003e484102fd283a980dfa5797aa41d3d480a7bf012991",
+      "base64": "SInLSMH7P0gJ2ZCQkEiJATHJkJCQ6QbsCABmDx9EAAA="
+    },
+    {
+      "name": "__put_user_handle_exception",
+      "address": "0xffffffff821f2fd0",
+      "bytes": 13,
+      "sha256": "0e5655b64146ba9624c7d3d6250fb1926b2d00a4855dcb42aa5811a488e63244",
+      "base64": "kJCQufL////p0+sIAA=="
+    },
+    {
+      "name": "asm_exc_page_fault",
+      "address": "0xffffffff82400ba0",
+      "bytes": 44,
+      "sha256": "d95a54ab2b14d26d40346876d7bc572c0e8c8db4999ce3f753b08ecb5120d6b9",
+      "base64": "kJCQ/Og3CgAASInESI1sJAFIiedIi3QkeEjHRCR4/////+hZ4eb/6YQLAAA="
+    },
+    {
+      "name": "error_entry",
+      "address": "0xffffffff824015e0",
+      "bytes": 368,
+      "sha256": "f4cb34bebd837d834c5b9148e4f9b77a86557ef2e8c5d23c63b98c5ae3fdd3cc",
+      "base64": "VkiLdCQISIl8JAhSUVBBUEFRQVJBU1NVQVRBVUFWQVdWMfYx0jHJRTHARTHJRTHSRTHbMdsx7UUx5EUx7UUx9kUx/0iNbCQJ9oQkkAAAAAN0Tw8B+JCQkOsRDyDYkJCQkJBIJf/n//8PItjrFrlIAAAAZUiLFCWQCAIAidBIweogDzCQkJCQkJCQkJCQkJCQkJCQkJCQkEiNfCQI6d+O5v9IjQ0E/P//SDmMJIgAAAB0ZYnISDmEJIgAAAB0UZCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQkJCQSIG8JIgAAABnE0CCdQMPAfiQkJCQkJCQkJCQkJCQSI1EJAjpwQTo/0iJjCSIAAAADwH4kJCQ6xEPINiQkJCQkEgl/+f//w8i2OsWuUgAAABlSIsUJZAIAgCJ0EjB6iAPMJCQkJCQkJCQkJCQkJCQkJCQkJCQSI18JAjoWo7m/0iJx+kSjub/ZpA="
+    },
+    {
+      "name": "error_return",
+      "address": "0xffffffff82401750",
+      "bytes": 19,
+      "sha256": "f3e11cb5a242cd56cf8f00f9394ac49b7a03a57188db4426bd7c7bdf15682dc8",
+      "base64": "9oQkiAAAAAMPhAf7///pLfr//w=="
+    },
+    {
+      "name": "kernel_return",
+      "address": "0xffffffff82401265",
+      "bytes": 41,
+      "sha256": "5f54d4760a636d3b2c2c00d9f36306d4805e39ce7f9321194ea2a22f2f77a739",
+      "base64": "QV9BXkFdQVxdW0FbQVpBWUFYWFlaXl9Ig8QI6QAAAAD2RCQgBHUCSM8="
+    },
+    {
+      "name": "PTI_user_frame_copy",
+      "address": "0xffffffff824011fd",
+      "bytes": 104,
+      "sha256": "7adfe5d665dc5ef188277403fca36e9144044c3af30efb51eee1dc8371c068d7",
+      "base64": "SInnZUiLJCUEYAAA/3cw/3co/3cg/3cY/3cQ/zdQDyDf6zRIifhIgef/BwAAZUgPozwlFkQDAHMPZUgPszwlFkQDAEiJx+sISInHSA+67z9Igc8ACAAASIHPABAAAA8i31hf6Wv///8="
+    },
+    {
+      "name": "sync_regs",
+      "address": "0xffffffff8226a560",
+      "bytes": 44,
+      "sha256": "5cd56bc9ebdc7f64919ddba8d71852240caf03b22bc1faf0f40690cfb22d3e86",
+      "base64": "SIn+ZUiLBe2d3H1ILagAAABIOfh0C7kVAAAASInH80ilMckx9jH/6SR2AQA="
+    }
+  ],
+  "exception_table": {
+    "table": {
+      "__start___ex_table": "0xffffffff82e489f0",
+      "__stop___ex_table": "0xffffffff82e4a790"
+    },
+    "table_bytes": 7584
+  },
+  "entry": {
+    "entry": "0xffffffff82e4a64c",
+    "raw": "51893aff80893aff03000000",
+    "fault": "0xffffffff821f2f9d",
+    "fixup": "0xffffffff821f2fd0",
+    "data": "0x3"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "artifacts_sha256": {
+    "arm-qualify.sh": "1f60fe92f9047943fb48a2406d75eb806c41c99c695c708b93d759627c57c906",
+    "default-build.log": "ff9b5d20ee0733d17411d82b84e91841d523e3e5ae0e3646e34666230d69e67e",
+    "default-x64-interrupt.log": "6a8db71e23564d8e61a2c5cf2b9b69a935ad3136e05b7db6d766cdee6b333af1",
+    "default-x64-system-privilege.log": "0f518a9f7be90e0eed099c0b07841bee904f5919c290283a8e660fe55d80715a",
+    "default/aarch64/x64-interrupt": "96452b85e59ed4548945d627afeef470368f141da1c55d561e9055791f694ccf",
+    "default/aarch64/x64-system-privilege": "5bfe11a2ad61cb885471965000e60bec7d90aa71e7acd3e25f9cd8a2e9f0a4f9",
+    "driver.log": "6f8ee83a936ddc620136c92e250c4e31e4cc0372f711e667f190627311aed6c5",
+    "full-build.log": "2f52a861cd2ce2d9636fd7aaa70b52b9bab7f86cd1b475434a2ed391e8ce761e",
+    "full-x64-pf-continuation.log": "af8afc9d883ab1d202b800087f375dcb701e2fd70853f81173cedfd1686e38f3",
+    "full-x64-system-fault.log": "11699d209e20d1094242cee62bb047eb53e2fbf80da8e5e43ac385ea460e079c",
+    "full/aarch64/libskrillex-softfloat.a": "05d596ce35c22ba9f7d98feb802e6f8e11c29666e31598bd09341e8d259a4433",
+    "full/aarch64/libskrillex-x87-softfloat.a": "a88232293b49d520c67c84e78f583df80e2e7bbb437e61b50f169798e00bb4b1",
+    "full/aarch64/x64-pf-continuation": "cf6480ea8eb9b476d40c3dfdf6b0b5ea2261354e076f485d206923c55601adb0",
+    "full/aarch64/x64-system-fault": "7cd9748d321db1357a7bcc88fb05c2f34138d244b691689b3c95ab087a71496a",
+    "libraries-build.log": "cb5bce5a3ec49d00ab4f3fe34352eb864f92a994cbd61ac85811a6584cb4cdea",
+    "source-check.txt": "8ef5b5098372679f2e8a9f5a8cc7f3ae0c0376920386924e0b243d50b695bf19",
+    "verify-arm.py": "4b0b21bd58c4619cdc938ab122899317739e1be603e819f65d07bd600c24cad7"
+  },
+  "build_exit": 0,
+  "limits": "QEMU Cortex-A57 user mode; no physical boot, fixed-cache, timing, complete nested-fault/DF or graphics qualification",
+  "profile_flags": [
+    "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+    "-DSKR_DIAGNOSTIC_X87_SOFTFLOAT",
+    "-DSKR_DIAGNOSTIC_SSE_SOFTFLOAT",
+    "-DSKR_DIAGNOSTIC_SSE_UNMASKED",
+    "-DSKR_DIAGNOSTIC_PROBE_AMD64_V1"
+  ],
+  "required_markers": {
+    "default-x64-interrupt": [
+      "AMD64 #PF error frame, saved RF and atomic entry: PASS",
+      "AMD64 CPL3 IRQ/#PF stack switching and IRETQ: PASS"
+    ],
+    "default-x64-system-privilege": [
+      "AMD64 system -> AArch64 -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS",
+      "AMD64 system -> AArch64 -> relocated outer IRET and preserved PF guards: PASS",
+      "AMD64 system -> AArch64 -> user SYSRETQ clears PF guard only on success: PASS",
+      "AMD64 system -> AArch64 -> transactional external IRQ and HLT wake: PASS"
+    ],
+    "full-x64-pf-continuation": [
+      "Page-fault continuation reference: recovery and precise retry guards PASS",
+      "Page-fault continuation native: recovery and precise retry guards PASS"
+    ],
+    "full-x64-system-fault": [
+      "AMD64 system -> USIR -> guest LIDT, #PF recovery and IRETQ: PASS",
+      "AMD64 system -> AArch64 -> guest LIDT, #PF recovery and IRETQ: PASS",
+      "AMD64 system -> AArch64 -> #PF recovery after guest CR3 switch: PASS"
+    ]
+  },
+  "selected_files": 546,
+  "selected_manifest_sha256": "d91ff26bdd051584436f1bf877144b10718a240a7c95b3727827c24e2d6edadf",
+  "source_commit": "f9bd549fbf5667536407b14b31e3047c9e411cfa",
+  "source_tree": "5b273ef2a3b9ef39df61e9066d46992bd3312d2c",
+  "tool_sha256": {
+    "aarch64-linux-gnu-g++": "ceb85571c9e8f663044c52232059d1e0d32cbb0992e5d1651d0cfde2efc1e075",
+    "aarch64-linux-gnu-gcc": "50d0961827e521a7c06d7794d4b15282559a117d365a149aaca5726917ab1603",
+    "qemu-aarch64": "c5eef910ffe832bf1ac6ef52ea4b2fa050971e10b21027d307a50ce5f87dcd1f"
+  }
+}

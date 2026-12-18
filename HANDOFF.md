@@ -265,3 +265,52 @@ The first three digests remain unchanged. Transform digest/argv4 is now:
 Latest log is `check-remainder.log`. Remaining x87 work includes transcendental
 and BCD operations, numeric PC=01 and additional-prefix behavior; FPU is still
 not advertised by this lane. Parent owns integration and hardware validation.
+
+## 2026-12-19 active continuation: S33, native05 and qualified future fixes
+
+Root recovered the existing physical S33 without restart. Its original native04
+binary/PID20200/start8209942 remain unchanged; only root owns USB/lifecycle.
+The original kernel W+X check completed at guest194.317269s after a finite
+ESPFIX alias walk. Exact evidence is in docs/evidence/p1-s33-checkwx-20261218.
+It then began the user-page-table check. The built-in virtio_blk driver has
+bound vda and reported the original3GiB disk; root mount/KDE remain unconfirmed.
+
+Native05 is complete and sealed on the laptop, sourcec6e93609, not yet deployed.
+Its source/builder and physical plan are pinned in Exoboot; do not replace its
+files with later sources. The future SSE-address/optional-host-clock combination
+was independently qualified on AArch64 at sourceb0079ba/tree6a3c76c3 and merged
+locally through31c2293. Published equivalent95f3d577 has tree48544b43.
+See docs/evidence/p1-sse-clock-combined-20261218 for exact native markers.
+Public structures changed: consumers require a coherent rebuild. Default clock
+behavior is unchanged; neither S33 nor native05 uses the new clock provider.
+Physical/stock/performance qualification of these future fixes is still pending.
+
+Latest detailed continuation is in Exoboot HANDOFF.md and YodaBR1548. Technical
+tool cancellations are not owner stop requests. Preserve active progress and
+resume autonomously; never relaunch an uncertain process without identity checks.
+
+## S33 terminal PF and the next integrated candidate
+
+S33 ended itself raw3 at2026-12-18T22:41:42Z after both checkwx passes and
+the original kernel's Run /init announcement. Final2211316985 instructions;
+no original userspace execution or KDE frame is yet proved. Exact __put_user_8
+MOV atffffffff821f2f9d faulted on000071c5c4d7a068. The active-PF refusal is
+shared by native04/05; do not repeat that whole boot unchanged.
+
+The before-fix witness and minimal retirement-based continuation correction
+are integrated through d593b58, with explicit persisted no-progress guard.
+Exact sourcef9bd549/tree5b273ef2 passed fresh full-profile AArch64 reference and
+native gates, ordinary privilege/IRQ controls; evidence is in
+docs/evidence/p1-pf-continuation-20261218. This does not identify which preceding
+S33 kernel path retained its PF metadata. Bounded explicit terminal diagnostics
+now include pf-no-progress and remain protected against full host-RNG dumps.
+
+Native05's isolated reciprocal control passed on the physical Switch at
+22:56:04Z: API59160/guest23664/faults72, raw0, nice19. Its first launcher
+attempt never ran the CPU binary because the host lacked the nice applet;
+verified self-renice recovered that path with all resource caps unchanged.
+Full S33 archive02 and COW are now fsynced/rehashed on the laptop,56 files,
+archiveSHAaee3c6f1136a23df89db0f1b0cd5c3f9c31b32fcf423fd89f4ea3f5dab911aec.
+Native06 must rebuild every consumer coherently with the paired Exoboot builder
+and its mandatory PF/SSE/clock/final-diagnostic ARM gates. The cache observer is
+parked and is not included. Hardware remains under root's sole ownership.

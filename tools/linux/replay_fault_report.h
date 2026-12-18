@@ -20,11 +20,12 @@ static inline void replay_report_fault(FILE *out, SkrX64RunStatus status,
         return;
 
     fprintf(out, "fault-cpu cs=%04x ss=%04x segments-loaded=%u rip=%016" PRIx64
-                 " rsp=%016" PRIx64 " rflags=%016" PRIx64
-                 " pf-active=%u pf-return-rsp=%016" PRIx64 "\n",
+                 " rsp=%016" PRIx64 " rbp=%016" PRIx64 " rflags=%016" PRIx64
+                 " pf-active=%u pf-no-progress=%u pf-return-rsp=%016" PRIx64 "\n",
             (unsigned)state->cs, (unsigned)state->ss, state->segments_loaded,
-            state->rip, state->registers[4], state->rflags,
-            state->page_fault_active, state->page_fault_return_rsp);
+            state->rip, state->registers[4], state->registers[5], state->rflags,
+            state->page_fault_active, state->page_fault_no_progress,
+            state->page_fault_return_rsp);
     fprintf(out, "fault-controls cr2=%016" PRIx64 " cr3=%016" PRIx64
                  " cr3-loaded=%u cr4=%016" PRIx64 " cr4-loaded=%u"
                  " controls-loaded=%u wp=%u nx=%u cr0-extra=%016" PRIx64 "\n",

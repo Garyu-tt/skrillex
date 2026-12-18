@@ -1,0 +1,64 @@
+{
+  "schema": 1,
+  "provenance": "Root's actual S33 terminal report; no physical reads by this lane.",
+  "runtime_source": "b3a033fa20ade974e2ad7276a0cd155670b989cc",
+  "end_utc": "2026-12-18T22:41:42Z",
+  "raw_status": 3,
+  "status": 10,
+  "status_name": "guest page fault",
+  "accounting_fault": 0,
+  "retired": "2211316985",
+  "calls": 277037,
+  "elapsed_seconds": "4416.775373679",
+  "rip": "0xffffffff821f2f9d",
+  "memory": "0x000071c5c4d7a068",
+  "last_checkwx_guest_seconds": "228.077959",
+  "run_init_announcement_guest_seconds": "228.088268",
+  "missing_final_fields": [
+    "page_fault_active",
+    "page_fault_return_rsp",
+    "RSP/RBP",
+    "CR2/CR3",
+    "page-fault error",
+    "interrupt delivery state"
+  ],
+  "original_source_seals": [
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-graphics-audit-01/kernel-symbols-01/System.map-6.8.0-151-generic",
+      "bytes": 9161619,
+      "sha256": "7b739b3017a687a719ae89ad5d43974d97e5d99fedaf0ed85015faa66eb54b50"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-a6a743/stock-elf64-loader-01/vmlinux.original.elf",
+      "bytes": 66692624,
+      "sha256": "f883f62f6ac4bc06f4e295f74f16fccf10eece84c249aee772b4297a70ddf390"
+    }
+  ],
+  "primary_explanatory_sources": [
+    {
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/arch/x86/entry/entry_64.S",
+      "bytes": 42610,
+      "sha256": "ff8d10ce50b44e7e7c8d82e93ad2c444d2bd4b89ae4b6b2705401b92c6013fe2"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/arch/x86/entry/calling.h",
+      "bytes": 11848,
+      "sha256": "80dc760aac608086baf47eef7eef6c80ee0b2a905b0995d61d46124b9abd625a"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/arch/x86/lib/putuser.S",
+      "bytes": 3143,
+      "sha256": "f6fbec1786f5a12fe4b76e969e3a3c404c6a6a621040598c4b3e0981fae1f73f"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/arch/x86/mm/extable.c",
+      "bytes": 10806,
+      "sha256": "af089cae810a35952339fd75b4ba5834898ea08accdf15545520db94244d683a"
+    },
+    {
+      "url": "https://raw.githubusercontent.com/torvalds/linux/v6.8/arch/x86/include/asm/extable_fixup_types.h",
+      "bytes": 2351,
+      "sha256": "a75c4ec9c068c04bce090cdd1ab43a245be1d6f8e1e7138b3f4d32082420808a"
+    }
+  ]
+}
