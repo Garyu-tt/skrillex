@@ -490,17 +490,34 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         decoded.length = position;
         return decoded;
     }
-    /* The observed strcmp alignment paths need PSLLDQ/PSRLDQ xmm, imm8.
-     * ModR/M.reg selects /7 or /3, rather than an XMM destination. */
-    if (operand16 && opcode == 0x73) {
+    /* The observed musl copy loop uses legacy register SHUFPS. Keep
+     * SHUFPD and memory forms outside this diagnostic subset. */
+    if (!operand16 && opcode == 0xc6 && !(rex & 8u)) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        if ((modrm >> 6) != 3u) return decoded;
+        if (position == size) goto incomplete;
+        decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+        decoded.immediate = ((modrm & 7u) | ((rex & 1u) << 3)) | ((uint64_t)code[position++] << 8);
+        decoded.opcode = SKR_X64_SYSTEM_SHUFPS_REGISTER;
+        decoded.length = position;
+        return decoded;
+    }
+    /* Immediate dword and byte-vector shifts used by the pinned copy and
+     * strcmp loops. ModR/M.reg is a group number, not an XMM destination. */
+    if (operand16 && (opcode == 0x72 || opcode == 0x73)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         const unsigned group = (modrm >> 3) & 7u;
-        if ((modrm >> 6) != 3u || (group != 7u && group != 3u) || (rex & 12u)) return decoded;
+        const unsigned right_group = opcode == 0x72 ? 2u : 3u;
+        if ((modrm >> 6) != 3u || (group != right_group + 4 && group != right_group) || (rex & 12u))
+            return decoded;
         if (position == size) goto incomplete;
         decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
         decoded.immediate = code[position++];
-        decoded.opcode = group == 7u ? SKR_X64_SYSTEM_PSLLDQ_REGISTER : SKR_X64_SYSTEM_PSRLDQ_REGISTER;
+        decoded.opcode = opcode == 0x72 ?
+                         (group == 6u ? SKR_X64_SYSTEM_PSLLD_REGISTER : SKR_X64_SYSTEM_PSRLD_REGISTER) :
+                         (group == 7u ? SKR_X64_SYSTEM_PSLLDQ_REGISTER : SKR_X64_SYSTEM_PSRLDQ_REGISTER);
         decoded.length = position;
         return decoded;
     }

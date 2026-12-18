@@ -1379,6 +1379,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_PUNPCKLBW_REGISTER:
         case SKR_X64_SYSTEM_PUNPCKLWD_REGISTER:
         case SKR_X64_SYSTEM_PSHUFD_REGISTER:
+        case SKR_X64_SYSTEM_SHUFPS_REGISTER:
         case SKR_X64_SYSTEM_MOVQ_GPR_XMM:
         case SKR_X64_SYSTEM_MOVAPS_XMM_STORE:
         case SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY:
@@ -1398,6 +1399,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_PSLLDQ_REGISTER:
         case SKR_X64_SYSTEM_MOVDQA_REGISTER:
         case SKR_X64_SYSTEM_PSRLDQ_REGISTER:
+        case SKR_X64_SYSTEM_PSLLD_REGISTER:
+        case SKR_X64_SYSTEM_PSRLD_REGISTER:
         case SKR_X64_SYSTEM_POR_REGISTER:
         case SKR_X64_SYSTEM_MOVQ_XMM_STORE:
 #endif
@@ -1605,6 +1608,19 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             for (unsigned i = 0; i < 16; ++i)
                 cpu->fx.xmm[instruction->register_index][i] = (uint8_t)
                     (cpu->fx.xmm[instruction->register_index][i] - cpu->fx.xmm[instruction->immediate][i]);
+        } else if (opcode == SKR_X64_SYSTEM_PSLLD_REGISTER || opcode == SKR_X64_SYSTEM_PSRLD_REGISTER) {
+            uint8_t value[16] = {0};
+            const unsigned count = (unsigned)instruction->immediate;
+            if (count < 32) {
+                for (unsigned at = 0; at < sizeof value; at += 4) {
+                    uint32_t word = 0;
+                    for (unsigned i = 0; i < 4; ++i)
+                        word |= (uint32_t)cpu->fx.xmm[instruction->register_index][at + i] << (8u * i);
+                    word = opcode == SKR_X64_SYSTEM_PSLLD_REGISTER ? word << count : word >> count;
+                    for (unsigned i = 0; i < 4; ++i) value[at + i] = (uint8_t)(word >> (8u * i));
+                }
+            }
+            memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
         } else if (opcode == SKR_X64_SYSTEM_PSLLDQ_REGISTER || opcode == SKR_X64_SYSTEM_PSRLDQ_REGISTER) {
             uint8_t value[16] = {0};
             const unsigned count = (unsigned)instruction->immediate;
@@ -1614,12 +1630,15 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                        cpu->fx.xmm[instruction->register_index] + (left ? 0 : count), sizeof value - count);
             }
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
-        } else if (opcode == SKR_X64_SYSTEM_PSHUFD_REGISTER) {
+        } else if (opcode == SKR_X64_SYSTEM_PSHUFD_REGISTER || opcode == SKR_X64_SYSTEM_SHUFPS_REGISTER) {
             uint8_t value[16];
             const uint8_t *source = cpu->fx.xmm[instruction->immediate & 15u];
             const unsigned select = (unsigned)(instruction->immediate >> 8);
-            for (unsigned lane = 0; lane < 4; ++lane)
-                memcpy(value + 4 * lane, source + 4 * ((select >> (2 * lane)) & 3u), 4);
+            for (unsigned lane = 0; lane < 4; ++lane) {
+                const uint8_t *input = opcode == SKR_X64_SYSTEM_SHUFPS_REGISTER && lane < 2 ?
+                                       cpu->fx.xmm[instruction->register_index] : source;
+                memcpy(value + 4 * lane, input + 4 * ((select >> (2 * lane)) & 3u), 4);
+            }
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
         } else if (opcode == SKR_X64_SYSTEM_PUNPCKLBW_REGISTER ||
                    opcode == SKR_X64_SYSTEM_PUNPCKLWD_REGISTER ||
