@@ -1,0 +1,16 @@
+{
+  "schema": "p1-mmx-integer-alu-qualified-inputs-v1",
+  "base_commit": "45e46bd69d12dafd7dc7b9115c1d99784091ab31",
+  "arithmetic_commit": "ec20fe342ceab383db87075b715a7ec8a2222b26",
+  "arithmetic_tree": "d34c215a816ba95c7d81de14fc32f94573dbc3da",
+  "root_test_correction": "0d04fe6fe3e4d69ab48af848053f99de344b12d1",
+  "local_copy_of_root_test_correction": "6a59dd761bb428a11792b8f0207b919ea8ec1fb8",
+  "integration_commit": "783fc9f324ccca81f0e5593c7c1b276ef36a8bd6",
+  "integration_tree": "54a0225a09f70e48900690a435835782476d909e",
+  "arithmetic_corpus_sha256": "6a4c7496a5e4a2853d36ec25a619710139e3ad4cc2068c4fdc1042dd0c4bc524",
+  "arithmetic_cases": 89120,
+  "guest_cases_per_mode": 19944,
+  "arm_archive_sha256": "b2e1014bbaf9df3c585ff81e0bb2eb1f6ad8c58af9e94ad6e6d559a689552713",
+  "arm_followup_archive_sha256": "d718cf80c93d4d8355c44608c2b2f469e9fa191c90830a33fdb0b7119fe713f1",
+  "physical_execution": false
+}

@@ -1,0 +1,28 @@
+[
+  {
+    "name": "build",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/mmx-alu-validation/integration-host/build",
+      "/workspace/scratch/2c4a84bc3181/mmx-alu-validation/integration-host/build/x64-system-sse-move",
+      "/workspace/scratch/2c4a84bc3181/mmx-alu-validation/integration-host/build/x64-system-sse-move-default",
+      "/workspace/scratch/2c4a84bc3181/mmx-alu-validation/integration-host/build/x64-mmx-alu",
+      "/workspace/scratch/2c4a84bc3181/mmx-alu-validation/integration-host/build/x64-mmx-alu-default"
+    ],
+    "returncode": 0,
+    "seconds": 12.171454835999612,
+    "stdout_sha256": "1d2e3605d849e66f0f1a6155a1c44dd96a99d78096c3c93152546c556c29300b",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-system-sse-move",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-alu-validation/integration-host/build/x64-system-sse-move"
+    ],
+    "returncode": -6,
+    "seconds": 0.1030299260000902,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "d5288f92cbe6adcd28c998dcaefc188994eebdd1272519604fb2e4e5a26f2056"
+  }
+]

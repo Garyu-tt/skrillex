@@ -1,0 +1,20 @@
+{
+  "archive_sha256": "b2e1014bbaf9df3c585ff81e0bb2eb1f6ad8c58af9e94ad6e6d559a689552713",
+  "donor_before": {
+    "head": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+    "tree": "a3a37993b2203f63f440b75341591e6fed73adf5",
+    "status": ""
+  },
+  "source_sha256": {
+    "Makefile": "5c6b2c800955d937ccebe66e0d9c9322ce8a3c9abb726f6821d3f6b1b2c0b73e",
+    "source/x64_lift.c": "901b25c6e1334da7c07da3a0d9ff7861a2cfd4aab99c7367f2dab986a15b83f8",
+    "source/x64_lift_internal.h": "fec6d339337e2eae4a704ce0052eaceecbf869d29b92ded1f4da09f0f35d510d",
+    "source/x64_run.c": "982407f12d5b837084504f2662d5000c84325058dbb5ac4c98a4c061a526663b",
+    "source/x64_mmx_alu.h": "bf2f1f46095482eb0591a40cca657bc7da51398e28a4e54761d49a2c985db564",
+    "tests/x64_mmx_alu_regression.c": "9f9abf11fb328998b073320ef48e82cda331ccd2b36de92245352e9c06d482a9",
+    "source/x64_cpuid.c": "bae6d1b7b4a8575c122c996ad717fc03a887fe5569408a45c369f5a110ad5694",
+    "include/skrillex/x64_lift.h": "c988007c403668eb50a2e08df9325e2b69e29c5b5b0e80010013b8067b3ceedb",
+    "tests/x64_system_mmx_transfer_regression.c": "8ecf6342c60a1cf767241f0928b5f881a42d7dcf584a6e80e697e8b469fe9319"
+  },
+  "staged_diff_sha256": "bad9857f3d0811f7ee45c68e4d5224438a71fcf61a5f67c89cd7c3073f9ed7a2"
+}

@@ -1,5 +1,13 @@
 # P1 continuation — 18 December 2026
 
+Current physical outcome: S31 has ended. The unchanged Ubuntu kernel reached
+`/init`; original glibc rejected the incomplete AMD64 baseline and init exited,
+causing a kernel panic. The identity-checked external stop is recorded as raw
+143 at 17:27:07 UTC on the device clock. Complete final logs and the full COW
+overlay are preserved in Exoboot PR #290. No KDE or guest graphics acceptance
+is claimed. New CPU component work is described in
+[CPU integration](P1-CPU-INTEGRATION-20261218.md); it was not used for S31.
+
 Recorded hosted outcome: 17:09:29 UTC (19:09:29 Kyiv). Both frozen f393
 hosted runs have ended. The original gzip run reached `/init`, failed the
 stock glibc baseline ISA gate and panicked; it was sealed and externally
@@ -53,8 +61,8 @@ commit metadata; exact tree equality is the source equivalence check.
 The runtime source publication in
 [PR #1704](https://github.com/Garyu-tt/skrillex/pull/1704) is remote commit
 `6dba7266aadb782a97ff2f71030f100a8fd7b156`, with the exact f393 tree above.
-Later evidence-only commits can advance the PR head without changing these
-frozen run identities. The coordinator's publication receipt records successful
+Later component and evidence commits advance the PR head without changing
+these historical frozen run identities. The coordinator's publication receipt records successful
 `factory-evidence` CI check `50327722964`; inspect the
 [PR checks](https://github.com/Garyu-tt/skrillex/pull/1704/checks) for later
 updates. Source publication, component checks, hosted guest execution and
@@ -191,14 +199,16 @@ are component results, not a new successful whole boot. Seeds and host RTC
 were fresh, so the two completed runs are not deterministic performance
 comparisons. No guest library or other guest file was modified.
 
-The next implementation tasks are missing baseline CPU families: CX8/CMPXCHG8B,
-MMX, and FX/MXCSR control-state semantics, with independent native-x86 and ARM
-reference/native qualification. Keep CPUID feature admission separate from
-individual opcode completion. FX state controls, MMX and CX8 remain
-separately qualified work; new software-FP foundations do not establish full
-x87/SSE coverage by themselves. A next full attempt needs a new integrated
-source/binary freeze and fresh mutable disk. Neither completed f393 run can
-acquire these fixes retroactively.
+The continuation now integrates qualified CX8/CMPXCHG8B, MMX transfers,
+FX/MXCSR controls, a first MMX arithmetic/logic group and the independently
+qualified masked SoftFloat foundation. The original-loader and combined
+component tests remain explicit gates. Complete x87, MMX and SSE/SSE2 behavior
+is still unfinished; individual opcode completion does not qualify a feature
+bit. CX8 alone has been newly admitted. The historical diagnostic FPU override
+is excluded from the next stock experiment: the new source freeze records
+actual leaf-1 EDX `0000a170`. No glibc classifier or guest file is changed.
+Every subsequent full attempt needs its own source/binary freeze and fresh
+mutable disk. Neither completed f393 run acquires later fixes retroactively.
 
 Read-only inspection of that exact rootfs confirms installed Plasma, KWin
 Wayland and SDDM, the graphical default target, and existing automatic login
@@ -238,15 +248,14 @@ admission, compressed-base delivery and subsequent S31 launch evidence.
 Read that current queue before any physical action. Only the coordinator
 operates USB/serial; preserve accepted slot A, common IPL and original inputs.
 
-### Physical S31 started
+### Physical S31 final result
 
 The coordinator started the complete original Ubuntu attempt at
 **15:49:57 UTC / 17:49:57 Kyiv** on the unchanged Switch host boot
 `6c5e1d11-b4f9-4e8d-8a87-6da2f8c8ebe6`. Sample directory:
-`/run/p0/p1-proshka-s31-01/sample-31`. The supervisor is PID `14097`;
-the actual native runner is PID `14550`, starttime `6181371`. A live
-observation confirmed the same running process and original kernel boot
-output. A final guest result was not present at that observation.
+`/run/p0/p1-proshka-s31-01/sample-31`. Its recorded supervisor was PID `14097`;
+the actual native runner was PID `14550`, starttime `6181371`. Both exited;
+these historical identifiers must not be used to signal a newly reused PID.
 
 The final fresh memory gate passed with 8,552,448 bytes beyond all explicit
 reserves. The compressed base is on read-only tmpfs; guest writes use a
@@ -254,9 +263,29 @@ separate bounded COW mount. The exact launcher, argv, source manifest,
 admission result, process identities and bounded log prefixes were exported
 in a 40,138-byte archive, SHA256
 `7c7edc7395f1a945277bfcf9082d7c895e01ad6aa1ebd5839e76f42a04ed962f`.
-The paired Exoboot S31 packet preserves the full record. This proves an
-actual physical attempt has begun; it does not establish KDE or guest GPU
-rendering. Recheck the live result and process identity before further work.
+This startup archive is retained alongside the complete final packet in
+[Exoboot final-01](https://github.com/Garyu-tt/exoboot/tree/c0025404c273d72eb9968f1200db6b254f393011/docs/evidence/p1-stock-compressed-s31-20261218/final-01).
+The original kernel passed both W+X checks and reached `/init`. Original glibc
+then reported `CPU ISA level is lower than required`, followed by the init-exit
+kernel panic. The coordinator's identity-checked SIGTERM ended the process;
+raw 143 is an external-stop result, not a natural interpreter stop or timeout.
+The device recorded 17:27:07 UTC; Windows receipt was 17:27:12.224282 UTC.
+These are separate clocks.
+
+Latest periodic retirement was 3,228,682,856 instructions and 396,954 calls.
+There is no final=1 statistics record, so this is not an exact panic/final
+instruction count. Serial output remained unchanged at 28,108 bytes, SHA256
+`ae4dae743e3eb4931537b40850532d5158edf2e5b24a87f4f5ef44a882b8bc20`.
+The one presenter event was a resource-zero cleanup clear, not a guest frame.
+
+The final 866,786-byte snapshot has SHA256
+`7ca30673f3d60e1773d30c61cc84b40814c7fd41c238520ab25f54e083e047c7`.
+The complete 268,382,208-byte logical COW is also preserved as a 260,729-byte
+gzip, decoded SHA256
+`e0ff972dfd638fd0085bfb92a4f8dc8230a3a8a3643cab2f3aa49e5206361a71`.
+The final verifier passes 123 seals and six resealed-copy negative controls,
+including an independent check under Python -O. Original device files, S27,
+slot A, common IPL and all failed attempts remain preserved.
 
 ## Exodus performance and concurrency
 

@@ -26,7 +26,7 @@ SWITCH_LIBNX ?= $(DEVKITPRO)/libnx
 SWITCH_FLAGS = -D__SWITCH__ -DSKR_ENABLE_TRANSLATION -march=armv8-a+crc+crypto \
 	-mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -fdata-sections
 
-HEADERS = $(wildcard include/skrillex/*.h) source/x64_mmu_internal.h source/x64_lift_internal.h
+HEADERS = $(wildcard include/skrillex/*.h) source/x64_mmu_internal.h source/x64_lift_internal.h source/x64_mmx_alu.h
 CORE = source/usir.c source/x86_lift.c
 OPTIMIZER = source/usir_opt.c
 EMITTER = source/aarch64_emit.c
@@ -112,8 +112,8 @@ HOST_TESTS += x64-cet-disabled x64-stock-isa-gate x64-stock-isa-gate-diagnostic
 AARCH64_TESTS += x64-cet-disabled x64-stock-isa-gate x64-stock-isa-gate-diagnostic
 HOST_TESTS += x64-pminub x64-pminub-default
 AARCH64_TESTS += x64-pminub x64-pminub-default
-HOST_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default
-AARCH64_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default
+HOST_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default x64-mmx-alu x64-mmx-alu-default
+AARCH64_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default x64-mmx-alu x64-mmx-alu-default
 HOST_TESTS += x64-cmpxchg8b
 AARCH64_TESTS += x64-cmpxchg8b
 HOST_TESTS += x64-fx-controls x64-fx-controls-default
@@ -754,6 +754,12 @@ $(BUILD_DIR)/x64-system-sse-move: tests/x64_system_sse_move_regression.c tests/f
 $(BUILD_DIR)/x64-system-sse-move-default: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/x64-mmx-alu: tests/x64_mmx_alu_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-alu-default: tests/x64_mmx_alu_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/x64-system-mmx-transfer: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
@@ -1173,6 +1179,12 @@ $(BUILD_DIR)/aarch64/x64-system-sse-move: tests/x64_system_sse_move_regression.c
 
 $(BUILD_DIR)/aarch64/x64-system-sse-move-default: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-alu: tests/x64_mmx_alu_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-alu-default: tests/x64_mmx_alu_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-mmx-transfer: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"

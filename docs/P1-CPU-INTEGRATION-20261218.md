@@ -2,7 +2,7 @@
 
 ## Result and scope
 
-The continuation integrates the qualified CMPXCHG8B, MMX state-transfer and
+The first integration freeze combines qualified CMPXCHG8B, MMX state-transfer and
 FX/MXCSR control changes with the original-loader PMINUB implementation.
 The production freeze is `45e46bd69d12dafd7dc7b9115c1d99784091ab31`, tree
 `a2ea67534a990e1bff5e39f238607bbbe426ef1e`. The following related-test correction
@@ -54,6 +54,35 @@ MMX, CX8 and FX packets; those are not retroactively called a whole integrated
 physical run. A dedicated workflow now builds and executes the combined
 families on native AMD64 and ARM64, including positive native-execution
 markers on ARM64. Its definition alone does not establish a completed CI run.
+
+The subsequently observed native CI is complete for exact published head
+`69dad8547836802ea16e55e6a8045a9f867221d1` (local `0d04fe6`, exact tree
+`fd962c8df55d96fb0e8c19f2b8a4a079c260b5f7`):
+
+- [Combined baseline components, run 50354181211](https://github.com/Garyu-tt/skrillex/actions/runs/50354181211): native AMD64 and ARM64 both passed.
+- [CMPXCHG8B contract, run 50354181433](https://github.com/Garyu-tt/skrillex/actions/runs/50354181433): native AMD64 and ARM64 both passed.
+
+## Qualified extensions
+
+SoftFloat foundation PR #1710 is integrated as `467b897` and `c99ddb9`;
+published head `8b7a72ed7a67e98b113830b01aebd29079622d76` has exact tree
+`eab14f0a0d49bc3c40a1e64966a20a27c839e004`. The 42 original vendored files,
+101 evidence seals and 207,360-case native AMD64 oracle were rechecked after
+integration. This foundation is not yet a default guest arithmetic backend.
+
+The next integration adds MMX packed arithmetic/logic `ec20fe3` as `a094abb`
+and the full-SSE fixture correction `783fc9f` as `924a923`. The original MMX
+arithmetic oracle covers 89,120 hardware vector cases; 19,944 guest controls
+check execution and state. Root integration reran that oracle, the default-off
+control and the complete SSE suite successfully. The MMX feature remains
+unadvertised. Dedicated component evidence also preserves independent review,
+sanitizer checks and AArch64 reference/native execution.
+
+For new stock-OS experiments, the partial-x87 advertisement is explicitly
+omitted. A frozen `0d04fe6` runtime and original-loader classifier read back
+leaf-1 EDX `0000a170`; the glibc baseline gate correctly rejects it. A hosted
+control with that honest feature mask is a separate experiment, not evidence
+that the full AMD64 contract is complete.
 
 ## Next boundary
 

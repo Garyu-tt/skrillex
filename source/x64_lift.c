@@ -373,6 +373,30 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (primary == 0x0f && !operand16 && !repeat) {
         if (position == size) goto incomplete;
         const unsigned mmx = code[position];
+        if (mmx == 0xfc || mmx == 0xfd || mmx == 0xfe ||
+            mmx == 0xf8 || mmx == 0xf9 || mmx == 0xfa ||
+            mmx == 0xec || mmx == 0xed || mmx == 0xe8 || mmx == 0xe9 ||
+            mmx == 0xdc || mmx == 0xdd || mmx == 0xd8 || mmx == 0xd9 ||
+            mmx == 0xdb || mmx == 0xdf || mmx == 0xeb || mmx == 0xef) {
+            ++position;
+            if (position == size) goto incomplete;
+            const unsigned modrm = code[position++];
+            decoded.register_index = (modrm >> 3) & 7u;
+            decoded.immediate = (uint64_t)mmx << 8;
+            decoded.width = 8;
+            if ((modrm >> 6) == 3u) {
+                if (source_segment != SKR_X64_ADDRESS_FLAT) return decoded;
+                decoded.immediate |= modrm & 7u;
+                decoded.opcode = SKR_X64_SYSTEM_MMX_ALU_REGISTER;
+            } else {
+                if (!decode_memory_address(code,size,&position,modrm,rex,pc,0,
+                                           &decoded.address)) goto incomplete;
+                decoded.source_segment = source_segment;
+                decoded.opcode = SKR_X64_SYSTEM_MMX_ALU_MEMORY;
+            }
+            decoded.length = position;
+            return decoded;
+        }
         if (mmx == 0x77 && source_segment == SKR_X64_ADDRESS_FLAT)
             return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_EMMS,
                                              .length = position + 1};

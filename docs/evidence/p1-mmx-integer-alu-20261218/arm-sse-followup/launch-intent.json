@@ -1,0 +1,5 @@
+﻿{
+    "physical_execution":  false,
+    "time_utc":  "2026-12-18T17:57:33.3440716Z",
+    "command":  "wsl.exe -d Ubuntu -- python3 /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-alu-sse-proshka-20261218-v1/driver.py"
+}

@@ -13,6 +13,7 @@
 #include "x64_mmu_internal.h"
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
 #include "skrillex/x87_fx64_image.h"
+#include "x64_mmx_alu.h"
 #include <stdatomic.h>
 #endif
 
@@ -1311,7 +1312,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                     opcode == SKR_X64_SYSTEM_MOVD_GPR_MMX ||
                     opcode == SKR_X64_SYSTEM_MOVQ_MMX_REGISTER ||
                     opcode == SKR_X64_SYSTEM_MMX_LOAD_MEMORY ||
-                    opcode == SKR_X64_SYSTEM_MMX_STORE_MEMORY;
+                    opcode == SKR_X64_SYSTEM_MMX_STORE_MEMORY ||
+                    opcode == SKR_X64_SYSTEM_MMX_ALU_REGISTER ||
+                    opcode == SKR_X64_SYSTEM_MMX_ALU_MEMORY;
 #endif
     const int near_jump = opcode == SKR_X64_SYSTEM_JUMP_NEAR_REGISTER ||
                           opcode == SKR_X64_SYSTEM_JUMP_NEAR_MEMORY;
@@ -1430,6 +1433,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MOVQ_MMX_REGISTER:
         case SKR_X64_SYSTEM_MMX_LOAD_MEMORY:
         case SKR_X64_SYSTEM_MMX_STORE_MEMORY:
+        case SKR_X64_SYSTEM_MMX_ALU_REGISTER:
+        case SKR_X64_SYSTEM_MMX_ALU_MEMORY:
 #endif
             break;
         case SKR_X64_SYSTEM_IRETQ:
@@ -1590,7 +1595,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             const unsigned width = instruction->width;
             const unsigned target = instruction->register_index;
             uint64_t value = 0;
-            if (opcode == SKR_X64_SYSTEM_MOVD_MMX_GPR) {
+            if (opcode == SKR_X64_SYSTEM_MMX_ALU_REGISTER) {
+                value = load_qword(fp->physical_registers[instruction->immediate & 7u]);
+            } else if (opcode == SKR_X64_SYSTEM_MOVD_MMX_GPR) {
                 value = result->machine.registers[instruction->immediate];
                 if (width == 4) value = (uint32_t)value;
             } else if (opcode == SKR_X64_SYSTEM_MOVQ_MMX_REGISTER) {
@@ -1601,7 +1608,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 result->machine.registers[instruction->immediate] = value;
                 if (instruction->immediate == 4) arch.rsp = value;
             } else if (opcode == SKR_X64_SYSTEM_MMX_LOAD_MEMORY ||
-                       opcode == SKR_X64_SYSTEM_MMX_STORE_MEMORY) {
+                       opcode == SKR_X64_SYSTEM_MMX_STORE_MEMORY ||
+                       opcode == SKR_X64_SYSTEM_MMX_ALU_MEMORY) {
                 const int store = opcode == SKR_X64_SYSTEM_MMX_STORE_MEMORY;
                 uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
                 if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
@@ -1626,7 +1634,17 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                         value |= (uint64_t)stage.bytes[byte] << (8u * byte);
                 }
             }
-            if (opcode == SKR_X64_SYSTEM_MOVD_MMX_GPR ||
+            if (opcode == SKR_X64_SYSTEM_MMX_ALU_REGISTER ||
+                opcode == SKR_X64_SYSTEM_MMX_ALU_MEMORY) {
+                uint64_t next;
+                if (!skr_x64_mmx_alu((unsigned)(instruction->immediate >> 8),
+                                    load_qword(fp->physical_registers[target]), value, &next))
+                    return SKR_X64_RUN_UNSUPPORTED_GUEST;
+                value = next;
+            }
+            if (opcode == SKR_X64_SYSTEM_MMX_ALU_REGISTER ||
+                opcode == SKR_X64_SYSTEM_MMX_ALU_MEMORY ||
+                opcode == SKR_X64_SYSTEM_MOVD_MMX_GPR ||
                 opcode == SKR_X64_SYSTEM_MOVQ_MMX_REGISTER ||
                 opcode == SKR_X64_SYSTEM_MMX_LOAD_MEMORY) {
                 for (unsigned byte = 0; byte < 8; ++byte)
