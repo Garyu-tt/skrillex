@@ -9,6 +9,7 @@
 #include <string.h>
 
 static const uint8_t physical_movd[] = {0x66,0x0f,0x6e,0x44,0x24,0x64};
+static const uint8_t physical_movq[] = {0xf3,0x0f,0x7e,0x05,0x9b,0xc4,0x14,0x00};
 #define CODE_VA UINT64_C(0x4a8000)
 #define WITNESS_PC (CODE_VA + 0x45)
 
@@ -188,7 +189,52 @@ static void verify_register_forms(SkrX64RunMode mode) {
         assert(!memcmp(s.fx.xmm[dst], expected, 16));
         for (unsigned i = 0; i < 16; ++i) if (i != dst) assert(!memcmp(s.fx.xmm[i], before.fx.xmm[i], 16));
         unchanged(&s, &before);
+        s = before; code[0] = 0xf3; code[3] = 0x7e;
+        assert(run(&f, &s, code, sizeof code, 0, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        memset(expected, 0, sizeof expected); memcpy(expected, before.fx.xmm[src], 8);
+        assert(!memcmp(s.fx.xmm[dst], expected, 16));
+        for (unsigned i = 0; i < 16; ++i) if (i != dst) assert(!memcmp(s.fx.xmm[i], before.fx.xmm[i], 16));
+        unchanged(&s, &before);
+        s = before; code[0] = 0x66; code[3] = 0xdb;
+        assert(run(&f, &s, code, sizeof code, 0, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        for (unsigned b = 0; b < 16; ++b) expected[b] = before.fx.xmm[dst][b] & before.fx.xmm[src][b];
+        assert(!memcmp(s.fx.xmm[dst], expected, 16));
+        for (unsigned i = 0; i < 16; ++i) if (i != dst) assert(!memcmp(s.fx.xmm[i], before.fx.xmm[i], 16));
+        unchanged(&s, &before);
     }
+}
+static void verify_movq_witness(SkrX64RunMode mode) {
+    Fixture f; init(&f); SkrX64SystemState s = initial();
+    /* Exact S16 instruction bytes and virtual addresses from pinned BusyBox. */
+    pte(&f, UINT64_C(0x5f4000), DATA_PA | PTE_P | PTE_W | PTE_U | PTE_NX);
+    pte(&f, UINT64_C(0x5a4000), (DATA_PA + PAGE) | PTE_P | PTE_W | PTE_U | PTE_NX);
+    const uint64_t value = UINT64_C(0xfedcba9876543210), mask = UINT64_C(0xf03c5aa50ff0c33c);
+    put64(f.data + 0xa28, value); put64(f.data + PAGE + 0x60, mask);
+    s.rip = UINT64_C(0x4a8585); SkrX64SystemState before = s;
+    SkrX64RunResult r;
+    const SkrX64RunStatus status = run(&f, &s, physical_movq, sizeof physical_movq, 0, mode, &r);
+    if (status != SKR_X64_RUN_BUDGET_EXHAUSTED)
+        fprintf(stderr, "physical S16 MOVQ witness: status=%s (%d) retired=%zu rip=%016" PRIx64 "\n",
+                skr_x64_run_status_name(status), (int)status, r.instructions, s.rip);
+    assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1);
+    assert(s.rip == UINT64_C(0x4a858d) && r.memory_address == UINT64_C(0x5f4a28) && r.memory_width == 8);
+    assert(get64(s.fx.xmm[0]) == value && !get64(s.fx.xmm[0] + 8));
+    assert(!memcmp(s.fx.xmm + 1, before.fx.xmm + 1, sizeof s.fx.xmm - 16));
+    unchanged(&s, &before);
+    const uint8_t second[] = {0xf3,0x0f,0x7e,0x0d,0xc9,0xba,0x0f,0x00};
+    s.rip = UINT64_C(0x4a858f); before = s;
+    assert(run(&f, &s, second, sizeof second, 0, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(get64(s.fx.xmm[1]) == mask && !get64(s.fx.xmm[1] + 8)); unchanged(&s, &before);
+    const uint8_t pand[] = {0x66,0x0f,0xdb,0xc1};
+    s.rip = UINT64_C(0x4a85ad); before = s;
+    assert(run(&f, &s, pand, sizeof pand, 0, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(get64(s.fx.xmm[0]) == (value & mask) && !get64(s.fx.xmm[0] + 8)); unchanged(&s, &before);
+    const uint8_t store[] = {0x66,0x0f,0xd6,0x05,0x58,0xc4,0x14,0x00};
+    s.rip = UINT64_C(0x4a85c8); before = s;
+    assert(run(&f, &s, store, sizeof store, 0, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(get64(f.data + 0xa28) == (value & mask));
+    assert(f.data[0xa27] == 0xa5 && f.data[0xa30] == 0xa5);
+    assert(!memcmp(&s.fx, &before.fx, sizeof s.fx)); unchanged(&s, &before);
 }
 static void verify_adjacent_chain(SkrX64RunMode mode) {
     Fixture f; init(&f); SkrX64SystemState s = initial();
@@ -216,9 +262,10 @@ static void verify_adjacent_chain(SkrX64RunMode mode) {
 static void verify_memory_transactions(SkrX64RunMode mode) {
     const uint8_t load[] = {0x66,0x47,0x0f,0x6e,0x44,0xac,0x07}; /* xmm8,[r12+r13*4+7] */
     const uint8_t store[] = {0x66,0x47,0x0f,0xd6,0x44,0xac,0x07};
-    for (unsigned writing = 0; writing < 2; ++writing) for (unsigned fault = 0; fault < 6; ++fault) {
+    const uint8_t load64[] = {0xf3,0x47,0x0f,0x7e,0x44,0xac,0x07};
+    for (unsigned form = 0; form < 3; ++form) for (unsigned fault = 0; fault < 6; ++fault) {
         Fixture f; init(&f); SkrX64SystemState s = initial();
-        const unsigned width = writing ? 8 : 4;
+        const unsigned writing = form == 1, width = form ? 8 : 4;
         const uint64_t address = DATA_VA + PAGE - (writing ? 3 : 1);
         s.registers[12] = address - 7 - 12; s.registers[13] = 3;
         const SkrX64SystemState before = s;
@@ -229,7 +276,8 @@ static void verify_memory_transactions(SkrX64RunMode mode) {
         if (fault == 4) pte(&f, DATA_VA + PAGE, MMIO_PA | PTE_P | PTE_W | PTE_U | PTE_NX);
         if (fault == 5) pte(&f, DATA_VA + PAGE, UINT64_C(0x670000000) | PTE_P | PTE_W | PTE_U | PTE_NX);
         SkrX64RunResult r;
-        const SkrX64RunStatus status = run(&f, &s, writing ? store : load, sizeof load, 0, mode, &r);
+        const SkrX64RunStatus status = run(&f, &s, writing ? store : form == 2 ? load64 : load,
+                                          sizeof load, 0, mode, &r);
         const int succeeds = !fault || (fault == 2 && !writing);
         if (succeeds) {
             assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1);
@@ -250,12 +298,14 @@ static void verify_memory_transactions(SkrX64RunMode mode) {
         unchanged(&s, &before); assert(!memcmp(f.data, memory, sizeof memory));
     }
     /* Noncanonical base must not be truncated into a valid low address. */
-    Fixture f; init(&f); SkrX64SystemState s = initial(), before;
-    s.registers[12] = UINT64_C(0x0000800000000000); s.registers[13] = 0; before = s;
-    SkrX64RunResult r;
-    assert(run(&f, &s, load, sizeof load, 0, mode, &r) == SKR_X64_RUN_MEMORY_FAULT);
-    assert(!r.instructions && s.rip == before.rip && !memcmp(&s.fx, &before.fx, sizeof s.fx));
-    unchanged(&s, &before);
+    for (unsigned qword = 0; qword < 2; ++qword) {
+        Fixture f; init(&f); SkrX64SystemState s = initial(), before;
+        s.registers[12] = UINT64_C(0x0000800000000000); s.registers[13] = 0; before = s;
+        SkrX64RunResult r;
+        assert(run(&f, &s, qword ? load64 : load, sizeof load, 0, mode, &r) == SKR_X64_RUN_MEMORY_FAULT);
+        assert(!r.instructions && s.rip == before.rip && !memcmp(&s.fx, &before.fx, sizeof s.fx));
+        unchanged(&s, &before);
+    }
 }
 static void install_fault_gates(Fixture *f) {
     const uint64_t code_descriptor = UINT64_C(0x00af9b000000ffff);
@@ -281,9 +331,13 @@ static void verify_controls(SkrX64RunMode mode) {
     const uint8_t store[] = {0x66,0x0f,0xd6,0x0f}; /* [rdi],xmm1 */
     const uint8_t unpack[] = {0x66,0x0f,0x62,0xc8};
     const uint8_t movd_register[] = {0x66,0x0f,0x6e,0xca};
-    const uint8_t *forms[] = {physical_movd, store, unpack, movd_register};
-    const size_t sizes[] = {sizeof physical_movd, sizeof store, sizeof unpack, sizeof movd_register};
-    for (unsigned form = 0; form < 4; ++form) for (unsigned bits = 1; bits < 8; ++bits) {
+    const uint8_t movq_memory[] = {0xf3,0x0f,0x7e,0x07};
+    const uint8_t movq_register[] = {0xf3,0x0f,0x7e,0xca};
+    const uint8_t pand[] = {0x66,0x0f,0xdb,0xca};
+    const uint8_t *forms[] = {physical_movd, store, unpack, movd_register, movq_memory, movq_register, pand};
+    const size_t sizes[] = {sizeof physical_movd, sizeof store, sizeof unpack, sizeof movd_register,
+                            sizeof movq_memory, sizeof movq_register, sizeof pand};
+    for (unsigned form = 0; form < sizeof forms/sizeof forms[0]; ++form) for (unsigned bits = 1; bits < 8; ++bits) {
         Fixture f; init(&f); install_fault_gates(&f);
         SkrX64SystemState s = initial();
         s.registers[4] = DATA_VA - 0x64; s.registers[7] = DATA_VA;
@@ -311,13 +365,20 @@ static void verify_refusals(SkrX64RunMode mode) {
     const struct { uint8_t code[9]; size_t size; } forms[] = {
         {{0x0f,0x6e,0xc0},3}, {{0x66,0x48,0x0f,0x6e,0xc0},5},
         {{0x66,0x0f,0x7e,0xc0},4}, {{0x66,0x0f,0x62,0x00},4},
-        {{0x66,0x0f,0xd6,0xc0},4}, {{0xf3,0x0f,0x7e,0xc0},4},
+        {{0x66,0x0f,0xd6,0xc0},4}, {{0xf2,0x0f,0x7e,0xc0},4},
         {{0x66,0x48,0x0f,0x62,0xc0},5}, {{0x66,0x48,0x0f,0xd6,0x00},5},
         {{0xf0,0x66,0x0f,0x6e,0xc0},5}, {{0xf0,0x66,0x0f,0xd6,0x00},5},
         {{0xf2,0x66,0x0f,0x6e,0xc0},5}, {{0xf3,0x66,0x0f,0x6e,0xc0},5},
         {{0x67,0x66,0x0f,0x6e,0x00},5}, {{0x64,0x66,0x0f,0x6e,0x00},5},
         {{0x65,0x66,0x0f,0xd6,0x00},5}, {{0x66,0x66,0x0f,0x6e,0xc0},5},
-        {{0xc5,0xf9,0x6e,0xc0},4}, {{0x66,0x0f,0x6f,0xc0},4}
+        {{0xc5,0xf9,0x6e,0xc0},4}, {{0x66,0x0f,0x6f,0xc0},4},
+        {{0xf0,0xf3,0x0f,0x7e,0x00},5}, {{0x66,0xf3,0x0f,0x7e,0x00},5},
+        {{0xf3,0x66,0x0f,0x7e,0x00},5}, {{0xf3,0x48,0x0f,0x7e,0x00},5},
+        {{0x67,0xf3,0x0f,0x7e,0x00},5}, {{0x64,0xf3,0x0f,0x7e,0x00},5},
+        {{0x65,0xf3,0x0f,0x7e,0x00},5}, {{0xf3,0xf3,0x0f,0x7e,0x00},5},
+        {{0xf3,0x0f,0xa2},3}, {{0xf3,0x0f,0x31},3}, {{0xf3,0x0f,0x62,0xc0},4},
+        {{0x0f,0x7e,0xc0},3}, {{0x66,0x0f,0xdb,0x00},4},
+        {{0x66,0x48,0x0f,0xdb,0xc0},5}, {{0xf3,0x0f,0xdb,0xc0},4}
     };
     for (unsigned i = 0; i < sizeof forms/sizeof forms[0]; ++i) {
         Fixture f; init(&f); SkrX64SystemState s = initial(), before = s;
@@ -327,23 +388,28 @@ static void verify_refusals(SkrX64RunMode mode) {
         assert(!memcmp(&s.fx, &before.fx, sizeof s.fx)); unchanged(&s, &before);
     }
     /* Truncated instruction fetch must not update XMM. */
-    for (size_t n = 1; n < sizeof physical_movd; ++n) {
-        Fixture f; init(&f); SkrX64SystemState s = initial();
-        s.rip = CODE_VA + PAGE - n; SkrX64SystemState before = s;
-        pte(&f, CODE_VA + PAGE, 0); SkrX64RunResult r;
-        assert(run(&f, &s, physical_movd, n, 0, mode, &r) == SKR_X64_RUN_INTERRUPT_FAULT);
-        assert(!r.instructions && s.rip == before.rip && !memcmp(&s.fx, &before.fx, sizeof s.fx));
-        unchanged(&s, &before);
+    const uint8_t *witnesses[] = {physical_movd, physical_movq};
+    const size_t lengths[] = {sizeof physical_movd, sizeof physical_movq};
+    for (unsigned w = 0; w < 2; ++w) {
+        for (size_t n = 1; n < lengths[w]; ++n) {
+            Fixture f; init(&f); SkrX64SystemState s = initial();
+            s.rip = CODE_VA + PAGE - n; SkrX64SystemState before = s;
+            pte(&f, CODE_VA + PAGE, 0); SkrX64RunResult r;
+            assert(run(&f, &s, witnesses[w], n, 0, mode, &r) == SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(!r.instructions && s.rip == before.rip && !memcmp(&s.fx, &before.fx, sizeof s.fx));
+            unchanged(&s, &before);
+        }
+        SkrX64RunResult r;
+        assert(skr_x64_run_code(witnesses[w], lengths[w], WITNESS_PC, WITNESS_PC,
+                   1, mode, &r) == SKR_X64_RUN_UNSUPPORTED_GUEST);
     }
-    SkrX64RunResult r;
-    assert(skr_x64_run_code(physical_movd, sizeof physical_movd, WITNESS_PC, WITNESS_PC,
-               1, mode, &r) == SKR_X64_RUN_UNSUPPORTED_GUEST);
     Fixture f; init(&f);
     const SkrX64CpuidResult identity = skr_x64_cpuid(&f.paging, 1, 0);
     assert(!(identity.edx & ((1u << 25) | (1u << 26))));
 }
 static void verify_all(SkrX64RunMode mode) {
     verify_exact_witness(mode);
+    verify_movq_witness(mode);
     verify_register_forms(mode);
     verify_adjacent_chain(mode);
     verify_memory_transactions(mode);
@@ -355,17 +421,18 @@ static void verify_all(SkrX64RunMode mode) {
 int main(void) {
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     verify_all(SKR_X64_RUN_REFERENCE);
-    puts("Diagnostic MOVD/PUNPCKLDQ/MOVQ: exact physical witness, XMM, controls and transactions PASS (USIR)");
+    puts("Diagnostic MOVD/PUNPCKLDQ/MOVQ/PAND: exact S15/S16 witnesses, XMM, controls and transactions PASS (USIR)");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_all(SKR_X64_RUN_NATIVE);
-        puts("Diagnostic MOVD/PUNPCKLDQ/MOVQ: PASS (native AArch64)");
+        puts("Diagnostic MOVD/PUNPCKLDQ/MOVQ/PAND: PASS (native AArch64)");
     }
 #else
     const uint8_t unpack[] = {0x66,0x0f,0x62,0xc8};
     const uint8_t store[] = {0x66,0x0f,0xd6,0x0f};
-    const uint8_t *forms[] = {physical_movd, unpack, store};
-    const size_t sizes[] = {sizeof physical_movd, sizeof unpack, sizeof store};
-    for (unsigned i = 0; i < 3; ++i) {
+    const uint8_t pand[] = {0x66,0x0f,0xdb,0xc1};
+    const uint8_t *forms[] = {physical_movd, unpack, store, physical_movq, pand};
+    const size_t sizes[] = {sizeof physical_movd, sizeof unpack, sizeof store, sizeof physical_movq, sizeof pand};
+    for (unsigned i = 0; i < sizeof forms/sizeof forms[0]; ++i) {
         assert(skr_x64_decode_system(forms[i], sizes[i], WITNESS_PC).opcode == SKR_X64_SYSTEM_NONE);
         SkrX64RunResult r;
         assert(skr_x64_run_code(forms[i], sizes[i], WITNESS_PC, WITNESS_PC, 1,

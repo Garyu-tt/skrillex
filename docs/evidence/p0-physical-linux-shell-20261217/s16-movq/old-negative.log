@@ -1,0 +1,2 @@
+physical S16 MOVQ witness: status=unsupported guest instruction (5) retired=0 rip=00000000004a8585
+old-s16: tests/x64_system_sse_move_regression.c:219: verify_movq_witness: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1' failed.

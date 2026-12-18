@@ -1360,6 +1360,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MOVD_XMM_REGISTER:
         case SKR_X64_SYSTEM_MOVD_XMM_MEMORY:
         case SKR_X64_SYSTEM_PUNPCKLDQ_REGISTER:
+        case SKR_X64_SYSTEM_MOVQ_XMM_REGISTER:
+        case SKR_X64_SYSTEM_MOVQ_XMM_MEMORY:
+        case SKR_X64_SYSTEM_PAND_REGISTER:
         case SKR_X64_SYSTEM_MOVQ_XMM_STORE:
 #endif
             break;
@@ -1503,6 +1506,13 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             const uint32_t low = (uint32_t)result->machine.registers[instruction->immediate];
             for (unsigned i = 0; i < 4; ++i) value[i] = (uint8_t)(low >> (8u * i));
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
+        } else if (opcode == SKR_X64_SYSTEM_MOVQ_XMM_REGISTER) {
+            uint8_t value[16] = {0};
+            memcpy(value, cpu->fx.xmm[instruction->immediate], 8);
+            memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
+        } else if (opcode == SKR_X64_SYSTEM_PAND_REGISTER) {
+            for (unsigned i = 0; i < 16; ++i)
+                cpu->fx.xmm[instruction->register_index][i] &= cpu->fx.xmm[instruction->immediate][i];
         } else if (opcode == SKR_X64_SYSTEM_PUNPCKLDQ_REGISTER) {
             uint8_t value[16];
             const uint8_t *destination = cpu->fx.xmm[instruction->register_index];
@@ -1514,9 +1524,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             memcpy(value + 12, source + 4, 4);
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
         } else if (opcode == SKR_X64_SYSTEM_MOVD_XMM_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_MOVQ_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVQ_XMM_STORE) {
             const int store = opcode == SKR_X64_SYSTEM_MOVQ_XMM_STORE;
-            const uint8_t width = store ? 8 : 4;
+            const uint8_t width = opcode == SKR_X64_SYSTEM_MOVD_XMM_MEMORY ? 4 : 8;
             const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
                                           .cpl = space->cpl};
