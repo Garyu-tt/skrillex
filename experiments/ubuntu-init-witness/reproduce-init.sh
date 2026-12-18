@@ -249,12 +249,16 @@ trap - 0
         exit 1
     fi
     # Inode identity alone cannot detect a mover that alters the file in place.
-    if ! expected_manifest_digest=$(sha256sum < "$manifest"); then
+    # Preserve stdout framing; command substitution otherwise strips all trailing LF.
+    lf='
+'
+    digest_suffix="  -$lf."
+    if ! expected_manifest_digest=$(sha256sum < "$manifest" && printf '.'); then
         echo 'Result manifest digest verification failed' >&2
         exit 1
     fi
     case "$expected_manifest_digest" in
-        *'  -') manifest_hash=${expected_manifest_digest%'  -'} ;;
+        *"$digest_suffix") manifest_hash=${expected_manifest_digest%"$digest_suffix"} ;;
         *) echo 'Result manifest digest verification failed' >&2; exit 1 ;;
     esac
     case "$manifest_hash" in
@@ -289,7 +293,7 @@ trap - 0
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
-    if ! published_manifest_digest=$(sha256sum < RESULT-SHA256SUMS) || [ "$published_manifest_digest" != "$expected_manifest_digest" ]; then
+    if ! published_manifest_digest=$(sha256sum < RESULT-SHA256SUMS && printf '.') || [ "$published_manifest_digest" != "$expected_manifest_digest" ]; then
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
