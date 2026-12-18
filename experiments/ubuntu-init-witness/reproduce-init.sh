@@ -246,6 +246,11 @@ trap - 0
         echo 'Result manifest digest verification failed' >&2
         exit 1
     fi
+    # Verify that publication moved the validated inode, not an unrelated file.
+    if ! manifest_identity=$(stat -c '%d:%i' -- "$manifest") || [ -z "$manifest_identity" ]; then
+        echo 'Result manifest identity could not be established' >&2
+        exit 1
+    fi
     mv -T -- "$manifest" RESULT-SHA256SUMS
     if [ -e "$manifest" ] || [ -L "$manifest" ] || [ -L RESULT-SHA256SUMS ] || [ ! -f RESULT-SHA256SUMS ]; then
         echo 'Result manifest publication did not complete' >&2
@@ -253,6 +258,10 @@ trap - 0
     fi
     # The final entry must still have exclusive ownership after the rename.
     if ! manifest_links=$(stat -c %h -- RESULT-SHA256SUMS) || [ "$manifest_links" != 1 ]; then
+        echo 'Result manifest publication did not complete' >&2
+        exit 1
+    fi
+    if ! published_identity=$(stat -c '%d:%i' -- RESULT-SHA256SUMS) || [ "$published_identity" != "$manifest_identity" ]; then
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
