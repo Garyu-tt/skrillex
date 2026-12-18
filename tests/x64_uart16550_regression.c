@@ -294,7 +294,40 @@ static void test_fifo_clock(void) {
     assert(!u.rx_ready && !skr_x64_uart16550_deadline(&u));
 }
 
+/* An expired RX timeout belongs to the UART, not to its current IRQ sink. */
+static void test_irq_handoff(void) {
+    SkrX64Uart16550 uart;
+    IrqTrace old = {0}, next = {0}, resumed = {0};
+    assert(skr_x64_uart16550_init(&uart, NULL, 0));
+    skr_x64_uart16550_connect_irq(&uart, observe_irq, &old);
+    write_port(&uart, 4, 8);
+    write_port(&uart, 1, 1);
+    write_port(&uart, 3, 3);
+    write_port(&uart, 2, 0x41);
+    assert(skr_x64_uart16550_receive(&uart, 0x97));
+    assert(skr_x64_uart16550_deadline(&uart) == 415);
+    skr_x64_uart16550_advance(&uart, 415);
+    assert(old.level && old.calls == 2 && old.rising == 1);
+    assert(read_port(&uart, 2) == 0xcc);
+    skr_x64_uart16550_connect_irq(&uart, observe_irq, &next);
+    assert(!old.level && old.calls == 3 && old.rising == 1);
+    assert(next.level && next.calls == 1 && next.rising == 1);
+    skr_x64_uart16550_connect_irq(&uart, observe_irq, &next);
+    assert(next.calls == 1 && uart.rx_ready == 1);
+    skr_x64_uart16550_connect_irq(&uart, NULL, NULL);
+    assert(!next.level && next.calls == 2 && read_port(&uart, 2) == 0xc1);
+    assert(uart.rx_ready == 1 && uart.rx_idle == 415);
+    skr_x64_uart16550_connect_irq(&uart, observe_irq, &resumed);
+    assert(resumed.level && resumed.calls == 1 && read_port(&uart, 2) == 0xcc);
+    assert(read_port(&uart, 0) == 0x97);
+    assert(!resumed.level && resumed.calls == 2 && resumed.rising == 1);
+    assert(read_port(&uart, 2) == 0xc1 && !uart.rx_ready);
+    assert(!skr_x64_uart16550_deadline(&uart));
+    assert(old.calls == 3 && next.calls == 2);
+}
+
 int main(void) {
+    test_irq_handoff();
     test_internal_loop_and_modem();
     test_fifo_clock();
     puts("16550 loopback, FIFO depth and timing, modem deltas and IRQ: PASS");
