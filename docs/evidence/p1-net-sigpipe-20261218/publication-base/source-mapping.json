@@ -1,0 +1,20 @@
+{
+  "publication_source_commit": "850b035eee8c6cc1c4efdebc299995308685cf1f",
+  "publication_source_tree": "5a0d2b6678c99b9370dd55f465d0d69c92a4821f",
+  "integrated_source_commit": "76261bf5fa9e77d06c2331fbcda164aa18af7ae2",
+  "identical_adapter_and_signal_test": {
+    "tools/linux/replay_net.c": {
+      "sha256": "94f0d806f797ba9c79d64a23ad38e8f1460cf8552890605888a949b741a83ade",
+      "git_blob": "a2c671cc2ada0688e43f4b20b3fdff6f343a2c6a"
+    },
+    "tests/replay_net_sigpipe.c": {
+      "sha256": "816ec8ee35c2985d443a6b007953e94e488880e221927fd11c917a48a803b929",
+      "git_blob": "3063fbb47b86c7c8f600e01d453e704a7bb4ce6b"
+    }
+  },
+  "independent_cpu_changes_omitted_from_publication": true,
+  "actual_network07_source_tree": "e8de0205b56cb9be68d3258fd3bbeba0bd8134d9",
+  "actual_network07_binary_sha256": "c8e1e0de39f51971fc5008e026beeabe92bfc188eb99b43955e7db1139ad5476",
+  "evidence_source_exoboot_commit": "851a58d870ba849dddfdf7f82cfdf2edcec61c2a",
+  "guest_and_cpu_new_runs_for_publication": false
+}

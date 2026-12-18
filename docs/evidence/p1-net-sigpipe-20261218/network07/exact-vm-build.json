@@ -1,0 +1,114 @@
+{
+  "start_utc": "2026-12-18T06:44:50.027228+00:00",
+  "source_commit": "76261bf5fa9e77d06c2331fbcda164aa18af7ae2",
+  "steps": [
+    {
+      "command": [
+        "git",
+        "clone",
+        "--no-local",
+        "--no-checkout",
+        "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-not-memory-a6a743/source",
+        "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-sigpipe-a6a743/source"
+      ],
+      "cwd": null,
+      "exit_code": 0,
+      "seconds": 0.303254570113495
+    },
+    {
+      "command": [
+        "git",
+        "fetch",
+        "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-sigpipe-a6a743/source.bundle",
+        "HEAD"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-sigpipe-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.029391208896413445
+    },
+    {
+      "command": [
+        "git",
+        "checkout",
+        "--detach",
+        "76261bf5fa9e77d06c2331fbcda164aa18af7ae2"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-sigpipe-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.09741755994036794
+    },
+    {
+      "command": [
+        "git",
+        "rev-parse",
+        "HEAD^{tree}"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-sigpipe-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.002921478124335408
+    },
+    {
+      "command": [
+        "git",
+        "status",
+        "--porcelain"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-sigpipe-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.04851615917868912
+    },
+    {
+      "command": [
+        "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/make",
+        "-j2",
+        "CC=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/bin/cc",
+        "SLIRP_CFLAGS=-I/srv/mirbi/memory/projects/p1-a6a743/net-user-deps-01/root/usr/include/slirp",
+        "SLIRP_LIBS=/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu/libslirp.so.0.4.0",
+        "LDFLAGS=-Wl,-rpath-link,/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu",
+        "check-net-user"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-sigpipe-a6a743/source",
+      "exit_code": 0,
+      "seconds": 23.88031522091478
+    },
+    {
+      "command": [
+        "git",
+        "status",
+        "--porcelain"
+      ],
+      "cwd": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-sigpipe-a6a743/source",
+      "exit_code": 0,
+      "seconds": 0.052188663044944406
+    }
+  ],
+  "physical_execution": false,
+  "source_tree": "e8de0205b56cb9be68d3258fd3bbeba0bd8134d9",
+  "build_environment": {
+    "LD_LIBRARY_PATH": "/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu:/home/mirbi/projects/noosphere-novm-r02/compat:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/lib/x86_64-linux-gnu"
+  },
+  "artifacts": [
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-sigpipe-a6a743/source/build/ld16-reference-net-user",
+      "bytes": 305920,
+      "sha256": "c8e1e0de39f51971fc5008e026beeabe92bfc188eb99b43955e7db1139ad5476"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-sigpipe-a6a743/source/build/ld16-reference",
+      "bytes": 295784,
+      "sha256": "62e80a0964e9c66ca3e94a2d4e075b2f0bad542db44d1cd886744e27185fd5bc"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-sigpipe-a6a743/source/build/replay-net",
+      "bytes": 54688,
+      "sha256": "b3623f3097c9697daa48e3d7598d44404bbc7e3efdd077161f2f3948667c5d4a"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-net-sigpipe-a6a743/source/build/replay-net-sigpipe",
+      "bytes": 55608,
+      "sha256": "06f452189c499c37ec73fca2513cdbf1404eb3c7378546418751dd9ffd4e9614"
+    }
+  ],
+  "status": "BUILD_AND_CONTRACT_TESTS_PASS",
+  "end_utc": "2026-12-18T06:45:14.449074+00:00"
+}

@@ -1,0 +1,19 @@
+{
+  "source_path": "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3",
+  "elf_bytes": 4997904,
+  "elf_sha256": "562391bace1db9f892b4c99fbba2d682b0035eb0374fe7e90e073c7189297c19",
+  "guest_rip": "0x7fb4ded5fb28",
+  "captured_instruction_bytes": "660f7f0404660febcaf30f6f540710",
+  "matches": [
+    {
+      "file_offset": "0xafb28",
+      "elf_va": "0xafb28",
+      "load_base": "0x7fb4decb0000",
+      "page_aligned_base": true,
+      "executable": true,
+      "neighbor_bytes_before16_after48": "1407660fdbcc660fdbd5660f6f5c0410660f7f0404660febcaf30f6f540710f30f7f0c07660fdbdc660fdbd5660f7f440410660febdaf30f7f5c0710488d4020"
+    }
+  ],
+  "guest_instruction_modified": false,
+  "attribution_scope": "Captured bytes and page-aligned PT_LOAD mapping; guest maps not independently captured."
+}
