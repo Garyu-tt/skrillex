@@ -541,6 +541,40 @@ static void per_queue_interrupt_suppression(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
 }
 
+/* One poll can complete RX before TX fails. Both causes must remain
+ * latched on the shared IRQ until individually acknowledged. */
+static void mixed_completion_and_feedback_fault(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+    memcpy(f.ram + DATA1, wire, sizeof wire);
+    offer(&f, 0, 1, 0); offer(&f, 1, 1, 0);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ERROR;
+    unsigned before = f.irq_count;
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(used(&f, 0) == 1 && used(&f, 1) == 0);
+    expect_event(f.ram + DATA0, 1, 30, 1);
+    assert(f.input.pending_count == 1 && f.feedback_calls == 1 && !f.feedback_accepted);
+    assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 3);
+    assert(f.irq_count == before + 1 && f.irq[before] == 1);
+    reject(&f, 0x064, 4);
+    assert(reg(&f, 0x060) == 3 && f.irq_count == before + 1);
+    set(&f, 0x064, 2);
+    assert(reg(&f, 0x060) == 1 && f.irq_count == before + 1);
+    set(&f, 0x064, 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == before + 2 && f.irq[before+1] == 0);
+    offer(&f, 0, 2, 0);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(used(&f, 0) == 1 && used(&f, 1) == 0 && f.feedback_calls == 1);
+    assert(f.input.pending_count == 1 && f.irq_count == before + 2);
+    set(&f, 0x070, 0);
+    assert(!f.input.pending_count && !reg(&f, 0x060) && !reg(&f, 0x070));
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -552,6 +586,7 @@ int main(void) {
     reset_and_reconfigure();
     reset_after_feedback_fault();
     per_queue_interrupt_suppression();
+    mixed_completion_and_feedback_fault();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
