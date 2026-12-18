@@ -1,0 +1,52 @@
+{
+  "run_directory": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-fingerprint-01/run-01",
+  "result_sha256": "5354295575d755d0e8f546737fb4fcda2c5c01bc6415edfdfc8b477dbe1f99ce",
+  "runner_log_sha256": "5df1b98fd0a168c3c2ac8f6a642e36a511d22d2f302c38a2ae01d3fc30ab44ed",
+  "serial_log_sha256": "7359fd42aaffa8931ee341af949220af1d3f4467dadd7f65afdca163fb3ff90a",
+  "stop_line": "stop=unsupported guest instruction rip=000079336cf8b053 retired=1862758333 opcode=f3 memory=00007ffe268e7508 port=0000 calls=229321",
+  "fingerprint_line": "guest-code-fingerprint version=1 rip=000079336cf8b053 window=15 length=15 complete=1 sha256=6b142b614537986bd4f20fe9315d35d817164d36a554d806c9cfb9cd31d4b358",
+  "search_argv": [
+    "python3",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/ubuntu-fault-01/static-fingerprint-scan-01.py",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/ubuntu-fault-01/initrd",
+    "--sha256",
+    "6b142b614537986bd4f20fe9315d35d817164d36a554d806c9cfb9cd31d4b358",
+    "--length",
+    "15",
+    "--page-offset",
+    "0x53"
+  ],
+  "search_exit_code": 0,
+  "search_sha256": "a7eced034dfc7ef37f32eaff03dd1144055e7a8def916a1c22b1c006b6808361",
+  "search_script_sha256": "ae686eff5c9c8efb2b1427003c0c43cce48dc0aa5cbd40a673a7fb3a6181c413",
+  "elf_files": 45,
+  "windows_compared": 2241,
+  "match": {
+    "path": "usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "elf_sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+    "file_offset": "0x26053",
+    "virtual_address": "0x26053",
+    "phdr": 1,
+    "window_length": 15,
+    "window_sha256": "6b142b614537986bd4f20fe9315d35d817164d36a554d806c9cfb9cd31d4b358"
+  },
+  "inferred_page_aligned_load_bias": "0x79336cf65000",
+  "static_instruction": "RDSSPQ RAX",
+  "static_instruction_bytes": "f3480f1ec8",
+  "scope": "Unique exact executable-window match among scanned original initrd ELF files with page-aligned load bias; rootfs-wide uniqueness and process mapping metadata not inspected.",
+  "source_disk_unchanged": true,
+  "source_disk_final_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "mutable_disk_final": {
+    "bytes": 3221225472,
+    "sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202"
+  },
+  "start_utc": "2026-12-18T15:05:02Z",
+  "end_utc": "2026-12-18T15:44:57Z",
+  "elapsed_seconds": 2395.4129335270263,
+  "capture_artifacts": {
+    "events.jsonl": {
+      "bytes": 325,
+      "sha256": "2ecd24385e1aa80e2557143e06b91266e0727d43915e4d55c24b4836effdd3df"
+    }
+  }
+}

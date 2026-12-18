@@ -1,0 +1,9 @@
+{
+  "package_bytes": 1207887,
+  "package_sha256": "c59c6c79327f39a8a822eeef19dea6d0be0c7a419bb0d628ff08f6bf2d425cb1",
+  "source_archive_sha256": "7e2625e2873f62498455b9260d097dcd9af09165de84c6227a7ea8d703ff9a8b",
+  "source_files": 349,
+  "commit": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+  "source_tree": "a3a37993b2203f63f440b75341591e6fed73adf5",
+  "binary_sha256": "189588fae7a70306c105f5ec7202c60f575c502c223721259de92b939c9bab85"
+}

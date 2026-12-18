@@ -1,5 +1,9 @@
 # P1 continuation — 18 December 2026
 
+Recorded hosted snapshot: 15:48:20 UTC (17:48:20 Kyiv). Check the live result
+at the paths below before describing a later outcome. The historical 5f and
+669 runs are complete; the f393 continuation is a separate active run.
+
 ## Goal and ownership
 
 Continue Skrillex, Exoboot and the Exodus execution layer from the preserved
@@ -29,6 +33,9 @@ Do not restart from old B130 source or discard the preserved checkouts.
 | Integrate upstream input | `346deb1` | Recovery and strict UTF-8 changes through upstream `bc987bed0e3213667d587c54b741f266ee903117`. Six virtio suites pass. |
 | Add stock-loader SHUFPD | `5f00a9f37cb681d0f84579ee10dc63b781b581ca` | Cherry-pick of qualified `345c27671286709be160e222d3935237e04acc58`; tree `55071e66b19cc20862d7679a598f5ea9e33395b0`. |
 | Native cache prefix revalidation | `37c66b9c6fd4dbb337d325592789675758e9b64f` | Cherry-pick of qualified `af9c8c431f69cd3a1a6b4efe28b725cda7f89c13`; tree `e39c1599cfdcc39d8d88baa26dfc7a2dbc14d30e`. |
+| Opt-in executable fingerprint | `669e8794244d4a866494cceac4586bd5105a9c0b` | Qualified 15-byte RAM-only probe; preserves MMU A/D state, original fault attribution and default seed/register redaction. |
+| Compressed base, bounded COW and boot-input release | `0b1b649646da9191bdf2c2de7f8fe2d292a6abc6` | Integrates `11c2b83d8d7a13c097b9c7b02308fd6e8d9955f5`; original 3 GiB logical content verified through the production reader, malformed-container/I/O controls and ARM64 VirtIO qualification. |
+| CET-disabled RDSSPD/Q compatibility | `f393c2468a791dbaf3c8d740eebcc2539623e246` | Integrates qualified `061df520a037d068ebc20f245180d755b9fcfe3d`; tree `a3a37993b2203f63f440b75341591e6fed73adf5`. |
 
 The original old worktree metadata referenced a missing parent directory.
 Recovery used isolated new clones and alternate indexes; original snapshots,
@@ -36,6 +43,16 @@ uncommitted source and build directories were left intact. The bundle recovery
 uses the published parent and verifies the recovered tree, rather than inventing
 ancestry for missing local commits. GitHub API publication produces different
 commit metadata; exact tree equality is the source equivalence check.
+
+The runtime source publication in
+[PR #1704](https://github.com/Garyu-tt/skrillex/pull/1704) is remote commit
+`6dba7266aadb782a97ff2f71030f100a8fd7b156`, with the exact f393 tree above.
+Later evidence-only commits can advance the PR head without changing these
+frozen run identities. The coordinator's publication receipt records successful
+`factory-evidence` CI check `50327722964`; inspect the
+[PR checks](https://github.com/Garyu-tt/skrillex/pull/1704/checks) for later
+updates. Source publication, component checks, hosted guest execution and
+physical acceptance are distinct evidence stages.
 
 ## Actual boot state
 
@@ -66,28 +83,116 @@ changed to accommodate this instruction.
 
 ## Current full Ubuntu continuation
 
-Frozen source `5f00a9f...` builds `ld16-reference-software-capture`, SHA256
-`5a79402dfea08ba561b81f4fd14e3d40cf22b478ad8a9cc970bfd7a26ba00da3`.
-The new hosted run is under
-`/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-capture-01`.
-Its supervisor was launched at 14:17:09 UTC (16:17:09 Kyiv), PID 1226777,
-starttime 179729015. Inspect its actual `started.json`, process identity and
-result files before declaring it running, finished, failed or accepted.
+| Frozen source / VM directory suffix | Actual outcome |
+| --- | --- |
+| `5f00a9f...` / `stock-desktop-capture-01` | Natural exit 3 at 14:57:12 UTC after 1,876,976,031 instructions, unsupported F3. No fingerprint in this frozen binary, zero GPU commands/frames. |
+| `669e879...` / `stock-desktop-fingerprint-01` | Natural exit 3 at 15:44:57 UTC after 1,862,758,333 instructions, 229321 calls. The complete executable window identifies original-loader RDSSPQ; zero GPU commands/frames. |
+| `f393c24...` / `stock-desktop-rdssp-01` | Guest started 15:47:02 UTC (17:47:02 Kyiv). At 15:48:20 UTC the saved prefix has 60,082,485 retired instructions and one connected scanout; no final result or desktop acceptance. |
 
-The plan SHA256 is
-`ebbe794042dc82b32c1eb57af2fce0be69cbdfb85a2b66cf9e2f090adc859f44`.
-It uses a fresh writable disk copy, 1536 MiB guest RAM, an 8-billion-instruction
-budget, 1.1-million-call limit and 7200-second outer deadline. The original
-kernel, original initrd and original rootfs source hashes are pinned. The guest
-targets `graphical.target`; a serial prompt does not trigger an early stop.
+All three directories are under
+`/srv/mirbi/memory/projects/p1-proshka-20261218/`. Preserve their separate
+disks, plans, binaries and logs; never relaunch into an old run directory.
+The [completed F3 packet](evidence/p1-stock-software-capture-20261218/README.md)
+and [fingerprint packet](evidence/p1-stock-code-fingerprint-20261218/README.md)
+retain original prefixes, full final logs and final input/disk hashes.
+
+The actual 669 stop was at RIP `0x79336cf8b053`. Its complete 15-byte
+fingerprint is
+`6b142b614537986bd4f20fe9315d35d817164d36a554d806c9cfb9cd31d4b358`.
+A read-only comparison across 45 original initrd ELF files and 2241
+executable windows with page offset `0x53` finds one match: unchanged
+`ld-linux-x86-64.so.2` at file/VA `0x26053`, `F3 48 0F 1E C8`, RDSSPQ RAX.
+The ELF SHA256 is
+`cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81`.
+This establishes the code window within the documented search scope; no
+secret seed, real guest register dump or debugger mapping was needed.
+The old 5f stop remains an earlier candidate, not a retroactive byte read.
+
+[The RDSSP fix](cet-disabled-rdssp.md) follows Intel's disabled-shadow-stack
+no-operation semantics. The full destination and flags are preserved, CPUID
+still hides CET and CR4.CET remains refused. Exact stock-loader before/after,
+136 encodings/544 CPL+flag controls, native x86 oracle, diagnostic sanitizer
+and reference/native Cortex-A57 tests pass, with independent review. This
+fix is already in f393; do not patch guest glibc or reimplement the fix.
+
+### Active f393 hosted run
+
+The [new run packet](evidence/p1-stock-rdssp-capture-20261218/README.md) records
+the exact build, all 349 exported source files, libraries, plan and initial
+live process. Runner SHA256 is
+`189588fae7a70306c105f5ec7202c60f575c502c223721259de92b939c9bab85`;
+plan SHA256 is
+`172c7560aa9a2da4bd86dc4f5e5bf6bb56e5ca13e55baac0273059d57d29c934`.
+The supervisor is PID `1414228`, starttime `180264772`; the runner is PID
+`1414534`, starttime `180268327`. These are recorded identities, not an
+instruction to signal a PID without checking its current starttime/executable.
+
+It uses a fresh RAW disk, 1536 MiB guest RAM, reference execution, 8e9 guest
+instructions, 1.1m calls and a 7200-second outer deadline. The original kernel,
+initrd and rootfs SHA256 values are pinned; the source and both completed
+runs' mutable disks retain rootfs SHA256
+`32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202`.
+The kernel targets `graphical.target`; a prompt does not trigger early stop.
 One connected 1280x720 software scanout archives bounded RGBA frames.
-The one-instruction preflight confirmed llvmpipe and one connected scanout;
-that preflight is not a desktop boot.
+The executable fingerprint remains enabled with seed/register redaction.
 
-An integrated ARM64 NVIDIA-presenter build of `37c66b9...` is the next physical
-runtime candidate. Build completion and physical execution must be recorded
-separately. Do not silently substitute the hosted reference binary for a
-physical native result.
+Read-only inspection of that exact rootfs confirms installed Plasma, KWin
+Wayland and SDDM, the graphical default target, and existing automatic login
+of user `p1` into `plasmawayland.desktop`. The image is prepared for the intended
+session; this is not evidence that the session has executed. Continue through
+root mounting, systemd, SDDM, actual guest composition and visible KDE.
+
+## Current physical native runtime
+
+The current full NVIDIA-presenter runtime is **v3 from f393**, not the earlier
+37c build. It is 523488 bytes, SHA256
+`1c4a1519a73cda93bf999d1f8debde4b51918b46579f44e81492257423a1a3f9`.
+The addon is 4423652 bytes, SHA256
+`c920d716bbc41fbc16ab30a0f3e76a622e5919f0458fe07ab533475d504b70ae`;
+runtime manifest SHA256 is
+`e57614660f7a26f4e74c00a8002a6e10abd5d6c2bac56724497bdf401a48d6cb`.
+The 156-record qualification export verifies source cleanliness and all files,
+with 69 recorded build/control commands; its SHA256 is
+`704cea3ad2b38bac09a100a4e18e990f543482e62da570fe975b98ecd7ab633e`.
+These are component/build results, with physical execution explicitly false.
+
+The coordinator delivered and hash-verified the native binary on the Switch.
+The separately recorded tiny physical GPU control ran at 15:41:58–15:41:59
+UTC with a synthetic kernel and 64 MiB guest RAM: raw exit 3, 8 instructions,
+one call, and a guest HLT. Its 129 stdout bytes contain 127 host diagnostic
+bytes followed by the synthetic `cI` marker. It created/destroyed three GPU
+contexts without failure. Its sole resource-zero presentation is a cleanup
+blank; GPU commands and fences are zero. This demonstrates host presenter
+initialization/cleanup and a tiny native CPU control, not guest rendering,
+original Ubuntu execution or KDE. The exact raw prefix is SHA256
+`8f05e62beb2b43b9311c7d43b3866b14dc0f6e1b818c2b85322f0796406ae068`.
+
+The [paired Exoboot continuation](https://github.com/Garyu-tt/exoboot/blob/p1/continuation-20261218-proshka/docs/P1-CONTINUATION-20261218.md)
+owns the physical preflight packet under
+`docs/evidence/p1-stock-compressed-s31-20261218/preflight-01/`, fresh memory
+admission, compressed-base delivery and subsequent S31 launch evidence.
+Read that current queue before any physical action. Only the coordinator
+operates USB/serial; preserve accepted slot A, common IPL and original inputs.
+
+### Physical S31 started
+
+The coordinator started the complete original Ubuntu attempt at
+**15:49:57 UTC / 17:49:57 Kyiv** on the unchanged Switch host boot
+`6c5e1d11-b4f9-4e8d-8a87-6da2f8c8ebe6`. Sample directory:
+`/run/p0/p1-proshka-s31-01/sample-31`. The supervisor is PID `14097`;
+the actual native runner is PID `14550`, starttime `6181371`. A live
+observation confirmed the same running process and original kernel boot
+output. A final guest result was not present at that observation.
+
+The final fresh memory gate passed with 8,552,448 bytes beyond all explicit
+reserves. The compressed base is on read-only tmpfs; guest writes use a
+separate bounded COW mount. The exact launcher, argv, source manifest,
+admission result, process identities and bounded log prefixes were exported
+in a 40,138-byte archive, SHA256
+`7c7edc7395f1a945277bfcf9082d7c895e01ad6aa1ebd5839e76f42a04ed962f`.
+The paired Exoboot S31 packet preserves the full record. This proves an
+actual physical attempt has begun; it does not establish KDE or guest GPU
+rendering. Recheck the live result and process identity before further work.
 
 ## Exodus performance and concurrency
 

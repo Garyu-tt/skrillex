@@ -1,0 +1,102 @@
+{
+  "root": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01",
+  "whole_guest_started": false,
+  "files": {
+    "run-plan.json": {
+      "bytes": 29658,
+      "sha256": "172c7560aa9a2da4bd86dc4f5e5bf6bb56e5ca13e55baac0273059d57d29c934"
+    },
+    "unpack-receipt.json": {
+      "bytes": 1059,
+      "sha256": "cdfddd1fccddda118f1e04dcb91ab709ee67fa9cd24be430ae0f8cb7be3cf6da"
+    },
+    "cli-load-result.json": {
+      "bytes": 636,
+      "sha256": "113b37fbc27efecbcd03af2d27d30fc1f421c23a7df3fa6b431925eed47d4b5f"
+    },
+    "cli-load.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "cli-load.stderr": {
+      "bytes": 593,
+      "sha256": "a76464b2ac6a1fbb75c0828c0fae6a0f8fcf5ebaf008e6329deb0d7edbf3ffae"
+    },
+    "disk-copy-receipt.json": {
+      "bytes": 513,
+      "sha256": "7f2652e2501adf5c1063274c9114f2e991b2014a166c4e55debfdef865abe7a0"
+    },
+    "plan-maker-result.json": {
+      "bytes": 85,
+      "sha256": "f92d25c85859a146eaacefe7c223c1659e7feff48b78bb5c7d2c0d323cdf77ff"
+    },
+    "plan-maker.stdout": {
+      "bytes": 398,
+      "sha256": "077f6ebdd99324a95cdb7feb1a0dcdccb714bff95d7a00cfcf498e8afdf6d4d8"
+    },
+    "plan-maker.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "validation-result.json": {
+      "bytes": 457,
+      "sha256": "4bd384b81eace4adae106484d1203b6bcc1c7d5bd63c69d2fe7e94d7a2e39c48"
+    },
+    "validation.stdout": {
+      "bytes": 1317,
+      "sha256": "8e96bdef49cbe6559e30ae5befb0213be61edeb2975482b98e69293242881b2e"
+    },
+    "validation.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "runtime-preparation-result.json": {
+      "bytes": 273,
+      "sha256": "8adebd634d0148bc98388bb3a504294639676c4831ab9a47c2ff69b6aee5a7ca"
+    },
+    "preparation-started.json": {
+      "bytes": 250,
+      "sha256": "172e970fb3714ed65a7144bc9c70ee3ec4b3bc25d7c37c3436bacb8f7214b08a"
+    },
+    "preparation-supervisor.stdout": {
+      "bytes": 115,
+      "sha256": "673cc80830d57d4a59ec4f68929904da786df8327d8a0767bc9b6dc75c00f3b3"
+    },
+    "preparation-supervisor.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "prepare_runtime.py": {
+      "bytes": 4599,
+      "sha256": "31e7f1eb183f8cea292e09ba4b47eaf1a75027772cc4f662d19b813cd5bb9da0"
+    },
+    "prepare_only.py": {
+      "bytes": 1412,
+      "sha256": "4a9dcdc350035ce89a3dfbc632a64671450abbc075c88935c1202323fae62b59"
+    },
+    "make_run_plan.py": {
+      "bytes": 5050,
+      "sha256": "f45e096a070028d083fd1fe94673775e4b83d865217cb9f5f0cc368e7839bfed"
+    },
+    "run_stock_capture.py": {
+      "bytes": 13683,
+      "sha256": "a3f8ba23dd33247ffe5e09a7389ffd55242954173f4b054e6f4289c113dd5e04"
+    },
+    "launch_after_previous.py": {
+      "bytes": 2099,
+      "sha256": "3300047182e6f2ecf68bf9814db99590049dc0e8d8d7639719bf48d217303431"
+    },
+    "package-receipt.json": {
+      "bytes": 441,
+      "sha256": "4cc334357bac288560a55e584a988852c060e14e687c417591e036431c3bf982"
+    },
+    "rootfs-readiness/result.json": {
+      "bytes": 4163,
+      "sha256": "2f612ea5f0f8cbfef53f911791bd4c86f192213fdac3b40d1d7f38901ad6c992"
+    },
+    "rootfs-readiness/session-config.json": {
+      "bytes": 12938,
+      "sha256": "355b335f124c75a5ced51fa45756a2f55f5a1a1bac375ac09af55ca5c7ddcb13"
+    }
+  }
+}

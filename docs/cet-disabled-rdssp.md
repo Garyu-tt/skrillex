@@ -54,12 +54,16 @@ change it retires all five instructions, stores the zero prepared by the
 first XOR, returns to the expected guest PC, and preserves unrelated data,
 registers and flag semantics. No guest library, kernel or initrd was patched.
 
-This fragment is a candidate for the preceding redacted full-run F3 stop,
-not an attribution of that stop. A fresh, unchanged full Ubuntu run with
-opt-in executable-byte fingerprint is running separately on the base above.
-The candidate's 15-byte window at `0x26053` hashes to
+The first redacted full-run F3 stop made this fragment a candidate. The
+separate frozen `669e879` full Ubuntu run then stopped naturally at
+2026-12-18T15:44:57Z with RIP `0x79336cf8b053` and 1,862,758,333 retired
+instructions. Its complete 15-byte executable fingerprint at that RIP is
 `6b142b614537986bd4f20fe9315d35d817164d36a554d806c9cfb9cd31d4b358`.
-Actual runtime attribution requires comparison with the stop fingerprint.
+That is an exact match to the original loader's window at `0x26053`, unique
+among 2241 matching-page-offset executable windows in 45 original initrd ELF
+files. No debugger mapping or secret register/seed dump was used. The full
+logs, search script, inventory and explicit search limits are in
+[the completed fingerprint packet](evidence/p1-stock-code-fingerprint-20261218/README.md).
 
 ## Qualification and reproduction
 
@@ -101,10 +105,12 @@ independent review are in
 
 ## Next actions
 
-1. Finish the separate frozen stock run and compare its executable window
-   fingerprint with the original ELF, preserving partial-window/fetch status.
-2. Integrate this qualified compatibility fix, then repeat the original
-   stock kernel/initrd/rootfs with a fresh mutable disk and frame receiver.
+1. Follow the [new f393 full run](evidence/p1-stock-rdssp-capture-20261218/README.md),
+   started at 15:47:02Z with this qualified fix, the unchanged stock inputs,
+   a fresh mutable disk and frame receiver. Do not restart the completed 669
+   run or replace its frozen binary.
+2. Record the next actual stop or frame progress with the same fingerprint
+   and input-identity controls; retain all rollback artifacts.
 3. Keep following userspace, graphical-target and actual frame progress.
    This narrow fix and its loader witness do not establish KDE boot or
    hardware acceleration.

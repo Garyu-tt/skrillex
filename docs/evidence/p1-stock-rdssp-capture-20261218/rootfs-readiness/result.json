@@ -1,0 +1,104 @@
+{
+  "read_only_argv": [
+    "/usr/sbin/debugfs",
+    "-R",
+    "cat /var/lib/dpkg/status",
+    "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4"
+  ],
+  "exit_code": 0,
+  "status_sha256": "132a585766cecc7da6ed0590fcd8bc28208d9145dcbe9f63d381103451e695b2",
+  "packages": [
+    {
+      "Package": "kwin-wayland",
+      "Version": "4:5.27.11-0ubuntu3",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    {
+      "Package": "libc6",
+      "Version": "2.39-0ubuntu8.8",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    {
+      "Package": "libgl1-mesa-dri",
+      "Version": "25.2.8-0ubuntu0.24.04.5",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    {
+      "Package": "linux-image-6.8.0-151-generic",
+      "Version": "6.8.0-151.151",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    {
+      "Package": "mesa-utils",
+      "Version": "9.0.0-2",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    {
+      "Package": "plasma-desktop",
+      "Version": "4:5.27.12-0ubuntu0.1",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    {
+      "Package": "plasma-workspace",
+      "Version": "4:5.27.12-0ubuntu0.1",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    {
+      "Package": "sddm",
+      "Version": "0.20.0-2ubuntu4.2",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    {
+      "Package": "systemd",
+      "Version": "255.4-1ubuntu8.19",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    {
+      "Package": "xserver-xorg",
+      "Version": "1:7.7+23ubuntu3",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    {
+      "Package": "xserver-xorg-core",
+      "Version": "2:21.1.12-1ubuntu1.9",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    }
+  ],
+  "missing": [
+    "kwin-x11",
+    "plasma-session",
+    "xinit"
+  ],
+  "default-target": {
+    "exit_code": 0,
+    "stdout": "Inode: 668   Type: symlink    Mode:  0777   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:     0   Group:     0   Project:     0   Size: 40\nFile ACL: 0\nLinks: 1   Blockcount: 0\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6b24d0c9:00000000 -- Fri Dec 18 06:20:57 2026\n atime: 0x6b24d046:00000000 -- Fri Dec 18 06:18:46 2026\n mtime: 0x6b24d046:00000000 -- Fri Dec 18 06:18:46 2026\ncrtime: 0x6b24d0e2:00000000 -- Fri Dec 18 06:21:22 2026\nSize of extra inode fields: 32\nInode checksum: 0xae8eb2c2\nFast link dest: \"/usr/lib/systemd/system/graphical.target\"\n",
+    "stderr": "debugfs 1.47.2 (1-Jan-2025)\n"
+  },
+  "display-manager": {
+    "exit_code": 0,
+    "stdout": "Inode: 669   Type: symlink    Mode:  0777   Flags: 0x0\nGeneration: 0    Version: 0x00000000:00000000\nUser:     0   Group:     0   Project:     0   Size: 32\nFile ACL: 0\nLinks: 1   Blockcount: 0\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6b24d0c9:00000000 -- Fri Dec 18 06:20:57 2026\n atime: 0x6b24d040:00000000 -- Fri Dec 18 06:18:40 2026\n mtime: 0x6b24d040:00000000 -- Fri Dec 18 06:18:40 2026\ncrtime: 0x6b24d0e2:00000000 -- Fri Dec 18 06:21:22 2026\nSize of extra inode fields: 32\nInode checksum: 0x1b1b8d27\nFast link dest: \"/lib/systemd/system/sddm.service\"\n",
+    "stderr": "debugfs 1.47.2 (1-Jan-2025)\n"
+  },
+  "xsessions": {
+    "exit_code": 0,
+    "stdout": "  58544   40755 (2)      0      0    4096 18-Dec-2026 05:28 .\n  11945   40755 (2)      0      0    4096 18-Dec-2026 06:18 ..\n  58545  100644 (1)      0      0    3222 23-Jan-2025 12:04 plasma.desktop\n\n",
+    "stderr": "debugfs 1.47.2 (1-Jan-2025)\n"
+  },
+  "sddm-dir": {
+    "exit_code": 0,
+    "stdout": "    375   40700 (2)      0      0    4096 18-Dec-2026 06:18 .\n     29   40755 (2)      0      0    4096 18-Dec-2026 06:18 ..\n    376  100600 (1)      0      0      64 18-Dec-2026 06:18 10-p1-software-control.conf\n\n",
+    "stderr": "debugfs 1.47.2 (1-Jan-2025)\n"
+  },
+  "source_identity_unchanged": true
+}

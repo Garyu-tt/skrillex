@@ -1,0 +1,8 @@
+{
+  "exit_code": 0,
+  "stdout": "{\"plan_sha256\": \"172c7560aa9a2da4bd86dc4f5e5bf6bb56e5ca13e55baac0273059d57d29c934\", \"whole_guest_started\": false}\n",
+  "stderr": "",
+  "seconds": 142.25285759894177,
+  "original_run_untouched": true,
+  "whole_guest_started": false
+}

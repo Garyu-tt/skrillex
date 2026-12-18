@@ -13,9 +13,10 @@ The new checkpoint supersedes older next-step instructions below without
 invalidating their original evidence or rollback configurations.
 
 The [CET-disabled RDSSPD/Q continuation](docs/cet-disabled-rdssp.md) records
-the original Ubuntu loader witness, qualified compatibility fix and the
-pending full-run executable-fingerprint attribution. Its narrow success is
-not a completed graphical boot.
+the confirmed original Ubuntu loader stop, qualified compatibility fix and
+the subsequent full original-guest run. The current process and physical
+runtime identities are in the recovered P1 checkpoint. A narrow instruction
+fix or a presenter preflight is not a completed graphical boot.
 
 ## P0 update: physical Linux shell
 

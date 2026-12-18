@@ -10,3 +10,8 @@ docs/evidence/p1-code-fingerprint-20261218/host/after-option.stdout binary
 # Preserve raw guest UART CR/LF and whitespace exactly for replay evidence.
 docs/evidence/p1-stock-software-capture-20261218/run-01/serial.log -text -whitespace
 docs/evidence/p1-stock-code-fingerprint-20261218/runtime-preparation.stdout -text -whitespace
+# Preserve raw continuation transcripts, including CRLF and final blank lines.
+docs/evidence/p1-stock-code-fingerprint-20261218/run-01/serial.log -text -whitespace
+docs/evidence/p1-stock-rdssp-capture-20261218/preparation-supervisor.stdout -text -whitespace
+docs/evidence/p1-stock-rdssp-capture-20261218/run-01/serial-prefix.log -text -whitespace
+docs/evidence/p1-stock-rdssp-capture-20261218/run-01/runner.maps.initial -text -whitespace

@@ -1,0 +1,48 @@
+{
+  "root": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01",
+  "sample_utc": "2026-12-18T15:48:20.125747+00:00",
+  "runner_identity_verified": true,
+  "result_exists": false,
+  "files": {
+    "launch.json": {
+      "bytes": 728,
+      "sha256": "1bc262d5e546763a15a02ddc29008c1ff72052ef9653a93e5975fea4d36d00fd",
+      "origin": "launch.json"
+    },
+    "run-01/started.json": {
+      "bytes": 3713,
+      "sha256": "a31aeab6d16226bdd1d814f08e739dfd26ec748adf472e8aaa6993c152cd19af",
+      "origin": "run-01/started.json"
+    },
+    "run-01/runner-identity.json": {
+      "bytes": 175,
+      "sha256": "57db252d5e684cb88a92bb571fd04a58165997158cf624fed2c31fa75994a383",
+      "origin": "run-01/runner-identity.json"
+    },
+    "run-01/runner.argv.nul": {
+      "bytes": 965,
+      "sha256": "a62d12fa258dd11a9724ab29639cb85c540540d270917b2b92cee1c7e3a1ffa0",
+      "origin": "run-01/runner.argv.nul"
+    },
+    "run-01/runner.maps.initial": {
+      "bytes": 50061,
+      "sha256": "8f9c4af6eccc46d34e2353f59e9fe74b22224f413834e0bacd7f568c3dc87492",
+      "origin": "run-01/runner.maps.initial"
+    },
+    "run-01/runner-prefix.log": {
+      "bytes": 6159,
+      "sha256": "4c61ca797bea548602b288a81f3a4ddff783c12fc756c1f031408b62e10c5f75",
+      "origin": "run-01/runner.log"
+    },
+    "run-01/serial-prefix.log": {
+      "bytes": 2989,
+      "sha256": "6e8340b371ffc57870038055b167dd2d46a068f34ef63f670669a8f12094e000",
+      "origin": "run-01/serial.log"
+    },
+    "run-01/progress-prefix.json": {
+      "bytes": 135,
+      "sha256": "080324333be0b317065927a824483863a6feff256aed213582d0344a963b7d25",
+      "origin": "run-01/progress.json"
+    }
+  }
+}

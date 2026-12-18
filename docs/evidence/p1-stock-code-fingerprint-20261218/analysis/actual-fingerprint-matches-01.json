@@ -1,0 +1,299 @@
+{
+  "root": "/srv/mirbi/memory/projects/p1-proshka-20261218/ubuntu-fault-01/initrd",
+  "sha256": "6b142b614537986bd4f20fe9315d35d817164d36a554d806c9cfb9cd31d4b358",
+  "window_length": 15,
+  "page_offset": "0x53",
+  "constraint": "PT_LOAD PF_X, file-backed complete window, page-aligned load bias",
+  "unique_regular_files": 260,
+  "elf_files": [
+    {
+      "path": "usr/bin/[",
+      "bytes": 330000,
+      "sha256": "836e212c2f9cbcc71abaa15fb6d5f6db8cab23fe25b2f58051c80c6bdee35cd5",
+      "windows_compared": 61
+    },
+    {
+      "path": "usr/bin/cpio",
+      "bytes": 9640,
+      "sha256": "7e3754dc4ddf5611ba3414b4cd643616d35f4dd1e6e73911809b92716f7d3bb6",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/bin/dd",
+      "bytes": 9808,
+      "sha256": "85e7709bbc53588fc76e9ac073385226b8a87c20534e5464754a46220068e189",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/bin/dmesg",
+      "bytes": 9016,
+      "sha256": "124c8e74d22a2e399b27e914aa2f903fcc7870290e29931582c41b0502edbe43",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/bin/fstype",
+      "bytes": 10080,
+      "sha256": "59a96a75dd944b4308268b80162c5e2ba76d284fd19e2902df1474b979cb59e2",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/bin/halt",
+      "bytes": 9104,
+      "sha256": "06bcf2ba66fb1af6cb821db567d0a633c0c25b313cfa914688b026bbd2876495",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/bin/insmod",
+      "bytes": 9224,
+      "sha256": "133d951dcb0d867913221649898101f772f0aeb91df997cf58779e262d1a6690",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/bin/ipconfig",
+      "bytes": 20312,
+      "sha256": "a8f521952dfa6ef9c12c942f80d4e96b6491591bf563d6bbd89cd2ea8e427e29",
+      "windows_compared": 3
+    },
+    {
+      "path": "usr/bin/kmod",
+      "bytes": 174328,
+      "sha256": "5abf732e561c8be9ccd1794940b5d43025b041d4bed1db34782d979e0accc36f",
+      "windows_compared": 29
+    },
+    {
+      "path": "usr/bin/losetup",
+      "bytes": 10160,
+      "sha256": "c668ed98384dd72bf69ca5893db30579fff9ff39dcbf16f8d59aa5392cbcf62d",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/bin/minips",
+      "bytes": 10736,
+      "sha256": "db5cecb82de22c73414c39d09853bcffc57c99789131b08a52415056029c05e5",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/bin/nfsmount",
+      "bytes": 15264,
+      "sha256": "62f95728139db551dc2f5b2ad2cd8fb3ff7fb318d3fd2e5bb02991d274cc71d8",
+      "windows_compared": 2
+    },
+    {
+      "path": "usr/bin/pivot_root",
+      "bytes": 9032,
+      "sha256": "0c63e23b90a801a191d34c929c8f0d2ed403660cd0164af4f3b79b9a1f3289ed",
+      "windows_compared": 0
+    },
+    {
+      "path": "usr/bin/poweroff",
+      "bytes": 9104,
+      "sha256": "06bcf2ba66fb1af6cb821db567d0a633c0c25b313cfa914688b026bbd2876495",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/bin/resume",
+      "bytes": 9520,
+      "sha256": "efa3a044f45e8e39c13ffb426eb2e26a8a615c86767afabbd63fb20b1139bf77",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/bin/udevadm",
+      "bytes": 1443632,
+      "sha256": "f887caff5c4e48a561aaf3959ffaee7f16361d562658350fd1a04168116234f2",
+      "windows_compared": 212
+    },
+    {
+      "path": "usr/lib/klibc-sw0VayLfV0hmLGCQE9vyfOnj81g.so",
+      "bytes": 78784,
+      "sha256": "2fba526b4c478ef1e70f344d552be2cddee99053d0aa31dbc4a9526cbab8f7da",
+      "windows_compared": 14
+    },
+    {
+      "path": "usr/lib/initramfs-tools/bin/gcc_s1-stub",
+      "bytes": 14104,
+      "sha256": "673a6ab27803cb2b66af0fa13a7a18a48a1a109e51df4a771778d11d6bcc2707",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/lib/udev/ata_id",
+      "bytes": 84704,
+      "sha256": "ef39276ed700ced32f7ebab179b3e323e0cae0d092f58ce9db4e7dfcac5c31bc",
+      "windows_compared": 12
+    },
+    {
+      "path": "usr/lib/udev/scsi_id",
+      "bytes": 89320,
+      "sha256": "c57e041f18345ae23e91e2aeb62c43445be7ab228df65ed2a718fc21b0e8c651",
+      "windows_compared": 13
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "bytes": 236616,
+      "sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+      "windows_compared": 43
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libacl.so.1.1.2302",
+      "bytes": 38984,
+      "sha256": "1f5247285409ec89990e9fe384d78dfb2ae6ec8e210a2657073babc8d6b7e54f",
+      "windows_compared": 5
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libblkid.so.1.1.0",
+      "bytes": 236592,
+      "sha256": "5a1189119105390acd80a0680f11bcfca68b87b2a000298ecc7f9146c54e79ba",
+      "windows_compared": 36
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libc.so.6",
+      "bytes": 2125328,
+      "sha256": "8db37cf3f2169f59a0f07ef1fea308c35656668c64c8ff294e1860f4121eb161",
+      "windows_compared": 392
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libcap.so.2.66",
+      "bytes": 51536,
+      "sha256": "6ac6abc86ac891c6e13486470e26f1d939f47fda9e6b5d5508a7f5ec881adc84",
+      "windows_compared": 6
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libcom_err.so.2.1",
+      "bytes": 18504,
+      "sha256": "022943b3b11c860b049bce41342f1c2594941b7b401d95dfdf235521099fee08",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+      "bytes": 5309400,
+      "sha256": "2785b623b3867b92d9c996b65b475a2e7ea048fd62155b80db5fbc1ead88b05e",
+      "windows_compared": 820
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libe2p.so.2.3",
+      "bytes": 45168,
+      "sha256": "471a02b06797769a6d0e11a59c138074985f56d1ec62dfcbe2feb00a31f37c28",
+      "windows_compared": 4
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libext2fs.so.2.4",
+      "bytes": 434536,
+      "sha256": "4b03abd4f5ec8a5d7519d34931feaa39ca73b21e6946f90b328e67e0cf95ed72",
+      "windows_compared": 56
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+      "bytes": 183024,
+      "sha256": "96c052980c61f341ed58c5286b8c4f14d798ddfd83bd72a2e80a4a8262b0a76f",
+      "windows_compared": 36
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libkmod.so.2.4.1",
+      "bytes": 112792,
+      "sha256": "6108903e15200313fd0bb71bb7e17d8fb8d01a01fa7f3dd1649d4f0c6187c8d3",
+      "windows_compared": 18
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/liblzma.so.5.4.5",
+      "bytes": 202904,
+      "sha256": "696e868dd0700a19a6d65fc01608ec2d70d3cb91f65710e89180cd2e688f30cb",
+      "windows_compared": 34
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libnss_dns.so.2",
+      "bytes": 14336,
+      "sha256": "e58fb928c514574ab04dbd0e444c6edf49cd3cc819e5a21dec4df7b09afd607d",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libnss_files.so.2",
+      "bytes": 14336,
+      "sha256": "cefc6a5dcf604012c7d26af84a21e015434c6553ba78f7edb1ac1a5a196c1af3",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.11.2",
+      "bytes": 625344,
+      "sha256": "6075a70c30fd7216b9214ae50f2def0ce835092b034088ed9bd64c6a376c740f",
+      "windows_compared": 110
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libpthread.so.0",
+      "bytes": 14408,
+      "sha256": "a27ffa9bf233d61a5f02ddb0cf770dd6579021afc1aa8aec0fb58ee4a965281a",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libresolv.so.2",
+      "bytes": 64008,
+      "sha256": "4086b12d3b95ef6f02373b30b88444e7d79fb8693ed1cfeaa5162e6959878912",
+      "windows_compared": 9
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libselinux.so.1",
+      "bytes": 174472,
+      "sha256": "0ec0843463f90e227b0e138e1f379774f50b5514bd7f5dbd4c8a87aca0aa6670",
+      "windows_compared": 29
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libudev.so.1.7.8",
+      "bytes": 207288,
+      "sha256": "c9ec54d4aac342ad4e068de632dd8a9451a8d7302b7d4756b29c985989f2c02d",
+      "windows_compared": 34
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5",
+      "bytes": 755864,
+      "sha256": "0a2128bc10841fb29e76d08d945864dfb0b6a66da5df6df5d8299197439e54bb",
+      "windows_compared": 167
+    },
+    {
+      "path": "usr/lib/x86_64-linux-gnu/dhcpcd/dev/udev.so",
+      "bytes": 14488,
+      "sha256": "f15738638ae3e951c9cd502bdbd80804332a855f3a015bdb2083834d011afbe1",
+      "windows_compared": 1
+    },
+    {
+      "path": "usr/sbin/blkid",
+      "bytes": 55720,
+      "sha256": "684ede79273567764a8bc69c5a0d785e850ac5b9c6da766596ed590c56259c4d",
+      "windows_compared": 7
+    },
+    {
+      "path": "usr/sbin/dhcpcd",
+      "bytes": 404888,
+      "sha256": "27275e58cddae1450788a81869c66163c687a21069d8761e1e910f4d213025b0",
+      "windows_compared": 68
+    },
+    {
+      "path": "usr/sbin/dumpe2fs",
+      "bytes": 35136,
+      "sha256": "a4546512b79b3dcbfa50ea68208a935f6e9c5abe1178014c0414e27ab7702862",
+      "windows_compared": 4
+    },
+    {
+      "path": "usr/sbin/wait-for-root",
+      "bytes": 14488,
+      "sha256": "c408e26808c02246507bd045ed63af0c7f103a0626021cffe65a133d6cb776e8",
+      "windows_compared": 1
+    }
+  ],
+  "skipped": {
+    "not-ELF64LE": 209,
+    "short": 6,
+    "duplicate-inode": 98,
+    "nonregular-or-symlink": 15
+  },
+  "errors": [],
+  "matches": [
+    {
+      "path": "usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "elf_sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+      "file_offset": "0x26053",
+      "virtual_address": "0x26053",
+      "phdr": 1,
+      "window_length": 15,
+      "window_sha256": "6b142b614537986bd4f20fe9315d35d817164d36a554d806c9cfb9cd31d4b358"
+    }
+  ],
+  "seconds": 0.2921737420838326
+}

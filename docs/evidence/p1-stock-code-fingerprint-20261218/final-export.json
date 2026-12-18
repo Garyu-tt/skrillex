@@ -1,0 +1,45 @@
+{
+  "root": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-fingerprint-01",
+  "files": {
+    "run-01/result.json": {
+      "bytes": 5590,
+      "sha256": "5354295575d755d0e8f546737fb4fcda2c5c01bc6415edfdfc8b477dbe1f99ce"
+    },
+    "run-01/runner.log": {
+      "bytes": 34526,
+      "sha256": "5df1b98fd0a168c3c2ac8f6a642e36a511d22d2f302c38a2ae01d3fc30ab44ed"
+    },
+    "run-01/serial.log": {
+      "bytes": 16577,
+      "sha256": "7359fd42aaffa8931ee341af949220af1d3f4467dadd7f65afdca163fb3ff90a"
+    },
+    "run-01/progress.json": {
+      "bytes": 136,
+      "sha256": "261ed8a8c334bb776cbef9a212737899245259e571269fa2abb343d153542d0f"
+    },
+    "capture/events.jsonl": {
+      "bytes": 325,
+      "sha256": "2ecd24385e1aa80e2557143e06b91266e0727d43915e4d55c24b4836effdd3df"
+    },
+    "supervisor.stdout": {
+      "bytes": 192,
+      "sha256": "573870309276fcc09ea8b210b00c822facba582ec55f33b3d7bc8761c8d746a7"
+    },
+    "supervisor.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "analysis/actual-fingerprint-matches-01.json": {
+      "bytes": 9628,
+      "sha256": "a7eced034dfc7ef37f32eaff03dd1144055e7a8def916a1c22b1c006b6808361"
+    },
+    "analysis/fingerprint-attribution-20261218.json": {
+      "bytes": 2551,
+      "sha256": "b1a2e9002a63a0de1a64768330e24cfcb6ee0187641985542ebaf3181990278b"
+    },
+    "analysis/static-fingerprint-scan-01.py": {
+      "bytes": 3138,
+      "sha256": "ae686eff5c9c8efb2b1427003c0c43cce48dc0aa5cbd40a673a7fb3a6181c413"
+    }
+  }
+}

@@ -1,0 +1,4 @@
+{"event":"open","software_control":true,"physical_output":false,"display":[1280,720],"archive_first_frames":120,"latest_after_limit":true}
+{"event":"reset","all_resource_use_stopped":true}
+{"event":"reset","all_resource_use_stopped":true}
+{"event":"close","frames":0,"cursor_images":0,"releases":0,"resets":2,"failed":false}
