@@ -1,0 +1,32 @@
+{
+  "utc": "2026-12-18T00:54:26.080757+00:00",
+  "baseline": "8ccef3e385d06526ba4d58b7fbf09d33cea7a596",
+  "scope": "Host USIR adjacent regression only; not a physical or AArch64 boot result",
+  "command": [
+    "make",
+    "-j2",
+    "BUILD_DIR=build/sse-continuation-adjacent",
+    "CPPFLAGS=-Iinclude -DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+    "build/sse-continuation-adjacent/x64-system-stack",
+    "build/sse-continuation-adjacent/x64-interrupt"
+  ],
+  "compile_exit": 0,
+  "runs": [
+    {
+      "binary": "build/sse-continuation-adjacent/x64-system-stack",
+      "exit": 0,
+      "stdout": "AMD64 system -> USIR -> stack transfers, MOVS and precise faults: PASS\nAMD64 system -> USIR -> POPFQ privilege and register JMP: PASS\nAMD64 system -> USIR -> indirect memory JMP and precise faults: PASS\nAMD64 system -> USIR -> indirect CALL, restart and deferred fetch: PASS\nAMD64 system -> USIR -> LEAVE widths and precise stack faults: PASS\nAMD64 system -> USIR -> PUSHFQ/PUSHF flags and precise stack faults: PASS\nAMD64 system -> USIR -> signed dword division and precise divide error: PASS\nAMD64 system -> USIR -> unsigned qword division and precise divide error: PASS\nAMD64 qword MUL/IMUL full products, source aliases and flags: PASS\nAMD64 system -> USIR -> unsigned dword division and precise divide error: PASS\nAMD64 signed memory dword IDIV with precise read and divide faults: PASS\nAMD64 system -> USIR -> STOS widths, restart and work quantum: PASS\n",
+      "stderr": "",
+      "binary_sha256": "946aa9892e65a9d85a5cceb761488c5f36cf8f374c661a283ea81528bcc84ec6"
+    },
+    {
+      "binary": "build/sse-continuation-adjacent/x64-interrupt",
+      "exit": -6,
+      "stdout": "",
+      "stderr": "x64-interrupt: tests/x64_interrupt_regression.c:381: check_iret_failures: Assertion `iretq(&fixture, &state, NULL) == SKR_X64_INTERRUPT_INVALID_FRAME' failed.\n",
+      "binary_sha256": "a0e9ae8e8907e2b91b2617224369226124122e8b901a120f92c32f7e53ad7731"
+    }
+  ],
+  "elapsed_seconds": 5.468,
+  "log_sha256": "649132ce888d142a24859312c09a91c62482928fc6b6db0afe9aa7d3a3f15b96"
+}

@@ -436,6 +436,31 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    /* The observed startup sequence needs only these legacy SSE2 data moves.
+     * 66 selects XMM here, not a 16-bit operand. REX.W/MOVQ loads, unpack
+     * memory operands and other SIMD encodings remain outside this subset. */
+    if (operand16 && !(rex & 8u) &&
+        (opcode == 0x6e || opcode == 0x62 || opcode == 0xd6)) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        const unsigned register_operand = (modrm >> 6) == 3u;
+        if ((opcode == 0x62 && !register_operand) ||
+            (opcode == 0xd6 && register_operand)) return decoded;
+        decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+        if (register_operand) {
+            /* The second register is a GPR for MOVD, an XMM for PUNPCKLDQ. */
+            decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+            decoded.opcode = opcode == 0x6e ? SKR_X64_SYSTEM_MOVD_XMM_REGISTER :
+                                             SKR_X64_SYSTEM_PUNPCKLDQ_REGISTER;
+        } else {
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
+                                       &decoded.address)) goto incomplete;
+            decoded.opcode = opcode == 0x6e ? SKR_X64_SYSTEM_MOVD_XMM_MEMORY :
+                                             SKR_X64_SYSTEM_MOVQ_XMM_STORE;
+        }
+        decoded.length = position;
+        return decoded;
+    }
     /* Dispatch only the supported VERW form; the other 0F 00 groups
        must fall through to the pre-existing descriptor instructions. */
     if (opcode == 0x00 && !operand16 && !repeat && !rex &&

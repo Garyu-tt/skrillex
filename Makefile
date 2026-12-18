@@ -88,8 +88,8 @@ AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed 
 
 EXODUS_TESTS = exodus-alu-matrix exodus-cmpxchg exodus-muldiv exodus-shift-matrix \
                exodus-double-shift exodus-exchange replay-disk x64-rtc
-HOST_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report
-AARCH64_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report
+HOST_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
+AARCH64_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
 REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
 REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
@@ -468,6 +468,12 @@ $(BUILD_DIR)/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64_TEST) $
 
 $(BUILD_DIR)/x64-system-apic-base: tests/x64_system_apic_base_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-sse-move: tests/x64_system_sse_move_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-sse-move-default: tests/x64_system_sse_move_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -855,6 +861,12 @@ $(BUILD_DIR)/aarch64/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64
 
 $(BUILD_DIR)/aarch64/x64-system-apic-base: tests/x64_system_apic_base_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-sse-move: tests/x64_system_sse_move_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-sse-move-default: tests/x64_system_sse_move_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"

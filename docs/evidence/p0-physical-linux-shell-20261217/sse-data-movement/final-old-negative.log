@@ -1,0 +1,5 @@
+COMPILE
+
+RUN old-decoder-final
+physical MOVD witness: status=unsupported guest instruction (5) retired=0 rip=00000000004a8045
+old-decoder-final: tests/x64_system_sse_move_regression.c:162: verify_exact_witness: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED' failed.

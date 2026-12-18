@@ -1,0 +1,4 @@
+COMPILE
+
+RUN
+old-decoder-corrected: tests/x64_system_sse_move_regression.c:157: verify_exact_witness: Assertion `run(&f, &s, physical_movd, sizeof physical_movd, 0, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED' failed.

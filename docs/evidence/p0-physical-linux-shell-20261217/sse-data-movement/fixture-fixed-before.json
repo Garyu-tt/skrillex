@@ -1,0 +1,38 @@
+{
+  "baseline": "8ccef3e385d06526ba4d58b7fbf09d33cea7a596",
+  "host": "x86_64",
+  "scope": "Host USIR regression and default-profile refusal only; no AArch64, kernel, physical, or laptop execution",
+  "command": [
+    "make",
+    "-j2",
+    "BUILD_DIR=build/p0-sse-data-movement",
+    "build/p0-sse-data-movement/x64-system-sse-move",
+    "build/p0-sse-data-movement/x64-system-sse-move-default"
+  ],
+  "compile_exit": 0,
+  "runs": [
+    {
+      "binary": "x64-system-sse-move",
+      "exit": -6,
+      "stdout": "",
+      "stderr": "x64-system-sse-move: tests/x64_system_sse_move_regression.c:151: verify_exact_witness: Assertion `run(&f, &s, physical_movd, sizeof physical_movd, 0, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED' failed.\n"
+    },
+    {
+      "binary": "x64-system-sse-move-default",
+      "exit": 0,
+      "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+      "stderr": ""
+    }
+  ],
+  "elapsed_seconds": 4.665,
+  "test_sha256": "b85353a3302676fcc69357755e1e4b9cc08d26cc050bfc904a7bc617ba046f23",
+  "source_sha256": {
+    "source/x64_lift.c": "371d6439ffd0063bbd7a1068739396cc8380799901603d95e0157bbd78b3e4ab",
+    "source/x64_run.c": "97a5956fb9c58f176614e7e399df14039a5b1100b980c0ab0e76f02bc556e70a",
+    "source/x64_interrupt.c": "7d02fdc146f9ed89624f73cd76a523350d039590713a139f9875a102b5a10a56",
+    "source/x64_lift_internal.h": "0a8a64c1126b1d747a4f312a3b1c129e0633022ef125fd9d0a48a490b86615d9",
+    "include/skrillex/x64_interrupt.h": "eaea64b2eef2beac33f9e5039cbb9bd8bdd6864f079edeb278bc02c795856c97",
+    "Makefile": "3f5ccc2189e2e643110e018002554be024473234d158d014f91b1127a9590951"
+  },
+  "log_sha256": "75714c7109914d1b4b1fcbbc06884c0ac546d498910c9ac7d526a5bd51974a18"
+}

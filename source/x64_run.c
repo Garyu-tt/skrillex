@@ -171,7 +171,7 @@ typedef struct SystemCpu {
     SkrX64X87Environment x87;
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     struct SkrX64DiagnosticFx fx;
-    size_t last_x87_fault_retirement;
+    size_t last_fp_fault_retirement;
 #endif
     SkrX64SegmentBases segment_bases;
     uint16_t data_selectors[SKR_X64_SEG_GS + 1];
@@ -1260,14 +1260,31 @@ static SkrX64RunStatus deliver_x87_fault(const AddressSpace *space, SystemCpu *c
                                          SkrBlockCache *cache, SkrX64RunResult *result,
                                          unsigned vector) {
     result->interrupt_vector = vector;
-    if (cpu->last_x87_fault_retirement == result->instructions)
+    if (cpu->last_fp_fault_retirement == result->instructions)
         return SKR_X64_RUN_INTERRUPT_FAULT;
     SkrX64InterruptState arch = interrupt_state(result, cpu);
     result->interrupt_status = skr_x64_interrupt_enter_x87_fault(
         space->machine, space->paging, &cpu->idt, vector, &arch, &result->interrupt);
     if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
         return SKR_X64_RUN_INTERRUPT_FAULT;
-    cpu->last_x87_fault_retirement = result->instructions;
+    cpu->last_fp_fault_retirement = result->instructions;
+    commit_interrupt(&arch, cpu, cache, result);
+    ++result->exception_entries;
+    return SKR_X64_RUN_OK;
+}
+
+static SkrX64RunStatus deliver_simd_fault(const AddressSpace *space, SystemCpu *cpu,
+                                          SkrBlockCache *cache, SkrX64RunResult *result,
+                                          unsigned vector) {
+    result->interrupt_vector = vector;
+    if (cpu->last_fp_fault_retirement == result->instructions)
+        return SKR_X64_RUN_INTERRUPT_FAULT;
+    SkrX64InterruptState arch = interrupt_state(result, cpu);
+    result->interrupt_status = skr_x64_interrupt_enter_simd_fault(
+        space->machine, space->paging, &cpu->idt, vector, &arch, &result->interrupt);
+    if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
+        return SKR_X64_RUN_INTERRUPT_FAULT;
+    cpu->last_fp_fault_retirement = result->instructions;
     commit_interrupt(&arch, cpu, cache, result);
     ++result->exception_entries;
     return SKR_X64_RUN_OK;
@@ -1340,6 +1357,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_FXSAVE64_MEMORY:
         case SKR_X64_SYSTEM_VERW_MEMORY:
         case SKR_X64_SYSTEM_FSTP_REAL_MEMORY:
+        case SKR_X64_SYSTEM_MOVD_XMM_REGISTER:
+        case SKR_X64_SYSTEM_MOVD_XMM_MEMORY:
+        case SKR_X64_SYSTEM_PUNPCKLDQ_REGISTER:
+        case SKR_X64_SYSTEM_MOVQ_XMM_STORE:
 #endif
             break;
         case SKR_X64_SYSTEM_IRETQ:
@@ -1354,6 +1375,15 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     }
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     const uint64_t fp_controls = space->paging ? space->paging->cr0_extra_flags : 0;
+    if (opcode >= SKR_X64_SYSTEM_MOVD_XMM_REGISTER && opcode <= SKR_X64_SYSTEM_MOVQ_XMM_STORE) {
+        /* #UD precedes #NM, and both precede operand translation or MMIO.
+         * This diagnostic subset does not advertise complete SSE/SSE2. */
+        if ((fp_controls & SKR_X64_CR0_EM) ||
+            !(skr_x64_mmu_read_cr4(space->paging) & SKR_X64_CR4_OSFXSR))
+            return deliver_simd_fault(space, cpu, cache, result, 6u);
+        if (fp_controls & SKR_X64_CR0_TS)
+            return deliver_simd_fault(space, cpu, cache, result, 7u);
+    }
     if (opcode == SKR_X64_SYSTEM_FWAIT) {
         if ((fp_controls & (SKR_X64_CR0_MP | SKR_X64_CR0_TS)) ==
             (SKR_X64_CR0_MP | SKR_X64_CR0_TS))
@@ -1468,6 +1498,44 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             result->machine.registers[0] = (uint32_t)value;
             result->machine.registers[2] = value >> 32;
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        } else if (opcode == SKR_X64_SYSTEM_MOVD_XMM_REGISTER) {
+            uint8_t value[16] = {0};
+            const uint32_t low = (uint32_t)result->machine.registers[instruction->immediate];
+            for (unsigned i = 0; i < 4; ++i) value[i] = (uint8_t)(low >> (8u * i));
+            memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
+        } else if (opcode == SKR_X64_SYSTEM_PUNPCKLDQ_REGISTER) {
+            uint8_t value[16];
+            const uint8_t *destination = cpu->fx.xmm[instruction->register_index];
+            const uint8_t *source = cpu->fx.xmm[instruction->immediate];
+            /* Read both old low halves before writing, including dst == src. */
+            memcpy(value, destination, 4);
+            memcpy(value + 4, source, 4);
+            memcpy(value + 8, destination + 4, 4);
+            memcpy(value + 12, source + 4, 4);
+            memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
+        } else if (opcode == SKR_X64_SYSTEM_MOVD_XMM_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_MOVQ_XMM_STORE) {
+            const int store = opcode == SKR_X64_SYSTEM_MOVQ_XMM_STORE;
+            const uint8_t width = store ? 8 : 4;
+            const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
+                                          .cpl = space->cpl};
+            DataStage stage = {0};
+            AccessFault fault = {0};
+            result->memory_address = address;
+            result->memory_width = width;
+            if (!stage_data(&checked, address, width, store ? DATA_WRITE : DATA_READ, &stage, &fault))
+                return report_access_fault(result, &fault, width, SKR_X64_RUN_MEMORY_FAULT);
+            if (store) {
+                memcpy(stage.bytes, cpu->fx.xmm[instruction->register_index], width);
+                write_staged_data(&stage);
+                invalidate_all_blocks(cache, result);
+            } else {
+                uint8_t value[16] = {0};
+                read_staged_data(&stage);
+                memcpy(value, stage.bytes, width);
+                memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
+            }
         } else if (opcode == SKR_X64_SYSTEM_FNINIT) {
             /* Initialize metadata without erasing payloads of newly empty registers. */
             uint8_t payload[8][10];
@@ -2255,7 +2323,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     result->machine.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
     SystemCpu cpu = {.last_divide_error_retirement = SIZE_MAX};
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
-    cpu.last_x87_fault_retirement = SIZE_MAX;
+    cpu.last_fp_fault_retirement = SIZE_MAX;
 #endif
     if (space->state) {
         import_rflags(&result->machine, space->state->rflags, space->state->defined_flags);

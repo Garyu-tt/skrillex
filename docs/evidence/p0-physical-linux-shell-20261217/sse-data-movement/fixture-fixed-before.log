@@ -1,0 +1,19 @@
+COMPILE
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM tests/x64_system_sse_move_regression.c source/usir.c source/usir_opt.c source/aarch64_emit.c source/native_code.c source/block_cache.c source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c source/x64_interrupt.c source/x64_lapic.c source/x64_mmu.c source/machine.c source/x64_syscall.c source/x64_cpuid.c  -o "build/p0-sse-data-movement/x64-system-sse-move"
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG tests/x64_system_sse_move_regression.c source/usir.c source/usir_opt.c source/aarch64_emit.c source/native_code.c source/block_cache.c source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c source/x64_interrupt.c source/x64_lapic.c source/x64_mmu.c source/machine.c source/x64_syscall.c source/x64_cpuid.c  -o "build/p0-sse-data-movement/x64-system-sse-move-default"
+
+RUN
+[
+  {
+    "binary": "x64-system-sse-move",
+    "exit": -6,
+    "stdout": "",
+    "stderr": "x64-system-sse-move: tests/x64_system_sse_move_regression.c:151: verify_exact_witness: Assertion `run(&f, &s, physical_movd, sizeof physical_movd, 0, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED' failed.\n"
+  },
+  {
+    "binary": "x64-system-sse-move-default",
+    "exit": 0,
+    "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+    "stderr": ""
+  }
+]

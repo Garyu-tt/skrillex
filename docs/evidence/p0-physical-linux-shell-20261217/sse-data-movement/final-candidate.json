@@ -1,0 +1,32 @@
+{
+  "baseline": "8ccef3e385d06526ba4d58b7fbf09d33cea7a596",
+  "host": "x86_64",
+  "scope": "Host USIR regression only; not a physical or native AArch64 boot result",
+  "command": [
+    "make",
+    "-j2",
+    "BUILD_DIR=build/p0-sse-final",
+    "build/p0-sse-final/x64-system-sse-move",
+    "build/p0-sse-final/x64-system-sse-move-default"
+  ],
+  "compile_exit": 0,
+  "runs": [
+    {
+      "binary": "build/p0-sse-final/x64-system-sse-move",
+      "exit": 0,
+      "stdout": "Diagnostic MOVD/PUNPCKLDQ/MOVQ: exact physical witness, XMM, controls and transactions PASS (USIR)\n",
+      "stderr": "",
+      "binary_sha256": "e96b800d9c7e8a3b30015f7fc4ff1a82f5532fcea931c93b301c5f8c0cb90d40"
+    },
+    {
+      "binary": "build/p0-sse-final/x64-system-sse-move-default",
+      "exit": 0,
+      "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+      "stderr": "",
+      "binary_sha256": "e44b705235a735c72606b46555e65e36ce5dc637d0d3ad19f15192ad75577306"
+    }
+  ],
+  "elapsed_seconds": 4.876,
+  "test_sha256": "655bb0064b527f86fac74f75925ae1e783e3b9fc1ecfb31561e2902df6b98dcd",
+  "log_sha256": "eea394bcfb1963cea9207fd6cfab95cc254c01ef2425689cec2c09c7dd301c97"
+}

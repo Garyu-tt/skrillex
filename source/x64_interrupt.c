@@ -595,6 +595,14 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_x87_fault(
     if (vector != 7u && vector != 16u) return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
     return enter_interrupt(machine, paging, config, NULL, NULL, vector, ENTRY_FAULT, NULL, state, result);
 }
+
+SkrX64InterruptStatus skr_x64_interrupt_enter_simd_fault(
+    const SkrMachine *machine, const SkrX64MmuConfig *paging,
+    const SkrX64InterruptConfig *config, unsigned vector, SkrX64InterruptState *state,
+    SkrX64InterruptResult *result) {
+    if (vector != 6u && vector != 7u) return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
+    return enter_interrupt(machine, paging, config, NULL, NULL, vector, ENTRY_FAULT, NULL, state, result);
+}
 #endif
 
 SkrX64InterruptStatus skr_x64_interrupt_enter_page_fault(const SkrMachine *machine,
