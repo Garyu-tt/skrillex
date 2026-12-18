@@ -477,7 +477,58 @@ static void check_late_segment_fault_after_write(void) {
     assert(calls == 2 && !irq && !fixture.mmio_calls);
 }
 
+
+/* A refused callback must not retire a later chain or overwrite a completed
+ * prefix. The callback obeys its contract by not writing on refusal. */
+static void check_callback_refusal_after_prefix(void) {
+    Fixture fixture;
+    setup(&fixture);
+    memcpy(fixture.input, "bus", 3);
+    descriptor(&fixture, 0, UINT64_MAX, 0, 0, 0);
+    descriptor(&fixture, 1, INPUT_ADDRESS, 3, NEXT, 2);
+    descriptor(&fixture, 2, OUTPUT_ADDRESS + 1, 1, WRITE | NEXT, 3);
+    descriptor(&fixture, 3, OUTPUT_ADDRESS + 6, 2, WRITE, 0);
+    offer(&fixture, 0);
+    offer(&fixture, 1);
+    unsigned prefix_calls = 0;
+    int irq = 0;
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &prefix_calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(prefix_calls == 1 && irq && fixture.queue.completed == 1);
+    uint8_t used[sizeof fixture.used], output[sizeof fixture.output];
+    memcpy(used, fixture.used, sizeof used);
+    memcpy(output, fixture.output, sizeof output);
+    HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 0};
+    for (unsigned attempt = 0; attempt < 4; ++attempt) {
+        state.disposition = attempt < 2 ? SKR_VIRTIO_SPLIT_BLOCKED :
+                            attempt == 2 ? SKR_VIRTIO_SPLIT_DEVICE_FAILED :
+                                           SKR_VIRTIO_SPLIT_COMPLETE;
+        state.reported = attempt == 3 ? 4 : 0;
+        irq = 1;
+        assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &irq) ==
+               (attempt < 2 ? SKR_VIRTIO_SPLIT_RETRY : SKR_VIRTIO_SPLIT_DEVICE_ERROR));
+        assert(state.calls == attempt + 1 && !irq && fixture.queue.completed == 1);
+        assert(!memcmp(used, fixture.used, sizeof used));
+        assert(!memcmp(output, fixture.output, sizeof output));
+    }
+    state.reported = 0;
+    put(fixture.available, 2, 1);
+    assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(state.calls == 5 && !irq && fixture.queue.completed == 2);
+    put(used + 2, 2, 2);
+    put(used + 12, 4, 1);
+    put(used + 16, 4, 3);
+    output[1] = 'b'; output[6] = 'u'; output[7] = 's';
+    assert(!memcmp(used, fixture.used, sizeof used));
+    assert(!memcmp(output, fixture.output, sizeof output));
+    assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(state.calls == 5 && prefix_calls == 1 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_callback_refusal_after_prefix();
     check_late_segment_fault_after_write();
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
