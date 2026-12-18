@@ -625,7 +625,52 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* Successful rebind abandons the old pending ring, resets completion and
+ * writes only the new used header. Identical guest addresses in distinct
+ * machines must not cause service to retain the original host backing. */
+static void check_init_rebind_machine(void) {
+    Fixture old, next;
+    setup(&old);
+    setup(&next);
+    unsigned calls = 0;
+    int irq = 0;
+    descriptor(&old, 0, INPUT_ADDRESS, 0, 0, 0);
+    offer(&old, 0);
+    assert(skr_virtio_split_service(&old.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && old.queue.completed == 1);
+    offer(&old, 0);
+    uint8_t old_used[sizeof old.used], old_available[sizeof old.available];
+    uint8_t old_descriptors[sizeof old.descriptors], next_used[sizeof next.used];
+    memcpy(old_used, old.used, sizeof old_used);
+    memcpy(old_available, old.available, sizeof old_available);
+    memcpy(old_descriptors, old.descriptors, sizeof old_descriptors);
+    memset(next.used, 0xa5, sizeof next.used);
+    memcpy(next_used, next.used, sizeof next_used);
+    memset(next_used, 0, 4);
+    descriptor(&next, 3, INPUT_ADDRESS, 0, 0, 0);
+    offer(&next, 3);
+    assert(skr_virtio_split_init(&old.queue, &next.machine, next.queue.layout) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(old.queue.machine == &next.machine && old.queue.completed == 0);
+    assert(!memcmp(next.used, next_used, sizeof next_used));
+    assert(skr_virtio_split_service(&old.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && irq && old.queue.completed == 1);
+    put(next_used + 2, 2, 1);
+    put(next_used + 4, 4, 3);
+    put(next_used + 8, 4, 0);
+    assert(!memcmp(next.used, next_used, sizeof next_used));
+    assert(skr_virtio_split_service(&old.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq && !old.mmio_calls && !next.mmio_calls);
+    assert(!memcmp(old.used, old_used, sizeof old_used));
+    assert(!memcmp(old.available, old_available, sizeof old_available));
+    assert(!memcmp(old.descriptors, old_descriptors, sizeof old_descriptors));
+}
+
 int main(void) {
+    check_init_rebind_machine();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
