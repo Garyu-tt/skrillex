@@ -468,7 +468,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     /* Observed startup uses these data movement forms. NP 0F 12 selects
      * MOVHLPS for a register source, MOVLPS for memory; 66 0F 12 is MOVLPD. */
-    if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x12 || opcode == 0x16 || opcode == 0x29) && !operand16) ||
+    if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x12 || opcode == 0x16 || opcode == 0x28 || opcode == 0x29) && !operand16) ||
          ((opcode == 0x6f || opcode == 0x12 || opcode == 0x16) && operand16)) && !(rex & 8u)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
@@ -489,6 +489,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                          opcode == 0x16 ? (operand16 ? SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY :
                                                       SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY) :
                          opcode == 0x10 ? SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY :
+                         opcode == 0x28 ? SKR_X64_SYSTEM_MOVAPS_XMM_MEMORY :
                          opcode == 0x29 ? SKR_X64_SYSTEM_MOVAPS_XMM_STORE :
                                          SKR_X64_SYSTEM_MOVUPS_XMM_STORE;
         decoded.length = position;

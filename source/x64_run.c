@@ -1383,6 +1383,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MOVD_GPR_XMM:
         case SKR_X64_SYSTEM_MOVQ_GPR_XMM:
         case SKR_X64_SYSTEM_MOVAPS_XMM_STORE:
+        case SKR_X64_SYSTEM_MOVAPS_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY:
         case SKR_X64_SYSTEM_PXOR_REGISTER:
@@ -1664,6 +1665,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_MOVQ_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_MOVAPS_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY ||
@@ -1680,6 +1682,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                                   (opcode == SKR_X64_SYSTEM_MOVUPS_XMM_STORE ||
                                    opcode == SKR_X64_SYSTEM_MOVAPS_XMM_STORE ||
                                    opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY ||
+                                   opcode == SKR_X64_SYSTEM_MOVAPS_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY) ? sizeof cpu->fx.xmm[0] : 8;
@@ -1693,6 +1696,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             /* Keep the established fail-closed policy for noncanonical
              * operands, including implicit SS bases. Add only alignment #GP. */
             if ((opcode == SKR_X64_SYSTEM_MOVAPS_XMM_STORE ||
+                 opcode == SKR_X64_SYSTEM_MOVAPS_XMM_MEMORY ||
                  opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY ||
                  opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY) &&
                 canonical_span(address, width) && (address & 15u))
