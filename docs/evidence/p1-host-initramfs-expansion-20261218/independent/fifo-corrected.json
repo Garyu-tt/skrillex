@@ -1,0 +1,18 @@
+{
+  "source_sha256": "cc83f60162d97ff0361facc62ea48931fca0c09ef95a7d8030b18a909a37eba5",
+  "argv": [
+    "python3",
+    "/workspace/scratch/36b210e80f6e/initramfs-independent/prepare_stock_initramfs_cc83.py",
+    "/workspace/scratch/36b210e80f6e/initramfs-independent/input.fifo",
+    "--source-sha256",
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "--output-dir",
+    "/workspace/scratch/36b210e80f6e/initramfs-independent/must-not-exist-v2"
+  ],
+  "elapsed_seconds": 0.048243791999993846,
+  "timed_out": false,
+  "exit_code": 2,
+  "stdout": "",
+  "stderr": "initramfs preparation refused: input is not a bounded regular file\n",
+  "output_exists": false
+}

@@ -1,0 +1,59 @@
+{
+  "schema": "p1-stock-initramfs-expansion-v1",
+  "input_bytes": 19657493,
+  "input_sha256": "6877e6f862d7812c061b192add26ac849f6bd8ed00d15eececda9ba590d35863",
+  "output_bytes": 38792704,
+  "output_sha256": "fa8616079b7f71ac7bbe011c8a169395a29a215497d177f749bb4de404a05874",
+  "max_output_bytes": 134217728,
+  "zlib_runtime": "1.3.1",
+  "gzip_members": 1,
+  "inserted_inter_archive_zero_bytes": 0,
+  "cpio_archives": [
+    {
+      "bytes": 11561688,
+      "sha256": "24d915add059921e30adda2dc02b19e6e70ba4191cce352624a47a7da584dd5b",
+      "entries_including_trailer": 261
+    },
+    {
+      "bytes": 27230308,
+      "sha256": "42190090694fb8d816e596f17f462692f4f13f820630b318038dad915f2fb46f",
+      "entries_including_trailer": 267
+    }
+  ],
+  "archive_sequence_sha256": "d4a2dac8841a31c0d9a211b9e9d9dcff9968724cae249238ec4083788a47927b",
+  "members": [
+    {
+      "kind": "cpio",
+      "source_offset": 0,
+      "source_bytes": 11561688,
+      "output_offset": 0,
+      "output_bytes": 11561688
+    },
+    {
+      "kind": "gzip",
+      "source_offset": 11561984,
+      "source_bytes": 8095509,
+      "source_sha256": "9dbc3b58ea5d54acde964bf2c6281210c9c230cace0496fc7c3bcd68c288905f",
+      "output_offset": 11561984,
+      "output_bytes": 27230720,
+      "decoded_sha256": "043ec66b08d33ee9db3117829e119e5d1677da52b764b2ea3688775f4dd3baf2",
+      "archives": 1
+    }
+  ],
+  "all_cpio_archive_bytes_and_order_preserved": true,
+  "guest_files_extracted_or_repacked": false,
+  "physical_execution": false,
+  "requires_new_memory_admission": true,
+  "source_path": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/initrd.img-6.8.0-151-generic",
+  "source_identity": {
+    "st_dev": 2048,
+    "st_ino": 10297456,
+    "st_mode": 33152,
+    "st_size": 19657493,
+    "st_mtime_ns": 1797582485058908373,
+    "st_ctime_ns": 1797582485726907900
+  },
+  "source_unchanged_two_hash_passes": true,
+  "output_filename": "initrd.expanded.cpio",
+  "saved_output_verified": true
+}

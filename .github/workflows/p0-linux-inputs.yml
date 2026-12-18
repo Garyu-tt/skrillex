@@ -6,20 +6,24 @@ on:
       - '.github/workflows/p0-linux-inputs.yml'
       - 'tools/linux/make_shell_initramfs.py'
       - 'tools/linux/make_ram_host_initramfs.py'
+      - 'tools/linux/prepare_stock_initramfs.py'
       - 'tools/linux/ram_host/**'
       - 'tests/test_shell_initramfs.py'
       - 'tests/test_ram_host_initramfs.py'
       - 'tests/test_ram_host_console_initramfs.py'
+      - 'tests/test_stock_initramfs.py'
   push:
     branches: [main]
     paths:
       - '.github/workflows/p0-linux-inputs.yml'
       - 'tools/linux/make_shell_initramfs.py'
       - 'tools/linux/make_ram_host_initramfs.py'
+      - 'tools/linux/prepare_stock_initramfs.py'
       - 'tools/linux/ram_host/**'
       - 'tests/test_shell_initramfs.py'
       - 'tests/test_ram_host_initramfs.py'
       - 'tests/test_ram_host_console_initramfs.py'
+      - 'tests/test_stock_initramfs.py'
   workflow_dispatch:
 
 permissions:

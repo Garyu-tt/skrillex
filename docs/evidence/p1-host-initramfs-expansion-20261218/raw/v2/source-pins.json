@@ -1,0 +1,12 @@
+[
+  {
+    "path": "tools/linux/prepare_stock_initramfs.py",
+    "bytes": 12076,
+    "sha256": "cc83f60162d97ff0361facc62ea48931fca0c09ef95a7d8030b18a909a37eba5"
+  },
+  {
+    "path": "tests/test_stock_initramfs.py",
+    "bytes": 7436,
+    "sha256": "28cabfd0fc1df2b3c11f942659aedd54a5a43e9aed61a82d1623abf6029c63a2"
+  }
+]
