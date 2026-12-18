@@ -288,6 +288,38 @@ static void discovery_utf8_boundaries(void) {
     }
 }
 
+/* Bytes outside the declared UTF-8 length are not part of the guest identity.
+ * Replacing a full-length identity with a shorter or empty one must zero-pad
+ * the entire config union, even if the host's unused storage contains junk. */
+static void discovery_utf8_padding(void) {
+    Fixture f; init(&f);
+    SkrVirtioInputInfo info = f.input.info;
+    memset(info.name, 'N', sizeof info.name);
+    memset(info.serial, 'S', sizeof info.serial);
+    info.name_size = info.serial_size = SKR_VIRTIO_INPUT_DATA_BYTES;
+    assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+    assert(select_config(&f, 1, 0) == SKR_VIRTIO_INPUT_DATA_BYTES);
+    assert(read_value(&f, MMIO_BASE + 0x187, 1) == 'N');
+    assert(select_config(&f, 2, 0) == SKR_VIRTIO_INPUT_DATA_BYTES);
+    assert(read_value(&f, MMIO_BASE + 0x187, 1) == 'S');
+    const uint8_t short_name[] = {0xe2, 0x82, 0xac};
+    memset(info.name, 0xff, sizeof info.name);
+    memset(info.serial, 0x80, sizeof info.serial);
+    memcpy(info.name, short_name, sizeof short_name);
+    info.name_size = sizeof short_name;
+    info.serial_size = 0;
+    assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        assert(select_config(&f, 1, 0) == sizeof short_name);
+        for (unsigned i = 0; i < SKR_VIRTIO_INPUT_DATA_BYTES; ++i)
+            assert(read_value(&f, MMIO_BASE + 0x108 + i, 1) ==
+                   (i < sizeof short_name ? short_name[i] : 0));
+        assert(select_config(&f, 2, 0) == 0);
+        for (unsigned i = 0; i < SKR_VIRTIO_INPUT_DATA_BYTES; ++i)
+            assert(read_value(&f, MMIO_BASE + 0x108 + i, 1) == 0);
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -727,6 +759,7 @@ int main(void) {
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
+    discovery_utf8_padding();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
