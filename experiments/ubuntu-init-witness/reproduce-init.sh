@@ -185,7 +185,8 @@ if [ ! -f "$build_path/linux-replay" ] || [ ! -x "$build_path/linux-replay" ] ||
 fi
 # A regular artifact must not share its inode with a pre-existing file.
 if [ -f "$build_path/linux-replay" ]; then
-    if ! links=$(stat -c %h -- "$build_path/linux-replay") || [ "$links" != 1 ]; then
+    if ! links=$(stat -c %h -- "$build_path/linux-replay" && printf .) || [ "$links" != '1
+.' ]; then
         : > "$out/serial.log"
         echo 'Replay build artifact must have exactly one hard link' > "$out/replay.log"
         exit 1
@@ -301,6 +302,11 @@ trap - 0
         exit 1
     fi
     if ! published_manifest_digest=$(sha256sum < RESULT-SHA256SUMS && printf .) || [ "$published_manifest_digest" != "$expected_manifest_digest" ]; then
+        echo 'Result manifest publication did not complete' >&2
+        exit 1
+    fi
+    # Recheck referenced logs after publishing the verified manifest.
+    if ! sha256sum --check --strict RESULT-SHA256SUMS > /dev/null; then
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
