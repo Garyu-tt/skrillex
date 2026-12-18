@@ -120,7 +120,10 @@ SLIRP_CFLAGS ?= $(shell $(PKG_CONFIG) --cflags slirp)
 SLIRP_LIBS ?= $(shell $(PKG_CONFIG) --libs slirp)
 HOST_TESTS += virtio-input
 AARCH64_TESTS += virtio-input
-REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
+REPLAY_COMPRESSED_BLOCK = tools/linux/replay_compressed_disk.c tools/linux/replay_compressed_disk.h \
+	tools/linux/replay_disk_file.h source/linux_direct_sha256.h
+REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(REPLAY_COMPRESSED_BLOCK) \
+	$(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
 REPLAY_RNG_SEED = tools/linux/replay_rng_seed.c tools/linux/replay_rng_seed.h $(LINUX_BZIMAGE) $(MACHINE)
 REPLAY_PLATFORM = tools/linux/replay_code_fingerprint.h source/linux_direct_sha256.h tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_stats.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h tools/linux/replay_input.h tools/linux/evdev_input.h $(REPLAY_RNG_SEED) $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
@@ -220,6 +223,19 @@ $(BUILD_DIR)/exodus-alu-matrix: tests/exodus_alu_matrix.c $(SYSTEM_MATRIX) | $(B
 
 $(BUILD_DIR)/replay-disk: tests/replay_disk.c $(REPLAY_DISK) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/replay-compressed-disk: tests/replay_compressed_disk.c tests/replay_disk.c $(REPLAY_DISK) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(ZSTD_CFLAGS) $(CFLAGS) $(PEDANTIC) -DSKR_REPLAY_KERNEL_ZSTD -UNDEBUG $(filter-out tests/replay_disk.c,$(filter %.c,$^)) $(LDFLAGS) $(ZSTD_LIBS) -o "$@"
+
+.PHONY: check-replay-compressed-disk
+check-replay-compressed-disk: $(BUILD_DIR)/replay-compressed-disk $(BUILD_DIR)/ld16-reference-kernel-zstd
+	$(PYTHON) -B tests/replay_compressed_disk.py --replay "$(BUILD_DIR)/ld16-reference-kernel-zstd" "$(BUILD_DIR)/replay-compressed-disk"
+
+$(BUILD_DIR)/verify-compressed-disk: tools/linux/verify_compressed_disk.c $(REPLAY_COMPRESSED_BLOCK) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(ZSTD_CFLAGS) $(CFLAGS) $(PEDANTIC) -DSKR_REPLAY_KERNEL_ZSTD $(filter %.c,$^) $(LDFLAGS) $(ZSTD_LIBS) -o "$@"
+
+$(BUILD_DIR)/libcompressed-independent.so: tests/replay_compressed_disk_faults.c $(REPLAY_COMPRESSED_BLOCK) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(ZSTD_CFLAGS) $(CFLAGS) $(PEDANTIC) -fPIC -shared -DSKR_REPLAY_KERNEL_ZSTD $(filter %.c,$^) -Wl,--wrap=pread64 -Wl,--wrap=pwrite64 -Wl,--wrap=fdatasync $(LDFLAGS) $(ZSTD_LIBS) -o "$@"
 
 LD16_WINDOW_FLAGS = -DSKR_X64_SYSTEM_CANONICAL_PAIR
 $(BUILD_DIR)/linux-replay: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)

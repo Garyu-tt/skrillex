@@ -1,10 +1,49 @@
-# Stock Ubuntu with a connected software scanout: started run
+# Stock Ubuntu with a connected software scanout: recorded F3 stop
 
-Status of this packet: **RUNNING, NOT ACCEPTED**. The full guest started on
-2026-12-18 at 14:17:41 UTC (16:17:41 Europe/Kiev). The initial snapshot records one
-connected scanout. No guest frame, systemd completion, KDE session or physical
-acceleration is established by this packet. Check the live result path before
-reporting a later outcome; `runner-prefix.log` is deliberately a prefix.
+Status of this packet: **FINISHED, NOT ACCEPTED**. The full guest started on
+2026-12-18 at 14:17:41 UTC (16:17:41 Europe/Kiev) and stopped naturally at
+14:57:12 UTC (16:57:12 Europe/Kiev), after 2,370.946 seconds. The original
+initial snapshot and `runner-prefix.log` are retained; complete `runner.log`,
+`serial.log`, `result.json` and receiver events now record the final outcome.
+
+## Actual result
+
+The runner returned exit code 3 with:
+
+```text
+stop=unsupported guest instruction rip=000076d1dcaf0053 retired=1876976031 opcode=f3 memory=00007ffdf0ee16c8 port=0021 calls=231053
+```
+
+One software scanout was connected. The guest submitted zero GPU commands,
+fences and frames; no KDE or graphical-target marker was observed. The final
+serial line is `Freeing initrd memory: 19200K` at guest time 193.378930. The
+disk received 12,288 read bytes, zero writes and zero guest flushes. Both the
+original image and the mutable copy finish with the original SHA256
+`32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202`.
+The original file identity and digest are unchanged. No supervisor bound or
+manual signal stopped this run.
+
+| Final artifact | SHA256 |
+| --- | --- |
+| Result JSON | `b2745cee234132c242b1ad406815ed3c54fa7cf3e373013fc9c425a635631688` |
+| Runner log | `ac4ce5fe98418a55daa4977c400dcda609f599802cd2e265c71f93cbac974dc2` |
+| Serial log | `4bca07cce2f888ebd0674b7b9d725473a93b0b2364ea185ae12bf9251a4ab0c0` |
+| Receiver events | `2ecd24385e1aa80e2557143e06b91266e0727d43915e4d55c24b4836effdd3df` |
+
+This changes the observed unsupported opcode from the preceding hosted run's
+`66` to `f3`. It does not by itself prove the previous SHUFPD attribution:
+fresh host entropy and ASLR can choose a different execution path. The retired
+count is slightly lower than the preceding run. This frozen runner predates
+the opt-in code fingerprint, so the exact stopped ELF instruction remains
+unattributed.
+
+`f3-static-candidates.json` records a bounded static search of the original
+initrd's ld.so, libc and busybox executable segments. Among those three files,
+only ld.so at virtual/file offset `0x26053` starts with F3 at page offset
+`0x053`; its first 15 bytes hash to
+`6b142b614537986bd4f20fe9315d35d817164d36a554d806c9cfb9cd31d4b358`.
+This is a candidate for the next fingerprint comparison, not live attribution
+or an exhaustive search of all possible executable mappings.
 
 ## Frozen execution identity
 
@@ -27,8 +66,9 @@ other runs. No Switch or COM operation was performed.
 
 VM directory:
 `/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-capture-01/`.
-Its `run-01/` contains the live `serial.log`, `runner.log`, `progress.json`,
-`started.json`, process identity and, after completion, `result.json`.
+Its `run-01/` contains the completed `serial.log`, `runner.log`, `progress.json`,
+`started.json`, process identity and `result.json`. The repository keeps the
+initial progress sample and stores the last sample as `final-progress.json`.
 Its `capture/` contains receiver events and actual scanout/cursor captures when
 the guest submits them. No synthetic image is substituted for guest output.
 
@@ -82,9 +122,12 @@ refuse to overwrite the existing run or accept a changed plan/input/binary.
 
 ## Next acceptance checks
 
-1. Retain the first actual stop or continued progress past the previous hosted
-   stop at 1,877,687,104 instructions. An isolated SHUFPD fixture is not live
-   attribution of that earlier mapping.
+1. Launch the next original-image run from frozen `669e879` with
+   `--code-fingerprint`, a new mutable disk and new logs. Match the actual
+   stopped executable code-window digest against the original ELF before
+   assigning this F3 stop to a particular instruction. No entropy seed was
+   retained for reuse; the next run uses fresh host entropy and existing
+   diagnostic redaction.
 2. Record original userspace/systemd, VirtIO GPU initialization and graphical
    target milestones. Continue through shell; inspect actual captured frames.
 3. Validate frame sizes and SHA256 against their metadata, and re-read metadata

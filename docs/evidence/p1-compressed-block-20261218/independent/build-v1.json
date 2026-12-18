@@ -1,0 +1,27 @@
+{
+  "argv": [
+    "cc",
+    "-std=c17",
+    "-O2",
+    "-Wall",
+    "-Wextra",
+    "-Wpedantic",
+    "-Werror",
+    "-fPIC",
+    "-shared",
+    "-DSKR_REPLAY_KERNEL_ZSTD",
+    "source/tools/linux/replay_compressed_disk.c",
+    "io_faults.c",
+    "-Wl,--wrap=pread64",
+    "-Wl,--wrap=pwrite64",
+    "-Wl,--wrap=fdatasync",
+    "-lzstd",
+    "-o",
+    "libcompressed-review.so"
+  ],
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": "",
+  "seconds": 0.36342185600005905,
+  "binary_sha256": "6c06844b98f865bb24cf29975ccb8353f1a654cdd00058eaf3ff640c262a9084"
+}

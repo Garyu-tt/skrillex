@@ -7,3 +7,5 @@ docs/evidence/p0-physical-linux-shell-20261217/minimal-kernel/licenses/* -text -
 docs/evidence/p1-code-fingerprint-20261218/host/before-default.stdout binary
 docs/evidence/p1-code-fingerprint-20261218/host/after-default.stdout binary
 docs/evidence/p1-code-fingerprint-20261218/host/after-option.stdout binary
+# Preserve raw guest UART CR/LF and whitespace exactly for replay evidence.
+docs/evidence/p1-stock-software-capture-20261218/run-01/serial.log -text -whitespace

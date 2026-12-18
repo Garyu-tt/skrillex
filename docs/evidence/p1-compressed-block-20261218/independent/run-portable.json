@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "python3",
+    "/workspace/scratch/36b210e80f6e/compressed-block-independent-20261218/reusable-tests/replay_compressed_disk_independent.py",
+    "--library",
+    "/workspace/scratch/36b210e80f6e/compressed-block-independent-20261218/libcompressed-review.so",
+    "--artifacts",
+    "/workspace/scratch/36b210e80f6e/compressed-block-independent-20261218/fixtures-portable",
+    "--source-root",
+    "/workspace/scratch/36b210e80f6e/compressed-block-independent-20261218/source"
+  ],
+  "exit_code": 0,
+  "seconds": 5.881941804999769
+}

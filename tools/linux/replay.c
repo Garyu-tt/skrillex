@@ -232,7 +232,9 @@ int main(int argc, char **argv) {
     const char *input_paths[REPLAY_INPUT_MAX_DEVICES] = {0};
 #endif
     unsigned input_count = 0;
-    const char *disk_path = NULL, *media_path = NULL;
+    const char *disk_path = NULL, *media_path = NULL, *cow_path = NULL;
+    uint64_t cow_limit = 0;
+    int disk_zstd = 0;
     ReplayProfile16 profile = {0};
 #ifdef SKR_REPLAY_KERNEL_ZSTD
     ReplayKernelZstd native_image = {0};
@@ -245,7 +247,7 @@ int main(int argc, char **argv) {
     unsigned gpu_device = 0;
     const int maximum_argc = 19
 #ifdef SKR_REPLAY_KERNEL_ZSTD
-        + 1
+        + 3
 #endif
 #ifdef SKR_REPLAY_GPU_VIRGL
         + 3
@@ -351,6 +353,28 @@ int main(int argc, char **argv) {
         } else if (!strncmp(argv[i], "--media-ro=", 11)) {
             if (media_path || !argv[i][11]) invalid_option = 1;
             media_path = argv[i] + 11;
+        } else if (!strncmp(argv[i], "--disk-zstd=", 12)) {
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+            if (disk_path || !argv[i][12]) invalid_option = 1;
+            else { disk_path = argv[i] + 12; disk_zstd = 1; }
+#else
+            invalid_option = 1;
+#endif
+        } else if (!strncmp(argv[i], "--disk-cow=", 11)) {
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+            if (cow_path || !argv[i][11]) invalid_option = 1;
+            else cow_path = argv[i] + 11;
+#else
+            invalid_option = 1;
+#endif
+        } else if (!strncmp(argv[i], "--disk-cow-limit-mib=", 21)) {
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+            if (cow_limit || !number(argv[i] + 21, &value) || !value ||
+                value > REPLAY_COW_MAX_BYTES / MIB) invalid_option = 1;
+            else cow_limit = value * MIB;
+#else
+            invalid_option = 1;
+#endif
         } else if (!strncmp(argv[i], "--disk-ro=", 10) || !strncmp(argv[i], "--disk-rw=", 10)) {
             if (disk_path || !argv[i][10]) invalid_option = 1;
             disk_path = argv[i] + 10;
@@ -384,6 +408,8 @@ int main(int argc, char **argv) {
                                     SKR_LINUX_REPLAY_MAX_CALLS))) invalid_option = 1;
     if (!gpu_api && (gpu_software_test || seen_gpu_device || output_options)) invalid_option = 1;
     if (output_options && gpu_device) invalid_option = 1;
+    if ((!disk_zstd && (cow_path || cow_limit)) || (!!cow_path != !!cow_limit)) invalid_option = 1;
+    if (disk_zstd) writable = cow_path != NULL;
 #ifndef SKR_REPLAY_GPU_VIRGL
     (void)gpu_device;
 #endif
@@ -413,7 +439,8 @@ int main(int argc, char **argv) {
                         " [--input-evdev PATH] [--input-evdev PATH]"
 #endif
 #ifdef SKR_REPLAY_KERNEL_ZSTD
-                        " [--native-kernel-zstd]"
+                        " [--native-kernel-zstd] [--disk-zstd=BASE]"
+                        " [--disk-cow=FILE --disk-cow-limit-mib=N]"
 #endif
                         "\n", argv[0]);
         return 2;
@@ -563,8 +590,16 @@ int main(int argc, char **argv) {
                 media.block.size, REPLAY_MEDIA_CMDLINE);
     }
     if (disk_path) {
-        if (!replay_disk_attach(&disk, &machine, &serial.pic, disk_path, writable)) {
-            perror("Cannot attach dedicated RAW image");
+        int attached;
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+        if (disk_zstd)
+            attached = replay_disk_attach_compressed(&disk, &machine, &serial.pic,
+                                                     disk_path, cow_path, cow_limit);
+        else
+#endif
+            attached = replay_disk_attach(&disk, &machine, &serial.pic, disk_path, writable);
+        if (!attached) {
+            perror("Cannot attach dedicated block image");
             goto done;
         }
         if (writable && (!distinct_input(disk.fd, argv[1]) ||
@@ -575,6 +610,19 @@ int main(int argc, char **argv) {
         }
         fprintf(stderr, "virtio-blk mode=%s bytes=%" PRIu64 "%s\n",
                 writable ? "rw" : "ro", disk.block.size, REPLAY_DISK_CMDLINE);
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+        if (disk_zstd) {
+            ReplayCompressedDiskInfo packed;
+            replay_compressed_disk_info(disk.compressed, &packed);
+            fprintf(stderr, "virtio-blk backend=zstd compressed-bytes=%" PRIu64
+                    " overlay-file-bytes=%" PRIu64 " overlay-cap=%" PRIu64
+                    " metadata-workspace-bytes=%zu original-sha256=",
+                    packed.compressed_bytes, packed.overlay_bytes, packed.overlay_limit,
+                    packed.memory_bytes);
+            for (unsigned i = 0; i < 32; ++i) fprintf(stderr, "%02x", packed.original_sha256[i]);
+            fputc('\n', stderr);
+        }
+#endif
     }
 #ifdef SKR_REPLAY_NET_USER
     if (net_user) {
@@ -679,6 +727,14 @@ int main(int argc, char **argv) {
         fputs("rng-seed-host setup-type=9 bytes=32 source=getrandom "
               "guest-consumption=unverified sensitive-diagnostics=omitted\n", stderr);
     }
+    /* Both layouts own copies of the input payloads in guest RAM. The entry
+     * was copied into config and RNG setup was the last original-header reader.
+     * Release host staging before guest execution and later GPU allocations. */
+    free(kernel); kernel = NULL;
+    free(initrd); initrd = NULL;
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+    replay_kernel_zstd_close(&native_image);
+#endif
     if (runtime_stats) start_statistics(&statistics);
     ReplayExecution execution;
     if (!replay_execute(&machine, &serial, &config, &execution)) {

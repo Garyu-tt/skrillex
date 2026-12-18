@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "python3",
+    "review.py",
+    "fixtures-asan"
+  ],
+  "exit_code": 0,
+  "seconds": 7.297981627999889,
+  "environment": {
+    "REVIEW_LIBRARY": "libcompressed-review-asan.so",
+    "LD_PRELOAD": "/usr/lib/gcc/x86_64-linux-gnu/14/libasan.so",
+    "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1:strict_string_checks=1",
+    "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+  }
+}

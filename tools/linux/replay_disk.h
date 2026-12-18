@@ -4,6 +4,7 @@
 
 #include "skrillex/virtio_mmio.h"
 #include "skrillex/x64_pic8259.h"
+#include "replay_compressed_disk.h"
 
 #define REPLAY_DISK_BASE UINT64_C(0xf0000000)
 #define REPLAY_DISK_IRQ 5u
@@ -20,6 +21,7 @@ typedef struct ReplayDisk {
     int fd;
     int writable;
     uint64_t read_bytes, written_bytes, flushes;
+    ReplayCompressedDisk *compressed;
 } ReplayDisk;
 
 /*
@@ -29,6 +31,11 @@ typedef struct ReplayDisk {
  */
 int replay_disk_attach(ReplayDisk *disk, SkrMachine *machine, SkrX64Pic8259 *pic,
                        const char *path, int writable);
+
+/* Available in hosted native-Zstd builds. The base is immutable; an optional
+ * separate COW path and explicit total file cap enable guest writes. */
+int replay_disk_attach_compressed(ReplayDisk *disk, SkrMachine *machine,
+    SkrX64Pic8259 *pic, const char *base, const char *cow, uint64_t cow_limit);
 
 /* Second block device for immutable media. Always opened read-only. */
 int replay_media_attach(ReplayDisk *media, SkrMachine *machine,
