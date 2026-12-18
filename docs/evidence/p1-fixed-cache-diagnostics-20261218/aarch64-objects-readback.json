@@ -1,0 +1,32 @@
+[
+  {
+    "name": "x64_run-baseline",
+    "bytes": 43336,
+    "sha256": "fd52fbf070aa571625915810a215cc3461bcacbd44ff0bac818eaf8bf2d5334b"
+  },
+  {
+    "name": "x64_run-candidate",
+    "bytes": 43336,
+    "sha256": "fd52fbf070aa571625915810a215cc3461bcacbd44ff0bac818eaf8bf2d5334b"
+  },
+  {
+    "name": "replay-baseline",
+    "bytes": 31640,
+    "sha256": "023fab7049e1d64a7941332f4af6b91d776d0482aa9df8b2bfb8f1352fe71fc8"
+  },
+  {
+    "name": "replay-candidate",
+    "bytes": 31640,
+    "sha256": "023fab7049e1d64a7941332f4af6b91d776d0482aa9df8b2bfb8f1352fe71fc8"
+  },
+  {
+    "name": "replay_system-baseline",
+    "bytes": 9648,
+    "sha256": "d7a6bab8532c4baad14f58443abbdd41505df77d62b1d171c2a148095041b34c"
+  },
+  {
+    "name": "replay_system-candidate",
+    "bytes": 9648,
+    "sha256": "d7a6bab8532c4baad14f58443abbdd41505df77d62b1d171c2a148095041b34c"
+  }
+]

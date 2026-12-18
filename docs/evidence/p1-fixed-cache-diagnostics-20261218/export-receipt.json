@@ -1,0 +1,10 @@
+{
+  "schema": "cache-diagnostics-evidence-receipt-v1",
+  "raw_bytes": 143298,
+  "raw_sha256": "2a05beb6c282b8f48396ae31f590c5385fb8fc304feaef9ea33128d4f82561d1",
+  "transport_gzip_bytes": 32707,
+  "transport_gzip_sha256": "a4571b774a900627d02bdf65c04885138827e0f2f18a42707c0142cee94a6a82",
+  "qualification_bytes": 115844,
+  "qualification_sha256": "156c05c6e5c6b062c8ccd499d0c30cbfe67335697b9fa2c75153afe7918ff303",
+  "records": 57
+}

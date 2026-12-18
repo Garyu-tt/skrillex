@@ -1,0 +1,9 @@
+{
+  "schema": "sealed-cache-audit-packet-v1",
+  "bytes": 141371,
+  "sha256": "703708675c41db0a25acd595a56b9a6f4cbb2295e901220cd4bbb05a735abb91",
+  "report_sha256": "ec48d37067342330e648c87ad6f9fc537bb7a2d8c5d79565d6cd2b7efad402c7",
+  "source": "/workspace/scratch/36b210e80f6e/exodus-s31-perf-audit-20261218",
+  "files": 33,
+  "scope": "Original audit retained byte-for-byte; raw progress confirmation supplied separately."
+}

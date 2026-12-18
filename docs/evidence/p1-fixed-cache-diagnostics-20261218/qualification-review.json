@@ -1,0 +1,15 @@
+{
+  "schema": "fixed-cache-reasons-independent-receipt-review-v1",
+  "verdict": "PASS for source and recorded ARM64/QEMU qualification; no physical speed claim",
+  "qualification_sha256": "156c05c6e5c6b062c8ccd499d0c30cbfe67335697b9fa2c75153afe7918ff303",
+  "raw_records_verified": 57,
+  "command_output_hash_pairs_verified": 22,
+  "source_hashes_verified": 10,
+  "direct_and_two_way_off_on_stdout_stderr_identical": true,
+  "native_cases_per_configuration": 24,
+  "aarch64_default_object_pairs_independently_hashed": 3,
+  "cli_optin_and_seed_redaction_verified": true,
+  "tests_rerun": false,
+  "physical_execution": false,
+  "scope_note": "Prefix skip/probe telemetry is collected before system-op decode, so it can include interpreted/system paths without a fixed-cache lookup. It must not be interpreted as executed native reuse or a miss partition."
+}

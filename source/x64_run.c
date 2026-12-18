@@ -116,6 +116,16 @@ static uint8_t borrowed_victim[SKR_X64_FIXED_CACHE_SETS];
 #endif
 static SkrX64FixedCacheSession *borrowed_owner;
 
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+#define FIXED_DIAG_INC(field) do { \
+    if (mode == SKR_X64_RUN_NATIVE) \
+        skr_x64_fixed_stats_add(&result->fixed_cache.field, 1, \
+                                &result->fixed_cache.overflow); \
+} while (0)
+#else
+#define FIXED_DIAG_INC(field) ((void)0)
+#endif
+
 int skr_x64_fixed_session_begin(SkrX64FixedCacheSession *session)
 {
     if (!session || !skr_x64_fixed_cache_acquire(&borrowed_arena_busy))
@@ -2666,13 +2676,29 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 SkrX64FixedCacheEntry *candidate = borrowed + first + way;
                 size_t prefix_size = skr_x64_fixed_cache_prefix_size(candidate,
                     pc, available, limit, space->system != NULL);
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+                if (!prefix_size)
+                    skr_x64_fixed_cache_count_prefix_skip(&result->fixed_cache,
+                        candidate, pc, available, limit, space->system != NULL);
+#endif
                 if (!prefix_size) continue;
                 /* This is still a fresh execute-permission-checked page walk,
                  * never a cached host pointer or a guest physical identity.
                  * Failed or changed prefixes fall back to the original fetch
                  * so partial-instruction and page-fault reporting stay intact. */
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+                FIXED_DIAG_INC(prefix_probes);
+                const size_t prefix_copied = fetch_paged(space, pc, prefix_size, fetched, &fetch_fault);
+                const int prefix_equal = prefix_copied == prefix_size &&
+                    !memcmp(candidate->bytes, fetched, prefix_size);
+                if (prefix_copied != prefix_size) FIXED_DIAG_INC(prefix_short);
+                else if (!prefix_equal) FIXED_DIAG_INC(prefix_changed);
+                else FIXED_DIAG_INC(prefix_matches);
+                if (prefix_equal) {
+#else
                 if (fetch_paged(space, pc, prefix_size, fetched, &fetch_fault) == prefix_size &&
                     !memcmp(candidate->bytes, fetched, prefix_size)) {
+#endif
                     prefix_entry = candidate;
                     available = prefix_size;
                     break;
@@ -2687,6 +2713,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 fetch_fault = (AccessFault){0};
 #endif
                 copied = fetch_paged(space, pc, available, fetched, &fetch_fault);
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
+                FIXED_DIAG_INC(full_fetches);
+                if (copied < available) FIXED_DIAG_INC(full_fetch_short);
+#endif
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
             }
 #endif
@@ -2748,6 +2778,19 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
         }
         if (borrowed_hit) lift = be->lift;
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+        if (mode == SKR_X64_RUN_NATIVE && !system_opcode) {
+            FIXED_DIAG_INC(lookups);
+            if (borrowed_hit) {
+                if (prefix_entry) FIXED_DIAG_INC(hit_prefix);
+                else FIXED_DIAG_INC(hit_full);
+            } else {
+                FIXED_DIAG_INC(misses);
+                skr_x64_fixed_cache_count_miss(&result->fixed_cache, be,
+                    pc, available, limit, space->system != NULL);
+            }
+        }
+#endif
 #endif
         if (system_opcode) {
             lift = (SkrX64LiftResult){
@@ -2759,10 +2802,16 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                    && !borrowed_hit
 #endif
         ) {
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
+            FIXED_DIAG_INC(lift_attempts);
+#endif
             result->ir_status = space->system
                 ? skr_x64_lift_system_block(key.source, key.source_size, pc, limit, &program, &lift)
                 : skr_x64_lift_block_limit(key.source, key.source_size, pc, limit, &program, &lift);
             if (result->ir_status != USIR_STATUS_OK) {
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
+                FIXED_DIAG_INC(lift_failures);
+#endif
                 result->stop_opcode = lift.stop_opcode;
                 if (fetch_short && lift.needs_more) {
                     status = report_access_fault(result, &fetch_fault, 1, SKR_X64_RUN_INVALID_PC);
@@ -2790,11 +2839,18 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
             if (updates.count) {
                 skr_x64_mmu_apply_ad(&updates);
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
+                FIXED_DIAG_INC(fetch_ad_commits);
+#endif
                 /* An executable alias of a page table can expose the new A bits. */
                 uint8_t refreshed[X64_DECODE_WINDOW];
                 if (fetch_paged(space, pc, available, refreshed, &update_fault) != available ||
-                    memcmp(refreshed, fetched, available) != 0)
+                    memcmp(refreshed, fetched, available) != 0) {
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
+                    FIXED_DIAG_INC(fetch_ad_retries);
+#endif
                     continue;
+                }
             }
         }
         if (system_opcode) {
@@ -2902,11 +2958,14 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             uint8_t *slot = scratch + (size_t)(be - borrowed) * X64_CODE_CAPACITY;
             if (!borrowed_hit) {
                 be->code_size = 0;
+                FIXED_DIAG_INC(emit_attempts);
                 if (skr_aarch64_emit_machine(&program, slot, X64_CODE_CAPACITY,
                                              &emission) != SKR_AARCH64_EMIT_OK) {
+                    FIXED_DIAG_INC(emit_failures);
                     status = SKR_X64_RUN_TRANSLATION_FAILED;
                     goto finish;
                 }
+                FIXED_DIAG_INC(emit_success);
                 const uint64_t pe = skr_native_code_fixed_pe();
                 result->native_status = skr_native_code_execute_machine(
                     slot, emission.code_size, &next, &execution);
