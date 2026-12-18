@@ -221,6 +221,37 @@ static void discovery_and_config(void) {
     assert(skr_virtio_input_map(&f.transport, &f.machine, MMIO_BASE, NULL) == SKR_MACHINE_INVALID_ARGUMENT);
 }
 
+/* Discovery strings are length-delimited UTF-8, without an embedded NUL. */
+static void discovery_utf8(void) {
+    Fixture f; init(&f);
+    const SkrVirtioInput before = f.input;
+    const struct { uint8_t bytes[4]; uint8_t size; } bad[] = {
+        {{0}, 1}, {{0x80}, 1}, {{0xc0, 0x80}, 2}, {{0xc2}, 1},
+        {{0xe0, 0x80, 0x80}, 3}, {{0xed, 0xa0, 0x80}, 3},
+        {{0xf4, 0x90, 0x80, 0x80}, 4}, {{0xf5, 0x80, 0x80, 0x80}, 4},
+        {{0xe2, 0x41, 0x80}, 3}
+    };
+    for (unsigned which = 0; which < 2; ++which) {
+        for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
+            SkrVirtioInputInfo info = f.input.info;
+            uint8_t *bytes = which ? info.serial : info.name;
+            memcpy(bytes, bad[i].bytes, bad[i].size);
+            if (which) info.serial_size = bad[i].size; else info.name_size = bad[i].size;
+            assert(!skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+            assert(!memcmp(&before, &f.input, sizeof before));
+        }
+    }
+    SkrVirtioInputInfo info = f.input.info;
+    const uint8_t valid[] = {0x41, 0xc2, 0xa2, 0xe2, 0x82, 0xac, 0xf4, 0x8f, 0xbf, 0xbf};
+    memcpy(info.name, valid, sizeof valid); info.name_size = sizeof valid;
+    memset(info.serial, 0xff, sizeof info.serial); info.serial_size = 0;
+    assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+    assert(select_config(&f, 1, 0) == sizeof valid);
+    for (unsigned i = 0; i < sizeof valid; ++i)
+        assert(read_value(&f, MMIO_BASE + 0x108 + i, 1) == valid[i]);
+    assert(select_config(&f, 2, 0) == 0);
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -658,6 +689,7 @@ static void partial_status_batch_retry(void) {
 
 int main(void) {
     discovery_and_config();
+    discovery_utf8();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
