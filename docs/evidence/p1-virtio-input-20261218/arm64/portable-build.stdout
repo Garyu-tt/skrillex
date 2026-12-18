@@ -1,0 +1,2 @@
+mkdir -p "build/aarch64"
+aarch64-linux-gnu-gcc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG -static tests/virtio_input_regression.c source/virtio_input.c source/virtio_mmio.c source/virtio_block.c source/virtio_split.c source/machine.c  -o "build/aarch64/virtio-input"

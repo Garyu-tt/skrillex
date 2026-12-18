@@ -37,6 +37,10 @@ MACHINE = source/machine.c
 VIRTIO_SPLIT = source/virtio_split.c $(MACHINE)
 VIRTIO_BLOCK = source/virtio_block.c $(VIRTIO_SPLIT)
 VIRTIO_MMIO = source/virtio_mmio.c $(VIRTIO_BLOCK)
+VIRTIO_INPUT = source/virtio_input.c $(VIRTIO_MMIO)
+EVDEV_INPUT = tools/linux/evdev_input.c tools/linux/evdev_input.h $(VIRTIO_INPUT)
+LIBEVDEV_CFLAGS ?= $(shell pkg-config --cflags libevdev)
+LIBEVDEV_LIBS ?= $(shell pkg-config --libs libevdev)
 X64_MMU = source/x64_mmu.c $(MACHINE)
 X64_LAPIC = source/x64_lapic.c
 X64_PCI_CONFIG = source/x64_pci_config.c
@@ -90,8 +94,8 @@ EXODUS_TESTS = exodus-alu-matrix exodus-cmpxchg exodus-muldiv exodus-shift-matri
                exodus-double-shift exodus-exchange replay-disk x64-rtc
 HOST_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
 AARCH64_TESTS += $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
-HOST_TESTS += virtio-mmio-endpoint
-AARCH64_TESTS += virtio-mmio-endpoint
+HOST_TESTS += virtio-mmio-endpoint virtio-input
+AARCH64_TESTS += virtio-mmio-endpoint virtio-input
 REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
 REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
@@ -413,6 +417,17 @@ $(BUILD_DIR)/virtio-mmio-endpoint: tests/virtio_mmio_endpoint_regression.c $(VIR
 
 $(BUILD_DIR)/aarch64/virtio-mmio-endpoint: tests/virtio_mmio_endpoint_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+# Optional Linux host adapter; the portable host/check targets need no libevdev.
+$(BUILD_DIR)/evdev-input: tests/evdev_input_regression.c $(EVDEV_INPUT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(LIBEVDEV_CFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) \
+		-Wl,--wrap=libevdev_new_from_fd,--wrap=libevdev_next_event $(LIBEVDEV_LIBS) -o "$@"
+
+$(BUILD_DIR)/virtio-input: tests/virtio_input_regression.c $(VIRTIO_INPUT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/virtio-input: tests/virtio_input_regression.c $(VIRTIO_INPUT) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"

@@ -1,0 +1,77 @@
+{
+  "source_commit": "e77e619b726cfacfe9f79edc7f17f85a681db9e6",
+  "leak_checking": "disabled due to established executor ptrace incompatibility; ASan and UBSan enabled",
+  "runs": [
+    {
+      "argv": [
+        "cc",
+        "-Iinclude",
+        "-I/workspace/scratch/a6a743c60dfe/input-validation/libevdev-1.13.7-include",
+        "-O1",
+        "-g",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "-UNDEBUG",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/virtio_input_regression.c",
+        "source/virtio_input.c",
+        "source/virtio_mmio.c",
+        "source/virtio_block.c",
+        "source/virtio_split.c",
+        "source/machine.c",
+        "-o",
+        "build/input-portable-asan-ubsan"
+      ],
+      "test_argv": [
+        "build/input-portable-asan-ubsan"
+      ],
+      "env": {
+        "ASAN_OPTIONS": "detect_leaks=0"
+      },
+      "exit": 0,
+      "binary_sha256": "a1873cc494709b37a0496de36b092b3af9c30886c7165fc8470cb0965d1b2b81",
+      "log_sha256": "8be844eb6374254bb8c2fa4da1ce572a4b12d2186616457f5639e17a1196ec77"
+    },
+    {
+      "argv": [
+        "cc",
+        "-Iinclude",
+        "-I/workspace/scratch/a6a743c60dfe/input-validation/libevdev-1.13.7-include",
+        "-O1",
+        "-g",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "-UNDEBUG",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/evdev_input_regression.c",
+        "tools/linux/evdev_input.c",
+        "source/virtio_input.c",
+        "source/virtio_mmio.c",
+        "source/virtio_block.c",
+        "source/virtio_split.c",
+        "source/machine.c",
+        "-Wl,--wrap=libevdev_new_from_fd,--wrap=libevdev_next_event",
+        "-Wl,-l:libevdev.so.2",
+        "-o",
+        "build/input-libevdev-asan-ubsan"
+      ],
+      "test_argv": [
+        "build/input-libevdev-asan-ubsan"
+      ],
+      "env": {
+        "ASAN_OPTIONS": "detect_leaks=0"
+      },
+      "exit": 0,
+      "binary_sha256": "451f37f6c30779cf2d729b84c103e73cacecd437886c5f1d5447cbb63eabd955",
+      "log_sha256": "c4a8613b4980b6191ef6aa1ece28dc09e2311cd0dfa80f11615c950ca2bf52db"
+    }
+  ]
+}

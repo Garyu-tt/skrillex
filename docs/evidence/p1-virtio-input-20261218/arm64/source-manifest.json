@@ -1,0 +1,23 @@
+{
+  "source_commit": "e77e619b726cfacfe9f79edc7f17f85a681db9e6",
+  "source_tree": "35a307cb3c8d70f884620f198708816b5f3de02e",
+  "files": {
+    "Makefile": "05635ba96cb36a06978332c1efcd66b31094ac0f35bf19c94f32da7f89a1b1c9",
+    "source/x64_mmu_internal.h": "7bd407da0242af2c02672a4b8c763cb0b1014881a4f24eb5f06a765f004c5ec2",
+    "source/x64_lift_internal.h": "5e761e743111e642aea9b371a685c017469f18c59fca5284ee49402c82553d94",
+    "source/machine.c": "96bde11f8e40f28602bde025bc0ab64c269c183e215e42a3b318d81812e0b58f",
+    "source/virtio_split.c": "766d64dd1296e4af598b5b52b17970641a5830e6390666764f82e50565a58ede",
+    "source/virtio_block.c": "9aa0f186822d6a29619e18d54cf6c829d32390a0eefffd47c0e9ad0032930bb1",
+    "source/virtio_mmio.c": "8cd2ebcc322fbbb4640e4f2ea9a154433a192e06c018eee8b4cb8e99464135ba",
+    "source/virtio_input.c": "3f8bc992cce4a8d38e797eee39d01a8c3dc03c35fd64bc2522f48a1f82c69e8c",
+    "tools/linux/evdev_input.c": "d518b9b3755ac066ebc3710d12924fbb2669d4df5c6c8c5a6572614c508d9ef4",
+    "tools/linux/evdev_input.h": "b23919da671b48591f6a3f9c0e4fcb8c50829f725ef9a2cbf5f827af6afe6a44",
+    "tests/virtio_input_regression.c": "fb4d3a78b76caa922e201ee94950e6a6b236466556f49da347a30ddd521a6b8c",
+    "tests/evdev_input_regression.c": "3f6c0d54b49fddfeac5a54ce5b579ffa08d670642c2c5eb709751374bb571ad6",
+    "include/skrillex/machine.h": "07cd6facb3754729ca7f9ccaaa460deb33eac3638e52e60f91b8f89a61460766",
+    "include/skrillex/virtio_block.h": "b7b2fcdb941356b75dd56dec69ea9b5d5cf6256abab6abce83d6ea6a928ab424",
+    "include/skrillex/virtio_input.h": "9595ffd9928337d0552ae47f312ba38c82e6bce365798d859176f88d5eac67ac",
+    "include/skrillex/virtio_mmio.h": "db72036a77f907c25e3a95414c54d09da65f00400f0a64d51f7e60b8403b0d0e",
+    "include/skrillex/virtio_split.h": "1d28725ce14ca3546a283a19277c7b80c01cb9b3769074022d6c32adcaf1263a"
+  }
+}

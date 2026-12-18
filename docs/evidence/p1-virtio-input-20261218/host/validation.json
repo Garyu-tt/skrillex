@@ -1,0 +1,57 @@
+{
+  "utc": "2026-12-18T05:26:38.678244+00:00",
+  "source_base": "17bd457e4f3b3e551aa45a34fdacfdb94be5c4a2",
+  "source_state": "uncommitted source to be pinned by subsequent commit",
+  "library_path": "/usr/lib/x86_64-linux-gnu/libevdev.so.2.3.0",
+  "library_sha256": "966fdddc519c9a2ac316bc7566747ee2472d6fece0d3736a06572f2def5f7d39",
+  "header_archive_sha256": "0caf824971108f15bb2ad356433bae198d7d3bf1e82d43f63626e069e060bfa6",
+  "runs": [
+    {
+      "argv": [
+        "make",
+        "-B",
+        "build/virtio-input",
+        "build/virtio-mmio-endpoint",
+        "build/virtio-mmio",
+        "build/evdev-input",
+        "LIBEVDEV_CFLAGS=-I/workspace/scratch/a6a743c60dfe/input-validation/libevdev-1.13.7-include",
+        "LIBEVDEV_LIBS=-Wl,-l:libevdev.so.2"
+      ],
+      "exit_code": 0,
+      "log": "build.log",
+      "log_sha256": "9ff47c95d46afcb8b895552c7a3c84caef2293053991ce9fbda1999613790947"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/skrillex-input-p1/build/virtio-input"
+      ],
+      "exit_code": 0,
+      "log": "virtio-input.log",
+      "log_sha256": "8be844eb6374254bb8c2fa4da1ce572a4b12d2186616457f5639e17a1196ec77"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/skrillex-input-p1/build/virtio-mmio-endpoint"
+      ],
+      "exit_code": 0,
+      "log": "virtio-mmio-endpoint.log",
+      "log_sha256": "6f29d2fdc46fcd3e2a7c96f2edafe59b55491c91e32b1efe89add7884f1d0f88"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/skrillex-input-p1/build/virtio-mmio"
+      ],
+      "exit_code": 0,
+      "log": "virtio-mmio.log",
+      "log_sha256": "bb2dd76a09f6ba3b66a41b3dbdb1c27a6b45ae1731d952ad1a8bacac3f185995"
+    },
+    {
+      "argv": [
+        "/workspace/scratch/a6a743c60dfe/skrillex-input-p1/build/evdev-input"
+      ],
+      "exit_code": 0,
+      "log": "evdev-input.log",
+      "log_sha256": "c4a8613b4980b6191ef6aa1ece28dc09e2311cd0dfa80f11615c950ca2bf52db"
+    }
+  ]
+}

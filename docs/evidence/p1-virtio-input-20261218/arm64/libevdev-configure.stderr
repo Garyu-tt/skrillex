@@ -1,0 +1,3 @@
+configure: WARNING: using cross tools not prefixed with host triplet
+configure: WARNING: check not found - skipping building unit tests
+configure: WARNING: doxygen not found - required for documentation
