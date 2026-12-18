@@ -1,0 +1,24 @@
+[
+  {
+    "profile": "default",
+    "existing": 60,
+    "preserved": true,
+    "new": {}
+  },
+  {
+    "profile": "track",
+    "existing": 141,
+    "preserved": true,
+    "new": {
+      "SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE": 141
+    }
+  },
+  {
+    "profile": "track-sse",
+    "existing": 144,
+    "preserved": true,
+    "new": {
+      "SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE": 144
+    }
+  }
+]

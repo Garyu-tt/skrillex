@@ -1,0 +1,326 @@
+native x87 oracle vendor=GenuineIntel signature=000806c1 cpuid7_ebx=f1bf27ab FDP_EXCPTN_ONLY=0 ZERO_FCS_FDS=1
+memory width=4 store=0 full=0 unmasked=0 pending=0 pageoffset=4095 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=0 split=1 full=0 unmasked=0 changed=0
+memory width=4 store=0 full=0 unmasked=1 pending=0 pageoffset=4095 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=0 split=1 full=0 unmasked=1 changed=0
+memory width=4 store=0 full=1 unmasked=0 pending=0 pageoffset=4095 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=0 split=1 full=1 unmasked=0 changed=0
+memory width=4 store=0 full=1 unmasked=1 pending=0 pageoffset=4095 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=0 split=1 full=1 unmasked=1 changed=0
+memory width=4 store=0 full=0 unmasked=0 pending=0 pageoffset=4094 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=0 split=2 full=0 unmasked=0 changed=0
+memory width=4 store=0 full=0 unmasked=1 pending=0 pageoffset=4094 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=0 split=2 full=0 unmasked=1 changed=0
+memory width=4 store=0 full=1 unmasked=0 pending=0 pageoffset=4094 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=0 split=2 full=1 unmasked=0 changed=0
+memory width=4 store=0 full=1 unmasked=1 pending=0 pageoffset=4094 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=0 split=2 full=1 unmasked=1 changed=0
+memory width=4 store=0 full=0 unmasked=0 pending=0 pageoffset=4093 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=0 split=3 full=0 unmasked=0 changed=0
+memory width=4 store=0 full=0 unmasked=1 pending=0 pageoffset=4093 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=0 split=3 full=0 unmasked=1 changed=0
+memory width=4 store=0 full=1 unmasked=0 pending=0 pageoffset=4093 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=0 split=3 full=1 unmasked=0 changed=0
+memory width=4 store=0 full=1 unmasked=1 pending=0 pageoffset=4093 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=0 split=3 full=1 unmasked=1 changed=0
+memory width=8 store=0 full=0 unmasked=0 pending=0 pageoffset=4095 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=1 full=0 unmasked=0 changed=0
+memory width=8 store=0 full=0 unmasked=1 pending=0 pageoffset=4095 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=1 full=0 unmasked=1 changed=0
+memory width=8 store=0 full=1 unmasked=0 pending=0 pageoffset=4095 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=1 full=1 unmasked=0 changed=0
+memory width=8 store=0 full=1 unmasked=1 pending=0 pageoffset=4095 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=1 full=1 unmasked=1 changed=0
+memory width=8 store=0 full=0 unmasked=0 pending=0 pageoffset=4094 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=2 full=0 unmasked=0 changed=0
+memory width=8 store=0 full=0 unmasked=1 pending=0 pageoffset=4094 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=2 full=0 unmasked=1 changed=0
+memory width=8 store=0 full=1 unmasked=0 pending=0 pageoffset=4094 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=2 full=1 unmasked=0 changed=0
+memory width=8 store=0 full=1 unmasked=1 pending=0 pageoffset=4094 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=2 full=1 unmasked=1 changed=0
+memory width=8 store=0 full=0 unmasked=0 pending=0 pageoffset=4093 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=3 full=0 unmasked=0 changed=0
+memory width=8 store=0 full=0 unmasked=1 pending=0 pageoffset=4093 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=3 full=0 unmasked=1 changed=0
+memory width=8 store=0 full=1 unmasked=0 pending=0 pageoffset=4093 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=3 full=1 unmasked=0 changed=0
+memory width=8 store=0 full=1 unmasked=1 pending=0 pageoffset=4093 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=3 full=1 unmasked=1 changed=0
+memory width=8 store=0 full=0 unmasked=0 pending=0 pageoffset=4092 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=4 full=0 unmasked=0 changed=0
+memory width=8 store=0 full=0 unmasked=1 pending=0 pageoffset=4092 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=4 full=0 unmasked=1 changed=0
+memory width=8 store=0 full=1 unmasked=0 pending=0 pageoffset=4092 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=4 full=1 unmasked=0 changed=0
+memory width=8 store=0 full=1 unmasked=1 pending=0 pageoffset=4092 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=4 full=1 unmasked=1 changed=0
+memory width=8 store=0 full=0 unmasked=0 pending=0 pageoffset=4091 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=5 full=0 unmasked=0 changed=0
+memory width=8 store=0 full=0 unmasked=1 pending=0 pageoffset=4091 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=5 full=0 unmasked=1 changed=0
+memory width=8 store=0 full=1 unmasked=0 pending=0 pageoffset=4091 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=5 full=1 unmasked=0 changed=0
+memory width=8 store=0 full=1 unmasked=1 pending=0 pageoffset=4091 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=5 full=1 unmasked=1 changed=0
+memory width=8 store=0 full=0 unmasked=0 pending=0 pageoffset=4090 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=6 full=0 unmasked=0 changed=0
+memory width=8 store=0 full=0 unmasked=1 pending=0 pageoffset=4090 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=6 full=0 unmasked=1 changed=0
+memory width=8 store=0 full=1 unmasked=0 pending=0 pageoffset=4090 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=6 full=1 unmasked=0 changed=0
+memory width=8 store=0 full=1 unmasked=1 pending=0 pageoffset=4090 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=6 full=1 unmasked=1 changed=0
+memory width=8 store=0 full=0 unmasked=0 pending=0 pageoffset=4089 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=7 full=0 unmasked=0 changed=0
+memory width=8 store=0 full=0 unmasked=1 pending=0 pageoffset=4089 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=7 full=0 unmasked=1 changed=0
+memory width=8 store=0 full=1 unmasked=0 pending=0 pageoffset=4089 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=1 split=7 full=1 unmasked=0 changed=0
+memory width=8 store=0 full=1 unmasked=1 pending=0 pageoffset=4089 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=1 split=7 full=1 unmasked=1 changed=0
+memory width=10 store=0 full=0 unmasked=0 pending=0 pageoffset=4095 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=1 full=0 unmasked=0 changed=0
+memory width=10 store=0 full=0 unmasked=1 pending=0 pageoffset=4095 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=1 full=0 unmasked=1 changed=0
+memory width=10 store=0 full=1 unmasked=0 pending=0 pageoffset=4095 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=1 full=1 unmasked=0 changed=0
+memory width=10 store=0 full=1 unmasked=1 pending=0 pageoffset=4095 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=1 full=1 unmasked=1 changed=0
+memory width=10 store=0 full=0 unmasked=0 pending=0 pageoffset=4094 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=2 full=0 unmasked=0 changed=0
+memory width=10 store=0 full=0 unmasked=1 pending=0 pageoffset=4094 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=2 full=0 unmasked=1 changed=0
+memory width=10 store=0 full=1 unmasked=0 pending=0 pageoffset=4094 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=2 full=1 unmasked=0 changed=0
+memory width=10 store=0 full=1 unmasked=1 pending=0 pageoffset=4094 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=2 full=1 unmasked=1 changed=0
+memory width=10 store=0 full=0 unmasked=0 pending=0 pageoffset=4093 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=3 full=0 unmasked=0 changed=0
+memory width=10 store=0 full=0 unmasked=1 pending=0 pageoffset=4093 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=3 full=0 unmasked=1 changed=0
+memory width=10 store=0 full=1 unmasked=0 pending=0 pageoffset=4093 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=3 full=1 unmasked=0 changed=0
+memory width=10 store=0 full=1 unmasked=1 pending=0 pageoffset=4093 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=3 full=1 unmasked=1 changed=0
+memory width=10 store=0 full=0 unmasked=0 pending=0 pageoffset=4092 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=4 full=0 unmasked=0 changed=0
+memory width=10 store=0 full=0 unmasked=1 pending=0 pageoffset=4092 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=4 full=0 unmasked=1 changed=0
+memory width=10 store=0 full=1 unmasked=0 pending=0 pageoffset=4092 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=4 full=1 unmasked=0 changed=0
+memory width=10 store=0 full=1 unmasked=1 pending=0 pageoffset=4092 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=4 full=1 unmasked=1 changed=0
+memory width=10 store=0 full=0 unmasked=0 pending=0 pageoffset=4091 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=5 full=0 unmasked=0 changed=0
+memory width=10 store=0 full=0 unmasked=1 pending=0 pageoffset=4091 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=5 full=0 unmasked=1 changed=0
+memory width=10 store=0 full=1 unmasked=0 pending=0 pageoffset=4091 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=5 full=1 unmasked=0 changed=0
+memory width=10 store=0 full=1 unmasked=1 pending=0 pageoffset=4091 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=5 full=1 unmasked=1 changed=0
+memory width=10 store=0 full=0 unmasked=0 pending=0 pageoffset=4090 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=6 full=0 unmasked=0 changed=0
+memory width=10 store=0 full=0 unmasked=1 pending=0 pageoffset=4090 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=6 full=0 unmasked=1 changed=0
+memory width=10 store=0 full=1 unmasked=0 pending=0 pageoffset=4090 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=6 full=1 unmasked=0 changed=0
+memory width=10 store=0 full=1 unmasked=1 pending=0 pageoffset=4090 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=6 full=1 unmasked=1 changed=0
+memory width=10 store=0 full=0 unmasked=0 pending=0 pageoffset=4089 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=7 full=0 unmasked=0 changed=0
+memory width=10 store=0 full=0 unmasked=1 pending=0 pageoffset=4089 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=7 full=0 unmasked=1 changed=0
+memory width=10 store=0 full=1 unmasked=0 pending=0 pageoffset=4089 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=7 full=1 unmasked=0 changed=0
+memory width=10 store=0 full=1 unmasked=1 pending=0 pageoffset=4089 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=7 full=1 unmasked=1 changed=0
+memory width=10 store=0 full=0 unmasked=0 pending=0 pageoffset=4088 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=8 full=0 unmasked=0 changed=0
+memory width=10 store=0 full=0 unmasked=1 pending=0 pageoffset=4088 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=8 full=0 unmasked=1 changed=0
+memory width=10 store=0 full=1 unmasked=0 pending=0 pageoffset=4088 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=8 full=1 unmasked=0 changed=0
+memory width=10 store=0 full=1 unmasked=1 pending=0 pageoffset=4088 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=8 full=1 unmasked=1 changed=0
+memory width=10 store=0 full=0 unmasked=0 pending=0 pageoffset=4087 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=9 full=0 unmasked=0 changed=0
+memory width=10 store=0 full=0 unmasked=1 pending=0 pageoffset=4087 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=9 full=0 unmasked=1 changed=0
+memory width=10 store=0 full=1 unmasked=0 pending=0 pageoffset=4087 signal=11 trap=14 error=4 cw=037f sw=4700 result_sw=4700
+ram kind=none family=2 split=9 full=1 unmasked=0 changed=0
+memory width=10 store=0 full=1 unmasked=1 pending=0 pageoffset=4087 signal=11 trap=14 error=4 cw=037e sw=4700 result_sw=4700
+ram kind=none family=2 split=9 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4095 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=1 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4095 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=none family=3 split=1 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4095 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=1 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4095 signal=11 trap=14 error=6 cw=037e sw=4700 result_sw=4700
+ram kind=none family=3 split=1 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4094 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=2 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4094 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=none family=3 split=2 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4094 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=2 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4094 signal=11 trap=14 error=6 cw=037e sw=4700 result_sw=4700
+ram kind=none family=3 split=2 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4093 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=3 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4093 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=none family=3 split=3 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4093 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=3 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4093 signal=11 trap=14 error=6 cw=037e sw=4700 result_sw=4700
+ram kind=none family=3 split=3 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4092 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=4 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4092 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=none family=3 split=4 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4092 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=4 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4092 signal=11 trap=14 error=6 cw=037e sw=4700 result_sw=4700
+ram kind=none family=3 split=4 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4091 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=5 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4091 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=none family=3 split=5 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4091 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=5 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4091 signal=11 trap=14 error=6 cw=037e sw=4700 result_sw=4700
+ram kind=none family=3 split=5 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4090 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=6 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4090 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=none family=3 split=6 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4090 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=6 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4090 signal=11 trap=14 error=6 cw=037e sw=4700 result_sw=4700
+ram kind=none family=3 split=6 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4089 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=7 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4089 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=none family=3 split=7 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4089 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=7 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4089 signal=11 trap=14 error=6 cw=037e sw=4700 result_sw=4700
+ram kind=none family=3 split=7 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4088 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=8 full=0 unmasked=0 changed=8
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4088 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=none family=3 split=8 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4088 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=8 full=1 unmasked=0 changed=8
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4088 signal=11 trap=14 error=6 cw=037e sw=4700 result_sw=4700
+ram kind=none family=3 split=8 full=1 unmasked=1 changed=8
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4087 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=9 full=0 unmasked=0 changed=8
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4087 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=none family=3 split=9 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4087 signal=11 trap=14 error=6 cw=037f sw=4700 result_sw=4700
+ram kind=none family=3 split=9 full=1 unmasked=0 changed=8
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4087 signal=11 trap=14 error=6 cw=037e sw=4700 result_sw=4700
+ram kind=none family=3 split=9 full=1 unmasked=1 changed=8
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4095 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=1 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4095 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=readonly family=3 split=1 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4095 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=1 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4095 signal=11 trap=14 error=7 cw=037e sw=4700 result_sw=4700
+ram kind=readonly family=3 split=1 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4094 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=2 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4094 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=readonly family=3 split=2 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4094 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=2 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4094 signal=11 trap=14 error=7 cw=037e sw=4700 result_sw=4700
+ram kind=readonly family=3 split=2 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4093 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=3 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4093 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=readonly family=3 split=3 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4093 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=3 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4093 signal=11 trap=14 error=7 cw=037e sw=4700 result_sw=4700
+ram kind=readonly family=3 split=3 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4092 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=4 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4092 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=readonly family=3 split=4 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4092 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=4 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4092 signal=11 trap=14 error=7 cw=037e sw=4700 result_sw=4700
+ram kind=readonly family=3 split=4 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4091 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=5 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4091 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=readonly family=3 split=5 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4091 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=5 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4091 signal=11 trap=14 error=7 cw=037e sw=4700 result_sw=4700
+ram kind=readonly family=3 split=5 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4090 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=6 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4090 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=readonly family=3 split=6 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4090 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=6 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4090 signal=11 trap=14 error=7 cw=037e sw=4700 result_sw=4700
+ram kind=readonly family=3 split=6 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4089 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=7 full=0 unmasked=0 changed=0
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4089 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=readonly family=3 split=7 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4089 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=7 full=1 unmasked=0 changed=0
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4089 signal=11 trap=14 error=7 cw=037e sw=4700 result_sw=4700
+ram kind=readonly family=3 split=7 full=1 unmasked=1 changed=0
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4088 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=8 full=0 unmasked=0 changed=8
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4088 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=readonly family=3 split=8 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4088 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=8 full=1 unmasked=0 changed=8
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4088 signal=11 trap=14 error=7 cw=037e sw=4700 result_sw=4700
+ram kind=readonly family=3 split=8 full=1 unmasked=1 changed=8
+memory width=10 store=1 full=0 unmasked=0 pending=0 pageoffset=4087 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=9 full=0 unmasked=0 changed=8
+memory width=10 store=1 full=0 unmasked=1 pending=0 pageoffset=4087 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+ram kind=readonly family=3 split=9 full=0 unmasked=1 changed=0
+memory width=10 store=1 full=1 unmasked=0 pending=0 pageoffset=4087 signal=11 trap=14 error=7 cw=037f sw=4700 result_sw=4700
+ram kind=readonly family=3 split=9 full=1 unmasked=0 changed=8
+memory width=10 store=1 full=1 unmasked=1 pending=0 pageoffset=4087 signal=11 trap=14 error=7 cw=037e sw=4700 result_sw=4700
+ram kind=readonly family=3 split=9 full=1 unmasked=1 changed=8
+memory width=4 store=0 full=0 unmasked=1 pending=1 pageoffset=4095 signal=8 trap=16 error=0 cw=037e sw=c781 result_sw=c781
+memory width=8 store=0 full=0 unmasked=1 pending=1 pageoffset=4095 signal=8 trap=16 error=0 cw=037e sw=c781 result_sw=c781
+memory width=10 store=0 full=0 unmasked=1 pending=1 pageoffset=4095 signal=8 trap=16 error=0 cw=037e sw=c781 result_sw=c781
+memory width=10 store=1 full=0 unmasked=1 pending=1 pageoffset=4095 signal=8 trap=16 error=0 cw=037e sw=c781 result_sw=c781
+noncanonical store base=0 full=0 unmasked=0 pending=0 signal=11 trap=13 error=0 cw=037f sw=4700 result_sw=4700
+noncanonical store base=0 full=0 unmasked=1 pending=0 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+noncanonical store base=0 full=1 unmasked=1 pending=0 signal=11 trap=13 error=0 cw=037e sw=4700 result_sw=4700
+noncanonical store base=0 full=0 unmasked=1 pending=1 signal=8 trap=16 error=0 cw=037e sw=c781 result_sw=c781
+noncanonical store base=1 full=0 unmasked=0 pending=0 signal=7 trap=12 error=0 cw=037f sw=4700 result_sw=4700
+noncanonical store base=1 full=0 unmasked=1 pending=0 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+noncanonical store base=1 full=1 unmasked=1 pending=0 signal=7 trap=12 error=0 cw=037e sw=4700 result_sw=4700
+noncanonical store base=1 full=0 unmasked=1 pending=1 signal=8 trap=16 error=0 cw=037e sw=c781 result_sw=c781
+noncanonical store base=2 full=0 unmasked=0 pending=0 signal=7 trap=12 error=0 cw=037f sw=4700 result_sw=4700
+noncanonical store base=2 full=0 unmasked=1 pending=0 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+noncanonical store base=2 full=1 unmasked=1 pending=0 signal=7 trap=12 error=0 cw=037e sw=4700 result_sw=4700
+noncanonical store base=2 full=0 unmasked=1 pending=1 signal=8 trap=16 error=0 cw=037e sw=c781 result_sw=c781
+noncanonical store base=3 full=0 unmasked=0 pending=0 signal=11 trap=13 error=0 cw=037f sw=4700 result_sw=4700
+noncanonical store base=3 full=0 unmasked=1 pending=0 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+noncanonical store base=3 full=1 unmasked=1 pending=0 signal=11 trap=13 error=0 cw=037e sw=4700 result_sw=4700
+noncanonical store base=3 full=0 unmasked=1 pending=1 signal=8 trap=16 error=0 cw=037e sw=c781 result_sw=c781
+noncanonical store base=4 full=0 unmasked=0 pending=0 signal=11 trap=13 error=0 cw=037f sw=4700 result_sw=4700
+noncanonical store base=4 full=0 unmasked=1 pending=0 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+noncanonical store base=4 full=1 unmasked=1 pending=0 signal=11 trap=13 error=0 cw=037e sw=4700 result_sw=4700
+noncanonical store base=4 full=0 unmasked=1 pending=1 signal=8 trap=16 error=0 cw=037e sw=c781 result_sw=c781
+noncanonical store base=5 full=0 unmasked=0 pending=0 signal=11 trap=13 error=0 cw=037f sw=4700 result_sw=4700
+noncanonical store base=5 full=0 unmasked=1 pending=0 signal=0 trap=0 error=0 cw=037e sw=4700 result_sw=c5c1
+noncanonical store base=5 full=1 unmasked=1 pending=0 signal=11 trap=13 error=0 cw=037e sw=4700 result_sw=4700
+noncanonical store base=5 full=0 unmasked=1 pending=1 signal=8 trap=16 error=0 cw=037e sw=c781 result_sw=c781
+priority observation complete cases=188 suppressed=24 partial_stores=12

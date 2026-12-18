@@ -1,0 +1,31 @@
+[
+  {
+    "name": "build",
+    "argv": [
+      "cc",
+      "-O3",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-pedantic",
+      "-std=c11",
+      "/workspace/scratch/2c4a84bc3181/skrillex-x87-memory/tests/x64_x87_memory_native_oracle.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/x87-memory-validation/host-oracle-fix/native-oracle"
+    ],
+    "returncode": 0,
+    "seconds": 0.147076058001403,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/x87-memory-validation/host-oracle-fix/native-oracle"
+    ],
+    "returncode": 0,
+    "seconds": 0.0027532519998203497,
+    "stdout_sha256": "2c6244b8d8c3ae7a6c5aa68c47ba63c443eb998abbeedf7219a664dfe1b3c474",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

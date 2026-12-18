@@ -1,0 +1,2 @@
+memory width=10 store=1 full=0 unmasked=1 pending=0 signal=0 trap=0 error=0
+probe: /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-profiles-05/probe.c:116: memory_fault: Assertion `caught && trap == (pending ? 16 : 14)' failed.

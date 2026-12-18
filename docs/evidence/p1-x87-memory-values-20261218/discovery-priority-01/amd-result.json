@@ -1,0 +1,8 @@
+{
+  "argv": [
+    "/workspace/scratch/2c4a84bc3181/x87-memory-validation/priority-probe-01/priority"
+  ],
+  "returncode": 0,
+  "stdout_sha256": "87d908fba8811c2ea3a0352650d61a228d32475f339647c1b9d6a89b8823ac56",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

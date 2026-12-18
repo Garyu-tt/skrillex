@@ -1,0 +1,120 @@
+{
+  "status": "PASS",
+  "controls": 7,
+  "executions": 14,
+  "verifier_sha256": "8aa44419b0ace44eb27359f2b976c1d92e4f68ca2296e4a6c72b36cf34564a1a",
+  "records": [
+    {
+      "name": "artifact-tamper",
+      "python_optimized": false,
+      "exit_code": 1,
+      "expected_marker": "artifact size host/native-oracle.stdout",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "c4ff1a85fd44fedc741a0096883f9d7729b36f8af7fe244705fc66964270259f"
+    },
+    {
+      "name": "artifact-tamper",
+      "python_optimized": true,
+      "exit_code": 1,
+      "expected_marker": "artifact size host/native-oracle.stdout",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "9222646b7f8b4b26bf929a298c8600e63ec746d7ae96d570c07c5ca8bf76d5c5"
+    },
+    {
+      "name": "unexpected-artifact",
+      "python_optimized": false,
+      "exit_code": 1,
+      "expected_marker": "complete artifact inventory",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "9628f409a768095ccf31c5f4984c8cfec1f9540c3162658e773905a8048453c8"
+    },
+    {
+      "name": "unexpected-artifact",
+      "python_optimized": true,
+      "exit_code": 1,
+      "expected_marker": "complete artifact inventory",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "8ed58e601925500890fff0196d1cd86f463938f4a93c5020a3c1c9c3463309d7"
+    },
+    {
+      "name": "resealed-wrong-corpus",
+      "python_optimized": false,
+      "exit_code": 1,
+      "expected_marker": "typed corpus result",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "86e985b822e05146b6445d82de4bbc897bc89aa3a75d69c7a596ca8d28745c64"
+    },
+    {
+      "name": "resealed-wrong-corpus",
+      "python_optimized": true,
+      "exit_code": 1,
+      "expected_marker": "typed corpus result",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "5f4f78f2a7ca944716b4668ce2a5e2d5f56b182001fde473066d5ee5a2e05a2d"
+    },
+    {
+      "name": "resealed-wrong-exit",
+      "python_optimized": false,
+      "exit_code": 1,
+      "expected_marker": "command exit wrong-corpus",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "d76e8570b4d43200203e749240576bb31dddfff510ea6f5f022061e32e24b2fb"
+    },
+    {
+      "name": "resealed-wrong-exit",
+      "python_optimized": true,
+      "exit_code": 1,
+      "expected_marker": "command exit wrong-corpus",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "95f57986ace1be763ae4ec86870ef08d55ad8c9cd5ea2dfef9fc414fae8406dd"
+    },
+    {
+      "name": "current-source-tamper",
+      "python_optimized": false,
+      "exit_code": 1,
+      "expected_marker": "current source source/x87_softfloat.cc",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "2a2009fdef86fee23cbd9ff72fc37b21ba4f3ac098c69a9f874561dc70590d0a"
+    },
+    {
+      "name": "current-source-tamper",
+      "python_optimized": true,
+      "exit_code": 1,
+      "expected_marker": "current source source/x87_softfloat.cc",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "35145141f0bf2a5d5625bd36a32f0789dd529b64a9be1bbffeec4c374045c850"
+    },
+    {
+      "name": "resealed-review-source",
+      "python_optimized": false,
+      "exit_code": 1,
+      "expected_marker": "independent source subset",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "61bef1fd1bf938b29b4f2a8c7a25ba0dff352d702b9148b7ae2a31d5000c2907"
+    },
+    {
+      "name": "resealed-review-source",
+      "python_optimized": true,
+      "exit_code": 1,
+      "expected_marker": "independent source subset",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "c3069aa1dcaa4bda78dede0e21e38a42c30017eb021d91917173c70858d8866b"
+    },
+    {
+      "name": "vendor-tamper",
+      "python_optimized": false,
+      "exit_code": 1,
+      "expected_marker": "Ext80 source verification failed",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "6867632d2d035ed70f429975d88ac4360ee5c0f195eafe4972eeb48304fc825c"
+    },
+    {
+      "name": "vendor-tamper",
+      "python_optimized": true,
+      "exit_code": 1,
+      "expected_marker": "Ext80 source verification failed",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "ecc08ac3a8c41d8db28310ec539c90ad53cafb0c518fe92b8526980dcb3f7b07"
+    }
+  ]
+}

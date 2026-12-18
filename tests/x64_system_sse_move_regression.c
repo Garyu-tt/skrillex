@@ -2541,6 +2541,25 @@ static void verify_pminub_memory_admission(SkrX64RunMode mode) {
     assert(!memcmp(f.data + 64, memory, sizeof memory));
 }
 
+/* Preserve the formerly refused unprefixed immediate shift as an MMX
+ * positive control, separate from the 66-prefixed XMM immediate family. */
+static void verify_mmx_shift_admission(SkrX64RunMode mode) {
+    const uint8_t code[] = {0x0f,0x72,0xf2,0x18};
+    Fixture f; init(&f); f.paging.cr4 &= ~SKR_X64_CR4_OSFXSR;
+    SkrX64SystemState s = initial();
+    put64(s.x87.physical_registers[2], UINT64_C(0x89abcdef01234567));
+    SkrX64SystemState expected = s;
+    put64(expected.x87.physical_registers[2], UINT64_C(0xef00000067000000));
+    expected.x87.physical_registers[2][8] = expected.x87.physical_registers[2][9] = 0xff;
+    expected.x87.tag = 0; expected.x87.status &= (uint16_t)~0x3800u;
+    SkrX64RunResult r;
+    assert(run(&f, &s, code, sizeof code, 0, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(r.instructions == 1 && s.rip == expected.rip + sizeof code);
+    assert(!r.memory_width && !r.mmio_accesses && !f.mmio_calls);
+    unchanged(&s, &expected);
+    assert(!memcmp(&s.fx, &expected.fx, sizeof s.fx));
+}
+
 static void verify_refusals(SkrX64RunMode mode) {
     const struct { uint8_t code[9]; size_t size; } forms[] = {
         /* MOVDQU, XMM register reverse direction, VEX and unqualified
@@ -2689,7 +2708,7 @@ static void verify_refusals(SkrX64RunMode mode) {
         {{0x67,0x0f,0xc6,0xc2,0x00},5}, {{0x64,0x0f,0xc6,0xc2,0x00},5},
         {{0x65,0x0f,0xc6,0xc2,0x00},5}, {{0x40,0x40,0x0f,0xc6,0xc2,0x00},6},
         {{0xc5,0xf8,0xc6,0xc2,0x00},5},
-        {{0x0f,0x72,0xf2,0x18},4}, {{0x66,0x0f,0x72,0x32,0x18},5},
+        {{0x66,0x0f,0x72,0x32,0x18},5},
         {{0x66,0x0f,0x72,0x12,0x08},5}, {{0x66,0x0f,0x72,0xc2,0x18},5},
         {{0x66,0x0f,0x72,0xca,0x18},5}, {{0x66,0x0f,0x72,0xda,0x18},5},
         {{0x66,0x0f,0x72,0xe2,0x18},5}, {{0x66,0x0f,0x72,0xea,0x18},5},
@@ -2795,6 +2814,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_aligned_simd_memory(mode);
     verify_mmx_prefix_separation(mode);
     verify_pminub_memory_admission(mode);
+    verify_mmx_shift_admission(mode);
     verify_refusals(mode);
 }
 #endif

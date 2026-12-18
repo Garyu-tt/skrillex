@@ -17,6 +17,8 @@
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
 #include "skrillex/x87_fx64_image.h"
 #include "x64_mmx_alu.h"
+
+#include "x64_x87_values.h"
 #include <stdatomic.h>
 #endif
 
@@ -1159,6 +1161,14 @@ static int debug_move(SkrX64DebugState *debug, unsigned index, int write, uint64
 }
 
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+static SkrX64SegmentRegister x87_memory_segment(const SkrX64SystemInstruction *instruction) {
+    if (instruction->source_segment == SKR_X64_ADDRESS_FS) return SKR_X64_SEG_FS;
+    if (instruction->source_segment == SKR_X64_ADDRESS_GS) return SKR_X64_SEG_GS;
+    const unsigned base = instruction->address.base_register;
+    /* R12/R13 share encoding fields with RSP/RBP, but default to DS. */
+    return base == 4u || base == 5u ? SKR_X64_SEG_SS : SKR_X64_SEG_DS;
+}
+
 /* Normal addition with the x87 precision and rounding controls. */
 static int x87_add_finite(uint8_t dst[10], const uint8_t src[10], uint16_t cw,
                           uint16_t *status) {
@@ -1317,7 +1327,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                     opcode == SKR_X64_SYSTEM_MMX_LOAD_MEMORY ||
                     opcode == SKR_X64_SYSTEM_MMX_STORE_MEMORY ||
                     opcode == SKR_X64_SYSTEM_MMX_ALU_REGISTER ||
-                    opcode == SKR_X64_SYSTEM_MMX_ALU_MEMORY;
+                    opcode == SKR_X64_SYSTEM_MMX_ALU_MEMORY ||
+                    opcode == SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE;
 #endif
 #ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
     const int sse_float = opcode == SKR_X64_SYSTEM_SSE_FLOAT_REGISTER ||
@@ -1447,6 +1458,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MMX_STORE_MEMORY:
         case SKR_X64_SYSTEM_MMX_ALU_REGISTER:
         case SKR_X64_SYSTEM_MMX_ALU_MEMORY:
+        case SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE:
 #endif
             break;
         case SKR_X64_SYSTEM_IRETQ:
@@ -1679,6 +1691,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint64_t value = 0;
             if (opcode == SKR_X64_SYSTEM_MMX_ALU_REGISTER) {
                 value = load_qword(fp->physical_registers[instruction->immediate & 7u]);
+            } else if (opcode == SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE) {
+                value = instruction->immediate & 0xffu;
             } else if (opcode == SKR_X64_SYSTEM_MOVD_MMX_GPR) {
                 value = result->machine.registers[instruction->immediate];
                 if (width == 4) value = (uint32_t)value;
@@ -1717,7 +1731,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 }
             }
             if (opcode == SKR_X64_SYSTEM_MMX_ALU_REGISTER ||
-                opcode == SKR_X64_SYSTEM_MMX_ALU_MEMORY) {
+                opcode == SKR_X64_SYSTEM_MMX_ALU_MEMORY ||
+                opcode == SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE) {
                 uint64_t next;
                 if (!skr_x64_mmx_alu((unsigned)(instruction->immediate >> 8),
                                     load_qword(fp->physical_registers[target]), value, &next))
@@ -1726,6 +1741,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             }
             if (opcode == SKR_X64_SYSTEM_MMX_ALU_REGISTER ||
                 opcode == SKR_X64_SYSTEM_MMX_ALU_MEMORY ||
+                opcode == SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE ||
                 opcode == SKR_X64_SYSTEM_MOVD_MMX_GPR ||
                 opcode == SKR_X64_SYSTEM_MOVQ_MMX_REGISTER ||
                 opcode == SKR_X64_SYSTEM_MMX_LOAD_MEMORY) {
@@ -1975,102 +1991,132 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             cpu->fx.ip_high = cpu->fx.operand_high = 0;
         } else if (opcode == SKR_X64_SYSTEM_FLD_REAL_MEMORY) {
             SkrX64X87Environment *x87 = &cpu->x87;
+            if (x87->status & 0x80u)
+                return deliver_x87_fault(space, cpu, cache, result, 16u);
             const unsigned top = (x87->status >> 11) & 7u;
             const unsigned slot = (top + 7u) & 7u;
-            if ((x87->status & 0x80u) || ((x87->tag >> (2u * slot)) & 3u) != 3u)
-                return SKR_X64_RUN_UNSUPPORTED_GUEST;
             const unsigned width = instruction->width;
-            const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            const SkrX64SegmentRegister segment = x87_memory_segment(instruction);
+            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            if (segment == SKR_X64_SEG_FS) address += cpu->segment_bases.fs;
+            if (segment == SKR_X64_SEG_GS) address += cpu->segment_bases.gs;
             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
                                           .cpl = space->cpl};
             DataStage stage = {0};
             AccessFault fault = {0};
             result->memory_address = address;
             result->memory_width = (uint8_t)width;
+            if (!canonical_span(address, width))
+                return deliver_x87_fault(space, cpu, cache, result,
+                                         segment == SKR_X64_SEG_SS ? 12u : 13u);
             if (!stage_data(&checked, address, width, DATA_READ, &stage, &fault))
                 return report_access_fault(result, &fault, (uint8_t)width, SKR_X64_RUN_MEMORY_FAULT);
             copy_staged_data(&stage, 1);
-            uint64_t raw = 0;
-            for (unsigned j = 0; j < width; ++j) raw |= (uint64_t)stage.bytes[j] << (j*8u);
-            const unsigned frac_bits = width == 4 ? 23u : 52u;
-            const unsigned max_exp = width == 4 ? 255u : 2047u;
-            const unsigned exponent = (unsigned)(raw >> frac_bits) & max_exp;
-            const uint64_t fraction = raw & ((UINT64_C(1) << frac_bits) - 1u);
-            /* Subnormals and NaNs need guest exception behavior not yet modeled. */
-            if ((!exponent && fraction) || (exponent == max_exp && fraction))
-                return SKR_X64_RUN_UNSUPPORTED_GUEST;
-            const unsigned sign = (unsigned)(raw >> (width*8u - 1u));
-            uint64_t significand = 0;
-            unsigned ext_exp = 0;
-            unsigned tag = 1;
-            if (exponent) {
-                significand = (fraction | (UINT64_C(1) << frac_bits)) << (63u - frac_bits);
-                if (exponent == max_exp) { ext_exp = 0x7fffu; tag = 2; }
-                else { ext_exp = exponent + 16383u - (max_exp >> 1); tag = 0; }
+            /* Operand access precedes stack/value exceptions. A stack overflow
+             * suppresses denormal/SNaN classification of the fetched operand. */
+            const unsigned overflow = ((x87->tag >> (2u * slot)) & 3u) != 3u;
+            uint8_t payload[10];
+            unsigned raised;
+            if (overflow) {
+                skr_x87_indefinite(payload);
+                raised = 0x41u; /* IE | SF */
+            } else {
+                raised = skr_x87_expand_memory(payload, stage.bytes, width);
             }
-            ext_exp |= sign << 15;
             skr_x64_mmu_apply_ad(&stage.updates);
-            uint8_t *payload = x87->physical_registers[slot];
-            for (unsigned j = 0; j < 8; ++j) payload[j] = (uint8_t)(significand >> (j*8u));
-            payload[8] = (uint8_t)ext_exp;
-            payload[9] = (uint8_t)(ext_exp >> 8);
-            x87->tag = (uint16_t)((x87->tag & ~(3u << (2u * slot))) | (tag << (2u * slot)));
-            x87->status = (uint16_t)((x87->status & ~0x3a00u) | (slot << 11));
+            x87->status = (uint16_t)((x87->status & ~0x0200u) | raised | (overflow ? 0x0200u : 0));
+            if (raised & ~x87->control & 0x3fu) x87->status |= 0x8080u;
+            /* Unmasked invalid suppresses the push; unmasked denormal still
+             * pushes the exact normalized value and leaves a pending #MF. */
+            if (!(raised & 1u) || (x87->control & 1u)) {
+                memcpy(x87->physical_registers[slot], payload, 10);
+                x87->tag = (uint16_t)((x87->tag & ~(3u << (2u * slot))) |
+                                     (skr_fx64_tag(payload) << (2u * slot)));
+                x87->status = (uint16_t)((x87->status & ~0x3800u) | (slot << 11));
+            }
             x87->ip_offset = (uint32_t)arch.rip;
             cpu->fx.ip_high = (uint32_t)(arch.rip >> 32);
             x87->ip_selector_opcode = (uint32_t)(instruction->immediate << 16) | arch.cs;
             x87->operand_offset = (uint32_t)address;
             cpu->fx.operand_high = (uint32_t)(address >> 32);
-            x87->operand_selector = cpu->data_selectors[SKR_X64_SEG_DS];
+            x87->operand_selector = segment == SKR_X64_SEG_SS ? arch.ss : cpu->data_selectors[segment];
         } else if (opcode == SKR_X64_SYSTEM_FST_REAL_MEMORY || opcode == SKR_X64_SYSTEM_FSTP_REAL_MEMORY) {
             SkrX64X87Environment *x87 = &cpu->x87;
             const unsigned top = (x87->status >> 11) & 7u;
-            if ((x87->status & 0x80u) || ((x87->tag >> (2u * top)) & 3u) == 3u)
-                return SKR_X64_RUN_UNSUPPORTED_GUEST;
             const unsigned width = instruction->width;
-            const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            if (x87->status & 0x80u)
+                return width == 10 ? deliver_x87_fault(space, cpu, cache, result, 16u) :
+                                     SKR_X64_RUN_UNSUPPORTED_GUEST;
+            const unsigned empty = ((x87->tag >> (2u * top)) & 3u) == 3u;
+            if (width != 10 && empty) return SKR_X64_RUN_UNSUPPORTED_GUEST;
+            const SkrX64SegmentRegister segment = x87_memory_segment(instruction);
+            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            if (segment == SKR_X64_SEG_FS) address += cpu->segment_bases.fs;
+            if (segment == SKR_X64_SEG_GS) address += cpu->segment_bases.gs;
             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
                                           .cpl = space->cpl};
             DataStage stage = {0};
             AccessFault fault = {0};
             result->memory_address = address;
             result->memory_width = (uint8_t)width;
+            if (width == 10 && !canonical_span(address, width))
+                return deliver_x87_fault(space, cpu, cache, result,
+                                         segment == SKR_X64_SEG_SS ? 12u : 13u);
             if (!stage_data(&checked, address, width, DATA_WRITE, &stage, &fault))
                 return report_access_fault(result, &fault, (uint8_t)width, SKR_X64_RUN_MEMORY_FAULT);
-            const uint8_t *payload = x87->physical_registers[top];
-            uint64_t significand = 0;
-            for (unsigned j = 0; j < 8; ++j) significand |= (uint64_t)payload[j] << (8u*j);
-            const unsigned se = (unsigned)payload[8] | (unsigned)payload[9] << 8;
-            const unsigned ext_exp = se & 0x7fffu;
-            const unsigned frac_bits = width == 4 ? 23u : 52u;
-            const unsigned exp_max = width == 4 ? 255u : 2047u;
-            uint64_t raw = (uint64_t)(se >> 15) << (width*8u - 1u);
-            if (ext_exp == 0x7fffu && significand == UINT64_C(0x8000000000000000)) {
-                raw |= (uint64_t)exp_max << frac_bits;
-            } else if (ext_exp || significand) {
-                /* Exact normal stores only: no synthesis of rounding or exceptions. */
-                const int e = (int)ext_exp - 16383 + (int)(exp_max >> 1);
-                const unsigned shift = 63u - frac_bits;
-                if (!ext_exp || ext_exp == 0x7fffu || !(significand >> 63) ||
-                    e <= 0 || e >= (int)exp_max || (significand & ((UINT64_C(1) << shift) - 1u)))
-                    return SKR_X64_RUN_UNSUPPORTED_GUEST;
-                raw |= (uint64_t)(unsigned)e << frac_bits;
-                raw |= (significand >> shift) & ((UINT64_C(1) << frac_bits) - 1u);
-            }
-            for (unsigned j = 0; j < width; ++j) stage.bytes[j] = (uint8_t)(raw >> (8u*j));
-            write_staged_data(&stage);
-            invalidate_all_blocks(cache, result);
-            x87->status &= (uint16_t)~0x0200u;
-            if (opcode == SKR_X64_SYSTEM_FSTP_REAL_MEMORY) {
-                x87->tag |= (uint16_t)(3u << (top*2u));
-                x87->status = (uint16_t)((x87->status & ~0x3800u) | (((top + 1u) & 7u) << 11));
+            if (width == 10) {
+                /* An unmasked empty-stack store changes exception metadata,
+                 * but neither memory nor TOP/tag/payload. A masked underflow
+                 * stores indefinite and pops; all nonempty payloads copy raw. */
+                x87->status &= (uint16_t)~0x0200u;
+                if (empty) x87->status |= 0x41u;
+                if (empty && !(x87->control & 1u)) {
+                    x87->status |= 0x8080u;
+                } else {
+                    if (empty) skr_x87_indefinite(stage.bytes);
+                    else memcpy(stage.bytes, x87->physical_registers[top], 10);
+                    write_staged_data(&stage);
+                    invalidate_all_blocks(cache, result);
+                    x87->tag |= (uint16_t)(3u << (2u * top));
+                    x87->status = (uint16_t)((x87->status & ~0x3800u) | (((top + 1u) & 7u) << 11));
+                }
+            } else {
+                const uint8_t *payload = x87->physical_registers[top];
+                uint64_t significand = 0;
+                for (unsigned j = 0; j < 8; ++j) significand |= (uint64_t)payload[j] << (8u*j);
+                const unsigned se = (unsigned)payload[8] | (unsigned)payload[9] << 8;
+                const unsigned ext_exp = se & 0x7fffu;
+                const unsigned frac_bits = width == 4 ? 23u : 52u;
+                const unsigned exp_max = width == 4 ? 255u : 2047u;
+                uint64_t raw = (uint64_t)(se >> 15) << (width*8u - 1u);
+                if (ext_exp == 0x7fffu && significand == UINT64_C(0x8000000000000000)) {
+                    raw |= (uint64_t)exp_max << frac_bits;
+                } else if (ext_exp || significand) {
+                    /* Exact normal stores only: no synthesis of rounding or exceptions. */
+                    const int e = (int)ext_exp - 16383 + (int)(exp_max >> 1);
+                    const unsigned shift = 63u - frac_bits;
+                    if (!ext_exp || ext_exp == 0x7fffu || !(significand >> 63) ||
+                        e <= 0 || e >= (int)exp_max || (significand & ((UINT64_C(1) << shift) - 1u)))
+                        return SKR_X64_RUN_UNSUPPORTED_GUEST;
+                    raw |= (uint64_t)(unsigned)e << frac_bits;
+                    raw |= (significand >> shift) & ((UINT64_C(1) << frac_bits) - 1u);
+                }
+                for (unsigned j = 0; j < width; ++j) stage.bytes[j] = (uint8_t)(raw >> (8u*j));
+                write_staged_data(&stage);
+                invalidate_all_blocks(cache, result);
+                x87->status &= (uint16_t)~0x0200u;
+                if (opcode == SKR_X64_SYSTEM_FSTP_REAL_MEMORY) {
+                    x87->tag |= (uint16_t)(3u << (top*2u));
+                    x87->status = (uint16_t)((x87->status & ~0x3800u) | (((top + 1u) & 7u) << 11));
+                }
             }
             x87->ip_offset = (uint32_t)arch.rip;
             cpu->fx.ip_high = (uint32_t)(arch.rip >> 32);
             x87->ip_selector_opcode = (uint32_t)(instruction->immediate << 16) | arch.cs;
             x87->operand_offset = (uint32_t)address;
             cpu->fx.operand_high = (uint32_t)(address >> 32);
-            x87->operand_selector = cpu->data_selectors[SKR_X64_SEG_DS];
+            x87->operand_selector = width == 10 && segment == SKR_X64_SEG_SS ? arch.ss :
+                                   cpu->data_selectors[width == 10 ? segment : SKR_X64_SEG_DS];
         } else if (opcode == SKR_X64_SYSTEM_FST_REGISTER || opcode == SKR_X64_SYSTEM_FSTP_REGISTER) {
             SkrX64X87Environment *x87 = &cpu->x87;
             const unsigned top = (x87->status >> 11) & 7u;

@@ -1,0 +1,10 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\n  \"code\": 1,\n  \"stdout\": \"\",\n  \"stderr\": \"Traceback (most recent call last):\\r\\n  File \\\"<string>\\\", line 1, in <module>\\r\\n    from pathlib import Path;import base64;D=Path(r'C:\\\\Users\\\\mIrbI\\\\Documents\\\\Exoboot-Skrillex-Continuation\\\\cab492c50379\\\\p0\\\\p1-x87-memory-proshka-20261218-v2');exec(base64.b64decode(''.join((D/('prepare-'+str(i)+'.b64')).read_text() for i in range(3)),validate=True))\\r\\n                                                                                                                                                               ~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\\r\\n  File \\\"<string>\\\", line 27, in <module>\\r\\nAssertionError\\r\\n\"\n}"
+    }
+  ],
+  "structuredContent": null,
+  "isError": false
+}

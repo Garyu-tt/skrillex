@@ -1,0 +1,301 @@
+[
+  {
+    "name": "platform",
+    "argv": [
+      "uname",
+      "-a"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.03839225400042778,
+    "stdout_sha256": "29fd331025143420ef5c05c2232ae34c64c39106f8f7aeec81797acb40398243",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "gcc",
+    "argv": [
+      "gcc",
+      "--version"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.01310215400008019,
+    "stdout_sha256": "6e876a25bb7fdb71ab2914e8f1eeaa00cc61d20a36a6c2981ab7d4d7ceab42f8",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "gxx",
+    "argv": [
+      "g++",
+      "--version"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.012475827999878675,
+    "stdout_sha256": "ac55452791ddd9d6e55f5e1f3dbcd5ee40f34b0b55ae18baade542748b008022",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "vendor-python-O",
+    "argv": [
+      "/usr/bin/python3",
+      "-O",
+      "tools/verify_x87_softfloat_vendor.py"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 1.122229733000495,
+    "stdout_sha256": "4241de2b723a7efce7586c0fe19ed432581b3e86f354f4bc6274096b573daf7f",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "native-oracle",
+    "argv": [
+      "make",
+      "-j4",
+      "BUILD_DIR=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native",
+      "check-x87-softfloat-oracle"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 4.585526205999486,
+    "stdout_sha256": "36b38596a406ef296fb038d0030cf8fdf11d2048af071c80a7ada558052a75b6",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "old-foundation-oracle",
+    "argv": [
+      "make",
+      "-j4",
+      "BUILD_DIR=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native",
+      "check-x86-softfloat-oracle"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 1.776471548999325,
+    "stdout_sha256": "62fd7a5a6f89d86d2639084eac55dff7ea832748bc33354c365716c1be53942a",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "native-vectors",
+    "argv": [
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native/x87-softfloat",
+      "--vectors"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.11855093600024702,
+    "stdout_sha256": "79be05341b69f52547ef612e3ff80386e467381d5eec6f8e80ef71ab41d945ea",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "wrong-corpus",
+    "argv": [
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native/x87-softfloat",
+      "--expect=0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 1,
+    "expected_exit": 1,
+    "elapsed_seconds": 0.32402034099868615,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "176365bdb1e1c7db713e3fe4dbeab6deee76236cb02aca5cd3aa126641da829a"
+  },
+  {
+    "name": "arm-gcc",
+    "argv": [
+      "aarch64-linux-gnu-gcc",
+      "--version"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.01162282800032699,
+    "stdout_sha256": "0958916a79285b07a23628cc3097ec28bdb27f93c67704e33617e97c0f96f7e3",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "arm-gxx",
+    "argv": [
+      "aarch64-linux-gnu-g++",
+      "--version"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.010957054000755306,
+    "stdout_sha256": "5a3948ec2a0c7989db8c6bcda4f11465d290647d0d43cee4b62eb6cecd1dd4c0",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "qemu",
+    "argv": [
+      "qemu-aarch64",
+      "--version"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.019666366999445017,
+    "stdout_sha256": "eb8a1b271cf0c4deef0afccc0d261960c54f7174cbed13df6db75ca54c5d84dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "arm-corpus",
+    "argv": [
+      "make",
+      "-j4",
+      "BUILD_DIR=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native",
+      "check-x87-softfloat-aarch64"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 7.245303576000879,
+    "stdout_sha256": "b736a5a56ff65421c0b8826cfc3c7749291ff02118b21f28ce0b33961e6da149",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "old-foundation-arm",
+    "argv": [
+      "make",
+      "-j4",
+      "BUILD_DIR=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native",
+      "check-x86-softfloat-aarch64"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 2.6758161500001734,
+    "stdout_sha256": "0af11e4b6638c97304e7d51ceb9ca039a7011deb9c5c2d3dd1b79036a6bec074",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "archive-members",
+    "argv": [
+      "aarch64-linux-gnu-ar",
+      "t",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native/aarch64/libskrillex-x87-softfloat.a"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.037403446998723666,
+    "stdout_sha256": "f826ea7987fa2c15592eec303f07b748b0c8c7040a0c04323e3fbec045b0fadd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "closure-link",
+    "argv": [
+      "aarch64-linux-gnu-ld",
+      "-r",
+      "--whole-archive",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native/aarch64/libskrillex-x87-softfloat.a",
+      "--no-whole-archive",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native/aarch64/closure.o"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.26942265999969095,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "closure-undefined",
+    "argv": [
+      "aarch64-linux-gnu-nm",
+      "-u",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native/aarch64/closure.o"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.03854435700122849,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "closure-symbols",
+    "argv": [
+      "aarch64-linux-gnu-readelf",
+      "-Ws",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native/aarch64/closure.o"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.03678910999951768,
+    "stdout_sha256": "e3e7edcdb20840d316f261ad771f11f9faed46915709950a775e2ad0a7ca9d7a",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "closure-sections",
+    "argv": [
+      "aarch64-linux-gnu-readelf",
+      "-SW",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native/aarch64/closure.o"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.012089610001567053,
+    "stdout_sha256": "e4fd7f1b1a4732883da87340709b24a2a49d09dced233739ae5df6481f522657",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "closure-size",
+    "argv": [
+      "aarch64-linux-gnu-size",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native/aarch64/closure.o"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.011325164001391386,
+    "stdout_sha256": "87b61954422567bce1bb5bc1adbaf0676e57fa68242d61092a7da191e3e68713",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "closure-disassembly",
+    "argv": [
+      "aarch64-linux-gnu-objdump",
+      "-drwC",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01/build-native/aarch64/closure.o"
+    ],
+    "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.2710963940007787,
+    "stdout_sha256": "b150dfdae72e64a4a514a87d7266bf96daa485c971c4d65cda9f8684ccaed317",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

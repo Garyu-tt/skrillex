@@ -1,0 +1,197 @@
+diff --git a/tests/x64_x87_memory_native_oracle.c b/tests/x64_x87_memory_native_oracle.c
+index 81fdf0d..7a2c2c3 100644
+--- a/tests/x64_x87_memory_native_oracle.c
++++ b/tests/x64_x87_memory_native_oracle.c
+@@ -18,7 +18,17 @@ static sigjmp_buf recovery;
+ static volatile sig_atomic_t caught, trap;
+ static unsigned long fault_error;
+ static FxImage interrupted;
+-static unsigned cases;
++static unsigned cases, suppressed, partial_stores;
++static unsigned intel_memory_profile;
++
++/* These are two measured implementation profiles, not vendor-wide promises.
++ * The recorded AMD 00a10f11 CPU checks the full destination before a new stack
++ * exception and performs no partial FSTP store. Intel 000806c1 suppresses the
++ * access for an unmasked empty source and may write the first eight bytes before
++ * faulting on the last two. The guest deliberately uses the first contract.
++ * SDM Vol. 3A permits multiple accesses for x87 operands larger than a quadword;
++ * it does not require the partial write. Keep exact expectations for each native
++ * profile instead of accepting arbitrary outcomes. */
+ 
+ static void fault_handler(int signal, siginfo_t *information, void *context) {
+     (void)information;
+@@ -50,6 +60,33 @@ static void unchanged(const FxImage *before) {
+     for (unsigned i = 0; i < 8; ++i)
+         assert(!memcmp(interrupted.bytes + 32 + 16 * i, before->bytes + 32 + 16 * i, 10));
+ }
++static void empty_store(const FxImage *before, const FxImage *after) {
++    assert(!memcmp(after->bytes, before->bytes, 2));
++    const unsigned before_sw = before->bytes[2] | ((unsigned)before->bytes[3] << 8);
++    const unsigned after_sw = after->bytes[2] | ((unsigned)after->bytes[3] << 8);
++    /* C0/C2/C3 are undefined for FSTP. C1 is cleared; TOP/payloads do not move. */
++    assert((after_sw & 0xbaffu) == (((before_sw & ~0x200u) | 0x80c1u) & 0xbaffu));
++    assert(after->bytes[4] == before->bytes[4]);
++    for (unsigned i = 0; i < 8; ++i)
++        assert(!memcmp(after->bytes + 32 + 16 * i, before->bytes + 32 + 16 * i, 10));
++    ++suppressed;
++}
++static void memory_bytes(const uint8_t *base, size_t length, const uint8_t *destination,
++                         unsigned split, unsigned store, unsigned full,
++                         unsigned unmasked, unsigned pending) {
++    const unsigned prefix = intel_memory_profile && store && split >= 8 &&
++                            !pending && (full || !unmasked) ? 8u : 0u;
++    const FxImage input = state(full, unmasked, pending);
++    for (size_t i = 0; i < length; ++i) {
++        uint8_t expected = 0xa5;
++        if (prefix && base + i >= destination && base + i < destination + prefix) {
++            const size_t offset = (size_t)(base + i - destination);
++            expected = full ? input.bytes[32 + offset] : (offset == 7 ? 0xc0 : 0);
++        }
++        assert(base[i] == expected);
++    }
++    partial_stores += prefix != 0;
++}
+ static void memory_fault(uint8_t *memory, unsigned width, unsigned store,
+                          unsigned full, unsigned unmasked, unsigned pending) {
+     FxImage saved, output;
+@@ -69,9 +106,17 @@ static void memory_fault(uint8_t *memory, unsigned width, unsigned store,
+     } else {
+         __asm__ volatile("fxrstor64 %0" : : "m"(saved) : "memory");
+     }
+-    assert(caught && trap == (pending ? 16 : 14));
+-    if (!pending) assert((fault_error & 6u) == (store ? 6u : 4u));
+-    unchanged(&input);
++    if (intel_memory_profile && store && !full && unmasked && !pending) {
++        assert(!caught && !trap && !fault_error);
++        empty_store(&input, &output);
++    } else {
++        if (!caught || trap != (pending ? 16 : 14))
++            fprintf(stderr, "memory width=%u store=%u full=%u unmasked=%u pending=%u signal=%d trap=%d error=%lu\n",
++                    width, store, full, unmasked, pending, caught, trap, fault_error);
++        assert(caught && trap == (pending ? 16 : 14));
++        if (!pending) assert((fault_error & 6u) == (store ? 6u : 4u));
++        unchanged(&input);
++    }
+     ++cases;
+ }
+ 
+@@ -89,6 +134,43 @@ BASE_FUNCTION(x87_fault_r13, "r13", "");
+ BASE_FUNCTION(x87_fault_fs_rbp, "rbp", "%fs:");
+ #undef BASE_FUNCTION
+ 
++/* Unlike the load probes, an Intel empty-store probe may return. Preserve the
++ * original base register, including RSP, before returning to the C caller. */
++#define STORE_BASE(name, reg, prefix) \
++    extern void name(uint64_t); \
++    __asm__(".text\n.global " #name "\n" #name ":\nmov %" reg ",%r11\nmov %rdi,%" reg "\n" \
++            "fstpt " prefix "(%" reg ")\nmov %r11,%" reg "\nret\n")
++STORE_BASE(x87_store_rdx, "rdx", "");
++STORE_BASE(x87_store_rbp, "rbp", "");
++STORE_BASE(x87_store_rsp, "rsp", "");
++STORE_BASE(x87_store_r12, "r12", "");
++STORE_BASE(x87_store_r13, "r13", "");
++STORE_BASE(x87_store_fs_rbp, "rbp", "%fs:");
++#undef STORE_BASE
++
++static void store_noncanonical(void (*operation)(uint64_t), volatile unsigned expected,
++                               unsigned full, unsigned unmasked, unsigned pending) {
++    FxImage saved, output;
++    const FxImage input = state(full, unmasked, pending);
++    __asm__ volatile("fxsave64 %0" : "=m"(saved) : : "memory");
++    caught = trap = 0; fault_error = 0;
++    if (!sigsetjmp(recovery, 1)) {
++        __asm__ volatile("fxrstor64 %0" : : "m"(input) : "memory");
++        operation(UINT64_C(0x0100000000000000));
++        __asm__ volatile("fxsave64 %0; fxrstor64 %1" : "=m"(output) : "m"(saved) : "memory");
++    } else {
++        __asm__ volatile("fxrstor64 %0" : : "m"(saved) : "memory");
++    }
++    if (intel_memory_profile && !full && unmasked && !pending) {
++        assert(!caught && !trap && !fault_error);
++        empty_store(&input, &output);
++    } else {
++        assert(caught && (unsigned)trap == (pending ? 16u : expected) && !fault_error);
++        unchanged(&input);
++    }
++    ++cases;
++}
++
+ static void noncanonical(void (*operation)(uint64_t), volatile unsigned expected, unsigned pending) {
+     FxImage saved;
+     const FxImage input = state(0, pending, pending);
+@@ -108,7 +190,8 @@ static void noncanonical(void (*operation)(uint64_t), volatile unsigned expected
+     unchanged(&input);
+     ++cases;
+ }
+-int main(void) {
++int main(int argc, char **argv) {
++    setvbuf(stdout, NULL, _IONBF, 0);
+     unsigned eax = 0, ebx = 0, ecx = 0, edx = 0;
+     assert(__get_cpuid(0, &eax, &ebx, &ecx, &edx));
+     char vendor[13];
+@@ -118,6 +201,16 @@ int main(void) {
+     assert(__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx));
+     printf("native x87 oracle vendor=%s signature=%08x cpuid7_ebx=%08x FDP_EXCPTN_ONLY=%u ZERO_FCS_FDS=%u\n",
+            vendor, signature, ebx, (ebx >> 6) & 1u, (ebx >> 13) & 1u);
++    if (argc == 2 && !strcmp(argv[1], "--guest-contract")) {
++        intel_memory_profile = 0;
++    } else if (argc == 1 && !strcmp(vendor, "GenuineIntel")) {
++        intel_memory_profile = 1;
++    } else if (argc != 1 || strcmp(vendor, "AuthenticAMD")) {
++        fputs("unsupported native fault profile; use --guest-contract to check the exact guest model\n", stderr);
++        return 2;
++    }
++    printf("native fault profile=%s; a profile result describes this CPU only\n",
++           intel_memory_profile ? "intel-empty-first-split-store" : "guest-memory-first-transactional");
+     const size_t page = (size_t)sysconf(_SC_PAGESIZE);
+     assert(page >= 4096);
+     uint8_t *memory = mmap(NULL, 2 * page, PROT_READ | PROT_WRITE,
+@@ -141,7 +234,8 @@ int main(void) {
+                     memset(memory, 0xa5, page);
+                     assert(!mprotect(memory + page, page, PROT_NONE));
+                     memory_fault(memory + page - split, widths[family], family == 3, full, unmasked, 0);
+-                    for (size_t i = 0; i < page; ++i) assert(memory[i] == 0xa5);
++                    memory_bytes(memory, page, memory + page - split, split,
++                                 family == 3, full, unmasked, 0);
+                 }
+     /* A read-only second page is a distinct present write-protection fault. */
+     assert(!mprotect(memory + page, page, PROT_READ | PROT_WRITE));
+@@ -150,19 +244,34 @@ int main(void) {
+     for (unsigned split = 1; split < 10; ++split)
+         for (unsigned full = 0; full < 2; ++full)
+             for (unsigned unmasked = 0; unmasked < 2; ++unmasked) {
++                memset(memory, 0xa5, page);
+                 memory_fault(memory + page - split, 10, 1, full, unmasked, 0);
+-                for (size_t i = 0; i < 2 * page; ++i) assert(memory[i] == 0xa5);
++                memory_bytes(memory, 2 * page, memory + page - split, split, 1, full, unmasked, 0);
+             }
+     assert(!mprotect(memory + page, page, PROT_NONE));
+-    for (unsigned family = 0; family < 4; ++family)
++    for (unsigned family = 0; family < 4; ++family) {
++        memset(memory, 0xa5, page);
+         memory_fault(memory + page - 1, widths[family], family == 3, 0, 1, 1);
++        memory_bytes(memory, page, memory + page - 1, 1, family == 3, 0, 1, 1);
++    }
+     void (*const operations[])(uint64_t) = {x87_fault_rdx, x87_fault_rbp, x87_fault_rsp,
+         x87_fault_r12, x87_fault_r13, x87_fault_fs_rbp};
+     const unsigned vectors[] = {13, 12, 12, 13, 13, 13};
+     for (unsigned i = 0; i < 6; ++i)
+         for (unsigned pending = 0; pending < 2; ++pending)
+             noncanonical(operations[i], vectors[i], pending);
+-    printf("native x87 fault oracle PASS cases=%u; full-span #PF precedes stack; pending #MF precedes operands; RSP/RBP=#SS, R12/R13=#GP\n", cases);
++    void (*const stores[])(uint64_t) = {x87_store_rdx, x87_store_rbp, x87_store_rsp,
++        x87_store_r12, x87_store_r13, x87_store_fs_rbp};
++    for (unsigned i = 0; i < 6; ++i) {
++        store_noncanonical(stores[i], vectors[i], 0, 0, 0);
++        store_noncanonical(stores[i], vectors[i], 0, 1, 0);
++        store_noncanonical(stores[i], vectors[i], 1, 1, 0);
++        store_noncanonical(stores[i], vectors[i], 0, 1, 1);
++    }
++    assert(cases == 188 && suppressed == (intel_memory_profile ? 24u : 0u) &&
++           partial_stores == (intel_memory_profile ? 12u : 0u));
++    printf("native x87 fault profile PASS cases=%u suppressed=%u partial_stores=%u guest_contract=%s; pending #MF precedes operands; RSP/RBP=#SS, R12/R13=#GP\n",
++           cases, suppressed, partial_stores, intel_memory_profile ? "separate" : "matched");
+     assert(!munmap(memory, 2 * page));
+     const stack_t disabled = {.ss_flags = SS_DISABLE};
+     assert(!sigaltstack(&disabled, NULL));

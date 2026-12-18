@@ -1,0 +1,40 @@
+[
+  {
+    "argv": [
+      "cc",
+      "-O3",
+      "-fstrict-aliasing",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-Wpedantic",
+      "-UNDEBUG",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-profiles-05/probe.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-profiles-05/probe"
+    ],
+    "code": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  {
+    "argv": [
+      "python3",
+      "-c",
+      "import resource,os;resource.setrlimit(resource.RLIMIT_CORE,(0,0));os.execv('/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-profiles-05/probe',['/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-profiles-05/probe'])"
+    ],
+    "code": 0,
+    "stdout": "native x87 oracle vendor=GenuineIntel signature=000806c1 cpuid7_ebx=f1bf27ab FDP_EXCPTN_ONLY=0 ZERO_FCS_FDS=1\nnative fault profile=intel-empty-first-split-store; a profile result describes this CPU only\nnative x87 fault profile PASS cases=188 suppressed=24 partial_stores=12 guest_contract=separate; pending #MF precedes operands; RSP/RBP=#SS, R12/R13=#GP\n",
+    "stderr": ""
+  },
+  {
+    "argv": [
+      "python3",
+      "-c",
+      "import resource,os;resource.setrlimit(resource.RLIMIT_CORE,(0,0));os.execv('/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-profiles-05/probe',['/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-profiles-05/probe','--guest-contract'])"
+    ],
+    "code": 6,
+    "stdout": "native x87 oracle vendor=GenuineIntel signature=000806c1 cpuid7_ebx=f1bf27ab FDP_EXCPTN_ONLY=0 ZERO_FCS_FDS=1\nnative fault profile=guest-memory-first-transactional; a profile result describes this CPU only\n",
+    "stderr": "memory width=10 store=1 full=0 unmasked=1 pending=0 signal=0 trap=0 error=0\nprobe: /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-profiles-05/probe.c:116: memory_fault: Assertion `caught && trap == (pending ? 16 : 14)' failed.\n"
+  }
+]

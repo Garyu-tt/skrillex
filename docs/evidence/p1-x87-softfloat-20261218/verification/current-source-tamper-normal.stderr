@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/tmp/ext80-evidence-negative-oeal96pf/tools/verify_x87_softfloat_evidence.py", line 298, in <module>
+    main()
+  File "/tmp/ext80-evidence-negative-oeal96pf/tools/verify_x87_softfloat_evidence.py", line 287, in main
+    require(sha(REPOSITORY / name) == digest, f"current source {name}")
+  File "/tmp/ext80-evidence-negative-oeal96pf/tools/verify_x87_softfloat_evidence.py", line 27, in require
+    raise ValueError(f"ext80 evidence: {detail}")
+ValueError: ext80 evidence: current source source/x87_softfloat.cc

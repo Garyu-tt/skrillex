@@ -1,0 +1,9 @@
+{
+  "archive_sha256": "0f55bb428c11fc34ec086c9d32e96b3e7ca7e809f610a518aac55367f76714f3",
+  "archive_bytes": 83239,
+  "payload_b64_sha256": "d232ed7b00048d0bbaf12f2d380617584c6e9c9dc2928ea0fc11ec2a124418eb",
+  "payload_b64_bytes": 110988,
+  "driver_sha256": "3eed2836b21f7ca5002a7222f1124fcf93b500ab078e2aa31938e16b2bc5770e",
+  "driver_bytes": 4017,
+  "driver_b64_bytes": 5356
+}

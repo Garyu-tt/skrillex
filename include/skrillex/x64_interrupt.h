@@ -146,7 +146,8 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_breakpoint(
     const SkrX64InterruptConfig *config, SkrX64InterruptState *state,
     SkrX64InterruptResult *result);
 
-/* Deliver synchronous #NM or x87 #MF, with no error code. */
+/* Deliver synchronous #NM/#MF without an error code, or x87 memory #SS/#GP
+ * with error code zero. All save the faulting RIP and RF. */
 SkrX64InterruptStatus skr_x64_interrupt_enter_x87_fault(
     const SkrMachine *machine, const SkrX64MmuConfig *paging,
     const SkrX64InterruptConfig *config, unsigned vector, SkrX64InterruptState *state,

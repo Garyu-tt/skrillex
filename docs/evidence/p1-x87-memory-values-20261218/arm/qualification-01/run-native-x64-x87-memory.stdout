@@ -1,0 +1,2 @@
+x87 memory value corpus reference PASS cases=8960 native-oracle=8960 sha256=ba72b97764968f6663214140ef0328241e9bca256c73fc8d3f80c62dc1785d56
+x87 memory transaction/control reference PASS cases=1049

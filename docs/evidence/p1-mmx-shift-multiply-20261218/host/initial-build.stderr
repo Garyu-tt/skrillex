@@ -1,0 +1,6 @@
+In file included from tests/x64_mmx_shift_multiply_regression.c:12:
+tests/../source/linux_direct_sha256.h:105:13: error: ‘sha256’ defined but not used [-Werror=unused-function]
+  105 | static void sha256(const uint8_t *bytes, size_t size, uint32_t output[8]) {
+      |             ^~~~~~
+cc1: all warnings being treated as errors
+make: *** [Makefile:1456: /workspace/scratch/2c4a84bc3181/mmx-shift-validation/build/x64-mmx-shift-multiply] Error 1

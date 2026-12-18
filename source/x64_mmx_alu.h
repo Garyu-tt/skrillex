@@ -3,7 +3,7 @@
 #define SKR_X64_MMX_ALU_H
 #include <stdint.h>
 
-/* Original MMX integer arithmetic, comparison and permutation. This helper has
+/* Original MMX integer arithmetic, shifts, comparison and permutation. This helper has
  * no architectural side effects: the executor owns faults and retirement. */
 static inline int skr_x64_mmx_alu(unsigned opcode, uint64_t left, uint64_t right,
                                  uint64_t *result) {
@@ -13,6 +13,55 @@ static inline int skr_x64_mmx_alu(unsigned opcode, uint64_t left, uint64_t right
     case 0xeb: *result = left | right; return 1;
     case 0xef: *result = left ^ right; return 1;
     default: break;
+    }
+    if ((opcode >= 0xd1 && opcode <= 0xd3) || opcode == 0xe1 || opcode == 0xe2 ||
+        (opcode >= 0xf1 && opcode <= 0xf3)) {
+        const unsigned bits = 8u << (opcode & 3u);
+        const uint64_t mask = bits == 64 ? UINT64_MAX : (UINT64_C(1) << bits) - 1;
+        const int arithmetic = opcode == 0xe1 || opcode == 0xe2;
+        const int left_shift = opcode >= 0xf1;
+        uint64_t value = 0;
+        for (unsigned shift = 0; shift < 64; shift += bits) {
+            const uint64_t lane = (left >> shift) & mask;
+            const int negative = arithmetic && (lane & (UINT64_C(1) << (bits - 1)));
+            uint64_t moved;
+            /* The complete unsigned count is tested before narrowing. Unlike
+             * scalar shifts, MMX does not mask a count to five or six bits. */
+            if (right >= bits) moved = negative ? mask : 0;
+            else if (left_shift) moved = (lane << (unsigned)right) & mask;
+            else {
+                moved = lane >> (unsigned)right;
+                if (negative) moved |= mask ^ (mask >> (unsigned)right);
+            }
+            value |= moved << shift;
+        }
+        *result = value;
+        return 1;
+    }
+    if (opcode == 0xd5 || opcode == 0xe5 || opcode == 0xf5) {
+        uint64_t value = 0;
+        int64_t pair = 0;
+        for (unsigned lane = 0; lane < 4; ++lane) {
+            const uint64_t a = (left >> (16u * lane)) & 0xffffu;
+            const uint64_t b = (right >> (16u * lane)) & 0xffffu;
+            const int64_t sa = (int64_t)a - (a & 0x8000u ? 65536 : 0);
+            const int64_t sb = (int64_t)b - (b & 0x8000u ? 65536 : 0);
+            const int64_t product = sa * sb;
+            if (opcode == 0xf5) {
+                pair += product;
+                if (lane & 1u) {
+                    /* 8000*8000 + 8000*8000 wraps to 80000000. Compute
+                     * in int64_t, then truncate the packed doubleword. */
+                    value |= ((uint64_t)pair & UINT64_C(0xffffffff)) << ((lane - 1u) * 16u);
+                    pair = 0;
+                }
+            } else {
+                const unsigned high = opcode == 0xe5 ? 16 : 0;
+                value |= (((uint64_t)product >> high) & 0xffffu) << (16u * lane);
+            }
+        }
+        *result = value;
+        return 1;
     }
     if ((opcode >= 0x64 && opcode <= 0x66) ||
         (opcode >= 0x74 && opcode <= 0x76)) {

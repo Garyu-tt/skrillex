@@ -46,6 +46,8 @@ jobs:
           tests=(x64-system-mmx-transfer x64-system-mmx-transfer-default
                  x64-mmx-alu x64-mmx-alu-default
                  x64-mmx-compare-pack x64-mmx-compare-pack-default
+                 x64-x87-memory x64-x87-memory-default
+                 x64-mmx-shift-multiply x64-mmx-shift-multiply-default x64-mmx-shift-multiply-sse
                  x64-fx-controls x64-fx-controls-default x64-pminub x64-pminub-default
                  x64-stock-isa-gate x64-stock-isa-gate-diagnostic x64-cmpxchg8b
                  x64-system-cpuid x64-system-sse-move)
@@ -55,6 +57,11 @@ jobs:
           for test_name in "${tests[@]}"; do
             "./build/$test_name" | tee "$RUNNER_TEMP/$test_name.log"
           done
+          python3 -O -B docs/evidence/p1-x87-memory-values-20261218/verify.py
+          if [[ "$EXPECTED_ARCH" == x86_64 ]]; then
+            make -s build/x64-x87-memory-native-oracle
+            ./build/x64-x87-memory-native-oracle
+          fi
           make -s build/ld16-reference
           python3 -B tests/test_linux_direct16_build_tools.py
           python3 -B tests/linux_direct16_cpu_profile.py reference ./build/ld16-reference
@@ -64,4 +71,7 @@ jobs:
             grep -Fq 'AMD64 CMPXCHG8B AArch64: PASS' "$RUNNER_TEMP/x64-cmpxchg8b.log"
             grep -Fq 'MMX ALU guest native PASS' "$RUNNER_TEMP/x64-mmx-alu.log"
             grep -Fq 'MMX compare/pack/unpack guest native PASS' "$RUNNER_TEMP/x64-mmx-compare-pack.log"
+            grep -Fq 'x87 memory value corpus native PASS' "$RUNNER_TEMP/x64-x87-memory.log"
+            grep -Fq 'MMX shift/multiply guest native PASS' "$RUNNER_TEMP/x64-mmx-shift-multiply.log"
+            grep -Fq 'MMX shift/multiply guest native PASS' "$RUNNER_TEMP/x64-mmx-shift-multiply-sse.log"
           fi

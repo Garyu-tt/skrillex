@@ -1,0 +1,18 @@
+{
+  "schema": "x87-softfloat-wsl-driver-v1",
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualify.py",
+    "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source",
+    "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/qualification-01",
+    "arm",
+    "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/source-freeze.json"
+  ],
+  "exit_code": 0,
+  "elapsed_seconds": 19.981159069999194,
+  "candidate_commit": "05d1562cb052a3b69899bf9264a35e9957112251",
+  "archive_sha256": "0d5c56e118b4394959dbb7b41672b8b5422072aaa597000287640b4f5a946c30",
+  "donor_used": false,
+  "physical_execution": false
+}

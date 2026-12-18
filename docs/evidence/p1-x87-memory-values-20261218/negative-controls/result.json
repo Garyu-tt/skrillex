@@ -1,0 +1,170 @@
+{
+  "status": "PASS",
+  "original_manifest_sha256": "cb80f820d621a82c57024a873e932e14cdef87634a52ee5da1a70c275c8f3238",
+  "negative_cases": 6,
+  "normal_and_optimized_executions": 12,
+  "records": [
+    {
+      "name": "artifact-bitflip",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-artifact-bitflip/verify.py",
+        "--evidence-dir",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-artifact-bitflip"
+      ],
+      "returncode": 1,
+      "expected_reason": "Artifact seal mismatch",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "1e04b3e013fb47ec30041b370c9f0f2198b8d0bebe8ae41c7799e25e73818647"
+    },
+    {
+      "name": "artifact-bitflip-optimized",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-O",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-artifact-bitflip/verify.py",
+        "--evidence-dir",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-artifact-bitflip"
+      ],
+      "returncode": 1,
+      "expected_reason": "Artifact seal mismatch",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "1e04b3e013fb47ec30041b370c9f0f2198b8d0bebe8ae41c7799e25e73818647"
+    },
+    {
+      "name": "extra-file",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-extra-file/verify.py",
+        "--evidence-dir",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-extra-file"
+      ],
+      "returncode": 1,
+      "expected_reason": "Artifact inventory differs",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "8112dd2136138c81b2ff68d42edd0dd1579eb8bc51770a6b8ec680fc3e31d8f7"
+    },
+    {
+      "name": "extra-file-optimized",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-O",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-extra-file/verify.py",
+        "--evidence-dir",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-extra-file"
+      ],
+      "returncode": 1,
+      "expected_reason": "Artifact inventory differs",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "8112dd2136138c81b2ff68d42edd0dd1579eb8bc51770a6b8ec680fc3e31d8f7"
+    },
+    {
+      "name": "resealed-corpus",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-corpus/verify.py",
+        "--evidence-dir",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-corpus"
+      ],
+      "returncode": 1,
+      "expected_reason": "Value corpus/count/mode mismatch",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "1fc6764c1dab6f1e05ba9caeea7853c8706a205d9a0bb82578347ee0281c9498"
+    },
+    {
+      "name": "resealed-corpus-optimized",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-O",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-corpus/verify.py",
+        "--evidence-dir",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-corpus"
+      ],
+      "returncode": 1,
+      "expected_reason": "Value corpus/count/mode mismatch",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "1fc6764c1dab6f1e05ba9caeea7853c8706a205d9a0bb82578347ee0281c9498"
+    },
+    {
+      "name": "resealed-donor",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-donor/verify.py",
+        "--evidence-dir",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-donor"
+      ],
+      "returncode": 1,
+      "expected_reason": "ARM driver status or donor changed",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "c6d7429b2efe5521dddfc205932596f3709163d5b35583d480a165f1822b7725"
+    },
+    {
+      "name": "resealed-donor-optimized",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-O",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-donor/verify.py",
+        "--evidence-dir",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-donor"
+      ],
+      "returncode": 1,
+      "expected_reason": "ARM driver status or donor changed",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "c6d7429b2efe5521dddfc205932596f3709163d5b35583d480a165f1822b7725"
+    },
+    {
+      "name": "resealed-intel-profile",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-intel-profile/verify.py",
+        "--evidence-dir",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-intel-profile"
+      ],
+      "returncode": 1,
+      "expected_reason": "Native profile result",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "f09189e2cde5a51ab42ed6b3002f4a2fc60ee342d30a0cdda509447f85b14b74"
+    },
+    {
+      "name": "resealed-intel-profile-optimized",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-O",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-intel-profile/verify.py",
+        "--evidence-dir",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-intel-profile"
+      ],
+      "returncode": 1,
+      "expected_reason": "Native profile result",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "f09189e2cde5a51ab42ed6b3002f4a2fc60ee342d30a0cdda509447f85b14b74"
+    },
+    {
+      "name": "resealed-fpu-claim",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-fpu-claim/verify.py",
+        "--evidence-dir",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-fpu-claim"
+      ],
+      "returncode": 1,
+      "expected_reason": "Summary does not match verified evidence",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "b21c57384a56668adb0f2ff1d379088d69806f72ac6c8668d3ddfc9a630e1887"
+    },
+    {
+      "name": "resealed-fpu-claim-optimized",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-O",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-fpu-claim/verify.py",
+        "--evidence-dir",
+        "/workspace/scratch/2c4a84bc3181/x87-memory-validation/verifier-controls-01/copy-resealed-fpu-claim"
+      ],
+      "returncode": 1,
+      "expected_reason": "Summary does not match verified evidence",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "b21c57384a56668adb0f2ff1d379088d69806f72ac6c8668d3ddfc9a630e1887"
+    }
+  ]
+}

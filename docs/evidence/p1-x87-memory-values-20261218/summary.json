@@ -1,0 +1,41 @@
+{
+  "status": "PASS",
+  "source_commit": "03716e7b7da7cd1f09d86ee72dd53b25459febaf",
+  "source_tree": "7a701d91b96a30741f41e0be73abd98c33fd4482",
+  "production_commit": "6192e8fd6d7e305c80f20a9126fc21ef1c490e97",
+  "base_commit": "0d04fe6fe3e4d69ab48af848053f99de344b12d1",
+  "source_seals": 13,
+  "arm_input_seals": 275,
+  "value_cases_per_mode": 8960,
+  "control_cases_per_mode": 1049,
+  "additional_native_value_controls": 56,
+  "native_fault_cases_per_profile": 188,
+  "original_native_fault_cases": 164,
+  "native_profile_host_commands": 6,
+  "native_fault_profile_amd": {
+    "suppressed": 0,
+    "partial_stores": 0,
+    "guest_contract": "matched"
+  },
+  "native_fault_profile_intel": {
+    "suppressed": 24,
+    "partial_stores": 12,
+    "guest_contract": "separate"
+  },
+  "corpus_sha256": "ba72b97764968f6663214140ef0328241e9bca256c73fc8d3f80c62dc1785d56",
+  "host_commands": 27,
+  "host_oracle_followup_commands": 2,
+  "independent_commands": 9,
+  "independent_artifacts": 24,
+  "arm_commands": 22,
+  "independent_profile_commands": 6,
+  "independent_profile_artifacts": 18,
+  "retained_pre_arm_failure": true,
+  "cpuid_fpu_promoted": false,
+  "full_x87_qualified": false,
+  "physical_execution": false,
+  "guest_smp_qualified": false,
+  "metadata_boundary": "Guest Intel-style metadata asserted separately from the numerical hardware oracle",
+  "ad_boundary": "Guest transaction assertions; physical CPU A/D effects not measured",
+  "guest_memory_contract": "Complete operand validation before a new stack exception; transactional RAM/A-D commit"
+}

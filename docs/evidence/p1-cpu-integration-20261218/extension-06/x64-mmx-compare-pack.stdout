@@ -1,0 +1,3 @@
+MMX native memory footprint PASS: 135 probes; low unpack m32, other forms m64
+MMX compare/pack/unpack arithmetic corpus cases=450816 native=450816 sha256=be25426e712b62b3be177d37236d9007d065ddd37670be85d8a4373c363b9604
+MMX compare/pack/unpack guest reference PASS cases=16890; CPUID unchanged

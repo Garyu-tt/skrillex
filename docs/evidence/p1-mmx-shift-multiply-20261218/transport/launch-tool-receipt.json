@@ -1,0 +1,10 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\n  \"code\": 0,\n  \"stdout\": \"{\\\"ProcessId\\\":11920,\\\"ReturnValue\\\":0,\\\"utc\\\":\\\"2026-12-18T19:04:46.8173007Z\\\"}\\r\\n\\r\\n\",\n  \"stderr\": \"\"\n}"
+    }
+  ],
+  "structuredContent": null,
+  "isError": false
+}

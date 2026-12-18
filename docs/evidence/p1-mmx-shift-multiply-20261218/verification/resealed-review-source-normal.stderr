@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/tmp/mmx-shift-evidence-negative-xnpf9cyy/docs/evidence/p1-mmx-shift-multiply-20261218/verify.py", line 286, in <module>
+    main()
+  File "/tmp/mmx-shift-evidence-negative-xnpf9cyy/docs/evidence/p1-mmx-shift-multiply-20261218/verify.py", line 170, in main
+    require(review["reviewer"] == "softfloat_recovery" and review["status"] == "PASS" and
+  File "/tmp/mmx-shift-evidence-negative-xnpf9cyy/docs/evidence/p1-mmx-shift-multiply-20261218/verify.py", line 25, in require
+    raise ValueError("MMX shift/multiply evidence: " + message)
+ValueError: MMX shift/multiply evidence: independent source review

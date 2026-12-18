@@ -1,0 +1,204 @@
+{
+  "upstream": "https://github.com/bochs-emu/Bochs",
+  "commit": "0fa85971024ed751d9660a3c9fdc56df07e6984b",
+  "errors": [],
+  "shared_manifest": "manifest.json",
+  "files": [
+    {
+      "path": "8086-SSE/s_commonNaNToExtF80UI.cc",
+      "size": 3236,
+      "sha256": "8e23067ec12e2ee6d2a245e5e92780134718ccc38bbd150a56a2727602eaf7e1",
+      "git_blob": "7afca62704ef594d5d4072cd18305017a1f50cb8",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/8086-SSE/s_commonNaNToExtF80UI.cc"
+    },
+    {
+      "path": "8086-SSE/s_commonNaNToF32UI.cc",
+      "size": 3015,
+      "sha256": "7cc47a45650fd3095e766d18b1ecc6e4774ddc44801869d5d765e1b9d5b6e45d",
+      "git_blob": "866ebb8f8533e9a0aa0dee1900d2af609795e465",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/8086-SSE/s_commonNaNToF32UI.cc"
+    },
+    {
+      "path": "8086-SSE/s_commonNaNToF64UI.cc",
+      "size": 3022,
+      "sha256": "0d248a7eb8b33dff541ea5466b0e852a94c6b3982a366a106fd0906ea942bf21",
+      "git_blob": "8e73f68f49842eafcdf26fa4395123253ba83367",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/8086-SSE/s_commonNaNToF64UI.cc"
+    },
+    {
+      "path": "8086-SSE/s_propagateNaNExtF80UI.cc",
+      "size": 4394,
+      "sha256": "1dac9bbd2b1afd73b2747bd0f181395c64a9f2be8555e3b59dc32dd9601ecb1d",
+      "git_blob": "fa83fa24f3648d295702e8e6811ddf0629ffa7dd",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/8086-SSE/s_propagateNaNExtF80UI.cc"
+    },
+    {
+      "path": "extF80_addsub.cc",
+      "size": 3917,
+      "sha256": "0589d3f7f1c7b3a6dd51b4f150506a6e0d242dfbda4bbd81d9055de419e15f58",
+      "git_blob": "58a9687727693d44aa8dc1b4cb474d0c10bd7a74",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_addsub.cc"
+    },
+    {
+      "path": "extF80_class.cc",
+      "size": 2743,
+      "sha256": "a914385a9eb20f4632f8e6b1ea6959ed396b65977475e23dd69e34dd23575b2a",
+      "git_blob": "6de12a5e3d2c89ebd2360844a5cae1332f0eacc4",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_class.cc"
+    },
+    {
+      "path": "extF80_compare.cc",
+      "size": 5630,
+      "sha256": "e3e3b76c34e76fc2b0ffccddd950f9df46036d9e56b5993497c140b874b4986d",
+      "git_blob": "7369d90e3878c516a8c666deaf081ec7fc76bef5",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_compare.cc"
+    },
+    {
+      "path": "extF80_div.cc",
+      "size": 7717,
+      "sha256": "80fa0a0f5eaa9e6d55e49991c2ce94cd8f031eac68e4bc3e0ed2b36ca153d061",
+      "git_blob": "42a9fa88410c2e84dbb2cae8b3d941ad4899b9fa",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_div.cc"
+    },
+    {
+      "path": "extF80_mul.cc",
+      "size": 6181,
+      "sha256": "7f77f647d09f4171c659f1392f582a23ccaa8a00a7a639b8fa95f5b8712a847b",
+      "git_blob": "f6cf07df2617a712713136acb6413689b0382827",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_mul.cc"
+    },
+    {
+      "path": "extF80_roundToInt.cc",
+      "size": 5096,
+      "sha256": "cd6bcfbd11c56bfffea6cf2c3d7cee5f9fbccd7b99b8abae9af5e95aabd96efc",
+      "git_blob": "ab0585eb94491a5a1d79158663d3880504cb1088",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_roundToInt.cc"
+    },
+    {
+      "path": "extF80_sqrt.cc",
+      "size": 6943,
+      "sha256": "c099f6f20974951e8f95629b66247adf55a49b5aeea388583ef56cf1f90877e7",
+      "git_blob": "9e5c5e09adc0cf619e9ab92d9c5abc101843bd1f",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_sqrt.cc"
+    },
+    {
+      "path": "extF80_to_f32.cc",
+      "size": 3759,
+      "sha256": "1303fa28ad9d2b9626a2fb97b4369c5bdf116472d13796a7c3c94e182c099c69",
+      "git_blob": "9217d180039e9b8661a950e4b574b6fd19b73369",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_to_f32.cc"
+    },
+    {
+      "path": "extF80_to_f64.cc",
+      "size": 3746,
+      "sha256": "177f8abf3d16623ec5f7b55470f073c973187b0a9ac514cb9c006eca807b9299",
+      "git_blob": "1463c8c10fe0422114ad058d5c5d2781d384e058",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_to_f64.cc"
+    },
+    {
+      "path": "extF80_to_i32.cc",
+      "size": 3538,
+      "sha256": "d3a5b2186abc130c68d164385fd6fdccaf21eebb457a09ba0a8df34b099086f1",
+      "git_blob": "4a5e870f1a2f334c832b2622b45ac1230e7175ac",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_to_i32.cc"
+    },
+    {
+      "path": "extF80_to_i64.cc",
+      "size": 3951,
+      "sha256": "ef54548e71de0fbc107e6187e541e5bc8fb4fd7214b0b5aab580210be1800191",
+      "git_blob": "f0ee5dd88e7bf21752b815010b37d2d5c80dcc9b",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_to_i64.cc"
+    },
+    {
+      "path": "f32_to_extF80.cc",
+      "size": 3716,
+      "sha256": "a08603cf3246c9134c89e2ebfbc0c53630e529aad30338f737ee8a6b95a39ba4",
+      "git_blob": "095f85165d54f7e66be9e0727804745591bbec0d",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/f32_to_extF80.cc"
+    },
+    {
+      "path": "f64_to_extF80.cc",
+      "size": 3724,
+      "sha256": "9e493ff150287bb4c08db17d56c1b336f2874f098bbddb0b735122db236e8939",
+      "git_blob": "9284d69bbbf5092ca15dba8dc1427129ad6777ae",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/f64_to_extF80.cc"
+    },
+    {
+      "path": "i32_to_extF80.cc",
+      "size": 2415,
+      "sha256": "4d8262a400a31b95e4a14324b5b0a718a865ca61c17f725b9c8bc22e3f242d13",
+      "git_blob": "edd92ced0e5fd9695e539780f97cad4faecb6870",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/i32_to_extF80.cc"
+    },
+    {
+      "path": "i64_to_extF80.cc",
+      "size": 2401,
+      "sha256": "51729121a6191507fa39357f56e8aafd283e307b44fb699452d8dbd5d18a0221",
+      "git_blob": "4ac8fefc3f14266e26b124ea5872d17117b7e24f",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/i64_to_extF80.cc"
+    },
+    {
+      "path": "s_addMagsExtF80.cc",
+      "size": 6191,
+      "sha256": "6ca2d8fe8c4af29ca61ee27a93d411e9cd04fa29eef32bf4898c9f0c4291f375",
+      "git_blob": "9920bbb59277f2fc604fdafe923765b043f3d6a0",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/s_addMagsExtF80.cc"
+    },
+    {
+      "path": "s_normRoundPackToExtF80.cc",
+      "size": 2579,
+      "sha256": "3b4ee39fd74f342768f1aad336488d8c70614ef6cd5766b5d4676e55bd23e510",
+      "git_blob": "9f40351940184dbeb5fd3eca5bace2e1c0411306",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/s_normRoundPackToExtF80.cc"
+    },
+    {
+      "path": "s_normSubnormalExtF80Sig.cc",
+      "size": 2128,
+      "sha256": "6554df8c51521b29b48308fecd8a6d35231c3c86bd71f8ecd436cd825ae041ea",
+      "git_blob": "a8a958575cad845f0b5c94f513351813177b9413",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/s_normSubnormalExtF80Sig.cc"
+    },
+    {
+      "path": "s_packToExtF80.cc",
+      "size": 2221,
+      "sha256": "71d8422fcc49828ca62d48f6dc11f35a086abfb594a679ee8d610c57c47accb6",
+      "git_blob": "9ec034e889fb55a1e150e592357640f678802de7",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/s_packToExtF80.cc"
+    },
+    {
+      "path": "s_roundPackToExtF80.cc",
+      "size": 13046,
+      "sha256": "3e235be1c33369345378e571e8dd0ae1eae04560bfafa21c83e89cc4ffb4c254",
+      "git_blob": "9fc4323355df7c1dca87522976be70997b5b4654",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/s_roundPackToExtF80.cc"
+    },
+    {
+      "path": "s_roundToI32.cc",
+      "size": 4250,
+      "sha256": "6b129ddd3d7ec2ef18c6421e5174fc62c05e1eab5413766b43b7271f12d5899a",
+      "git_blob": "cc605e00e82a182f1d82b0a02b7c9264fef64b72",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/s_roundToI32.cc"
+    },
+    {
+      "path": "s_roundToI64.cc",
+      "size": 4219,
+      "sha256": "0a52471f011f203f7a9b3d6b85a79e8d0669de8ec16ee861af413a13aa67fb83",
+      "git_blob": "44b59d2bcd191b05d9aab0a493143e29bc6c0352",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/s_roundToI64.cc"
+    },
+    {
+      "path": "s_shiftRightJam128.cc",
+      "size": 2519,
+      "sha256": "ddd0d6391c5d733ecb9a7ff20ad0c3262707e0d81e3bbf926763b34b97ff405f",
+      "git_blob": "11fb26abfcb121287c7c927dc29c49758807eb74",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/s_shiftRightJam128.cc"
+    },
+    {
+      "path": "s_subMagsExtF80.cc",
+      "size": 6982,
+      "sha256": "07bb28b37afa9a2e0b5f66a0bfd505a098a95bc3cce9c1dc591234127b82b4b5",
+      "git_blob": "1aea75e603253e6bdd5ea5e2afa7a3e7b04e3f15",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/s_subMagsExtF80.cc"
+    }
+  ]
+}

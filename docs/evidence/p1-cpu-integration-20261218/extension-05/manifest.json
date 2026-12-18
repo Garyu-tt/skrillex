@@ -1,0 +1,234 @@
+{
+  "schema": "cpu-integration-extension-05",
+  "source_commit": "70cb5965c95a6f33d4edbbf56d109192071c1206",
+  "files": {
+    "build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "build.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "combined-build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "combined-build.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "combined-x64-system-sse-move.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "combined-x64-system-sse-move.stdout": {
+      "bytes": 112,
+      "sha256": "f1d93dddb99d9ea3885111a3b8130786973b2399f11a860efb6a6ea85c83a7c2"
+    },
+    "combined-x64-x87-memory.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "combined-x64-x87-memory.stdout": {
+      "bytes": 198,
+      "sha256": "5db61a7674011d94b4c1b47fc00c0de1805b9f7aa52d5c2c5fc1b7b4edd5317c"
+    },
+    "commands.json": {
+      "bytes": 10952,
+      "sha256": "3a65fcb569407c3f9d327485c8236e449075dde259d76b4041b59a4179855675"
+    },
+    "ext80-evidence.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "ext80-evidence.stdout": {
+      "bytes": 298,
+      "sha256": "b1a3f8aac7632e474320edbd789cc2924ae71a3e2d9331da96097cdc2b8ff5bc"
+    },
+    "ext80-oracle.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "ext80-oracle.stdout": {
+      "bytes": 456,
+      "sha256": "15890ee321e1283900a4d4a3b06b60a3b2ebd0cab96aa3cec16d50eb80ac55c1"
+    },
+    "ext80-verifier.stderr": {
+      "bytes": 154,
+      "sha256": "f44cc009a3e9c063c834a345c2eda62b3ca58f35d8de84840a7f0431e8bd70d3"
+    },
+    "ext80-verifier.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "integration-notes.json": {
+      "bytes": 666,
+      "sha256": "7800b177551ef379f4f661a81c4a30f3dc19f20a4d4e83db1bb6ff4a89d21421"
+    },
+    "memory-evidence.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "memory-evidence.stdout": {
+      "bytes": 1582,
+      "sha256": "c38c93229641aaffaef10778a60c5da6533b5befa623b53ee933c83b4768b210"
+    },
+    "memory-verifier.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "memory-verifier.stdout": {
+      "bytes": 1582,
+      "sha256": "c38c93229641aaffaef10778a60c5da6533b5befa623b53ee933c83b4768b210"
+    },
+    "qualified-workflow.yml": {
+      "bytes": 2970,
+      "sha256": "f19bca763ca1bc7c47e69d7c0c5d774ab7520950c426b14795538b2720cc471c"
+    },
+    "result.json": {
+      "bytes": 211,
+      "sha256": "7077a8f5051b83c7af641e128c6fac3860d4419af1f0d54cf61c0a55c2cc03ca"
+    },
+    "run.py": {
+      "bytes": 2412,
+      "sha256": "5bb89c0c6825e5288aae9c17123f7d7a29cd44ff61a187dd60039346824c74b5"
+    },
+    "source-files.json": {
+      "bytes": 41545,
+      "sha256": "8acb65edd30ded30377ee3af9d3a911a590c40743237294950f145307d7ef8da"
+    },
+    "source.json": {
+      "bytes": 148,
+      "sha256": "0f2dee3f4ebc49d6fee4277bc6b5ed80231732919a68f1c72ded2094080cbf93"
+    },
+    "x64-cmpxchg8b.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-cmpxchg8b.stdout": {
+      "bytes": 232,
+      "sha256": "91f8c0d74e493dbad1a834b811ca864aab99297520c10674d0cf610f6fddc044"
+    },
+    "x64-fx-controls-default.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-fx-controls-default.stdout": {
+      "bytes": 64,
+      "sha256": "302f27436298eb6ccd427ecaf42b5a685737b2da0bc531803b4a527302f1018d"
+    },
+    "x64-fx-controls.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-fx-controls.stdout": {
+      "bytes": 115,
+      "sha256": "550142ef3b01997934f2553b49b616f98490e08e1ebfc06687ca56221c6199f6"
+    },
+    "x64-mmx-alu-default.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-mmx-alu-default.stdout": {
+      "bytes": 41,
+      "sha256": "1af2ae98752570d696c1f608dba044fa749f00cb5969360ac99711db3b4ad0a4"
+    },
+    "x64-mmx-alu.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-mmx-alu.stdout": {
+      "bytes": 181,
+      "sha256": "1901b99e059dd4abcea971673303304c87ad4834da32f7d00310940b6b55873e"
+    },
+    "x64-mmx-compare-pack-default.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-mmx-compare-pack-default.stdout": {
+      "bytes": 57,
+      "sha256": "834691ae8bff783373723e13fa7de57da125a55307c9a09f6d3937beb1a94a43"
+    },
+    "x64-mmx-compare-pack.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-mmx-compare-pack.stdout": {
+      "bytes": 293,
+      "sha256": "243ab8d19bd526f1d2956dc2a757010de7f401806f9a93e54660f1457b6c5e82"
+    },
+    "x64-stock-isa-gate-diagnostic.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-stock-isa-gate-diagnostic.stdout": {
+      "bytes": 284,
+      "sha256": "f13e5b0762de2a38a47d8cffe0efe41929cae7b05519ef23e45058a3a80e02ce"
+    },
+    "x64-stock-isa-gate.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-stock-isa-gate.stdout": {
+      "bytes": 284,
+      "sha256": "f13e5b0762de2a38a47d8cffe0efe41929cae7b05519ef23e45058a3a80e02ce"
+    },
+    "x64-system-cpuid.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-system-cpuid.stdout": {
+      "bytes": 206,
+      "sha256": "4f0829a383f2b07d9a05f3426bb47a674420d06d88cb90271bb74574116ae789"
+    },
+    "x64-system-mmx-transfer-default.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-system-mmx-transfer-default.stdout": {
+      "bytes": 48,
+      "sha256": "2f81356ee1d7921aa627b6bb106b021b1d93a95a0aee8589bda7f64a00823c5a"
+    },
+    "x64-system-mmx-transfer.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-system-mmx-transfer.stdout": {
+      "bytes": 102,
+      "sha256": "7364e1d88c6adb352a113cdb024292176da0127c6570a470c232c203a3c3af45"
+    },
+    "x64-system-sse-move.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-system-sse-move.stdout": {
+      "bytes": 112,
+      "sha256": "f1d93dddb99d9ea3885111a3b8130786973b2399f11a860efb6a6ea85c83a7c2"
+    },
+    "x64-x87-memory-default.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-x87-memory-default.stdout": {
+      "bytes": 68,
+      "sha256": "c65d309b8f6b02ba01dffd868e92bf00b405c67dfb6d89bcaad56ee9b5ce3a9b"
+    },
+    "x64-x87-memory-native-oracle.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-x87-memory-native-oracle.stdout": {
+      "bytes": 356,
+      "sha256": "28c9d491dc65df8df3dd22e11b4ac3bd723e114b9eb03ae68b7d8f62e63d18de"
+    },
+    "x64-x87-memory.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-x87-memory.stdout": {
+      "bytes": 198,
+      "sha256": "5db61a7674011d94b4c1b47fc00c0de1805b9f7aa52d5c2c5fc1b7b4edd5317c"
+    }
+  }
+}

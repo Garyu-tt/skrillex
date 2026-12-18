@@ -1,0 +1,9 @@
+{
+  "schema": "mmx-shift-launch-intent-v1",
+  "command": "wsl.exe -d Ubuntu -- python3 -B /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/driver.py",
+  "candidate_commit": "9a09d1d8d16ff7a30b3bb8964fd94b97899795e4",
+  "archive_sha256": "0f55bb428c11fc34ec086c9d32e96b3e7ca7e809f610a518aac55367f76714f3",
+  "driver_sha256": "3eed2836b21f7ca5002a7222f1124fcf93b500ab078e2aa31938e16b2bc5770e",
+  "issued_utc": "2026-12-18T19:04:33.236071+00:00",
+  "physical_execution": false
+}

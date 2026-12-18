@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/tmp/mmx-shift-evidence-negative-l1qm77fh/docs/evidence/p1-mmx-shift-multiply-20261218/verify.py", line 286, in <module>
+    main()
+  File "/tmp/mmx-shift-evidence-negative-l1qm77fh/docs/evidence/p1-mmx-shift-multiply-20261218/verify.py", line 164, in main
+    corpus("host/" + name + ".stdout", True)
+  File "/tmp/mmx-shift-evidence-negative-l1qm77fh/docs/evidence/p1-mmx-shift-multiply-20261218/verify.py", line 96, in corpus
+    require(text(name).splitlines() == expected, "corpus semantics: " + name)
+  File "/tmp/mmx-shift-evidence-negative-l1qm77fh/docs/evidence/p1-mmx-shift-multiply-20261218/verify.py", line 25, in require
+    raise ValueError("MMX shift/multiply evidence: " + message)
+ValueError: MMX shift/multiply evidence: corpus semantics: host/expanded-matrix.stdout

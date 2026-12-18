@@ -146,3 +146,23 @@ SoftFloat foundation PR #1710 supplies an independently qualified arithmetic
 component; guest decoder/executor integration is separate work. Neither
 these component passes nor host arithmetic concurrency proves guest SMP,
 KDE, guest rendering or hardware acceleration.
+
+
+## x87 memory and ext80 numerical integration
+
+The common source freeze `70cb5965c95a6f33d4edbbf56d109192071c1206` (tree `8cd68076bf17fe7a88c078f08379fe80d17ad92e`) combines the separately qualified x87 memory-value handler and portable ext80 numerical library. The memory handler was transplanted with the existing MMX headers and Makefile targets retained. The numerical library integrated without a production conflict. Its API remains independent of guest instruction mutation.
+
+[Extension 05](evidence/p1-cpu-integration-20261218/extension-05/manifest.json) seals 23 successful root integration commands, their raw output, all current source hashes, and the proposed combined CI workflow. Native AMD64 passed 8,960 value comparisons, 1,049 guest transaction/control cases, 188 native fault-profile cases, and the ext80 995,712-case numerical corpus. Prior MMX transfer/ALU/compare, FX, CX8, CPUID, stock ISA gate and full SSE regressions also passed. A separate build with the masked-SSE backend enabled passed both the x87 memory corpus and the existing full SSE fixture. The original component packets retain their AArch64 and independent-review evidence; these root commands themselves ran on AMD64.
+
+The initial attempt to invoke the ext80 evidence verifier used a nonexistent path and returned exit 2. That command and its stderr are retained; the corrected `tools/verify_x87_softfloat_evidence.py` passed under optimized Python. The 323-artifact memory packet and 201-artifact numerical packet remain unchanged. The memory fault oracle keeps measured AMD and Intel profiles separate, including Intel's observed empty-stack and partial-store cases.
+
+CI now adds x87 memory/default tests on both native runner architectures, checks the sealed historical packet, requires the generated AArch64 result, and runs the actual x86 fault-profile oracle only on AMD64. The ext80 numerical library has its own native AMD64/ARM UBSan workflow. No FPU feature bit was promoted: guest arithmetic, exception prioritization and the remaining x87 instruction families are still under development. The stock kernel's honest-profile FPU refusal remains the observed boot gate.
+
+
+## MMX shifts and multiplication integration
+
+The next source freeze `2e8ac8a71db65d11322f678c3b2d0e849c480e74` (tree `fc41b175393253d3d6d74dc5c0ee7634b679e27d`) adds the qualified `9a09d1d` implementation and `1feba46` evidence as `782036e` and `2e8ac8a`. The two CI lists and the independent ext80/shift Makefile blocks were combined. No numerical or guest execution conflict required an implementation change.
+
+[Extension 06](evidence/p1-cpu-integration-20261218/extension-06/manifest.json) records 21 successful root commands. Both diagnostic macro configurations passed 1,912,320 native AMD64 numerical cases, 49,042 guest controls, the 308 memory-footprint probes and 128 immediate REX controls. The default-disabled target, original full SSE fixture, x87 memory corpus, MMX ALU and compare/pack/unpack suites also passed. The original component's 155-artifact packet still contains independent review, AMD and Intel comparisons, AArch64 reference/generated-native execution, sanitizer results and unchanged default objects.
+
+An independent enum measurement compiled both the pre-integration header and the current header under default, diagnostic and combined masked-SSE profiles. All existing 60, 141 and 144 values respectively remain equal; the immediate-shift opcode is appended only in diagnostic profiles. CI requires the new native AArch64 markers for both profiles. These are arithmetic and component-integration results: CPUID.MMX remains clear until address-size, segmentation, alignment and invalid-prefix behavior are qualified. The separately developing LOCK correction is not part of this source freeze.

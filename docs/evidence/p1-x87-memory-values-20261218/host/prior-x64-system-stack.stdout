@@ -1,0 +1,13 @@
+AMD64 REP RET witness, count/flags preservation and precise stack faults: PASS (USIR)
+AMD64 system -> USIR -> stack transfers, MOVS and precise faults: PASS
+AMD64 system -> USIR -> POPFQ privilege and register JMP: PASS
+AMD64 system -> USIR -> indirect memory JMP and precise faults: PASS
+AMD64 system -> USIR -> indirect CALL, restart and deferred fetch: PASS
+AMD64 system -> USIR -> LEAVE widths and precise stack faults: PASS
+AMD64 system -> USIR -> PUSHFQ/PUSHF flags and precise stack faults: PASS
+AMD64 system -> USIR -> signed dword division and precise divide error: PASS
+AMD64 system -> USIR -> unsigned qword division and precise divide error: PASS
+AMD64 qword MUL/IMUL full products, source aliases and flags: PASS
+AMD64 system -> USIR -> unsigned dword division and precise divide error: PASS
+AMD64 signed memory dword IDIV with precise read and divide faults: PASS
+AMD64 system -> USIR -> STOS widths, restart and work quantum: PASS

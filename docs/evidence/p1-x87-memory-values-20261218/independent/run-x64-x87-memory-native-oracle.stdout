@@ -1,0 +1,2 @@
+native x87 oracle vendor=AuthenticAMD signature=00a10f11 cpuid7_ebx=f1bf07ab FDP_EXCPTN_ONLY=0 ZERO_FCS_FDS=0
+native x87 fault oracle PASS cases=164; full-span #PF precedes stack; pending #MF precedes operands; RSP/RBP=#SS, R12/R13=#GP

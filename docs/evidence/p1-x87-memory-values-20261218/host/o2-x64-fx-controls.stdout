@@ -1,0 +1,1 @@
+FX controls: legacy/wide restore, opaque x87/FTW/TOP, FCW/FSW, all REX, MXCSR, transactions and faults PASS (USIR)

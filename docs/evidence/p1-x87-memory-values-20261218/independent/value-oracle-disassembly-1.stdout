@@ -1,0 +1,30 @@
+
+/workspace/scratch/2c4a84bc3181/x87-memory-independent-review-01/build/x64-x87-memory:     file format elf64-x86-64
+
+
+Disassembly of section .init:
+
+Disassembly of section .plt:
+
+Disassembly of section .plt.got:
+
+Disassembly of section .text:
+
+00000000000021db <native_compare.cold>:
+    21db:	48 8d 0d 6e 88 05 00 	lea    0x5886e(%rip),%rcx        # 5aa50 <__PRETTY_FUNCTION__.9>
+    21e2:	ba 49 00 00 00       	mov    $0x49,%edx
+    21e7:	48 8d 35 ca 95 05 00 	lea    0x595ca(%rip),%rsi        # 5b7b8 <physical_movd+0x260>
+    21ee:	48 8d 3d bb 96 05 00 	lea    0x596bb(%rip),%rdi        # 5b8b0 <physical_movd+0x358>
+    21f5:	e8 66 fe ff ff       	call   2060 <__assert_fail@plt>
+    21fa:	48 8d 0d 4f 88 05 00 	lea    0x5884f(%rip),%rcx        # 5aa50 <__PRETTY_FUNCTION__.9>
+    2201:	ba 45 00 00 00       	mov    $0x45,%edx
+    2206:	48 8d 35 ab 95 05 00 	lea    0x595ab(%rip),%rsi        # 5b7b8 <physical_movd+0x260>
+    220d:	48 8d 3d cc 95 05 00 	lea    0x595cc(%rip),%rdi        # 5b7e0 <physical_movd+0x288>
+    2214:	e8 47 fe ff ff       	call   2060 <__assert_fail@plt>
+    2219:	48 8d 0d 30 88 05 00 	lea    0x58830(%rip),%rcx        # 5aa50 <__PRETTY_FUNCTION__.9>
+    2220:	ba 48 00 00 00       	mov    $0x48,%edx
+    2225:	48 8d 35 8c 95 05 00 	lea    0x5958c(%rip),%rsi        # 5b7b8 <physical_movd+0x260>
+    222c:	48 8d 3d 35 96 05 00 	lea    0x59635(%rip),%rdi        # 5b868 <physical_movd+0x310>
+    2233:	e8 28 fe ff ff       	call   2060 <__assert_fail@plt>
+
+Disassembly of section .fini:

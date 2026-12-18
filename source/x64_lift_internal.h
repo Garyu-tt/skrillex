@@ -158,6 +158,7 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_SSE_FLOAT_MEMORY,
     SKR_X64_SYSTEM_SSE_FLOAT_LOCK_UD,
 #endif
+    SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE,
 #endif
 } SkrX64SystemOpcode;
 

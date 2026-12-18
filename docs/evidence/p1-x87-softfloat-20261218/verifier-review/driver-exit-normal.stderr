@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/tmp/ext80-independent-verifier-7kgtljuf/tools/verify_x87_softfloat_evidence.py", line 298, in <module>
+    main()
+  File "/tmp/ext80-independent-verifier-7kgtljuf/tools/verify_x87_softfloat_evidence.py", line 248, in main
+    require(driver["candidate_commit"] == COMMIT and driver["archive_sha256"] == PAYLOAD and
+  File "/tmp/ext80-independent-verifier-7kgtljuf/tools/verify_x87_softfloat_evidence.py", line 27, in require
+    raise ValueError(f"ext80 evidence: {detail}")
+ValueError: ext80 evidence: driver outcome

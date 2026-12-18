@@ -290,15 +290,29 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                 return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_FNSTSW_AX, .length = position};
         }
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        if (primary == 0xdb && (modrm >> 6) != 3u && !operand16 && !address32 &&
+            ((modrm & 0x38u) == 0x28u || (modrm & 0x38u) == 0x38u)) {
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+                goto incomplete;
+            decoded.opcode = (modrm & 0x38u) == 0x28u ? SKR_X64_SYSTEM_FLD_REAL_MEMORY :
+                                                       SKR_X64_SYSTEM_FSTP_REAL_MEMORY;
+            decoded.width = 10;
+            decoded.source_segment = source_segment;
+            decoded.immediate = UINT64_C(0x300) | modrm;
+            decoded.length = position;
+            return decoded;
+        }
         if ((primary == 0xd9 || primary == 0xdd) && (modrm >> 6) != 3u &&
             ((modrm & 0x38u) == 0 || (modrm & 0x38u) == 0x10u || (modrm & 0x38u) == 0x18u) &&
-            !operand16 && !address32 && source_segment == SKR_X64_ADDRESS_FLAT) {
+            !operand16 && !address32 &&
+            ((modrm & 0x38u) == 0 || source_segment == SKR_X64_ADDRESS_FLAT)) {
             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
                 goto incomplete;
             decoded.opcode = (modrm & 0x38u) == 0 ? SKR_X64_SYSTEM_FLD_REAL_MEMORY :
                              (modrm & 0x38u) == 0x10u ? SKR_X64_SYSTEM_FST_REAL_MEMORY :
                                                         SKR_X64_SYSTEM_FSTP_REAL_MEMORY;
             decoded.width = primary == 0xd9 ? 4 : 8;
+            decoded.source_segment = source_segment;
             decoded.immediate = ((primary & 7u) << 8) | modrm;
             decoded.length = position;
             return decoded;
@@ -381,7 +395,29 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (primary == 0x0f && !operand16 && !repeat) {
         if (position == size) goto incomplete;
         const unsigned mmx = code[position];
+        if (mmx >= 0x71 && mmx <= 0x73) {
+            ++position;
+            if (position == size) goto incomplete;
+            const unsigned modrm = code[position++];
+            const unsigned group = (modrm >> 3) & 7u;
+            if ((modrm >> 6) != 3u || source_segment != SKR_X64_ADDRESS_FLAT ||
+                (group != 2u && group != 4u && group != 6u) ||
+                (mmx == 0x73 && group == 4u)) return decoded;
+            if (position == size) goto incomplete;
+            /* Immediate shifts use ModRM.r/m as the physical MMX destination;
+             * neither REX.B nor REX.R extends this bank or the group field. */
+            const unsigned operation = (group == 2u ? 0xd0u : group == 4u ? 0xe0u : 0xf0u)
+                                       + mmx - 0x70u;
+            decoded.register_index = modrm & 7u;
+            decoded.immediate = ((uint64_t)operation << 8) | code[position++];
+            decoded.width = 8;
+            decoded.opcode = SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE;
+            decoded.length = position;
+            return decoded;
+        }
         if ((mmx >= 0x60 && mmx <= 0x6b) || (mmx >= 0x74 && mmx <= 0x76) ||
+            (mmx >= 0xd1 && mmx <= 0xd3) || mmx == 0xe1 || mmx == 0xe2 ||
+            (mmx >= 0xf1 && mmx <= 0xf3) || mmx == 0xd5 || mmx == 0xe5 || mmx == 0xf5 ||
             mmx == 0xfc || mmx == 0xfd || mmx == 0xfe ||
             mmx == 0xf8 || mmx == 0xf9 || mmx == 0xfa ||
             mmx == 0xec || mmx == 0xed || mmx == 0xe8 || mmx == 0xe9 ||

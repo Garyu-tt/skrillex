@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/tmp/ext80-independent-verifier-final-3mhobm09/tools/verify_x87_softfloat_evidence.py", line 298, in <module>
+    main()
+  File "/tmp/ext80-independent-verifier-final-3mhobm09/tools/verify_x87_softfloat_evidence.py", line 245, in main
+    require(prepared == dict(archive_sha256=PAYLOAD, candidate_commit=COMMIT, candidate_tree=TREE,
+  File "/tmp/ext80-independent-verifier-final-3mhobm09/tools/verify_x87_softfloat_evidence.py", line 27, in require
+    raise ValueError(f"ext80 evidence: {detail}")
+ValueError: ext80 evidence: ARM extraction identity

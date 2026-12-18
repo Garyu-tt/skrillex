@@ -1,0 +1,60 @@
+{
+  "immediate-assembly.stdout": {
+    "native_paths": 2048,
+    "fxsave_instructions": 4096,
+    "fxrstor_instructions": 2048,
+    "saved_range": [
+      32,
+      544
+    ],
+    "image_range": [
+      544,
+      1056
+    ],
+    "operand_offsets": [
+      8
+    ],
+    "result_offset": 24,
+    "stack_frame": 1064,
+    "overlap": false
+  },
+  "ordinary-assembly.stdout": {
+    "native_paths": 11,
+    "fxsave_instructions": 22,
+    "fxrstor_instructions": 11,
+    "saved_range": [
+      32,
+      544
+    ],
+    "image_range": [
+      544,
+      1056
+    ],
+    "operand_offsets": [
+      0,
+      8
+    ],
+    "result_offset": 24,
+    "stack_frame": 1064,
+    "overlap": false
+  },
+  "rex-assembly.stdout": {
+    "native_paths": 128,
+    "fxsave_instructions": 256,
+    "fxrstor_instructions": 128,
+    "saved_range": [
+      32,
+      544
+    ],
+    "image_range": [
+      544,
+      1056
+    ],
+    "operand_offsets": [
+      24
+    ],
+    "result_offset": 16,
+    "stack_frame": 1064,
+    "overlap": false
+  }
+}
