@@ -315,6 +315,34 @@ static void discovery_bitmap_boundaries(void) {
     }
 }
 
+/* Exercise every selector, including the reserved high subselector range.
+ * Invalid axes must not expose even nonzero backing data. */
+static void discovery_absolute_axes(void) {
+    Fixture f; init(&f);
+    for (unsigned parity = 0; parity < 2; ++parity) {
+        SkrVirtioInputInfo info = f.input.info;
+        info.abs_valid = parity ? UINT64_C(0xaaaaaaaaaaaaaaaa) : UINT64_C(0x5555555555555555);
+        for (unsigned axis = 0; axis < SKR_VIRTIO_INPUT_ABS_AXES; ++axis)
+            info.abs[axis] = (SkrVirtioInputAbsInfo){
+                INT32_MIN + (int32_t)axis, INT32_MAX - (int32_t)axis,
+                (int32_t)axis + 1, (int32_t)axis + 65, (int32_t)axis + 129};
+        assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){&f, feedback}));
+        for (unsigned axis = 0; axis < 256; ++axis) {
+            int valid = axis < SKR_VIRTIO_INPUT_ABS_AXES && (axis % 2 == parity);
+            assert(select_config(&f, SKR_VIRTIO_INPUT_CFG_ABS_INFO, axis) == (valid ? 20u : 0u));
+            if (valid) {
+                assert(read_value(&f, MMIO_BASE + 0x108, 4) == UINT32_C(0x80000000) + axis);
+                assert(read_value(&f, MMIO_BASE + 0x10c, 4) == UINT32_C(0x7fffffff) - axis);
+                assert(read_value(&f, MMIO_BASE + 0x110, 4) == axis + 1);
+                assert(read_value(&f, MMIO_BASE + 0x114, 4) == axis + 65);
+                assert(read_value(&f, MMIO_BASE + 0x118, 4) == axis + 129);
+            }
+            for (unsigned byte = valid ? 20u : 0u; byte < SKR_VIRTIO_INPUT_DATA_BYTES; ++byte)
+                assert(read_value(&f, MMIO_BASE + 0x108 + byte, 1) == 0);
+        }
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -755,6 +783,7 @@ int main(void) {
     discovery_utf8();
     discovery_utf8_boundaries();
     discovery_bitmap_boundaries();
+    discovery_absolute_axes();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
