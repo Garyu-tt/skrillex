@@ -3579,7 +3579,8 @@ static void verify_invalid_controls(SkrX64RunMode mode) {
     state.rip = CODE_VA + EFER_WRITE;
     set_efer_operand(&state, SKR_X64_EFER_LMA); /* A rejected LME change leaves SCE and NXE set. */
     SkrX64SystemState before = state;
-    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_SYSCALL_FAULT);
+    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(result.interrupt_vector == 13);
     assert(!result.instructions && result.syscall_status == SKR_X64_SYSCALL_INVALID_VALUE);
     assert(state.rip == before.rip && state.rflags == before.rflags && state.cr2 == before.cr2);
     assert(state.syscall.sce && state.nx_enabled && state.write_protect);
@@ -3595,7 +3596,8 @@ static void verify_invalid_controls(SkrX64RunMode mode) {
     state.rip = CODE_VA + EFER_WRITE;
     set_efer_operand(&state, EFER_BASE | SKR_X64_EFER_NXE);
     before = state;
-    assert(run(&fixture, &no_nx, &state, 1, mode, &result) == SKR_X64_RUN_SYSCALL_FAULT);
+    assert(run(&fixture, &no_nx, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(result.interrupt_vector == 13);
     assert(!result.instructions && result.syscall_status == SKR_X64_SYSCALL_INVALID_VALUE);
     assert(state.rip == before.rip && state.rflags == before.rflags && state.cr2 == before.cr2);
     assert(state.syscall.sce && !state.nx_enabled && !state.write_protect);

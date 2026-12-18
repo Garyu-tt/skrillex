@@ -1,0 +1,2 @@
+collisions-0-r2: tests/x64_native_fixed_cache_collisions.c:81: workload: Assertion `skr_x64_run_system(&reference.machine, &reference.config, &ref_system, CODE_VA, 2 * PAGE, &ref_state, budget, SKR_X64_RUN_REFERENCE, &ref_result) == SKR_X64_RUN_BUDGET_EXHAUSTED' failed.
+qemu: uncaught target signal 6 (Aborted) - core dumped

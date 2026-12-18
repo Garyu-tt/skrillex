@@ -1,0 +1,129 @@
+{
+  "schema": "skrillex-hosted-amd64v1-probe-v1",
+  "plan_sha256": "02bb9e42bc342ea045d26f19b79c2ca05cbb49cffcef6f264a5fee05ce6084b8",
+  "local_commit": "ac46e6b8d5fc53f8a8259d043169215e8c734baa",
+  "remote_commit": "07c39e229ec316a8c021db58007a227c9a9bd770",
+  "source_tree": "c7458150e32ff8eb13bd6b9efa51e1c64331ceb2",
+  "binary_sha256": "5ec0fb3f0b2aaba7787b945becf3981f2ceb226f1fd50756104102b3fa782228",
+  "experimental_cpuid": true,
+  "physical_execution": false,
+  "full_kde_acceptance": false,
+  "guest_commands_sent": 0,
+  "original_kernel_and_rootfs": true,
+  "initrd_container_transformed": true,
+  "start_utc": "2026-12-18T20:09:08Z",
+  "end_utc": "2026-12-18T20:50:37Z",
+  "elapsed_seconds": 2488.9017038252205,
+  "exit_code": -15,
+  "stop_reason": "observed-terminal-guest-fault",
+  "observed_markers": {
+    "init": {
+      "utc": "2026-12-18T20:50:35Z",
+      "serial_bytes": 25401
+    }
+  },
+  "source_disk_final_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "source_disk_unchanged": true,
+  "compressed_base_final_sha256": "91d4da61021610118583bac9bd1509312ca8f84ee63f12e548abfc27f8467d5f",
+  "compressed_base_unchanged": true,
+  "vm_directory": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-amd64v1-ac46e6b-01",
+  "terminal": [
+    "Run /init as init process",
+    "/lib/x86_64-linux-gnu/libc.so.6: CPU ISA level is lower than required",
+    "Kernel panic - not syncing: Attempted to kill init! exitcode=0x00007f00"
+  ],
+  "artifact_hashes": {
+    "result.json": "89154868ca673cde2e938ec9e40c0a5208dfc3b85d1ec7d5e4722456199819ff",
+    "serial.log": "0561fd2c0ca91ee17e0f4abb59dc4bd38e90cbe309b1d9f1a5148ea817329c81",
+    "runner.log": "049832cef922292919a2160c4c8e4b24eaab3a27271c04257a007349e18206f6"
+  },
+  "exact_elf_notes": [
+    {
+      "kind": "original_initrd_loader",
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/ubuntu-fault-01/initrd/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "bytes": 236616,
+      "sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+      "identity_unchanged": true,
+      "properties": [
+        {
+          "type": "0xc0000002",
+          "uint32": 3
+        }
+      ]
+    },
+    {
+      "kind": "original_initrd_libc",
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/ubuntu-fault-01/initrd/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "bytes": 2125328,
+      "sha256": "8db37cf3f2169f59a0f07ef1fea308c35656668c64c8ff294e1860f4121eb161",
+      "identity_unchanged": true,
+      "properties": [
+        {
+          "type": "0xc0000002",
+          "uint32": 3
+        },
+        {
+          "type": "0xc0008002",
+          "uint32": 1
+        }
+      ]
+    },
+    {
+      "kind": "audit_rootfs_loader",
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-graphics-audit-01/extracted/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "bytes": 236616,
+      "sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+      "identity_unchanged": true,
+      "properties": [
+        {
+          "type": "0xc0000002",
+          "uint32": 3
+        }
+      ]
+    },
+    {
+      "kind": "audit_rootfs_libc",
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-graphics-audit-01/extracted/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "bytes": 2125328,
+      "sha256": "8db37cf3f2169f59a0f07ef1fea308c35656668c64c8ff294e1860f4121eb161",
+      "identity_unchanged": true,
+      "properties": [
+        {
+          "type": "0xc0000002",
+          "uint32": 3
+        },
+        {
+          "type": "0xc0008002",
+          "uint32": 1
+        }
+      ]
+    },
+    {
+      "kind": "runner",
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-amd64v1-ac46e6b-01/runtime/bin/ld16-amd64v1-probe",
+      "bytes": 463448,
+      "sha256": "5ec0fb3f0b2aaba7787b945becf3981f2ceb226f1fd50756104102b3fa782228",
+      "identity_unchanged": true,
+      "properties": [
+        {
+          "type": "0xc0008002",
+          "uint32": 1
+        }
+      ]
+    }
+  ],
+  "capture_events": [
+    "{\"event\":\"open\",\"software_control\":true,\"physical_output\":false,\"display\":[1280,720],\"archive_first_frames\":16,\"latest_after_limit\":true}",
+    "{\"event\":\"reset\",\"all_resource_use_stopped\":true}"
+  ],
+  "last_runner_progress_sample": {
+    "retired": 2139100453,
+    "calls": 265841,
+    "rip": "ffffffff821eec21",
+    "symbol": "clear_page_orig+0x21",
+    "exact_final_count": false
+  },
+  "compiled_cpuid_leaf1_edx": "0780a171",
+  "cpuid_disassembly": "Local identical-SHA runner: skr_x64_cpuid+0x4d, mov $0x0780a171,%r8d; all seven baseline bits present.",
+  "remaining_diagnosis": "Original classifier fixture seeds active/usable features from raw CPUID and does not execute full glibc CPU initialization. Parent owns vendor/usable-path analysis; no correction or restart yet."
+}

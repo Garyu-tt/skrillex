@@ -210,8 +210,17 @@ static void verify_leaf(Fixture *fixture, const SkrX64MmuConfig *paging, unsigne
 
 static void verify_cpuid_leaves(Fixture *fixture, unsigned cpl, SkrX64RunMode mode) {
     const Query queries[] = {
+#ifdef SKR_DIAGNOSTIC_PROBE_AMD64_V1
+        {0, UINT32_MAX, 7, UINT32_C(0x756e6547), UINT32_C(0x6c65746e), UINT32_C(0x49656e69)},
+        {1, 17, UINT32_C(0x600), 0, 0, UINT32_C(0x0780a171)},
+#else
         {0, UINT32_MAX, 7, UINT32_C(0x69726b53), UINT32_C(0x21555043), UINT32_C(0x78656c6c)},
+#if defined(SKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87) && defined(SKR_DIAGNOSTIC_TRACK_OS_XMM)
+        {1, 17, UINT32_C(0x600), 0, 0, UINT32_C(0xa171)},
+#else
         {1, 17, UINT32_C(0x600), 0, 0, CPUID_TSC | CPUID_MSR | CPUID_PAE | CPUID_CX8 | CPUID_PGE | CPUID_CMOV},
+#endif
+#endif
         {.leaf = 2},
         {.leaf = 7},
         {.leaf = 7, .subleaf = UINT32_MAX},
@@ -241,17 +250,27 @@ static void verify_cpuid_leaves(Fixture *fixture, unsigned cpl, SkrX64RunMode mo
 }
 
 static void verify_feature_branch(Fixture *fixture, unsigned cpl, SkrX64RunMode mode) {
-    const uint32_t features[] = {CPUID_MSR, UINT32_C(1) << 26}; /* MSR and absent SSE2. */
+    const uint32_t features[] = {CPUID_MSR, UINT32_C(1) << 26}; /* MSR and profile-dependent SSE2. */
+#ifdef SKR_DIAGNOSTIC_PROBE_AMD64_V1
+    const uint64_t expected[] = {PRESENT_MARK, PRESENT_MARK};
+    const uint64_t masked[] = {CPUID_MSR, UINT32_C(1) << 26};
+#else
     const uint64_t expected[] = {PRESENT_MARK, MISSING_MARK};
+    const uint64_t masked[] = {CPUID_MSR, 0};
+#endif
     for (size_t choice = 0; choice < sizeof features / sizeof features[0]; ++choice) {
         SkrX64SystemState state = initial_state(cpl, BRANCH_OFFSET);
         state.registers[0] = HIGH_REGISTER | 1;
         state.registers[6] = HIGH_REGISTER | features[choice];
         SkrX64RunResult result;
-        assert(run(fixture, &full_paging, &state, 8, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
-        assert(state.rip == CODE_VA + BRANCH_END && result.stop_opcode == 0xcc);
+        /* Stop before INT3, whose architectural delivery is enabled by the
+         * diagnostic CPU. The feature branch itself is the observation. */
+        const size_t budget = masked[choice] ? 4 : 5;
+        assert(run(fixture, &full_paging, &state, budget, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(state.rip == CODE_VA + BRANCH_END && result.instructions == budget);
+        assert(!result.exception_entries && !result.interrupt_entries);
         assert(state.registers[8] == expected[choice]);
-        assert(state.registers[2] == (choice ? 0u : CPUID_MSR));
+        assert(state.registers[2] == masked[choice]);
         if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
     }
 }
@@ -360,7 +379,8 @@ static void verify_tsc(Fixture *fixture, SkrX64RunMode mode) {
         const uint64_t written = UINT64_C(0x12345678fffffffe);
         SkrX64RunResult result;
         if (cpl) {
-            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(result.interrupt_vector == 13);
             assert(!result.instructions && !state.tsc);
         } else {
             assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
@@ -368,7 +388,8 @@ static void verify_tsc(Fixture *fixture, SkrX64RunMode mode) {
         }
         state.rip = CODE_VA + TSC_READ_MSR;
         if (cpl) {
-            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(result.interrupt_vector == 13);
             assert(!result.instructions && !state.tsc);
         } else {
             assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
@@ -394,8 +415,9 @@ static void verify_implicit_prefixes(Fixture *fixture, SkrX64RunMode mode) {
             SkrX64SystemState baseline = initial;
             SkrX64RunResult reference;
             SkrX64RunStatus status = run(fixture, &full_paging, &baseline, 1, mode, &reference);
-            assert(status == ((cpl && op >= 2) ? SKR_X64_RUN_PRIVILEGE_FAULT :
+            assert(status == ((cpl && op >= 2) ? SKR_X64_RUN_INTERRUPT_FAULT :
                                                    SKR_X64_RUN_BUDGET_EXHAUSTED));
+            if (cpl && op >= 2) assert(reference.interrupt_vector == 13);
             for (unsigned ov = 0; ov <= 1; ++ov) {
                 for (unsigned rex = 0x3f; rex <= 0x4f; ++rex) {
                     size_t n = 0;
@@ -406,6 +428,7 @@ static void verify_implicit_prefixes(Fixture *fixture, SkrX64RunMode mode) {
                     SkrX64SystemState state = initial;
                     SkrX64RunResult actual;
                     assert(run(fixture, &full_paging, &state, 1, mode, &actual) == status);
+                    if (cpl && op >= 2) assert(actual.interrupt_vector == 13);
                     assert(actual.instructions == reference.instructions);
                     assert(state.rip == baseline.rip + (reference.instructions ? n : 0));
                     assert(state.tsc == baseline.tsc);

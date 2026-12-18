@@ -1,0 +1,3 @@
+128 paired user/kernel SYSCALL and SYSRETQ round trips, budget and NX: PASS
+MSR #GP(0): 84 atomic refusals, 7 CPL0/CPL3 frame/IRET recoveries, widths and bounded nesting: PASS
+AMD64 system -> USIR -> guest WRMSR, SYSCALL and SYSRETQ: PASS

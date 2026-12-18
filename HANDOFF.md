@@ -1,3 +1,23 @@
+## Current physical state — S32 STOPPED, S33 preparation
+
+S32 ended2026-12-18T20:53:18Z, raw143, after identity-checked SIGTERM of
+runner18197/start7821507. This was an intentional stop before /init because
+the independent stock hosted probe reproduced glibc rejection from the same
+unknown CPUID vendor. It is not a physical observation of that later rejection.
+S32originalroot/base/kernel/initrd remain unchanged; full sample and COW are
+being sealed and copied to the laptop. First export attempt was invalid20-byte
+gzip because this BusyBox tar lacks-T; preserve failedexport-final-01. Second
+export uses explicit filenames underexport-final-02/port26368, TTL900.
+Root sole USBoperator; last queued command0071. No guest currently running.
+
+The original-byte loader witness reproduces unknown-vendor skip ofCPUID1:
+raw/usable stayzero andISA0. Experimental GenuineIntelvirtualCPU fix542bfa2
+passes the same originalbytes with unchanged0780a171 mask andISA1. Default
+CPUID .text remains byte-identical. Full initializer witness integrated51fe776;
+new native build must run its AArch64 gate. Intelkernelpaths require0x8b revision0
+and architectural#GP for unsupportedMSR probes; repo_state owns these fixes.
+No whole-guest restart until these controls and sealed new runtime are ready.
+
 ## Active S32 and next candidate — 2026-12-18 20:44 UTC
 
 Physical S32 remains the frozen runtime remote9ace70f9 / tree489fbd9d,

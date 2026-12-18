@@ -1,0 +1,14 @@
+[
+  {
+    "name": "x64-stock-cpu-init",
+    "exit_code": 0,
+    "output": "x64-stock-cpu-init.final.log",
+    "binary_sha256": "e5b9e8dc8f7cf0a48164ce714b7bcee31c14437a355e37337d501efb52331ed2"
+  },
+  {
+    "name": "x64-stock-cpu-init-probe",
+    "exit_code": 0,
+    "output": "x64-stock-cpu-init-probe.final.log",
+    "binary_sha256": "2ccb1c17036b10732036af3328722bded06c59518209a33e0158eb49487aff1f"
+  }
+]

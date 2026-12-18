@@ -107,6 +107,7 @@ static void verify_cpu(const SkrX64SystemState *before, const SkrX64SystemState 
                         const SkrX64RunResult *result, int success, int write,
                         uint64_t value) {
     assert(result->instructions == (size_t)success);
+    if (!success) assert(result->interrupt_vector == 13);
     assert(after->rip == before->rip + 2 * success && result->guest_pc == after->rip);
     assert(after->tsc == before->tsc + success);
     assert(after->rflags == before->rflags && after->defined_flags == before->defined_flags);
@@ -138,7 +139,7 @@ static void write_base(Fixture *fixture, uint64_t value, int accept, SkrX64RunMo
     memcpy(device_before, &fixture->lapic, sizeof device_before);
     SkrX64RunResult result;
     assert(run_msr(fixture, &fixture->lapic, NULL, &full_paging, &state, 1, mode,
-                   &result) == (accept ? SKR_X64_RUN_BUDGET_EXHAUSTED : SKR_X64_RUN_SYSCALL_FAULT));
+                   &result) == (accept ? SKR_X64_RUN_BUDGET_EXHAUSTED : SKR_X64_RUN_INTERRUPT_FAULT));
     assert(result.syscall_status == (accept ? SKR_X64_SYSCALL_OK : SKR_X64_SYSCALL_INVALID_VALUE));
     verify_cpu(&before, &state, &result, accept, 1, value);
     if (!accept) assert(!memcmp(device_before, &fixture->lapic, sizeof device_before));
@@ -182,7 +183,7 @@ static void verify_boundaries(SkrX64RunMode mode) {
         memcpy(device_before, &fixture.lapic, sizeof device_before);
         SkrX64RunResult result;
         assert(run_msr(&fixture, &fixture.lapic, NULL, &full_paging, &state, write,
-                       mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+                       mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
         verify_cpu(&before, &state, &result, 0, write, 0);
         assert(!memcmp(device_before, &fixture.lapic, sizeof device_before));
     }
@@ -199,7 +200,7 @@ static void verify_boundaries(SkrX64RunMode mode) {
             const SkrX64SystemState before = state;
             SkrX64RunResult result;
             assert(run_msr(&fixture, absent[owner], &source, &full_paging, &state,
-                           write, mode, &result) == SKR_X64_RUN_SYSCALL_FAULT);
+                           write, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
             assert(result.syscall_status == SKR_X64_SYSCALL_UNKNOWN_MSR);
             verify_cpu(&before, &state, &result, 0, write, 0);
             assert(!unmapped.mapped);
@@ -212,7 +213,7 @@ static void verify_boundaries(SkrX64RunMode mode) {
             const SkrX64SystemState before = state;
             SkrX64RunResult result;
             assert(run_msr(&fixture, &fixture.lapic, NULL, &full_paging, &state,
-                           write, mode, &result) == SKR_X64_RUN_SYSCALL_FAULT);
+                           write, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
             assert(result.syscall_status == SKR_X64_SYSCALL_UNKNOWN_MSR);
             verify_cpu(&before, &state, &result, 0, write, 0);
         }
@@ -228,7 +229,7 @@ static void verify_boundaries(SkrX64RunMode mode) {
         const SkrX64SystemState before = state;
         SkrX64RunResult result;
         assert(run_msr(&fixture, &fixture.lapic, NULL, &narrow, &state, write,
-                       mode, &result) == SKR_X64_RUN_SYSCALL_FAULT);
+                       mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
         assert(result.syscall_status == SKR_X64_SYSCALL_INVALID_VALUE);
         verify_cpu(&before, &state, &result, 0, write, 0);
     }

@@ -18,10 +18,19 @@ SkrX64CpuidResult skr_x64_cpuid(const SkrX64MmuConfig *paging,
     switch (leaf) {
     case 0:
         result.eax = 7;
+#if defined(SKR_DIAGNOSTIC_PROBE_AMD64_V1)
+        /* A recognized virtual CPU vendor is part of the baseline profile.
+         * glibc 2.39 skips leaf 1 for an unknown vendor, regardless of its
+         * reported feature mask. This does not identify the physical host. */
+        result.ebx = UINT32_C(0x756e6547); /* GenuineIntel, EBX/EDX/ECX. */
+        result.edx = UINT32_C(0x49656e69);
+        result.ecx = UINT32_C(0x6c65746e);
+#else
         /* Vendor ID bytes in EBX, EDX, ECX order: SkrillexCPU! */
         result.ebx = UINT32_C(0x69726b53);
         result.edx = UINT32_C(0x78656c6c);
         result.ecx = UINT32_C(0x21555043);
+#endif
         break;
     case 1:
         result.eax = UINT32_C(6) << 8; /* Family 6, model and stepping zero. */

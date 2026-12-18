@@ -28,6 +28,12 @@ SkrX64SyscallStatus skr_x64_syscall_read_msr(const SkrX64SyscallMsrs *msrs,
                                             uint64_t *value) {
     if (!msrs || !value) return SKR_X64_SYSCALL_INVALID_VALUE;
     switch (index) {
+    case SKR_X64_MSR_BIOS_SIGN_ID:
+        /* Fixed virtual CPU, no loadable microcode: CPUID.1 latches revision
+         * zero. The initial/cleared value is also zero, so no extra state is
+         * required for the architectural clear -> CPUID -> read sequence. */
+        *value = 0;
+        break;
     case SKR_X64_MSR_SYSENTER_CS:
         *value = msrs->sysenter_cs;
         break;
@@ -63,6 +69,11 @@ SkrX64SyscallStatus skr_x64_syscall_write_msr(SkrX64SyscallMsrs *msrs,
                                              uint64_t value) {
     if (!msrs) return SKR_X64_SYSCALL_INVALID_VALUE;
     switch (index) {
+    case SKR_X64_MSR_BIOS_SIGN_ID:
+        /* Only the zero clear operation is supported; reserved/signature
+         * bits cannot be used to manufacture a virtual microcode revision. */
+        if (value) return SKR_X64_SYSCALL_INVALID_VALUE;
+        break;
     case SKR_X64_MSR_SYSENTER_CS:
         msrs->sysenter_cs = value & UINT16_MAX;
         break;

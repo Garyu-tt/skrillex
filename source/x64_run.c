@@ -191,6 +191,7 @@ typedef struct SystemCpu {
     uint64_t cr2;
     uint64_t page_fault_return_rsp;
     size_t last_divide_error_retirement;
+    size_t last_msr_fault_retirement;
     unsigned page_fault_active;
     unsigned interrupt_enabled;
     unsigned shadow;
@@ -607,6 +608,23 @@ static SkrX64RunStatus deliver_page_fault(const AddressSpace *space, SystemCpu *
     commit_interrupt(&arch, cpu, cache, result);
     result->stop_opcode = 0;
     result->ir_status = USIR_STATUS_OK;
+    ++result->exception_entries;
+    return SKR_X64_RUN_OK;
+}
+
+static SkrX64RunStatus deliver_msr_general_protection(
+    const AddressSpace *space, SystemCpu *cpu, SkrBlockCache *cache,
+    SkrX64RunResult *result) {
+    result->interrupt_vector = 13u;
+    if (cpu->last_msr_fault_retirement == result->instructions)
+        return SKR_X64_RUN_INTERRUPT_FAULT;
+    SkrX64InterruptState arch = interrupt_state(result, cpu);
+    result->interrupt_status = skr_x64_interrupt_enter_general_protection(
+        space->machine, space->paging, &cpu->idt, &arch, &result->interrupt);
+    if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
+        return SKR_X64_RUN_INTERRUPT_FAULT;
+    cpu->last_msr_fault_retirement = result->instructions;
+    commit_interrupt(&arch, cpu, cache, result);
     ++result->exception_entries;
     return SKR_X64_RUN_OK;
 }
@@ -1437,6 +1455,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     const int near_jump = opcode == SKR_X64_SYSTEM_JUMP_NEAR_REGISTER ||
                           opcode == SKR_X64_SYSTEM_JUMP_NEAR_MEMORY;
     SkrX64InterruptState arch = interrupt_state(result, cpu);
+    if (space->cpl != 0 &&
+        (opcode == SKR_X64_SYSTEM_RDMSR || opcode == SKR_X64_SYSTEM_WRMSR))
+        return deliver_msr_general_protection(space, cpu, cache, result);
     if (space->cpl == 3) {
         switch (opcode) {
         case SKR_X64_SYSTEM_READ_SEGMENT:
@@ -1741,7 +1762,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                     opcode == SKR_X64_SYSTEM_WRMSR, registers);
             }
             if (result->syscall_status != SKR_X64_SYSCALL_OK)
-                return SKR_X64_RUN_SYSCALL_FAULT;
+                return deliver_msr_general_protection(space, cpu, cache, result);
             if (space->paging->nx_enabled != previous_nx) invalidate_all_blocks(cache, result);
         } else if (opcode == SKR_X64_SYSTEM_SWAPGS) {
             uint64_t previous_gs = cpu->segment_bases.gs;
@@ -3503,7 +3524,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         memcpy(result->machine.registers, initial_registers,
                16 * sizeof result->machine.registers[0]);
     result->machine.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
-    SystemCpu cpu = {.last_divide_error_retirement = SIZE_MAX};
+    SystemCpu cpu = {.last_divide_error_retirement = SIZE_MAX,
+                     .last_msr_fault_retirement = SIZE_MAX};
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     cpu.last_fp_fault_retirement = SIZE_MAX;
 #endif

@@ -95,6 +95,21 @@ static void check_msrs(void) {
            msrs.fmask == UINT32_MAX && msrs.sce == 0);
 }
 
+static void check_microcode_revision(void) {
+    SkrX64SyscallMsrs msrs = {0};
+    uint64_t value = UINT64_MAX;
+    assert(skr_x64_syscall_read_msr(&msrs, 0, SKR_X64_MSR_BIOS_SIGN_ID, &value) == SKR_X64_SYSCALL_OK);
+    assert(value == 0);
+    assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_BIOS_SIGN_ID, 0) == SKR_X64_SYSCALL_OK);
+    for (unsigned bit = 0; bit < 64; ++bit) {
+        assert(skr_x64_syscall_write_msr(&msrs, 0, SKR_X64_MSR_BIOS_SIGN_ID,
+            UINT64_C(1) << bit) == SKR_X64_SYSCALL_INVALID_VALUE);
+        value = UINT64_MAX;
+        assert(skr_x64_syscall_read_msr(&msrs, 0, SKR_X64_MSR_BIOS_SIGN_ID, &value) == SKR_X64_SYSCALL_OK);
+        assert(value == 0 && !msrs.sce && !msrs.star && !msrs.lstar && !msrs.fmask);
+    }
+}
+
 static void check_sysenter_msrs(void) {
     SkrX64SyscallMsrs msrs = {0};
     uint64_t value = UINT64_MAX;
@@ -206,6 +221,7 @@ static void check_failed_transfers(void) {
 
 int main(void) {
     check_msrs();
+    check_microcode_revision();
     check_sysenter_msrs();
     check_transfer();
     check_failed_transfers();

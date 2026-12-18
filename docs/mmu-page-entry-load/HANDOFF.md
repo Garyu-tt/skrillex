@@ -64,3 +64,34 @@ The ongoing hosted ac46 probe and physical S32 use their frozen binaries and
 were not modified. Coordinate cherry-pick with the separate REP STOS lane:
 that lane appends a table-alias helper after `apply_ad`; it does not change
 `read_table_entry` or this benchmark.
+
+## Replay STOS eligibility audit
+
+Read-only review of the integrated tree through `5717d38` confirms that the
+conservative REP STOS page batch can apply to the real replay/LD16 frontend.
+`tools/linux/replay_system.c` constructs `SkrX64SystemConfig` without either
+`route_interrupts` or `progress_observer`; both fields are zero, including
+when progress support is compiled. Its `ReplayConfig.progress` callback runs
+between slices and is a different interface. `tools/exoboot/linux_direct16_session.c`
+uses `replay_execute`, as does the full native `aarch64/linux_direct16` target
+in the preserved integrated-runtime builder. This is eligibility evidence,
+not an observed batch count or a physical boot-speed measurement.
+
+The generic `source/linux_direct_platform.c` frontend is different: under
+`SKR_LINUX_DIRECT_PROGRESS` it always installs `observe_runner`, even when
+the external observer is null. The current batch correctly declines that
+configuration. The wrapper is inert when its external observer is null,
+so installing it conditionally would be a small possible future change.
+No frontend or callback change was made during this audit.
+
+Keep the current IF-clear, null-router and null-observer gates. A router may
+mutate device state before every interrupt poll even with IF clear. Supporting
+a real observer would additionally require limiting batches before each due
+logical-loop callback and advancing loop accounting by the number of completed
+elements, while preserving the 1024 unfinished-element yield. A completed REP
+retires one instruction; its final element is not an unfinished element.
+The current conservative gates avoid changing these callback boundaries.
+
+The running hosted `ac46e6b` probe and physical S32 retain their earlier frozen
+binaries; neither includes this performance candidate, and neither was restarted
+to investigate its applicability.

@@ -579,6 +579,15 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_divide_error(const SkrMachine *mac
                            SKR_X64_INTERRUPT_DIVIDE_ERROR_VECTOR, ENTRY_FAULT, NULL, state, result);
 }
 
+SkrX64InterruptStatus skr_x64_interrupt_enter_general_protection(
+    const SkrMachine *machine, const SkrX64MmuConfig *paging,
+    const SkrX64InterruptConfig *config, SkrX64InterruptState *state,
+    SkrX64InterruptResult *result) {
+    const uint32_t zero = 0;
+    return enter_interrupt(machine, paging, config, NULL, NULL, 13u,
+                           ENTRY_FAULT, &zero, state, result);
+}
+
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
 SkrX64InterruptStatus skr_x64_interrupt_enter_breakpoint(
     const SkrMachine *machine, const SkrX64MmuConfig *paging,

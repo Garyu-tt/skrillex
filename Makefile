@@ -110,6 +110,8 @@ HOST_TESTS += linux-replay-code-fingerprint
 AARCH64_TESTS += linux-replay-code-fingerprint
 HOST_TESTS += x64-cet-disabled x64-stock-isa-gate x64-stock-isa-gate-diagnostic
 AARCH64_TESTS += x64-cet-disabled x64-stock-isa-gate x64-stock-isa-gate-diagnostic
+HOST_TESTS += x64-stock-cpu-init x64-stock-cpu-init-probe
+AARCH64_TESTS += x64-stock-cpu-init x64-stock-cpu-init-probe
 HOST_TESTS += x64-pminub x64-pminub-default
 AARCH64_TESTS += x64-pminub x64-pminub-default
 HOST_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default x64-mmx-alu x64-mmx-alu-default x64-mmx-compare-pack x64-mmx-compare-pack-default
@@ -1524,3 +1526,4 @@ $(BUILD_DIR)/aarch64/x64-mmx-shift-multiply-sse: tests/x64_mmx_shift_multiply_re
 
 # Explicit x87 arithmetic dispatcher; CPUID and ordinary profiles are unchanged.
 include tools/build/x87_arithmetic.mk
+include tools/build/stock_cpu_init.mk

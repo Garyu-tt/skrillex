@@ -1,0 +1,2 @@
+collisions-0: tests/x64_native_fixed_cache_collisions.c:38: find_pc: Assertion `0' failed.
+qemu: uncaught target signal 6 (Aborted) - core dumped
