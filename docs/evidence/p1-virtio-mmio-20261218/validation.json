@@ -1,0 +1,110 @@
+{
+  "purpose": "Generic modern VirtIO MMIO endpoint contract; unchanged existing block tests",
+  "base_commit": "a6b32be83755ba734ef5290e33118e7c690c81bb",
+  "execution": "local x86_64 host contract tests and ASan/UBSan",
+  "physical_execution": false,
+  "guest_distribution_boot": false,
+  "gpu_protocol_or_rendering_test": false,
+  "existing_tests_unchanged": true,
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "commands": [
+    {
+      "command": [
+        "build/virtio-mmio-endpoint"
+      ],
+      "exit_code": 0,
+      "log": "virtio-mmio-endpoint.log"
+    },
+    {
+      "command": [
+        "build/virtio-mmio"
+      ],
+      "exit_code": 0,
+      "log": "virtio-mmio.log"
+    },
+    {
+      "command": [
+        "build/virtio-block"
+      ],
+      "exit_code": 0,
+      "log": "virtio-block.log"
+    },
+    {
+      "command": [
+        "build/virtio-split"
+      ],
+      "exit_code": 0,
+      "log": "virtio-split.log"
+    },
+    {
+      "command": [
+        "build/x64-virtio-machine"
+      ],
+      "exit_code": 0,
+      "log": "x64-virtio-machine.log"
+    },
+    {
+      "command": [
+        "build/replay-disk"
+      ],
+      "exit_code": 0,
+      "log": "replay-disk.log"
+    },
+    {
+      "command": [
+        "cc",
+        "-Iinclude",
+        "-O1",
+        "-g",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/virtio_mmio_endpoint_regression.c",
+        "source/virtio_mmio.c",
+        "source/virtio_block.c",
+        "source/virtio_split.c",
+        "source/machine.c",
+        "-o",
+        "build/virtio-mmio-endpoint-sanitize"
+      ],
+      "exit_code": 0,
+      "log": "sanitizer-build.log"
+    },
+    {
+      "command": [
+        "build/virtio-mmio-endpoint-sanitize"
+      ],
+      "exit_code": 1,
+      "log": "sanitizer-run.log",
+      "qualification": "LeakSanitizer cannot operate under the executor ptrace environment; this is not a test pass"
+    },
+    {
+      "command": [
+        "build/virtio-mmio-endpoint-sanitize"
+      ],
+      "env": {
+        "ASAN_OPTIONS": "detect_leaks=0"
+      },
+      "exit_code": 0,
+      "log": "sanitizer-run-no-lsan.log",
+      "qualification": "AddressSanitizer and UndefinedBehaviorSanitizer enabled; leak checking unsupported here and disabled for this retry"
+    }
+  ],
+  "source_sha256": {
+    "include/skrillex/virtio_mmio.h": "427780ee9d96f7e0f4b57f411bef5e250b03fd6e8bea4b5d463021609507ecfb",
+    "tests/virtio_mmio_endpoint_regression.c": "4c328ad85caa3d781b6ada92ede03ac26f3272cbc7e27783566eafd89273ec0e",
+    "source/virtio_mmio.c": "5585bc3a415988484145aed87c53347b6b05d01f8ffb8b7ca583f0e983439e30",
+    "source/virtio_block.c": "9aa0f186822d6a29619e18d54cf6c829d32390a0eefffd47c0e9ad0032930bb1",
+    "source/virtio_split.c": "766d64dd1296e4af598b5b52b17970641a5830e6390666764f82e50565a58ede",
+    "source/machine.c": "96bde11f8e40f28602bde025bc0ab64c269c183e215e42a3b318d81812e0b58f",
+    "tests/virtio_mmio_regression.c": "10f260f438799fcf6ea93552c69e5cf6d659d4f8d33f28a7916876f8b85faabe",
+    "tests/virtio_block_regression.c": "c705ef49e7714637f627d83b64c126d795c467a5d6d1ab13a9e8fe14f8fcb5c7",
+    "tests/virtio_split_regression.c": "3113cc08b18e858b6cbb68dcf3c9ae7ac17f34ad49353adb6a962ad8fc5004a8",
+    "tests/x64_virtio_machine_regression.c": "1e3a64c506f6b5e7a2c7dccf49cb7f36fdd9b088e665f99afebc6192f32b52df",
+    "tests/replay_disk.c": "00f173ddc40f728c99ffd3bb5cf5a6c8a6f6371336bbe9fc5029db1b680bae37"
+  }
+}

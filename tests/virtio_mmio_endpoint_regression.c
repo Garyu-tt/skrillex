@@ -1,0 +1,194 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "skrillex/virtio_mmio.h"
+
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+
+#define MMIO UINT64_C(0x10000000)
+#define RAM UINT64_C(0x100000000)
+#define ALIAS UINT64_C(0x200000000)
+
+typedef struct Endpoint {
+    uint32_t events;
+    unsigned completed[2], resets;
+    int blocked;
+} Endpoint;
+
+typedef struct Fixture {
+    SkrMachine machine;
+    SkrVirtioMmio transport;
+    Endpoint endpoint;
+    uint8_t ram[4096];
+    unsigned irq[16], irq_count;
+} Fixture;
+
+static unsigned desc(unsigned q) { return 0x100 + q * 0x300; }
+static unsigned avail(unsigned q) { return 0x200 + q * 0x300; }
+static unsigned used(unsigned q) { return 0x240 + q * 0x300; }
+
+static void set_irq(void *context, unsigned level) {
+    Fixture *f = context;
+    assert(f->irq_count < 16);
+    f->irq[f->irq_count++] = level;
+}
+
+static int config_read(void *context, uint64_t offset, uint8_t *bytes, size_t width) {
+    const Endpoint *e = context;
+    uint8_t config[8] = {0};
+    for (unsigned index = 0; index < 4; ++index) config[index] = (uint8_t)(e->events >> (8u * index));
+    if (offset >= sizeof config || width > sizeof config - offset) return 0;
+    memcpy(bytes, config + offset, width);
+    return 1;
+}
+
+static int config_write(void *context, uint64_t offset, const uint8_t *bytes, size_t width) {
+    Endpoint *e = context;
+    if (offset != 4 || width != 4) return 0;
+    uint32_t value = (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
+                     (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
+    e->events &= ~value;
+    return 1;
+}
+
+static SkrVirtioSplitDisposition request(
+    void *context, unsigned q, uint64_t features,
+    const SkrVirtioSplitSegment *segments, size_t count, uint32_t *used_length) {
+    Endpoint *e = context;
+    assert(q < 2 && features == SKR_VIRTIO_MMIO_F_VERSION_1);
+    assert(count == 1 && segments[0].length == 1 && !segments[0].device_writable);
+    if (e->blocked) return SKR_VIRTIO_SPLIT_BLOCKED;
+    ++e->completed[q]; *used_length = 0;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void reset(void *context) { ++((Endpoint *)context)->resets; }
+
+static SkrVirtioMmioEndpoint endpoint(Fixture *f) {
+    return (SkrVirtioMmioEndpoint){.context = &f->endpoint, .device_id = 16,
+        .queue_count = 2, .config_bytes = 8, .read_config = config_read,
+        .write_config = config_write, .request = request, .reset = reset};
+}
+
+static void prepare(Fixture *f) {
+    memset(f, 0, sizeof *f);
+    f->endpoint.events = 3;
+    assert(skr_machine_map_ram(&f->machine, RAM, f->ram, sizeof f->ram,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+}
+
+static void init(Fixture *f) {
+    prepare(f);
+    assert(skr_virtio_mmio_map_device(&f->transport, &f->machine, MMIO, endpoint(f)) == SKR_MACHINE_OK);
+    skr_virtio_mmio_connect_irq(&f->transport, set_irq, f);
+}
+
+static void write_value(Fixture *f, uint64_t address, unsigned width, uint64_t value) {
+    assert(skr_machine_write_le(&f->machine, address, width, value) == SKR_MACHINE_OK);
+}
+
+static uint64_t read_value(const Fixture *f, uint64_t address, unsigned width) {
+    uint64_t value = UINT64_MAX;
+    assert(skr_machine_read_le(&f->machine, address, width, &value) == SKR_MACHINE_OK);
+    return value;
+}
+
+static void set(Fixture *f, unsigned offset, uint32_t value) { write_value(f, MMIO + offset, 4, value); }
+static uint32_t reg(const Fixture *f, unsigned offset) { return (uint32_t)read_value(f, MMIO + offset, 4); }
+static void reject(Fixture *f, unsigned offset, uint32_t value) {
+    assert(skr_machine_write_le(&f->machine, MMIO + offset, 4, value) == SKR_MACHINE_DEVICE_FAULT);
+}
+
+static void negotiate(Fixture *f) {
+    set(f, 0x070, 1); set(f, 0x070, 3);
+    set(f, 0x024, 1); set(f, 0x020, 1); set(f, 0x070, 11);
+    assert(reg(f, 0x070) == 11);
+}
+
+static void layout(Fixture *f, unsigned q, uint64_t used_address) {
+    set(f, 0x030, q); set(f, 0x038, 8);
+    const unsigned registers[] = {0x080, 0x090, 0x0a0};
+    const uint64_t addresses[] = {RAM + desc(q), RAM + avail(q), used_address};
+    for (unsigned index = 0; index < 3; ++index) {
+        set(f, registers[index], (uint32_t)addresses[index]);
+        set(f, registers[index] + 4, (uint32_t)(addresses[index] >> 32));
+    }
+}
+
+static void ready(Fixture *f, unsigned q) { layout(f, q, RAM + used(q)); set(f, 0x044, 1); }
+
+static void publish(Fixture *f, unsigned q, uint64_t payload) {
+    uint64_t base = RAM + desc(q);
+    write_value(f, base, 8, payload); write_value(f, base + 8, 4, 1);
+    write_value(f, RAM + avail(q) + 2, 2, 1);
+}
+
+static void check_endpoint_validation(void) {
+    Fixture f; prepare(&f);
+    SkrVirtioMmioEndpoint e = endpoint(&f);
+    e.offered_features = UINT64_C(1) << 29;
+    assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
+    e = endpoint(&f); e.required_features = 1;
+    assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
+    e = endpoint(&f); e.queue_count = SKR_VIRTIO_MMIO_MAX_QUEUES + 1;
+    assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
+    e = endpoint(&f); e.config_bytes = 257;
+    assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
+    e = endpoint(&f); e.request = NULL;
+    assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
+    assert(!f.transport.machine);
+}
+
+static void check_queues_retry_config_irq_reset(void) {
+    Fixture f; init(&f);
+    assert(reg(&f, 0x008) == 16 && reg(&f, 0x100) == 3);
+    set(&f, 0x104, 1); assert(reg(&f, 0x100) == 2);
+    reject(&f, 0x100, 1);
+    uint64_t unchanged = 0x1234;
+    assert(skr_machine_read_le(&f.machine, MMIO + 0x108, 1, &unchanged) == SKR_MACHINE_DEVICE_FAULT);
+    assert(unchanged == 0x1234);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 0);
+    negotiate(&f); ready(&f, 0); reject(&f, 0x070, 15); ready(&f, 1); set(&f, 0x070, 15);
+    publish(&f, 0, RAM + 0x800); publish(&f, 1, RAM + 0x900);
+    f.endpoint.blocked = 1;
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(!memcmp(before, f.ram, sizeof before) && !f.endpoint.completed[0] && !f.endpoint.completed[1]);
+    f.endpoint.blocked = 0;
+    assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+    assert(read_value(&f, RAM + used(0) + 2, 2) == 1 && read_value(&f, RAM + used(1) + 2, 2) == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.irq_count == 2 && f.irq[1] == 1);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x060) == 3 && reg(&f, 0x0fc) == 2);
+    set(&f, 0x064, 1); assert(reg(&f, 0x060) == 2 && f.irq_count == 2);
+    set(&f, 0x070, 0);
+    assert(reg(&f, 0x060) == 0 && reg(&f, 0x0fc) == 0 && reg(&f, 0x034) == 256);
+    assert(f.irq_count == 3 && f.irq[2] == 0 && f.endpoint.resets == 1);
+    assert(reg(&f, 0x008) == 16 && reg(&f, 0x100) == 2);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
+static void check_peer_ring_aliases(void) {
+    Fixture f; init(&f); negotiate(&f); ready(&f, 0);
+    layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
+    assert(skr_machine_map_ram(&f.machine, ALIAS, f.ram, sizeof f.ram,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    layout(&f, 1, ALIAS + desc(0)); reject(&f, 0x044, 1);
+    ready(&f, 1); set(&f, 0x070, 15);
+    publish(&f, 1, ALIAS + desc(0));
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+    assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 2);
+    assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
+}
+
+int main(void) {
+    check_endpoint_validation();
+    check_queues_retry_config_irq_reset();
+    check_peer_ring_aliases();
+    puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
+    return 0;
+}
