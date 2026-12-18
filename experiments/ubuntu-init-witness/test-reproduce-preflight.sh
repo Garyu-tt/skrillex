@@ -1256,6 +1256,19 @@ if [ "$#" -eq 0 ]; then
         printf '%064d  -\n' 0
         exit 0
     fi
+    case "$CHECKPOINT_HASH_MODE" in
+        wrong-name|extra-record|token-only|extra-blank|no-newline)
+            valid=$("$CHECKPOINT_REAL_SHA256SUM") || exit 8
+            digest=${valid%% *}
+            case "$CHECKPOINT_HASH_MODE" in
+                wrong-name) printf '%s  other\n' "$digest";;
+                extra-record) printf '%s\n%s\n' "$valid" "$valid";;
+                token-only) printf '%s\n' "$digest";;
+                extra-blank) printf '%s\n\n' "$valid";;
+                no-newline) printf '%s' "$valid";;
+            esac
+            exit 0;;
+    esac
     if [ "$CHECKPOINT_HASH_MODE" = full ]; then
         "$CHECKPOINT_REAL_SHA256SUM" || exit 8
     fi
@@ -1264,9 +1277,9 @@ fi
 exec "$CHECKPOINT_REAL_SHA256SUM" "$@"
 SH
 chmod +x "$work/checkpoint-hash-bin/sha256sum"
-for hash_mode in empty full mismatch; do
+for hash_mode in empty full mismatch wrong-name extra-record token-only extra-blank no-newline; do
     diagnostic="Checkpoint digest could not be read"
-    if [ "$hash_mode" = mismatch ]; then diagnostic="Checkpoint digest mismatch"; fi
+    case "$hash_mode" in mismatch|wrong-name|extra-record|token-only|extra-blank|no-newline) diagnostic="Checkpoint digest mismatch";; esac
     rm -f -- "$work/checkpoint-hash-marker"
     PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE="$hash_mode" CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$work/snapshot" "$diagnostic"
     [ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
@@ -1274,7 +1287,7 @@ for hash_mode in empty full mismatch; do
     PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$work/snapshot"
     [ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
 done
-printf 'PASS: two checkpoint hash failures, one digest mismatch and three same-path retries\n'
+printf 'PASS: two checkpoint hash failures, six digest record refusals and eight same-path retries\n'
 
 # A failing canonicalizer must not be trusted even when it prints a valid path.
 mkdir "$work/checkpoint-realpath-bin"
