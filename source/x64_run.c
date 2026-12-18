@@ -1391,6 +1391,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY:
+        case SKR_X64_SYSTEM_MOVLPS_XMM_MEMORY:
+        case SKR_X64_SYSTEM_MOVHLPS_REGISTER:
         case SKR_X64_SYSTEM_PSUBB_REGISTER:
         case SKR_X64_SYSTEM_PSLLDQ_REGISTER:
         case SKR_X64_SYSTEM_MOVDQA_REGISTER:
@@ -1567,6 +1569,11 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint8_t value[16];
             memcpy(value, cpu->fx.xmm[instruction->immediate], sizeof value);
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
+        } else if (opcode == SKR_X64_SYSTEM_MOVHLPS_REGISTER) {
+            /* Legacy high-to-low move preserves the destination high half.
+             * These eight-byte ranges do not overlap even for a self-copy. */
+            memcpy(cpu->fx.xmm[instruction->register_index],
+                   cpu->fx.xmm[instruction->immediate] + 8, 8);
         } else if (opcode == SKR_X64_SYSTEM_PCMPEQB_REGISTER) {
             for (unsigned i = 0; i < 16; ++i)
                 cpu->fx.xmm[instruction->register_index][i] =
@@ -1629,6 +1636,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_MOVLPS_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVAPS_XMM_STORE ||
                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_STORE ||
                    opcode == SKR_X64_SYSTEM_MOVQ_XMM_STORE) {
@@ -1666,7 +1674,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 uint8_t value[16] = {0};
                 const int high_half = opcode == SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY ||
                                       opcode == SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY;
-                if (opcode == SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY || high_half)
+                if (opcode == SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY ||
+                    opcode == SKR_X64_SYSTEM_MOVLPS_XMM_MEMORY || high_half)
                     memcpy(value, cpu->fx.xmm[instruction->register_index], sizeof value);
                 read_staged_data(&stage);
                 if (opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY) {

@@ -462,17 +462,17 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
-    /* Observed startup uses these data movement forms. MOVDQA also has
-     * a register source in the selected strcmp loop. */
-    if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x16 || opcode == 0x29) && !operand16) ||
+    /* Observed startup uses these data movement forms. NP 0F 12 selects
+     * MOVHLPS for a register source, MOVLPS for memory; 66 0F 12 is MOVLPD. */
+    if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x12 || opcode == 0x16 || opcode == 0x29) && !operand16) ||
          ((opcode == 0x6f || opcode == 0x12 || opcode == 0x16) && operand16)) && !(rex & 8u)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) == 3u) {
-            if (opcode != 0x6f) return decoded;
+            if (opcode != 0x6f && !(opcode == 0x12 && !operand16)) return decoded;
             decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
             decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
-            decoded.opcode = SKR_X64_SYSTEM_MOVDQA_REGISTER;
+            decoded.opcode = opcode == 0x12 ? SKR_X64_SYSTEM_MOVHLPS_REGISTER : SKR_X64_SYSTEM_MOVDQA_REGISTER;
             decoded.length = position;
             return decoded;
         }
@@ -480,7 +480,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                                    &decoded.address)) goto incomplete;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         decoded.opcode = opcode == 0x6f ? SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY :
-                         opcode == 0x12 ? SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY :
+                         opcode == 0x12 ? (operand16 ? SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY :
+                                                      SKR_X64_SYSTEM_MOVLPS_XMM_MEMORY) :
                          opcode == 0x16 ? (operand16 ? SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY :
                                                       SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY) :
                          opcode == 0x10 ? SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY :
