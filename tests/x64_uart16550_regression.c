@@ -294,7 +294,40 @@ static void test_fifo_clock(void) {
     assert(!u.rx_ready && !skr_x64_uart16550_deadline(&u));
 }
 
+static void test_fifo_wrap_timeout_rearm(void) {
+    SkrX64Uart16550 u;
+    IrqTrace line = {0};
+    assert(skr_x64_uart16550_init(&u, NULL, 0));
+    skr_x64_uart16550_connect_irq(&u, observe_irq, &line);
+    write_port(&u, 4, 8);
+    write_port(&u, 1, 1);
+    write_port(&u, 3, 3);
+    write_port(&u, 2, 0xc1); /* 14-byte threshold */
+    for (unsigned i = 0; i < 16; ++i)
+        assert(skr_x64_uart16550_receive(&u, (uint8_t)i));
+    assert(line.level && read_port(&u, 2) == 0xc4);
+    for (unsigned i = 0; i < 13; ++i)
+        assert(read_port(&u, 0) == i);
+    assert(!line.level && skr_x64_uart16550_deadline(&u) == 415);
+    skr_x64_uart16550_advance(&u, 414);
+    assert(!line.level && skr_x64_uart16550_deadline(&u) == 1);
+    /* New data wraps the FIFO and starts a fresh character timeout. */
+    assert(skr_x64_uart16550_receive(&u, 16));
+    assert(skr_x64_uart16550_deadline(&u) == 415);
+    skr_x64_uart16550_advance(&u, 414);
+    assert(!line.level);
+    skr_x64_uart16550_advance(&u, 1);
+    assert(line.level && read_port(&u, 2) == 0xcc);
+    assert(read_port(&u, 0) == 13 && !line.level);
+    assert(skr_x64_uart16550_deadline(&u) == 415);
+    for (unsigned i = 14; i <= 16; ++i)
+        assert(read_port(&u, 0) == i);
+    assert(!line.level && !skr_x64_uart16550_deadline(&u));
+    assert(read_port(&u, 5) == 0x60);
+}
+
 int main(void) {
+    test_fifo_wrap_timeout_rearm();
     test_internal_loop_and_modem();
     test_fifo_clock();
     puts("16550 loopback, FIFO depth and timing, modem deltas and IRQ: PASS");
