@@ -1,0 +1,24 @@
+{
+  "schema": "p1-alpine-loader-stop-v1",
+  "kernel_sha256": "de3590204d4c20df8b56aed4d4d01b9aa2d83bc467e250d3e59d770a383d0e59",
+  "image_sha256": "fed56e62acb742b060c80f5347e5c50e6cde0516bc6b104e7f9932787d0032b2",
+  "source_commit": "e190f7f2cedbf06c43a895f79d34b0782e6572fd",
+  "stop_rip": "0x7f52013a42d2",
+  "instruction": "0f12d0",
+  "elf": {
+    "file": "lib/ld-musl-x86_64.so.1",
+    "bytes": 670312,
+    "sha256": "cc3e02006173e4d7c11c5d37deded8749cfe7786f71a70a5c87fa6f509714647",
+    "file_offset": "0x392d2",
+    "unique_context_match": true
+  },
+  "command": [
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "-d",
+    "--start-address=0x392a2",
+    "--stop-address=0x39330",
+    "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/lib/ld-musl-x86_64.so.1"
+  ],
+  "disassembly_sha256": "8d5ad190066a267c6f58653633ce7b3d7fa9b6953fc7de0dec832bb76194f7c1",
+  "physical_execution": false
+}

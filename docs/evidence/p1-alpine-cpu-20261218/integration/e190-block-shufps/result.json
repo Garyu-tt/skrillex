@@ -1,0 +1,65 @@
+{
+  "purpose": "P1 isolated VirtIO-blk ext4 read/write/remount probe before Alpine APK",
+  "physical_execution": false,
+  "guest_input_commands_sent": [],
+  "block_probe_nonce": "257a604bd141a8620188ca8c9b4e96f5",
+  "disk_before_sha256": "aa09d16805e6f39f58965c0af3e2cb3020889d4eb0e27cbc72c20ae1fd30d44c",
+  "source_commit": "e190f7f2cedbf06c43a895f79d34b0782e6572fd",
+  "source_tree": "a41d2f7f965d1d812399661992ec1bc3cbbdec08",
+  "binary_sha256": "e9e751fbb68dd3538911935895e2fb7bff3d2f9d8a8c1818d5ba87c0a42b72ec",
+  "command": [
+    "/usr/bin/timeout",
+    "-s",
+    "TERM",
+    "-k",
+    "5",
+    "600",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-cpu-a6a743/source/build/ld16-reference",
+    "/srv/mirbi/memory/projects/p1-a6a743/kernel-01/build/arch/x86/boot/bzImage",
+    "/srv/mirbi/memory/projects/p1-a6a743/alpine-rootfs-05-block/initramfs-p1-alpine-3.25.1-x86_64.cpio.gz",
+    "1536",
+    "3200000000",
+    "reference",
+    "--profile16",
+    "--max-calls=440000",
+    "--progress=4000000",
+    "--serial-stdin",
+    "--disk-rw=/srv/mirbi/memory/projects/p1-a6a743/alpine-rootfs-05-block/virtio-block.ext4",
+    "--cmdline=console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init nolapic noapic acpi=off hpet=disable"
+  ],
+  "mem_available_bytes_before": 13014413312,
+  "cgroup_before": {
+    "system.slice/mirbi-infra.service": {
+      "memory_max": "max",
+      "memory_current": 14805217280
+    },
+    "system.slice": {
+      "memory_max": "max",
+      "memory_current": 16514387968
+    }
+  },
+  "rlimit_as_bytes": 4294967296,
+  "nice_increment": 10,
+  "start_utc": "2026-12-18T04:00:45Z",
+  "start_host_uptime": "1760306.70 54616649.22",
+  "timeout_pid": 2168637,
+  "timeout_proc_starttime": "176030670",
+  "exit_code": 3,
+  "elapsed_seconds": 249.633664,
+  "end_host_uptime": "1760556.34 54623836.71",
+  "child_user_seconds": 249.284417,
+  "child_system_seconds": 0.287962,
+  "child_max_rss_kib": 66072,
+  "guest_init_acceptance_claim": false,
+  "qualification": "Existing reference engine on hosted x86_64, not Switch native execution. GNU timeout may report 124 at its wall limit; that is not physical raw 143. No guest commands are supplied.",
+  "artifacts": {
+    "serial.log": {
+      "bytes": 6760,
+      "sha256": "6718ac037cfb1d32dfd2e86225481ad71181c98f10ea160d0b6bbbd1a2ada446"
+    },
+    "runner.log": {
+      "bytes": 6099,
+      "sha256": "893dae823a4923aa7e65ed771410df2a64fc6440f5c3a31721dc8a08bd7e22fe"
+    }
+  }
+}

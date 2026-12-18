@@ -1,0 +1,9 @@
+{
+  "source": "e190f7f2cedbf06c43a895f79d34b0782e6572fd",
+  "tree": "a41d2f7f965d1d812399661992ec1bc3cbbdec08",
+  "test": "tests/x64_system_sse_move_regression.c",
+  "exit_code": -6,
+  "seconds": 0.00298,
+  "test_sha256": "f03d3f74997764fe5073076f366ec4bdbdb170e2d31c82345005c53926fcab22",
+  "purpose": "Final exact MOVHLPS regression on archived predecessor production source"
+}

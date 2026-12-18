@@ -1,0 +1,42 @@
+
+/workspace/scratch/a6a743c60dfe/alpine-simd-evidence/musl-23d57.bin:     file format binary
+
+
+Disassembly of section .data:
+
+0000000000023d57 <.data>:
+   23d57:	0f c6 c2 00          	shufps xmm0,xmm2,0x0
+   23d5b:	0f c6 c2 98          	shufps xmm0,xmm2,0x98
+   23d5f:	66 0f 72 f2 18       	pslld  xmm2,0x18
+   23d64:	66 0f 72 d0 08       	psrld  xmm0,0x8
+   23d69:	66 0f eb c2          	por    xmm0,xmm2
+   23d6d:	0f 11 42 f0          	movups XMMWORD PTR [rdx-0x10],xmm0
+   23d71:	48 39 c8             	cmp    rax,rcx
+   23d74:	75 ca                	jne    0x23d40
+   23d76:	e9 7b fe ff ff       	jmp    0x23bf6
+   23d7b:	48 89 f8             	mov    rax,rdi
+   23d7e:	e9 9a fe ff ff       	jmp    0x23c1d
+   23d83:	48 89 c7             	mov    rdi,rax
+   23d86:	e9 aa fe ff ff       	jmp    0x23c35
+   23d8b:	66 2e 0f 1f 84 00 00 	cs nop WORD PTR [rax+rax*1+0x0]
+   23d92:	00 00 00 
+   23d95:	66 2e 0f 1f 84 00 00 	cs nop WORD PTR [rax+rax*1+0x0]
+   23d9c:	00 00 00 
+   23d9f:	66 2e 0f 1f 84 00 00 	cs nop WORD PTR [rax+rax*1+0x0]
+   23da6:	00 00 00 
+   23da9:	66 2e 0f 1f 84 00 00 	cs nop WORD PTR [rax+rax*1+0x0]
+   23db0:	00 00 00 
+   23db3:	66 2e 0f 1f 84 00 00 	cs nop WORD PTR [rax+rax*1+0x0]
+   23dba:	00 00 00 
+   23dbd:	0f 1f 00             	nop    DWORD PTR [rax]
+   23dc0:	41 57                	push   r15
+   23dc2:	66 0f ef c0          	pxor   xmm0,xmm0
+   23dc6:	31 c0                	xor    eax,eax
+   23dc8:	41 56                	push   r14
+   23dca:	49 89 f6             	mov    r14,rsi
+   23dcd:	41 55                	push   r13
+   23dcf:	41 54                	push   r12
+   23dd1:	49 89 d4             	mov    r12,rdx
+   23dd4:	55                   	push   rbp
+   23dd5:	48                   	rex.W
+   23dd6:	89                   	.byte 0x89

@@ -1,0 +1,2 @@
+Alpine MOVD extract witness: status=unsupported guest instruction retired=0 rip=00000000004a8045
+x64-system-sse-move: tests/x64_system_sse_move_regression.c:1202: verify_alpine_movd_extract: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1' failed.

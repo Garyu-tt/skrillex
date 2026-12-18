@@ -1,0 +1,44 @@
+{
+  "commits": [
+    {
+      "local": "8eb31b3225ed82584c4122ce172e235292c6742a",
+      "remote": "b4b4e497635636182a3dcc6cd9475983e61415a6",
+      "tree": "98c1403896f2e8619b2e928aff144ec75ef5d135",
+      "parent": "b5e871782e1f768faec68d61ecedd161b1a9c9e7"
+    },
+    {
+      "local": "b1a4b5827141a551c3c5b39ca72def881bf30318",
+      "remote": "b6f9ad98fd4c11ea6e840f9ac60ac0977bbaa063",
+      "tree": "011137d9e94b92605b2e687527c5e788a19b7d04",
+      "parent": "b4b4e497635636182a3dcc6cd9475983e61415a6"
+    },
+    {
+      "local": "a6b32be83755ba734ef5290e33118e7c690c81bb",
+      "remote": "050ec8c61b073ef09227fcda549870e246e833d2",
+      "tree": "4459438e18bf97fa43a972690c65eb48c73bd863",
+      "parent": "b6f9ad98fd4c11ea6e840f9ac60ac0977bbaa063"
+    },
+    {
+      "local": "dd695d8ac60fc93ca94a46e33f37c0f932e13420",
+      "remote": "c12b41430101db838a69420120c34bde02b3c3e2",
+      "tree": "3c2b0529cac1fe59c143c6001c822b3bfd472ecb",
+      "parent": "050ec8c61b073ef09227fcda549870e246e833d2"
+    },
+    {
+      "local": "80f7f74a66e60e5d82e129195f9e188bc940597c",
+      "remote": "a6163a37941b0cf6741745126f6ca2a91b3fbc86",
+      "tree": "37ec5d123e6132574a85ab265f0514eec7c24e3e",
+      "parent": "c12b41430101db838a69420120c34bde02b3c3e2"
+    },
+    {
+      "local": "12c7a275390532962ce67cfb9d9f23323a147872",
+      "remote": "a049863396533b3d251fd5596611cedbce329df8",
+      "tree": "29ffce86a9e858b3d9eb9bb30f0de04233fb0e30",
+      "parent": "a6163a37941b0cf6741745126f6ca2a91b3fbc86"
+    }
+  ],
+  "final_source_tree": "29ffce86a9e858b3d9eb9bb30f0de04233fb0e30",
+  "source_and_tests_direct_blob_count": 162,
+  "source_and_tests_direct_blobs_verified": true,
+  "verification_note": "Full commit tree hashes equal local immutable trees for all six changes. Direct source/tests trees also fetched and each listed file blob and mode compared. Whole-repository recursive-tree response was unavailable, so bounded source/tests tree reads were used."
+}

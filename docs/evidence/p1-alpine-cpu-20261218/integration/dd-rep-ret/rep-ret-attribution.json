@@ -1,0 +1,19 @@
+{
+  "source_commit": "dd695d8ac60fc93ca94a46e33f37c0f932e13420",
+  "actual_guest_bytes": "f3c39066662e0f1f840000000000f3",
+  "actual_rip": "0x7f5200ee94c2",
+  "actual_retired": 274703946,
+  "progress_since_movd_stop": 21,
+  "elf": "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3",
+  "elf_sha256": "562391bace1db9f892b4c99fbba2d682b0035eb0374fe7e90e073c7189297c19",
+  "inferred_elf_offset": "0x1814c2",
+  "qualification": "Matching OpenSSL CPUID initializer continuation; ELF mapping inferred, no /proc/maps captured. Diagnostic kernel only, not stock-kernel acceptance.",
+  "command": [
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "-d",
+    "--start-address=0x181477",
+    "--stop-address=0x181510",
+    "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3"
+  ],
+  "ld_library_path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/lib/x86_64-linux-gnu"
+}

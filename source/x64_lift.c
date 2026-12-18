@@ -171,6 +171,10 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     }
     if (size >= 2 && code[0] == 0x48 && code[1] == 0xcf)
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_IRETQ, .length = 2};
+    /* Legacy REP RET is a two-byte near return, not a counted operation.
+     * Reuse the ordinary transactional stack pop and target validation. */
+    if (size >= 2 && code[0] == 0xf3 && code[1] == 0xc3)
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_RETURN_NEAR, .length = 2};
 
     /* CET/IBT is disabled in this system profile. The DS/NOTRACK
      * prefix on near indirect CALL/JMP therefore retains ordinary semantics. */
@@ -462,17 +466,17 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
-    /* Observed startup uses these data movement forms. MOVDQA also has
-     * a register source in the selected strcmp loop. */
-    if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x16 || opcode == 0x29) && !operand16) ||
+    /* Observed startup uses these data movement forms. NP 0F 12 selects
+     * MOVHLPS for a register source, MOVLPS for memory; 66 0F 12 is MOVLPD. */
+    if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x12 || opcode == 0x16 || opcode == 0x28 || opcode == 0x29) && !operand16) ||
          ((opcode == 0x6f || opcode == 0x12 || opcode == 0x16) && operand16)) && !(rex & 8u)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) == 3u) {
-            if (opcode != 0x6f) return decoded;
+            if (opcode != 0x6f && !(opcode == 0x12 && !operand16)) return decoded;
             decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
             decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
-            decoded.opcode = SKR_X64_SYSTEM_MOVDQA_REGISTER;
+            decoded.opcode = opcode == 0x12 ? SKR_X64_SYSTEM_MOVHLPS_REGISTER : SKR_X64_SYSTEM_MOVDQA_REGISTER;
             decoded.length = position;
             return decoded;
         }
@@ -480,26 +484,45 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                                    &decoded.address)) goto incomplete;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         decoded.opcode = opcode == 0x6f ? SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY :
-                         opcode == 0x12 ? SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY :
+                         opcode == 0x12 ? (operand16 ? SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY :
+                                                      SKR_X64_SYSTEM_MOVLPS_XMM_MEMORY) :
                          opcode == 0x16 ? (operand16 ? SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY :
                                                       SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY) :
                          opcode == 0x10 ? SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY :
+                         opcode == 0x28 ? SKR_X64_SYSTEM_MOVAPS_XMM_MEMORY :
                          opcode == 0x29 ? SKR_X64_SYSTEM_MOVAPS_XMM_STORE :
                                          SKR_X64_SYSTEM_MOVUPS_XMM_STORE;
         decoded.length = position;
         return decoded;
     }
-    /* The observed strcmp alignment paths need PSLLDQ/PSRLDQ xmm, imm8.
-     * ModR/M.reg selects /7 or /3, rather than an XMM destination. */
-    if (operand16 && opcode == 0x73) {
+    /* The observed musl copy loop uses legacy register SHUFPS. Keep
+     * SHUFPD and memory forms outside this diagnostic subset. */
+    if (!operand16 && opcode == 0xc6 && !(rex & 8u)) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        if ((modrm >> 6) != 3u) return decoded;
+        if (position == size) goto incomplete;
+        decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+        decoded.immediate = ((modrm & 7u) | ((rex & 1u) << 3)) | ((uint64_t)code[position++] << 8);
+        decoded.opcode = SKR_X64_SYSTEM_SHUFPS_REGISTER;
+        decoded.length = position;
+        return decoded;
+    }
+    /* Immediate dword and byte-vector shifts used by the pinned copy and
+     * strcmp loops. ModR/M.reg is a group number, not an XMM destination. */
+    if (operand16 && (opcode == 0x72 || opcode == 0x73)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         const unsigned group = (modrm >> 3) & 7u;
-        if ((modrm >> 6) != 3u || (group != 7u && group != 3u) || (rex & 12u)) return decoded;
+        const unsigned right_group = opcode == 0x72 ? 2u : 3u;
+        if ((modrm >> 6) != 3u || (group != right_group + 4 && group != right_group) || (rex & 12u))
+            return decoded;
         if (position == size) goto incomplete;
         decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
         decoded.immediate = code[position++];
-        decoded.opcode = group == 7u ? SKR_X64_SYSTEM_PSLLDQ_REGISTER : SKR_X64_SYSTEM_PSRLDQ_REGISTER;
+        decoded.opcode = opcode == 0x72 ?
+                         (group == 6u ? SKR_X64_SYSTEM_PSLLD_REGISTER : SKR_X64_SYSTEM_PSRLD_REGISTER) :
+                         (group == 7u ? SKR_X64_SYSTEM_PSLLDQ_REGISTER : SKR_X64_SYSTEM_PSRLDQ_REGISTER);
         decoded.length = position;
         return decoded;
     }
@@ -510,15 +533,15 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (operand16 &&
          (opcode == 0x6e || opcode == 0x60 || opcode == 0x61 || opcode == 0x62 ||
           opcode == 0x6c || opcode == 0x70 || opcode == 0x7e || opcode == 0xdb || opcode == 0xd6 ||
-          opcode == 0xef || opcode == 0x74 || opcode == 0x76 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb)) {
+          opcode == 0xef || opcode == 0x74 || opcode == 0x76 || opcode == 0xd4 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         const unsigned register_operand = (modrm >> 6) == 3u;
         if (((rex & 8u) && !((opcode == 0x6e || opcode == 0x7e) && register_operand)) ||
-            (opcode == 0x7e && (!(rex & 8u) || !register_operand)) ||
+            (opcode == 0x7e && !register_operand) ||
             ((opcode == 0x60 || opcode == 0x61 || opcode == 0x62 || opcode == 0x6c ||
                opcode == 0x70 || opcode == 0xdb || opcode == 0xef ||
-               opcode == 0x76 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb) && !register_operand) ||
+               opcode == 0x76 || opcode == 0xd4 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb) && !register_operand) ||
             (opcode == 0xd6 && register_operand)) return decoded;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         if (register_operand) {
@@ -536,10 +559,12 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                              opcode == 0x62 ? SKR_X64_SYSTEM_PUNPCKLDQ_REGISTER :
                              opcode == 0x6c ? SKR_X64_SYSTEM_PUNPCKLQDQ_REGISTER :
                              opcode == 0x70 ? SKR_X64_SYSTEM_PSHUFD_REGISTER :
-                             opcode == 0x7e ? SKR_X64_SYSTEM_MOVQ_GPR_XMM :
+                             opcode == 0x7e ? (rex & 8u ? SKR_X64_SYSTEM_MOVQ_GPR_XMM :
+                                                         SKR_X64_SYSTEM_MOVD_GPR_XMM) :
                              opcode == 0xef ? SKR_X64_SYSTEM_PXOR_REGISTER :
                              opcode == 0x74 ? SKR_X64_SYSTEM_PCMPEQB_REGISTER :
                              opcode == 0x76 ? SKR_X64_SYSTEM_PCMPEQD_REGISTER :
+                             opcode == 0xd4 ? SKR_X64_SYSTEM_PADDQ_REGISTER :
                              opcode == 0xd7 ? SKR_X64_SYSTEM_PMOVMSKB_REGISTER :
                              opcode == 0xf8 ? SKR_X64_SYSTEM_PSUBB_REGISTER :
                              opcode == 0xeb ? SKR_X64_SYSTEM_POR_REGISTER :
@@ -709,6 +734,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     }
     const int repeat_prefix = code[0] == 0xf3;
     if (repeat_prefix) {
+        if (size >= 2 && code[1] == 0xc3) {
+            /* Preserve the application's terminal-RET contract for REP RET. */
+            *out = (DecodedInstruction){.kind = X64_RETURN, .length = 2};
+            return DECODE_SUPPORTED;
+        }
         if (system_mode && size >= 2 && code[1] == 0x90) {
             /* PAUSE is a spin-loop hint. It retires normally, unlike HLT. */
             *out = (DecodedInstruction){.kind = X64_NOP, .length = 2};

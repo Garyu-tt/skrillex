@@ -1,0 +1,8 @@
+{
+  "base": "80f7f74a66e60e5d82e129195f9e188bc940597c",
+  "source_archive_sha256": "d395a08a9224bfd660f8b19d50c3f578f66d09619e37d362c057bb7a93d3f8ea",
+  "test_sha256": "db215b3de6d5072e0f4272b7f58a98c67196aee855e849898c860a3af3a9dc1c",
+  "binary_sha256": "aa553fbb8faad94a01882ddc8d07d642dc617c174238896103f08879a16c7401",
+  "exit_code": -6,
+  "seconds": 0.02853
+}

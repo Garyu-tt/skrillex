@@ -1,0 +1,2 @@
+Alpine MOVHLPS witness: status=unsupported guest instruction retired=0
+x64-system-sse-move: tests/x64_system_sse_move_regression.c:1118: verify_alpine_movhlps: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1' failed.

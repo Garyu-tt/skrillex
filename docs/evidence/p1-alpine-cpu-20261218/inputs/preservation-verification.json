@@ -1,0 +1,22 @@
+{
+  "schema": "p1-alpine-preservation-verification-v1",
+  "verifier": "independent tar-versus-newc byte parser",
+  "distribution_members_equal": 520,
+  "overlay_paths": [
+    "dev/console",
+    "dev/null",
+    "dev/pts",
+    "dev/tty",
+    "dev/ttyS0",
+    "init",
+    "p1",
+    "p1/busybox"
+  ],
+  "image_bytes": 3833975,
+  "image_sha256": "fed56e62acb742b060c80f5347e5c50e6cde0516bc6b104e7f9932787d0032b2",
+  "all_regular_bytes_and_symlinks_equal": true,
+  "all_modes_owners_timestamps_equal": true,
+  "character_devices_correct": true,
+  "source_signature_verified": false,
+  "physical_execution": false
+}

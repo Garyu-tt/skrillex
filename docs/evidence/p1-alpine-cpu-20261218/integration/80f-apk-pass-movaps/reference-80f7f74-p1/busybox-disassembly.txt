@@ -1,0 +1,21 @@
+
+/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/bin/busybox:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+000000000004cf24 <endutxent-0x52601>:
+   4cf24:	48 8b 04 24          	mov    (%rsp),%rax
+   4cf28:	48 8d 7c 24 1c       	lea    0x1c(%rsp),%rdi
+   4cf2d:	0f 28 05 cc 41 05 00 	movaps 0x541cc(%rip),%xmm0        # a1100 <_fini+0xbee>
+   4cf34:	c6 43 59 02          	movb   $0x2,0x59(%rbx)
+   4cf38:	48 83 c0 08          	add    $0x8,%rax
+   4cf3c:	0f 11 43 49          	movups %xmm0,0x49(%rbx)
+   4cf40:	48 89 05 99 a6 07 00 	mov    %rax,0x7a699(%rip)        # c75e0 <optind+0x578>
+   4cf47:	e8 e2 7a ff ff       	call   44a2e <__libc_start_main@plt+0x3ea0e>
+   4cf4c:	85 c0                	test   %eax,%eax
+   4cf4e:	0f 85 04 01 00 00    	jne    4d058 <__libc_start_main@plt+0x47038>
+   4cf54:	4c 8b 25 85 a6 07 00 	mov    0x7a685(%rip),%r12        # c75e0 <optind+0x578>
+   4cf5b:	49 83 3c 24 00       	cmpq   $0x0,(%r12)
+   4cf60:	0f 84 fa 00 00 00    	je     4d060 <__libc_start_main@plt+0x47040>
+   4cf66:	80 7b 4c 02          	cmpb   $0x2,0x4c(%rbx)

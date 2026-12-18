@@ -1,0 +1,13 @@
+{
+  "alpine_release": "3.25.1",
+  "archive_sha256": "b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53",
+  "initramfs_bytes": 3833975,
+  "initramfs_sha256": "fed56e62acb742b060c80f5347e5c50e6cde0516bc6b104e7f9932787d0032b2",
+  "kernel_bytes": 2413568,
+  "kernel_sha256": "de3590204d4c20df8b56aed4d4d01b9aa2d83bc467e250d3e59d770a383d0e59",
+  "kernel_scope": "custom diagnostic 6.12.117-skrillex-p1; not stock-distribution acceptance",
+  "original_distribution_members_preserved": 520,
+  "guest_binaries_modified": false,
+  "stock_os_acceptance": false,
+  "physical_execution": false
+}

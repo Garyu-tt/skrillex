@@ -1,0 +1,22 @@
+{
+  "path": "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/lib/ld-musl-x86_64.so.1",
+  "bytes": 670312,
+  "sha256": "cc3e02006173e4d7c11c5d37deded8749cfe7786f71a70a5c87fa6f509714647",
+  "instructions": {
+    "movhlps": {
+      "file_offset": 234194,
+      "virtual_address": 234194,
+      "bytes": "0f12d0"
+    },
+    "paddq": {
+      "file_offset": 234220,
+      "virtual_address": 234220,
+      "bytes": "660fd4c8"
+    },
+    "shufps-and-pslld": {
+      "file_offset": 146775,
+      "virtual_address": 146775,
+      "bytes": "0fc6c2000fc6c298660f72f218"
+    }
+  }
+}
