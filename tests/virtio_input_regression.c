@@ -429,6 +429,41 @@ static void reset_and_reconfigure(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
 }
 
+/* Two input endpoints share the machine, not selector/FIFO/reset state. */
+static void two_endpoint_reset_isolation(void) {
+    Fixture f; init(&f); start(&f);
+    const uint64_t other_base = MMIO_BASE + 0x1000;
+    SkrVirtioInput other;
+    SkrVirtioMmio other_transport = {0};
+    SkrVirtioInputInfo info = {.name = "second", .name_size = 6};
+    assert(skr_virtio_input_init(&other, &info, (SkrVirtioInputIo){0}));
+    assert(skr_virtio_input_map(&other_transport, &f.machine, other_base, &other) == SKR_MACHINE_OK);
+    const SkrVirtioInputEvent first[] = {{1, 30, 1}, {0, 0, 0}};
+    const SkrVirtioInputEvent second[] = {{2, 0, -19}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, first, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(skr_virtio_input_enqueue_report(&other, second, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(select_config(&f, 3, 0) == 8);
+    write_value(&f, other_base + 0x100, 2, 1);
+    assert(read_value(&f, other_base + 0x102, 1) == 6);
+    assert(read_value(&f, MMIO_BASE + 0x102, 1) == 8);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    offer(&f, 0, 1, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA0, 1, 30, 1);
+    assert(reg(&f, 0x060) == 1 && f.input.pending_count == 1);
+    SkrVirtioInput before = other;
+    set(&f, 0x070, 0);
+    assert(f.input.reset_generation == 1 && f.input.pending_count == 0);
+    assert(reg(&f, 0x060) == 0);
+    assert(!memcmp(&other, &before, sizeof other));
+    assert(read_value(&f, other_base + 0x102, 1) == 6);
+    assert(read_value(&f, other_base + 0x108, 1) == 's');
+    assert(other.pending_count == 2 && other.pending[0].value == -19);
+    write_value(&f, other_base + 0x070, 4, 0);
+    assert(other.reset_generation == 1 && other.pending_count == 0);
+    assert(f.input.reset_generation == 1 && f.input.events_delivered == 1);
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -437,6 +472,7 @@ int main(void) {
     feedback_retry_and_errors();
     independent_queue_progress();
     reset_and_reconfigure();
+    two_endpoint_reset_isolation();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
