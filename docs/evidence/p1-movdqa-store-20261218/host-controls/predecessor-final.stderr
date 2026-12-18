@@ -1,0 +1,2 @@
+Alpine MOVDQA store witness: status=unsupported guest instruction retired=0 rip=00007fb4ded5fb28
+predecessor-final.bin: tests/x64_system_sse_move_regression.c:274: verify_openssl_movdqa_store: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1' failed.

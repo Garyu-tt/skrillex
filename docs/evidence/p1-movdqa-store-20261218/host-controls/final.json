@@ -1,0 +1,43 @@
+{
+  "source_base": "76261bf5fa9e77d06c2331fbcda164aa18af7ae2",
+  "test_sha256": "c84795df79ae5cd305d007b98fd29e68a4f48cc0f8aaa9aa4c3e0002dcafced2",
+  "decoder_sha256": "7b0ce54d1d7f3bec2a91ee248fecb0fb30c70ce8063e904f90d40e4bd20aaf26",
+  "tests": [
+    {
+      "label": "predecessor-final",
+      "command": [
+        "/workspace/scratch/a6a743c60dfe/movdqa-store-validation/predecessor-final.bin"
+      ],
+      "exit_code": -6,
+      "expected_exit_code": -6,
+      "elapsed_seconds": 0.001875,
+      "binary_sha256": "01cdb5d34107989d486df2e6bca18b5c351dd519def233c9ca7578ecf010743c",
+      "stdout": "",
+      "stderr": "Alpine MOVDQA store witness: status=unsupported guest instruction retired=0 rip=00007fb4ded5fb28\npredecessor-final.bin: tests/x64_system_sse_move_regression.c:274: verify_openssl_movdqa_store: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1' failed.\n"
+    },
+    {
+      "label": "candidate-final",
+      "command": [
+        "build/x64-system-sse-move"
+      ],
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "elapsed_seconds": 0.081717,
+      "binary_sha256": "96d34238769cff9e4aca53ba9f55576e9a6094eba4d0eee22fff689e18682bb4",
+      "stdout": "SSE startup: physical S15-S26, Alpine libc/OpenSSL vector loops, XMM, controls and transactions PASS (USIR)\n",
+      "stderr": ""
+    },
+    {
+      "label": "default-final",
+      "command": [
+        "build/x64-system-sse-move-default"
+      ],
+      "exit_code": 0,
+      "expected_exit_code": 0,
+      "elapsed_seconds": 0.001974,
+      "binary_sha256": "8c48a806a4c9f1c7e3c38548ce100313795b5bc95e9af26a8f341293cc96d6fd",
+      "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+      "stderr": ""
+    }
+  ]
+}

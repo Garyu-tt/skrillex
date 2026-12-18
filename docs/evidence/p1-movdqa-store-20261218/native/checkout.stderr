@@ -1,0 +1,15 @@
+Warning: you are leaving 18 commits behind, not connected to
+any of your branches:
+
+  d664a40 Contain native libslirp SIGPIPE without changing caller signal dispositions
+  eebc5a4 Add explicit embedding-owned GPU output to integrated replay runtime
+  ced7dcf Add optional native Zstd loader for original fixed-address Linux ELF64
+  f9b82d5 linux: wire explicit evdev devices into replay input endpoints
+ ... and 14 more.
+
+If you want to keep them by creating a new branch, this may be a good time
+to do so with:
+
+ git branch <new-branch-name> d664a40
+
+HEAD is now at f622be1 Support aligned legacy MOVDQA memory stores through existing SIMD transaction
