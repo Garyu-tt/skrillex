@@ -579,6 +579,47 @@ static void partial_batch_fault_preserves_completion(void) {
     }
 }
 
+/* Exercise real 16-bit ring rollover through the public transport, without
+ * seeding implementation cursors. Distinct reports identify skipped/replayed
+ * elements. A full batch spans the wrap and a new interrupt follows it. */
+static void input_ring_index_rollover(void) {
+    Fixture f; init(&f); start(&f);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, 1);
+    for (unsigned i = 0; i < 8; ++i)
+        descriptor(&f, 0, i, RAM_BASE + DATA0 + 8u * i, 8, 2, 0);
+    for (unsigned base = 0; base < 65536; base += 8) {
+        for (unsigned i = 0; i < 8; i += 2) {
+            const SkrVirtioInputEvent report[] = {{1, 30, (int32_t)(base + i)}, {0, 0, 0}};
+            assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        }
+        for (unsigned i = 0; i < 8; ++i)
+            offer(&f, 0, (uint16_t)(base + i + 1), (uint16_t)i);
+        assert(skr_virtio_mmio_poll(&f.transport) == 8);
+        assert(used(&f, 0) == (uint16_t)(base + 8));
+        for (unsigned i = 0; i < 8; ++i) {
+            expect_event(f.ram + DATA0 + 8u * i, i % 2 ? 0 : 1, i % 2 ? 0 : 30,
+                         i % 2 ? 0 : (int32_t)(base + i));
+            assert(read_value(&f, RAM_BASE + RX_USED + 4 + 8u * i, 4) == i);
+            assert(read_value(&f, RAM_BASE + RX_USED + 8 + 8u * i, 4) == 8);
+        }
+        assert(f.input.pending_count == 0 && f.input.events_delivered == base + 8);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 1);
+    }
+    assert(used(&f, 0) == 0 && skr_virtio_mmio_poll(&f.transport) == 0);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, 0);
+    const SkrVirtioInputEvent fresh[] = {{1, 31, -42}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    offer(&f, 0, 1, 0); offer(&f, 0, 2, 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    assert(used(&f, 0) == 2 && f.input.events_delivered == 65538);
+    expect_event(f.ram + DATA0, 1, 31, -42);
+    expect_event(f.ram + DATA0 + 8, 0, 0, 0);
+    assert(f.input.pending_count == 0 && reg(&f, 0x060) == 1 && f.irq_count == 2);
+    set(&f, 0x064, 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == 3);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -591,6 +632,7 @@ int main(void) {
     reset_after_feedback_fault();
     per_queue_interrupt_suppression();
     partial_batch_fault_preserves_completion();
+    input_ring_index_rollover();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
