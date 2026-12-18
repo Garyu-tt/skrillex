@@ -286,6 +286,52 @@ static void fifo_backpressure_and_reset(void) {
     assert(select_config(&f, 1, 0) == 22);
 }
 
+/* A partial drain followed by refill at the wrapped FIFO tail must
+ * preserve old events, reject an oversized enqueue atomically, and deliver
+ * every distinct event exactly once even as both rings wrap. */
+static void fifo_partial_drain_wrap(void) {
+    Fixture f; init(&f); start(&f);
+    enum { cap = SKR_VIRTIO_INPUT_PENDING_EVENTS,
+           batch = SKR_VIRTIO_INPUT_REPORT_EVENTS, drain = 3 };
+    SkrVirtioInputEvent report[batch];
+    assert(cap % batch == 0 && batch > drain);
+    for (unsigned base = 0; base < cap; base += batch) {
+        for (unsigned i = 0; i < batch - 1; ++i)
+            report[i] = (SkrVirtioInputEvent){2, 0, (int32_t)(base + i + 1)};
+        report[batch - 1] = (SkrVirtioInputEvent){0, 0, 0};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, batch) == SKR_VIRTIO_INPUT_QUEUED);
+    }
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    for (unsigned i = 0; i < drain; ++i) {
+        offer(&f, 0, (uint16_t)(i + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        expect_event(f.ram + DATA0, 2, 0, (int32_t)(i + 1));
+    }
+    const SkrVirtioInputEvent too_many[] = {{1, 30, 1}, {1, 31, 1}, {1, 32, 1}, {0, 0, 0}};
+    const SkrVirtioInputEvent fresh[] = {{1, 30, 1}, {1, 31, -1}, {0, 0, 0}};
+    SkrVirtioInput before = f.input;
+    assert(skr_virtio_input_enqueue_report(&f.input, too_many, 4) == SKR_VIRTIO_INPUT_FULL);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(skr_virtio_input_enqueue_report(&f.input, fresh, drain) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(f.input.pending_count == cap && f.input.pending_head == drain);
+    for (unsigned i = drain; i < cap + drain; ++i) {
+        offer(&f, 0, (uint16_t)(i + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 0) == i + 1);
+        if (i >= cap) {
+            const SkrVirtioInputEvent *e = &fresh[i - cap];
+            expect_event(f.ram + DATA0, e->type, e->code, e->value);
+        } else if (i % batch == batch - 1) {
+            expect_event(f.ram + DATA0, 0, 0, 0);
+        } else {
+            expect_event(f.ram + DATA0, 2, 0, (int32_t)(i + 1));
+        }
+    }
+    assert(f.input.pending_count == 0 && f.input.pending_head == drain);
+    assert(f.input.events_delivered == cap + drain && f.input.reports_queued == cap / batch + 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 static void receive_failure_is_atomic(void) {
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
         Fixture f; init(&f); start(&f);
@@ -433,6 +479,7 @@ int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
+    fifo_partial_drain_wrap();
     receive_failure_is_atomic();
     feedback_retry_and_errors();
     independent_queue_progress();
