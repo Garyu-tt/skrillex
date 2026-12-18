@@ -206,7 +206,73 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+
+/* Sparse callback-backed disks must not truncate offsets to 32 bits or
+ * overflow the byte address when reading the final representable sector. */
+typedef struct SparseRead {
+    uint64_t expected;
+    uint64_t size;
+    unsigned calls;
+} SparseRead;
+
+static size_t sparse_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    SparseRead *state = context;
+    assert(offset == state->expected && offset <= state->size);
+    assert(size <= state->size - offset);
+    for (size_t i = 0; i < size; ++i)
+        bytes[i] = (uint8_t)((offset + i) ^ ((offset + i) >> 32));
+    state->expected += size;
+    state->calls++;
+    return size;
+}
+
+static void check_sparse_capacity_boundary(void) {
+    const uint64_t disk_size = UINT64_MAX - UINT64_MAX % SECTOR;
+    const uint64_t capacity = disk_size / SECTOR;
+    const uint64_t sectors[] = {UINT64_C(0x100000000) / SECTOR, capacity - 1,
+                                capacity, UINT64_MAX};
+    for (unsigned i = 0; i < sizeof sectors / sizeof sectors[0]; ++i) {
+        Fixture fixture;
+        setup(&fixture);
+        SparseRead state = {.expected = i < 2 ? sectors[i] * SECTOR : 0,
+                            .size = disk_size};
+        SkrVirtioBlockIo io = {.context = &state, .read = sparse_read};
+        assert(skr_virtio_block_init_io(&fixture.block, io, disk_size));
+        assert(skr_virtio_block_capacity(&fixture.block) == capacity);
+        assert(skr_virtio_block_features(&fixture.block) == SKR_VIRTIO_BLOCK_F_RO);
+        header(&fixture, 0, sectors[i]);
+        descriptor(&fixture, 2, DATA_A, sizeof fixture.data_a, WRITE | NEXT, 3);
+        descriptor(&fixture, 3, DATA_B, SECTOR + 1 - sizeof fixture.data_a, WRITE, 0);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+        assert(get(fixture.used + 2, 2) == 1);
+        if (i < 2) {
+            uint64_t start = sectors[i] * SECTOR;
+            assert(state.calls == 2 && state.expected == start + SECTOR);
+            for (unsigned j = 0; j < SECTOR; ++j) {
+                uint64_t at = start + j;
+                uint8_t actual = j < sizeof fixture.data_a
+                    ? fixture.data_a[j] : fixture.data_b[j - sizeof fixture.data_a];
+                assert(actual == (uint8_t)(at ^ (at >> 32)));
+            }
+            assert(fixture.data_b[SECTOR - sizeof fixture.data_a] == 0);
+            assert(get(fixture.used + 8, 4) == SECTOR + 1);
+        } else {
+            assert(state.calls == 0 && state.expected == 0);
+            for (unsigned j = 0; j < sizeof fixture.data_a; ++j)
+                assert(fixture.data_a[j] == 0x7d);
+            for (unsigned j = 0; j < SECTOR - sizeof fixture.data_a; ++j)
+                assert(fixture.data_b[j] == 0x7d);
+            assert(fixture.data_b[SECTOR - sizeof fixture.data_a] == 1);
+            assert(get(fixture.used + 8, 4) == 0);
+        }
+        for (unsigned j = SECTOR + 1 - sizeof fixture.data_a; j < sizeof fixture.data_b; ++j)
+            assert(fixture.data_b[j] == 0x7d);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
+    }
+}
+
 int main(void) {
+    check_sparse_capacity_boundary();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
