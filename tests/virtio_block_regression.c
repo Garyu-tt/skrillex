@@ -206,7 +206,77 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* The backend records actual committed bytes and explicit durability calls. */
+typedef struct IoFixture {
+    uint8_t image[3 * SECTOR];
+    unsigned writes, flushes;
+    size_t write_limit;
+    int flush_ok;
+} IoFixture;
+
+static size_t io_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    IoFixture *io = context;
+    assert(offset <= sizeof io->image && size <= sizeof io->image - offset);
+    memcpy(bytes, io->image + (size_t)offset, size);
+    return size;
+}
+
+static size_t io_write(void *context, uint64_t offset, const uint8_t *bytes, size_t size) {
+    IoFixture *io = context;
+    assert(offset <= sizeof io->image && size <= sizeof io->image - offset);
+    ++io->writes;
+    if (size > io->write_limit) size = io->write_limit;
+    memcpy(io->image + (size_t)offset, bytes, size);
+    return size;
+}
+
+static int io_flush(void *context) {
+    IoFixture *io = context;
+    ++io->flushes;
+    return io->flush_ok;
+}
+
+static void check_write_durability(void) {
+    for (unsigned mode = 0; mode < 4; ++mode) {
+        Fixture f;
+        setup(&f);
+        IoFixture io = {.write_limit = mode == 1 ? 17 : SECTOR, .flush_ok = mode != 2};
+        SkrVirtioBlockIo backend = { .context = &io, .read = io_read,
+                                     .write = io_write, .flush = io_flush };
+        assert(skr_virtio_block_init_io(&f.block, backend, sizeof io.image));
+        assert(skr_virtio_block_features(&f.block) == SKR_VIRTIO_BLOCK_F_FLUSH);
+        header(&f, 1, 1);
+        descriptor(&f, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+        descriptor(&f, 3, DATA_B, 1, WRITE, 0);
+        int irq = 0;
+        assert(skr_virtio_split_service(&f.queue, mode == 3 ?
+                   skr_virtio_block_request_writeback : skr_virtio_block_request,
+                   &f.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(irq && io.writes == 1 && f.queue.completed == 1);
+        assert(io.flushes == (mode == 0 || mode == 2 ? 1u : 0u));
+        assert(f.data_b[0] == (mode == 1 || mode == 2 ? 1 : 0));
+        assert(get(f.used + 8, 4) == 1);
+        for (size_t i = 0; i < sizeof io.image; ++i)
+            assert(io.image[i] == (i >= SECTOR && i < SECTOR + io.write_limit ? 0xfe : 0));
+        if (mode == 3) {
+            put(f.avail + 6, 2, 0);
+            put(f.avail + 2, 2, 2);
+            header(&f, 4, 0);
+            descriptor(&f, 2, DATA_B + 1, 1, WRITE, 0);
+            assert(skr_virtio_split_service(&f.queue, skr_virtio_block_request_writeback,
+                       &f.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+            assert(irq && io.writes == 1 && io.flushes == 1);
+            assert(f.data_b[1] == 0 && get(f.used + 16, 4) == 1);
+            assert(f.queue.completed == 2);
+        }
+        assert(skr_virtio_split_service(&f.queue, skr_virtio_block_request,
+                   &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(!irq && io.writes == 1);
+    }
+}
+
 int main(void) {
+    check_write_durability();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
