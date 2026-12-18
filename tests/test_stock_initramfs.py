@@ -130,6 +130,39 @@ class ExpansionTests(unittest.TestCase):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
 
+    def test_source_mutation_between_hash_passes_is_refused_before_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            original = packed(self.main)
+            pin = hashlib.sha256(original).hexdigest()
+            real_expand = TOOL.expand_bytes
+            for fault in ("same-size", "grow"):
+                with self.subTest(fault=fault):
+                    source = base / (fault + ".img")
+                    source.write_bytes(original)
+                    out = base / (fault + "-out")
+
+                    def change_after_validation(data, limit):
+                        self.assertEqual(data, original)
+                        result = real_expand(data, limit)
+                        with source.open("r+b") as stream:
+                            if fault == "same-size":
+                                stream.write(bytes([original[0] ^ 1]))
+                            else:
+                                stream.seek(0, os.SEEK_END)
+                                stream.write(b"X")
+                        return result
+
+                    with mock.patch.object(TOOL, "expand_bytes", change_after_validation):
+                        with self.assertRaisesRegex(TOOL.FormatError, "input (identity/content changed|grew)"):
+                            TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                    self.assertFalse(out.exists())
+                    self.assertNotEqual(source.read_bytes(), original)
+                    source.write_bytes(original)
+                    report = TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                    self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+                    self.assertEqual(json.loads((out / "manifest.json").read_text()), report)
+
     def test_failed_manifest_publication_leaves_no_final_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
