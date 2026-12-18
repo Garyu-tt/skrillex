@@ -408,7 +408,56 @@ static void check_wrapped_batch_fault_repair(void) {
     assert(calls == SIZE && !interrupt && !fixture.mmio_calls);
 }
 
+/* A size-one queue uses exactly one slot even across uint16 wrap.
+ * An unsuccessful reinitialization must leave that live queue intact. */
+static void check_single_slot_reinit(void) {
+    Fixture fixture;
+    setup(&fixture);
+    SkrVirtioSplitLayout single = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, 1};
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, single) ==
+           SKR_VIRTIO_SPLIT_OK);
+    fixture.queue.completed = UINT16_MAX;
+    put(fixture.used + 2, 2, UINT16_MAX);
+    put(fixture.available + 2, 2, 0);
+    put(fixture.available + 4, 2, 0);
+    descriptor(&fixture, 0, UINT64_MAX, 0, 0, 0);
+    uint8_t before[sizeof fixture.used];
+    memcpy(before, fixture.used, sizeof before);
+    SkrVirtioSplitLayout bad = single;
+    bad.used = INPUT_ADDRESS;
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, bad) ==
+           SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+    bad = single;
+    bad.size = 3;
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, bad) ==
+           SKR_VIRTIO_SPLIT_INVALID_LAYOUT);
+    assert(fixture.queue.machine == &fixture.machine &&
+           fixture.queue.layout.descriptors == DESC_ADDRESS &&
+           fixture.queue.layout.available == AVAIL_ADDRESS &&
+           fixture.queue.layout.used == USED_ADDRESS &&
+           fixture.queue.layout.size == 1 && fixture.queue.completed == UINT16_MAX);
+    assert(!memcmp(before, fixture.used, sizeof before));
+    unsigned calls = 0;
+    int irq = 0;
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && fixture.queue.completed == 0);
+    assert(get(fixture.used + 2, 2) == 0 && get(fixture.used + 4, 4) == 0 &&
+           get(fixture.used + 8, 4) == 0);
+    assert(!memcmp(before + 12, fixture.used + 12, sizeof before - 12));
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq && !fixture.mmio_calls);
+    put(fixture.available + 2, 2, 1);
+    put(fixture.available, 2, 1);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && !irq && fixture.queue.completed == 1);
+    assert(!memcmp(before + 12, fixture.used + 12, sizeof before - 12));
+}
+
 int main(void) {
+    check_single_slot_reinit();
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
