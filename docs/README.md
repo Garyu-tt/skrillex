@@ -76,3 +76,7 @@ experiments require their exact source and input identities.
 [Earlier experiment log](https://github.com/Garyu-tt/skrillex/blob/eb5cd79e192554eef3b8a71f49257730c673d2d2/README.md)
 retains the previous README as an immutable historical source; use the status
 ledger above for the current scoped claims.
+
+## Ukrainian documentation
+
+[Українська версія README](../README.uk.md) · [English](../README.md) · [Русский](../README.ru.md).

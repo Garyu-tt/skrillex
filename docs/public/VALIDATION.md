@@ -64,3 +64,7 @@ local validation snapshot above and adds no new hardware or runtime result.
 локального PNG, переданного для загрузки. Это отдельное завершение публикации;
 оно не меняет историческую локальную проверку выше и не добавляет аппаратных
 или функциональных результатов.
+
+## Ukrainian edition — 19 December 2026
+
+README.uk.md preserves the English/Russian content, commands, source links, image provenance and evidence boundaries. All three landing pages have English/Russian/Ukrainian switches. The translation was prepared by a separate agent and reviewed for terminology, claims and local link targets; no runtime source or original license changed. Current CI and final acceptance are recorded on the presentation PR.

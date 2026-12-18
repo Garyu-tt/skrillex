@@ -1,4 +1,4 @@
-[English](README.md) · [**Русский**](README.ru.md)
+[English](README.md) · [**Русский**](README.ru.md) · [Українська](README.uk.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/skrillex-banner-dark.svg">
@@ -253,3 +253,5 @@ P1 отдельно документирует источники арифмет
 всего репозитория с GPLv2 нет. Перед распространением объединённой сборки изучите
 [Third-party notices](docs/public/THIRD_PARTY_NOTICES.md) и существующий
 [лицензионный реестр](third_party/README.md).
+
+[Каталог экосистемы](https://github.com/Garyu-tt/Garyu-tt) · [ExoUI](https://github.com/Garyu-tt/ExoUI) · [EmergMesh](https://github.com/Garyu-tt/EmergMesh) · [Noosphere](https://github.com/Garyu-tt/noosphere-lite-mcp)

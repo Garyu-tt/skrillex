@@ -1,4 +1,4 @@
-[**English**](README.md) · [Русский](README.ru.md)
+[**English**](README.md) · [Русский](README.ru.md) · [Українська](README.uk.md)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/skrillex-banner-dark.svg">
@@ -250,3 +250,5 @@ The repository retains [GPLv3](LICENSE), [GPLv2](LICENSES/GPL-2.0.txt), scoped
 grants and per-file terms. It has no blanket GPLv2 compatibility declaration.
 Read [Third-party notices](docs/public/THIRD_PARTY_NOTICES.md) and the existing
 [license inventory](third_party/README.md) before redistributing a combined build.
+
+[Ecosystem catalog](https://github.com/Garyu-tt/Garyu-tt) · [ExoUI](https://github.com/Garyu-tt/ExoUI) · [EmergMesh](https://github.com/Garyu-tt/EmergMesh) · [Noosphere](https://github.com/Garyu-tt/noosphere-lite-mcp)
