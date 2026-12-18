@@ -1,0 +1,17 @@
+{
+  "schema": "public-media-provenance/v1",
+  "audit_date": "2026-12-18",
+  "files": [
+    {
+      "file": "switch-linux-s27.png",
+      "source_repository": "Garyu-tt/exoboot",
+      "source_commit": "711f21f972383b73df945f0c9f72648e64b15332",
+      "source_path": "docs/evidence/p0-physical-linux-20261217/first-physical/fb27-shell-landscape.png",
+      "sha256": "0a590887e3825106a8eab57442bfb9a60a7a5282e972b68f4e64c6a107306677",
+      "bytes": 32871,
+      "kind": "Physical framebuffer capture",
+      "conditions": "S27 guest UART mirrored to the ARM64 host console; not guest GPU output",
+      "source_url": "https://github.com/Garyu-tt/exoboot/blob/711f21f972383b73df945f0c9f72648e64b15332/docs/evidence/p0-physical-linux-20261217/first-physical/fb27-shell-landscape.png"
+    }
+  ]
+}
