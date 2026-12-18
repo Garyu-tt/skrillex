@@ -1032,6 +1032,78 @@ incomplete:
 #endif
 
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+/* Floating logical/unpack instructions are bit transfers: reuse the complete
+ * XMM integer executor. MOVMSK uses its existing sign-mask executor with a
+ * four/eight-byte component width instead of PMOVMSKB's default byte width. */
+static SkrX64SystemInstruction decode_sse_bits(const uint8_t *code, size_t size,
+                                               uint64_t pc) {
+    SkrX64SystemInstruction decoded = {0};
+    if (!size) return decoded;
+    const size_t bounded = size < X64_MAX_INSTRUCTION_BYTES ? size : X64_MAX_INSTRUCTION_BYTES;
+    size_t position = 0;
+    unsigned rex = 0, address32 = 0, operand66 = 0, locked = 0;
+    SkrX64AddressSegment segment = SKR_X64_ADDRESS_FLAT;
+    while (position < bounded) {
+        const unsigned byte = code[position];
+        if ((byte & 0xf0u) == 0x40u) rex = byte;
+        else {
+            switch (byte) {
+            case 0x66: operand66 = 1; break;
+            case 0xf2: case 0xf3: return decoded;
+            case 0xf0: locked = 1; break;
+            case 0x67: address32 = 1; break;
+            case 0x64: segment = SKR_X64_ADDRESS_FS; break;
+            case 0x65: segment = SKR_X64_ADDRESS_GS; break;
+            case 0x26: case 0x2e: case 0x36: case 0x3e:
+                segment = SKR_X64_ADDRESS_FLAT; break;
+            default: goto opcode;
+            }
+            rex = 0;
+        }
+        ++position;
+    }
+opcode:
+    if (position + 3 > X64_MAX_INSTRUCTION_BYTES) return decoded;
+    if (position == bounded) goto incomplete;
+    if (code[position++] != 0x0f) return decoded;
+    if (position == bounded) goto incomplete;
+    const unsigned operation = code[position++];
+    if (operation != 0x14 && operation != 0x15 && operation != 0x50 &&
+        (operation < 0x54 || operation > 0x57)) return decoded;
+    if (position == bounded) goto incomplete;
+    const unsigned modrm = code[position++];
+    decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+    decoded.width = 16;
+    if ((modrm >> 6) == 3u) {
+        decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+        decoded.opcode = SKR_X64_SYSTEM_SSE_INTEGER_REGISTER;
+    } else {
+        if (operation == 0x50) return (SkrX64SystemInstruction){0};
+        if (!decode_memory_address(code, bounded, &position, modrm, rex, pc, 0,
+                                   &decoded.address)) goto incomplete;
+        decoded.address.address32 = (uint8_t)address32;
+        decoded.address.width = 16;
+        decoded.source_segment = segment;
+        decoded.opcode = SKR_X64_SYSTEM_SSE_INTEGER_MEMORY;
+    }
+    if (operation == 0x50) {
+        decoded.opcode = SKR_X64_SYSTEM_PMOVMSKB_REGISTER;
+        decoded.width = operand66 ? 8 : 4;
+    } else {
+        const unsigned integer_operation = operation == 0x14 ? (operand66 ? 0x6c : 0x62) :
+            operation == 0x15 ? (operand66 ? 0x6d : 0x6a) :
+            operation == 0x54 ? 0xdb : operation == 0x55 ? 0xdf : operation == 0x56 ? 0xeb : 0xef;
+        decoded.immediate |= (uint64_t)integer_operation << 8;
+    }
+    if (locked) decoded.opcode = SKR_X64_SYSTEM_SSE_INTEGER_LOCK_UD;
+    decoded.length = position;
+    return decoded;
+incomplete:
+    decoded = (SkrX64SystemInstruction){0};
+    decoded.incomplete = bounded < X64_MAX_INSTRUCTION_BYTES;
+    return decoded;
+}
+
 static int sse_integer_binary_opcode(unsigned op) {
     return mmx_binary_opcode(op) || op == 0x6c || op == 0x6d || op == 0xd4 || op == 0xfb ||
            op == 0xe4 || op == 0xf4 || op == 0xe0 || op == 0xe3 ||
@@ -1103,6 +1175,73 @@ opcode:
     }
     decoded.immediate |= (uint64_t)operation << 8;
     if (locked) decoded.opcode = SKR_X64_SYSTEM_SSE_INTEGER_LOCK_UD;
+    decoded.length = position;
+    return decoded;
+incomplete:
+    decoded = (SkrX64SystemInstruction){0};
+    decoded.incomplete = bounded < X64_MAX_INSTRUCTION_BYTES;
+    return decoded;
+}
+
+static SkrX64SystemInstruction decode_sse_permute(const uint8_t *code, size_t size,
+                                                 uint64_t pc) {
+    SkrX64SystemInstruction decoded = {0};
+    const size_t bounded = size < X64_MAX_INSTRUCTION_BYTES ? size : X64_MAX_INSTRUCTION_BYTES;
+    size_t position = 0;
+    unsigned rex = 0, mandatory = 0, address32 = 0, locked = 0;
+    SkrX64AddressSegment segment = SKR_X64_ADDRESS_FLAT;
+    while (position < bounded) {
+        const unsigned byte = code[position];
+        if ((byte & 0xf0u) == 0x40u) rex = byte;
+        else {
+            switch (byte) {
+            case 0x66: case 0xf2: case 0xf3:
+                if (mandatory && mandatory != byte) return decoded;
+                mandatory = byte; break;
+            case 0xf0: locked = 1; break;
+            case 0x67: address32 = 1; break;
+            case 0x64: segment = SKR_X64_ADDRESS_FS; break;
+            case 0x65: segment = SKR_X64_ADDRESS_GS; break;
+            case 0x26: case 0x2e: case 0x36: case 0x3e:
+                segment = SKR_X64_ADDRESS_FLAT; break;
+            default: goto opcode;
+            }
+            rex = 0;
+        }
+        ++position;
+    }
+opcode:
+    if (!mandatory || position + 4 > X64_MAX_INSTRUCTION_BYTES) return decoded;
+    if (position == bounded) goto incomplete;
+    if (code[position++] != 0x0f) return decoded;
+    if (position == bounded) goto incomplete;
+    const unsigned operation = code[position++];
+    if (operation != 0x70 && operation != 0xc4 && operation != 0xc5) return decoded;
+    if (operation != 0x70 && mandatory != 0x66) return decoded;
+    if (position == bounded) goto incomplete;
+    const unsigned modrm = code[position++];
+    decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+    decoded.repeat = operation == 0xc4 ? SKR_X64_PERMUTE_INSERT_WORD :
+                     operation == 0xc5 ? SKR_X64_PERMUTE_EXTRACT_WORD :
+                     mandatory == 0xf2 ? SKR_X64_PERMUTE_LOW_WORDS :
+                     mandatory == 0xf3 ? SKR_X64_PERMUTE_HIGH_WORDS : SKR_X64_PERMUTE_DWORDS;
+    decoded.width = operation == 0xc4 ? 2 : 16;
+    if ((modrm >> 6) == 3u) {
+        decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+        decoded.opcode = SKR_X64_SYSTEM_SSE_PERMUTE_REGISTER;
+    } else {
+        /* Legacy PEXTRW has a GPR destination and register-only XMM source. */
+        if (operation == 0xc5) return decoded;
+        if (!decode_memory_address(code, bounded, &position, modrm, rex, pc, 1,
+                                   &decoded.address)) goto incomplete;
+        decoded.address.address32 = (uint8_t)address32;
+        decoded.address.width = decoded.width;
+        decoded.source_segment = segment;
+        decoded.opcode = SKR_X64_SYSTEM_SSE_PERMUTE_MEMORY;
+    }
+    if (position == bounded) goto incomplete;
+    decoded.immediate |= (uint64_t)code[position++] << 8;
+    if (locked) decoded.opcode = SKR_X64_SYSTEM_SSE_PERMUTE_LOCK_UD;
     decoded.length = position;
     return decoded;
 incomplete:
@@ -1308,13 +1447,18 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     const SkrX64SystemInstruction x87 = decode_x87_arithmetic(code, size, pc);
     if (x87.opcode != SKR_X64_SYSTEM_NONE || x87.incomplete) return x87;
 #endif
-    SkrX64SystemInstruction decoded = decode_system_regular(code, size, pc);
+    /* Select the complete prefix/address path before older ORPS/XORPS aliases. */
+    SkrX64SystemInstruction decoded = decode_sse_bits(code, size, pc);
+    if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
+    decoded = decode_system_regular(code, size, pc);
     if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
     decoded = decode_mmx_prefixes(code, size, pc);
     if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
     decoded = decode_sse_move(code, size, pc);
     if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
     decoded = decode_sse_integer(code, size, pc);
+    if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
+    decoded = decode_sse_permute(code, size, pc);
     if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
 #ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
     return decode_sse_float(code, size, pc);

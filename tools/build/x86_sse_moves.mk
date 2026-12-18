@@ -11,3 +11,7 @@ $(BUILD_DIR)/aarch64/x64-sse-scalar-moves: $(SSE_MOVE_SOURCES) $(SSE_MOVE_DEPS) 
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(SSE_MOVE_SOURCES) $(LDFLAGS) -o "$@"
 $(BUILD_DIR)/aarch64/x64-sse-scalar-moves-default: $(SSE_MOVE_SOURCES) $(SSE_MOVE_DEPS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(SSE_MOVE_SOURCES) $(LDFLAGS) -o "$@"
+
+# These includes follow the main check target; attach prerequisites explicitly.
+check: $(BUILD_DIR)/x64-sse-scalar-moves $(BUILD_DIR)/x64-sse-scalar-moves-default
+check-aarch64: $(BUILD_DIR)/aarch64/x64-sse-scalar-moves $(BUILD_DIR)/aarch64/x64-sse-scalar-moves-default

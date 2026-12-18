@@ -1,0 +1,2 @@
+check: all 8 late SSE prerequisites present
+check-aarch64: all 8 late SSE prerequisites present

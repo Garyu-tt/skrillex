@@ -23,3 +23,7 @@ $(BUILD_DIR)/aarch64/x64-sse-integer-lanes: $(SSE_INTEGER_LANES_SOURCES) $(SSE_I
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(SSE_INTEGER_LANES_SOURCES) $(LDFLAGS) -o "$@"
 $(BUILD_DIR)/aarch64/x64-sse-integer-lanes-default: $(SSE_INTEGER_LANES_SOURCES) $(SSE_INTEGER_LANES_DEPS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(SSE_INTEGER_LANES_SOURCES) $(LDFLAGS) -o "$@"
+
+# HOST_TESTS/AARCH64_TESTS were expanded before this late include.
+check: $(addprefix $(BUILD_DIR)/,x64-sse-integer x64-sse-integer-default x64-sse-integer-lanes x64-sse-integer-lanes-default)
+check-aarch64: $(addprefix $(BUILD_DIR)/aarch64/,x64-sse-integer x64-sse-integer-default x64-sse-integer-lanes x64-sse-integer-lanes-default)

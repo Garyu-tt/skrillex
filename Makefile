@@ -1494,12 +1494,14 @@ include tools/build/x86_softfloat.mk
 # Explicit guest arithmetic builds; ordinary runtime profiles stay unchanged.
 include tools/build/x86_sse_softfloat.mk
 include tools/build/x86_sse_unmasked.mk
+include tools/build/x86_sse_bits.mk
 
 # Optional ext80 backend; does not advertise an x87 guest profile.
 include tools/build/x87_softfloat.mk
 include tools/build/x87_environment.mk
 include tools/build/x86_sse_moves.mk
 include tools/build/x86_sse_integer.mk
+include tools/build/x86_sse_permute.mk
 # Original MMX shift/multiply and combined masked-SSE dispatch qualification.
 $(BUILD_DIR)/x64-mmx-shift-multiply: tests/x64_mmx_shift_multiply_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h tests/fixtures/mmx_imm8_cases.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"

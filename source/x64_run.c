@@ -1340,6 +1340,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     const int sse_integer = opcode == SKR_X64_SYSTEM_SSE_INTEGER_REGISTER ||
                             opcode == SKR_X64_SYSTEM_SSE_INTEGER_MEMORY ||
                             opcode == SKR_X64_SYSTEM_SSE_INTEGER_SHIFT_IMMEDIATE;
+    const int sse_permute = opcode == SKR_X64_SYSTEM_SSE_PERMUTE_REGISTER ||
+                            opcode == SKR_X64_SYSTEM_SSE_PERMUTE_MEMORY;
 #endif
 #ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
     const int sse_float = opcode == SKR_X64_SYSTEM_SSE_FLOAT_REGISTER ||
@@ -1402,6 +1404,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_SSE_INTEGER_MEMORY:
         case SKR_X64_SYSTEM_SSE_INTEGER_LOCK_UD:
         case SKR_X64_SYSTEM_SSE_INTEGER_SHIFT_IMMEDIATE:
+        case SKR_X64_SYSTEM_SSE_PERMUTE_REGISTER:
+        case SKR_X64_SYSTEM_SSE_PERMUTE_MEMORY:
+        case SKR_X64_SYSTEM_SSE_PERMUTE_LOCK_UD:
         case SKR_X64_SYSTEM_FLD1:
         case SKR_X64_SYSTEM_FLDZ:
         case SKR_X64_SYSTEM_FCHS:
@@ -1506,7 +1511,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     const uint64_t fp_controls = space->paging ? space->paging->cr0_extra_flags : 0;
     if (opcode == SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD ||
-        opcode == SKR_X64_SYSTEM_SSE_INTEGER_LOCK_UD)
+        opcode == SKR_X64_SYSTEM_SSE_INTEGER_LOCK_UD ||
+        opcode == SKR_X64_SYSTEM_SSE_PERMUTE_LOCK_UD)
         return deliver_simd_fault(space, cpu, cache, result, 6u);
 #ifdef SKR_DIAGNOSTIC_X87_SOFTFLOAT
     if (opcode == SKR_X64_SYSTEM_X87_ARITHMETIC_LOCK_UD)
@@ -1528,7 +1534,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     }
     if ((opcode >= SKR_X64_SYSTEM_MOVD_XMM_REGISTER && opcode <= SKR_X64_SYSTEM_MOVQ_XMM_STORE) ||
         opcode == SKR_X64_SYSTEM_PMINUB_REGISTER || opcode == SKR_X64_SYSTEM_PMINUB_XMM_MEMORY ||
-        opcode == SKR_X64_SYSTEM_LDMXCSR_MEMORY || opcode == SKR_X64_SYSTEM_STMXCSR_MEMORY || sse_move || sse_integer
+        opcode == SKR_X64_SYSTEM_LDMXCSR_MEMORY || opcode == SKR_X64_SYSTEM_STMXCSR_MEMORY || sse_move || sse_integer || sse_permute
 #ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
         || sse_float || sse_convert
 #endif
@@ -1669,6 +1675,54 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             result->machine.registers[0] = (uint32_t)value;
             result->machine.registers[2] = value >> 32;
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        } else if (sse_permute) {
+            const unsigned operation = instruction->repeat;
+            const unsigned source_index = instruction->immediate & 15u;
+            const unsigned destination = instruction->register_index;
+            const unsigned select = (unsigned)(instruction->immediate >> 8);
+            uint8_t source[16] = {0}, value[16];
+            if (opcode == SKR_X64_SYSTEM_SSE_PERMUTE_MEMORY) {
+                const unsigned width = instruction->width;
+                uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+                if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
+                else if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+                result->memory_address = address;
+                result->memory_width = (uint8_t)width;
+                if (width - 1u <= UINT64_MAX - address && !canonical_span(address, width))
+                    return deliver_x87_fault(space, cpu, cache, result,
+                        x87_memory_segment(instruction) == SKR_X64_SEG_SS ? 12u : 13u);
+                if (width == 16 && (address & 15u)) return deliver_simd_fault(space, cpu, cache, result, 13u);
+                const AddressSpace checked = {.machine = space->machine, .paging = space->paging, .cpl = space->cpl};
+                DataStage stage = {0};AccessFault fault = {0};
+                if (!stage_data(&checked, address, width, DATA_READ, &stage, &fault))
+                    return report_access_fault(result, &fault, (uint8_t)width, SKR_X64_RUN_MEMORY_FAULT);
+                read_staged_data(&stage);memcpy(source, stage.bytes, width);
+            } else if (operation == SKR_X64_PERMUTE_INSERT_WORD) {
+                source[0] = (uint8_t)result->machine.registers[source_index];
+                source[1] = (uint8_t)(result->machine.registers[source_index] >> 8);
+            } else {
+                memcpy(source, cpu->fx.xmm[source_index], sizeof source);
+            }
+            if (operation == SKR_X64_PERMUTE_EXTRACT_WORD) {
+                const unsigned at = 2u * (select & 7u);
+                const uint64_t word = (uint64_t)source[at] | ((uint64_t)source[at + 1] << 8);
+                result->machine.registers[destination] = word;
+                if (destination == 4) arch.rsp = word;
+            } else {
+                if (operation == SKR_X64_PERMUTE_INSERT_WORD) {
+                    memcpy(value, cpu->fx.xmm[destination], sizeof value);
+                    memcpy(value + 2u * (select & 7u), source, 2);
+                } else {
+                    const unsigned lane_bytes = operation == SKR_X64_PERMUTE_DWORDS ? 4 : 2;
+                    const unsigned start = operation == SKR_X64_PERMUTE_HIGH_WORDS ? 8 : 0;
+                    /* The unshuffled half comes from the source, not the old destination. */
+                    memcpy(value, source, sizeof value);
+                    for (unsigned lane = 0; lane < 4; ++lane)
+                        memcpy(value + start + lane * lane_bytes,
+                               source + start + ((select >> (2u * lane)) & 3u) * lane_bytes, lane_bytes);
+                }
+                memcpy(cpu->fx.xmm[destination], value, sizeof value);
+            }
         } else if (sse_integer) {
             uint8_t source[16] = {0}, value[16];
             const unsigned operation = (unsigned)(instruction->immediate >> 8);
@@ -2040,9 +2094,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             }
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
         } else if (opcode == SKR_X64_SYSTEM_PMOVMSKB_REGISTER) {
+            const unsigned width = instruction->width ? instruction->width : 1;
             uint32_t mask = 0;
-            for (unsigned i = 0; i < 16; ++i)
-                mask |= (uint32_t)(cpu->fx.xmm[instruction->immediate][i] >> 7) << i;
+            for (unsigned i = 0; i < 16u / width; ++i)
+                mask |= (uint32_t)(cpu->fx.xmm[instruction->immediate][(i + 1u) * width - 1u] >> 7) << i;
             result->machine.registers[instruction->register_index] = mask;
             if (instruction->register_index == 4) arch.rsp = mask;
         } else if (opcode == SKR_X64_SYSTEM_PSUBB_REGISTER) {
