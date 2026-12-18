@@ -408,7 +408,53 @@ static void check_wrapped_batch_fault_repair(void) {
     assert(calls == SIZE && !interrupt && !fixture.mmio_calls);
 }
 
+/* Invalid avail headers must not consume a wrapped pending head.
+ * Exercise every reserved flag with and without NO_INTERRUPT, then repair. */
+static void check_wrapped_avail_header_guards(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture fixture;
+        setup(&fixture);
+        unsigned calls = 0;
+        int irq = 1;
+        fixture.queue.completed = UINT16_MAX;
+        put(fixture.used + 2, 2, UINT16_MAX);
+        put(fixture.available + 2, 2, UINT16_MAX);
+        descriptor(&fixture, 0, UINT64_MAX, 0, 0, 0);
+        offer(&fixture, 0);
+        uint8_t before[sizeof fixture.used];
+        memcpy(before, fixture.used, sizeof before);
+        for (unsigned bit = 1; bit < 16; ++bit) {
+            put(fixture.available, 2, (1u << bit) | suppress);
+            irq = 1;
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(!calls && !irq && fixture.queue.completed == UINT16_MAX);
+            assert(!memcmp(before, fixture.used, sizeof before));
+        }
+        put(fixture.available, 2, suppress);
+        /* completed=65535, available=4: pending=5, larger than SIZE. */
+        put(fixture.available + 2, 2, SIZE);
+        irq = 1;
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(!calls && !irq && fixture.queue.completed == UINT16_MAX);
+        assert(!memcmp(before, fixture.used, sizeof before));
+        put(fixture.available + 2, 2, 0);
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && irq == !suppress && !fixture.queue.completed);
+        assert(get(fixture.used + 2, 2) == 0);
+        assert(get(fixture.used + 4 + 3 * 8, 4) == 0);
+        assert(get(fixture.used + 8 + 3 * 8, 4) == 0);
+        assert(!memcmp(before + 4, fixture.used + 4, 3 * 8));
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 1 && !irq && !fixture.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_wrapped_avail_header_guards();
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
