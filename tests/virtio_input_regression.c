@@ -687,9 +687,33 @@ static void partial_status_batch_retry(void) {
     }
 }
 
+/* Optional input-only backends must consume valid feedback without a callback. */
+static void feedback_without_callback(void) {
+    for (unsigned suppressed = 0; suppressed < 2; ++suppressed) {
+        Fixture f; init(&f); f.input.io = (SkrVirtioInputIo){0}; start(&f);
+        const uint8_t event[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+        memcpy(f.ram + DATA0, event, sizeof event);
+        descriptor(&f, 1, 0, RAM_BASE + DATA0, 3, 1, 1);
+        descriptor(&f, 1, 1, RAM_BASE + DATA0 + 3, 5, 0, 0);
+        write_value(&f, RAM_BASE + TX_AVAIL, 2, suppressed);
+        offer(&f, 1, 1, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 1) == 1 && used(&f, 0) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+        assert(f.input.status_events == 1 && f.feedback_calls == 0);
+        assert(!memcmp(f.ram + DATA0, event, sizeof event));
+        assert(reg(&f, 0x060) == (suppressed ? 0u : 1u));
+        assert(reg(&f, 0x070) == 15);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.input.status_events == 1 && used(&f, 1) == 1);
+    }
+}
+
 int main(void) {
     discovery_and_config();
     discovery_utf8();
+    feedback_without_callback();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
