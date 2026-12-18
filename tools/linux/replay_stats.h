@@ -12,6 +12,9 @@ typedef struct ReplayStatistics {
     uint64_t retired, calls, rip;
     SkrX64RunStatus status;
     unsigned overflow, final, accounting_fault;
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+    SkrX64FixedCacheStats fixed_cache;
+#endif
 } ReplayStatistics;
 
 static inline void replay_stats_add(uint64_t *total, uint64_t value,
@@ -32,6 +35,9 @@ static inline void replay_stats_accumulate(ReplayStatistics *stats,
                      &stats->overflow);
     replay_stats_add(&stats->cache_hits, (uint64_t)result->cache_hits,
                      &stats->overflow);
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+    skr_x64_fixed_stats_accumulate(&stats->fixed_cache, &result->fixed_cache);
+#endif
 }
 
 static inline void replay_stats_snapshot(ReplayStatistics *stats,

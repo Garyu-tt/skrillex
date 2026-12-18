@@ -8,6 +8,9 @@
 #include "skrillex/x64_lapic.h"
 #include "skrillex/x64_mmu.h"
 #include "skrillex/x64_syscall.h"
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+#include "skrillex/x64_fixed_cache_stats.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -68,6 +71,9 @@ typedef struct SkrX64RunResult {
     SkrMachineStatus port_io_status; /* Status of the last attempted port transaction. */
     uint16_t port_io_port;
     uint8_t port_io_width;
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+    SkrX64FixedCacheStats fixed_cache;
+#endif
 } SkrX64RunResult;
 
 #ifdef SKR_LINUX_DIRECT_PROGRESS

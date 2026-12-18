@@ -1,0 +1,34 @@
+{
+  "schema": "fixed-cache-reasons-independent-source-review-v1",
+  "verdict": "PASS for frozen source; ARM on/off qualification pending separate receipt",
+  "source_sha256": {
+    "include/skrillex/x64_fixed_cache_stats.h": "c8ea4deb5307c420e0598afcac0438bd0a8b4946c15baa103d5884279ea58805",
+    "include/skrillex/x64_run.h": "ef15d1e1f7a89cea3cc0ff3c29a87cea0fb46ac44cec6b6da78e89fe443062ca",
+    "source/x64_native_fixed_cache.h": "9ffcf005a305302e60dc67171c36f9ca3bff11f2760f41a54ddb71b259e39ede",
+    "source/x64_run.c": "1e0f7915d81d1945da650019e0b568691e24805e00266e511aed6f8c5c5b7311",
+    "tools/linux/replay_stats.h": "0402ae1b065167de6309f09b5456da7dcae6e5d3d7439bd8f5e0946a8055da1b",
+    "tools/linux/replay.c": "fb03c4a791862409c0128ea8079a7502affa2b6d99e3f32e59e94782e8a44972"
+  },
+  "source_hashes_verified": 6,
+  "default_object_parity_receipt_sha256": "617b4af130e9b511eb892d8718c2e864c1860bc597f4db93ab76c8bea3dd5ff2",
+  "default_objects_verified": 3,
+  "reviewed_paths": [
+    "metadata miss priority",
+    "replacement-slot semantics in direct/2way",
+    "prefix key versus tail classification",
+    "same fetch/memcmp count and short-circuit order",
+    "A-bit retry versus executed hit distinction",
+    "lift/emitter/invocation separation",
+    "saturation and accumulation",
+    "zero-initialized result and macro gated layout/logging"
+  ],
+  "tests_rerun": false,
+  "physical_execution": false,
+  "caveats": [
+    "Diagnostic lookups include hits later discarded by A-refetch/data/native failure; they are not executed hits.",
+    "Miss reasons describe the selected replacement slot, not compulsory/capacity/conflict proof.",
+    "prefix probes and skips are per-way, not per guest block.",
+    "All affected translation units must share the opt-in macro because it appends public result/statistics fields.",
+    "AMD64 default object byte identity was independently checked; no AArch64 identity or hardware speed claim is made by this source review."
+  ]
+}

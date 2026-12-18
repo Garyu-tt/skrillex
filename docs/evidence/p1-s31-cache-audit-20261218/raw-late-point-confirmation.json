@@ -1,0 +1,31 @@
+{
+  "schema": "s31-cache-audit-raw-confirmation-v1",
+  "original_audit_unchanged": true,
+  "raw_probes_sha256": "17e8476e6184bd454f91a34f9b4ac908ce2c2288e8117dd7fa9ac3b9fe30edd0",
+  "source_path": "/workspace/scratch/36b210e80f6e/exoboot/docs/evidence/p1-stock-compressed-s31-20261218/progress-01/probes.json",
+  "representation": "UTF-8 text slices returned by the existing sole-owner capture helper; not a new binary capture",
+  "native_pid": 14550,
+  "native_starttime": 6181371,
+  "previous_operator_fields_all_match_raw": true,
+  "confirmed": {
+    "probe": 1,
+    "offset": 38496,
+    "total_bytes": 42152,
+    "raw_line": "runtime-stats final=0 mode=native elapsed-ns=580345024466 clock-valid=1 retired=328452180 calls=40106 rip=ffffffff81233eea results=40106 native-blocks=154920630 cache-hits=72877144 counter-overflow=0 status=6 accounting-fault=0",
+    "fields": {
+      "final": "0",
+      "mode": "native",
+      "elapsed-ns": "580345024466",
+      "clock-valid": "1",
+      "retired": "328452180",
+      "calls": "40106",
+      "rip": "ffffffff81233eea",
+      "results": "40106",
+      "native-blocks": "154920630",
+      "cache-hits": "72877144",
+      "counter-overflow": "0",
+      "status": "6",
+      "accounting-fault": "0"
+    }
+  }
+}
