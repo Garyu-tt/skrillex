@@ -574,7 +574,56 @@ static void check_read_alias_and_empty_boundary(void) {
     assert(calls == 1 && !irq && !fixture.mmio_calls);
 }
 
+
+/* Empty descriptors cannot access their nominal address, even MMIO or an
+ * unmapped address. Direction and interrupt semantics still apply. */
+static SkrVirtioSplitDisposition check_empty_direction(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    unsigned *calls = context;
+    ++*calls;
+    assert(count == 2);
+    assert(!segments[0].device_writable && segments[1].device_writable);
+    for (size_t i = 0; i < count; ++i)
+        assert(!segments[i].length && !segments[i].readable && !segments[i].writable);
+    *used_length = 0;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_empty_mmio_and_unmapped(void) {
+    const uint64_t addresses[] = {DEVICE_ADDRESS, DEVICE_ADDRESS + 15, UINT64_MAX,
+                                  SPLIT_ADDRESS + 0x500};
+    for (size_t i = 0; i < sizeof addresses / sizeof addresses[0]; ++i) {
+        for (unsigned suppressed = 0; suppressed < 2; ++suppressed) {
+            Fixture fixture;
+            setup(&fixture);
+            unsigned calls = 0;
+            int irq = 1;
+            put(fixture.available, 2, suppressed);
+            descriptor(&fixture, 0, addresses[i], 0, NEXT, 1);
+            descriptor(&fixture, 1, addresses[i], 0, WRITE, 0);
+            offer(&fixture, 0);
+            uint8_t before[sizeof fixture.used], output[sizeof fixture.output];
+            memcpy(before, fixture.used, sizeof before);
+            memcpy(output, fixture.output, sizeof output);
+            assert(skr_virtio_split_service(&fixture.queue, check_empty_direction,
+                                            &calls, &irq) == SKR_VIRTIO_SPLIT_OK);
+            put(before + 2, 2, 1);
+            put(before + 4, 4, 0);
+            put(before + 8, 4, 0);
+            assert(!memcmp(before, fixture.used, sizeof before));
+            assert(!memcmp(output, fixture.output, sizeof output));
+            assert(calls == 1 && irq == !suppressed && !fixture.mmio_calls &&
+                   fixture.queue.completed == 1);
+            assert(skr_virtio_split_service(&fixture.queue, check_empty_direction,
+                                            &calls, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+            assert(calls == 1 && !irq && !fixture.mmio_calls);
+        }
+    }
+}
+
 int main(void) {
+    check_empty_mmio_and_unmapped();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
     check_late_segment_fault_after_write();
