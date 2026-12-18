@@ -319,8 +319,23 @@ int main(int argc, char **argv) {
             accounting_fault ? "runner accounting fault" :
             skr_x64_run_status_name(status), state.rip, total, result.stop_opcode,
             result.memory_address, (unsigned)result.port_io_port, calls, state.registers[1]);
-    if (!accounting_fault)
+    if (!accounting_fault) {
         replay_report_fault(stderr, status, &state, &result);
+        /* Final architectural registers distinguish reachable libc branches
+           without another physical boot solely to recover an argument. */
+        static const char *const names[16] = {
+            "rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
+            "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"
+        };
+        _Static_assert(sizeof names / sizeof names[0] ==
+                       sizeof state.registers / sizeof state.registers[0],
+                       "GPR diagnostic names must match architectural state");
+        for (unsigned i = 0; i < 16; ++i) {
+            if (i % 4 == 0) fputs("guest-gpr", stderr);
+            fprintf(stderr, " %s=%016" PRIx64, names[i], state.registers[i]);
+            if (i % 4 == 3) fputc('\n', stderr);
+        }
+    }
     if (idle.uart_wakes)
         fprintf(stderr, "hlt uart-wakes=%" PRIu64 "\n", idle.uart_wakes);
     if (idle.pending_wakes || idle.pit_wakes || idle.rtc_wakes || idle.uart_wakes)
