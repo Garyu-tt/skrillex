@@ -625,7 +625,58 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* A ring must fit a single RAM mapping, even when adjacent mappings
+ * have contiguous guest and host addresses and identical permissions. */
+static void check_ring_cross_region_atomicity(void) {
+    const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
+    for (unsigned ring = 0; ring < 3; ++ring) {
+        Fixture fixture;
+        setup(&fixture);
+        unsigned calls = 0;
+        int irq = 0;
+        descriptor(&fixture, 0, INPUT_ADDRESS, 0, 0, 0);
+        offer(&fixture, 0);
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && irq && fixture.queue.completed == 1);
+        uint8_t backing[64], before[64], used_before[sizeof fixture.used];
+        memset(backing, 0x93, sizeof backing);
+        memcpy(before, backing, sizeof before);
+        memcpy(used_before, fixture.used, sizeof used_before);
+        size_t first = sizes[ring] - 1;
+        assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, backing,
+                                   first, permissions[ring]) == SKR_MACHINE_OK);
+        assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS + first,
+                                   backing + first, 1, permissions[ring]) == SKR_MACHINE_OK);
+        SkrVirtioSplitLayout layout = fixture.queue.layout;
+        uint64_t *addresses[] = {&layout.descriptors, &layout.available, &layout.used};
+        *addresses[ring] = ALIAS_ADDRESS;
+        assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) ==
+               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(fixture.queue.machine == &fixture.machine &&
+               fixture.queue.layout.descriptors == DESC_ADDRESS &&
+               fixture.queue.layout.available == AVAIL_ADDRESS &&
+               fixture.queue.layout.used == USED_ADDRESS &&
+               fixture.queue.layout.size == SIZE && fixture.queue.completed == 1);
+        assert(!memcmp(backing, before, sizeof backing));
+        assert(!memcmp(fixture.used, used_before, sizeof used_before));
+        assert(!fixture.mmio_calls);
+        offer(&fixture, 0);
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 2 && irq && fixture.queue.completed == 2);
+        assert(get(fixture.used + 2, 2) == 2 && !get(fixture.used + 12, 4) &&
+               !get(fixture.used + 16, 4));
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 2 && !irq && !fixture.mmio_calls);
+        assert(!memcmp(backing, before, sizeof backing));
+    }
+}
+
 int main(void) {
+    check_ring_cross_region_atomicity();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
