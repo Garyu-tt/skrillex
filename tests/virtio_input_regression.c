@@ -229,7 +229,8 @@ static void discovery_utf8(void) {
         {{0}, 1}, {{0x80}, 1}, {{0xc0, 0x80}, 2}, {{0xc2}, 1},
         {{0xe0, 0x80, 0x80}, 3}, {{0xed, 0xa0, 0x80}, 3},
         {{0xf4, 0x90, 0x80, 0x80}, 4}, {{0xf5, 0x80, 0x80, 0x80}, 4},
-        {{0xe2, 0x41, 0x80}, 3}
+        {{0xe2, 0x41, 0x80}, 3}, {{0xe2, 0x82, 0x41}, 3},
+        {{0xf0, 0x90, 0x41, 0x80}, 4}, {{0xf0, 0x90, 0x80, 0x41}, 4}
     };
     for (unsigned which = 0; which < 2; ++which) {
         for (unsigned i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
@@ -241,6 +242,13 @@ static void discovery_utf8(void) {
             assert(!memcmp(&before, &f.input, sizeof before));
         }
     }
+    for (unsigned which = 0; which < 2; ++which) {
+        SkrVirtioInputInfo oversized = f.input.info;
+        if (which) oversized.serial_size = SKR_VIRTIO_INPUT_DATA_BYTES + 1;
+        else oversized.name_size = SKR_VIRTIO_INPUT_DATA_BYTES + 1;
+        assert(!skr_virtio_input_init(&f.input, &oversized, (SkrVirtioInputIo){0}));
+        assert(!memcmp(&before, &f.input, sizeof before));
+    }
     SkrVirtioInputInfo info = f.input.info;
     const uint8_t valid[] = {0x41, 0xc2, 0xa2, 0xe2, 0x82, 0xac, 0xf4, 0x8f, 0xbf, 0xbf};
     memcpy(info.name, valid, sizeof valid); info.name_size = sizeof valid;
@@ -250,6 +258,39 @@ static void discovery_utf8(void) {
     for (unsigned i = 0; i < sizeof valid; ++i)
         assert(read_value(&f, MMIO_BASE + 0x108 + i, 1) == valid[i]);
     assert(select_config(&f, 2, 0) == 0);
+}
+
+/* The config payload has exactly 128 bytes: accept a complete scalar at
+ * the end, never accept a truncated scalar or expose undeclared bytes. */
+static void discovery_utf8_boundary(void) {
+    Fixture f; init(&f);
+    for (unsigned which = 0; which < 2; ++which) {
+        for (unsigned width = 2; width <= 4; ++width) {
+            const uint8_t scalars[][4] = {{0xc2, 0x80}, {0xe0, 0xa0, 0x80},
+                                           {0xf0, 0x90, 0x80, 0x80}};
+            SkrVirtioInputInfo info = f.input.info;
+            uint8_t *bytes = which ? info.serial : info.name;
+            uint8_t *size = which ? &info.serial_size : &info.name_size;
+            memset(bytes, 'x', SKR_VIRTIO_INPUT_DATA_BYTES);
+            memcpy(bytes + SKR_VIRTIO_INPUT_DATA_BYTES - width, scalars[width - 2], width);
+            *size = SKR_VIRTIO_INPUT_DATA_BYTES;
+            assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+            assert(select_config(&f, which ? 2 : 1, 0) == SKR_VIRTIO_INPUT_DATA_BYTES);
+            for (unsigned i = 0; i < SKR_VIRTIO_INPUT_DATA_BYTES; ++i)
+                assert(read_value(&f, MMIO_BASE + 0x108 + i, 1) == bytes[i]);
+            const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+            assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+            const SkrVirtioInput before = f.input;
+            --*size;
+            assert(!skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+            assert(!memcmp(&before, &f.input, sizeof before));
+            *size = (uint8_t)(SKR_VIRTIO_INPUT_DATA_BYTES - width);
+            assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+            assert(select_config(&f, which ? 2 : 1, 0) == *size);
+            for (unsigned i = *size; i < SKR_VIRTIO_INPUT_DATA_BYTES; ++i)
+                assert(read_value(&f, MMIO_BASE + 0x108 + i, 1) == 0);
+        }
+    }
 }
 
 static void whole_reports_and_scatter(void) {
@@ -687,9 +728,44 @@ static void partial_status_batch_retry(void) {
     }
 }
 
+/* Status ring rollover with a retry exactly at the boundary: the failed
+ * attempt must neither advance used nor duplicate accepted feedback. */
+static void status_ring_index_rollover(void) {
+    Fixture f; init(&f); start(&f);
+    descriptor(&f, 1, 0, RAM_BASE + DATA0, 8, 0, 0);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, 1);
+    for (unsigned i = 1; i <= 65537; ++i) {
+        const uint64_t wire = UINT64_C(0x00020011) | ((uint64_t)i << 32);
+        write_value(&f, RAM_BASE + DATA0, 8, wire);
+        offer(&f, 1, (uint16_t)i, 0);
+        if (i == 65536) {
+            f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(used(&f, 1) == UINT16_MAX);
+            assert(f.feedback_calls == i && f.feedback_accepted == i - 1);
+            assert(f.input.status_events == i - 1 && reg(&f, 0x060) == 0);
+            f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+        }
+        if (i == 65537) write_value(&f, RAM_BASE + TX_AVAIL, 2, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 1) == (uint16_t)i && used(&f, 0) == 0);
+        assert(f.feedback_calls == i + (i >= 65536) && f.feedback_accepted == i);
+        assert(f.input.status_events == i && f.feedback.type == 0x11);
+        assert(f.feedback.code == 2 && f.feedback.value == (int32_t)i);
+        assert(read_value(&f, RAM_BASE + DATA0, 8) == wire);
+        assert(read_value(&f, RAM_BASE + TX_USED + 4 + 8u * ((i-1u)&7u), 8) == 0);
+        assert(reg(&f, 0x060) == (i == 65537 ? 1u : 0u));
+    }
+    assert(reg(&f, 0x070) == 15 && f.irq_count == 2);
+    set(&f, 0x064, 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == 3);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_accepted == 65537);
+}
+
 int main(void) {
     discovery_and_config();
     discovery_utf8();
+    discovery_utf8_boundary();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
@@ -702,6 +778,7 @@ int main(void) {
     partial_batch_fault_preserves_completion();
     partial_status_batch_fault();
     partial_status_batch_retry();
+    status_ring_index_rollover();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
