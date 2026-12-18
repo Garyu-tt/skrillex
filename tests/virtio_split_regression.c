@@ -477,7 +477,59 @@ static void check_late_segment_fault_after_write(void) {
     assert(calls == 2 && !irq && !fixture.mmio_calls);
 }
 
+
+/* A late segment can alias the used ring via a different GPA. A valid
+ * earlier segment and already completed head must not hide that fault. */
+static void check_late_alias_after_write(void) {
+    Fixture fixture;
+    setup(&fixture);
+    assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, fixture.used,
+                               sizeof fixture.used, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    unsigned calls = 0;
+    int irq = 0;
+    fixture.input[0] = 0xb2;
+    fixture.input[1] = 0xc3;
+    descriptor(&fixture, 0, OUTPUT_ADDRESS, 1, WRITE, 0);
+    descriptor(&fixture, 1, INPUT_ADDRESS, 2, NEXT, 2);
+    descriptor(&fixture, 2, OUTPUT_ADDRESS + 3, 1, WRITE | NEXT, 3);
+    descriptor(&fixture, 3, ALIAS_ADDRESS + 2, 1, WRITE, 0);
+    offer(&fixture, 0);
+    offer(&fixture, 1);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && fixture.queue.completed == 1);
+    assert(fixture.output[0] == 0xa1 && get(fixture.used + 2, 2) == 1);
+    uint8_t used_before[sizeof fixture.used], output_before[sizeof fixture.output];
+    memcpy(used_before, fixture.used, sizeof used_before);
+    memcpy(output_before, fixture.output, sizeof output_before);
+    const uint64_t bad[] = {ALIAS_ADDRESS + 2, USED_ADDRESS + 12, ALIAS_ADDRESS + 31};
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
+        descriptor(&fixture, 3, bad[i], 1, WRITE, 0);
+        irq = 1;
+        assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(calls == 1 && !irq && !fixture.mmio_calls && fixture.queue.completed == 1);
+        assert(!memcmp(used_before, fixture.used, sizeof used_before));
+        assert(!memcmp(output_before, fixture.output, sizeof output_before));
+    }
+    descriptor(&fixture, 3, OUTPUT_ADDRESS + 7, 1, WRITE, 0);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    output_before[3] = 0xb2;
+    output_before[7] = 0xc3;
+    put(used_before + 2, 2, 2);
+    put(used_before + 12, 4, 1);
+    put(used_before + 16, 4, 2);
+    assert(!memcmp(output_before, fixture.output, sizeof output_before));
+    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+    assert(calls == 2 && irq && fixture.queue.completed == 2);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_late_alias_after_write();
     check_late_segment_fault_after_write();
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
