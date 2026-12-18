@@ -276,7 +276,59 @@ static void check_short_scatter_read(void) {
     }
 }
 
+typedef struct SparseRead {
+    uint64_t offset;
+    unsigned calls;
+} SparseRead;
+
+static size_t sparse_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    SparseRead *io = context;
+    assert(size == SECTOR);
+    io->offset = offset;
+    ++io->calls;
+    memset(bytes, 0xa6, size);
+    return size;
+}
+
+/* Exercise the last sector of the largest representable aligned media
+ * without allocating a large disk or truncating a 64-bit backend offset. */
+static void check_u64_capacity(void) {
+    const uint64_t bytes = UINT64_MAX - UINT64_MAX % SECTOR;
+    const uint64_t sectors = bytes / SECTOR;
+    const uint64_t invalid[] = {sectors, UINT64_MAX};
+    Fixture fixture;
+    setup(&fixture);
+    SparseRead io = {0};
+    SkrVirtioBlockIo backend = {.context = &io, .read = sparse_read};
+    assert(skr_virtio_block_init_io(&fixture.block, backend, bytes));
+    assert(skr_virtio_block_capacity(&fixture.block) == sectors);
+    assert(skr_virtio_block_features(&fixture.block) == SKR_VIRTIO_BLOCK_F_RO);
+    assert(!skr_virtio_block_init_io(&fixture.block, backend, UINT64_MAX));
+    assert(!skr_virtio_block_init_io(&fixture.block, (SkrVirtioBlockIo){0}, bytes));
+    assert(skr_virtio_block_capacity(&fixture.block) == sectors);
+    descriptor(&fixture, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+    descriptor(&fixture, 3, DATA_A, 1, WRITE, 0);
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        header(&fixture, 0, invalid[i]);
+        put(fixture.avail + 4 + 2 * i, 2, 0);
+        put(fixture.avail + 2, 2, i + 1);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+        assert(io.calls == 0 && fixture.data_a[0] == 1);
+        assert(get(fixture.used + 8 + 8 * i, 4) == 0);
+        for (unsigned j = 0; j < SECTOR; ++j) assert(fixture.data_b[j] == 0x7d);
+    }
+    header(&fixture, 0, sectors - 1);
+    put(fixture.avail + 8, 2, 0);
+    put(fixture.avail + 2, 2, 3);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(io.calls == 1 && io.offset == bytes - SECTOR);
+    assert(fixture.data_a[0] == 0 && get(fixture.used + 24, 4) == SECTOR + 1);
+    for (unsigned j = 0; j < SECTOR; ++j) assert(fixture.data_b[j] == 0xa6);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == 1);
+}
+
 int main(void) {
+    check_u64_capacity();
     check_short_scatter_read();
     check_reads();
     check_invalid_reads();
