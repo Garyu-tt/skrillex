@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-frame-count/verify.py", line 107, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-frame-count/verify.py", line 51, in verify
+    need(observation['guest_frame_count'] == 0 and observation['frame_event_count'] == 0 and observation['guest_frames_observed'] is False, 'artifact falsely counted as guest frame')
+  File "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-frame-count/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: artifact falsely counted as guest frame

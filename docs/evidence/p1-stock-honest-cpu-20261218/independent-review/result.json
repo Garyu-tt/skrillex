@@ -1,0 +1,134 @@
+{
+  "snapshot_manifest_sha256": "a5115c2b49d28123967cfe66e91f4888ffd53a25b26a20efb7d0bec346cab15d",
+  "raw_fact_review": "PASS",
+  "sealed_artifacts": 151,
+  "initial_archive_crosscheck": "PASS",
+  "raw_stop_identity_and_prefix_check": "PASS",
+  "records": [
+    {
+      "name": "positive",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py",
+        "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218"
+      ],
+      "returncode": 0,
+      "stdout_sha256": "295a8a747d0a59632dbdacb2c37a82029c40a0ca57a280ee1fbb4e393b1df7a5",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tail": ""
+    },
+    {
+      "name": "positive-optimized",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-O",
+        "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py",
+        "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218"
+      ],
+      "returncode": 0,
+      "stdout_sha256": "295a8a747d0a59632dbdacb2c37a82029c40a0ca57a280ee1fbb4e393b1df7a5",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tail": ""
+    },
+    {
+      "name": "frame-count",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-frame-count/verify.py",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-frame-count"
+      ],
+      "returncode": 1,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "96f9aedf316b07e3c73e76421018e6943111a285fc4375864b2539b37f625095",
+      "tail": "ifact falsely counted as guest frame')\n  File \"/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-frame-count/verify.py\", line 13, in need\n    raise ValueError(message)\nValueError: artifact falsely counted as guest frame\n"
+    },
+    {
+      "name": "frame-count-optimized",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-O",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-frame-count/verify.py",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-frame-count"
+      ],
+      "returncode": 1,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "96f9aedf316b07e3c73e76421018e6943111a285fc4375864b2539b37f625095",
+      "tail": "ifact falsely counted as guest frame')\n  File \"/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-frame-count/verify.py\", line 13, in need\n    raise ValueError(message)\nValueError: artifact falsely counted as guest frame\n"
+    },
+    {
+      "name": "natural-stop",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-natural-stop/verify.py",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-natural-stop"
+      ],
+      "returncode": 1,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "b7f8d477f50f85ba1c55f7d51c05bdac6df101675eab506f80ae279cc367d7a6",
+      "tail": "upervisor-signal', 'external stop misclassified')\n  File \"/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-natural-stop/verify.py\", line 13, in need\n    raise ValueError(message)\nValueError: external stop misclassified\n"
+    },
+    {
+      "name": "natural-stop-optimized",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-O",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-natural-stop/verify.py",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-natural-stop"
+      ],
+      "returncode": 1,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "b7f8d477f50f85ba1c55f7d51c05bdac6df101675eab506f80ae279cc367d7a6",
+      "tail": "upervisor-signal', 'external stop misclassified')\n  File \"/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-natural-stop/verify.py\", line 13, in need\n    raise ValueError(message)\nValueError: external stop misclassified\n"
+    },
+    {
+      "name": "final-count",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-final-count/verify.py",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-final-count"
+      ],
+      "returncode": 1,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "9a2e570012f5ffc678ed1a3d8636148da2b5b3b526a3801c6ae26cd580d2306a",
+      "tail": "available'] is False, 'invented exact final count')\n  File \"/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-final-count/verify.py\", line 13, in need\n    raise ValueError(message)\nValueError: invented exact final count\n"
+    },
+    {
+      "name": "final-count-optimized",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-O",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-final-count/verify.py",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-final-count"
+      ],
+      "returncode": 1,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "9a2e570012f5ffc678ed1a3d8636148da2b5b3b526a3801c6ae26cd580d2306a",
+      "tail": "available'] is False, 'invented exact final count')\n  File \"/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-final-count/verify.py\", line 13, in need\n    raise ValueError(message)\nValueError: invented exact final count\n"
+    },
+    {
+      "name": "wrong-stop-pid",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-wrong-stop-pid/verify.py",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-wrong-stop-pid"
+      ],
+      "returncode": 0,
+      "stdout_sha256": "295a8a747d0a59632dbdacb2c37a82029c40a0ca57a280ee1fbb4e393b1df7a5",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tail": ""
+    },
+    {
+      "name": "wrong-stop-pid-optimized",
+      "argv": [
+        "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+        "-O",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-wrong-stop-pid/verify.py",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-wrong-stop-pid"
+      ],
+      "returncode": 0,
+      "stdout_sha256": "295a8a747d0a59632dbdacb2c37a82029c40a0ca57a280ee1fbb4e393b1df7a5",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "tail": ""
+    }
+  ]
+}

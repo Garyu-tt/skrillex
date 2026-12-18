@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/tmp/honest-identity-negative-bs1tx0w0/wrong-runner-starttime/verify.py", line 129, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/honest-identity-negative-bs1tx0w0/wrong-runner-starttime/verify.py", line 90, in verify
+    need(request['runner_identity'] == runner_identity and runner_identity['exe'] == results[1]['command'][6], 'stop runner identity mismatch')
+  File "/tmp/honest-identity-negative-bs1tx0w0/wrong-runner-starttime/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: stop runner identity mismatch

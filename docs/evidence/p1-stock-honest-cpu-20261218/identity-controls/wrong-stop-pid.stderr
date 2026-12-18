@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/tmp/honest-identity-negative-bs1tx0w0/wrong-stop-pid/verify.py", line 129, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/honest-identity-negative-bs1tx0w0/wrong-stop-pid/verify.py", line 87, in verify
+    need((sent['pid'], sent['starttime']) == supervisor == (launch['pid'], launch['starttime']), 'stop target identity mismatch')
+  File "/tmp/honest-identity-negative-bs1tx0w0/wrong-stop-pid/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: stop target identity mismatch

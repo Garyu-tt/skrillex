@@ -1,0 +1,80 @@
+{
+  "status": "PASS",
+  "fully_resealed_mutations": 6,
+  "executions": 12,
+  "cases": [
+    {
+      "case": "wrong-stop-pid",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "stop target identity mismatch"
+    },
+    {
+      "case": "wrong-stop-pid",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "stop target identity mismatch"
+    },
+    {
+      "case": "wrong-runner-starttime",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "stop runner identity mismatch"
+    },
+    {
+      "case": "wrong-runner-starttime",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "stop runner identity mismatch"
+    },
+    {
+      "case": "wrong-absent-process",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "stopped process identity set"
+    },
+    {
+      "case": "wrong-absent-process",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "stopped process identity set"
+    },
+    {
+      "case": "changed-preserved-prefix",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "preserved stop prefix mismatch"
+    },
+    {
+      "case": "changed-preserved-prefix",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "preserved stop prefix mismatch"
+    },
+    {
+      "case": "wrong-prefix-receipt",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "stop prefix receipt mismatch"
+    },
+    {
+      "case": "wrong-prefix-receipt",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "stop prefix receipt mismatch"
+    },
+    {
+      "case": "changed-initial-archive",
+      "optimized": false,
+      "returncode": 1,
+      "expected_failure": "archive content"
+    },
+    {
+      "case": "changed-initial-archive",
+      "optimized": true,
+      "returncode": 1,
+      "expected_failure": "archive content"
+    }
+  ],
+  "physical_execution": false
+}

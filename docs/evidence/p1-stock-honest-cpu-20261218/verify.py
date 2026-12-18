@@ -78,6 +78,27 @@ def verify(root):
     need(results[1]['exit_code'] == -15 and results[1]['stop_reason'] == 'supervisor-signal', 'external stop misclassified')
     need(observation['raw_exit_code'] == -15 and observation['supervisor_stop_reason'] == 'supervisor-signal', 'summary stop attribution')
     need(all(p['original_process_absent'] is True for p in observation['original_processes']), 'owned process still present')
+    request = load(second/'run-01/operator-stop-request.json')
+    sent = load(second/'run-01/operator-stop-sent.json')
+    runner_identity = load(second/'run-01/runner-identity.json')
+    started = load(second/'run-01/started.json')
+    launch = load(second/'launch.json')
+    supervisor = (request['supervisor_pid'], request['supervisor_starttime'])
+    need((sent['pid'], sent['starttime']) == supervisor == (launch['pid'], launch['starttime']), 'stop target identity mismatch')
+    need(sent['signal'] == 'SIGTERM' and request['natural_runner_stop'] is False and request['signal_target'] == 'owned supervisor', 'stop request attribution')
+    need(request['physical_execution'] is False and request['original_guest_modified'] is False, 'stop request scope')
+    need(request['runner_identity'] == runner_identity and runner_identity['exe'] == results[1]['command'][6], 'stop runner identity mismatch')
+    timeout_identity = (started['timeout_pid'], started['timeout_starttime'])
+    need(timeout_identity == (results[1]['timeout_pid'], results[1]['timeout_starttime']), 'timeout identity mismatch')
+    expected_processes = {supervisor, (runner_identity['pid'], runner_identity['starttime']), timeout_identity}
+    need(len(expected_processes) == 3 and len(observation['original_processes']) == 3 and
+         {(p['pid'], p['starttime']) for p in observation['original_processes']} == expected_processes, 'stopped process identity set')
+    need(results[1]['start_utc'] <= request['utc'] == sent['utc'] <= results[1]['end_utc'], 'stop time ordering')
+    for stream, key in [('serial', 'serial'), ('runner', 'runner_prefix')]:
+        prefix = (second/f'run-01/operator-stop-{stream}-prefix.log').read_bytes()
+        final = (second/f'run-01/{stream}.log').read_bytes()
+        need(final.startswith(prefix), 'preserved stop prefix mismatch: '+stream)
+        need(record(prefix) == {'bytes':request[key+'_bytes'],'sha256':request[key+'_sha256']}, 'stop prefix receipt mismatch: '+stream)
     need(results[1]['mutable_disk_lock_handoff'] == 'preflight closed; runtime owns subsequent exclusive lock', 'lock handoff')
     serial = (second/'run-01/serial.log').read_bytes()
     need(b'x86/fpu: Giving up, no FPU found and no math emulation present' in serial, 'missing kernel CPU refusal')
@@ -91,6 +112,7 @@ def verify(root):
     need(b'runtime-stats final=1' not in runner and observation['exact_final_retired_available'] is False, 'invented exact final count')
     for name, packet, manifest_name in [
         ('attempt-01-original.tgz', first, 'export-manifest.json'),
+        ('attempt-02-initial-derived.tgz', second, 'export-manifest.json'),
         ('attempt-02-corrected.tgz', second, 'export-manifest-v2.json')]:
         with tarfile.open(root/'transport'/name, 'r:gz') as archive:
             members = archive.getmembers()

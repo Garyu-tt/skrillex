@@ -98,6 +98,17 @@ Its checks use explicit exceptions and remain active under Python `-O`. Eight
 resealed negative copies are rejected in both modes (16 executions), covering
 false frame/final counts, stop attribution, disk identity/hash, physical claims,
 extra capture files and a silently rewritten initial summary.
+Independent review confirmed the raw facts and original/corrected archive
+provenance. It also exposed a verifier omission: a fully resealed wrong stop
+PID could pass. The follow-up binds the sent signal to the requested and
+launched supervisor identity, runner identity, timeout, three absent processes,
+stop-time bounds and preserved log-prefix receipts; all three archives are
+compared with their extracted bytes. The original review and its successful
+wrong-PID counterexample remain in `independent-review/`. Six additional fully
+resealed mutations now fail in both normal and optimized Python, including
+the original wrong-PID counterexample, wrong runner/absent identities, changed
+prefix bytes/receipt and a changed initial archive (12 executions).
+
 The packet proves the recorded experiment and refusal; it does not qualify
 complete x87, MMX, FXSR, SSE/SSE2 or a full AMD64 baseline advertisement.
 
