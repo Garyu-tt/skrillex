@@ -315,6 +315,39 @@ static void discovery_bitmap_boundaries(void) {
     }
 }
 
+/* Every ABS selector must expose exactly its own signed wire fields.
+ * Invalid and disabled selectors must hide even populated backing storage. */
+static void discovery_abs_selectors(void) {
+    Fixture f; init(&f);
+    SkrVirtioInputInfo info = f.input.info;
+    for (unsigned axis = 0; axis < SKR_VIRTIO_INPUT_ABS_AXES; ++axis) {
+        info.abs[axis] = (SkrVirtioInputAbsInfo){
+            INT32_MIN + (int32_t)axis, INT32_MAX - (int32_t)axis,
+            -(int32_t)(axis + 1), (int32_t)(axis + 100), (int32_t)(axis + 200)};
+    }
+    const uint64_t masks[] = {UINT64_C(0xaaaaaaaaaaaaaaaa),
+                              UINT64_C(0x5555555555555555), UINT64_MAX, 0};
+    for (unsigned pass = 0; pass < sizeof masks / sizeof masks[0]; ++pass) {
+        info.abs_valid = masks[pass];
+        assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){&f, feedback}));
+        for (unsigned axis = 0; axis <= UINT8_MAX; ++axis) {
+            const int valid = axis < SKR_VIRTIO_INPUT_ABS_AXES &&
+                (masks[pass] & (UINT64_C(1) << axis));
+            assert(select_config(&f, SKR_VIRTIO_INPUT_CFG_ABS_INFO, axis) ==
+                   (valid ? 20u : 0u));
+            const uint32_t fields[] = {
+                (uint32_t)(INT32_MIN + (int32_t)axis),
+                (uint32_t)(INT32_MAX - (int32_t)axis),
+                (uint32_t)-(int32_t)(axis + 1), axis + 100, axis + 200};
+            for (unsigned j = 0; j < SKR_VIRTIO_INPUT_DATA_BYTES; ++j) {
+                const unsigned expected = valid && j < 20 ?
+                    (fields[j / 4] >> (8 * (j % 4))) & 0xffu : 0;
+                assert(read_value(&f, MMIO_BASE + 0x108 + j, 1) == expected);
+            }
+        }
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -755,6 +788,7 @@ int main(void) {
     discovery_utf8();
     discovery_utf8_boundaries();
     discovery_bitmap_boundaries();
+    discovery_abs_selectors();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
