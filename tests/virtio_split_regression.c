@@ -348,6 +348,35 @@ static void check_maximum_direct_chain(void) {
     assert(!calls && !irq && !queue.completed && get(used, 4) == 0 &&
            used[4] == 0x7d && output == 0x5a);
     uint8_t *last = desc + (N - 1) * 16;
+    /* Fault at the final descriptor must not expose the already collected
+     * prefix to a device, update any used byte, or consume the request. */
+    uint8_t before[sizeof used];
+    memcpy(before, used, sizeof used);
+    const struct {
+        uint64_t address;
+        uint32_t length;
+        uint16_t flags;
+        uint16_t next;
+        SkrVirtioSplitStatus status;
+    } faults[] = {
+        {OUTPUT_ADDRESS, 1, WRITE | NEXT, N, SKR_VIRTIO_SPLIT_MALFORMED},
+        {OUTPUT_ADDRESS, 1, WRITE | 8, 0, SKR_VIRTIO_SPLIT_MALFORMED},
+        {OUTPUT_ADDRESS, 1, INDIRECT, 0, SKR_VIRTIO_SPLIT_UNSUPPORTED},
+        {OUTPUT_ADDRESS, 2, WRITE, 0, SKR_VIRTIO_SPLIT_MEMORY_FAULT},
+        {USED_ADDRESS + 4, 1, WRITE, 0, SKR_VIRTIO_SPLIT_MALFORMED},
+        {UINT64_MAX, 2, WRITE, 0, SKR_VIRTIO_SPLIT_MEMORY_FAULT}
+    };
+    for (size_t i = 0; i < sizeof faults / sizeof faults[0]; ++i) {
+        put(last, 8, faults[i].address);
+        put(last + 8, 4, faults[i].length);
+        put(last + 12, 2, faults[i].flags);
+        put(last + 14, 2, faults[i].next);
+        irq = 1;
+        assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
+               faults[i].status);
+        assert(!calls && !irq && !queue.completed &&
+               !memcmp(before, used, sizeof used) && output == 0x5a);
+    }
     put(last, 8, OUTPUT_ADDRESS);
     put(last + 8, 4, 1);
     put(last + 12, 2, WRITE);
