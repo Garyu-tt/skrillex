@@ -37,6 +37,19 @@ class SmokeInitramfsTests(unittest.TestCase):
             self.assertNotEqual(self.run_tool(archive, archive).returncode, 0)
             self.assertEqual(archive.read_bytes(), b"previous artifact")
 
+    def test_invalid_second_output_preserves_existing_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "archive.gz"
+            directory = root / "directory"
+            directory.mkdir()
+            for elf in (directory, root / "missing" / "init"):
+                with self.subTest(elf=elf):
+                    archive.write_bytes(b"previous artifact")
+                    result = self.run_tool(archive, elf)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertEqual(archive.read_bytes(), b"previous artifact")
+
     def test_deterministic_archive_contains_exact_elf(self):
         with tempfile.TemporaryDirectory() as tmp:
             archive, elf = Path(tmp) / "archive.gz", Path(tmp) / "init"

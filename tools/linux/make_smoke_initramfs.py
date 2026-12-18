@@ -60,6 +60,15 @@ def main():
     if (args.init_elf and args.output.exists() and args.init_elf.exists()
             and args.output.samefile(args.init_elf)):
         parser.error("output and --init-elf must not refer to the same file")
+    # Reject structurally invalid destinations before writing either artifact.
+    # This is not a cross-file transaction: subsequent I/O may still fail.
+    for destination in (args.output, args.init_elf):
+        if destination is None:
+            continue
+        if destination.exists() and not destination.is_file():
+            parser.error(f"not a regular output file: {destination}")
+        if not destination.resolve().parent.is_dir():
+            parser.error(f"output parent is not a directory: {destination}")
     init = make_init()
     args.output.write_bytes(make_initramfs(init))
     if args.init_elf:
