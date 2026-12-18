@@ -246,9 +246,16 @@ trap - 0
         echo 'Result manifest digest verification failed' >&2
         exit 1
     fi
+    # Retain the verified text including its final newline. A zero exit from
+    # the publisher is not enough to establish the bytes at the final name.
+    verified_manifest=$(cat -- "$manifest" && printf .)
     mv -T -- "$manifest" RESULT-SHA256SUMS
     if [ -e "$manifest" ] || [ -L "$manifest" ] || [ -L RESULT-SHA256SUMS ] || [ ! -f RESULT-SHA256SUMS ]; then
         echo 'Result manifest publication did not complete' >&2
+        exit 1
+    fi
+    if ! printf '%s' "${verified_manifest%.}" | cmp -s - RESULT-SHA256SUMS; then
+        echo 'Result manifest publication bytes changed' >&2
         exit 1
     fi
     # The temporary name no longer exists after successful publication.
