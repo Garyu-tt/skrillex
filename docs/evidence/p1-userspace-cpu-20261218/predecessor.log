@@ -1,0 +1,1 @@
+x64-system-privilege: tests/x64_system_privilege_regression.c:770: verify_page_fault_sysret_return: Assertion `!state.page_fault_active && !state.page_fault_return_rsp' failed.

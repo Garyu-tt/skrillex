@@ -1,0 +1,42 @@
+profile=16 ram-mib=1536 kernel=1168384 initrd=1063719
+progress retired=4005968 calls=641 rip=00000000019658e1
+progress retired=8011856 calls=1130 rip=00000000019659e7
+progress retired=12017744 calls=1619 rip=00000000019658b9
+progress retired=16018286 calls=3698 rip=ffffffff816d027a
+progress retired=20019678 calls=4229 rip=ffffffff811398fd
+progress retired=24025566 calls=4718 rip=ffffffff816d45bf
+progress retired=28031454 calls=5207 rip=ffffffff811398e0
+progress retired=32037342 calls=5696 rip=ffffffff816d45a1
+progress retired=36043230 calls=6185 rip=ffffffff816d45c6
+progress retired=40049118 calls=6674 rip=ffffffff81139906
+progress retired=44055006 calls=7163 rip=ffffffff816d45e1
+progress retired=48056840 calls=10771 rip=ffffffff810a216d
+progress retired=52062728 calls=11260 rip=ffffffff810a216d
+progress retired=56065013 calls=11826 rip=ffffffff81046952
+progress retired=60068066 calls=12546 rip=ffffffff810fa144
+progress retired=64071944 calls=13199 rip=ffffffff810fb9f6
+progress retired=68074435 calls=14093 rip=ffffffff8111c8ca
+progress retired=72079001 calls=15015 rip=ffffffff810fba51
+progress retired=76080947 calls=15942 rip=ffffffff810a59ea
+progress retired=80088525 calls=16912 rip=ffffffff810fbcdb
+progress retired=84090563 calls=17791 rip=ffffffff810fbec7
+progress retired=88093977 calls=18886 rip=ffffffff810fbbca
+progress retired=92102028 calls=19819 rip=ffffffff810a303a
+progress retired=96106901 calls=20741 rip=ffffffff810a6512
+progress retired=100110254 calls=21655 rip=ffffffff810a64ca
+progress retired=104111419 calls=22497 rip=ffffffff810fb949
+progress retired=108119167 calls=23234 rip=ffffffff810fbbfc
+progress retired=112127202 calls=24031 rip=ffffffff810fb950
+progress retired=116131802 calls=24955 rip=ffffffff810fba4d
+progress retired=120132110 calls=27394 rip=ffffffff8109bd42
+stop=guest page fault rip=00000000004e18ce retired=121926982 opcode=e8 memory=00007ffe16955758 port=0000 calls=29385 rcx=00000000004e1882
+fault-cpu cs=0033 ss=002b segments-loaded=1 rip=00000000004e18ce rsp=00007ffe16955760 rflags=0000000000000202 pf-active=1 pf-return-rsp=fffffe0000002fd8
+fault-controls cr2=00007ffe16955758 cr3=00000000203a7000 cr3-loaded=1 cr4=00000000000006b0 cr4-loaded=1 controls-loaded=1 wp=1 nx=1 cr0-extra=0000000000040002
+fault-access mmu-status=4 pf-error-valid=1 pf-error=00000007 linear=00007ffe16955758 table=00000000203adaa8 memory=00007ffe16955758 width=8 mmu-machine-status=0 data-machine-status=0
+fault-tables idtr-loaded=1 idtr=fffffe0000000000 idt-limit=0fff gdtr-loaded=1 gdtr=fffffe0000001000 gdt-limit=007f tr=0040 tss=fffffe0000003000 tss-limit=00000067
+fault-raw-last-interrupt status=0 vector=0 linear=0000000000000000 mmu-status=0 pf-error-valid=0 pf-error=00000000 mmu-linear=0000000000000000 mmu-table=0000000000000000 machine-status=0
+fault-final-slice exceptions=0 interrupts=0 irets=0 syscalls=0 sysrets=1 cr3-writes=1
+guest-gpr rax=0000000000000010 rcx=00000000004e1882 rdx=0000000000000000 rbx=00007ffe16955760
+guest-gpr rsp=00007ffe16955760 rbp=0000000000000010 rsi=0000000000000000 rdi=00007ffe16955760
+guest-gpr r8=0000000000000000 r9=0000000000000001 r10=00000000386616d0 r11=0000000000000246
+guest-gpr r12=0000000000000000 r13=0000000038663e30 r14=0000000000000000 r15=0000000000000000

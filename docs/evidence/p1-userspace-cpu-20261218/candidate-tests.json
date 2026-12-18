@@ -1,0 +1,20 @@
+[
+  {
+    "binary": "x64-system-privilege",
+    "exit_code": 0,
+    "seconds": 0.002,
+    "log_sha256": "da816c99a26e7bd04edc12ed4c3f1bbf346c9ddf7941c0bd017848ab2a54669e"
+  },
+  {
+    "binary": "x64-system-fault",
+    "exit_code": 0,
+    "seconds": 0.001,
+    "log_sha256": "81e6f1f07774a830902d694b95a0cbf1169d218b6b1f625143a102f02ffffb62"
+  },
+  {
+    "binary": "x64-system-syscall",
+    "exit_code": 0,
+    "seconds": 0.002,
+    "log_sha256": "2cc4d4096f0451a9be6c3ea9bea0eac3d35158a79a19e08db3e731b348ba0260"
+  }
+]

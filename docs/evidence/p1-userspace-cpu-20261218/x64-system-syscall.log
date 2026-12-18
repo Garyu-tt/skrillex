@@ -1,0 +1,2 @@
+128 paired user/kernel SYSCALL and SYSRETQ round trips, budget and NX: PASS
+AMD64 system -> USIR -> guest WRMSR, SYSCALL and SYSRETQ: PASS

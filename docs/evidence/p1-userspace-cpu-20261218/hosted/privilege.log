@@ -1,0 +1,4 @@
+AMD64 system -> USIR -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS
+AMD64 system -> USIR -> relocated outer IRET and preserved PF guards: PASS
+AMD64 system -> USIR -> user SYSRETQ clears PF guard only on success: PASS
+AMD64 system -> USIR -> transactional external IRQ and HLT wake: PASS

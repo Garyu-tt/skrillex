@@ -1,0 +1,32 @@
+{
+  "source": "e190f7f2cedbf06c43a895f79d34b0782e6572fd",
+  "command": [
+    "make",
+    "-j2",
+    "CROSS_CC=aarch64-linux-gnu-gcc",
+    "build/aarch64/x64-system-privilege",
+    "build/aarch64/x64-system-fault",
+    "build/aarch64/x64-system-syscall"
+  ],
+  "seconds": 12.574,
+  "tests": [
+    {
+      "binary": "x64-system-privilege",
+      "sha256": "d87b8e036ea8a98f72f2319883478f2935ab2a98dd76b76248c89cdb2511061f",
+      "exit_code": 0,
+      "output": "AMD64 system -> USIR -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS\nAMD64 system -> USIR -> relocated outer IRET and preserved PF guards: PASS\nAMD64 system -> USIR -> user SYSRETQ clears PF guard only on success: PASS\nAMD64 system -> USIR -> transactional external IRQ and HLT wake: PASS\nAMD64 system -> AArch64 -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS\nAMD64 system -> AArch64 -> relocated outer IRET and preserved PF guards: PASS\nAMD64 system -> AArch64 -> user SYSRETQ clears PF guard only on success: PASS\nAMD64 system -> AArch64 -> transactional external IRQ and HLT wake: PASS\n"
+    },
+    {
+      "binary": "x64-system-fault",
+      "sha256": "44486048d4ea9cfdc08c45e9404dbbba2a2c6af833a3373deaa9d73a14a7e4a6",
+      "exit_code": 0,
+      "output": "AMD64 system -> USIR -> guest LIDT, #PF recovery and IRETQ: PASS\nAMD64 system -> USIR -> trap-gate write #PF and precise retry: PASS\nAMD64 system -> AArch64 -> guest LIDT, #PF recovery and IRETQ: PASS\nAMD64 system -> AArch64 -> trap-gate write #PF and precise retry: PASS\nAMD64 system -> AArch64 -> #PF recovery after guest CR3 switch: PASS\n"
+    },
+    {
+      "binary": "x64-system-syscall",
+      "sha256": "52453872256b32773c9109a20658ccbe3352fe7f7c49865129fd55a4d9a2656a",
+      "exit_code": 0,
+      "output": "128 paired user/kernel SYSCALL and SYSRETQ round trips, budget and NX: PASS\nAMD64 system -> USIR -> guest WRMSR, SYSCALL and SYSRETQ: PASS\n128 paired user/kernel SYSCALL and SYSRETQ round trips, budget and NX: PASS\nAMD64 system -> AArch64 -> guest WRMSR, SYSCALL and SYSRETQ: PASS\n"
+    }
+  ]
+}

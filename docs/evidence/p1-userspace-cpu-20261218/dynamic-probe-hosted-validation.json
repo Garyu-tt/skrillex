@@ -1,0 +1,93 @@
+{
+  "schema": "p1-userspace-hosted-validation-v1",
+  "physical_execution": false,
+  "probe_source_sha256": "db5afcac1fdf5274def773c81af0b8dc243cddb360c4944522e494ed40151a30",
+  "image_sha256": "c508233d6ca2400c98e4a61b8cae39463b35d4a9a6b1ff3ae8e39ea99c517940",
+  "runs": {
+    "skrillex-s27": {
+      "folder": "baseline-validation/reference-s27",
+      "scope": "hosted x86_64 reference",
+      "serial_bytes": 5268,
+      "serial_sha256": "770dddfa25e54ef770b7100a99116d4d32d7864299baf90d8fd92ab5f799d42b",
+      "exit_code": 3,
+      "elapsed_seconds": 101.20066,
+      "markers": {
+        "P1:dynamic-enter machine=x86_64": 0,
+        "P1:file-io PASS": 0,
+        "P1:mmap-mprotect PASS": 0,
+        "P1:fork-exec-wait PASS child_exit=37 child_value=526": 0,
+        "P1:pthread-tls PASS workers=2 tls=71,23,41 values=76,130": 0,
+        "P1:futex-wait-wake PASS awakened=1 returned=43": 0,
+        "P1:SUITE PASS": 0,
+        "P1:init probe-exit=0": 0,
+        "skrillex-p1#": 0
+      },
+      "ordered_complete": false,
+      "runner_sha256": "04f1017f04403a66d186725bbaf71f490fb48903ec6420db76cd3e0ff2425694"
+    },
+    "skrillex-e190f7f": {
+      "folder": "fixed-validation/reference-e190f7f-02",
+      "scope": "hosted x86_64 reference",
+      "serial_bytes": 5751,
+      "serial_sha256": "0ac91395fe005c05350716be5595044afc1a6b7ab0406bafaaba13bec8684a59",
+      "exit_code": -15,
+      "elapsed_seconds": 160.411634,
+      "markers": {
+        "P1:dynamic-enter machine=x86_64": 1,
+        "P1:file-io PASS": 1,
+        "P1:mmap-mprotect PASS": 1,
+        "P1:fork-exec-wait PASS child_exit=37 child_value=526": 1,
+        "P1:pthread-tls PASS workers=2 tls=71,23,41 values=76,130": 1,
+        "P1:futex-wait-wake PASS awakened=1 returned=43": 1,
+        "P1:SUITE PASS": 1,
+        "P1:init probe-exit=0": 1,
+        "skrillex-p1#": 1
+      },
+      "ordered_complete": true,
+      "runner_sha256": "01672499ee77be26960c5b8edd0bad055ec7ecf1a631adc5690fa048d8513775"
+    },
+    "qemu-s27-kernel": {
+      "folder": "baseline-validation/qemu-s27",
+      "scope": "QEMU TCG software emulation",
+      "serial_bytes": 5543,
+      "serial_sha256": "0de6e5500faf3b5c2a3ee3863954f4d7928710e1aee5aefd79ecc590648d87aa",
+      "exit_code": 124,
+      "elapsed_seconds": 60.035,
+      "markers": {
+        "P1:dynamic-enter machine=x86_64": 1,
+        "P1:file-io PASS": 1,
+        "P1:mmap-mprotect PASS": 1,
+        "P1:fork-exec-wait PASS child_exit=37 child_value=526": 1,
+        "P1:pthread-tls PASS workers=2 tls=71,23,41 values=76,130": 1,
+        "P1:futex-wait-wake PASS awakened=1 returned=43": 1,
+        "P1:SUITE PASS": 1,
+        "P1:init probe-exit=0": 1,
+        "skrillex-p1#": 1
+      },
+      "ordered_complete": true,
+      "runner_sha256": "35f21cf3a475484d210bc17ffd41af9a2528838b6478f2cf2e079d71cf6daa54"
+    },
+    "qemu-p1-kernel": {
+      "folder": "fixed-validation/qemu-p1",
+      "scope": "QEMU TCG software emulation",
+      "serial_bytes": 6510,
+      "serial_sha256": "190d111d4d142fba5ad91730cb20c73ae1e317f718f2a0c7e74f618dc1d96aa0",
+      "exit_code": 124,
+      "elapsed_seconds": 60.059,
+      "markers": {
+        "P1:dynamic-enter machine=x86_64": 1,
+        "P1:file-io PASS": 1,
+        "P1:mmap-mprotect PASS": 1,
+        "P1:fork-exec-wait PASS child_exit=37 child_value=526": 1,
+        "P1:pthread-tls PASS workers=2 tls=71,23,41 values=76,130": 1,
+        "P1:futex-wait-wake PASS awakened=1 returned=43": 1,
+        "P1:SUITE PASS": 1,
+        "P1:init probe-exit=0": 1,
+        "skrillex-p1#": 1
+      },
+      "ordered_complete": true,
+      "runner_sha256": "d98f29ecd2be4d6acd2bb82ce644a188228abd43d6b26c84bf4cd0ee2e5cf0a6"
+    }
+  },
+  "conclusion": "Dynamic musl Linux userspace suite passes on exact CPU fix e190f7f and unchanged S27 kernel; unchanged S27 runtime stops on stale page-fault guard before main. Both kernels pass independently in QEMU TCG. No physical acceptance claimed."
+}
