@@ -265,12 +265,19 @@ trap - 0
         exit 1
     fi
     # A successful rename must publish the verified file, not a substitute.
-    if ! manifest_identity=$(stat -c '%d:%i' -- "$manifest") || [ -z "$manifest_identity" ]; then
+    identity_suffix='
+.'
+    if ! manifest_identity=$(stat -c '%d:%i' -- "$manifest" && printf .); then
         echo 'Result manifest identity unavailable' >&2
         exit 1
     fi
-    # Equality of malformed stat responses is not an inode identity.
+    # Preserve the single newline from GNU stat instead of stripping framing.
     case "$manifest_identity" in
+        *"$identity_suffix") identity_value=${manifest_identity%"$identity_suffix"};;
+        *) echo 'Result manifest identity unavailable' >&2; exit 1;;
+    esac
+    # Equality of two malformed stat responses is not an inode identity.
+    case "$identity_value" in
         *[!0-9:]*|:*|*:|*:*:*) echo 'Result manifest identity unavailable' >&2; exit 1;;
         *:*) ;;
         *) echo 'Result manifest identity unavailable' >&2; exit 1;;
@@ -285,7 +292,7 @@ trap - 0
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
-    if ! published_identity=$(stat -c '%d:%i' -- RESULT-SHA256SUMS) || [ "$published_identity" != "$manifest_identity" ]; then
+    if ! published_identity=$(stat -c '%d:%i' -- RESULT-SHA256SUMS && printf .) || [ "$published_identity" != "$manifest_identity" ]; then
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
