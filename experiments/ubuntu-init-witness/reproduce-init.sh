@@ -185,7 +185,9 @@ if [ ! -f "$build_path/linux-replay" ] || [ ! -x "$build_path/linux-replay" ] ||
 fi
 # A regular artifact must not share its inode with a pre-existing file.
 if [ -f "$build_path/linux-replay" ]; then
-    if ! links=$(stat -c %h -- "$build_path/linux-replay") || [ "$links" != 1 ]; then
+    artifact_link_record='1
+.'
+    if ! links=$(stat -c %h -- "$build_path/linux-replay" && printf .) || [ "$links" != "$artifact_link_record" ]; then
         : > "$out/serial.log"
         echo 'Replay build artifact must have exactly one hard link' > "$out/replay.log"
         exit 1
