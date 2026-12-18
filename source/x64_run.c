@@ -1464,6 +1464,11 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         if (result->syscall_status != SKR_X64_SYSCALL_OK)
             return SKR_X64_RUN_SYSCALL_FAULT;
         import_rflags(&result->machine, arch.rflags, SKR_X64_SYSTEM_DEFINED_FLAGS);
+        /* A validated SYSRETQ enters CPL3, ending the supervisor PF context.
+         * The kernel may have scheduled another task while handling a fault;
+         * the old entry-stack address cannot identify that task's return. */
+        cpu->page_fault_active = 0;
+        cpu->page_fault_return_rsp = 0;
         invalidate_all_blocks(cache, result);
         ++result->syscall_returns;
     } else if (opcode == SKR_X64_SYSTEM_IRETQ) {
