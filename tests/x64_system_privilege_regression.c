@@ -621,20 +621,104 @@ static void verify_privilege_transitions(SkrX64RunMode mode) {
     assert(!memcmp(user_before, fixture.user_stack, sizeof user_before));
 }
 
+/* Linux copies an entry-stack pt_regs frame to the task stack before IRET.
+ * Model that copy after a real CPL3 #PF entry; the runner still validates and
+ * executes the actual IRET. No data-page permissions are relaxed. */
+static void verify_relocated_page_fault_return(unsigned scenario, SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint64_t address = SUPERVISOR_DATA_VA + DATA_OFFSET;
+    const uint64_t user_rsp = USER_STACK_VA + USER_STACK_OFFSET;
+    const uint64_t fault_rip = USER_CODE_VA + USER_FAULT_OFFSET;
+    const uint64_t relocated_rsp = BOOT_STACK_VA + BOOT_FRAME_OFFSET;
+    const uint32_t error = SKR_X64_MMU_PF_PRESENT | SKR_X64_MMU_PF_USER;
+    SkrX64SystemState state = {
+        .registers = {[2] = address, [4] = user_rsp, [12] = UINT64_MAX},
+        .rip = fault_rip, .rflags = USER_RFLAGS,
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS,
+        .cs = USER_CS, .ss = USER_SS, .segments_loaded = 1
+    };
+    verify_user_page_fault(&fixture, &state, address, error, mode);
+    const uint64_t saved_frame = state.page_fault_return_rsp;
+    assert(saved_frame == KERNEL_STACK_VA + PF_FRAME_OFFSET + 8);
+    assert(saved_frame != relocated_rsp);
+    for (unsigned slot = 0; slot < 5; ++slot)
+        write64(&fixture.machine, BOOT_STACK_PA + BOOT_FRAME_OFFSET + slot * 8,
+                read64(&fixture.machine, KERNEL_STACK_PA + PF_FRAME_OFFSET + 8 + slot * 8));
+    uint8_t original_stack[PAGE_SIZE];
+    memcpy(original_stack, fixture.kernel_stack, sizeof original_stack);
+    const uint64_t denied_leaf = read64(&fixture.machine, leaf_address(SUPERVISOR_DATA_VA));
+    state.rip = KERNEL_CODE_VA; /* The fixture's IRETQ instruction. */
+    state.registers[4] = relocated_rsp;
+
+    if (scenario == 1) {
+        /* A different-frame supervisor return is still inside the outer PF. */
+        write64(&fixture.machine, BOOT_STACK_PA + BOOT_FRAME_OFFSET, KERNEL_CODE_VA);
+        write64(&fixture.machine, BOOT_STACK_PA + BOOT_FRAME_OFFSET + 8, KERNEL_CS);
+        write64(&fixture.machine, BOOT_STACK_PA + BOOT_FRAME_OFFSET + 16,
+                SKR_X64_INTERRUPT_RFLAGS_FIXED);
+        write64(&fixture.machine, BOOT_STACK_PA + BOOT_FRAME_OFFSET + 24, saved_frame);
+        write64(&fixture.machine, BOOT_STACK_PA + BOOT_FRAME_OFFSET + 32, KERNEL_SS);
+    } else if (scenario == 2) {
+        write64(&fixture.machine, BOOT_STACK_PA + BOOT_FRAME_OFFSET + 8, 3); /* Null CS. */
+    } else if (scenario == 3) {
+        write64(&fixture.machine, leaf_address(BOOT_STACK_VA), 0);
+    }
+
+    SkrX64RunResult result;
+    if (scenario >= 2) {
+        const uint64_t flags = state.rflags;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(!result.instructions && !result.interrupt_returns && !result.exception_entries);
+        assert(state.page_fault_active && state.page_fault_return_rsp == saved_frame);
+        assert(state.rip == KERNEL_CODE_VA && state.registers[4] == relocated_rsp);
+        assert(state.cs == KERNEL_CS && !state.ss && state.rflags == flags);
+    } else {
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && result.interrupt_returns == 1 && !result.exception_entries);
+        if (scenario == 1) {
+            assert(state.cs == KERNEL_CS && state.ss == KERNEL_SS);
+            assert(state.rip == KERNEL_CODE_VA && state.registers[4] == saved_frame);
+            assert(state.page_fault_active && state.page_fault_return_rsp == saved_frame);
+        } else {
+            assert(state.cs == USER_CS && state.ss == USER_SS);
+            assert(state.rip == fault_rip && state.registers[4] == user_rsp);
+            assert(state.rflags == (USER_RFLAGS | SKR_X64_INTERRUPT_RFLAGS_RF));
+            assert(!state.page_fault_active && !state.page_fault_return_rsp);
+        }
+    }
+    assert(!memcmp(original_stack, fixture.kernel_stack, sizeof original_stack));
+    assert(read64(&fixture.machine, leaf_address(SUPERVISOR_DATA_VA)) == denied_leaf);
+    assert(state.registers[12] == UINT64_MAX);
+    if (scenario == 0) {
+        /* The same denied access must enter a fresh handler after the return. */
+        verify_user_page_fault(&fixture, &state, address, error, mode);
+        assert(state.page_fault_active && state.page_fault_return_rsp == saved_frame);
+        assert(read64(&fixture.machine, leaf_address(SUPERVISOR_DATA_VA)) == denied_leaf);
+        assert(state.registers[12] == UINT64_MAX);
+    }
+}
+
 int main(void) {
     verify_external_source_validation();
     verify_privilege_transitions(SKR_X64_RUN_REFERENCE);
     verify_user_return_stack_fault(SKR_X64_RUN_REFERENCE);
     verify_external_source_rollback(SKR_X64_RUN_REFERENCE);
     verify_external_source_halt(SKR_X64_RUN_REFERENCE);
+    for (unsigned scenario = 0; scenario < 4; ++scenario)
+        verify_relocated_page_fault_return(scenario, SKR_X64_RUN_REFERENCE);
     puts("AMD64 system -> USIR -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS");
+    puts("AMD64 system -> USIR -> relocated outer IRET and preserved PF guards: PASS");
     puts("AMD64 system -> USIR -> transactional external IRQ and HLT wake: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
         verify_privilege_transitions(SKR_X64_RUN_NATIVE);
         verify_user_return_stack_fault(SKR_X64_RUN_NATIVE);
         verify_external_source_rollback(SKR_X64_RUN_NATIVE);
         verify_external_source_halt(SKR_X64_RUN_NATIVE);
+        for (unsigned scenario = 0; scenario < 4; ++scenario)
+            verify_relocated_page_fault_return(scenario, SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS");
+        puts("AMD64 system -> AArch64 -> relocated outer IRET and preserved PF guards: PASS");
         puts("AMD64 system -> AArch64 -> transactional external IRQ and HLT wake: PASS");
     }
     return 0;

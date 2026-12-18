@@ -11,15 +11,20 @@ The source branch is `p0/physical-linux-shell-20261217`, based on
 a new shell input. It does not change the core decoder, replay lifetime,
 the 209-byte marker initramfs generator or any physical launch contract.
 
-## Current physical continuation: sample 13
+## Current physical continuation: sample 14
 
 The physical ARM64 Linux host now runs Skrillex's native backend. The separate
 minimal Linux 6.12.117 guest has reached `/init` interpreter entry with the
 unchanged shell initramfs. After the reviewed byte/word, APIC-base, NEG and CALL
-fixes, sample 13 stops at a userspace BSS store with a page fault. This is not yet
-an interactive guest shell. The next change adds captured fault diagnostics
-without changing exception behavior; see the
-[sample 13 evidence and next diagnostic boundary](evidence/p0-physical-linux-shell-20261217/page-fault-report/README.md).
+fixes, sample 13 stopped at a userspace BSS store with a page fault. The
+diagnostic-only sample 14 reproduced the same stop and captured CPL3 with an
+incorrectly retained active-PF latch. Linux's valid entry-to-task-stack frame
+copy explains why an exact-stack-address return check was insufficient.
+The next runtime clears that latch after a successfully validated IRET to CPL3;
+same-CPL returns keep the original frame check. Targeted regression passes,
+including a new PF on the still-denied access, but a physical run of this fix
+and an interactive guest shell are still pending. See the
+[sample 14 evidence and narrow fix](evidence/p0-physical-linux-shell-20261217/relocated-pf-return/README.md).
 The full Ubuntu input remains a separate compatibility target. Physical hosted
 execution does not qualify the independent bare-metal owner/handoff contract.
 

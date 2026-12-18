@@ -1420,7 +1420,11 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             invalidate_all_blocks(cache, result);
         }
         import_rflags(&result->machine, arch.rflags, SKR_X64_SYSTEM_DEFINED_FLAGS);
-        if (cpu->page_fault_active && frame == cpu->page_fault_return_rsp) {
+        /* A validated outer return ends the supervisor PF context even when
+         * the kernel moved the frame from an entry stack to a task stack.
+         * Nested supervisor returns still require the original frame. */
+        if (cpu->page_fault_active &&
+            (frame == cpu->page_fault_return_rsp || (arch.cs & 3u) == 3u)) {
             cpu->page_fault_active = 0;
             cpu->page_fault_return_rsp = 0;
         }
