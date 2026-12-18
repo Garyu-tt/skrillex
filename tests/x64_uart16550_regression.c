@@ -294,7 +294,39 @@ static void test_fifo_clock(void) {
     assert(!u.rx_ready && !skr_x64_uart16550_deadline(&u));
 }
 
+/* A timeout can become pending behind an already asserted THRE IRQ.
+ * Changing only the FIFO trigger changes priority, not the queued byte. */
+static void test_timeout_priority_and_trigger(void) {
+    SkrX64Uart16550 u;
+    IrqTrace line = {0};
+    assert(skr_x64_uart16550_init(&u, NULL, 0));
+    skr_x64_uart16550_connect_irq(&u, observe_irq, &line);
+    write_port(&u, 3, 3);
+    write_port(&u, 4, 8);
+    write_port(&u, 2, 0x41);
+    write_port(&u, 1, 3);
+    assert(line.calls == 2 && line.rising == 1 && line.level);
+    assert(skr_x64_uart16550_receive(&u, 0xa7));
+    /* THRE already holds IRQ high, so the external scheduler needs no edge. */
+    assert(!skr_x64_uart16550_deadline(&u));
+    skr_x64_uart16550_advance(&u, 414);
+    assert(line.calls == 2 && line.level);
+    skr_x64_uart16550_advance(&u, 1);
+    assert(read_port(&u, 2) == 0xcc && line.calls == 2);
+    assert(read_port(&u, 2) == 0xcc);
+    write_port(&u, 2, 1);
+    assert(read_port(&u, 2) == 0xc4 && line.calls == 2);
+    write_port(&u, 2, 0x41);
+    assert(read_port(&u, 2) == 0xcc && line.calls == 2);
+    assert(read_port(&u, 0) == 0xa7 && line.level && line.calls == 2);
+    assert(read_port(&u, 2) == 0xc2 && !line.level);
+    assert(line.calls == 3 && line.rising == 1);
+    assert(read_port(&u, 2) == 0xc1 && read_port(&u, 5) == 0x60);
+    assert(!skr_x64_uart16550_deadline(&u));
+}
+
 int main(void) {
+    test_timeout_priority_and_trigger();
     test_internal_loop_and_modem();
     test_fifo_clock();
     puts("16550 loopback, FIFO depth and timing, modem deltas and IRQ: PASS");
