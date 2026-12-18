@@ -250,11 +250,19 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
         if stored_hash != report["output_sha256"] or saved.stat().st_size != len(expanded):
             raise OSError("saved output differs from validated boot buffer")
         report["saved_output_verified"] = True
-        with (destination / "manifest.json").open("x", encoding="utf-8", newline="\n") as stream:
-            json.dump(report, stream, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
+        pending = destination / "manifest.json.pending"
+        stream = pending.open("x", encoding="utf-8", newline="\n")
+        try:
+            with stream:
+                json.dump(report, stream, indent=2)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            # Publish only after serialization, fsync and close succeed.
+            # link is atomic and, unlike replace, refuses an existing receipt.
+            os.link(pending, destination / "manifest.json")
+        finally:
+            pending.unlink()
         return report
     finally:
         os.close(fd)
