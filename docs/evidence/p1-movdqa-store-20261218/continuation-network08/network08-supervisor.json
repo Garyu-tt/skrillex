@@ -1,0 +1,7 @@
+{
+  "supervisor_pid": 302768,
+  "supervisor_proc_starttime": "177278346",
+  "launched_utc": "2026-12-18T07:28:42Z",
+  "script_sha256": "1367117961fbfce2dbf4a1deab34ac24343569bee4b41da99b121118de42a353",
+  "script": "/srv/mirbi/memory/projects/p1-a6a743/alpine-rootfs-06-network/run-reference-f622be1-network-08.py"
+}
