@@ -467,19 +467,21 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
-    /* Legacy XORPS performs only a 128-bit bitwise XOR. REX.W is ignored;
-     * register operands can share PXOR's side-effect-free bitwise operation. */
-    if (!operand16 && opcode == 0x57) {
+    /* Legacy ORPS/XORPS are 128-bit bitwise operations. REX.W is ignored;
+     * register operands share the existing integer-vector operations. */
+    if (!operand16 && (opcode == 0x56 || opcode == 0x57)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         if ((modrm >> 6) == 3u) {
             decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
-            decoded.opcode = SKR_X64_SYSTEM_PXOR_REGISTER;
+            decoded.opcode = opcode == 0x56 ? SKR_X64_SYSTEM_POR_REGISTER :
+                                             SKR_X64_SYSTEM_PXOR_REGISTER;
         } else {
             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
                                        &decoded.address)) goto incomplete;
-            decoded.opcode = SKR_X64_SYSTEM_XORPS_XMM_MEMORY;
+            decoded.opcode = opcode == 0x56 ? SKR_X64_SYSTEM_ORPS_XMM_MEMORY :
+                                             SKR_X64_SYSTEM_XORPS_XMM_MEMORY;
         }
         decoded.length = position;
         return decoded;
@@ -487,13 +489,21 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     /* Observed startup uses these data movement forms. NP 0F 12 selects
      * MOVHLPS for a register source, MOVLPS for memory; 66 0F 12 is MOVLPD. */
     if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x12 || opcode == 0x16 || opcode == 0x28 || opcode == 0x29) && !operand16) ||
-         ((opcode == 0x6f || opcode == 0x12 || opcode == 0x16) && operand16)) && !(rex & 8u)) {
+         ((opcode == 0x6f || opcode == 0x12 || opcode == 0x16) && operand16)) &&
+        (!(rex & 8u) || opcode == 0x28 || opcode == 0x29)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) == 3u) {
-            if (opcode != 0x6f && !(opcode == 0x12 && !operand16)) return decoded;
+            if (opcode != 0x6f && opcode != 0x28 && opcode != 0x29 &&
+                !(opcode == 0x12 && !operand16)) return decoded;
             decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
             decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+            /* MOVAPS 0F 29 reverses the register direction; REX.W is ignored. */
+            if (opcode == 0x29) {
+                const unsigned source = decoded.register_index;
+                decoded.register_index = (unsigned)decoded.immediate;
+                decoded.immediate = source;
+            }
             decoded.opcode = opcode == 0x12 ? SKR_X64_SYSTEM_MOVHLPS_REGISTER : SKR_X64_SYSTEM_MOVDQA_REGISTER;
             decoded.length = position;
             return decoded;
@@ -526,19 +536,21 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         decoded.length = position;
         return decoded;
     }
-    /* Immediate dword and byte-vector shifts used by the pinned copy and
+    /* Immediate dword, qword and byte-vector shifts used by the pinned copy and
      * strcmp loops. ModR/M.reg is a group number, not an XMM destination. */
     if (operand16 && (opcode == 0x72 || opcode == 0x73)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         const unsigned group = (modrm >> 3) & 7u;
-        const unsigned right_group = opcode == 0x72 ? 2u : 3u;
+        const unsigned qword = opcode == 0x73 && (group == 2u || group == 6u);
+        const unsigned right_group = opcode == 0x72 || qword ? 2u : 3u;
         if ((modrm >> 6) != 3u || (group != right_group + 4 && group != right_group) || (rex & 12u))
             return decoded;
         if (position == size) goto incomplete;
         decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
         decoded.immediate = code[position++];
-        decoded.opcode = opcode == 0x72 ?
+        decoded.opcode = qword ?
+                         (group == 6u ? SKR_X64_SYSTEM_PSLLQ_REGISTER : SKR_X64_SYSTEM_PSRLQ_REGISTER) : opcode == 0x72 ?
                          (group == 6u ? SKR_X64_SYSTEM_PSLLD_REGISTER : SKR_X64_SYSTEM_PSRLD_REGISTER) :
                          (group == 7u ? SKR_X64_SYSTEM_PSLLDQ_REGISTER : SKR_X64_SYSTEM_PSRLDQ_REGISTER);
         decoded.length = position;
