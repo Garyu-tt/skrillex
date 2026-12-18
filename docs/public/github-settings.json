@@ -1,0 +1,20 @@
+{
+  "repository": "Garyu-tt/skrillex",
+  "description": "Experimental x86-64 to ARM64 binary translator. Explicit machine semantics, Nintendo Switch Linux experiments, and Exoboot integration.",
+  "homepage": "https://github.com/Garyu-tt/exoboot",
+  "topics": [
+    "dynamic-binary-translation",
+    "binary-translation",
+    "x86-64",
+    "aarch64",
+    "jit",
+    "linux",
+    "nintendo-switch",
+    "systems-programming",
+    "exoboot",
+    "skrillex"
+  ],
+  "social_preview": "docs/assets/brand/skrillex-social.png",
+  "application_status": "prepared; not applied",
+  "verified_on": "2026-12-18"
+}
