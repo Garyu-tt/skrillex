@@ -1,0 +1,69 @@
+{
+  "purpose": "S13 captured fault diagnostics only; no guest execution or architectural changes",
+  "base_commit": "a0a10b5bf6bcd3138bc64c3500aa3c5b2ca826be",
+  "host": "x86_64",
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "commands": [
+    {
+      "argv": [
+        "make",
+        "BUILD_DIR=build/p0-fault-report",
+        "build/p0-fault-report/linux-replay-fault-report"
+      ],
+      "exit": 0,
+      "seconds": 0.0963493989984272
+    },
+    {
+      "argv": [
+        "build/p0-fault-report/linux-replay-fault-report"
+      ],
+      "exit": 0,
+      "seconds": 0.0008748979998927098
+    },
+    {
+      "argv": [
+        "cc",
+        "-Iinclude",
+        "-Itools/linux",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "-D_GNU_SOURCE",
+        "-DSKR_X64_SYSTEM_CANONICAL_PAIR",
+        "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+        "-DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87",
+        "-fsyntax-only",
+        "tools/linux/replay.c"
+      ],
+      "exit": 0,
+      "seconds": 0.04021166500024265
+    }
+  ],
+  "files": [
+    {
+      "path": "tools/linux/replay_fault_report.h",
+      "bytes": 3893,
+      "sha256": "5b58f7eb62a9061822a6e4a98cb048f4ebaab2a8b7e20ffa8132204da920a2da"
+    },
+    {
+      "path": "tools/linux/replay.c",
+      "bytes": 17181,
+      "sha256": "b8798271b405d423b169009483538a20a05d1ab140d5892b6cdb6e542227367f"
+    },
+    {
+      "path": "tests/linux_replay_fault_report.c",
+      "bytes": 6070,
+      "sha256": "f94ce95469603ccf39834d5deb03abcc7fff32a03628c53b2aefb04539069284"
+    },
+    {
+      "path": "Makefile",
+      "bytes": 64337,
+      "sha256": "9cfe68aee23c2eed3c75742c3078bf0fb20e32b53563c887f786a7192cf8e016"
+    }
+  ],
+  "aarch64_executed": false,
+  "guest_executed": false,
+  "log_sha256": "d8a812e02f2c17d41d78dff77d4d6991ed289638beb8b8910dc25b9e8fe836b8"
+}

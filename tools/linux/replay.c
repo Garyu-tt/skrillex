@@ -8,6 +8,7 @@
 #include "skrillex/x64_uart16550.h"
 #include "replay_budget.h"
 #include "replay_system.h"
+#include "replay_fault_report.h"
 #include "replay_disk.h"
 #include "replay_profile16.h"
 #include "skrillex/linux_direct16.h"
@@ -318,6 +319,8 @@ int main(int argc, char **argv) {
             accounting_fault ? "runner accounting fault" :
             skr_x64_run_status_name(status), state.rip, total, result.stop_opcode,
             result.memory_address, (unsigned)result.port_io_port, calls, state.registers[1]);
+    if (!accounting_fault)
+        replay_report_fault(stderr, status, &state, &result);
     if (idle.uart_wakes)
         fprintf(stderr, "hlt uart-wakes=%" PRIu64 "\n", idle.uart_wakes);
     if (idle.pending_wakes || idle.pit_wakes || idle.rtc_wakes || idle.uart_wakes)
