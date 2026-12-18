@@ -286,6 +286,40 @@ static void fifo_backpressure_and_reset(void) {
     assert(select_config(&f, 1, 0) == 22);
 }
 
+/* Refill a nearly full FIFO across its backing-array boundary. A rejected
+ * whole report must not replace an older event or advance the queue. */
+static void fifo_wrap_refill(void) {
+    Fixture f; init(&f); start(&f);
+    const unsigned capacity = SKR_VIRTIO_INPUT_PENDING_EVENTS;
+    const SkrVirtioInputEvent old[] = {{1, 30, 1}, {0, 0, 0}};
+    const SkrVirtioInputEvent fresh[] = {{1, 31, -1}, {1, 32, 2}, {0, 0, 0}};
+    for (unsigned index = 0; index < capacity / 2; ++index)
+        assert(skr_virtio_input_enqueue_report(&f.input, old, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    for (unsigned index = 0; index < 3; ++index) {
+        offer(&f, 0, (uint16_t)(index + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        expect_event(f.ram + DATA0, old[index % 2].type, old[index % 2].code, old[index % 2].value);
+        if (index == 1) {
+            SkrVirtioInput before = f.input;
+            assert(skr_virtio_input_enqueue_report(&f.input, fresh, 3) == SKR_VIRTIO_INPUT_FULL);
+            assert(!memcmp(&before, &f.input, sizeof before));
+        }
+    }
+    assert(skr_virtio_input_enqueue_report(&f.input, fresh, 3) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(f.input.pending_count == capacity && f.input.pending_head == 3);
+    for (unsigned index = 3; index < capacity + 3; ++index) {
+        offer(&f, 0, (uint16_t)(index + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        const SkrVirtioInputEvent *event = index < capacity ? &old[index % 2] : &fresh[index - capacity];
+        expect_event(f.ram + DATA0, event->type, event->code, event->value);
+    }
+    assert(f.input.pending_count == 0 && f.input.pending_head == 3);
+    assert(f.input.events_delivered == capacity + 3 && used(&f, 0) == capacity + 3);
+    assert(f.input.reports_queued == capacity / 2 + 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 static void receive_failure_is_atomic(void) {
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
         Fixture f; init(&f); start(&f);
@@ -433,6 +467,7 @@ int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
+    fifo_wrap_refill();
     receive_failure_is_atomic();
     feedback_retry_and_errors();
     independent_queue_progress();
