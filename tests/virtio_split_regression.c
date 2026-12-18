@@ -408,7 +408,50 @@ static void check_wrapped_batch_fault_repair(void) {
     assert(calls == SIZE && !interrupt && !fixture.mmio_calls);
 }
 
+/* Zero-length writable descriptors still establish the writable suffix. */
+static SkrVirtioSplitDisposition zero_prefix_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    unsigned *calls = context;
+    ++*calls;
+    assert(count == 2 && !segments[0].length && !segments[0].device_writable);
+    assert(!segments[0].readable && !segments[0].writable);
+    assert(segments[1].device_writable && segments[1].length == 1);
+    assert(segments[1].writable && !segments[1].readable);
+    segments[1].writable[0] = 0xa5;
+    *used_length = 1;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_zero_length_ordering(void) {
+    Fixture fixture;
+    setup(&fixture);
+    descriptor(&fixture, 0, UINT64_MAX, 0, WRITE | NEXT, 1);
+    descriptor(&fixture, 1, INPUT_ADDRESS, 1, 0, 0);
+    offer(&fixture, 0);
+    unsigned calls = 0;
+    int irq = 1;
+    uint8_t before[sizeof fixture.used];
+    memcpy(before, fixture.used, sizeof before);
+    assert(skr_virtio_split_service(&fixture.queue, zero_prefix_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && !fixture.queue.completed && !fixture.mmio_calls);
+    assert(!memcmp(before, fixture.used, sizeof before));
+    assert(fixture.output[0] == 0x5a);
+    descriptor(&fixture, 0, UINT64_MAX, 0, NEXT, 1);
+    descriptor(&fixture, 1, OUTPUT_ADDRESS, 1, WRITE, 0);
+    assert(skr_virtio_split_service(&fixture.queue, zero_prefix_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && fixture.queue.completed == 1);
+    assert(get(fixture.used + 2, 2) == 1 && get(fixture.used + 4, 4) == 0);
+    assert(get(fixture.used + 8, 4) == 1 && fixture.output[0] == 0xa5);
+    assert(skr_virtio_split_service(&fixture.queue, zero_prefix_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_zero_length_ordering();
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
