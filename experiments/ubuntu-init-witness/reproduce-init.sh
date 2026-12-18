@@ -114,9 +114,11 @@ esac
 [ "${#expected}" -eq 64 ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
 # Hash stdin to avoid filename-dependent escaping and preserve hash-command failure.
 [ -f "$snapshot" ] || { echo 'Checkpoint must be a regular file' >&2; exit 3; }
-actual=$(sha256sum < "$snapshot") || { echo 'Checkpoint digest could not be read' >&2; exit 3; }
-actual=${actual%% *}
-[ "$expected" = "$actual" ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
+# Preserve trailing newlines so extra records or missing line endings cannot
+# be hidden by command substitution. GNU sha256sum on stdin emits one record.
+actual=$(sha256sum < "$snapshot" && printf .) || { echo 'Checkpoint digest could not be read' >&2; exit 3; }
+expected_record=$(printf '%s  -\n.' "$expected")
+[ "$expected_record" = "$actual" ] || { echo 'Checkpoint digest mismatch' >&2; exit 3; }
 # Reserve the fresh results directory only after all input checks pass.
 # Reserve the requested leaf, not the resolved target of an existing dangling link.
 mkdir -- "$4" || { echo 'Results directory could not be reserved' >&2; exit 2; }
