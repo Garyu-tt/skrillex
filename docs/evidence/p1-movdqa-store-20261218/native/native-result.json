@@ -1,0 +1,181 @@
+{
+  "schema": "p1-movdqa-store-native-v1",
+  "started_unix": 1797579088.7827795,
+  "commands": [
+    {
+      "label": "clone",
+      "argv": [
+        "git",
+        "clone",
+        "--no-local",
+        "--no-checkout",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-integrated-runtime-20261218-v1/source",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1",
+      "exit_code": 0,
+      "seconds": 3.994011330999996,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "49105692ccf8f498ced01e5ed72c62cd7dcdfe242a838686023d9aa7daf371d6"
+    },
+    {
+      "label": "fetch",
+      "argv": [
+        "git",
+        "fetch",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source.bundle",
+        "HEAD"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source",
+      "exit_code": 0,
+      "seconds": 0.42422730799999897,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "d041b83c5da2cc7fc0b23fcac1f84282850d6a4b659bc9a398c113a9c434ff76"
+    },
+    {
+      "label": "checkout",
+      "argv": [
+        "git",
+        "checkout",
+        "--detach",
+        "f622be1e1c89537b8a08f1fcc94c8267614a3a28"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source",
+      "exit_code": 0,
+      "seconds": 4.782159346,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "33a3e2f547fb137e8849391897da5d860e64fd11adee5c1751dfe20c2ce2f628"
+    },
+    {
+      "label": "compiler-identity",
+      "argv": [
+        "/usr/bin/aarch64-linux-gnu-gcc",
+        "--version"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source",
+      "exit_code": 0,
+      "seconds": 0.015298857000004773,
+      "stdout_sha256": "0958916a79285b07a23628cc3097ec28bdb27f93c67704e33617e97c0f96f7e3",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "qemu-identity",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "--version"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source",
+      "exit_code": 0,
+      "seconds": 0.013784986999993976,
+      "stdout_sha256": "eb8a1b271cf0c4deef0afccc0d261960c54f7174cbed13df6db75ca54c5d84dd",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "compile",
+      "argv": [
+        "make",
+        "-j2",
+        "CROSS_CC=/usr/bin/aarch64-linux-gnu-gcc",
+        "build/aarch64/x64-system-sse-move",
+        "build/aarch64/x64-system-sse-move-default"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source",
+      "exit_code": 0,
+      "seconds": 18.866938035999993,
+      "stdout_sha256": "d251cb8e6e2d47bea2c1e06c4a566d1d00b12c27c935bf92aca5203156894e2a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "x64-system-sse-move-readelf",
+      "argv": [
+        "aarch64-linux-gnu-readelf",
+        "-h",
+        "-l",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source/build/aarch64/x64-system-sse-move"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source",
+      "exit_code": 0,
+      "seconds": 0.031187661999993566,
+      "stdout_sha256": "f37419def56852f9708bd0c68bb138f07a1deb54e2cf3332b2d668a1abba8994",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "x64-system-sse-move",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source/build/aarch64/x64-system-sse-move"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source",
+      "exit_code": 0,
+      "seconds": 3.6793361150000123,
+      "stdout_sha256": "a1a206f88ccb9fb72a9d6f5e9bab96286838fa3e70173616200a06d7b75c2a7c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "x64-system-sse-move-default-readelf",
+      "argv": [
+        "aarch64-linux-gnu-readelf",
+        "-h",
+        "-l",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source/build/aarch64/x64-system-sse-move-default"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source",
+      "exit_code": 0,
+      "seconds": 0.01914528899999368,
+      "stdout_sha256": "183da24d42fc70187d8c01af540fb3410959831f1dd21548daabe21c87fab892",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "x64-system-sse-move-default",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source/build/aarch64/x64-system-sse-move-default"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source",
+      "exit_code": 0,
+      "seconds": 0.04070454199998608,
+      "stdout_sha256": "2dd7bba304f69ab758a847268286850777dd588a9538aa65d84279d5c2d50758",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "source_commit": "f622be1e1c89537b8a08f1fcc94c8267614a3a28",
+  "source_tree": "a9e34ad3a587793ce4225610f36fb2ee45f51f6b",
+  "physical_execution": false,
+  "guest_modified": false,
+  "claim": "Complete SIMD regression, including actual MOVDQA witness, under qemu-aarch64 Cortex-A57 on an exact clean source checkout.",
+  "donor_before": {
+    "head": "d664a40d456fafca979ea6f6ea6b8cac2b570455",
+    "tree": "bd9747e03e92d9575ef713c29204a0d85b8939ad",
+    "status": ""
+  },
+  "compiler": {
+    "path": "/usr/bin/aarch64-linux-gnu-gcc",
+    "sha256": "50d0961827e521a7c06d7794d4b15282559a117d365a149aaca5726917ab1603",
+    "identity": "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0\nCopyright (C) 2025 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n"
+  },
+  "qemu": {
+    "path": "/usr/bin/qemu-aarch64",
+    "sha256": "c5eef910ffe832bf1ac6ef52ea4b2fa050971e10b21027d307a50ce5f87dcd1f",
+    "identity": "qemu-aarch64 version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu4.3)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n"
+  },
+  "libc_a_sha256": "76a89dad8c7ecb9ccd4efdfa190315c04f8172c08d3fac1623d98dd07002bac7",
+  "artifacts": [
+    {
+      "path": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source/build/aarch64/x64-system-sse-move",
+      "bytes": 985432,
+      "sha256": "b6660310f51acb3a33ac1e796228ea36309deb5be28be5a44302673847c17f8b"
+    },
+    {
+      "path": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-movdqa-store-native-a6a743-v1/source/build/aarch64/x64-system-sse-move-default",
+      "bytes": 849696,
+      "sha256": "cae196329df7730dc696c69276ea3d68417854739d7929327ebe43d07603ba1e"
+    }
+  ],
+  "status": "PASS",
+  "donor_unchanged": true,
+  "finished_unix": 1797579127.2726789
+}

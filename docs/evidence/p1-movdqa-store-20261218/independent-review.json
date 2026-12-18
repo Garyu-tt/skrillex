@@ -1,0 +1,84 @@
+{
+  "schema": "p1-movdqa-store-independent-review-v1",
+  "verdict": "PASS within the qualified legacy memory-store subset",
+  "reviewer": "CPU/input agent; separate from this implementation and its hosted-test author",
+  "source_commit": "f622be1e1c89537b8a08f1fcc94c8267614a3a28",
+  "source_tree": "a9e34ad3a587793ce4225610f36fb2ee45f51f6b",
+  "parent_commit": "76261bf5fa9e77d06c2331fbcda164aa18af7ae2",
+  "production_diff": "8 changed lines in source/x64_lift.c; existing aligned16-byte transactional MOVAPS store reused for mandatory66 opcode0F7F memory forms, with REX.W ignored. No runtime helper, CPUID or guest changes.",
+  "source_hashes": {
+    "source/x64_lift.c": "7b0ce54d1d7f3bec2a91ee248fecb0fb30c70ce8063e904f90d40e4bd20aaf26",
+    "source/x64_run.c": "7a31250c77c5518b584777c3ae52fd0ba6090520263ca284cc5bca5c1350222f",
+    "tests/x64_system_sse_move_regression.c": "c84795df79ae5cd305d007b98fd29e68a4f48cc0f8aaa9aa4c3e0002dcafced2"
+  },
+  "actual_witness": {
+    "runner_log_sha256": "3e383c64f0cd761da535059bf86f5e0a23ea4996062156702185fe382fb29226",
+    "rip": "0x7fb4ded5fb28",
+    "instruction": "660f7f0404",
+    "operand_address": "0x7ffea25a6400",
+    "captured_all16_gprs_match": true,
+    "captured_all16_xmm_match": true,
+    "captured_rflags": "0x246",
+    "captured_defined_flags": "0x7b",
+    "captured_mxcsr": "0x1f80",
+    "captured_destination64bytes_match": true,
+    "important_boundary": "Generic runner memory field0x7ffea25a6410 belongs to earlier context; the actual ModRM/SIB operand is independently computed RSP+RAX0x7ffea25a6400. Page tables, descriptors and uncaptured control/x87 metadata remain labeled test scaffolding."
+  },
+  "reviewed_semantics": [
+    "Mandatory66 selects128-bit XMM store; NP/MMX,F2,F3,register7F,VEX,unqualified address/segment prefixes remain unsupported rather than silently changing semantics.",
+    "REX.R source XMM, B/X effective address and ignoredW are handled by existing decoder/address helpers.",
+    "Existing CR0.EM/CR4.OSFXSR #UD and CR0.TS #NM checks precede operand access.",
+    "Canonical unaligned operands raise existing #GP before RAM/MMIO/page access; aligned width16 stages complete write, preserves flags/GPR/XMM and invalidates translated code cache only after committed store.",
+    "Existing noncanonical fail-closed memory boundary remains unchanged; this is not a claim of complete new architectural #SS/#GP delivery for every noncanonical operand."
+  ],
+  "reviewed_regressions": {
+    "success_matrix": 384,
+    "dimensions": "16sourceXMM \u00d72CPL \u00d73addressforms \u00d72end-page placements \u00d72REX.W settings",
+    "faults": "P/U/W page faults, no MMIO callbacks, missingRAM, noncanonical operands, all15alignment offsets, control-fault precedence, truncated instruction fetch and unchanged default-profile exclusion",
+    "old_decoder_negative": "Same final test and byte-exact old762 decoder abort at full actual instruction with unsupported status and zero retired instructions.",
+    "host_tests": [
+      {
+        "label": "predecessor-final",
+        "command": [
+          "/workspace/scratch/a6a743c60dfe/movdqa-store-validation/predecessor-final.bin"
+        ],
+        "exit_code": -6,
+        "expected_exit_code": -6,
+        "elapsed_seconds": 0.001875,
+        "binary_sha256": "01cdb5d34107989d486df2e6bca18b5c351dd519def233c9ca7578ecf010743c",
+        "stdout": "",
+        "stderr": "Alpine MOVDQA store witness: status=unsupported guest instruction retired=0 rip=00007fb4ded5fb28\npredecessor-final.bin: tests/x64_system_sse_move_regression.c:274: verify_openssl_movdqa_store: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1' failed.\n"
+      },
+      {
+        "label": "candidate-final",
+        "command": [
+          "build/x64-system-sse-move"
+        ],
+        "exit_code": 0,
+        "expected_exit_code": 0,
+        "elapsed_seconds": 0.081717,
+        "binary_sha256": "96d34238769cff9e4aca53ba9f55576e9a6094eba4d0eee22fff689e18682bb4",
+        "stdout": "SSE startup: physical S15-S26, Alpine libc/OpenSSL vector loops, XMM, controls and transactions PASS (USIR)\n",
+        "stderr": ""
+      },
+      {
+        "label": "default-final",
+        "command": [
+          "build/x64-system-sse-move-default"
+        ],
+        "exit_code": 0,
+        "expected_exit_code": 0,
+        "elapsed_seconds": 0.001974,
+        "binary_sha256": "8c48a806a4c9f1c7e3c38548ce100313795b5bc95e9af26a8f341293cc96d6fd",
+        "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+        "stderr": ""
+      }
+    ],
+    "tests_rerun_by_reviewer": false
+  },
+  "limitations": [
+    "Only66 0F7F memory stores gain support. Register reverse direction and adjacentF3 MOVDQU stores remain unqualified.",
+    "Host USIR/default results are evidence inspected, not yet nativeAArch64 or new hosted whole-guest continuation.",
+    "Diagnostic Alpine kernel evidence is not stock-kernel/P1 completion."
+  ]
+}

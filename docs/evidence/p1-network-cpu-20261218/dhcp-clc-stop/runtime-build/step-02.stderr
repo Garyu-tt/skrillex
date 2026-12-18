@@ -1,0 +1,2 @@
+Previous HEAD position was 12c7a27 x64: load aligned MOVAPS memory operands with precise faults
+HEAD is now at 94b39f5 Add opt-in native libslirp network backend to replay

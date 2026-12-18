@@ -1,0 +1,44 @@
+
+/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+00000000000afae0 <BN_X931_generate_prime_ex@@OPENSSL_3.0.0+0xef01>:
+   afae0:	5c                   	pop    rsp
+   afae1:	f7 10                	not    DWORD PTR [rax]
+   afae3:	48 83 d8 00          	sbb    rax,0x0
+   afae7:	4a 89 6c f7 18       	mov    QWORD PTR [rdi+r14*8+0x18],rbp
+   afaec:	66 0f ef c0          	pxor   xmm0,xmm0
+   afaf0:	66 48 0f 6e e0       	movq   xmm4,rax
+   afaf5:	66 0f 76 ed          	pcmpeqd xmm5,xmm5
+   afaf9:	66 0f 70 e4 00       	pshufd xmm4,xmm4,0x0
+   afafe:	4d 89 cf             	mov    r15,r9
+   afb01:	66 0f ef ec          	pxor   xmm5,xmm4
+   afb05:	49 c1 ef 02          	shr    r15,0x2
+   afb09:	31 c0                	xor    eax,eax
+   afb0b:	eb 03                	jmp    afb10 <BN_X931_generate_prime_ex@@OPENSSL_3.0.0+0xef31>
+   afb0d:	0f 1f 00             	nop    DWORD PTR [rax]
+   afb10:	66 0f 6f 0c 04       	movdqa xmm1,XMMWORD PTR [rsp+rax*1]
+   afb15:	f3 0f 6f 14 07       	movdqu xmm2,XMMWORD PTR [rdi+rax*1]
+   afb1a:	66 0f db cc          	pand   xmm1,xmm4
+   afb1e:	66 0f db d5          	pand   xmm2,xmm5
+   afb22:	66 0f 6f 5c 04 10    	movdqa xmm3,XMMWORD PTR [rsp+rax*1+0x10]
+   afb28:	66 0f 7f 04 04       	movdqa XMMWORD PTR [rsp+rax*1],xmm0
+   afb2d:	66 0f eb ca          	por    xmm1,xmm2
+   afb31:	f3 0f 6f 54 07 10    	movdqu xmm2,XMMWORD PTR [rdi+rax*1+0x10]
+   afb37:	f3 0f 7f 0c 07       	movdqu XMMWORD PTR [rdi+rax*1],xmm1
+   afb3c:	66 0f db dc          	pand   xmm3,xmm4
+   afb40:	66 0f db d5          	pand   xmm2,xmm5
+   afb44:	66 0f 7f 44 04 10    	movdqa XMMWORD PTR [rsp+rax*1+0x10],xmm0
+   afb4a:	66 0f eb da          	por    xmm3,xmm2
+   afb4e:	f3 0f 7f 5c 07 10    	movdqu XMMWORD PTR [rdi+rax*1+0x10],xmm3
+   afb54:	48 8d 40 20          	lea    rax,[rax+0x20]
+   afb58:	49 ff cf             	dec    r15
+   afb5b:	75 b3                	jne    afb10 <BN_X931_generate_prime_ex@@OPENSSL_3.0.0+0xef31>
+   afb5d:	4a 8b 74 cc 08       	mov    rsi,QWORD PTR [rsp+r9*8+0x8]
+   afb62:	48 c7 c0 01 00 00 00 	mov    rax,0x1
+   afb69:	4c 8b 7e d0          	mov    r15,QWORD PTR [rsi-0x30]
+   afb6d:	4c                   	rex.WR
+   afb6e:	8b                   	.byte 0x8b
+   afb6f:	76                   	.byte 0x76

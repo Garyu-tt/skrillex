@@ -1,0 +1,18 @@
+{
+  "source": "original diagnostic kernel artifact; no guest changes",
+  "command": [
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "-d",
+    "--start-address=0xffffffff812dd1a0",
+    "--stop-address=0xffffffff812dd220",
+    "/srv/mirbi/memory/projects/p1-a6a743/kernel-01/build/vmlinux"
+  ],
+  "exit_code": 0,
+  "vmlinux_sha256": "3a845ec188afe6bf5a759a1a97b9609039552ec242bd41c355175db021dbaca7",
+  "observed_rip": "ffffffff812dd1d8",
+  "observed_bytes": "f80f1f8000000000488b1f4811d8ff",
+  "observed_rflags": "0000000000000202",
+  "observed_defined_flags": "000000000000005b",
+  "source_commit": "94b39f59bd2e4036a76dbc427a3aa8ed890d46a5",
+  "diagnostic_only": true
+}

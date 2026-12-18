@@ -1,0 +1,66 @@
+
+/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+000000000009cea0 <BN_nist_mod_521@@OPENSSL_3.0.0+0xfe>:
+   9cea0:	ff                   	jmp    (bad)
+   9cea1:	eb 03                	jmp    9cea6 <BN_nist_mod_521@@OPENSSL_3.0.0+0x104>
+   9cea3:	4c 89 f5             	mov    rbp,r14
+   9cea6:	31 c0                	xor    eax,eax
+   9cea8:	41 8d 55 f8          	lea    edx,[r13-0x8]
+   9ceac:	39 c2                	cmp    edx,eax
+   9ceae:	49 89 e4             	mov    r12,rsp
+   9ceb1:	7e 0e                	jle    9cec1 <BN_nist_mod_521@@OPENSSL_3.0.0+0x11f>
+   9ceb3:	49 8b 4c c6 40       	mov    rcx,QWORD PTR [r14+rax*8+0x40]
+   9ceb8:	49 89 0c c4          	mov    QWORD PTR [r12+rax*8],rcx
+   9cebc:	48 ff c0             	inc    rax
+   9cebf:	eb eb                	jmp    9ceac <BN_nist_mod_521@@OPENSSL_3.0.0+0x10a>
+   9cec1:	b8 08 00 00 00       	mov    eax,0x8
+   9cec6:	41 39 c5             	cmp    r13d,eax
+   9cec9:	44 0f 4c e8          	cmovl  r13d,eax
+   9cecd:	41 8d 45 f8          	lea    eax,[r13-0x8]
+   9ced1:	83 f8 09             	cmp    eax,0x9
+   9ced4:	74 0b                	je     9cee1 <BN_nist_mod_521@@OPENSSL_3.0.0+0x13f>
+   9ced6:	31 d2                	xor    edx,edx
+   9ced8:	49 89 14 c4          	mov    QWORD PTR [r12+rax*8],rdx
+   9cedc:	48 ff c0             	inc    rax
+   9cedf:	eb f0                	jmp    9ced1 <BN_nist_mod_521@@OPENSSL_3.0.0+0x12f>
+   9cee1:	f3 0f 7e 04 24       	movq   xmm0,QWORD PTR [rsp]
+   9cee6:	4c 89 e0             	mov    rax,r12
+   9cee9:	48 8d 54 24 40       	lea    rdx,[rsp+0x40]
+   9ceee:	0f 28 d8             	movaps xmm3,xmm0
+   9cef1:	f3 0f 7e 40 08       	movq   xmm0,QWORD PTR [rax+0x8]
+   9cef6:	48 83 c0 08          	add    rax,0x8
+   9cefa:	66 0f 73 d3 09       	psrlq  xmm3,0x9
+   9ceff:	0f 28 e0             	movaps xmm4,xmm0
+   9cf02:	66 0f 73 f4 37       	psllq  xmm4,0x37
+   9cf07:	0f 28 cc             	movaps xmm1,xmm4
+   9cf0a:	0f 56 cb             	orps   xmm1,xmm3
+   9cf0d:	66 0f d6 48 f8       	movq   QWORD PTR [rax-0x8],xmm1
+   9cf12:	48 39 c2             	cmp    rdx,rax
+   9cf15:	75 d7                	jne    9ceee <BN_nist_mod_521@@OPENSSL_3.0.0+0x14c>
+   9cf17:	66 0f 73 d0 09       	psrlq  xmm0,0x9
+   9cf1c:	b9 09 00 00 00       	mov    ecx,0x9
+   9cf21:	4c 89 e2             	mov    rdx,r12
+   9cf24:	48 89 ee             	mov    rsi,rbp
+   9cf27:	66 0f d6 44 24 40    	movq   QWORD PTR [rsp+0x40],xmm0
+   9cf2d:	48 89 ef             	mov    rdi,rbp
+   9cf30:	48 81 65 40 ff 01 00 	and    QWORD PTR [rbp+0x40],0x1ff
+   9cf37:	00 
+   9cf38:	67 e8 49 57 ff ff    	addr32 call 92687 <BIO_sock_should_retry@@OPENSSL_3.0.0+0x712>
+   9cf3e:	b9 09 00 00 00       	mov    ecx,0x9
+   9cf43:	48 89 ee             	mov    rsi,rbp
+   9cf46:	4c 89 e7             	mov    rdi,r12
+   9cf49:	48 8d 15 f0 74 2b 00 	lea    rdx,[rip+0x2b74f0]        # 354440 <X509_get0_reject_objects@@OPENSSL_3.0.0+0x863df>
+   9cf50:	67 e8 65 57 ff ff    	addr32 call 926bb <BIO_sock_should_retry@@OPENSSL_3.0.0+0x746>
+   9cf56:	4c 89 e6             	mov    rsi,r12
+   9cf59:	48 89 ef             	mov    rdi,rbp
+   9cf5c:	ba 09 00 00 00       	mov    edx,0x9
+   9cf61:	48 85 c0             	test   rax,rax
+   9cf64:	48 0f 45 f5          	cmovne rsi,rbp
+   9cf68:	e8 be ec ff ff       	call   9bc2b <BN_mul@@OPENSSL_3.0.0+0x1a9>
+   9cf6d:	c7                   	.byte 0xc7
+   9cf6e:	43                   	rex.XB
+   9cf6f:	08                   	.byte 0x8

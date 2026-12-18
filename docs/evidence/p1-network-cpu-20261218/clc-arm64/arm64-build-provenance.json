@@ -1,0 +1,13 @@
+{
+  "compiler": "aarch64-linux-gnu-gcc (Ubuntu15.2.0-16ubuntu1)15.2.0",
+  "compiler_path": "/usr/bin/aarch64-linux-gnu-gcc",
+  "compiler_sha256": "50d0961827e521a7c06d7794d4b15282559a117d365a149aaca5726917ab1603",
+  "clc_source_commit": "2fce4f3071c74c81120d714a4cbe41726c334257",
+  "clc_integrated_source_commit": "675a57c66387e209f2a2d90806f9c6674ee8e06e",
+  "clc_integrated_source_tree": "4d9e1b481df4825f554ba18e056381b9da3f2355",
+  "runner_source_commit": "1b58c1f8b9fddc7788fc70e57dc2c4430202cf88",
+  "runner_source_tree": "5add96ab44144a9a1a7e4c7669df08044d744bd6",
+  "initial_build_failure": "_POSIX_C_SOURCE redefinition after native fixed-cache forced header had initialized glibc feature selection. Strict -Werror preserved. Guard fixed in separate host adapter commit.",
+  "raw_bytes_preserved": true,
+  "physical_actions": false
+}

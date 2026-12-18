@@ -1,0 +1,2 @@
+Alpine XORPS witness: status=unsupported guest instruction retired=0 rip=00007fc82c50b16f
+sse-old-decoder: tests/x64_system_sse_move_regression.c:507: verify_alpine_xorps: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1' failed.

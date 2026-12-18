@@ -1,0 +1,34 @@
+{
+  "reference-f622be1-network-08/result.json": {
+    "bytes": 3527,
+    "sha256": "b3906bdc87364b1a910a11744d08e59c350fc632d89cfcfd087961ca27c4b209"
+  },
+  "reference-f622be1-network-08/runner.log": {
+    "bytes": 7441,
+    "sha256": "90f3e5cef6aa586f2485a75aba0f07fd0363bf4b8c8ed580502b9600f4f7fb7f"
+  },
+  "reference-f622be1-network-08/serial.log": {
+    "bytes": 9389,
+    "sha256": "6dc14b4f0583fdd7c8b644ec4fef1824e610e085b93e48085f2923e7f76fd1db"
+  },
+  "reference-f622be1-network-08/started.json": {
+    "bytes": 2288,
+    "sha256": "c82997c385d6274e75e396680defd37e6bb1587301bf84ea9de82bb1d15d7ec7"
+  },
+  "run-reference-f622be1-network-08.py": {
+    "bytes": 7367,
+    "sha256": "1367117961fbfce2dbf4a1deab34ac24343569bee4b41da99b121118de42a353"
+  },
+  "network08-supervisor.json": {
+    "bytes": 317,
+    "sha256": "f8dc0bc995b10f2cc0cfd9d1f84045b152d016d69939f6dfc962b3e8573c9bae"
+  },
+  "network08-supervisor.stdout": {
+    "bytes": 3527,
+    "sha256": "b3906bdc87364b1a910a11744d08e59c350fc632d89cfcfd087961ca27c4b209"
+  },
+  "network08-supervisor.stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+}
