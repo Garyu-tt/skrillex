@@ -541,6 +541,43 @@ static void per_queue_interrupt_suppression(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
 }
 
+/* Exercise actual 16-bit avail/used rollover through both input queues,
+ * keeping interrupt suppression enabled until only RX is unsuppressed. */
+static void input_ring_index_rollover(void) {
+    Fixture f; init(&f); start(&f);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    memcpy(f.ram + DATA1, wire, sizeof wire);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, 1);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, 1);
+    const unsigned irq_before = f.irq_count;
+    for (unsigned i = 0; i < 65538u; ++i) {
+        if (!(i & 1u)) {
+            const SkrVirtioInputEvent report[] = {{1, 30, (int32_t)i}, {0, 0, 0}};
+            assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        }
+        if (i == 65536u) write_value(&f, RAM_BASE + RX_AVAIL, 2, 0);
+        const uint16_t index = (uint16_t)(i + 1u);
+        offer(&f, 0, index, 0);
+        offer(&f, 1, index, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        assert(used(&f, 0) == index && used(&f, 1) == index);
+        if (i & 1u) expect_event(f.ram + DATA0, 0, 0, 0);
+        else expect_event(f.ram + DATA0, 1, 30, (int32_t)i);
+        assert(f.feedback_accepted == i + 1u);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        if (i < 65536u) assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before);
+        else assert(reg(&f, 0x060) == 1 && f.irq_count == irq_before + 1);
+    }
+    assert(f.input.pending_count == 0 && f.input.events_delivered == 65538u);
+    assert(f.input.reports_queued == 32769u && f.input.status_events == 65538u);
+    assert(f.feedback_calls == 65538u);
+    set(&f, 0x064, 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before + 2);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 65538u);
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -552,6 +589,7 @@ int main(void) {
     reset_and_reconfigure();
     reset_after_feedback_fault();
     per_queue_interrupt_suppression();
+    input_ring_index_rollover();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
