@@ -281,7 +281,8 @@ trap - 0
         exit 1
     fi
     # The final entry must still have exclusive ownership after the rename.
-    if ! manifest_links=$(stat -c %h -- RESULT-SHA256SUMS) || [ "$manifest_links" != 1 ]; then
+    # Preserve stat's line framing: command substitution alone strips trailing LF.
+    if ! manifest_links=$(stat -c %h -- RESULT-SHA256SUMS && printf '.') || [ "$manifest_links" != "$(printf '1\n.')" ]; then
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
