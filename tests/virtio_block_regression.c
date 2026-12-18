@@ -271,7 +271,67 @@ static void check_sparse_capacity_boundary(void) {
     }
 }
 
+
+typedef struct SparseWrite {
+    uint64_t expected;
+    unsigned writes;
+    unsigned flushes;
+} SparseWrite;
+
+static size_t unused_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    (void)context; (void)offset; (void)bytes; (void)size;
+    assert(!"unexpected read");
+    return 0;
+}
+
+static size_t sparse_write(void *context, uint64_t offset, const uint8_t *bytes, size_t size) {
+    SparseWrite *state = context;
+    assert(offset == state->expected && size == SECTOR);
+    for (size_t i = 0; i < size; ++i) assert(bytes[i] == 0xfe);
+    state->writes++;
+    return size;
+}
+
+static int sparse_flush(void *context) {
+    SparseWrite *state = context;
+    state->flushes++;
+    return 1;
+}
+
+static void check_sparse_write_boundary(void) {
+    const uint64_t size = UINT64_MAX - UINT64_MAX % SECTOR;
+    const uint64_t capacity = size / SECTOR;
+    const uint64_t sectors[] = {UINT64_C(0x100000000) / SECTOR, capacity - 1,
+                                capacity, UINT64_MAX};
+    for (unsigned wb = 0; wb < 2; ++wb) {
+        for (unsigned i = 0; i < sizeof sectors / sizeof sectors[0]; ++i) {
+            Fixture fixture;
+            setup(&fixture);
+            SparseWrite state = {.expected = i < 2 ? sectors[i] * SECTOR : 0};
+            SkrVirtioBlockIo io = {.context = &state, .read = unused_read,
+                                   .write = sparse_write, .flush = sparse_flush};
+            assert(skr_virtio_block_init_io(&fixture.block, io, size));
+            assert(skr_virtio_block_capacity(&fixture.block) == capacity);
+            header(&fixture, 1, sectors[i]);
+            descriptor(&fixture, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+            descriptor(&fixture, 3, DATA_B, 1, WRITE, 0);
+            int irq = 0;
+            assert(skr_virtio_split_service(&fixture.queue,
+                   wb ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+                   &fixture.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+            assert(irq && get(fixture.used + 2, 2) == 1 && get(fixture.used + 8, 4) == 1);
+            assert(state.writes == (i < 2 ? 1u : 0u));
+            assert(state.flushes == (i < 2 && !wb ? 1u : 0u));
+            assert(fixture.data_b[0] == (i < 2 ? 0 : 1));
+            for (size_t j = 1; j < sizeof fixture.data_b; ++j) assert(fixture.data_b[j] == 0x7d);
+            for (size_t j = 0; j < sizeof fixture.write_source; ++j) assert(fixture.write_source[j] == 0xfe);
+            assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
+        }
+    }
+}
+
 int main(void) {
+    check_sparse_write_boundary();
     check_sparse_capacity_boundary();
     check_reads();
     check_invalid_reads();
