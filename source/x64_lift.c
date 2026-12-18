@@ -467,6 +467,23 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    /* Legacy XORPS performs only a 128-bit bitwise XOR. REX.W is ignored;
+     * register operands can share PXOR's side-effect-free bitwise operation. */
+    if (!operand16 && opcode == 0x57) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+        if ((modrm >> 6) == 3u) {
+            decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+            decoded.opcode = SKR_X64_SYSTEM_PXOR_REGISTER;
+        } else {
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
+                                       &decoded.address)) goto incomplete;
+            decoded.opcode = SKR_X64_SYSTEM_XORPS_XMM_MEMORY;
+        }
+        decoded.length = position;
+        return decoded;
+    }
     /* Observed startup uses these data movement forms. NP 0F 12 selects
      * MOVHLPS for a register source, MOVLPS for memory; 66 0F 12 is MOVLPD. */
     if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x12 || opcode == 0x16 || opcode == 0x28 || opcode == 0x29) && !operand16) ||
