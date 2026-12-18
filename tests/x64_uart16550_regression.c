@@ -294,7 +294,37 @@ static void test_fifo_clock(void) {
     assert(!u.rx_ready && !skr_x64_uart16550_deadline(&u));
 }
 
+/* A pending timeout remains observable after RX masking or OUT2 gating;
+ * the IRQ sink is notified only when the external line actually changes. */
+static void test_masked_rx_timeout(void) {
+    for (unsigned gate = 0; gate < 2; ++gate) {
+        SkrX64Uart16550 uart;
+        IrqTrace line = {0};
+        assert(skr_x64_uart16550_init(&uart, NULL, 0));
+        skr_x64_uart16550_connect_irq(&uart, observe_irq, &line);
+        write_port(&uart, 3, 3);
+        write_port(&uart, 2, 0x41);
+        write_port(&uart, 4, gate ? 0 : 8);
+        write_port(&uart, 1, gate ? 1 : 0);
+        assert(skr_x64_uart16550_receive(&uart, 0x91));
+        assert(!line.level && !skr_x64_uart16550_deadline(&uart));
+        unsigned calls = line.calls;
+        skr_x64_uart16550_advance(&uart, 414);
+        assert(!line.level && line.calls == calls);
+        skr_x64_uart16550_advance(&uart, 1);
+        assert(!line.level && line.calls == calls);
+        assert(read_port(&uart, 2) == (gate ? 0xcc : 0xc1));
+        write_port(&uart, gate ? 4 : 1, gate ? 8 : 1);
+        assert(line.level && line.calls == calls + 1);
+        assert(read_port(&uart, 2) == 0xcc);
+        assert(read_port(&uart, 0) == 0x91);
+        assert(!line.level && line.calls == calls + 2);
+        assert(read_port(&uart, 2) == 0xc1 && !skr_x64_uart16550_deadline(&uart));
+    }
+}
+
 int main(void) {
+    test_masked_rx_timeout();
     test_internal_loop_and_modem();
     test_fifo_clock();
     puts("16550 loopback, FIFO depth and timing, modem deltas and IRQ: PASS");
