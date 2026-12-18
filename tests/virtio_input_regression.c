@@ -315,6 +315,47 @@ static void discovery_bitmap_boundaries(void) {
     }
 }
 
+/* Check the entire discovery window at each scalar access width, not only
+ * the payload length. Rejected reads must leave the caller value untouched,
+ * and rejected writes must not change either selector or any device state. */
+static void discovery_access_widths(void) {
+    Fixture f; init(&f);
+    const unsigned widths[] = {1, 2, 4, 8};
+    SkrVirtioInputInfo info = f.input.info;
+    for (unsigned j = 0; j < SKR_VIRTIO_INPUT_DATA_BYTES; ++j)
+        info.events[1].bytes[j] = (uint8_t)(j ^ 0xa5u);
+    assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){&f, feedback}));
+    assert(select_config(&f, SKR_VIRTIO_INPUT_CFG_EV_BITS, 1) == 128);
+    uint8_t expected[SKR_VIRTIO_INPUT_CONFIG_BYTES] = {
+        SKR_VIRTIO_INPUT_CFG_EV_BITS, 1, 128
+    };
+    memcpy(expected + 8, info.events[1].bytes, 128);
+    for (unsigned i = 0; i < sizeof widths / sizeof widths[0]; ++i) {
+        unsigned width = widths[i];
+        for (unsigned offset = 0; offset <= sizeof expected; ++offset) {
+            uint64_t value = UINT64_C(0xdeadbeefcafef00d);
+            SkrMachineStatus status = skr_machine_read_le(&f.machine,
+                MMIO_BASE + 0x100 + offset, width, &value);
+            if (width <= 4 && offset % width == 0 && offset + width <= sizeof expected) {
+                uint64_t want = 0;
+                for (unsigned j = 0; j < width; ++j)
+                    want |= (uint64_t)expected[offset + j] << (8 * j);
+                assert(status == SKR_MACHINE_OK && value == want);
+            } else {
+                assert(status == SKR_MACHINE_DEVICE_FAULT);
+                assert(value == UINT64_C(0xdeadbeefcafef00d));
+            }
+            /* The only valid writes are the two single selectors or their pair. */
+            if ((width == 1 && offset < 2) || (width == 2 && offset == 0))
+                continue;
+            SkrVirtioInput before = f.input;
+            assert(skr_machine_write_le(&f.machine, MMIO_BASE + 0x100 + offset,
+                width, UINT64_MAX) == SKR_MACHINE_DEVICE_FAULT);
+            assert(!memcmp(&before, &f.input, sizeof before));
+        }
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -755,6 +796,7 @@ int main(void) {
     discovery_utf8();
     discovery_utf8_boundaries();
     discovery_bitmap_boundaries();
+    discovery_access_widths();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
