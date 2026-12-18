@@ -1,0 +1,82 @@
+{
+  "pass": true,
+  "binary_sha256": "0cfea41857b0d452b69ceef7663097c8d9ca7209d162d271dbd2ffb9fe5aba01",
+  "functions": [
+    {
+      "function": "hardware.constprop.0.isra.0",
+      "instruction_paths": 18,
+      "fx_sequence": [
+        [
+          "fxsave64",
+          "0x10"
+        ],
+        [
+          "fxrstor64",
+          "0x210"
+        ],
+        [
+          "fxsave64",
+          "0x410"
+        ],
+        [
+          "fxrstor64",
+          "0x10"
+        ]
+      ],
+      "saved_span": [
+        16,
+        528
+      ],
+      "input_span": [
+        528,
+        1040
+      ],
+      "output_span": [
+        1040,
+        1552
+      ],
+      "memory_span": [
+        8,
+        16
+      ]
+    },
+    {
+      "function": "hardware.isra.0",
+      "instruction_paths": 18,
+      "fx_sequence": [
+        [
+          "fxsave64",
+          "0x10"
+        ],
+        [
+          "fxrstor64",
+          "0x210"
+        ],
+        [
+          "fxsave64",
+          "0x410"
+        ],
+        [
+          "fxrstor64",
+          "0x10"
+        ]
+      ],
+      "saved_span": [
+        16,
+        528
+      ],
+      "input_span": [
+        528,
+        1040
+      ],
+      "output_span": [
+        1040,
+        1552
+      ],
+      "memory_span": [
+        8,
+        16
+      ]
+    }
+  ]
+}

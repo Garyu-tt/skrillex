@@ -1,0 +1,22 @@
+{
+  "schema": "independent-x87-softfloat-verifier-review-v1",
+  "reviewer": "mmx_fx_recovery",
+  "status": "PASS",
+  "findings": [],
+  "scope": "Read-only verifier/evidence identity review; no numerical suites rerun",
+  "verifier_sha256": "8aa44419b0ace44eb27359f2b976c1d92e4f68ca2296e4a6c72b36cf34564a1a",
+  "reviewed_manifest_sha256": "613c94f0d409cafeba92e918bbb7cebd14d61dc74f3230c32b7313ef6360f265",
+  "sealed_artifacts": 166,
+  "qualified_source_inputs": 90,
+  "independent_review_source_subset": 82,
+  "source_before_equals_after": true,
+  "reviewed_file_count": 168,
+  "normal_and_python_optimized_strict_source": "PASS",
+  "independent_resealed_controls": [
+    "driver exit 1 rejected",
+    "prepared source substitution rejected"
+  ],
+  "commands": 6,
+  "command_receipts": "final-commands.json",
+  "physical_execution": false
+}

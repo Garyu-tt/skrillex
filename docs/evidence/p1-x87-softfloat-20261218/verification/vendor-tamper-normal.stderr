@@ -1,0 +1,16 @@
+Traceback (most recent call last):
+  File "/tmp/ext80-evidence-negative-yzznc27k/tools/verify_x87_softfloat_vendor.py", line 56, in <module>
+    main()
+  File "/tmp/ext80-evidence-negative-yzznc27k/tools/verify_x87_softfloat_vendor.py", line 36, in main
+    require(len(content) == record["size"], name)
+  File "/tmp/ext80-evidence-negative-yzznc27k/tools/verify_x87_softfloat_vendor.py", line 14, in require
+    raise ValueError(f"Ext80 source verification failed: {detail}")
+ValueError: Ext80 source verification failed: extF80_sqrt.cc
+Traceback (most recent call last):
+  File "/tmp/ext80-evidence-negative-yzznc27k/tools/verify_x87_softfloat_evidence.py", line 298, in <module>
+    main()
+  File "/tmp/ext80-evidence-negative-yzznc27k/tools/verify_x87_softfloat_evidence.py", line 291, in main
+    subprocess.run([sys.executable, "-B", str(REPOSITORY / "tools/verify_x87_softfloat_vendor.py")], check=True)
+  File "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/lib/python3.12/subprocess.py", line 571, in run
+    raise CalledProcessError(retcode, process.args,
+subprocess.CalledProcessError: Command '['/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3', '-B', '/tmp/ext80-evidence-negative-yzznc27k/tools/verify_x87_softfloat_vendor.py']' returned non-zero exit status 1.

@@ -1,0 +1,52 @@
+name: X87 extended-precision numerical foundation
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/x87-softfloat-foundation.yml'
+      - 'Makefile'
+      - 'third_party/bochs-softfloat3e/**'
+      - 'source/x86_softfloat*'
+      - 'source/x86_softfloat_config/**'
+      - 'source/x87_softfloat.cc'
+      - 'source/linux_direct_sha256.h'
+      - 'include/skrillex/x87_softfloat.h'
+      - 'tools/build/x87_softfloat.mk'
+      - 'tools/build/x86_softfloat.mk'
+      - 'tools/verify_x87_softfloat*.py'
+      - 'docs/evidence/p1-x87-softfloat-20261218/**'
+      - 'tests/x87_softfloat_regression.c'
+      - 'tests/fixtures/x87_softfloat_oracle_sha256.txt'
+  push:
+    branches: ['feat/x87-softfloat-foundation-*', 'p1/continuation-20261218-proshka']
+permissions:
+  contents: read
+jobs:
+  ext80:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+            target: check-x87-softfloat-oracle
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+            target: check-x87-softfloat
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify sealed evidence and execute the ext80 corpus
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+          TARGET: ${{ matrix.target }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          python3 -O -B tools/verify_x87_softfloat_evidence.py
+          make -j2 CFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \
+            CXXFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \
+            LDFLAGS='-fsanitize=undefined' "$TARGET"
