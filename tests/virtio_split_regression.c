@@ -361,7 +361,51 @@ static void check_maximum_direct_chain(void) {
     assert(calls == 1 && !irq);
 }
 
+
+/* A full offered ring can contain an invalid middle head. Preserve the
+ * completed prefix, then resume exactly at the repaired slot. */
+static void check_full_ring_prefix_recovery(void) {
+    for (unsigned suppress = 0; suppress <= 1; ++suppress) {
+        Fixture fixture;
+        setup(&fixture);
+        unsigned calls = 0;
+        int irq = 1;
+        put(fixture.available, 2, suppress);
+        for (unsigned i = 0; i < SIZE; ++i) {
+            descriptor(&fixture, i, UINT64_MAX, 0, 0, 0);
+            offer(&fixture, (uint16_t)(i == 1 ? SIZE : i));
+        }
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && irq == !suppress && fixture.queue.completed == 1);
+        uint8_t prefix[sizeof fixture.used];
+        memcpy(prefix, fixture.used, sizeof prefix);
+        for (unsigned retry = 0; retry < 2; ++retry) {
+            irq = 1;
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(calls == 1 && !irq && fixture.queue.completed == 1 &&
+                   !memcmp(prefix, fixture.used, sizeof prefix));
+        }
+        put(fixture.available + 6, 2, 1);
+        for (unsigned i = 1; i < SIZE; ++i) {
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(calls == i + 1 && irq == !suppress &&
+                   fixture.queue.completed == i + 1 &&
+                   get(fixture.used + 2, 2) == i + 1);
+            for (unsigned j = 0; j <= i; ++j)
+                assert(get(fixture.used + 4 + j * 8, 4) == j &&
+                       get(fixture.used + 8 + j * 8, 4) == 0);
+        }
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == SIZE && !irq && !fixture.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_full_ring_prefix_recovery();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
     check_layout();
