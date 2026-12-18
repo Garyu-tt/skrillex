@@ -195,7 +195,46 @@ static void check_peer_ring_aliases(void) {
     assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
 }
 
+/* Seed the generation near rollover rather than making 2^32 notifications.
+ * Only the public change/ack/reset operations advance it from there. */
+static void check_generation_rollover_and_irq_ack(void) {
+    Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+    set(&f, 0x070, 15);
+    f.transport.config_generation = UINT32_MAX - 1;
+    assert(reg(&f, 0x0fc) == UINT32_MAX - 1);
+    publish(&f, 0, RAM + 0x800);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(reg(&f, 0x060) == 1 && f.irq_count == 2 && f.irq[1] == 1);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == UINT32_MAX && reg(&f, 0x060) == 3);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 0 && reg(&f, 0x060) == 3);
+    assert(f.irq_count == 2 && skr_virtio_mmio_irq_pending(&f.transport));
+    reject(&f, 0x064, 7);
+    assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+    set(&f, 0x064, 2);
+    assert(reg(&f, 0x060) == 1 && f.irq_count == 2);
+    set(&f, 0x064, 2);
+    assert(reg(&f, 0x060) == 1 && f.irq_count == 2);
+    set(&f, 0x064, 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+    assert(!skr_virtio_mmio_irq_pending(&f.transport));
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 2);
+    assert(f.irq_count == 4 && f.irq[3] == 1);
+    set(&f, 0x070, 0);
+    assert(reg(&f, 0x0fc) == 0 && reg(&f, 0x060) == 0);
+    assert(f.irq_count == 5 && f.irq[4] == 0 && f.endpoint.resets == 1);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 0 && f.irq_count == 5);
+    negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 2 && reg(&f, 0x060) == 2);
+    assert(f.irq_count == 6 && f.irq[5] == 1);
+}
+
 int main(void) {
+    check_generation_rollover_and_irq_ack();
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
     check_peer_ring_aliases();
