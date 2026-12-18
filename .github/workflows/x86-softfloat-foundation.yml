@@ -12,6 +12,9 @@ on:
       - 'tools/build/x86_softfloat.mk'
       - 'tools/verify_softfloat_vendor.py'
       - 'tools/verify_softfloat_evidence.py'
+      - 'tools/historical_source.py'
+      - 'tests/historical_source_regression.py'
+      - 'docs/evidence-sources/**'
       - 'docs/evidence/p1-softfloat-foundation-20261218/**'
       - 'tests/x86_softfloat_regression.c'
       - 'tests/fixtures/x86_softfloat_oracle_sha256.txt'
@@ -45,6 +48,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = "$EXPECTED_ARCH"
+          python3 -O -B tests/historical_source_regression.py
           python3 tools/verify_softfloat_evidence.py
           make -j2 CFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \
             CXXFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \

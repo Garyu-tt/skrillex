@@ -1,3 +1,62 @@
+# Skrillex × Exoboot continuation — 2026-12-18
+
+## Coordinator checkpoint
+
+Goal: unchanged x86-64 Linux, real KDE/input/GPU on actual Nintendo Switch.
+Root Proshka is sole physical USB operator; preserve A slot/common IPL/SD and
+accepted S27 shell. Original S31 glibc ISA panic and the honest-CPUID no-FPU
+hosted run are complete. Do not repeat their unchanged builds.
+
+Current CPU freeze: remote `9ace70f9b95ead2a92737a22553479ff3855102e`,
+local `202587a4f64d4877f4130fce7e9eeb57e80f3e6d`, exact tree
+`489fbd9debc4ce680751f55ba5e2df3a1c1bd89a` in PR1704. All CPU component
+changes below plus SSE scalar/packed conversions, integer lanes, permutations
+and floating bitwise/unpack/masks are integrated. Combined host controls pass;
+full logs remain /workspace/scratch/bbd0941aa1fa/validation/combined02.
+One obsolete LOCK-PXOR refusal was replaced with explicit #UD execution cases.
+The parallel-link retry failure was a test-driver dependency race; building
+both numerical libraries first fixes it, as the runtime builder already does.
+
+Conservative CPUID is unchanged. The opt-in `SKR_DIAGNOSTIC_PROBE_AMD64_V1`
+profile is explicitly INCOMPLETE ISA fault finding; it requires all x87/SSE
+backends and precise traps, and prints an experimental marker at startup.
+See docs/P1-EXPERIMENTAL-CPU-PROBE-20261218.md. Never claim release CPU
+qualification merely from the stock CPUID classifier or build-unit results.
+
+Physical CPU snapshot ac016239 / tree4f4e9d passed five suites on Switch at
+19:48:47..19:48:49 UTC (121798 x87 guest cases, SSE unmasked, x87 env,
+MMX memory/LOCK, both reference and AArch64-generated execution). Original
+checksummed logs are committed under Exoboot docs/evidence/p1-cpu-resume-bbd0941-01,
+PR290 remote a8a5b1a062602f53cc737536019823ff12644fb4. This earlier source
+pin does not cover later added instructions or any whole Linux/KDE claim.
+
+## Active operations / resume first
+
+- repo_state: full ARM64 native output runtime from final freeze above in new
+  laptop p0/p1-runtime-probe-bbd0941-03. Existing build dependencies reused.
+  The earlier 02 detached remote attempts died; preserve their files, do not
+  treat an empty driver stderr as completion. Keep the remote build session
+  open or use a properly detached owned supervisor.
+- handoff_audit: NEW hosted stock-amd64v1-ac46e6b-01 on Yoda Linux, older coherent
+  remote07c39e2 / localac46e6b. Keep its exact identity; compare any unsupported
+  opcode against the newer physical freeze before fixing/repeating.
+- sse_baseline: NEW physical S32 launcher in an isolated Exoboot worktree.
+  D=/run/p0/p1-stock-amd64v1-s32-01, fresh128MiB bounded COW, guest1536MiB;
+  reuse original immutable S31 base read-only, no duplicate650MiB copy.
+  Expanded initrd38792704 bytes/fa861607... preserves original CPIO bytes.
+  Startup280MiB/core24MiB/GPU256MiB/host128MiB policy; prestage reserves80MiB
+  additionally for transfer. Actual new gate and package-size check required.
+
+Sole serial11 capture device NXV-2889FE3E-2FFA0E, boot ID
+6c5e1d11-b4f9-4e8d-8a87-6da2f8c8ebe6. Last issued command0054; inspect actual
+queue before numbering. Most recent live MemFree2753032KiB/CmaFree515072KiB,
+not reusable admission. No new guest desktop/frame or cold-boot acceptance.
+
+Use short filtered outputs. Preserve full logs on equipment, small commits,
+and exact source trees; Yoda memory checkpoint1496 has coordination context.
+
+## Preserved x87 lane history
+
 # x87 arithmetic lane handoff
 
 ## Recovery checkpoint — 2026-12-18

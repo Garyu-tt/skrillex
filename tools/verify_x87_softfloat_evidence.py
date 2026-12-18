@@ -10,6 +10,8 @@ import re
 import subprocess
 import sys
 
+from historical_source import load_source_snapshot
+
 COMMIT = "05d1562cb052a3b69899bf9264a35e9957112251"
 TREE = "f0a2c6b472bae1d65d70511482a41974af159e9a"
 PIN = "0fa85971024ed751d9660a3c9fdc56df07e6984b"
@@ -194,6 +196,9 @@ def main():
     for name, digest in freeze["files"].items():
         safe_name(name)
         require(re.fullmatch(r"[0-9a-f]{64}", digest), f"source digest {name}")
+    historical = load_source_snapshot(
+        REPOSITORY / "docs/evidence-sources/p1-x87-softfloat-20261218.tar.gz",
+        freeze["files"])
     qualification(EVIDENCE / "host", "host", freeze)
     qualification(EVIDENCE / "arm/qualification-01", "arm", freeze)
 
@@ -223,11 +228,11 @@ def main():
         require(function["instruction_paths"] == 18 and function["memory_span"] == [8, 16] and
                 function["saved_span"] == [16, 528] and function["input_span"] == [528, 1040] and
                 function["output_span"] == [1040, 1552], "disjoint asm operands")
-    vendor = REPOSITORY / "third_party/bochs-softfloat3e/ext80-manifest.json"
-    require(sha(vendor) == freeze["files"][vendor.relative_to(REPOSITORY).as_posix()], "vendor manifest identity")
+    vendor = json.loads(historical["third_party/bochs-softfloat3e/ext80-manifest.json"],
+                        object_pairs_hook=unique_object)
     upstream = data(independent / "upstream-check.json")
     require(upstream["pass"] is True and upstream["commit"] == PIN and len(upstream["files"]) == 28, "independent upstream pin")
-    vendor_files = {r["path"]: r for r in data(vendor)["files"]}
+    vendor_files = {r["path"]: r for r in vendor["files"]}
     require({r["path"] for r in upstream["files"]} == set(vendor_files), "upstream inventory")
     for record in upstream["files"]:
         require(record["match"] is True and record["github_git_blob"] == record["expected_git_blob"] ==
@@ -284,14 +289,15 @@ def main():
     corpus(EVIDENCE / "integration/native-oracle.stdout", [True])
     if args.strict_source:
         for name, digest in expected_files.items():
-            require(sha(REPOSITORY / name) == digest, f"current source {name}")
-    for name in ("tools/verify_x87_softfloat_vendor.py", "tools/verify_softfloat_vendor.py",
-                 "third_party/bochs-softfloat3e/manifest.json"):
-        require(sha(REPOSITORY / name) == freeze["files"][name], f"vendor verifier/source identity {name}")
+            require(not (REPOSITORY / name).is_symlink() and sha(REPOSITORY / name) == digest,
+                    f"current source {name}")
+    # Historical verifier/vendor bytes were checked against the original freeze
+    # above. Audit today's vendored extension independently; it may have grown.
     subprocess.run([sys.executable, "-B", str(REPOSITORY / "tools/verify_x87_softfloat_vendor.py")], check=True)
-    print(f"Ext80 evidence PASS: {len(manifest['files'])} sealed artifacts; 90 source identities; "
+    print(f"Historical ext80 evidence PASS: {len(manifest['files'])} sealed artifacts; 90 historical source files; "
           "AMD + Intel 995712 comparisons; AArch64 corpus; independent review; source="
-          + ("integrated checkout" if args.strict_source else "historical freezes"))
+          + ("integrated checkout" if args.strict_source else "historical freezes; current source not bound")
+          + "; current vendor integrity checked separately")
 
 
 if __name__ == "__main__":
