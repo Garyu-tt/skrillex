@@ -625,7 +625,45 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* Exactly adjacent host spans are legal, even when the guest spans
+ * are mapped independently. Only the used header may change on init. */
+static void check_init_adjacent_backing(void) {
+    const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
+    for (unsigned first = 0; first < 3; ++first) {
+        for (unsigned second = 0; second < 3; ++second) {
+            if (first == second) continue;
+            Fixture fixture;
+            setup(&fixture);
+            uint8_t backing[128], expected[128];
+            memset(backing, 0x93, sizeof backing);
+            memcpy(expected, backing, sizeof expected);
+            assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, backing,
+                                       sizes[first], permissions[first]) == SKR_MACHINE_OK);
+            assert(skr_machine_map_ram(&fixture.machine, SPLIT_ADDRESS,
+                                       backing + sizes[first], sizes[second],
+                                       permissions[second]) == SKR_MACHINE_OK);
+            SkrVirtioSplitLayout layout = fixture.queue.layout;
+            uint64_t *addresses[] = {&layout.descriptors, &layout.available, &layout.used};
+            *addresses[first] = ALIAS_ADDRESS;
+            *addresses[second] = SPLIT_ADDRESS;
+            if (first == 2) memset(expected, 0, 4);
+            if (second == 2) memset(expected + sizes[first], 0, 4);
+            assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(fixture.queue.machine == &fixture.machine &&
+                   fixture.queue.layout.descriptors == layout.descriptors &&
+                   fixture.queue.layout.available == layout.available &&
+                   fixture.queue.layout.used == layout.used &&
+                   fixture.queue.layout.size == SIZE && fixture.queue.completed == 0);
+            assert(!memcmp(backing, expected, sizeof backing));
+            assert(!fixture.mmio_calls);
+        }
+    }
+}
+
 int main(void) {
+    check_init_adjacent_backing();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
