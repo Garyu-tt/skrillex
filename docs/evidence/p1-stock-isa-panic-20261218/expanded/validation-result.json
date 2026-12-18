@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-expanded-01/run_stock_capture.py",
+    "--plan-sha256",
+    "ed369fbe699e61a3622130560ca3afe0b68cffe63ec4146d13f4ff7d878fc007",
+    "--validate-only"
+  ],
+  "exit_code": 0,
+  "seconds": 37.90777334710583,
+  "whole_guest_started": false,
+  "plan_sha256": "ed369fbe699e61a3622130560ca3afe0b68cffe63ec4146d13f4ff7d878fc007",
+  "run_directory_exists": false
+}

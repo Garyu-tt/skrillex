@@ -1,0 +1,15 @@
+{
+  "utc": "2026-12-18T16:37:40Z",
+  "mem_available_bytes": 7345033216,
+  "disk_available_bytes": 38807797760,
+  "required_mem_available_bytes": 4294967296,
+  "required_disk_available_bytes": 8589934592,
+  "new_guest_ram_bytes": 1610612736,
+  "new_runner_address_space_limit_bytes": 6442450944,
+  "disk_copy_bytes": 3221225472,
+  "log_bound_each_bytes": 268435456,
+  "capture_first_frames": 120,
+  "capture_frame_rgba_bytes": 3686400,
+  "concurrent_control": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/run-01",
+  "scope": "Hosted available-memory/disk snapshot; address-space bound is not a resident-memory guarantee; no physical admission or hardware action."
+}

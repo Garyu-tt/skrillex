@@ -1,0 +1,8 @@
+{
+  "pid": 1533986,
+  "starttime_ticks": "180634563",
+  "utc": "2026-12-18T16:48:04Z",
+  "script_sha256": "8f5e0afdcfa77f179d57bab104526c77b3eaa8293640654a46dcaee414c28ef8",
+  "max_observation_seconds": 600,
+  "supervisor_timeout_seconds": 660
+}

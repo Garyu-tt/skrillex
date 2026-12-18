@@ -1,0 +1,145 @@
+{
+  "utc": "2026-12-18T16:48:04Z",
+  "reason": "periodic60s",
+  "runs": {
+    "original": {
+      "runner_identity": {
+        "pid": 1414534,
+        "starttime": "180268327",
+        "exe": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/runtime/bin/ld16-reference-software-capture"
+      },
+      "plan_sha256": "172c7560aa9a2da4bd86dc4f5e5bf6bb56e5ca13e55baac0273059d57d29c934",
+      "source_commit": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+      "source_tree": "a3a37993b2203f63f440b75341591e6fed73adf5",
+      "binary_sha256": "189588fae7a70306c105f5ec7202c60f575c502c223721259de92b939c9bab85",
+      "initrd": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/initrd.img-6.8.0-151-generic",
+      "windows": {
+        "runner.log": {
+          "source_offset": 0,
+          "source_bytes_before": 48119,
+          "source_bytes_after": 48119,
+          "captured_bytes": 48119,
+          "sha256": "0335986077f2e4578118cff6fdcd096f2419b937cf15b120d82da98bdd1603b6",
+          "file": "original-runner.log"
+        },
+        "serial.log": {
+          "source_offset": 0,
+          "source_bytes_before": 22771,
+          "source_bytes_after": 22771,
+          "captured_bytes": 22771,
+          "sha256": "736fae2cb9aedccf1d0bf3534fb38630fabbad04f2ae8593ddff00f5d0e83680",
+          "file": "original-serial.log"
+        }
+      },
+      "same_process_identity": true,
+      "process_state": "R",
+      "host_memory_status": [
+        "VmRSS:\t  299064 kB",
+        "VmSwap:\t       0 kB",
+        "Threads:\t3"
+      ],
+      "progress_tail": [
+        "progress retired=2731978892 calls=336319 rip=ffffffff810e647c",
+        "progress retired=2735984780 calls=336808 rip=ffffffff810e5385",
+        "progress retired=2739990668 calls=337297 rip=ffffffff810e53c8",
+        "progress retired=2743996556 calls=337786 rip=ffffffff8228108a",
+        "progress retired=2748002444 calls=338275 rip=ffffffff810e5d64",
+        "progress retired=2752008332 calls=338764 rip=ffffffff810e647f",
+        "progress retired=2756014220 calls=339253 rip=ffffffff810e53e9",
+        "progress retired=2760020108 calls=339742 rip=ffffffff810e6018",
+        "progress retired=2764025996 calls=340231 rip=ffffffff810e6018",
+        "progress retired=2768031884 calls=340720 rip=ffffffff814f4cbc",
+        "progress retired=2772037772 calls=341209 rip=ffffffff810e6490",
+        "progress retired=2776043660 calls=341698 rip=ffffffff810e6025",
+        "progress retired=2780049548 calls=342187 rip=ffffffff810e5d2b",
+        "progress retired=2784055436 calls=342676 rip=ffffffff810e647f",
+        "progress retired=2788061324 calls=343165 rip=ffffffff810e53de",
+        "progress retired=2792067212 calls=343654 rip=ffffffff814f4c7d"
+      ],
+      "stop_lines": [],
+      "warnings": [
+        "[   28.475583] NMI watchdog: Perf NMI watchdog permanently disabled",
+        "[  244.481454] watchdog: BUG: soft lockup - CPU#0 stuck for 26s! [swapper/0:1]"
+      ],
+      "init_markers": [
+        "[  265.285309] x86/mm: Checked W+X mappings: passed, no W+X pages found."
+      ],
+      "supervisor_progress": {
+        "elapsed_seconds": 3654.3808723690454,
+        "connected_scanouts": 1,
+        "markers": {},
+        "serial_bytes": 22771,
+        "runner_bytes": 47995
+      },
+      "final_result_present": false
+    },
+    "expanded": {
+      "runner_identity": {
+        "pid": 1514449,
+        "starttime": "180591574",
+        "exe": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-expanded-01/runtime/bin/ld16-reference-software-capture"
+      },
+      "plan_sha256": "ed369fbe699e61a3622130560ca3afe0b68cffe63ec4146d13f4ff7d878fc007",
+      "source_commit": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+      "source_tree": "a3a37993b2203f63f440b75341591e6fed73adf5",
+      "binary_sha256": "189588fae7a70306c105f5ec7202c60f575c502c223721259de92b939c9bab85",
+      "initrd": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-expanded-01/inputs/initrd.expanded.cpio",
+      "windows": {
+        "runner.log": {
+          "source_offset": 0,
+          "source_bytes_before": 10045,
+          "source_bytes_after": 10045,
+          "captured_bytes": 10045,
+          "sha256": "923da9e0c268f8f26de4377adcf1e91aaf03a3d01d4017d000940ee369451406",
+          "file": "expanded-runner.log"
+        },
+        "serial.log": {
+          "source_offset": 0,
+          "source_bytes_before": 11297,
+          "source_bytes_after": 11297,
+          "captured_bytes": 11297,
+          "sha256": "a317fd9615abdad1df0564647d0545ddfde5c78cbc95bca9863b99f5b04dfd86",
+          "file": "expanded-serial.log"
+        }
+      },
+      "same_process_identity": true,
+      "process_state": "R",
+      "host_memory_status": [
+        "VmRSS:\t  262648 kB",
+        "VmSwap:\t       0 kB",
+        "Threads:\t3"
+      ],
+      "progress_tail": [
+        "progress retired=260369832 calls=31788 rip=ffffffff81064a5e",
+        "progress retired=264375720 calls=32277 rip=ffffffff81064a9f",
+        "progress retired=268381608 calls=32766 rip=ffffffff81066472",
+        "progress retired=272387496 calls=33255 rip=ffffffff821f2714",
+        "progress retired=276393384 calls=33744 rip=ffffffff821f25d5",
+        "progress retired=280399272 calls=34233 rip=ffffffff81064b11",
+        "progress retired=284405160 calls=34722 rip=ffffffff81434f55",
+        "progress retired=288411048 calls=35211 rip=ffffffff810dcfc7",
+        "progress retired=292416936 calls=35700 rip=ffffffff810dcdeb",
+        "progress retired=296422824 calls=36189 rip=ffffffff810dcfcb",
+        "progress retired=300424639 calls=36682 rip=ffffffff81002f27",
+        "progress retired=304430527 calls=37171 rip=ffffffff815d953b",
+        "progress retired=308438211 calls=37662 rip=ffffffff810fbcb2",
+        "progress retired=312444099 calls=38151 rip=ffffffff821eec1d",
+        "progress retired=316448534 calls=38640 rip=ffffffff8128fd31",
+        "progress retired=320454422 calls=39129 rip=ffffffff81233e60"
+      ],
+      "stop_lines": [],
+      "warnings": [
+        "[   28.528974] NMI watchdog: Perf NMI watchdog permanently disabled"
+      ],
+      "init_markers": [],
+      "supervisor_progress": {
+        "elapsed_seconds": 420.16491822502576,
+        "connected_scanouts": 1,
+        "markers": {},
+        "serial_bytes": 11130,
+        "runner_bytes": 9925
+      },
+      "final_result_present": false
+    }
+  }
+}

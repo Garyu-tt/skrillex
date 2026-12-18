@@ -1,8 +1,10 @@
 # P1 continuation — 18 December 2026
 
-Recorded hosted snapshot: 15:48:20 UTC (17:48:20 Kyiv). Check the live result
-at the paths below before describing a later outcome. The historical 5f and
-669 runs are complete; the f393 continuation is a separate active run.
+Recorded hosted snapshot: 16:56:03 UTC (18:56:03 Kyiv). The original f393
+gzip run has reached `/init`, then failed the stock glibc baseline ISA gate and
+panicked. It was sealed and externally terminated at 16:52:34 UTC. A separate
+f393 run with losslessly expanded initrd remains active; check its current
+result before describing any later outcome.
 
 ## Goal and ownership
 
@@ -87,9 +89,10 @@ changed to accommodate this instruction.
 | --- | --- |
 | `5f00a9f...` / `stock-desktop-capture-01` | Natural exit 3 at 14:57:12 UTC after 1,876,976,031 instructions, unsupported F3. No fingerprint in this frozen binary, zero GPU commands/frames. |
 | `669e879...` / `stock-desktop-fingerprint-01` | Natural exit 3 at 15:44:57 UTC after 1,862,758,333 instructions, 229321 calls. The complete executable window identifies original-loader RDSSPQ; zero GPU commands/frames. |
-| `f393c24...` / `stock-desktop-rdssp-01` | Guest started 15:47:02 UTC (17:47:02 Kyiv). At 15:48:20 UTC the saved prefix has 60,082,485 retired instructions and one connected scanout; no final result or desktop acceptance. |
+| `f393c24...` / `stock-desktop-rdssp-01` | Actual `/init` at guest serial 299.168508 s, then original libc rejects the advertised CPU baseline and PID1 exits 127; kernel panic. Sealed, authorized external stop at 16:52:34 UTC, raw −15. |
+| `f393c24...` / `stock-desktop-expanded-01` | Separate guest started 16:40:54 UTC with lossless expanded CPIO boot buffer. At 16:56:03 UTC, 737,064,716 retired / 89986 calls, no final result or `/init` marker. |
 
-All three directories are under
+All four directories are under
 `/srv/mirbi/memory/projects/p1-proshka-20261218/`. Preserve their separate
 disks, plans, binaries and logs; never relaunch into an old run directory.
 The [completed F3 packet](evidence/p1-stock-software-capture-20261218/README.md)
@@ -115,7 +118,7 @@ still hides CET and CR4.CET remains refused. Exact stock-loader before/after,
 and reference/native Cortex-A57 tests pass, with independent review. This
 fix is already in f393; do not patch guest glibc or reimplement the fix.
 
-### Active f393 hosted run
+### Completed original f393 hosted run
 
 The [new run packet](evidence/p1-stock-rdssp-capture-20261218/README.md) records
 the exact build, all 349 exported source files, libraries, plan and initial
@@ -135,6 +138,37 @@ runs' mutable disks retain rootfs SHA256
 The kernel targets `graphical.target`; a prompt does not trigger early stop.
 One connected 1280x720 software scanout archives bounded RGBA frames.
 The executable fingerprint remains enabled with seed/register redaction.
+
+The [completed panic and expanded-run packet](evidence/p1-stock-isa-panic-20261218/README.md)
+preserves the full result, both watchdog traces, two completed W+X checks,
+original serial bytes, final disk hashes and identity-checked termination.
+Result SHA256 is `46d6396339a25750b74a8d40214cf1152e37bc981bff85db4330eefddc118c1c`.
+Raw −15 is external host termination after a guest fatal error, not an
+unsupported instruction status. No guest frame was produced. Original libc
+2.39-0ubuntu8.8 requires GNU ISA baseline (property value 1), not v2. Complete
+FXSR/MMX/SSE/SSE2 support is not established by the current diagnostic subset;
+do not advertise missing features merely to bypass this check.
+
+### Active expanded-initrd hosted comparison
+
+`stock-desktop-expanded-01` retains the exact f393 runtime, original kernel and
+fresh copy of the original logical rootfs. Only initrd container preparation
+changes: original gzip-containing input SHA256 `6877e6f862d7812c061b192add26ac849f6bd8ed00d15eececda9ba590d35863`
+becomes a 38792704-byte expanded boot buffer SHA256
+`fa8616079b7f71ac7bbe011c8a169395a29a215497d177f749bb4de404a05874`.
+Both original CPIO archives, byte order and trailers are preserved. No guest
+file is repacked or changed. Plan SHA256 is
+`ed369fbe699e61a3622130560ca3afe0b68cffe63ec4146d13f4ff7d878fc007`.
+Runner PID `1514449`, starttime `180591574`; supervisor PID `1510072`, starttime
+`180587873`. Its 8e9/1.1m/7200-second bounds and one software scanout remain.
+It received no signal when the original run was stopped. Compare its eventual
+outcome without assuming equal retirement/time, and preserve its own final log.
+
+The next implementation tasks are missing baseline CPU families: CX8/CMPXCHG8B,
+MMX, and FX/MXCSR control-state semantics, with independent native-x86 and ARM
+reference/native qualification. Keep CPUID feature admission separate from
+individual opcode completion. The expanded run is still frozen f393 and will
+not acquire these fixes live.
 
 Read-only inspection of that exact rootfs confirms installed Plasma, KWin
 Wayland and SDDM, the graphical default target, and existing automatic login

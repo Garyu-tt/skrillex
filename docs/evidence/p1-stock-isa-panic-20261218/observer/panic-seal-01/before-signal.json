@@ -1,0 +1,124 @@
+{
+  "schema": "p1-guest-fatal-explicit-owned-supervisor-termination-v1",
+  "utc": "2026-12-18T16:52:33.264837+00:00",
+  "source_commit": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+  "classification": "guest fatal libc ISA rejection and PID1 exit127; external termination after panic, not natural unsupported stop",
+  "authorization": "Parent /root explicitly authorized sealing and identity-checked termination of owned original hosted run after confirmed fatal panic; expanded run must remain active",
+  "identities": {
+    "1414228": {
+      "pid": 1414228,
+      "state": "S",
+      "ppid": 1,
+      "starttime": "180264772",
+      "exe": "/usr/bin/python3.13",
+      "cmdline": [
+        "/usr/bin/python3",
+        "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/run_stock_capture.py",
+        "--plan-sha256",
+        "172c7560aa9a2da4bd86dc4f5e5bf6bb56e5ca13e55baac0273059d57d29c934"
+      ]
+    },
+    "1414533": {
+      "pid": 1414533,
+      "state": "S",
+      "ppid": 1414228,
+      "starttime": "180268327",
+      "exe": "/usr/bin/timeout",
+      "cmdline": [
+        "/usr/bin/timeout",
+        "-s",
+        "TERM",
+        "-k",
+        "5",
+        "7200",
+        "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/runtime/bin/ld16-reference-software-capture",
+        "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/vmlinuz-6.8.0-151-generic",
+        "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/initrd.img-6.8.0-151-generic",
+        "1536",
+        "8000000000",
+        "reference",
+        "--extended-boot-budget",
+        "--profile16",
+        "--native-kernel-zstd",
+        "--rng-seed-host",
+        "--code-fingerprint",
+        "--rtc-host",
+        "--net-user",
+        "--gpu-virgl=gl",
+        "--gpu-software-test",
+        "--gpu-output=software-rgba:1280x720:120:/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/capture",
+        "--max-calls=1100000",
+        "--progress=4000000",
+        "--disk-rw=/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/inputs/ubuntu-desktop.ext4",
+        "--serial-stdin",
+        "--cmdline=console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 root=UUID=8f40a6a7-43c6-40df-8fe1-000000000002 ro rootwait systemd.unit=graphical.target nolapic noapic acpi=off hpet=disable"
+      ]
+    },
+    "1414534": {
+      "pid": 1414534,
+      "state": "R",
+      "ppid": 1414533,
+      "starttime": "180268327",
+      "exe": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/runtime/bin/ld16-reference-software-capture",
+      "cmdline": [
+        "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/runtime/bin/ld16-reference-software-capture",
+        "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/vmlinuz-6.8.0-151-generic",
+        "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/initrd.img-6.8.0-151-generic",
+        "1536",
+        "8000000000",
+        "reference",
+        "--extended-boot-budget",
+        "--profile16",
+        "--native-kernel-zstd",
+        "--rng-seed-host",
+        "--code-fingerprint",
+        "--rtc-host",
+        "--net-user",
+        "--gpu-virgl=gl",
+        "--gpu-software-test",
+        "--gpu-output=software-rgba:1280x720:120:/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/capture",
+        "--max-calls=1100000",
+        "--progress=4000000",
+        "--disk-rw=/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/inputs/ubuntu-desktop.ext4",
+        "--serial-stdin",
+        "--cmdline=console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 root=UUID=8f40a6a7-43c6-40df-8fe1-000000000002 ro rootwait systemd.unit=graphical.target nolapic noapic acpi=off hpet=disable"
+      ]
+    }
+  },
+  "artifacts": {
+    "serial.log": {
+      "bytes": 28077,
+      "sha256": "52faa8e69c99b159263b807733e75eacee5399ed24679d6d9b921259acc2c478",
+      "inode": 11477079,
+      "size_at_open": 28077
+    },
+    "runner.log": {
+      "bytes": 51777,
+      "sha256": "65011ae1c9573b7208fb1439b726776e41b5380a138ab51469c47d4b35479f89",
+      "inode": 11477080,
+      "size_at_open": 51777
+    },
+    "started.json": {
+      "bytes": 3713,
+      "sha256": "a31aeab6d16226bdd1d814f08e739dfd26ec748adf472e8aaa6993c152cd19af",
+      "inode": 11477081,
+      "size_at_open": 3713
+    },
+    "runner-identity.json": {
+      "bytes": 175,
+      "sha256": "57db252d5e684cb88a92bb571fd04a58165997158cf624fed2c31fa75994a383",
+      "inode": 11477087,
+      "size_at_open": 175
+    },
+    "progress.json": {
+      "bytes": 285,
+      "sha256": "e7e1ca475d6b6f8dbf5cb09f4904963fc13c650a0f207840751bb9b76385e1c6",
+      "inode": 11477183,
+      "size_at_open": 285
+    }
+  },
+  "seed_read": false,
+  "guest_memory_read": false,
+  "guest_modified": false,
+  "expanded_run_signalled": false
+}

@@ -1,0 +1,32 @@
+{
+  "pid": 1507571,
+  "starttime_ticks": "180572139",
+  "utc": "2026-12-18T16:37:40Z",
+  "scripts": {
+    "prepare_runtime.py": {
+      "bytes": 5189,
+      "sha256": "9f0f8c6408201b9a0f6a4c205efcf78f3f5fed0dae2e42abc0f45f17ebc98797"
+    },
+    "launch_after_previous.py": {
+      "bytes": 2102,
+      "sha256": "facb762f71baca5767cf63a5a4fe0c9cd9431b3d9a21c04f2ecb0b79997d90aa"
+    },
+    "make_run_plan.py": {
+      "bytes": 6357,
+      "sha256": "f8750c62c5069957d73a9f5a6b4f1a0281e8bfd2d335f2d910eb64fa22e4c236"
+    },
+    "run_stock_capture.py": {
+      "bytes": 14181,
+      "sha256": "5a30df60b6720bfb07ae764c4c6daa6b84269407818a656fe9486ccec1ca5d87"
+    },
+    "prepare_only.py": {
+      "bytes": 1415,
+      "sha256": "b9f460c6aa5f7e835fee1deb619966e790ae505b5e0c8dd639e1ea1e72aef516"
+    },
+    "prepare_and_launch.py": {
+      "bytes": 2760,
+      "sha256": "e7d25ce03b47dc3d9717718470468c91a64beec86f0cba28acbed31d43c95029"
+    }
+  },
+  "whole_guest_started": false
+}

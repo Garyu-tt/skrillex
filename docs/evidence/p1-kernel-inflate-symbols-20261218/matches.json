@@ -1,0 +1,72 @@
+[
+  {
+    "rip": "0xffffffff818ab31c",
+    "preceding_symbol": {
+      "address": "0xffffffff818aafd0",
+      "type": "T",
+      "name": "zlib_inflate_table"
+    },
+    "offset": "0x34c",
+    "next_symbol": {
+      "address": "0xffffffff818ab970",
+      "type": "t",
+      "name": "__pfx_longest_match"
+    }
+  },
+  {
+    "rip": "0xffffffff818a8792",
+    "preceding_symbol": {
+      "address": "0xffffffff818a8610",
+      "type": "T",
+      "name": "inflate_fast"
+    },
+    "offset": "0x182",
+    "next_symbol": {
+      "address": "0xffffffff818a8c40",
+      "type": "t",
+      "name": "__pfx_zlib_updatewindow"
+    }
+  },
+  {
+    "rip": "0xffffffff818ab34d",
+    "preceding_symbol": {
+      "address": "0xffffffff818aafd0",
+      "type": "T",
+      "name": "zlib_inflate_table"
+    },
+    "offset": "0x37d",
+    "next_symbol": {
+      "address": "0xffffffff818ab970",
+      "type": "t",
+      "name": "__pfx_longest_match"
+    }
+  },
+  {
+    "rip": "0xffffffff818a876f",
+    "preceding_symbol": {
+      "address": "0xffffffff818a8610",
+      "type": "T",
+      "name": "inflate_fast"
+    },
+    "offset": "0x15f",
+    "next_symbol": {
+      "address": "0xffffffff818a8c40",
+      "type": "t",
+      "name": "__pfx_zlib_updatewindow"
+    }
+  },
+  {
+    "rip": "0xffffffff818aa546",
+    "preceding_symbol": {
+      "address": "0xffffffff818a8ef0",
+      "type": "T",
+      "name": "zlib_inflate"
+    },
+    "offset": "0x1656",
+    "next_symbol": {
+      "address": "0xffffffff818aab70",
+      "type": "T",
+      "name": "__pfx_zlib_inflateEnd"
+    }
+  }
+]

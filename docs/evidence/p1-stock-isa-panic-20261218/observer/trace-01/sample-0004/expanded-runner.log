@@ -1,0 +1,177 @@
+extended-boot-budget retired-limit=8000000000 call-limit=1100000 requested=8000000000 max-calls=1100000
+native-kernel-zstd library=1.5.7 bzimage-bytes=15128968 bzimage-sha256=fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be
+native-kernel-zstd payload-offset=21196 payload-bytes=14891027 payload-sha256=2796fd00258cb50d4c5c29dcec6d74f5a856fa76e81be9bbfef51d182e3fc350 frame-bytes=14891023 trailer-bytes=4
+native-kernel-zstd elf-bytes=66692624 elf-sha256=f883f62f6ac4bc06f4e295f74f16fccf10eece84c249aee772b4297a70ddf390 fixed-base=0000000001000000 entry=0000000001000090 loads=4
+profile=16 ram-mib=1536 kernel=15128968 initrd=38792704
+native-kernel-zstd load=0 file-offset=2097152 physical=0000000001000000 file-bytes=37885304 memory-bytes=37885304 flags=5
+native-kernel-zstd load=1 file-offset=41943040 physical=0000000003600000 file-bytes=4689920 memory-bytes=4689920 flags=6
+native-kernel-zstd load=2 file-offset=48234496 physical=0000000003a79000 file-bytes=229376 memory-bytes=229376 flags=6
+native-kernel-zstd load=3 file-offset=48959488 physical=0000000003ab1000 file-bytes=16052224 memory-bytes=16052224 flags=7
+rtc-host utc=2026-12-18T16:40:56Z unix=1797612056
+virtio-blk mode=rw bytes=3221225472 virtio_mmio.device=512@0xf0000000:5
+net-user libslirp=4.8.0 mac=02:53:4b:52:00:02 subnet=10.0.2.0/24 dhcp=10.0.2.15 dns=10.0.2.3 virtio_mmio.device=512@0xf0002000:7
+{"host_gpu":"egl_client_extensions","value":"EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless"}
+{"host_gpu":"egl_devices","count":1,"selected":0}
+{"host_gpu":"egl_device_extensions","value":"EGL_MESA_device_software EGL_EXT_device_drm_render_node"}
+{"host_gpu":"egl_version","major":1,"minor":5}
+{"host_gpu":"egl_vendor","value":"Mesa Project"}
+{"host_gpu":"egl_display_extensions","value":"EGL_ANDROID_blob_cache EGL_EXT_config_select_group EGL_EXT_create_context_robustness EGL_EXT_image_dma_buf_import EGL_EXT_image_dma_buf_import_modifiers EGL_EXT_query_reset_notification_strategy EGL_EXT_surface_compression EGL_KHR_cl_event2 EGL_KHR_config_attribs EGL_KHR_context_flush_control EGL_KHR_create_context EGL_KHR_create_context_no_error EGL_KHR_fence_sync EGL_KHR_get_all_proc_addresses EGL_KHR_gl_colorspace EGL_KHR_gl_renderbuffer_image EGL_KHR_gl_texture_2D_image EGL_KHR_gl_texture_3D_image EGL_KHR_gl_texture_cubemap_image EGL_KHR_image_base EGL_KHR_no_config_context EGL_KHR_reusable_sync EGL_KHR_surfaceless_context EGL_EXT_pixel_format_float EGL_KHR_wait_sync EGL_MESA_configless_context EGL_MESA_gl_interop EGL_MESA_image_dma_buf_export EGL_MESA_query_driver EGL_MESA_x11_native_visual_id "}
+{"host_gpu":"anchor_attempt","major":4,"minor":6,"egl_error":12297}
+{"host_gpu":"gl_vendor","value":"Mesa"}
+{"host_gpu":"gl_renderer","value":"llvmpipe (LLVM 19.1.7, 256 bits)"}
+{"host_gpu":"gl_version","value":"4.5 (Core Profile) Mesa 25.0.7-2+deb13u1"}
+{"host_gpu":"glsl_version","value":"4.50"}
+software-output opened width=1280 height=720 archive-first=120 physical-output=0
+{"host_gpu":"borrowed_egl_version","value":"1.5"}
+{"host_gpu":"borrowed_egl_device_extensions","value":"EGL_MESA_device_software EGL_EXT_device_drm_render_node"}
+{"host_gpu":"egl_vendor","value":"Mesa Project"}
+{"host_gpu":"egl_display_extensions","value":"EGL_ANDROID_blob_cache EGL_EXT_config_select_group EGL_EXT_create_context_robustness EGL_EXT_image_dma_buf_import EGL_EXT_image_dma_buf_import_modifiers EGL_EXT_query_reset_notification_strategy EGL_EXT_surface_compression EGL_KHR_cl_event2 EGL_KHR_config_attribs EGL_KHR_context_flush_control EGL_KHR_create_context EGL_KHR_create_context_no_error EGL_KHR_fence_sync EGL_KHR_get_all_proc_addresses EGL_KHR_gl_colorspace EGL_KHR_gl_renderbuffer_image EGL_KHR_gl_texture_2D_image EGL_KHR_gl_texture_3D_image EGL_KHR_gl_texture_cubemap_image EGL_KHR_image_base EGL_KHR_no_config_context EGL_KHR_reusable_sync EGL_KHR_surfaceless_context EGL_EXT_pixel_format_float EGL_KHR_wait_sync EGL_MESA_configless_context EGL_MESA_gl_interop EGL_MESA_image_dma_buf_export EGL_MESA_query_driver EGL_MESA_x11_native_visual_id "}
+{"host_gpu":"anchor_attempt","major":4,"minor":6,"egl_error":12297}
+{"host_gpu":"gl_vendor","value":"Mesa"}
+{"host_gpu":"gl_renderer","value":"llvmpipe (LLVM 19.1.7, 256 bits)"}
+{"host_gpu":"gl_version","value":"4.5 (Core Profile) Mesa 25.0.7-2+deb13u1"}
+{"host_gpu":"glsl_version","value":"4.50"}
+{"host_gpu":"context_create","major":4,"minor":6,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":5,"shared":false,"compat":false,"success":true,"egl_error":12288}
+{"host_gpu":"context_create","major":4,"minor":5,"shared":false,"compat":false,"success":true,"egl_error":12288}
+gpu-virgl api=gl egl-device=0 software-test=1 software-renderer=1 borrowed-display=1 connected-scanouts=1 capsets=2 virtio_mmio.device=512@0xf0003000:9
+rng-seed-host setup-type=9 bytes=32 source=getrandom guest-consumption=unverified sensitive-diagnostics=omitted
+progress retired=4000053 calls=489 rip=ffffffff818786a9
+progress retired=8005941 calls=978 rip=ffffffff82280f80
+progress retired=12011829 calls=1467 rip=ffffffff81878577
+progress retired=16017717 calls=1956 rip=ffffffff813a0dbf
+progress retired=20023605 calls=2445 rip=ffffffff813a0e10
+progress retired=24029493 calls=2934 rip=ffffffff810ba670
+progress retired=28035381 calls=3423 rip=ffffffff810ba674
+progress retired=32041269 calls=3912 rip=ffffffff810ddeba
+progress retired=36047157 calls=4401 rip=ffffffff810ddebf
+progress retired=40053045 calls=4890 rip=ffffffff810ddf1c
+progress retired=44058933 calls=5379 rip=ffffffff810d3f7d
+progress retired=48064821 calls=5868 rip=ffffffff810d3f64
+progress retired=52070709 calls=6357 rip=ffffffff82281bb0
+progress retired=56076597 calls=6846 rip=ffffffff810d3fa7
+progress retired=60082485 calls=7335 rip=ffffffff810d596e
+progress retired=64088373 calls=7824 rip=ffffffff81882988
+progress retired=68090607 calls=8313 rip=ffffffff814a4aec
+progress retired=72096495 calls=8802 rip=ffffffff8140c05c
+progress retired=76102383 calls=9291 rip=ffffffff83b15eef
+progress retired=80108271 calls=9780 rip=ffffffff83b15ee8
+progress retired=84114159 calls=10269 rip=ffffffff82270ad6
+progress retired=88115503 calls=10758 rip=ffffffff81460184
+progress retired=92121391 calls=11247 rip=ffffffff814601e9
+progress retired=96127279 calls=11736 rip=ffffffff81460d06
+progress retired=100133167 calls=12225 rip=ffffffff810ba67a
+progress retired=104139055 calls=12714 rip=ffffffff8188cc65
+progress retired=108144943 calls=13203 rip=ffffffff8141537b
+progress retired=112150831 calls=13692 rip=ffffffff810dfd24
+progress retired=116156719 calls=14181 rip=ffffffff810dfe7a
+progress retired=120162607 calls=14670 rip=ffffffff8106626c
+progress retired=124168495 calls=15159 rip=ffffffff810b9a21
+progress retired=128174383 calls=15648 rip=ffffffff82270770
+progress retired=132180271 calls=16137 rip=ffffffff81294bd4
+progress retired=136186159 calls=16626 rip=ffffffff810de342
+progress retired=140193707 calls=17116 rip=ffffffff821e20f8
+progress retired=144199595 calls=17605 rip=ffffffff812b3bec
+progress retired=148205483 calls=18094 rip=ffffffff821e921e
+progress retired=152211371 calls=18583 rip=ffffffff812d08f3
+progress retired=156217259 calls=19072 rip=ffffffff814720dc
+progress retired=160222632 calls=19563 rip=ffffffff8106695e
+progress retired=164228520 calls=20052 rip=ffffffff821f22ba
+progress retired=168234408 calls=20541 rip=ffffffff821f2877
+progress retired=172240296 calls=21030 rip=ffffffff821f1cd0
+progress retired=176246184 calls=21519 rip=ffffffff81066d14
+progress retired=180252072 calls=22008 rip=ffffffff821f2495
+progress retired=184257960 calls=22497 rip=ffffffff821f2891
+progress retired=188263848 calls=22986 rip=ffffffff821f1d12
+progress retired=192269736 calls=23475 rip=ffffffff821f2946
+progress retired=196275624 calls=23964 rip=ffffffff821f00b9
+progress retired=200281512 calls=24453 rip=ffffffff821f00b4
+progress retired=204287400 calls=24942 rip=ffffffff821f1f71
+progress retired=208293288 calls=25431 rip=ffffffff821f2698
+progress retired=212299176 calls=25920 rip=ffffffff81066d48
+progress retired=216305064 calls=26409 rip=ffffffff821f1d42
+progress retired=220310952 calls=26898 rip=ffffffff821f1f41
+progress retired=224316840 calls=27387 rip=ffffffff821f22f1
+progress retired=228322728 calls=27876 rip=ffffffff821f2be8
+progress retired=232328616 calls=28365 rip=ffffffff821f2878
+progress retired=236334504 calls=28854 rip=ffffffff821f2489
+progress retired=240340392 calls=29343 rip=ffffffff8106a2fd
+progress retired=244346280 calls=29832 rip=ffffffff821f288c
+progress retired=248352168 calls=30321 rip=ffffffff81066cad
+progress retired=252358056 calls=30810 rip=ffffffff821f1fff
+progress retired=256363944 calls=31299 rip=ffffffff821f2bad
+progress retired=260369832 calls=31788 rip=ffffffff81064a5e
+progress retired=264375720 calls=32277 rip=ffffffff81064a9f
+progress retired=268381608 calls=32766 rip=ffffffff81066472
+progress retired=272387496 calls=33255 rip=ffffffff821f2714
+progress retired=276393384 calls=33744 rip=ffffffff821f25d5
+progress retired=280399272 calls=34233 rip=ffffffff81064b11
+progress retired=284405160 calls=34722 rip=ffffffff81434f55
+progress retired=288411048 calls=35211 rip=ffffffff810dcfc7
+progress retired=292416936 calls=35700 rip=ffffffff810dcdeb
+progress retired=296422824 calls=36189 rip=ffffffff810dcfcb
+progress retired=300424639 calls=36682 rip=ffffffff81002f27
+progress retired=304430527 calls=37171 rip=ffffffff815d953b
+progress retired=308438211 calls=37662 rip=ffffffff810fbcb2
+progress retired=312444099 calls=38151 rip=ffffffff821eec1d
+progress retired=316448534 calls=38640 rip=ffffffff8128fd31
+progress retired=320454422 calls=39129 rip=ffffffff81233e60
+progress retired=324460310 calls=39618 rip=ffffffff81233ede
+progress retired=328466198 calls=40107 rip=ffffffff81233e69
+progress retired=332472086 calls=40596 rip=ffffffff81233e69
+progress retired=336477974 calls=41085 rip=ffffffff81233e4c
+progress retired=340483862 calls=41574 rip=ffffffff81233e47
+progress retired=344489750 calls=42063 rip=ffffffff81233e47
+progress retired=348495638 calls=42552 rip=ffffffff81233e29
+progress retired=352501526 calls=43041 rip=ffffffff81233e60
+progress retired=356507414 calls=43530 rip=ffffffff81233e4a
+progress retired=360513302 calls=44019 rip=ffffffff81233e60
+progress retired=364519190 calls=44508 rip=ffffffff81233e66
+progress retired=368525078 calls=44997 rip=ffffffff81233e4c
+progress retired=372530966 calls=45486 rip=ffffffff81234649
+progress retired=376536854 calls=45975 rip=ffffffff81233e6b
+progress retired=380542742 calls=46464 rip=ffffffff81233ed0
+progress retired=384548630 calls=46953 rip=ffffffff81233e4c
+progress retired=388554518 calls=47442 rip=ffffffff81233e47
+progress retired=392560406 calls=47931 rip=ffffffff81234413
+progress retired=396566294 calls=48420 rip=ffffffff81233e69
+progress retired=400572182 calls=48909 rip=ffffffff81233e6b
+progress retired=404578070 calls=49398 rip=ffffffff81233e47
+progress retired=408583958 calls=49887 rip=ffffffff8123441e
+progress retired=412589846 calls=50376 rip=ffffffff81233e66
+progress retired=416595734 calls=50865 rip=ffffffff81233e4c
+progress retired=420601622 calls=51354 rip=ffffffff81234407
+progress retired=424607510 calls=51843 rip=ffffffff81233ef5
+progress retired=428613398 calls=52332 rip=ffffffff81233e47
+progress retired=432619286 calls=52821 rip=ffffffff8123441e
+progress retired=436625174 calls=53310 rip=ffffffff81233ed3
+progress retired=440631062 calls=53799 rip=ffffffff81234407
+progress retired=444636950 calls=54288 rip=ffffffff812343da
+progress retired=448642838 calls=54777 rip=ffffffff81233e47
+progress retired=452648726 calls=55266 rip=ffffffff81233ef8
+progress retired=456654614 calls=55755 rip=ffffffff81233ec8
+progress retired=460660502 calls=56244 rip=ffffffff81233e47
+progress retired=464666390 calls=56733 rip=ffffffff81233e66
+progress retired=468672278 calls=57222 rip=ffffffff81233e5d
+progress retired=472678166 calls=57711 rip=ffffffff81233e69
+progress retired=476684054 calls=58200 rip=ffffffff81233f8a
+progress retired=480689942 calls=58689 rip=ffffffff81233e4a
+progress retired=484695830 calls=59178 rip=ffffffff81233ef5
+progress retired=488701718 calls=59667 rip=ffffffff821e20fc
+progress retired=492707606 calls=60156 rip=ffffffff81233e60
+progress retired=496713494 calls=60645 rip=ffffffff81233e69
+progress retired=500719382 calls=61134 rip=ffffffff81233e47
+progress retired=504725270 calls=61623 rip=ffffffff81233e4a
+progress retired=508731158 calls=62112 rip=ffffffff812cce51
+progress retired=512737046 calls=62601 rip=ffffffff821e20ff
+progress retired=516742934 calls=63090 rip=ffffffff812ccf3b
+progress retired=520748822 calls=63579 rip=ffffffff812d1a61
+progress retired=524754710 calls=64068 rip=ffffffff812d1a55
+progress retired=528760598 calls=64557 rip=ffffffff812ccf45
+progress retired=532766486 calls=65046 rip=ffffffff812ccf47
+progress retired=536772374 calls=65535 rip=ffffffff812cce54
+progress retired=540778262 calls=66024 rip=ffffffff812cce60
+progress retired=544784150 calls=66513 rip=ffffffff812cce4b
+progress retired=548790038 calls=67002 rip=ffffffff812ccf05
+progress retired=552795926 calls=67491 rip=ffffffff821df71e
+progress retired=556799756 calls=67981 rip=ffffffff812cce70
