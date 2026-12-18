@@ -1,0 +1,7 @@
+virtio-gpu: standard negotiation, split header, actual-capset boundary PASS
+virtio-gpu: resource lifetime, transfer, query shadow and 64-bit fence PASS
+virtio-gpu: address wrap, rings, host aliases, permissions, SG overlap and padding PASS
+virtio-gpu: timeout consumes once, quarantines, retains backing through reset PASS
+virtio-gpu: failed backend creation consumes once and requires reset PASS
+virtio-gpu: config events, stock output-only cursor queue, descriptor rejection PASS
+virtio-gpu regression: PASS (contract double; no physical/guest rendering claim)

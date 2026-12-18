@@ -17,6 +17,15 @@ int main(void)
     assert(skr_linux_replay_account(&total, SKR_LINUX_REPLAY_MAX_RETIRED, 7));
     assert(total == UINT64_C(2147483652));
 
+    total = UINT64_C(4294967293);
+    assert(skr_linux_replay_account(&total, SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED, 7));
+    assert(total == UINT64_C(4294967300));
+    total = SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED - 2;
+    assert(!skr_linux_replay_account(&total, SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED, 3));
+    assert(total == SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED - 2);
+    assert(skr_linux_replay_account(&total, SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED, 2));
+    assert(total == SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED);
+
     total = UINT64_C(3101022400);
     assert(skr_linux_replay_account(&total, SKR_LINUX_REPLAY_MAX_RETIRED, 32));
     assert(total == UINT64_C(3101022432));

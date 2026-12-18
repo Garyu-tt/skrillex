@@ -1,0 +1,25 @@
+{
+  "build_argv": [
+    "make",
+    "BUILD_DIR=build/gpu-sanitize",
+    "build/gpu-sanitize/replay-gpu",
+    "CFLAGS=-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer",
+    "LDFLAGS=-fsanitize=address,undefined",
+    "VIRGL_CPPFLAGS=-I/workspace/scratch/a6a743c60dfe/virgl-probe/native-deps/usr/include -I/workspace/scratch/a6a743c60dfe/egl-probe-validation/include -I/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src",
+    "VIRGL_LDLIBS=-L/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -Wl,-rpath,/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -l:libvirglrenderer.so.1 -l:libepoxy.so.0"
+  ],
+  "test_argv": [
+    "build/gpu-sanitize/replay-gpu",
+    "--software-test"
+  ],
+  "environment": {
+    "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+    "UBSAN_OPTIONS": "halt_on_error=1",
+    "LIBGL_ALWAYS_SOFTWARE": "1"
+  },
+  "exit_code": 0,
+  "leak_sanitizer": {
+    "enabled": false,
+    "reason": "Existing executor ptrace incompatibility already recorded by common transport validation; no LSan claim."
+  }
+}

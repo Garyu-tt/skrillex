@@ -1,0 +1,6 @@
+{
+  "exit_code": -6,
+  "gl_pass": true,
+  "gles_pass": false,
+  "cause": "Mixed renderer API reinitialization in one process retains upstream format table. GLES path uses CPU BGRA swizzle plus stale GL_BGRA upload format. No guest or renderer changes made."
+}

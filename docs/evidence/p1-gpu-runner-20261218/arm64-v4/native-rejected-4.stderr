@@ -1,0 +1,2 @@
+Usage: /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v4/out/ld16-fixed-replay-gpu-virgl bzImage initrd-or-- RAM-MiB instruction-budget reference|native [--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] [--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--extended-boot-budget] [--gpu-virgl=gl|gles] [--gpu-device=N] [--gpu-software-test]
+native replay total syncs=0

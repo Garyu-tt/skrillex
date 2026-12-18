@@ -1,0 +1,31 @@
+{
+  "schema": 1,
+  "reviewer": "/root/userspace_probe",
+  "method": "Independent read-only source review; no test rerun and no source edits.",
+  "scope": [
+    "tools/linux/replay.c",
+    "tools/linux/replay_gpu.c",
+    "tools/linux/replay_gpu.h",
+    "tools/virgl/egl_device.c",
+    "tools/virgl/egl_device.h"
+  ],
+  "blocking_findings": [],
+  "checked": [
+    "MMIO mapping is committed after renderer and portable device initialization.",
+    "Failed attachment resets/free shadows before renderer and EGL cleanup and releases the singleton owner.",
+    "IRQ callback disconnect and low level precede PIC pointer clear.",
+    "Normal shutdown quiesces renderer before freeing shadows, then destroys renderer contexts and EGL.",
+    "GPU poll precedes net service; a pending GPU interrupt disables optional socket wait.",
+    "Host logs target options.log, set to stderr by CLI; guest serial stdout is unchanged."
+  ],
+  "limitations": [
+    "GPU-only nonblocking service on interruptible HLT without timers/IRQ may reach the generic call ceiling quickly; no asynchronous progress claim."
+  ],
+  "source_sha256": {
+    "tools/linux/replay.c": "eaa20afef65080b11a0aa1befe72d3a4ef7490f1e3ba4ea8282e1d2bdd7626ab",
+    "tools/linux/replay_gpu.c": "3b17a18223932e23d10ffe80b9b027d5844a0116419baafecfeed74b323bda22",
+    "tools/linux/replay_gpu.h": "102fdef2cb9bb7de1c6b6dc82f5fc973ff905d8f9b604962a7e796a644b642b6",
+    "tools/virgl/egl_device.c": "3ba79fe9d7c2f4d514c5be864f91f36aacaf9fdd2b063725c3b40b628bf59fab",
+    "tools/virgl/egl_device.h": "1e9c2993269f190456ff3d9afb120baa24a7dc51959e486e0f7439bd5298e848"
+  }
+}

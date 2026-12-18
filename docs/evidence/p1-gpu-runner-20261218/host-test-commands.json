@@ -1,0 +1,59 @@
+{
+  "cwd": "/workspace/scratch/a6a743c60dfe/skrillex-gpu-runner-p1",
+  "environment": {
+    "LIBGL_ALWAYS_SOFTWARE": "1",
+    "LD_LIBRARY_PATH": "/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib"
+  },
+  "results": [
+    {
+      "name": "replay-gpu-gl",
+      "argv": [
+        "build/replay-gpu",
+        "--software-test"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "replay-gpu-gles",
+      "argv": [
+        "build/replay-gpu",
+        "--software-test",
+        "--gles"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "gpu-cli",
+      "argv": [
+        "python3",
+        "-B",
+        "tests/linux_replay_gpu_cli.py",
+        "build/ld16-reference",
+        "build/ld16-reference-gpu-virgl",
+        "build/ld16-reference-net-gpu"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "net-cli",
+      "argv": [
+        "python3",
+        "-B",
+        "tests/linux_replay_net_cli.py",
+        "build/ld16-reference",
+        "build/ld16-reference-net-user"
+      ],
+      "exit_code": 0
+    },
+    {
+      "name": "unchanged-cli",
+      "argv": [
+        "python3",
+        "-B",
+        "tests/linux_replay_cli.py",
+        "build/ld16-reference"
+      ],
+      "exit_code": 0
+    }
+  ]
+}

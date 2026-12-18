@@ -1,0 +1,70 @@
+{
+  "purpose": "Standard VirtIO-net wire contract with caller-supplied Ethernet frame backend",
+  "base_commit": "17bd457e4f3b3e551aa45a34fdacfdb94be5c4a2",
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "physical_execution": false,
+  "guest_distribution_driver_run": false,
+  "network_reachability_claim": false,
+  "leak_sanitizer_enabled": false,
+  "leak_sanitizer_qualification": "Executor ptrace environment does not support LSAN; ASan and UBSan enabled with detect_leaks=0",
+  "commands": [
+    {
+      "command": [
+        "make",
+        "build/virtio-net"
+      ],
+      "exit_code": 0,
+      "log": "build.log"
+    },
+    {
+      "command": [
+        "build/virtio-net"
+      ],
+      "exit_code": 0,
+      "log": "virtio-net.log"
+    },
+    {
+      "command": [
+        "cc",
+        "-Iinclude",
+        "-O1",
+        "-g",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/virtio_net_regression.c",
+        "source/virtio_net.c",
+        "source/virtio_mmio.c",
+        "source/virtio_block.c",
+        "source/virtio_split.c",
+        "source/machine.c",
+        "-o",
+        "build/virtio-net-sanitize"
+      ],
+      "exit_code": 0,
+      "log": "sanitizer-build.log"
+    },
+    {
+      "command": [
+        "build/virtio-net-sanitize"
+      ],
+      "exit_code": 0,
+      "log": "sanitizer-run.log",
+      "env": {
+        "ASAN_OPTIONS": "detect_leaks=0"
+      }
+    }
+  ],
+  "source_sha256": {
+    "include/skrillex/virtio_net.h": "046eccad0da553c81513d192ed45d1bcf9a91db7bb5bd86dbb68d75595faa5aa",
+    "source/virtio_net.c": "40b3f7db1dca167b69d66de884c8d2535b89c27e8882f4dc9e806425e6fdaeda",
+    "tests/virtio_net_regression.c": "4ac8445ecf4f0c34f9f8c478f80a98cf96b767d06695897f6515f80b7fe20978",
+    "source/virtio_mmio.c": "8cd2ebcc322fbbb4640e4f2ea9a154433a192e06c018eee8b4cb8e99464135ba",
+    "source/virtio_split.c": "766d64dd1296e4af598b5b52b17970641a5830e6390666764f82e50565a58ede",
+    "Makefile": "e794ad0617c3cf11cbb3ab1a7b47bd7e76305710771ea0f0ba4a84c2538c0f6b"
+  }
+}

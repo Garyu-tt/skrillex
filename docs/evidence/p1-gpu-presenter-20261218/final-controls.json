@@ -1,0 +1,172 @@
+{
+  "software_host_control": true,
+  "native_arm64": false,
+  "physical_output": false,
+  "guest_os": false,
+  "upstream_virgl_commit": "ca50e008863837e094747a69974dde3ae148aeaa",
+  "results": [
+    {
+      "name": "build",
+      "argv": [
+        "make",
+        "-j2",
+        "build/virtio-gpu-presenter",
+        "build/replay-gpu",
+        "build/virtio-gpu",
+        "VIRGL_CPPFLAGS=-I/workspace/scratch/a6a743c60dfe/virgl-probe/native-deps/usr/include -I/workspace/scratch/a6a743c60dfe/egl-probe-validation/include -I/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src",
+        "VIRGL_LDLIBS=-L/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -Wl,-rpath,/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -l:libvirglrenderer.so.1 -l:libepoxy.so.0"
+      ],
+      "cwd": "/workspace/scratch/a6a743c60dfe/skrillex-gpu-presenter-p1",
+      "environment": {},
+      "exit_code": 0,
+      "seconds": 1.9048899740009801,
+      "stdout_bytes": 954,
+      "stderr_bytes": 0,
+      "stdout_sha256": "13effa19a01c217bae94472dd580abea5744762353361850fde01c8d1a2f46ee",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "presenter-gl",
+      "argv": [
+        "build/virtio-gpu-presenter",
+        "--software-test"
+      ],
+      "cwd": "/workspace/scratch/a6a743c60dfe/skrillex-gpu-presenter-p1",
+      "environment": {
+        "LIBGL_ALWAYS_SOFTWARE": "1"
+      },
+      "exit_code": 0,
+      "seconds": 0.2806814440045855,
+      "stdout_bytes": 915,
+      "stderr_bytes": 6747,
+      "stdout_sha256": "253a65c260708b1d214970e13869ed7aaa40b41b33b22b5102911e9932bd395c",
+      "stderr_sha256": "8fa28e18dfa8ca8828a11c9366497bf351c03168b13c446212581ae22adac61f"
+    },
+    {
+      "name": "presenter-gles",
+      "argv": [
+        "build/virtio-gpu-presenter",
+        "--software-test",
+        "--gles"
+      ],
+      "cwd": "/workspace/scratch/a6a743c60dfe/skrillex-gpu-presenter-p1",
+      "environment": {
+        "LIBGL_ALWAYS_SOFTWARE": "1"
+      },
+      "exit_code": 0,
+      "seconds": 0.12453906400332926,
+      "stdout_bytes": 927,
+      "stderr_bytes": 8292,
+      "stdout_sha256": "d4b3c6c8a970afa7b21cb7bb760851bb40906a161dbe5a535fdd839cc9a68502",
+      "stderr_sha256": "4abc7a33075a7112801ecc1593a497f962e5dde89930e9466c949b7cb9e56fae"
+    },
+    {
+      "name": "offscreen-gl",
+      "argv": [
+        "build/replay-gpu",
+        "--software-test"
+      ],
+      "cwd": "/workspace/scratch/a6a743c60dfe/skrillex-gpu-presenter-p1",
+      "environment": {
+        "LIBGL_ALWAYS_SOFTWARE": "1"
+      },
+      "exit_code": 0,
+      "seconds": 0.1083701489988016,
+      "stdout_bytes": 129,
+      "stderr_bytes": 5283,
+      "stdout_sha256": "e8e26bcc14916c3b983c1c13445bc09203502f6710ab99875bac83af6a8f94a2",
+      "stderr_sha256": "0b4217cac766b19f7ecc794f33d9e4ff3e502900c7cfe0c102bbac01e5abdd44"
+    },
+    {
+      "name": "offscreen-gles",
+      "argv": [
+        "build/replay-gpu",
+        "--software-test",
+        "--gles"
+      ],
+      "cwd": "/workspace/scratch/a6a743c60dfe/skrillex-gpu-presenter-p1",
+      "environment": {
+        "LIBGL_ALWAYS_SOFTWARE": "1"
+      },
+      "exit_code": 0,
+      "seconds": 0.11731308399612317,
+      "stdout_bytes": 129,
+      "stderr_bytes": 6771,
+      "stdout_sha256": "e8e26bcc14916c3b983c1c13445bc09203502f6710ab99875bac83af6a8f94a2",
+      "stderr_sha256": "190b94903c2a66523deb18741d929f20ba2b2d66c33fb88e41821c43a598f02b"
+    },
+    {
+      "name": "portable",
+      "argv": [
+        "build/virtio-gpu"
+      ],
+      "cwd": "/workspace/scratch/a6a743c60dfe/skrillex-gpu-presenter-p1",
+      "environment": {},
+      "exit_code": 0,
+      "seconds": 0.0016515820025233552,
+      "stdout_bytes": 563,
+      "stderr_bytes": 0,
+      "stdout_sha256": "6d6710c5d724cee6516c04b88afc728ec22256a5e2263b02adbfdfd3c7f4178b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "sanitizer-build",
+      "argv": [
+        "make",
+        "BUILD_DIR=build/presenter-sanitize",
+        "build/presenter-sanitize/virtio-gpu-presenter",
+        "CFLAGS=-O1 -g -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer",
+        "LDFLAGS=-fsanitize=address,undefined",
+        "VIRGL_CPPFLAGS=-I/workspace/scratch/a6a743c60dfe/virgl-probe/native-deps/usr/include -I/workspace/scratch/a6a743c60dfe/egl-probe-validation/include -I/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src",
+        "VIRGL_LDLIBS=-L/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -Wl,-rpath,/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -l:libvirglrenderer.so.1 -l:libepoxy.so.0"
+      ],
+      "cwd": "/workspace/scratch/a6a743c60dfe/skrillex-gpu-presenter-p1",
+      "environment": {},
+      "exit_code": 0,
+      "seconds": 3.0200743550012703,
+      "stdout_bytes": 1008,
+      "stderr_bytes": 0,
+      "stdout_sha256": "56be15abbaec892e0747815af087baf047a0ecae6d1a82252d6aa8d487000f65",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "sanitizer-gl",
+      "argv": [
+        "build/presenter-sanitize/virtio-gpu-presenter",
+        "--software-test"
+      ],
+      "cwd": "/workspace/scratch/a6a743c60dfe/skrillex-gpu-presenter-p1",
+      "environment": {
+        "LIBGL_ALWAYS_SOFTWARE": "1",
+        "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+        "UBSAN_OPTIONS": "halt_on_error=1"
+      },
+      "exit_code": 0,
+      "seconds": 0.5716918619946227,
+      "stdout_bytes": 915,
+      "stderr_bytes": 6747,
+      "stdout_sha256": "253a65c260708b1d214970e13869ed7aaa40b41b33b22b5102911e9932bd395c",
+      "stderr_sha256": "8fa28e18dfa8ca8828a11c9366497bf351c03168b13c446212581ae22adac61f"
+    },
+    {
+      "name": "sanitizer-gles",
+      "argv": [
+        "build/presenter-sanitize/virtio-gpu-presenter",
+        "--software-test",
+        "--gles"
+      ],
+      "cwd": "/workspace/scratch/a6a743c60dfe/skrillex-gpu-presenter-p1",
+      "environment": {
+        "LIBGL_ALWAYS_SOFTWARE": "1",
+        "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+        "UBSAN_OPTIONS": "halt_on_error=1"
+      },
+      "exit_code": 0,
+      "seconds": 0.3382656149988179,
+      "stdout_bytes": 927,
+      "stderr_bytes": 8292,
+      "stdout_sha256": "d4b3c6c8a970afa7b21cb7bb760851bb40906a161dbe5a535fdd839cc9a68502",
+      "stderr_sha256": "4abc7a33075a7112801ecc1593a497f962e5dde89930e9466c949b7cb9e56fae"
+    }
+  ]
+}

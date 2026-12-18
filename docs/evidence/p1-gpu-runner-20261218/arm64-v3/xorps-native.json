@@ -1,0 +1,87 @@
+{
+  "schema": "p1-xorps-native-simd-gate-v1",
+  "upstream_cpu_commit": "8fb6a41363092ca54adc783cc83ede4307f07125",
+  "integrated_source_commit": "790ff4938571f2befafb3424059a5637decc2fb0",
+  "source_tree": "c21137c3354657e94ce6ffad5981663f8b3d7de6",
+  "source_bundle_sha256": "4b977bc6b53a2c2d848630a3306b54c01027d8d9c38e2036e1771a5325d8889f",
+  "compiler_sha256": "50d0961827e521a7c06d7794d4b15282559a117d365a149aaca5726917ab1603",
+  "compiler_identity": "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0\nCopyright (C) 2025 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+  "source_files": {
+    "source/x64_lift.c": "0c775dfd5479799042cc6e41b0f67345663f6122baf7f198579b01280a6625fb",
+    "source/x64_lift_internal.h": "c8c16a01aea3a30cbdd715c4d5f73bf08d3149acdbd9323b70c026e421a7c167",
+    "source/x64_run.c": "44faddf7d59d34d711088c68213f8bb24a3648c039f38d9f70e7baa2d7fc765e",
+    "tests/x64_system_sse_move_regression.c": "b7b735aa4d1b76fbe98352bdc4fc8bbffa073e34150613631b1cea7b95270612"
+  },
+  "qemu_aarch64_sha256": "c5eef910ffe832bf1ac6ef52ea4b2fa050971e10b21027d307a50ce5f87dcd1f",
+  "commands": [
+    {
+      "name": "compiler-identity",
+      "argv": [
+        "/usr/bin/aarch64-linux-gnu-gcc",
+        "--version"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "0958916a79285b07a23628cc3097ec28bdb27f93c67704e33617e97c0f96f7e3",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "compile-simd",
+      "argv": [
+        "make",
+        "-j2",
+        "build/aarch64/x64-system-sse-move",
+        "build/aarch64/x64-system-sse-move-default",
+        "CROSS_CC=/usr/bin/aarch64-linux-gnu-gcc"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "d251cb8e6e2d47bea2c1e06c4a566d1d00b12c27c935bf92aca5203156894e2a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "native-x64-system-sse-move",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v3/source/build/aarch64/x64-system-sse-move"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "a7a1cb786c6eebffc4aecce48c05ef4998c6b17801531453a581caf8f05d4867",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "native-x64-system-sse-move-default",
+      "argv": [
+        "/usr/bin/qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-gpu-runner-20261218-v3/source/build/aarch64/x64-system-sse-move-default"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "2dd7bba304f69ab758a847268286850777dd588a9538aa65d84279d5c2d50758",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "tests": [
+    {
+      "name": "x64-system-sse-move",
+      "binary_bytes": 984688,
+      "binary_sha256": "277986df2b5b0374fe8d4dcfc3345e4b04f32f217460842ab81638e774ca04d7",
+      "exit_code": 0,
+      "stdout_sha256": "a7a1cb786c6eebffc4aecce48c05ef4998c6b17801531453a581caf8f05d4867",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "x64-system-sse-move-default",
+      "binary_bytes": 849232,
+      "binary_sha256": "37457037f3a4c6f17fd76a5ac58eef0aaf8bceb71829d707e499c61c34320370",
+      "exit_code": 0,
+      "stdout_sha256": "2dd7bba304f69ab758a847268286850777dd588a9538aa65d84279d5c2d50758",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "native_codegen_tested": true,
+  "physical_execution": false,
+  "guest_binary_modified": false,
+  "scope": "AArch64-compiled regression binaries executed by qemu-aarch64 cortex-a57. No Switch or Linux guest boot claim."
+}

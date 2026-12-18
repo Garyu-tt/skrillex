@@ -1,0 +1,34 @@
+AMD64 system -> USIR -> guest CR0.WP and EFER.NXE: PASS
+AMD64 kernel entry +0x200 CLD/CLI/HLT: PASS
+AMD64 System CR0.MP/AM Linux write, readback and persistence: PASS
+AMD64 System CR4 readback, persistence and precise rejections: PASS
+AMD64 CS-prefixed register XOR, instruction length and split fetch: PASS
+AMD64 byte AND immediate, precise RAM RMW and MMIO suppression: PASS
+AMD64 byte AND from read-only RAM, flags and partial register preservation: PASS
+AMD64 register XOR from checked read-only RAM, flags and precise faults: PASS
+AMD64 byte register OR, precise RAM RMW and MMIO suppression: PASS
+AMD64 byte memory immediate XOR, exact RAM write, flags and faults: PASS
+AMD64 byte memory immediate ADD, exact RAM write and arithmetic flags: PASS
+AMD64 OR qword register to RAM, flags and precise split writes: PASS
+AMD64 serialized LOCK OR byte immediate, precise RAM RMW and flags: PASS
+AMD64 checked RAM BT bit-string offsets, flags and split read faults: PASS
+AMD64 checked RAM BTS without LOCK, signed offsets and split write faults: PASS
+AMD64 immediate qword RAM BTS, modulo bit offset and precise split writes: PASS
+AMD64 checked RAM SETcc predicates, write-only backing and precise faults: PASS
+AMD64 split-page word SBB and precise write rejection: PASS
+AMD64 RIP-relative immediate RAM ADD/SUB and precise write rejection: PASS
+AMD64 dword immediate AND, RIP-relative addressing and precise writes: PASS
+AMD64 word register ADD to RAM, flags and precise split writes: PASS
+AMD64 serialized LOCK ADD register to dword/qword RAM, flags and split faults: PASS
+AMD64 serialized LOCK ADD imm8 to dword RAM, including no-op write: PASS
+AMD64 dword register ADC immediate, carry input and arithmetic flags: PASS
+AMD64 memory dword ADC, carry validity and precise split writes: PASS
+AMD64 accumulator OR AL,imm8, partial register and logical flags: PASS
+AMD64 register BSF/BSR widths, BMI1-disabled F3 fallback and defined flags: PASS
+AMD64 PAUSE, BSF/BSR RAM widths, FS/GS bases, split faults and MMIO refusal: PASS
+AMD64 memory INC/DEC carry, split writes, PTE aliases and MMIO: PASS
+AMD64 serialized LOCK INC/DEC, carry, split faults and MMIO: PASS
+AMD64 serialized LOCK CMPXCHG qword, flags, split faults and aliases: PASS
+AMD64 serialized LOCK CMPXCHG dword, RAX and exact split writes: PASS
+AMD64 serialized LOCK XADD memory, register exchange, flags and split faults: PASS
+AMD64 OpenSSL NOT dword/qword RAM, unchanged flags, FS/GS/SIB/RIP and atomic split faults: PASS

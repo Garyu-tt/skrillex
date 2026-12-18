@@ -123,11 +123,26 @@ def main():
                 capture_output=True, timeout=30)
             assert accepted.returncode == 3 and accepted.stdout == b"cI", accepted
             assert b"stop=guest halted until an eligible interrupt" in accepted.stderr, accepted
+        # The larger budget is an explicit finite host-runner mode. Both option
+        # orders execute the real serial/boot-parameter probe, then normal HLT.
+        for options in (["--extended-boot-budget"],
+                        ["--max-calls=1100000", "--extended-boot-budget"],
+                        ["--extended-boot-budget", "--max-calls=1100000"]):
+            extended = subprocess.run(
+                command + [str(kernel), str(initrd), "32", "8000000000", "reference"] + options,
+                capture_output=True, timeout=30)
+            assert extended.returncode == 3 and extended.stdout == b"cI", extended
+            assert b"requested=8000000000 max-calls=1100000" in extended.stderr, extended
+            assert b"stop=guest halted until an eligible interrupt" in extended.stderr, extended
         for rejected_args in (
                 ["3200000001", "reference"],
                 ["18446744073709551616", "reference"],
                 ["100", "reference", "--max-calls=0"],
                 ["100", "reference", "--max-calls=440001"],
+                ["8000000000", "reference"],
+                ["8000000001", "reference", "--extended-boot-budget"],
+                ["100", "reference", "--extended-boot-budget", "--max-calls=1100001"],
+                ["100", "reference", "--extended-boot-budget", "--extended-boot-budget"],
                 ["100", "reference", "--progress=0"],
                 ["100", "reference", "--progress=101"],
                 ["100", "reference", "--max-calls=1", "--max-calls=2"],
@@ -154,6 +169,15 @@ def main():
         assert b"retired=3 " in call_limited.stderr, call_limited
         assert b"calls=1 " in call_limited.stderr, call_limited
         assert b"runner-call limit reached" in call_limited.stderr, call_limited
+        # Selecting the larger ceiling must not bypass an explicitly smaller
+        # call or retirement budget, including a yielded REP instruction.
+        extended_limited = subprocess.run(
+            command + [str(kernel), str(initrd), "32", "20000", "reference",
+                       "--extended-boot-budget", "--max-calls=1"],
+            capture_output=True, timeout=30)
+        assert extended_limited.returncode == 3 and not extended_limited.stdout, extended_limited
+        assert b"retired=3 " in extended_limited.stderr and b"calls=1 " in extended_limited.stderr, extended_limited
+        assert b"runner-call limit reached" in extended_limited.stderr, extended_limited
         progress = subprocess.run(
             command + [str(kernel), str(initrd), "32", "20000", "reference",
                        "--max-calls=440000", "--progress=1"],

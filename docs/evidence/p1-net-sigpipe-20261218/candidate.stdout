@@ -1,0 +1,5 @@
+Real libslirp 4.8.0 via VirtIO: ARP, DHCP offer/ack, DNS/router options, bounded RX/drop: PASS
+Real libslirp 4.8.0 via VirtIO: ARP, DHCP offer/ack, DNS/router options, bounded RX/drop: PASS
+Real libslirp 4.8.0 via VirtIO: ARP, DHCP offer/ack, DNS/router options, bounded RX/drop: PASS
+Real libslirp 4.8.0 via VirtIO: ARP, DHCP offer/ack, DNS/router options, bounded RX/drop: PASS
+Closed native streams: EPIPE contained at new/input/poll/cleanup; caller dispositions, masks and preexisting pending SIGPIPE preserved: PASS

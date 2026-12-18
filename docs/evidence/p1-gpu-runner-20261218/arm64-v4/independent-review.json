@@ -1,0 +1,26 @@
+{
+  "schema": "p1-extended-budget-independent-source-review-v1",
+  "reviewer": "exoboot_audit",
+  "reviewed_commit": "21b728b47f07727f33c2a799ab14de048d9faad5",
+  "tree": "4e3317f5917c90839a5a02aed7ae626ab86c053e",
+  "files_reviewed": [
+    "docs/evidence/p1-extended-boot-budget-20261218/result.json",
+    "docs/linux-replay.md",
+    "tests/linux_direct16_measure.py",
+    "tests/linux_replay_budget.c",
+    "tests/linux_replay_cli.py",
+    "tools/linux/replay.c",
+    "tools/linux/replay_budget.h"
+  ],
+  "blocking_findings": [],
+  "checked": [
+    "explicit flag required above original ceilings",
+    "both option orders and duplicate/overflow handling",
+    "unchanged default and host measurement rejection",
+    "checked uint64 retirement accounting across2^32",
+    "finite8B/1.1Mcall ceilings;8192 slice unchanged",
+    "no CPU, guest bytes, virtual time or guest checks changes"
+  ],
+  "native_follow_up": "same directory raw native-budget-accounting and extended/rejected CLI controls",
+  "physical_execution": false
+}

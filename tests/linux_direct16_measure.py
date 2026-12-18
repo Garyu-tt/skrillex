@@ -28,6 +28,7 @@ with tempfile.TemporaryDirectory() as temp:
                 probe(measure, end, profile=False),
                 probe(measure, end, "--cmdline=unwanted"),
                 probe(measure, end, "--serial-stdin"),
+                probe(measure, end, "--extended-boot-budget"),
                 probe(measure, end, "--disk-ro=dummy"),
                 probe(measure, end, "--disk-rw=dummy"),
                 probe(measure, end, "--media-ro=dummy")):

@@ -1,0 +1,45 @@
+{
+  "build": {
+    "argv": [
+      "make",
+      "BUILD_DIR=build/presenter-sanitize",
+      "build/presenter-sanitize/virtio-gpu-presenter",
+      "CFLAGS=-O1 -g -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer",
+      "LDFLAGS=-fsanitize=address,undefined",
+      "VIRGL_CPPFLAGS=-I/workspace/scratch/a6a743c60dfe/virgl-probe/native-deps/usr/include -I/workspace/scratch/a6a743c60dfe/egl-probe-validation/include -I/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src",
+      "VIRGL_LDLIBS=-L/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -Wl,-rpath,/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src -l:libvirglrenderer.so.1 -l:libepoxy.so.0"
+    ],
+    "exit_code": 0,
+    "seconds": 3.6148789130020305
+  },
+  "environment": {
+    "LIBGL_ALWAYS_SOFTWARE": "1",
+    "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+    "UBSAN_OPTIONS": "halt_on_error=1"
+  },
+  "results": [
+    {
+      "api": "gl",
+      "argv": [
+        "build/presenter-sanitize/virtio-gpu-presenter",
+        "--software-test"
+      ],
+      "exit_code": 0,
+      "seconds": 0.9182530059988494,
+      "stdout_sha256": "253a65c260708b1d214970e13869ed7aaa40b41b33b22b5102911e9932bd395c",
+      "stderr_sha256": "f1927ab78673a6ebb0b738a103a2add1cf45a2dc6f00cc5533425e4895cccdd5"
+    },
+    {
+      "api": "gles",
+      "argv": [
+        "build/presenter-sanitize/virtio-gpu-presenter",
+        "--software-test",
+        "--gles"
+      ],
+      "exit_code": 0,
+      "seconds": 0.3369143389936653,
+      "stdout_sha256": "d4b3c6c8a970afa7b21cb7bb760851bb40906a161dbe5a535fdd839cc9a68502",
+      "stderr_sha256": "24c73e057b0e8e56b364b83eb88085c1554a39c76a7aa3726efbdba4d105587a"
+    }
+  ]
+}

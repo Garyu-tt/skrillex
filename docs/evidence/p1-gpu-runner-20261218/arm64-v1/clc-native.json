@@ -1,0 +1,9 @@
+{
+  "source_commit": "675a57c66387e209f2a2d90806f9c6674ee8e06e",
+  "cpu_source_commit": "2fce4f3071c74c81120d714a4cbe41726c334257",
+  "binary_sha256": "4ea101abe1b37f42fd8e98b9582e5523dd32bcd865a04ab00c4521081192f4e8",
+  "exit_code": 0,
+  "stdout": "AMD64 CLC kernel witness, 16384 flag states, CPL0/3, ADC carry and fetch/prefix boundaries: PASS (USIR)\nAMD64 CLC kernel witness, preserved flags, ADC carry and fetch/prefix boundaries: PASS (AArch64)\n",
+  "stderr": "",
+  "scope": "qemu-aarch64 cortex-a57 native/reference carry regression; no physical action"
+}

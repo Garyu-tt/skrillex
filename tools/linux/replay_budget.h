@@ -7,10 +7,18 @@
 #define SKR_LINUX_REPLAY_MAX_RETIRED UINT64_C(3200000000)
 #define SKR_LINUX_REPLAY_MAX_CALLS UINT64_C(440000)
 #define SKR_LINUX_REPLAY_SLICE UINT64_C(8192)
+/* Explicitly selected by the hosted CLI for stock-kernel cold boots.
+ * Existing callers and the accepted RAM-host launch scripts retain their
+ * original limits. This remains finite and uses the same checked accounting. */
+#define SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED UINT64_C(8000000000)
+#define SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS UINT64_C(1100000)
 
 _Static_assert(SKR_LINUX_REPLAY_MAX_CALLS * SKR_LINUX_REPLAY_SLICE >=
                SKR_LINUX_REPLAY_MAX_RETIRED,
                "runner-call capacity must cover the retirement limit");
+_Static_assert(SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS * SKR_LINUX_REPLAY_SLICE >=
+               SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED,
+               "extended runner-call capacity must cover the retirement limit");
 
 static inline int skr_linux_replay_account(uint64_t *total, uint64_t budget,
                                            uint64_t committed)

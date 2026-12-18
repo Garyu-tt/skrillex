@@ -1,0 +1,65 @@
+{
+  "schema": "p1-openssl-memory-not-v1",
+  "source_parent": "b3c9ba7",
+  "production_files": [
+    "source/x64_lift.c"
+  ],
+  "original_guest_instruction": "48f757a4",
+  "original_guest_rip": "0x7f1a3591ccdd",
+  "original_memory_operand_known": false,
+  "regression_operand_data": "synthetic, varied",
+  "scope": "F7 /2 RAM dword and qword; existing transactional RMW; flags unchanged. LOCK, word and byte forms unchanged/rejected. No guest edits.",
+  "host_regression": {
+    "exit_code": 0,
+    "cases": "CPL0/3; dword/qword; disp8,REX SIB,RIP,FS,GS; unaligned stores; flag/definedness preservation; split writable/read-only/missing/MMIO pages; no partial writes or MMIO callbacks; truncated/rejected encodings"
+  },
+  "negative_control": {
+    "baseline": "b3c9ba7",
+    "source_sha256": "9b28af40e5e24515dd376a7e56808b687b06868c5b11b2cda2bfb5a7d6b31fc9",
+    "new_regression_with_old_decoder": true,
+    "raw_returncode": -6,
+    "expected_failure": "old decoder rejects the memory NOT prefix before the displacement; new regression requires incomplete decoding until the full instruction is available",
+    "stderr": "baseline-with-new-regression: tests/x64_system_mmu_controls_regression.c:3729: verify_memory_not: Assertion `lift.needs_more && !lift.bytes_consumed && !lift.instruction_count && !program.instruction_count && !lift.memory_access.width' failed.\n",
+    "qualification": "First old-decoder assertion is the three-byte truncated prefix, not a completed-instruction retirement test. The complete original instruction already has a separate real guest unsupported witness."
+  },
+  "native_arm64_test": "pending",
+  "actual_https_continuation": "pending",
+  "test_fixture_correction": "Undefined arithmetic RFLAGS are canonically zeroed by existing export_rflags. Partial-defined fixtures now set only defined DF, instead of asking the CPU to preserve undefined concrete bits. Production flag policy unchanged.",
+  "files": [
+    {
+      "path": "host-build.log",
+      "bytes": 443,
+      "sha256": "16f600e5ebe1d618bc2eb9116bb73f31f2a4c9714d93e4bb654eb731c036dfa0"
+    },
+    {
+      "path": "host-regression.stdout",
+      "bytes": 2484,
+      "sha256": "8a8b9980342fe1a378588d73e73695f35f324ae0a3bb8552fa9627dee7e91c51"
+    },
+    {
+      "path": "negative-build.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "negative-build.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "negative-control.json",
+      "bytes": 839,
+      "sha256": "fce7f8f0ec759b930bcd26909bb42ec846dd51a36ad0defd5eb49745ede1df54"
+    },
+    {
+      "path": "negative-run.stderr",
+      "bytes": 244,
+      "sha256": "fdec8ded6ec9efdc7314b56b6d03cfe95a99372d3544222da2ae04336cdd2be3"
+    },
+    {
+      "path": "negative-run.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ]
+}

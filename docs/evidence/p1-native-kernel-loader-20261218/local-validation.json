@@ -1,0 +1,96 @@
+{
+  "purpose": "Completed local source checks before committing optional native Zstd/ELF loader",
+  "base_commit": "0dbfcf2f0c9475414dfc48cfeec2b74e3ca37b65",
+  "physical_execution": false,
+  "original_kernel_execution": false,
+  "tests": [
+    {
+      "command": [
+        "make",
+        "-j2",
+        "check-kernel-zstd"
+      ],
+      "exit_code": 0,
+      "stdout_origin": "Captured from completed exec tool result; not rerun for archival"
+    },
+    {
+      "command": [
+        "python3",
+        "-B",
+        "tests/linux_replay_cli.py",
+        "build/ld16-reference"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "cc",
+        "-Iinclude",
+        "-O1",
+        "-g",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "-fsanitize=address,undefined",
+        "-fno-omit-frame-pointer",
+        "tests/linux_kernel_elf_regression.c",
+        "source/linux_kernel_elf.c",
+        "source/machine.c",
+        "-o",
+        "build/linux-kernel-elf-sanitize"
+      ],
+      "exit_code": 0
+    },
+    {
+      "command": [
+        "build/linux-kernel-elf-sanitize"
+      ],
+      "environment": {
+        "ASAN_OPTIONS": "detect_leaks=0"
+      },
+      "exit_code": 0
+    }
+  ],
+  "source_sha256": {
+    "include/skrillex/linux_kernel_elf.h": "856dbfefe2a8cb1fc609230286bce0dfaa2bd008718e5e134bd3e25fc98709a8",
+    "source/linux_kernel_elf.c": "b97f3867c60365dcdc4a76f7497370f620c555872dc3c1ecfe94f675c171b561",
+    "tools/linux/replay_kernel_zstd.h": "2c553c3cd9a8e8723637b72d6498b6a2338e5c6059cf5d5777daa7cef33184bf",
+    "tools/linux/replay_kernel_zstd.c": "1ac213502890e8d4cf87907ae1ba9b47579ceef1ddcffdf3d255197880c62430",
+    "tools/linux/replay.c": "e1c242187113dd2414b7d66983de89f76d2e17d0af237dc746d99db252bf1478",
+    "tests/linux_kernel_elf_regression.c": "ef4cedc36af4b597d08266b33dfdeb5b6ccbb80c1026d7af699249cc6f453794",
+    "tests/linux_kernel_zstd_cli.py": "637674da2b8c11643b13c77f260049e03b12faf4540fbe3a8ae9e16485041d1b",
+    "Makefile": "cf36d9a97b54d6e9c4c81c09b1c26ac4c62518dff8241fb9125dc3562383d7f1"
+  },
+  "artifacts": {
+    "build/linux-kernel-elf": {
+      "bytes": 25816,
+      "sha256": "8572c6e60664f730a9793e1dc0442c49387bce5e95378a6412d20615d3245f2a"
+    },
+    "build/ld16-reference": {
+      "bytes": 295784,
+      "sha256": "07b229438056c1f666b1caef7606780b2e06e69af65bb316cfa9295483f32c5e"
+    },
+    "build/ld16-reference-kernel-zstd": {
+      "bytes": 300888,
+      "sha256": "e3fc8beb209236037637e44445e5059118aeda2b5ac0dda6cf1a1edf18f399a6"
+    },
+    "build/linux-kernel-elf-sanitize": {
+      "bytes": 167000,
+      "sha256": "21e53d213f86a712ec5830eec662e13f3ac2073e683425a2a4a6d25c450edeaf"
+    }
+  },
+  "early_fixture_errors": [
+    {
+      "stage": "first compile",
+      "cause": "MMIO test callback signature used void pointer instead of API uint8_t pointer",
+      "status": "corrected test signature; no production change"
+    },
+    {
+      "stage": "first negative fixture",
+      "cause": "MMIO fixture requested execute permission, correctly rejected by existing mapper before loader assertion",
+      "status": "corrected fixture to READ|WRITE; no production change"
+    }
+  ]
+}

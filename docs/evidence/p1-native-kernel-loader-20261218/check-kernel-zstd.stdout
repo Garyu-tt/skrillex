@@ -1,0 +1,2 @@
+Kernel ELF: all four physical loads, exact entry, zero fill, bounds and atomic rejection PASS
+Optional native Zstd/ELF CLI: exact entry, RSI, all loads, hashes, unchanged default and rejection PASS

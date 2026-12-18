@@ -1,0 +1,1 @@
+{"event":"presenter_contract","api":"gl","pass":true,"software_test":true,"guest_os":false,"physical_output":false,"checks":["actual_texture_pixels","two_scanouts","crop_damage_orientation","cursor_resource_lifetime","cross_api_restore","consume_error_once","release_failure_pins_resource","borrower_does_not_terminate_display"]}

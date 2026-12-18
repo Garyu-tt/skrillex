@@ -1,0 +1,47 @@
+{"host_gpu":"egl_client_extensions","value":"EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless"}
+{"host_gpu":"egl_devices","count":1,"selected":0}
+{"host_gpu":"egl_device_extensions","value":"EGL_MESA_device_software EGL_EXT_device_drm_render_node"}
+{"host_gpu":"egl_version","major":1,"minor":5}
+{"host_gpu":"egl_vendor","value":"Mesa Project"}
+{"host_gpu":"egl_display_extensions","value":"EGL_ANDROID_blob_cache EGL_EXT_config_select_group EGL_EXT_create_context_robustness EGL_EXT_image_dma_buf_import EGL_EXT_image_dma_buf_import_modifiers EGL_EXT_query_reset_notification_strategy EGL_EXT_surface_compression EGL_KHR_cl_event2 EGL_KHR_config_attribs EGL_KHR_context_flush_control EGL_KHR_create_context EGL_KHR_create_context_no_error EGL_KHR_fence_sync EGL_KHR_get_all_proc_addresses EGL_KHR_gl_colorspace EGL_KHR_gl_renderbuffer_image EGL_KHR_gl_texture_2D_image EGL_KHR_gl_texture_3D_image EGL_KHR_gl_texture_cubemap_image EGL_KHR_image_base EGL_KHR_no_config_context EGL_KHR_reusable_sync EGL_KHR_surfaceless_context EGL_EXT_pixel_format_float EGL_KHR_wait_sync EGL_MESA_configless_context EGL_MESA_gl_interop EGL_MESA_query_driver EGL_MESA_x11_native_visual_id "}
+{"host_gpu":"gl_vendor","value":"Mesa"}
+{"host_gpu":"gl_renderer","value":"llvmpipe (LLVM 19.1.7, 256 bits)"}
+{"host_gpu":"gl_version","value":"OpenGL ES 3.2 Mesa 25.0.7-2+deb13u1"}
+{"host_gpu":"glsl_version","value":"OpenGL ES GLSL ES 3.20"}
+{"host_gpu":"context_create","major":4,"minor":6,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":5,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":4,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":3,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":2,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":1,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":0,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":3,"minor":3,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":3,"minor":2,"shared":false,"compat":false,"success":true,"egl_error":12288}
+{"host_gpu":"context_create","major":3,"minor":2,"shared":false,"compat":false,"success":true,"egl_error":12288}
+{"host_gpu":"context_create","major":3,"minor":2,"shared":false,"compat":false,"success":true,"egl_error":12288}
+gpu-virgl close-ok=1 contexts-created=3 contexts-destroyed=3 fences=0 commands=0 rejected=0 backend-failures=0 fence-waits=0 polls=0 copied-from-guest=0 copied-to-guest=0
+{"host_gpu":"egl_client_extensions","value":"EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless"}
+{"host_gpu":"egl_devices","count":1,"selected":0}
+{"host_gpu":"egl_device_extensions","value":"EGL_MESA_device_software EGL_EXT_device_drm_render_node"}
+{"host_gpu":"egl_version","major":1,"minor":5}
+{"host_gpu":"egl_vendor","value":"Mesa Project"}
+{"host_gpu":"egl_display_extensions","value":"EGL_ANDROID_blob_cache EGL_EXT_config_select_group EGL_EXT_create_context_robustness EGL_EXT_image_dma_buf_import EGL_EXT_image_dma_buf_import_modifiers EGL_EXT_query_reset_notification_strategy EGL_EXT_surface_compression EGL_KHR_cl_event2 EGL_KHR_config_attribs EGL_KHR_context_flush_control EGL_KHR_create_context EGL_KHR_create_context_no_error EGL_KHR_fence_sync EGL_KHR_get_all_proc_addresses EGL_KHR_gl_colorspace EGL_KHR_gl_renderbuffer_image EGL_KHR_gl_texture_2D_image EGL_KHR_gl_texture_3D_image EGL_KHR_gl_texture_cubemap_image EGL_KHR_image_base EGL_KHR_no_config_context EGL_KHR_reusable_sync EGL_KHR_surfaceless_context EGL_EXT_pixel_format_float EGL_KHR_wait_sync EGL_MESA_configless_context EGL_MESA_gl_interop EGL_MESA_query_driver EGL_MESA_x11_native_visual_id "}
+{"host_gpu":"gl_vendor","value":"Mesa"}
+{"host_gpu":"gl_renderer","value":"llvmpipe (LLVM 19.1.7, 256 bits)"}
+{"host_gpu":"gl_version","value":"OpenGL ES 3.2 Mesa 25.0.7-2+deb13u1"}
+{"host_gpu":"glsl_version","value":"OpenGL ES GLSL ES 3.20"}
+{"host_gpu":"context_create","major":4,"minor":6,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":5,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":4,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":3,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":2,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":1,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":0,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":3,"minor":3,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":3,"minor":2,"shared":false,"compat":false,"success":true,"egl_error":12288}
+{"host_gpu":"context_create","major":3,"minor":2,"shared":false,"compat":false,"success":true,"egl_error":12288}
+gpu-virgl api=gles egl-device=0 software-test=1 software-renderer=1 borrowed-display=0 connected-scanouts=0 capsets=2 virtio_mmio.device=512@0xf0003000:9
+{"host_gpu":"context_create","major":3,"minor":2,"shared":false,"compat":false,"success":true,"egl_error":12288}
+{"host_gpu":"context_create","major":3,"minor":2,"shared":true,"compat":false,"success":true,"egl_error":12288}
+{"host_gpu":"context_create","major":3,"minor":2,"shared":false,"compat":false,"success":true,"egl_error":12288}
+gpu-virgl close-ok=1 contexts-created=5 contexts-destroyed=5 fences=5 commands=8 rejected=0 backend-failures=0 fence-waits=5 polls=8 copied-from-guest=49152 copied-to-guest=49152
