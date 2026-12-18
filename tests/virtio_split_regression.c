@@ -348,6 +348,18 @@ static void check_maximum_direct_chain(void) {
     assert(!calls && !irq && !queue.completed && get(used, 4) == 0 &&
            used[4] == 0x7d && output == 0x5a);
     uint8_t *last = desc + (N - 1) * 16;
+    /* All earlier segments are valid: a late invalid index or indirect flag
+     * must not publish a completion or call the device even at full depth. */
+    put(last + 14, 2, N);
+    assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && !queue.completed && get(used, 4) == 0 &&
+           used[4] == 0x7d && output == 0x5a);
+    put(last + 12, 2, INDIRECT);
+    assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_UNSUPPORTED);
+    assert(!calls && !irq && !queue.completed && get(used, 4) == 0 &&
+           used[4] == 0x7d && output == 0x5a);
     put(last, 8, OUTPUT_ADDRESS);
     put(last + 8, 4, 1);
     put(last + 12, 2, WRITE);
