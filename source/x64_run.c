@@ -1381,6 +1381,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_PSHUFD_REGISTER:
         case SKR_X64_SYSTEM_MOVQ_GPR_XMM:
         case SKR_X64_SYSTEM_MOVAPS_XMM_STORE:
+        case SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVQ_XMM_STORE:
 #endif
             break;
@@ -1563,6 +1564,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         } else if (opcode == SKR_X64_SYSTEM_MOVD_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVQ_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVAPS_XMM_STORE ||
                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_STORE ||
                    opcode == SKR_X64_SYSTEM_MOVQ_XMM_STORE) {
@@ -1572,6 +1574,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             const uint8_t width = opcode == SKR_X64_SYSTEM_MOVD_XMM_MEMORY ? 4 :
                                   (opcode == SKR_X64_SYSTEM_MOVUPS_XMM_STORE ||
                                    opcode == SKR_X64_SYSTEM_MOVAPS_XMM_STORE ||
+                                   opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY) ? sizeof cpu->fx.xmm[0] : 8;
             const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
@@ -1582,7 +1585,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             result->memory_width = width;
             /* Keep the established fail-closed policy for noncanonical
              * operands, including implicit SS bases. Add only alignment #GP. */
-            if (opcode == SKR_X64_SYSTEM_MOVAPS_XMM_STORE &&
+            if ((opcode == SKR_X64_SYSTEM_MOVAPS_XMM_STORE ||
+                 opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY) &&
                 canonical_span(address, width) && (address & 15u))
                 return deliver_simd_fault(space, cpu, cache, result, 13u);
             if (!stage_data(&checked, address, width, store ? DATA_WRITE : DATA_READ, &stage, &fault))
