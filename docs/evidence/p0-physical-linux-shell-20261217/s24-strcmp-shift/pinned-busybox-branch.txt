@@ -1,0 +1,63 @@
+
+build/s23-routine.bin:     file format binary
+
+
+Disassembly of section .data:
+
+00000000004ba880 <.data+0x8c0>:
+  4ba880:	66 0f ef c0          	pxor   xmm0,xmm0
+  4ba884:	66 0f 6f 17          	movdqa xmm2,XMMWORD PTR [rdi]
+  4ba888:	66 0f 6f 0e          	movdqa xmm1,XMMWORD PTR [rsi]
+  4ba88c:	66 0f 74 c1          	pcmpeqb xmm0,xmm1
+  4ba890:	66 0f 73 fa 09       	pslldq xmm2,0x9
+  4ba895:	66 0f 74 d1          	pcmpeqb xmm2,xmm1
+  4ba899:	66 0f f8 d0          	psubb  xmm2,xmm0
+  4ba89d:	66 44 0f d7 ca       	pmovmskb r9d,xmm2
+  4ba8a2:	d3 ea                	shr    edx,cl
+  4ba8a4:	41 d3 e9             	shr    r9d,cl
+  4ba8a7:	44 29 ca             	sub    edx,r9d
+  4ba8aa:	0f 85 15 0b 00 00    	jne    0x4bb3c5
+  4ba8b0:	66 0f 6f 1f          	movdqa xmm3,XMMWORD PTR [rdi]
+  4ba8b4:	66 0f ef c0          	pxor   xmm0,xmm0
+  4ba8b8:	48 c7 c1 10 00 00 00 	mov    rcx,0x10
+  4ba8bf:	41 b9 07 00 00 00    	mov    r9d,0x7
+  4ba8c5:	4c 8d 57 07          	lea    r10,[rdi+0x7]
+  4ba8c9:	49 81 e2 ff 0f 00 00 	and    r10,0xfff
+  4ba8d0:	49 81 ea 00 10 00 00 	sub    r10,0x1000
+  4ba8d7:	66 0f 1f 84 00 00 00 	nop    WORD PTR [rax+rax*1+0x0]
+  4ba8de:	00 00
+  4ba8e0:	49 83 c2 10          	add    r10,0x10
+  4ba8e4:	0f 8f 96 00 00 00    	jg     0x4ba980
+  4ba8ea:	66 0f 6f 0c 0e       	movdqa xmm1,XMMWORD PTR [rsi+rcx*1]
+  4ba8ef:	66 0f 6f 14 0f       	movdqa xmm2,XMMWORD PTR [rdi+rcx*1]
+  4ba8f4:	66 0f 6f e2          	movdqa xmm4,xmm2
+  4ba8f8:	66 0f 73 db 07       	psrldq xmm3,0x7
+  4ba8fd:	66 0f 73 fa 09       	pslldq xmm2,0x9
+  4ba902:	66 0f eb d3          	por    xmm2,xmm3
+  4ba906:	66 0f 74 c1          	pcmpeqb xmm0,xmm1
+  4ba90a:	66 0f 74 ca          	pcmpeqb xmm1,xmm2
+  4ba90e:	66 0f f8 c8          	psubb  xmm1,xmm0
+  4ba912:	66 0f d7 d1          	pmovmskb edx,xmm1
+  4ba916:	81 ea ff ff 00 00    	sub    edx,0xffff
+  4ba91c:	0f 85 9e 0a 00 00    	jne    0x4bb3c0
+
+
+build/s23-routine.bin:     file format binary
+
+
+Disassembly of section .data:
+
+00000000004bb3c0 <.data+0x1400>:
+  4bb3c0:	49 8d 44 09 f0       	lea    rax,[r9+rcx*1-0x10]
+  4bb3c5:	48 8d 3c 07          	lea    rdi,[rdi+rax*1]
+  4bb3c9:	48 8d 34 0e          	lea    rsi,[rsi+rcx*1]
+  4bb3cd:	45 85 c0             	test   r8d,r8d
+  4bb3d0:	74 0e                	je     0x4bb3e0
+  4bb3d2:	48 87 f7             	xchg   rdi,rsi
+  4bb3d5:	66 66 2e 0f 1f 84 00 	data16 cs nop WORD PTR [rax+rax*1+0x0]
+  4bb3dc:	00 00 00 00
+  4bb3e0:	48 0f bc d2          	bsf    rdx,rdx
+  4bb3e4:	0f b6 0c 16          	movzx  ecx,BYTE PTR [rsi+rdx*1]
+  4bb3e8:	0f b6 04 17          	movzx  eax,BYTE PTR [rdi+rdx*1]
+  4bb3ec:	29 c8                	sub    eax,ecx
+  4bb3ee:	c3                   	ret

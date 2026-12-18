@@ -1,0 +1,2 @@
+S24 MOVDQA register witness: status=unsupported guest instruction (5) retired=0 rip=00000000004ba8f4
+old-s24: tests/x64_system_sse_move_regression.c:921: verify_strcmp_shift_witness: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1 && s.rip == pc + 4' failed.

@@ -462,12 +462,20 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
-    /* Observed startup uses these memory-only data movement forms. */
+    /* Observed startup uses these data movement forms. MOVDQA also has
+     * a register source in the selected strcmp loop. */
     if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x29) && !operand16) ||
          ((opcode == 0x6f || opcode == 0x12 || opcode == 0x16) && operand16)) && !(rex & 8u)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
-        if ((modrm >> 6) == 3u) return decoded;
+        if ((modrm >> 6) == 3u) {
+            if (opcode != 0x6f) return decoded;
+            decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+            decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+            decoded.opcode = SKR_X64_SYSTEM_MOVDQA_REGISTER;
+            decoded.length = position;
+            return decoded;
+        }
         if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
                                    &decoded.address)) goto incomplete;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
@@ -480,16 +488,17 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         decoded.length = position;
         return decoded;
     }
-    /* The observed strcmp alignment path needs PSLLDQ xmm, imm8 only.
-     * ModR/M.reg is the /7 opcode extension, not an XMM destination. */
+    /* The observed strcmp alignment paths need PSLLDQ/PSRLDQ xmm, imm8.
+     * ModR/M.reg selects /7 or /3, rather than an XMM destination. */
     if (operand16 && opcode == 0x73) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
-        if ((modrm >> 6) != 3u || ((modrm >> 3) & 7u) != 7u || (rex & 12u)) return decoded;
+        const unsigned group = (modrm >> 3) & 7u;
+        if ((modrm >> 6) != 3u || (group != 7u && group != 3u) || (rex & 12u)) return decoded;
         if (position == size) goto incomplete;
         decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
         decoded.immediate = code[position++];
-        decoded.opcode = SKR_X64_SYSTEM_PSLLDQ_REGISTER;
+        decoded.opcode = group == 7u ? SKR_X64_SYSTEM_PSLLDQ_REGISTER : SKR_X64_SYSTEM_PSRLDQ_REGISTER;
         decoded.length = position;
         return decoded;
     }
@@ -500,7 +509,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (operand16 &&
          (opcode == 0x6e || opcode == 0x60 || opcode == 0x61 || opcode == 0x62 ||
           opcode == 0x6c || opcode == 0x70 || opcode == 0x7e || opcode == 0xdb || opcode == 0xd6 ||
-          opcode == 0xef || opcode == 0x74 || opcode == 0xd7 || opcode == 0xf8)) {
+          opcode == 0xef || opcode == 0x74 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         const unsigned register_operand = (modrm >> 6) == 3u;
@@ -508,7 +517,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             (opcode == 0x7e && (!(rex & 8u) || !register_operand)) ||
             ((opcode == 0x60 || opcode == 0x61 || opcode == 0x62 || opcode == 0x6c ||
                opcode == 0x70 || opcode == 0xdb || opcode == 0xef ||
-               opcode == 0x74 || opcode == 0xd7 || opcode == 0xf8) && !register_operand) ||
+               opcode == 0x74 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb) && !register_operand) ||
             (opcode == 0xd6 && register_operand)) return decoded;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         if (register_operand) {
@@ -531,6 +540,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                              opcode == 0x74 ? SKR_X64_SYSTEM_PCMPEQB_REGISTER :
                              opcode == 0xd7 ? SKR_X64_SYSTEM_PMOVMSKB_REGISTER :
                              opcode == 0xf8 ? SKR_X64_SYSTEM_PSUBB_REGISTER :
+                             opcode == 0xeb ? SKR_X64_SYSTEM_POR_REGISTER :
                                               SKR_X64_SYSTEM_PAND_REGISTER;
         } else {
             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,

@@ -1,0 +1,25 @@
+{
+  "utc": "2026-12-18T02:36:46.169940+00:00",
+  "baseline": "abc756f2642b9b17833f42e026b79b2e00593091",
+  "compile_command": "make -j2 BUILD_DIR=build/s24-strcmp-shift build/s24-strcmp-shift/x64-system-sse-move build/s24-strcmp-shift/x64-system-sse-move-default",
+  "compile_exit": 0,
+  "test_sha256": "88fdea284646b9cbd5b5ceef01965636d7507e43cd96e8c838f7dc761d9e5d69",
+  "scope": "Host USIR verification only; subsequent physical sample pending",
+  "runs": [
+    {
+      "binary": "build/s24-strcmp-shift/x64-system-sse-move",
+      "exit": 0,
+      "stdout": "Diagnostic SSE startup: exact S15-S24 witnesses, bounded libc paths, XMM, controls and transactions PASS (USIR)\n",
+      "stderr": "",
+      "sha256": "512b03ba7f009bd0cdb119aa6b9cd8334aaf21464391c953618938aa884baf43"
+    },
+    {
+      "binary": "build/s24-strcmp-shift/x64-system-sse-move-default",
+      "exit": 0,
+      "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+      "stderr": "",
+      "sha256": "982ad1f4f3a80dc6cd57ce9451486948cb808e8dccfe498b4911c9d4f3377d13"
+    }
+  ],
+  "log_sha256": "7e22d60b40a9fdebb1553f6c7d5ae98e7f1337c32e0010db571f6f0b72aa9170"
+}

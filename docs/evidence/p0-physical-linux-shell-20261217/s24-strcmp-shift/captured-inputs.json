@@ -1,0 +1,49 @@
+{
+  "source": "abc756f2642b9b17833f42e026b79b2e00593091",
+  "physical_archive": "sample-24.tgz",
+  "physical_archive_sha256": "5c479f35c0737ab9dbe3033024e6ce395faded1ec7ae66b64f6769d56fb8b747",
+  "physical_runner_sha256": "ef6c44f8068b74388f2b77644e567503a6c2480533b9bc1c95fa4d4858c0f11b",
+  "reference_runner_sha256": "1baaabbbeec5d9082fbd847c4dd32b1a49c866106d1f7fdea782562918d44248",
+  "matched_fields": [
+    "stop=unsupported guest instruction rip=00000000004ba8f4 retired=121404351 opcode=66 memory=00007f2cb8e88340 port=0000 calls=29288 rcx=0000000000000010",
+    "guest-gpr rax=0000000000000005 rcx=0000000000000010 rdx=0000000000000000 rbx=00007f2cb8e88260",
+    "guest-gpr rsp=00007ffe16955ca8 rbp=0000000000000000 rsi=00000000005be960 rdi=00007f2cb8e88330",
+    "guest-gpr r8=0000000000000000 r9=0000000000000007 r10=fffffffffffff347 r11=0000000038662020",
+    "guest-gpr r12=0000000038662020 r13=00000000005e8140 r14=00007f2cb8e88198 r15=00007f2cb8e88320",
+    "guest-bytes=660f6fe2660f73db07660f73fa0966",
+    "guest-read rsi=00000000005be960 bytes=5f67657474696d656f66646179005f5f7664736f5f74696d65005f5f7664736f5f676574637075005f5f7664736f5f636c6f636b5f676574726573005f5f7664 length=64",
+    "guest-read rdi=00007f2cb8e88330 bytes=66646179005f5f7664736f5f74696d65005f5f7664736f5f636c6f636b5f67657474696d65005f5f7664736f5f636c6f636b5f676574726573005f5f7664736f length=64"
+  ],
+  "inputs": {
+    "rsi": {
+      "address": "0x00000000005be960",
+      "length": 64,
+      "hex": "5f67657474696d656f66646179005f5f7664736f5f74696d65005f5f7664736f5f676574637075005f5f7664736f5f636c6f636b5f676574726573005f5f7664",
+      "sha256": "3ec3b7a75b2c4a69214e207e41053cafca65f78f3154a9a40045d084f91909fb"
+    },
+    "rdi": {
+      "address": "0x00007f2cb8e88330",
+      "length": 64,
+      "hex": "66646179005f5f7664736f5f74696d65005f5f7664736f5f636c6f636b5f67657474696d65005f5f7664736f5f636c6f636b5f676574726573005f5f7664736f",
+      "sha256": "8320aa4b18527efba48fa145180ec8034aee2fb577e9ed60711078e84f11196d"
+    }
+  },
+  "busybox_sha256": "7ae95c260622412ceba6eb9f45d68f616cdc091a1d71d6c0a08b5875bb2c31dd",
+  "pinned_code_window_sha256": "0417f74b6374ce186d6a019ebc674fffb255bae9a968693e14c56e10666ecef7",
+  "code_fragments": [
+    {
+      "start": "0x4ba8b0",
+      "end": "0x4ba922",
+      "bytes": 114,
+      "sha256": "7bd8516b2e8f5bf152a4d73ee2c2306a3fa0d2ebe456133c4d53961431e80aac"
+    },
+    {
+      "start": "0x4bb3c0",
+      "end": "0x4bb3ef",
+      "bytes": 47,
+      "sha256": "4842313326b62fcd423557d8a30cf610c98ca02a523f32952555bff0d94e5dd3"
+    }
+  ],
+  "xmm_reconstruction": "Execute twelve exact already-supported instructions at4ba8b0..4ba8f4. XMM3 <- captured RDI[0:16], XMM0 <- zero, XMM1 <- captured RSI[16:32], XMM2 <- captured RDI[16:32]. GPR checkpoint must match captured values. XMM state was not directly logged.",
+  "scope": "Physical and reference GPR/operand windows are byte-identical. Other initial flags/XMM values, paging and return sentinel remain synthetic test state."
+}

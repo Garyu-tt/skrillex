@@ -1390,6 +1390,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY:
         case SKR_X64_SYSTEM_PSUBB_REGISTER:
         case SKR_X64_SYSTEM_PSLLDQ_REGISTER:
+        case SKR_X64_SYSTEM_MOVDQA_REGISTER:
+        case SKR_X64_SYSTEM_PSRLDQ_REGISTER:
+        case SKR_X64_SYSTEM_POR_REGISTER:
         case SKR_X64_SYSTEM_MOVQ_XMM_STORE:
 #endif
             break;
@@ -1549,6 +1552,13 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         } else if (opcode == SKR_X64_SYSTEM_PXOR_REGISTER) {
             for (unsigned i = 0; i < 16; ++i)
                 cpu->fx.xmm[instruction->register_index][i] ^= cpu->fx.xmm[instruction->immediate][i];
+        } else if (opcode == SKR_X64_SYSTEM_POR_REGISTER) {
+            for (unsigned i = 0; i < 16; ++i)
+                cpu->fx.xmm[instruction->register_index][i] |= cpu->fx.xmm[instruction->immediate][i];
+        } else if (opcode == SKR_X64_SYSTEM_MOVDQA_REGISTER) {
+            uint8_t value[16];
+            memcpy(value, cpu->fx.xmm[instruction->immediate], sizeof value);
+            memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
         } else if (opcode == SKR_X64_SYSTEM_PCMPEQB_REGISTER) {
             for (unsigned i = 0; i < 16; ++i)
                 cpu->fx.xmm[instruction->register_index][i] =
@@ -1563,11 +1573,14 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             for (unsigned i = 0; i < 16; ++i)
                 cpu->fx.xmm[instruction->register_index][i] = (uint8_t)
                     (cpu->fx.xmm[instruction->register_index][i] - cpu->fx.xmm[instruction->immediate][i]);
-        } else if (opcode == SKR_X64_SYSTEM_PSLLDQ_REGISTER) {
+        } else if (opcode == SKR_X64_SYSTEM_PSLLDQ_REGISTER || opcode == SKR_X64_SYSTEM_PSRLDQ_REGISTER) {
             uint8_t value[16] = {0};
             const unsigned count = (unsigned)instruction->immediate;
-            if (count < sizeof value)
-                memcpy(value + count, cpu->fx.xmm[instruction->register_index], sizeof value - count);
+            if (count < sizeof value) {
+                const unsigned left = opcode == SKR_X64_SYSTEM_PSLLDQ_REGISTER;
+                memcpy(value + (left ? count : 0),
+                       cpu->fx.xmm[instruction->register_index] + (left ? 0 : count), sizeof value - count);
+            }
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
         } else if (opcode == SKR_X64_SYSTEM_PSHUFD_REGISTER) {
             uint8_t value[16];
