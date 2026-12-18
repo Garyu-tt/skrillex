@@ -284,7 +284,58 @@ static void check_malformed_chain_and_reset(void) {
     assert(ram_read(&fixture, USED + 2, 2) == 0 && !skr_virtio_mmio_irq_pending(&fixture.device));
 }
 
+
+/* A reset following a fatal queue fault must start a fresh queue, not resume
+ * its stale completion cursor or report the previous interrupt. */
+static void check_fresh_transfer_after_fault_reset(void) {
+    Fixture fixture;
+    init(&fixture);
+    negotiate(&fixture);
+    setup_queue(&fixture, USED);
+    request(&fixture, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&fixture, AVAILABLE + 2, 2, 2);
+    ram_write(&fixture, AVAILABLE + 4, 2, 0);
+    ram_write(&fixture, AVAILABLE + 6, 2, 8);
+    reg_write(&fixture, 0x044, 1);
+    reg_write(&fixture, 0x070, 15);
+    reg_write(&fixture, 0x050, 0);
+    assert(reg_read(&fixture, 0x070) == (15 | 64));
+    assert(reg_read(&fixture, 0x060) == 3);
+    assert(ram_read(&fixture, USED + 2, 2) == 1);
+    assert(!memcmp(fixture.ram + FIRST_DATA, fixture.disk, SECTOR_BYTES));
+
+    uint8_t before[sizeof fixture.ram];
+    memcpy(before, fixture.ram, sizeof before);
+    reg_write(&fixture, 0x070, 0);
+    assert(reg_read(&fixture, 0x070) == 0 && reg_read(&fixture, 0x060) == 0);
+    assert(!skr_virtio_mmio_irq_pending(&fixture.device));
+    assert(!memcmp(before, fixture.ram, sizeof before));
+
+    ram_write(&fixture, AVAILABLE + 2, 2, 1);
+    ram_write(&fixture, AVAILABLE + 4, 2, 3);
+    request(&fixture, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    negotiate(&fixture);
+    setup_queue(&fixture, USED);
+    reg_write(&fixture, 0x044, 1);
+    assert(ram_read(&fixture, USED + 2, 2) == 0);
+    reg_write(&fixture, 0x070, 15);
+    reg_write(&fixture, 0x050, 0);
+    assert(reg_read(&fixture, 0x070) == 15 && reg_read(&fixture, 0x060) == 1);
+    assert(ram_read(&fixture, USED + 2, 2) == 1);
+    assert(ram_read(&fixture, USED + 4, 4) == 3);
+    assert(ram_read(&fixture, USED + 8, 4) == 513);
+    assert(fixture.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(fixture.ram + SECOND_DATA, fixture.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(fixture.ram + FIRST_DATA, before + FIRST_DATA, SECTOR_BYTES));
+    reg_write(&fixture, 0x064, 1);
+    fixture.ram[SECOND_STATUS] = 0xff;
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 1 && fixture.ram[SECOND_STATUS] == 0xff);
+    assert(!skr_virtio_mmio_irq_pending(&fixture.device));
+}
+
 int main(void) {
+    check_fresh_transfer_after_fault_reset();
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
     check_malformed_chain_and_reset();
