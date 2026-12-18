@@ -1,0 +1,20 @@
+{
+  "source_commit_before_evidence": "e4912fda62cc55703f4040451e7bc2c16a256527",
+  "source_tree_before_evidence": "39ea9d67dae05bcb2147de79161eb44af6a2ef11",
+  "integration_base": "d3aa951d2b83b9c1fd4a96acbcc71ab44b09c87c",
+  "equivalent_remote_base": "1d6b119f41759c531ef57351b9aa6ae4f65e7945",
+  "argv": [
+    "make",
+    "-j2",
+    "BUILD_DIR=/workspace/scratch/2c4a84bc3181/softfloat-integrated-build",
+    "CFLAGS=-O2 -g -fsanitize=undefined -fno-sanitize-recover=all",
+    "CXXFLAGS=-O2 -g -fsanitize=undefined -fno-sanitize-recover=all",
+    "LDFLAGS=-fsanitize=undefined",
+    "check-x86-softfloat-oracle"
+  ],
+  "exit": 0,
+  "seconds": 2.4122684939993633,
+  "stdout_sha256": "0da3a457b71f13e607f141766ad79c8bba2cf35af6425a07bc6defe27b527c93",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "scope": "Makefile integration plus exact CI native AMD64 UBSan invocation; guest runtime remains unlinked"
+}
