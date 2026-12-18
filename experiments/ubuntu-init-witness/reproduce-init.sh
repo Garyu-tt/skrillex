@@ -247,7 +247,8 @@ trap - 0
         exit 1
     fi
     mv -T -- "$manifest" RESULT-SHA256SUMS
-    if [ -e "$manifest" ] || [ -L "$manifest" ] || [ -L RESULT-SHA256SUMS ] || [ ! -f RESULT-SHA256SUMS ]; then
+    if [ -e "$manifest" ] || [ -L "$manifest" ] || [ -L RESULT-SHA256SUMS ] || [ ! -f RESULT-SHA256SUMS ] ||
+        ! published_links=$(stat -c %h -- RESULT-SHA256SUMS) || [ "$published_links" != 1 ]; then
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
