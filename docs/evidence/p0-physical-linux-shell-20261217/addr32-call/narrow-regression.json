@@ -1,0 +1,34 @@
+{
+  "purpose": "Exact physical S12 67 E8 CPL3 fix; narrow relative-call and affected stack transactions only",
+  "base_commit": "cfae3186a2768109fdb0f4cf3ca0873b4926c2ce",
+  "host": "x86_64",
+  "files": [
+    {
+      "path": "source/x64_lift.c",
+      "bytes": 122733,
+      "sha256": "8386c9e94ac496e84ba1a1096fb247277a90822be8e0e4be4ae6d450586f508d"
+    },
+    {
+      "path": "tests/x64_system_stack_regression.c",
+      "bytes": 140673,
+      "sha256": "84da7925b25a318c67ac713acce96e40d2f3cac22d052a1228bc9111062fffb6"
+    }
+  ],
+  "build_command": [
+    "make",
+    "BUILD_DIR=build/p0-addr32-call",
+    "build/p0-addr32-call/x64-system-stack"
+  ],
+  "build_exit": 0,
+  "build_seconds": 5.277073647999714,
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "aarch64_native_executed": false,
+  "physical_guest_fix_executed": false,
+  "run_command": [
+    "build/p0-addr32-call/x64-system-stack",
+    "--addr32-call"
+  ],
+  "run_exit": 0,
+  "run_seconds": 0.0015452259995072382,
+  "log_sha256": "c48358112b0b532c477f571e4a4b44d1d9d24113f00b95f2fd001cb66d742297"
+}

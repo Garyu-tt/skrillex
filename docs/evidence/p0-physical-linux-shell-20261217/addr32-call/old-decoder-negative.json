@@ -1,0 +1,15 @@
+{
+  "purpose": "Old cfae318 exact physical S12 67 E8 CPL3 negative control",
+  "source_commit": "cfae3186a2768109fdb0f4cf3ca0873b4926c2ce",
+  "host": "x86_64",
+  "test_sha256": "84da7925b25a318c67ac713acce96e40d2f3cac22d052a1228bc9111062fffb6",
+  "build_command": [
+    "make",
+    "BUILD_DIR=build/p0-addr32-call-old",
+    "build/p0-addr32-call-old/x64-system-stack"
+  ],
+  "build_exit": 0,
+  "build_seconds": 5.144988484000351,
+  "run_exit": -6,
+  "log_sha256": "86c2b8d1c39efbb647690d4fe49ff823e4060bd771298b6029ebeebd19595b58"
+}

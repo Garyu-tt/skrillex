@@ -1,0 +1,37 @@
+{
+  "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/extracted/usr/bin/busybox",
+  "bytes": 2024544,
+  "sha256": "7ae95c260622412ceba6eb9f45d68f616cdc091a1d71d6c0a08b5875bb2c31dd",
+  "entry": "0x4a6580",
+  "rip": "0x4a659b",
+  "target": "0x4a9060",
+  "objdump_command": [
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "-d",
+    "-Mintel",
+    "--start-address=0x4a6580",
+    "--stop-address=0x4a65b0",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/extracted/usr/bin/busybox"
+  ],
+  "disassembly": "\n/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/extracted/usr/bin/busybox:     file format elf64-x86-64\n\n\nDisassembly of section .text:\n\n00000000004a6580 <.text+0xa5400>:\n  4a6580:\t31 ed                \txor    ebp,ebp\n  4a6582:\t49 89 d1             \tmov    r9,rdx\n  4a6585:\t5e                   \tpop    rsi\n  4a6586:\t48 89 e2             \tmov    rdx,rsp\n  4a6589:\t48 83 e4 f0          \tand    rsp,0xfffffffffffffff0\n  4a658d:\t50                   \tpush   rax\n  4a658e:\t54                   \tpush   rsp\n  4a658f:\t45 31 c0             \txor    r8d,r8d\n  4a6592:\t31 c9                \txor    ecx,ecx\n  4a6594:\t48 c7 c7 48 47 4f 00 \tmov    rdi,0x4f4748\n  4a659b:\t67 e8 bf 2a 00 00    \taddr32 call 0x4a9060\n  4a65a1:\tf4                   \thlt\n  4a65a2:\t66 2e 0f 1f 84 00 00 \tcs nop WORD PTR [rax+rax*1+0x0]\n  4a65a9:\t00 00 00 \n  4a65ac:\t0f 1f 40 00          \tnop    DWORD PTR [rax+0x0]\n",
+  "symbols": "\n/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/extracted/usr/bin/busybox:     file format elf64-x86-64\n\nSYMBOL TABLE:\nno symbols\n\n\n",
+  "physical": {
+    "sample": "12",
+    "runtime_source": "cfae3186a2768109fdb0f4cf3ca0873b4926c2ce",
+    "profile16": true,
+    "ram_mib": 1536,
+    "retired": 121284085,
+    "calls": 29264,
+    "native_syncs": 13407424,
+    "elapsed_seconds": 159.71,
+    "raw_status": 3,
+    "raw_archive": "p0-build-transfer/sample-12.tgz",
+    "archive_bytes": 9842,
+    "archive_sha256": "0def15f6b19605b2e517ea27a49445d7bb85aa1fc717ca0987a28a296eae6f68",
+    "init_script_body_observed": false,
+    "guest_shell_observed": false
+  },
+  "attribution": "Pinned ELF entry+0x1b. Symbols stripped; no inferred libc target name is asserted.",
+  "instruction_bytes": "67e8bf2a0000",
+  "return_address": "0x4a65a1"
+}

@@ -202,8 +202,11 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (position == size) goto incomplete;
     }
     const unsigned primary = code[position++];
-    /* Address-size override is implemented for the two x87 word stores. */
-    if (address32 && primary != 0xd9 && primary != 0xdd) return decoded;
+    /* Address-size override is implemented for the two x87 word stores.
+     * Direct near rel32 CALL has no address-size-dependent operand in long
+     * mode: keep its 64-bit target/stack and count 67 in the return PC.
+     * The ordinary CALL prefix checks below still apply. */
+    if (address32 && primary != 0xd9 && primary != 0xdd && primary != 0xe8) return decoded;
     if (notrack && primary != 0xff) return decoded;
     const int move_string = primary == 0xa4 || primary == 0xa5;
     const int store_string = (primary == 0xaa || primary == 0xab) &&
