@@ -29,6 +29,7 @@ typedef enum InstructionKind {
     X64_SHIFT,
     X64_ROTATE_LEFT,
     X64_ROTATE_RIGHT,
+    X64_CLEAR_CARRY,
     X64_SET_DIRECTION,
     X64_JMP,
     X64_JCC,
@@ -1425,6 +1426,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         if (size - position < count) return DECODE_INCOMPLETE;
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         position += count;
+    } else if (position == 1 && opcode == 0xf8) {
+        decoded.kind = X64_CLEAR_CARRY;
     } else if (!rex && (opcode == 0xfc || opcode == 0xfd)) {
         decoded.kind = X64_SET_DIRECTION;
         decoded.immediate = opcode == 0xfd;
@@ -2334,6 +2337,8 @@ static int lift_register_effect(UsirProgram *program,
     case X64_ROTATE_RIGHT:
         return instruction->shift_from_cl ? lift_rotate_cl(program, instruction)
                                           : lift_rotate_immediate(program, instruction);
+    case X64_CLEAR_CARRY:
+        return set_flag(program, USIR_FLAG_CARRY, constant(program, 1, 0));
     case X64_SET_DIRECTION:
         return set_flag(program, USIR_FLAG_DIRECTION,
                         constant(program, 1, instruction->immediate));
