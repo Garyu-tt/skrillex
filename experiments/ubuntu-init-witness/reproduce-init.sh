@@ -224,7 +224,8 @@ trap - 0
         echo 'Result manifest allocator did not return an empty regular file' >&2
         exit 1
     fi
-    if ! manifest_links=$(stat -c %h -- "$manifest") || [ "$manifest_links" != 1 ]; then
+    if ! manifest_links=$(stat -c %h -- "$manifest" && printf .) || [ "$manifest_links" != '1
+.' ]; then
         echo 'Result manifest allocator did not return a singly linked file' >&2
         exit 1
     fi
@@ -249,12 +250,16 @@ trap - 0
         exit 1
     fi
     # Inode identity alone cannot detect a mover that alters the file in place.
-    if ! expected_manifest_digest=$(sha256sum < "$manifest"); then
+    if ! expected_manifest_digest=$(sha256sum < "$manifest" && printf '.'); then
         echo 'Result manifest digest verification failed' >&2
         exit 1
     fi
+    # Preserve the terminal LF through command substitution, just as for
+    # checkpoint hashes. A missing or extra LF is not a canonical record.
+    manifest_lf='
+'
     case "$expected_manifest_digest" in
-        *'  -') manifest_hash=${expected_manifest_digest%'  -'} ;;
+        *"  -${manifest_lf}.") manifest_hash=${expected_manifest_digest%"  -${manifest_lf}."} ;;
         *) echo 'Result manifest digest verification failed' >&2; exit 1 ;;
     esac
     case "$manifest_hash" in
@@ -288,7 +293,8 @@ trap - 0
         exit 1
     fi
     # The final entry must still have exclusive ownership after the rename.
-    if ! manifest_links=$(stat -c %h -- RESULT-SHA256SUMS) || [ "$manifest_links" != 1 ]; then
+    if ! manifest_links=$(stat -c %h -- RESULT-SHA256SUMS && printf .) || [ "$manifest_links" != '1
+.' ]; then
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
@@ -296,7 +302,7 @@ trap - 0
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
-    if ! published_manifest_digest=$(sha256sum < RESULT-SHA256SUMS) || [ "$published_manifest_digest" != "$expected_manifest_digest" ]; then
+    if ! published_manifest_digest=$(sha256sum < RESULT-SHA256SUMS && printf '.') || [ "$published_manifest_digest" != "$expected_manifest_digest" ]; then
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
