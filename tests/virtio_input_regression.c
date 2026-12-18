@@ -252,6 +252,32 @@ static void discovery_utf8(void) {
     assert(select_config(&f, 2, 0) == 0);
 }
 
+/* Reject every oversized discovery field without replacing live queue state.
+ * A successful aliased reinitialization copies the snapshot before resetting. */
+static void discovery_snapshot_atomic(void) {
+    Fixture f; init(&f);
+    const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(select_config(&f, 1, 0) == 22);
+    const SkrVirtioInput before = f.input;
+    for (unsigned field = 0; field < 3 + SKR_VIRTIO_INPUT_EVENT_TYPES; ++field) {
+        SkrVirtioInputInfo info = before.info;
+        if (field == 0) info.name_size = 129;
+        else if (field == 1) info.serial_size = 129;
+        else if (field == 2) info.properties.size = 129;
+        else info.events[field - 3].size = 129;
+        assert(!skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+        assert(!memcmp(&before, &f.input, sizeof before));
+    }
+    assert(skr_virtio_input_init(&f.input, &f.input.info, before.io));
+    assert(!memcmp(&before.info, &f.input.info, sizeof before.info));
+    assert(f.input.pending_count == 0 && f.input.pending_head == 0);
+    assert(f.input.reports_queued == 0 && f.input.events_delivered == 0);
+    assert(f.input.status_events == 0 && f.input.select == 0 && f.input.subsel == 0);
+    assert(select_config(&f, 1, 0) == 22);
+    assert(select_config(&f, 2, 0) == 10);
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -690,6 +716,7 @@ static void partial_status_batch_retry(void) {
 int main(void) {
     discovery_and_config();
     discovery_utf8();
+    discovery_snapshot_atomic();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
