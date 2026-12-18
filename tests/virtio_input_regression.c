@@ -750,7 +750,36 @@ static void partial_status_batch_retry(void) {
     }
 }
 
+/* Maximum complete reports remain atomic at the producer boundary. */
+static void maximum_report_boundary(void) {
+    Fixture f; init(&f); start(&f);
+    SkrVirtioInputEvent events[SKR_VIRTIO_INPUT_REPORT_EVENTS + 1];
+    const unsigned limit = SKR_VIRTIO_INPUT_REPORT_EVENTS;
+    for (unsigned i = 0; i < limit + 1; ++i)
+        events[i] = (SkrVirtioInputEvent){1, 30, (int32_t)i};
+    events[limit] = (SkrVirtioInputEvent){0, 0, 0};
+    const SkrVirtioInput before = f.input;
+    assert(skr_virtio_input_enqueue_report(&f.input, events, limit + 1) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    events[limit - 1] = (SkrVirtioInputEvent){0, 0, 0};
+    events[0] = (SkrVirtioInputEvent){0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, events, limit) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    events[0] = (SkrVirtioInputEvent){1, 30, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, events, limit) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(f.input.pending_count == limit && f.input.reports_queued == 1);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    for (unsigned i = 0; i < limit; ++i) {
+        offer(&f, 0, (uint16_t)(i + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        expect_event(f.ram + DATA0, events[i].type, events[i].code, events[i].value);
+    }
+    assert(used(&f, 0) == limit && f.input.pending_count == 0);
+    assert(f.input.events_delivered == limit && skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 int main(void) {
+    maximum_report_boundary();
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
