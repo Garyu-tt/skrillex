@@ -408,7 +408,62 @@ static void check_wrapped_batch_fault_repair(void) {
     assert(calls == SIZE && !interrupt && !fixture.mmio_calls);
 }
 
+/* Reinitializing an idle, previously serviced ring must be atomic on
+ * validation failure. A valid reset initializes only the used header. */
+static void check_idle_reinit_atomicity(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int interrupt = 0;
+    descriptor(&fixture, 2, UINT64_MAX, 0, 0, 0);
+    offer(&fixture, 2);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && interrupt && fixture.queue.completed == 1);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    uint8_t before[sizeof fixture.used];
+    memcpy(before, fixture.used, sizeof before);
+    SkrVirtioSplitLayout good = fixture.queue.layout;
+    assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, fixture.used,
+                               sizeof fixture.used, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    struct {
+        SkrVirtioSplitLayout layout;
+        SkrVirtioSplitStatus status;
+    } cases[] = {
+        {{DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, 3}, SKR_VIRTIO_SPLIT_INVALID_LAYOUT},
+        {{DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS + 2, SIZE}, SKR_VIRTIO_SPLIT_INVALID_LAYOUT},
+        {{DESC_ADDRESS, AVAIL_ADDRESS, INPUT_ADDRESS, SIZE}, SKR_VIRTIO_SPLIT_MEMORY_FAULT},
+        {{DESC_ADDRESS, DEVICE_ADDRESS, USED_ADDRESS, SIZE}, SKR_VIRTIO_SPLIT_MEMORY_FAULT},
+        {{DESC_ADDRESS, ALIAS_ADDRESS, USED_ADDRESS, SIZE}, SKR_VIRTIO_SPLIT_INVALID_LAYOUT},
+        {{DESC_ADDRESS, AVAIL_ADDRESS, UINT64_MAX - 3, SIZE}, SKR_VIRTIO_SPLIT_MEMORY_FAULT},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, cases[i].layout) ==
+               cases[i].status);
+        assert(fixture.queue.machine == &fixture.machine && fixture.queue.completed == 1);
+        assert(fixture.queue.layout.descriptors == good.descriptors &&
+               fixture.queue.layout.available == good.available &&
+               fixture.queue.layout.used == good.used && fixture.queue.layout.size == good.size);
+        assert(!memcmp(before, fixture.used, sizeof before));
+    }
+    assert(skr_virtio_split_init(&fixture.queue, NULL, good) == SKR_VIRTIO_SPLIT_INVALID_ARGUMENT);
+    assert(fixture.queue.completed == 1 && !memcmp(before, fixture.used, sizeof before));
+    /* Driver resets its available index before enabling the idle queue. */
+    put(fixture.available + 2, 2, 0);
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, good) == SKR_VIRTIO_SPLIT_OK);
+    assert(fixture.queue.completed == 0 && get(fixture.used, 4) == 0);
+    assert(!memcmp(before + 4, fixture.used + 4, sizeof before - 4));
+    offer(&fixture, 2);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && interrupt && fixture.queue.completed == 1);
+    assert(get(fixture.used + 4, 4) == 2 && get(fixture.used + 8, 4) == 0);
+    assert(!fixture.mmio_calls);
+}
+
 int main(void) {
+    check_idle_reinit_atomicity();
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
