@@ -541,6 +541,44 @@ static void per_queue_interrupt_suppression(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
 }
 
+/* A valid completion preceding a malformed descriptor in the same poll
+ * stays committed. The failed descriptor and other queue remain untouched,
+ * and the two interrupt causes can be acknowledged independently. */
+static void partial_batch_fault_preserves_completion(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f; init(&f); start(&f);
+        const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+        const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+        descriptor(&f, 0, 1, RAM_BASE + DATA2, 7, 2, 0);
+        memcpy(f.ram + DATA1, wire, sizeof wire);
+        descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+        write_value(&f, RAM_BASE + RX_AVAIL, 2, suppress);
+        offer(&f, 0, 1, 0); offer(&f, 0, 2, 1); offer(&f, 1, 1, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 0) == 1 && used(&f, 1) == 0);
+        assert(read_value(&f, RAM_BASE + RX_USED + 4, 4) == 0);
+        assert(read_value(&f, RAM_BASE + RX_USED + 8, 4) == 8);
+        assert(read_value(&f, RAM_BASE + RX_USED + 12, 8) == 0);
+        expect_event(f.ram + DATA0, 1, 30, 1);
+        for (unsigned i = 0; i < 8; ++i) assert(f.ram[DATA2 + i] == 0xa5);
+        assert(!memcmp(f.ram + DATA1, wire, sizeof wire));
+        assert(f.input.pending_count == 1 && f.input.events_delivered == 1);
+        assert(f.feedback_calls == 0 && f.input.status_events == 0);
+        assert(reg(&f, 0x070) == (15 | 64));
+        assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
+        assert(f.irq_count == 2 && f.irq[1] == 1);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 2 && f.irq_count == 2);
+        set(&f, 0x064, 2);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(used(&f, 0) == 1 && used(&f, 1) == 0 && f.feedback_calls == 0);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3);
+    }
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -552,6 +590,7 @@ int main(void) {
     reset_and_reconfigure();
     reset_after_feedback_fault();
     per_queue_interrupt_suppression();
+    partial_batch_fault_preserves_completion();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
