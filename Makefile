@@ -112,6 +112,12 @@ HOST_TESTS += x64-cet-disabled x64-stock-isa-gate x64-stock-isa-gate-diagnostic
 AARCH64_TESTS += x64-cet-disabled x64-stock-isa-gate x64-stock-isa-gate-diagnostic
 HOST_TESTS += x64-pminub x64-pminub-default
 AARCH64_TESTS += x64-pminub x64-pminub-default
+HOST_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default
+AARCH64_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default
+HOST_TESTS += x64-cmpxchg8b
+AARCH64_TESTS += x64-cmpxchg8b
+HOST_TESTS += x64-fx-controls x64-fx-controls-default
+AARCH64_TESTS += x64-fx-controls x64-fx-controls-default
 VIRTIO_NET = source/virtio_net.c $(VIRTIO_MMIO)
 REPLAY_NET = tools/linux/replay_net.c tools/linux/replay_net.h $(VIRTIO_NET)
 REPLAY_GPU = tools/linux/replay_gpu.c tools/linux/replay_gpu.h tools/virgl/egl_device.c \
@@ -221,6 +227,13 @@ $(BUILD_DIR)/exodus-exchange: tests/exodus_exchange.c $(SYSTEM_MATRIX) | $(BUILD
 
 $(BUILD_DIR)/exodus-cmpxchg: tests/exodus_cmpxchg.c $(SYSTEM_MATRIX) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-cmpxchg8b: tests/x64_cmpxchg8b_regression.c $(SYSTEM_MATRIX) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
+
+# Explicit native AMD64 oracle, independent of the emulator and ARM targets.
+$(BUILD_DIR)/x64-cmpxchg8b-oracle: tests/x64_cmpxchg8b_oracle.c | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/exodus-alu-matrix: tests/exodus_alu_matrix.c $(SYSTEM_MATRIX) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
@@ -741,6 +754,12 @@ $(BUILD_DIR)/x64-system-sse-move: tests/x64_system_sse_move_regression.c tests/f
 $(BUILD_DIR)/x64-system-sse-move-default: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/x64-system-mmx-transfer: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-mmx-transfer-default: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
@@ -940,6 +959,9 @@ $(BUILD_DIR)/aarch64/exodus-exchange: tests/exodus_exchange.c $(SYSTEM_MATRIX) |
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/exodus-cmpxchg: tests/exodus_cmpxchg.c $(SYSTEM_MATRIX) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-cmpxchg8b: tests/x64_cmpxchg8b_regression.c $(SYSTEM_MATRIX) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/exodus-alu-matrix: tests/exodus_alu_matrix.c $(SYSTEM_MATRIX) | $(BUILD_DIR)/aarch64
@@ -1151,6 +1173,12 @@ $(BUILD_DIR)/aarch64/x64-system-sse-move: tests/x64_system_sse_move_regression.c
 
 $(BUILD_DIR)/aarch64/x64-system-sse-move-default: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-mmx-transfer: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-mmx-transfer-default: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -1376,3 +1404,15 @@ $(BUILD_DIR)/skrillex-preos-p0-witness.o: $(BUILD_DIR)/skrillex-preos-amd64-clos
 	$(PREOS_CC) -nostdlib -r -no-pie -o "$@" $^
 
 -include $(PREOS_CORE_OBJECTS:.o=.d) $(BUILD_DIR)/preos/preos_memory.d $(BUILD_DIR)/preos/exoboot_p0_witness.d
+
+$(BUILD_DIR)/x64-fx-controls: tests/x64_fx_controls_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-fx-controls-default: tests/x64_fx_controls_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-fx-controls: tests/x64_fx_controls_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-fx-controls-default: tests/x64_fx_controls_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"

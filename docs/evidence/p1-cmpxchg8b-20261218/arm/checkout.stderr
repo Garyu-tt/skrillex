@@ -1,0 +1,2 @@
+Previous HEAD position was f393c24 x64: support disabled-CET RDSSPD and RDSSPQ
+HEAD is now at bc4f213 Implement staged AMD64 CMPXCHG8B with an explicit CX8 contract

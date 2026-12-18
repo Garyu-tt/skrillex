@@ -1,0 +1,8 @@
+/workspace/scratch/36b210e80f6e/fx-controls-20261218/native_oracle.c: In function ‘main’:
+/workspace/scratch/36b210e80f6e/fx-controls-20261218/native_oracle.c:109:9: error: this ‘if’ clause does not guard... [-Werror=misleading-indentation]
+  109 |         if(i==18)put(area+at,0x5f80,4);if(i==19)put(area+at,0x80000000u,4);
+      |         ^~
+/workspace/scratch/36b210e80f6e/fx-controls-20261218/native_oracle.c:109:40: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  109 |         if(i==18)put(area+at,0x5f80,4);if(i==19)put(area+at,0x80000000u,4);
+      |                                        ^~
+cc1: all warnings being treated as errors

@@ -1,0 +1,14 @@
+{
+  "schema": "p1-fx-source-freeze-v1",
+  "donor_commit": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+  "donor_tree": "a3a37993b2203f63f440b75341591e6fed73adf5",
+  "patch_sha256": "64ab487235be1c144ff0d45faba78bed4a16c8ce888dd1d099271e42e6945dcf",
+  "files": {
+    "Makefile": "da2de8b79f14c3567c57148a878c4fe3604188ea3368f822b01a35a1c3f5bcdd",
+    "source/x64_lift.c": "deaf39e8cc9e19a8d39f5a76ffebd83e287758b7b8b972c42b75aac30b98f31b",
+    "source/x64_lift_internal.h": "12141b5bdb2c6eff5e6918609976131a42e29782571cdc6001cb5c46d1878441",
+    "source/x64_run.c": "313899e9bf73c0de2f67132616e04c309d77fd3014ede53c387fd995ea8413cf",
+    "tests/x64_fx_controls_regression.c": "d2835e8f712ce163a891283808bf73bf27a1d22a0745c43c4d1d8eedb4eb6def",
+    "source/x64_cpuid.c": "b1be30949578b38638f46dd0c285b97ffb61c78175560a8655528733c881876f"
+  }
+}

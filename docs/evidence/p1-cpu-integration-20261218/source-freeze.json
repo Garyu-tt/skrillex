@@ -1,0 +1,13 @@
+{
+  "production_commit": "45e46bd69d12dafd7dc7b9115c1d99784091ab31",
+  "production_tree": "a2ea67534a990e1bff5e39f238607bbbe426ef1e",
+  "subsequent_changes": "Only related SSE regression expectations moved from refusal to positive controls; production code unchanged.",
+  "source_files": {
+    "Makefile": "63b4b7a0794d0345ff6319927d93bd2c5e7a8a996c80226a0fc357495d025e2f",
+    "source/x64_lift.c": "516f9514d13ddff8913146228ae0d66c6ddbb7a9539411e87ebffcb30ddb5af3",
+    "source/x64_run.c": "c22ffab8607b95ecb9df73e2306c7b2affb15f2bc737e91e4a1224db81fc8106",
+    "source/x64_lift_internal.h": "baffafc7c54fd4d22a6cb2b0b465388b7f0cfe87cb614b26109ac6755c57eebd",
+    "source/x64_cpuid.c": "bae6d1b7b4a8575c122c996ad717fc03a887fe5569408a45c369f5a110ad5694",
+    "tests/x64_system_sse_move_regression.c": "1a66924f4902dba6bb742562c5011529c610e62048bcfb0564b7fce309ff3d82"
+  }
+}

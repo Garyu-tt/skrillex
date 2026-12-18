@@ -1,0 +1,23 @@
+[
+  {
+    "argv": [
+      "cc",
+      "-O2",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/native_common_oracle.c",
+      "-o",
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/native_common_oracle"
+    ],
+    "returncode": 0,
+    "seconds": 0.23551231599958555
+  },
+  {
+    "argv": [
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/native_common_oracle"
+    ],
+    "returncode": 0,
+    "seconds": 0.05324262400063162
+  }
+]

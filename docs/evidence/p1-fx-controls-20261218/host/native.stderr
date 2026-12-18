@@ -1,0 +1,1 @@
+native_oracle: /workspace/scratch/36b210e80f6e/fx-controls-20261218/native_oracle.c:61: observe_restore: Assertion `get(out+12,2)==get(in+12,2) && get(out+20,2)==get(in+20,2)' failed.

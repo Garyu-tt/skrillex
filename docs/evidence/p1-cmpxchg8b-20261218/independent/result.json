@@ -1,0 +1,58 @@
+{
+  "schema": "p1-cmpxchg8b-independent-host-review-v1",
+  "source_commit": "bc4f213e88749d747ef051ba411a1a6c81936b76",
+  "source_tree": "f4958b4a73e73cff99f6fb5c45a2adc69b3eac65",
+  "reviewer": "/root/cx8_recovery; restored candidate authored before this session",
+  "commands": [
+    {
+      "name": "build",
+      "argv": [
+        "make",
+        "-j2",
+        "BUILD_DIR=/workspace/scratch/36b210e80f6e/skrillex-cx8/build/cx8-recovery-review-01",
+        "CFLAGS=-O0 -g",
+        "/workspace/scratch/36b210e80f6e/skrillex-cx8/build/cx8-recovery-review-01/x64-cmpxchg8b",
+        "/workspace/scratch/36b210e80f6e/skrillex-cx8/build/cx8-recovery-review-01/x64-cmpxchg8b-oracle",
+        "/workspace/scratch/36b210e80f6e/skrillex-cx8/build/cx8-recovery-review-01/x64-system-cpuid"
+      ],
+      "exit_code": 0,
+      "seconds": 1.4179506439995748,
+      "stdout_sha256": "524ada622530b9cfa363a068cfa3cd925f2ae9934e9fd98954c2b3ba0a71bdfe",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "x64-cmpxchg8b",
+      "argv": [
+        "/workspace/scratch/36b210e80f6e/skrillex-cx8/build/cx8-recovery-review-01/x64-cmpxchg8b"
+      ],
+      "exit_code": 0,
+      "seconds": 0.007633795001311228,
+      "stdout_sha256": "91f8c0d74e493dbad1a834b811ca864aab99297520c10674d0cf610f6fddc044",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "x64-cmpxchg8b-oracle",
+      "argv": [
+        "/workspace/scratch/36b210e80f6e/skrillex-cx8/build/cx8-recovery-review-01/x64-cmpxchg8b-oracle"
+      ],
+      "exit_code": 0,
+      "seconds": 0.0031692480006313417,
+      "stdout_sha256": "57cd5e03a7098309fb8266bf7cb9bcf1befa7b50b25cb6a8c81cf776aa62135b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "x64-system-cpuid",
+      "argv": [
+        "/workspace/scratch/36b210e80f6e/skrillex-cx8/build/cx8-recovery-review-01/x64-system-cpuid"
+      ],
+      "exit_code": 0,
+      "seconds": 0.011741200998585555,
+      "stdout_sha256": "4f0829a383f2b07d9a05f3426bb47a674420d06d88cb90271bb74574116ae789",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "passed": true,
+  "started_execution_host_clock": "2026-12-18T17:35:21.479397+00:00",
+  "finished_execution_host_clock": "2026-12-18T17:35:22.921438+00:00",
+  "clock_note": "Execution host UTC-labelled observations, not synchronized to the laptop/Switch clocks; do not infer physical chronology."
+}

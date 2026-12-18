@@ -1,0 +1,2 @@
+Host vendor=AuthenticAMD leaf7.ebx=f1bf07ab; common selector corpus uses FCS=FDS=0
+Native AMD64 FX: 133121 raw legacy/wide restores, all65536 FCW/all65536 FSW, allFTW/TOP, 81920 qualified pointer cases; 32768 MXCSR values/unaligned/flags; 3 successes,16 #GP,3 #PF with saved control/MXCSR unchanged PASS

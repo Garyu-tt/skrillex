@@ -1,0 +1,1 @@
+Native AMD64 CMPXCHG8B oracle: PASS (13312 cases; 13 exact encodings; upper halves, ZF-only, unaligned exact writes; 4 readonly #PF controls)

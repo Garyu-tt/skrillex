@@ -1,0 +1,2 @@
+MMX transfer status=unsupported guest instruction retired=0
+baseline: tests/x64_system_mmx_transfer_regression.c:50: execute: Assertion `status==SKR_X64_RUN_BUDGET_EXHAUSTED' failed.

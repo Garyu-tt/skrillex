@@ -1,0 +1,33 @@
+{
+  "pass": true,
+  "source_freeze": {
+    "schema": "p1-mmx-source-freeze-v1",
+    "base_commit": "11ff2789a3de2b0d5e6879904b6bf4c16d01f2fd",
+    "production_parent": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+    "patch_sha256": "60ca33fca94f38ab165e6c0b7b4c57cd771fc96087a87c8a2d138619e27380e4",
+    "files": {
+      "Makefile": "007f48d44395eb5d91144387eb02401ae3806412e1a1f16c470494406154f2e2",
+      "source/x64_lift.c": "c2ff29c526f6a37c2d1a50e7bc69706828c1d4ab6ea263df933b32827e549a99",
+      "source/x64_lift_internal.h": "72c503a8453e84e2af33bbb2a5f248e2a652d99b03b36caa2c552db8e6d20214",
+      "source/x64_run.c": "b5e25c0369f576382d888df223460dd450c08226d1466247db47dca2cd342568",
+      "tests/x64_system_mmx_transfer_regression.c": "8ecf6342c60a1cf767241f0928b5f881a42d7dcf584a6e80e697e8b469fe9319",
+      "tests/x64_paged_regression.c": "e19bcecf135435044cdd65c57a66a50c0079cfe63c7635ef05af712fdef3b872",
+      "source/x64_cpuid.c": "b1be30949578b38638f46dd0c285b97ffb61c78175560a8655528733c881876f"
+    }
+  },
+  "commands": 9,
+  "default_objects": [
+    {
+      "file": "x64_run.c",
+      "bytes": 42352,
+      "sha256": "1627add63c3c5dd60850d2aea20687459c36a73a7fae1a7fe9d537306a167308"
+    },
+    {
+      "file": "x64_lift.c",
+      "bytes": 95752,
+      "sha256": "5a8eab812a24fb6a19cc120c52419ddb26f9678b8ee0b4c2f0ad404c3094ccc9"
+    }
+  ],
+  "asan_leak_detection": false,
+  "lsan_limitation": "Original detect_leaks=1 run failed in LeakSanitizer because environment is under ptrace; original failure preserved. ASan/UBSan rerun uses exact same binary."
+}

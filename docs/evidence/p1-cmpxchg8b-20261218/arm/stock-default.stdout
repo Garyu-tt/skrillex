@@ -1,0 +1,4 @@
+{"witness":"Ubuntu 2.39-0ubuntu8.8 original loader ISA gate","mode":0,"cpuid_1_edx":"0000a170","isa_1":0,"libc_needed":1,"rejected":true}
+Original stock ISA classifier: 128 feature combinations, 384 property branches, raw/usable controls and actual CPL3 CPUID readback: PASS (mode=0)
+{"witness":"Ubuntu 2.39-0ubuntu8.8 original loader ISA gate","mode":1,"cpuid_1_edx":"0000a170","isa_1":0,"libc_needed":1,"rejected":true}
+Original stock ISA classifier: 128 feature combinations, 384 property branches, raw/usable controls and actual CPL3 CPUID readback: PASS (mode=1)

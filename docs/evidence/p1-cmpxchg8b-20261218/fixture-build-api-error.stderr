@@ -1,0 +1,6 @@
+tests/x64_cmpxchg8b_regression.c: In function ‘pair_decode_controls’:
+tests/x64_cmpxchg8b_regression.c:228:5: error: implicit declaration of function ‘usir_program_destroy’; did you mean ‘usir_program_reset’? [-Wimplicit-function-declaration]
+  228 |     usir_program_destroy(&program);
+      |     ^~~~~~~~~~~~~~~~~~~~
+      |     usir_program_reset
+make: *** [build/cx8-controls/baseline.mk:2: build/cx8-controls/baseline-cx8] Error 1

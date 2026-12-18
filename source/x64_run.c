@@ -1305,6 +1305,14 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                                       SystemCpu *cpu, SkrBlockCache *cache,
                                       SkrX64RunResult *result) {
     SkrX64SystemOpcode opcode = instruction->opcode;
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    const int mmx = opcode == SKR_X64_SYSTEM_EMMS ||
+                    opcode == SKR_X64_SYSTEM_MOVD_MMX_GPR ||
+                    opcode == SKR_X64_SYSTEM_MOVD_GPR_MMX ||
+                    opcode == SKR_X64_SYSTEM_MOVQ_MMX_REGISTER ||
+                    opcode == SKR_X64_SYSTEM_MMX_LOAD_MEMORY ||
+                    opcode == SKR_X64_SYSTEM_MMX_STORE_MEMORY;
+#endif
     const int near_jump = opcode == SKR_X64_SYSTEM_JUMP_NEAR_REGISTER ||
                           opcode == SKR_X64_SYSTEM_JUMP_NEAR_MEMORY;
     SkrX64InterruptState arch = interrupt_state(result, cpu);
@@ -1363,7 +1371,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_FST_REAL_MEMORY:
         case SKR_X64_SYSTEM_FXSAVE_MEMORY:
         case SKR_X64_SYSTEM_FXRESTORE64_MEMORY:
+        case SKR_X64_SYSTEM_FXRESTORE_MEMORY:
         case SKR_X64_SYSTEM_FXSAVE64_MEMORY:
+        case SKR_X64_SYSTEM_LDMXCSR_MEMORY:
+        case SKR_X64_SYSTEM_STMXCSR_MEMORY:
         case SKR_X64_SYSTEM_VERW_MEMORY:
         case SKR_X64_SYSTEM_FSTP_REAL_MEMORY:
         case SKR_X64_SYSTEM_MOVD_XMM_REGISTER:
@@ -1413,6 +1424,12 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MOVQ_XMM_STORE:
         case SKR_X64_SYSTEM_PMINUB_REGISTER:
         case SKR_X64_SYSTEM_PMINUB_XMM_MEMORY:
+        case SKR_X64_SYSTEM_EMMS:
+        case SKR_X64_SYSTEM_MOVD_MMX_GPR:
+        case SKR_X64_SYSTEM_MOVD_GPR_MMX:
+        case SKR_X64_SYSTEM_MOVQ_MMX_REGISTER:
+        case SKR_X64_SYSTEM_MMX_LOAD_MEMORY:
+        case SKR_X64_SYSTEM_MMX_STORE_MEMORY:
 #endif
             break;
         case SKR_X64_SYSTEM_IRETQ:
@@ -1427,8 +1444,19 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     }
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     const uint64_t fp_controls = space->paging ? space->paging->cr0_extra_flags : 0;
+    if (mmx) {
+        /* MMX uses the x87 task state and does not require CR4.OSFXSR.
+         * Architectural exception priority precedes all operand accesses. */
+        if (fp_controls & SKR_X64_CR0_EM)
+            return deliver_simd_fault(space, cpu, cache, result, 6u);
+        if (fp_controls & SKR_X64_CR0_TS)
+            return deliver_x87_fault(space, cpu, cache, result, 7u);
+        if (cpu->x87.status & 0x80u)
+            return deliver_x87_fault(space, cpu, cache, result, 16u);
+    }
     if ((opcode >= SKR_X64_SYSTEM_MOVD_XMM_REGISTER && opcode <= SKR_X64_SYSTEM_MOVQ_XMM_STORE) ||
-        opcode == SKR_X64_SYSTEM_PMINUB_REGISTER || opcode == SKR_X64_SYSTEM_PMINUB_XMM_MEMORY) {
+        opcode == SKR_X64_SYSTEM_PMINUB_REGISTER || opcode == SKR_X64_SYSTEM_PMINUB_XMM_MEMORY ||
+        opcode == SKR_X64_SYSTEM_LDMXCSR_MEMORY || opcode == SKR_X64_SYSTEM_STMXCSR_MEMORY) {
         /* #UD precedes #NM, and both precede operand translation or MMIO.
          * This diagnostic subset does not advertise complete SSE/SSE2. */
         if ((fp_controls & SKR_X64_CR0_EM) ||
@@ -1441,7 +1469,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         if ((fp_controls & (SKR_X64_CR0_MP | SKR_X64_CR0_TS)) ==
             (SKR_X64_CR0_MP | SKR_X64_CR0_TS))
             return deliver_x87_fault(space, cpu, cache, result, 7u);
-    } else if (opcode >= SKR_X64_SYSTEM_FNINIT && opcode <= SKR_X64_SYSTEM_FSTP_REAL_MEMORY &&
+    } else if (((opcode >= SKR_X64_SYSTEM_FNINIT && opcode <= SKR_X64_SYSTEM_FSTP_REAL_MEMORY) ||
+                opcode == SKR_X64_SYSTEM_FXRESTORE_MEMORY) &&
                (fp_controls & (SKR_X64_CR0_EM | SKR_X64_CR0_TS))) {
         return deliver_x87_fault(space, cpu, cache, result, 7u);
     }
@@ -1556,6 +1585,58 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             result->machine.registers[0] = (uint32_t)value;
             result->machine.registers[2] = value >> 32;
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        } else if (mmx) {
+            SkrX64X87Environment *fp = &cpu->x87;
+            const unsigned width = instruction->width;
+            const unsigned target = instruction->register_index;
+            uint64_t value = 0;
+            if (opcode == SKR_X64_SYSTEM_MOVD_MMX_GPR) {
+                value = result->machine.registers[instruction->immediate];
+                if (width == 4) value = (uint32_t)value;
+            } else if (opcode == SKR_X64_SYSTEM_MOVQ_MMX_REGISTER) {
+                value = load_qword(fp->physical_registers[instruction->immediate]);
+            } else if (opcode == SKR_X64_SYSTEM_MOVD_GPR_MMX) {
+                value = load_qword(fp->physical_registers[target]);
+                if (width == 4) value = (uint32_t)value;
+                result->machine.registers[instruction->immediate] = value;
+                if (instruction->immediate == 4) arch.rsp = value;
+            } else if (opcode == SKR_X64_SYSTEM_MMX_LOAD_MEMORY ||
+                       opcode == SKR_X64_SYSTEM_MMX_STORE_MEMORY) {
+                const int store = opcode == SKR_X64_SYSTEM_MMX_STORE_MEMORY;
+                uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+                if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
+                if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+                result->memory_address = address;
+                result->memory_width = (uint8_t)width;
+                const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
+                                              .cpl = space->cpl};
+                DataStage stage = {0};
+                AccessFault fault = {0};
+                if (!stage_data(&checked, address, width, store ? DATA_WRITE : DATA_READ,
+                                &stage, &fault))
+                    return report_access_fault(result, &fault, (uint8_t)width,
+                                               SKR_X64_RUN_MEMORY_FAULT);
+                if (store) {
+                    memcpy(stage.bytes, fp->physical_registers[target], width);
+                    write_staged_data(&stage);
+                    invalidate_all_blocks(cache, result);
+                } else {
+                    read_staged_data(&stage);
+                    for (unsigned byte = 0; byte < width; ++byte)
+                        value |= (uint64_t)stage.bytes[byte] << (8u * byte);
+                }
+            }
+            if (opcode == SKR_X64_SYSTEM_MOVD_MMX_GPR ||
+                opcode == SKR_X64_SYSTEM_MOVQ_MMX_REGISTER ||
+                opcode == SKR_X64_SYSTEM_MMX_LOAD_MEMORY) {
+                for (unsigned byte = 0; byte < 8; ++byte)
+                    fp->physical_registers[target][byte] = (uint8_t)(value >> (8u * byte));
+                fp->physical_registers[target][8] = fp->physical_registers[target][9] = 0xff;
+            }
+            /* Commit the shared MMX/x87 protocol only after successful RAM
+             * staging and access. Physical register selection ignores TOP. */
+            fp->tag = opcode == SKR_X64_SYSTEM_EMMS ? 0xffff : 0;
+            fp->status &= (uint16_t)~0x3800u;
         } else if (opcode == SKR_X64_SYSTEM_MOVD_XMM_REGISTER ||
                    opcode == SKR_X64_SYSTEM_MOVQ_XMM_GPR) {
             uint8_t value[16] = {0};
@@ -2035,17 +2116,42 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         } else if (opcode == SKR_X64_SYSTEM_FNSTSW_AX) {
             result->machine.registers[0] = (result->machine.registers[0] & ~UINT64_C(0xffff)) |
                                            cpu->x87.status;
+        } else if (opcode == SKR_X64_SYSTEM_LDMXCSR_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_STMXCSR_MEMORY) {
+            const int load = opcode == SKR_X64_SYSTEM_LDMXCSR_MEMORY;
+            const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            const AddressSpace checked = {.machine=space->machine,.paging=space->paging,.cpl=space->cpl};
+            DataStage stage = {0};
+            AccessFault fault = {0};
+            result->memory_address = address;
+            result->memory_width = 4;
+            if (!stage_data(&checked,address,4,load?DATA_READ:DATA_WRITE,&stage,&fault))
+                return report_access_fault(result,&fault,4,SKR_X64_RUN_MEMORY_FAULT);
+            if (load) {
+                /* The image's A/D aliases are visible, but neither PTEs nor
+                 * architectural state commit before reserved-bit validation. */
+                copy_staged_data(&stage,1);
+                const uint32_t next = (uint32_t)string_value(stage.bytes,4);
+                if (next & ~UINT32_C(0xffbf))
+                    return deliver_simd_fault(space,cpu,cache,result,13u);
+                skr_x64_mmu_apply_ad(&stage.updates);
+                cpu->fx.mxcsr = next;
+            } else {
+                skr_x87_legacy_write_le(stage.bytes,cpu->fx.mxcsr & UINT32_C(0xffbf),4);
+                write_staged_data(&stage);
+                invalidate_all_blocks(cache,result);
+            }
         } else if (opcode == SKR_X64_SYSTEM_FXRESTORE64_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_FXRESTORE_MEMORY ||
                    opcode == SKR_X64_SYSTEM_FXSAVE64_MEMORY) {
-            const int restore = opcode == SKR_X64_SYSTEM_FXRESTORE64_MEMORY;
+            const int restore = opcode != SKR_X64_SYSTEM_FXSAVE64_MEMORY;
+            const int legacy = opcode == SKR_X64_SYSTEM_FXRESTORE_MEMORY;
             const uint64_t addr = skr_x64_memory_address(&instruction->address, &result->machine);
             result->memory_address = addr;
             if (!(skr_x64_mmu_read_cr4(space->paging) & SKR_X64_CR4_OSFXSR))
                 return SKR_X64_RUN_UNSUPPORTED_GUEST;
-            if (addr & 15u) {
-                result->interrupt_vector = 13u;
-                return SKR_X64_RUN_INTERRUPT_FAULT;
-            }
+            if (addr & 15u)
+                return deliver_simd_fault(space,cpu,cache,result,13u);
             const AddressSpace checked = {.machine=space->machine,.paging=space->paging,.cpl=space->cpl};
             uint8_t image[SKR_X87_FX64_AREA] = {0};
             DataStage stage = {0};
@@ -2061,16 +2167,24 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                     skr_x64_mmu_overlay_ad(&stage.updates,part->source,image+part->offset,part->size);
                 }
                 SkrX87Fx64Image next;
-                if (!skr_fx64_decode(&next,image,sizeof image,mxcsr_mask)) {
-                    result->interrupt_vector=13u;
-                    return SKR_X64_RUN_INTERRUPT_FAULT;
-                }
+                if (!skr_fx64_decode(&next,image,sizeof image,mxcsr_mask))
+                    return deliver_simd_fault(space,cpu,cache,result,13u);
+                /* FXRSTOR normalizes FCW reserved bits and derives ES/B from
+                 * the restored exception masks/flags without raising #MF. */
+                next.control=(uint16_t)((next.control & 0x1f3fu) | 0x0040u);
+                next.status &= (uint16_t)~0x8080u;
+                if (next.status & ~next.control & 0x003fu) next.status |= 0x8080u;
                 skr_x64_mmu_apply_ad(&stage.updates);
                 fp->control=next.control; fp->status=next.status; fp->tag=next.tag;
                 fp->ip_offset=(uint32_t)next.ip; fp->operand_offset=(uint32_t)next.operand;
-                fp->ip_selector_opcode=(uint32_t)next.opcode<<16; fp->operand_selector=0;
-                cpu->fx.ip_high=(uint32_t)(next.ip>>32);
-                cpu->fx.operand_high=(uint32_t)(next.operand>>32);
+                fp->ip_selector_opcode=(uint32_t)next.opcode<<16;
+                fp->operand_selector=0;
+                cpu->fx.ip_high=legacy?0:(uint32_t)(next.ip>>32);
+                cpu->fx.operand_high=legacy?0:(uint32_t)(next.operand>>32);
+                if (legacy) {
+                    fp->ip_selector_opcode |= skr_x87_legacy_read_le(image+12,2);
+                    fp->operand_selector=(uint16_t)skr_x87_legacy_read_le(image+20,2);
+                }
                 cpu->fx.mxcsr=next.mxcsr;
                 memcpy(fp->physical_registers,next.st,sizeof next.st);
                 memcpy(cpu->fx.xmm,next.xmm,sizeof next.xmm);
@@ -2144,9 +2258,17 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint8_t bytes[SKR_X87_LEGACY_STATE_BYTES];
             if (save) {
                 SkrX87LegacyState legacy = {.control = cpu->x87.control, .status = cpu->x87.status,
-                    .tag = cpu->x87.tag, .ip_offset = cpu->x87.ip_offset,
+                    .ip_offset = cpu->x87.ip_offset,
                     .ip_selector_opcode = cpu->x87.ip_selector_opcode,
                     .operand_offset = cpu->x87.operand_offset, .operand_selector = cpu->x87.operand_selector};
+                /* MMX marks every slot occupied, including payloads whose
+                 * exponent is FFFF. A legacy save reconstructs the full
+                 * valid/zero/special tags from each occupied 80-bit value. */
+                for (unsigned slot = 0; slot < 8; ++slot) {
+                    const unsigned tag = ((cpu->x87.tag >> (2u * slot)) & 3u) == 3u ? 3u :
+                        skr_fx64_tag(cpu->x87.physical_registers[slot]);
+                    legacy.tag |= (uint16_t)(tag << (2u * slot));
+                }
                 memcpy(legacy.physical_registers, cpu->x87.physical_registers,
                        sizeof legacy.physical_registers);
                 if (!skr_x87_legacy_encode(bytes, sizeof bytes, &legacy)) return SKR_X64_RUN_INVALID_PC;

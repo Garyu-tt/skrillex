@@ -1,0 +1,33 @@
+{
+  "baseline": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+  "test_sha256": "79fe7c0fdb9bd9e678ec2c72a1b0697897eac1e00a164cd6574890d8e62e912e",
+  "commands": [
+    {
+      "name": "build",
+      "argv": [
+        "make",
+        "-f",
+        "Makefile",
+        "-f",
+        "/workspace/scratch/36b210e80f6e/skrillex-cx8/build/cx8-controls/baseline-final-01/baseline.mk",
+        "/workspace/scratch/36b210e80f6e/skrillex-cx8/build/cx8-controls/baseline-final-01/baseline"
+      ],
+      "exit_code": 0,
+      "expected": 0,
+      "seconds": 7.099154137000369,
+      "stdout_sha256": "0a6a6301d86c718b937a0a48fd13b4c1602a6ac3ff4d6635dd2eaddf90ed2672",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "run",
+      "argv": [
+        "/workspace/scratch/36b210e80f6e/skrillex-cx8/build/cx8-controls/baseline-final-01/baseline"
+      ],
+      "exit_code": -6,
+      "expected": -6,
+      "seconds": 0.0018089139994117431,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "665d42a549a558d6b1eebd3f8ffbed4f24f976a54504b311fb9d23caae21c9c7"
+    }
+  ]
+}

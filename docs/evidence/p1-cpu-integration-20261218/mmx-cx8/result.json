@@ -1,0 +1,106 @@
+{
+  "source_commit": "48bb9430d900c457a8ac5cc811382f15c751332e",
+  "source_tree": "1bdfbdff8bbfad0519c732e3c0c05ec3798841ee",
+  "tests": [
+    {
+      "name": "x64-system-mmx-transfer",
+      "command": [
+        "/workspace/scratch/2c4a84bc3181/integration-cpu-host/x64-system-mmx-transfer"
+      ],
+      "started_utc": "2026-12-18T17:40:53.718178+00:00",
+      "exit_code": 0,
+      "stdout_sha256": "7364e1d88c6adb352a113cdb024292176da0127c6570a470c232c203a3c3af45",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "bd6d0a958f08c30126588cb3b76747253e0d4ee5eb2dac486516d4d028a1660f"
+    },
+    {
+      "name": "x64-system-mmx-transfer-default",
+      "command": [
+        "/workspace/scratch/2c4a84bc3181/integration-cpu-host/x64-system-mmx-transfer-default"
+      ],
+      "started_utc": "2026-12-18T17:40:53.726307+00:00",
+      "exit_code": 0,
+      "stdout_sha256": "2f81356ee1d7921aa627b6bb106b021b1d93a95a0aee8589bda7f64a00823c5a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "912714286de0d1d764232061f6e3d44a27d8ea64560f3b4f79819c0659dc7418"
+    },
+    {
+      "name": "x64-pminub",
+      "command": [
+        "/workspace/scratch/2c4a84bc3181/integration-cpu-host/x64-pminub"
+      ],
+      "started_utc": "2026-12-18T17:40:53.728305+00:00",
+      "exit_code": 0,
+      "stdout_sha256": "2d336365827db9538031086dc341b5e81b910e29d630d7a7299335086faaf571",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "6a3710520a3a27eddf069ee52e9b3cae52fdd6dfe40507e83d023f58135546ff"
+    },
+    {
+      "name": "x64-pminub-default",
+      "command": [
+        "/workspace/scratch/2c4a84bc3181/integration-cpu-host/x64-pminub-default"
+      ],
+      "started_utc": "2026-12-18T17:40:53.748948+00:00",
+      "exit_code": 0,
+      "stdout_sha256": "d095848843a73664d20a87b26a882783da76ae85fa0eaf946bc72f869d8f706b",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "47b864a2d8b993d5de05a7dc6261514e637edf45c1ac85388ef66d45cfefd7e6"
+    },
+    {
+      "name": "x64-stock-isa-gate",
+      "command": [
+        "/workspace/scratch/2c4a84bc3181/integration-cpu-host/x64-stock-isa-gate"
+      ],
+      "started_utc": "2026-12-18T17:40:53.757991+00:00",
+      "exit_code": 0,
+      "stdout_sha256": "f13e5b0762de2a38a47d8cffe0efe41929cae7b05519ef23e45058a3a80e02ce",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "cdcd642e212defc11015813f6c26c5ff4077809e25f14f521750ce3fb880379c"
+    },
+    {
+      "name": "x64-stock-isa-gate-diagnostic",
+      "command": [
+        "/workspace/scratch/2c4a84bc3181/integration-cpu-host/x64-stock-isa-gate-diagnostic"
+      ],
+      "started_utc": "2026-12-18T17:40:53.761586+00:00",
+      "exit_code": 0,
+      "stdout_sha256": "899efa75351895cc5c48a6eccfeef849763282b920e1420cf68be3b63416a185",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "9c79a201967be89fe118aae844bdad9757fe5de95ea3fec5fda32c3107ee25ad"
+    },
+    {
+      "name": "x64-cmpxchg8b",
+      "command": [
+        "/workspace/scratch/2c4a84bc3181/integration-cpu-host/x64-cmpxchg8b"
+      ],
+      "started_utc": "2026-12-18T17:40:53.766296+00:00",
+      "exit_code": 0,
+      "stdout_sha256": "91f8c0d74e493dbad1a834b811ca864aab99297520c10674d0cf610f6fddc044",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "864f0e00c0ce60dddf860d3ec37a8bdae19763f0651d572f2d79b4776ec51cfc"
+    },
+    {
+      "name": "x64-paged",
+      "command": [
+        "/workspace/scratch/2c4a84bc3181/integration-cpu-host/x64-paged"
+      ],
+      "started_utc": "2026-12-18T17:40:53.778920+00:00",
+      "exit_code": 0,
+      "stdout_sha256": "7c63c623d5911049822aa9f16c469452b7b64c5de2ef7b04f0980852943e2391",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "0873fe32eefd61132138dce1cd378dc0e4e580e8eb2fc30158454fd4631fa029"
+    },
+    {
+      "name": "x64-system-cpuid",
+      "command": [
+        "/workspace/scratch/2c4a84bc3181/integration-cpu-host/x64-system-cpuid"
+      ],
+      "started_utc": "2026-12-18T17:40:53.826060+00:00",
+      "exit_code": 0,
+      "stdout_sha256": "4f0829a383f2b07d9a05f3426bb47a674420d06d88cb90271bb74574116ae789",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "607f6e6c5e45d9c3c4251686bb5d17d338ca34daff17d391d82e401c6f311292"
+    }
+  ],
+  "passed": true
+}

@@ -1,0 +1,173 @@
+[
+  {
+    "name": "run-asan-no-lsan",
+    "argv": [
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/host-final/asan"
+    ],
+    "returncode": 0,
+    "seconds": 0.05879422500038345,
+    "stdout_sha256": "7364e1d88c6adb352a113cdb024292176da0127c6570a470c232c203a3c3af45",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "object-baseline-x64_run.c",
+    "argv": [
+      "cc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/baseline/source/x64_run.c",
+      "-o",
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/host-followup/baseline-x64_run.c.o"
+    ],
+    "returncode": 0,
+    "seconds": 0.8869225329999608,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "object-candidate-x64_run.c",
+    "argv": [
+      "cc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/workspace/scratch/36b210e80f6e/skrillex-mmx-baseline/source/x64_run.c",
+      "-o",
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/host-followup/candidate-x64_run.c.o"
+    ],
+    "returncode": 0,
+    "seconds": 0.7393202959992777,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "object-baseline-x64_lift.c",
+    "argv": [
+      "cc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/baseline/source/x64_lift.c",
+      "-o",
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/host-followup/baseline-x64_lift.c.o"
+    ],
+    "returncode": 0,
+    "seconds": 1.6583653279994905,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "object-candidate-x64_lift.c",
+    "argv": [
+      "cc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/workspace/scratch/36b210e80f6e/skrillex-mmx-baseline/source/x64_lift.c",
+      "-o",
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/host-followup/candidate-x64_lift.c.o"
+    ],
+    "returncode": 0,
+    "seconds": 1.502467008000167,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "compile-lock",
+    "argv": [
+      "cc",
+      "-Itests",
+      "-Iinclude",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-Wpedantic",
+      "-D_GNU_SOURCE",
+      "-UNDEBUG",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/lock_boundary.c",
+      "source/usir.c",
+      "source/usir_opt.c",
+      "source/aarch64_emit.c",
+      "source/native_code.c",
+      "source/block_cache.c",
+      "source/x64_lift.c",
+      "source/x64_run.c",
+      "source/x64_aot.c",
+      "source/pe64_image.c",
+      "source/elf64_image.c",
+      "source/x64_interrupt.c",
+      "source/x64_lapic.c",
+      "source/x64_mmu.c",
+      "source/machine.c",
+      "source/x64_syscall.c",
+      "source/x64_cpuid.c",
+      "-o",
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/host-followup/lock-boundary"
+    ],
+    "returncode": 0,
+    "seconds": 7.407739900998422,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-lock",
+    "argv": [
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/host-followup/lock-boundary"
+    ],
+    "returncode": 0,
+    "seconds": 0.0013020679998589912,
+    "stdout_sha256": "337e40bb9dcf7667f9c2888a1f199c5e172e449626eb07ccfd2600150c7a7c3a",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "compile-frstor-native",
+    "argv": [
+      "cc",
+      "-O2",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/fnsave_tag_oracle.c",
+      "-o",
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/host-followup/frstor-native"
+    ],
+    "returncode": 0,
+    "seconds": 0.04638551700008975,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-frstor-native",
+    "argv": [
+      "/workspace/scratch/36b210e80f6e/mmx-transfer-validation/host-followup/frstor-native"
+    ],
+    "returncode": 0,
+    "seconds": 0.0011175849995197495,
+    "stdout_sha256": "3b6e14cb1294544e0fb55f5a9f40eee78cead3d87ea380ec96a6ec5cfc796c29",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

@@ -1,0 +1,17 @@
+{
+  "scope": "independent source review and rebuilt AMD64 controls; no ARM or full MMX claim",
+  "files": {
+    "source/x64_lift.c": "c2ff29c526f6a37c2d1a50e7bc69706828c1d4ab6ea263df933b32827e549a99",
+    "source/x64_run.c": "b5e25c0369f576382d888df223460dd450c08226d1466247db47dca2cd342568",
+    "source/x64_lift_internal.h": "72c503a8453e84e2af33bbb2a5f248e2a652d99b03b36caa2c552db8e6d20214",
+    "source/x64_cpuid.c": "b1be30949578b38638f46dd0c285b97ffb61c78175560a8655528733c881876f",
+    "tests/x64_system_mmx_transfer_regression.c": "8ecf6342c60a1cf767241f0928b5f881a42d7dcf584a6e80e697e8b469fe9319"
+  },
+  "artifacts": {
+    "REVIEW.md": "4be93d8554309506144202eaedff01c65d6237ad6e0483d95338f190ef6df6bb",
+    "lock-refusal.stdout": "337e40bb9dcf7667f9c2888a1f199c5e172e449626eb07ccfd2600150c7a7c3a",
+    "build.stdout": "43e1aad143997493fce3186110a5fa6cc8cb6b7040c87ce43504c3afb1488a0c",
+    "host.stdout": "02a925b857a0591d8737679469bfb78d7379f2d0608326ad5346c5a5f96aa805",
+    "frstor-native.stdout": "3b6e14cb1294544e0fb55f5a9f40eee78cead3d87ea380ec96a6ec5cfc796c29"
+  }
+}

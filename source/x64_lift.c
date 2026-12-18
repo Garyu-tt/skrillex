@@ -63,6 +63,7 @@ typedef struct DecodedInstruction {
     unsigned conditional_move;
     unsigned conditional_set;
     unsigned compare_exchange;
+    unsigned compare_exchange_pair;
     unsigned exchange;
     unsigned memory_bit_immediate;
     unsigned shift_from_cl;
@@ -364,6 +365,47 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         }
     }
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    /* NP selects MMX, whereas 66/F2/F3 select different SIMD encodings.
+     * MMX registers alias the eight physical x87 registers: REX.R and a
+     * register-form REX.B cannot extend that bank. REX.B/X still extend
+     * GPR operands and memory addressing. The prepared profile continues
+     * to reject address-size override for these memory operations. */
+    if (primary == 0x0f && !operand16 && !repeat) {
+        if (position == size) goto incomplete;
+        const unsigned mmx = code[position];
+        if (mmx == 0x77 && source_segment == SKR_X64_ADDRESS_FLAT)
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_EMMS,
+                                             .length = position + 1};
+        if (mmx == 0x6e || mmx == 0x7e || mmx == 0x6f || mmx == 0x7f) {
+            ++position;
+            if (position == size) goto incomplete;
+            const unsigned modrm = code[position++];
+            const unsigned gpr = mmx == 0x6e || mmx == 0x7e;
+            const unsigned store = mmx == 0x7e || mmx == 0x7f;
+            decoded.register_index = (modrm >> 3) & 7u;
+            decoded.width = gpr && !(rex & 8u) ? 4 : 8;
+            if ((modrm >> 6) == 3u) {
+                if (source_segment != SKR_X64_ADDRESS_FLAT) return decoded;
+                decoded.immediate = (modrm & 7u) | (gpr ? ((rex & 1u) << 3) : 0);
+                decoded.opcode = gpr ? (store ? SKR_X64_SYSTEM_MOVD_GPR_MMX :
+                                               SKR_X64_SYSTEM_MOVD_MMX_GPR) :
+                                       SKR_X64_SYSTEM_MOVQ_MMX_REGISTER;
+                if (!gpr && store) {
+                    unsigned destination = (unsigned)decoded.immediate;
+                    decoded.immediate = decoded.register_index;
+                    decoded.register_index = destination;
+                }
+            } else {
+                if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
+                                           &decoded.address)) goto incomplete;
+                decoded.source_segment = source_segment;
+                decoded.opcode = store ? SKR_X64_SYSTEM_MMX_STORE_MEMORY :
+                                         SKR_X64_SYSTEM_MMX_LOAD_MEMORY;
+            }
+            decoded.length = position;
+            return decoded;
+        }
+    }
     /* F3 selects the observed MOVQ / MOVDQU loads here, not REP. Keep
      * the admitted opcodes and MOVDQU memory form explicit before the
      * generic repeat refusal so no other opcode gains F3. */
@@ -650,7 +692,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         decoded.length=position;
         return decoded;
     }
-    if (opcode == 0xae && !operand16 && !repeat && (!rex || (rex & 8u)) &&
+    if (opcode == 0xae && !operand16 && !repeat &&
         source_segment == SKR_X64_ADDRESS_FLAT) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
@@ -661,11 +703,17 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (!rex && (modrm == 0xf0u || modrm == 0xf8u))
             return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_MFENCE, .length = position};
         const unsigned group = (modrm >> 3) & 7u;
-        if ((modrm >> 6) == 3u || (group && (group != 1u || !rex))) return decoded;
+        if ((modrm >> 6) == 3u || group > 3u) return decoded;
         if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
             goto incomplete;
-        decoded.opcode = group ? SKR_X64_SYSTEM_FXRESTORE64_MEMORY :
-                         rex ? SKR_X64_SYSTEM_FXSAVE64_MEMORY : SKR_X64_SYSTEM_FXSAVE_MEMORY;
+        /* REX.W selects the FX pointer layout; it does not widen MXCSR.
+         * REX.R does not extend an opcode group, while B/X still address RAM. */
+        decoded.opcode = group == 3u ? SKR_X64_SYSTEM_STMXCSR_MEMORY :
+                         group == 2u ? SKR_X64_SYSTEM_LDMXCSR_MEMORY :
+                         group == 1u ? ((rex & 8u) ? SKR_X64_SYSTEM_FXRESTORE64_MEMORY :
+                                                     SKR_X64_SYSTEM_FXRESTORE_MEMORY) :
+                                       ((rex & 8u) ? SKR_X64_SYSTEM_FXSAVE64_MEMORY :
+                                                     SKR_X64_SYSTEM_FXSAVE_MEMORY);
         decoded.length = position;
         return decoded;
     }
@@ -754,7 +802,7 @@ static unsigned byte_register_shift(unsigned *index, unsigned rex) {
     return 8;
 }
 
-static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instruction_pc,
+static DecodeStatus decode_regular(const uint8_t *code, size_t size, uint64_t instruction_pc,
                             int system_mode, DecodedInstruction *out) {
     /* Linux alignment NOP: one or more 66 prefixes, CS override,
      * and 0F 1F /0. Decode its length without touching the operand. */
@@ -1527,6 +1575,65 @@ complete:
     return DECODE_SUPPORTED;
 }
 
+/* A scoped fallback keeps new prefix/address-size handling out of existing
+ * opcode families. CMPXCHG8B is System Mode only. The regular decoder runs
+ * first, so supported hot instructions acquire no second prefix scan. */
+static DecodeStatus decode_compare_exchange_pair(const uint8_t *code, size_t size,
+                                                  uint64_t pc, DecodedInstruction *out) {
+    size_t position = 0;
+    unsigned rex = 0, address32 = 0, segment = SKR_X64_ADDRESS_FLAT;
+    const size_t bounded = size < X64_MAX_INSTRUCTION_BYTES ? size : X64_MAX_INSTRUCTION_BYTES;
+    while (position < bounded) {
+        const unsigned byte = code[position];
+        if ((byte & 0xf0u) == 0x40u) {
+            rex = byte;
+        } else {
+            switch (byte) {
+            case 0x67: address32 = 1; break;
+            case 0x64: segment = SKR_X64_ADDRESS_FS; break;
+            case 0x65: segment = SKR_X64_ADDRESS_GS; break;
+            case 0x26: case 0x2e: case 0x36: case 0x3e:
+                segment = SKR_X64_ADDRESS_FLAT; break;
+            case 0x66: case 0xf0: case 0xf2: case 0xf3: break;
+            default: goto opcode;
+            }
+            /* REX must directly precede the opcode; a later legacy prefix
+             * makes an earlier REX ineffective. 66 never changes m64 here. */
+            rex = 0;
+        }
+        ++position;
+    }
+opcode:
+    if (position + 3 > X64_MAX_INSTRUCTION_BYTES) return DECODE_UNSUPPORTED;
+    if (position == bounded) return DECODE_INCOMPLETE;
+    if (code[position++] != 0x0f) return DECODE_UNSUPPORTED;
+    if (position == bounded) return DECODE_INCOMPLETE;
+    if (code[position++] != 0xc7 || (rex & 8u)) return DECODE_UNSUPPORTED;
+    if (position == bounded) return DECODE_INCOMPLETE;
+    const unsigned modrm = code[position++];
+    if ((modrm & 0x38u) != 8u || (modrm >> 6) == 3u) return DECODE_UNSUPPORTED;
+    DecodedInstruction instruction = {.kind = X64_MEMORY, .width = 64, .compare_exchange_pair = 1};
+    if (!decode_memory_address(code, bounded, &position, modrm, rex, pc, 0,
+                               &instruction.memory_access))
+        return bounded == X64_MAX_INSTRUCTION_BYTES ? DECODE_UNSUPPORTED : DECODE_INCOMPLETE;
+    instruction.length = position;
+    instruction.memory_access.width = 8;
+    instruction.memory_access.is_store = 1;
+    instruction.memory_access.is_read_modify_write = 1;
+    instruction.memory_access.is_ram_only = 1;
+    instruction.memory_access.address32 = (uint8_t)address32;
+    instruction.memory_access.segment = (uint8_t)segment;
+    *out = instruction;
+    return DECODE_SUPPORTED;
+}
+
+static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t pc,
+                            int system_mode, DecodedInstruction *out) {
+    const DecodeStatus status = decode_regular(code, size, pc, system_mode, out);
+    if (status != DECODE_UNSUPPORTED || !system_mode) return status;
+    return decode_compare_exchange_pair(code, size, pc, out);
+}
+
 static UsirValue constant(UsirProgram *program, unsigned width, uint64_t value) {
     return usir_emit_value(program, USIR_OP_CONSTANT, usir_type_integer(width),
                            NULL, 0, value, 0);
@@ -1586,7 +1693,7 @@ uint64_t skr_x64_memory_address(const SkrX64MemoryAccess *access,
         const uint64_t word_index = (bit_offset >> shift) | (sign_fill << (64 - shift));
         address += word_index * access->width;
     }
-    return address;
+    return access->address32 ? (uint32_t)address : address;
 }
 
 static UsirValue emit_effective_address(UsirProgram *program,
@@ -1672,6 +1779,35 @@ static int lift_compare_exchange(UsirProgram *program, UsirValue address,
                        : set_register(program, 0, next_accumulator));
 }
 
+static int lift_compare_exchange_pair(UsirProgram *program, UsirValue address, UsirValue prior) {
+    const UsirType i64 = usir_type_integer(64);
+    const UsirValue mask = constant(program, 64, UINT32_MAX);
+    const UsirValue count = constant(program, 64, 32);
+    const UsirValue a = read_register(program, 64, 0);
+    const UsirValue d = read_register(program, 64, 2);
+    const UsirValue b = read_register(program, 64, 3);
+    const UsirValue c = read_register(program, 64, 1);
+    const UsirValue compare = binary(program, USIR_OP_IOR, 64,
+        binary(program, USIR_OP_SHL, 64, d, count), binary(program, USIR_OP_IAND, 64, a, mask));
+    const UsirValue replacement = binary(program, USIR_OP_IOR, 64,
+        binary(program, USIR_OP_SHL, 64, c, count), binary(program, USIR_OP_IAND, 64, b, mask));
+    const UsirValue matched = binary(program, USIR_OP_ICMP_EQ, 1, compare, prior);
+    const UsirValue memory_choice[] = {matched, replacement, prior};
+    const UsirValue a_choice[] = {matched, a, binary(program, USIR_OP_IAND, 64, prior, mask)};
+    const UsirValue d_choice[] = {matched, d, binary(program, USIR_OP_LSHR, 64, prior, count)};
+    const UsirValue next_a = usir_emit_value(program, USIR_OP_SELECT, i64, a_choice, 3, 0, 0);
+    const UsirValue next_d = usir_emit_value(program, USIR_OP_SELECT, i64, d_choice, 3, 0, 0);
+    const UsirValue store[] = {address, usir_emit_value(program, USIR_OP_SELECT, i64, memory_choice, 3, 0, 0)};
+    /* A mismatch still writes the checked operand, and zero-extends EAX/EDX.
+     * A match preserves all 64 bits of both. Other flags/definedness survive.
+     * Both LOCK forms use the existing serialized single-vCPU staged RAM RMW;
+     * there is no device callback or partial operand commit on a fault. */
+    return next_a && next_d && store[1] &&
+           usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK &&
+           set_register(program, 0, next_a) && set_register(program, 2, next_d) &&
+           set_flag(program, USIR_FLAG_ZERO, matched);
+}
+
 static int emit_bit_test_flags(UsirProgram *program, UsirValue bit) {
     if (!set_flag(program, USIR_FLAG_CARRY, bit)) return 0;
     static const UsirFlag undefined[] = {
@@ -1727,6 +1863,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
     /* The dispatcher projects a checked FS/GS or bit-string operand to offset zero. */
     UsirValue address = access->segment == SKR_X64_ADDRESS_FLAT && !access->is_bit_string
                             ? emit_effective_address(program, access, 64) : constant(program, 64, 0);
+    if (access->address32 && access->segment == SKR_X64_ADDRESS_FLAT)
+        address = binary(program, USIR_OP_IAND, 64, address, constant(program, 64, UINT32_MAX));
     if (!address) return 0;
     UsirValue prior = 0;
     if (!access->is_store || access->is_read_modify_write) {
@@ -1738,6 +1876,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         if (instruction->compare_exchange)
             return lift_compare_exchange(program, address, prior, width, instruction->source,
                                          instruction->source_shift);
+        if (instruction->compare_exchange_pair)
+            return lift_compare_exchange_pair(program, address, prior);
         if (access->is_bit_string || instruction->memory_bit_immediate)
             return lift_bit_test(program, address, prior, instruction);
         if (access->load_register_width) return lift_extend_move(program, instruction, prior);
