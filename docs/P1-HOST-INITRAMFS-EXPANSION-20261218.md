@@ -27,7 +27,9 @@ and the complete stream end. A second parse of the final boot buffer must have
 the same ordered archive lengths and SHA256 hashes as the decoded input.
 
 The default input and output limits are each 128 MiB; neither can exceed
-512 MiB. Output growth is bounded during decompression. Source identity and
+512 MiB. These are byte caps, not a total Python RSS bound. Prepare artifacts
+on a Linux/WSL build host with Python 3.11 or newer, not inside the constrained
+Switch RAM host. Output growth is bounded during decompression. Source identity and
 SHA256 are checked again after preparation. A nonblocking initial open allows
 FIFO/device refusal before a read; the tool never waits for a FIFO writer.
 Existing output directories/files are not overwritten. The manifest is written

@@ -1,0 +1,36 @@
+{
+  "schema": "p1-independent-stock-initramfs-review-v1",
+  "reviewer": "/root/skrillex_recovery",
+  "source_before_sha256": "ff634f7b19c44f64fc7d09f0a2f40aaf3ebef91fd42db0a8658fc4438bf2d773",
+  "source_after_sha256": "cc83f60162d97ff0361facc62ea48931fca0c09ef95a7d8030b18a909a37eba5",
+  "result": "PASS after FIFO refusal fix",
+  "reviewed": [
+    "CPIO field extents and four-byte alignment",
+    "newc zero checksum and crc-format unsigned byte sum",
+    "TRAILER!!! identities/order and hardlink tuple metadata preserved byte-for-byte",
+    "bounded gzip output and CRC/ISIZE verification",
+    "input expected hash and before/after fd identity/hash checks",
+    "exclusive new output directory/files plus saved output hash before manifest",
+    "strict subset refuses unsupported compression and trailerless archives"
+  ],
+  "independent_execution": [
+    "FIFO without writer: old source timed out after 1 second, no output created",
+    "same FIFO: corrected source returns2 with regular-file refusal in under2s, no output created"
+  ],
+  "scope_limits": [
+    "Existing author suite not redundantly rerun",
+    "No physical RAM admission or guest execution by this review",
+    "Input/output byte limits do not represent a total host RSS bound"
+  ],
+  "primary_format_source": "https://www.kernel.org/doc/html/latest/driver-api/early-userspace/buffer-format.html",
+  "receipts": {
+    "fifo-negative.json": {
+      "bytes": 621,
+      "sha256": "ac25e891b7f4205a1483e228bd532c6ebef3bcb5376e745b4519f0208fbd26dd"
+    },
+    "fifo-corrected.json": {
+      "bytes": 689,
+      "sha256": "4cf06781f892f4c037cc1000354216a2cc7628f673482edc306fcf7b0b18b844"
+    }
+  }
+}

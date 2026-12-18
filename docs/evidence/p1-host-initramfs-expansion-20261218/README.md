@@ -27,7 +27,7 @@ content hashes and inode/size/time checks per preparation.
    16:37 UTC. The actual original image again produces the identical expanded
    buffer. `raw/v2/source-pins.json` binds the current tool and fixture source.
 
-`MANIFEST.json` seals 17 raw artifacts. Each qualification lists exact argv,
+`MANIFEST.json` seals 19 raw artifacts, including the independent source review. Each qualification lists exact argv,
 exit code, timestamps and stdout/stderr byte counts and hashes. The local
 existing packaging suite additionally passed 31 tests; that observation is
 distinct from the eight saved VM controls. The new fixture is included in the
