@@ -541,6 +541,32 @@ static void per_queue_interrupt_suppression(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
 }
 
+/* Validate the entire status descriptor chain before invoking feedback,
+ * including descriptors after the first complete event. */
+static void status_trailing_descriptor_validation(void) {
+    for (unsigned writable = 0; writable < 2; ++writable) {
+        Fixture f; init(&f); start(&f);
+        const uint8_t wire[] = {0x11, 0, 2, 0, 0xff, 0xff, 0xff, 0xff};
+        memcpy(f.ram + DATA0, wire, sizeof wire);
+        descriptor(&f, 1, 0, RAM_BASE + DATA0, 8, 1, 1);
+        descriptor(&f, 1, 1, RAM_BASE + DATA1, 1, writable ? 2 : 0, 0);
+        offer(&f, 1, 1, 0);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        assert(skr_virtio_mmio_poll(&f.transport) == (writable ? 0 : 1));
+        if (writable) {
+            assert(!memcmp(before, f.ram, sizeof before));
+            assert(used(&f, 1) == 0 && f.feedback_calls == 0 && f.input.status_events == 0);
+            assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 2);
+        } else {
+            assert(used(&f, 1) == 1 && f.feedback_calls == 1 && f.feedback_accepted == 1);
+            assert(f.feedback.type == 0x11 && f.feedback.code == 2 && f.feedback.value == -1);
+            assert(f.input.status_events == 1 && read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+            assert(!memcmp(before + DATA0, f.ram + DATA0, sizeof before - DATA0));
+            assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
+        }
+    }
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -552,6 +578,7 @@ int main(void) {
     reset_and_reconfigure();
     reset_after_feedback_fault();
     per_queue_interrupt_suppression();
+    status_trailing_descriptor_validation();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
