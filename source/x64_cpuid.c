@@ -2,6 +2,12 @@
 
 #include "skrillex/x64_cpuid.h"
 
+#if defined(SKR_DIAGNOSTIC_PROBE_AMD64_V1) && \
+    (!defined(SKR_DIAGNOSTIC_TRACK_OS_XMM) || !defined(SKR_DIAGNOSTIC_X87_SOFTFLOAT) || \
+     !defined(SKR_DIAGNOSTIC_SSE_SOFTFLOAT) || !defined(SKR_DIAGNOSTIC_SSE_UNMASKED))
+#error "The isolated AMD64-v1 probe requires both numerical backends and SSE traps"
+#endif
+
 SkrX64CpuidResult skr_x64_cpuid(const SkrX64MmuConfig *paging,
                                  uint32_t leaf, uint32_t subleaf) {
     SkrX64CpuidResult result = {0};
@@ -22,7 +28,11 @@ SkrX64CpuidResult skr_x64_cpuid(const SkrX64MmuConfig *paging,
         result.edx = (UINT32_C(1) << 4) | (UINT32_C(1) << 5) | (UINT32_C(1) << 6) |
                      (UINT32_C(1) << 8) | (UINT32_C(1) << 13) | (UINT32_C(1) << 15);
         /* TSC, MSR, PAE, CX8 (CMPXCHG8B), PGE, CMOV. CX16 remains absent. */
-#if defined(SKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87) && defined(SKR_DIAGNOSTIC_TRACK_OS_XMM)
+#if defined(SKR_DIAGNOSTIC_PROBE_AMD64_V1)
+        /* Fault-finding experiment only, not a feature-completeness claim.
+         * Its runner prints an explicit warning. Never enable by default. */
+        result.edx |= UINT32_C(0x07800001); /* FPU/MMX/FXSR/SSE/SSE2. */
+#elif defined(SKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87) && defined(SKR_DIAGNOSTIC_TRACK_OS_XMM)
         /* Isolated boot experiment only. Do not ship this CPUID override. */
         result.edx |= UINT32_C(1);
 #endif

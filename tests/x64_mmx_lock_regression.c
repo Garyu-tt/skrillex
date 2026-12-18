@@ -76,10 +76,35 @@ static void lock_guest_matrix(SkrX64RunMode mode) {
             lock_guest_one(mode,op,memory,0,0,7,1,memory?2u:0u,1);
         }
     }
-    /* No new instruction, feature bit or general prefix grammar is admitted. */
-    const uint8_t other[][6]={{0xf0,0x66,0x0f,0xef,0xc0},{0xf0,0xf3,0x0f,0x6f,0x00},
+    /* Qualified SSE2/scalar moves now decode illegal LOCK into their own #UD
+     * path. They must not acquire MMX tag or pending-#MF side effects. */
+    const struct { uint8_t code[5]; SkrX64SystemOpcode opcode; } simd[]={
+        {{0xf0,0x66,0x0f,0xef,0xc0},SKR_X64_SYSTEM_SSE_INTEGER_LOCK_UD},
+        {{0xf0,0x66,0x0f,0xef,0x00},SKR_X64_SYSTEM_SSE_INTEGER_LOCK_UD},
+        {{0xf0,0xf3,0x0f,0x10,0xc0},SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD},
+        {{0xf0,0xf2,0x0f,0x11,0x00},SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD},
+        {{0xf0,0x66,0x0f,0x10,0x00},SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD}};
+    for(unsigned form=0;form<sizeof simd/sizeof simd[0];++form)
+    for(unsigned controls=0;controls<8;++controls){
+        Fixture f;init(&f);install_fault_gates(&f);SkrX64SystemState s=initial();
+        s.registers[0]=DATA_VA;s.x87.control=0x37e;s.x87.status=0x8081;pte(&f,DATA_VA,0);
+        if(controls&1)f.paging.cr0_extra_flags|=SKR_X64_CR0_EM;
+        if(controls&2)f.paging.cr0_extra_flags|=SKR_X64_CR0_TS;
+        if(controls&4)f.paging.cr4&=~SKR_X64_CR4_OSFXSR;
+        const SkrX64SystemState before=s;
+        const SkrX64SystemInstruction decoded=skr_x64_decode_system(simd[form].code,5,s.rip);
+        assert(decoded.opcode==simd[form].opcode&&decoded.length==5&&!decoded.incomplete&&!decoded.invalid_mmx_lock);
+        SkrX64RunResult r;assert(run(&f,&s,simd[form].code,5,1,mode,&r)==SKR_X64_RUN_HALTED);
+        assert(r.exception_entries==1&&r.interrupt_vector==6&&r.instructions==1);
+        assert(!memcmp(&s.x87,&before.x87,sizeof s.x87)&&!memcmp(&s.fx,&before.fx,sizeof s.fx));
+        for(unsigned reg=0;reg<16;++reg)if(reg!=4)assert(s.registers[reg]==before.registers[reg]);
+        assert(s.cr2==before.cr2&&!f.mmio_calls&&!r.mmio_accesses&&!leaf(&f,DATA_VA));
+        assert(lock_word(f.stack+(size_t)(s.registers[4]-STACK_VA))==before.rip);++lock_guest_cases;
+    }
+    /* MOVDQU and the remaining unqualified MMX prefix forms stay refused. */
+    const uint8_t other[][6]={{0xf0,0xf3,0x0f,0x6f,0x00},
         {0xf0,0x67,0x0f,0x6f,0xc7},{0xf0,0xf0,0x0f,0x77},{0xf0,0x0f,0x0b}};
-    const size_t lengths[]={5,5,5,4,3};
+    const size_t lengths[]={5,5,4,3};
     for(unsigned i=0;i<sizeof lengths/sizeof lengths[0];++i)
         assert(skr_x64_decode_system(other[i],lengths[i],CODE_VA).opcode==SKR_X64_SYSTEM_NONE);
     for(unsigned form=0;form<2;++form){

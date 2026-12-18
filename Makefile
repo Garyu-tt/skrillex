@@ -26,7 +26,7 @@ SWITCH_LIBNX ?= $(DEVKITPRO)/libnx
 SWITCH_FLAGS = -D__SWITCH__ -DSKR_ENABLE_TRANSLATION -march=armv8-a+crc+crypto \
 	-mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -fdata-sections
 
-HEADERS = $(wildcard include/skrillex/*.h) source/x64_mmu_internal.h source/x64_lift_internal.h source/x64_mmx_alu.h source/x64_x87_values.h
+HEADERS = $(wildcard include/skrillex/*.h) source/x64_mmu_internal.h source/x64_lift_internal.h source/x64_mmx_alu.h source/x64_sse_integer.h source/x64_x87_values.h source/x64_x87_arithmetic.h source/x64_x87_register.h
 CORE = source/usir.c source/x86_lift.c
 OPTIMIZER = source/usir_opt.c
 EMITTER = source/aarch64_emit.c
@@ -1498,6 +1498,8 @@ include tools/build/x86_sse_unmasked.mk
 # Optional ext80 backend; does not advertise an x87 guest profile.
 include tools/build/x87_softfloat.mk
 include tools/build/x87_environment.mk
+include tools/build/x86_sse_moves.mk
+include tools/build/x86_sse_integer.mk
 # Original MMX shift/multiply and combined masked-SSE dispatch qualification.
 $(BUILD_DIR)/x64-mmx-shift-multiply: tests/x64_mmx_shift_multiply_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h tests/fixtures/mmx_imm8_cases.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"

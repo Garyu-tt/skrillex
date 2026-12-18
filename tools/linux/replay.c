@@ -206,6 +206,10 @@ static int host_service(void *context, int may_wait) {
 #endif
 
 int main(int argc, char **argv) {
+#ifdef SKR_DIAGNOSTIC_PROBE_AMD64_V1
+    fputs("SKRILLEX_EXPERIMENTAL_AMD64_V1: unqualified CPUID probe; "
+          "uncovered instructions may stop execution; not a release profile\n", stderr);
+#endif
 #ifdef SKR_LD16_HOST_MEASURE
     /* Dedicated hosted reference measurement. The call ceiling and
      * maximum slice size set an independent, finite upper bound. */

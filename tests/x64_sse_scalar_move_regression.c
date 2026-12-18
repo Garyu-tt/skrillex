@@ -1,0 +1,172 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+#define main existing_sse_fixture_main
+#include "x64_system_sse_move_regression.c"
+#undef main
+
+static const uint8_t mandatory[]={0xf3,0xf2,0x66};
+static const unsigned widths[]={4,8,16};
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+static unsigned long cases;
+static size_t move_register(uint8_t *code,unsigned kind,unsigned direction,unsigned dest,unsigned src,unsigned wide) {
+    const unsigned reg=direction?src:dest,rm=direction?dest:src;
+    code[0]=mandatory[kind];code[1]=(uint8_t)(0x40|(wide?8u:0u)|((reg>>3)<<2)|(rm>>3));
+    code[2]=0x0f;code[3]=(uint8_t)(0x10+direction);code[4]=(uint8_t)(0xc0|((reg&7)<<3)|(rm&7));return 5;
+}
+static void check_unrelated(const SkrX64SystemState *s,const SkrX64SystemState *before,unsigned dest,unsigned store) {
+    assert(!memcmp(&s->x87,&before->x87,sizeof s->x87));
+    assert(s->fx.mxcsr==before->fx.mxcsr&&s->fx.ip_high==before->fx.ip_high&&s->fx.operand_high==before->fx.operand_high);
+    assert(s->rflags==before->rflags&&!memcmp(s->registers,before->registers,sizeof s->registers));
+    for(unsigned r=0;r<16;++r)if(store||r!=dest)assert(!memcmp(s->fx.xmm[r],before->fx.xmm[r],16));
+}
+static void registers(SkrX64RunMode mode) {
+    for(unsigned kind=0;kind<3;++kind)for(unsigned direction=0;direction<2;++direction)
+    for(unsigned dest=0;dest<16;++dest)for(unsigned src=0;src<16;++src)for(unsigned wide=0;wide<2;++wide){
+        Fixture f;init(&f);SkrX64SystemState s=initial();s.fx.mxcsr=0x3f;s.x87.control=0x37e;s.x87.status=0x8081;
+        const SkrX64SystemState before=s;uint8_t code[15],expected[16];
+        const size_t n=move_register(code,kind,direction,dest,src,wide);
+        memcpy(expected,before.fx.xmm[dest],16);memcpy(expected,before.fx.xmm[src],widths[kind]);
+        SkrX64RunResult r;assert(run(&f,&s,code,n,0,mode,&r)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(r.instructions==1&&s.rip==before.rip+n&&!memcmp(s.fx.xmm[dest],expected,16));
+        check_unrelated(&s,&before,dest,0);assert(!r.memory_width&&!r.mmio_accesses);++cases;
+    }
+}
+static void displacement(uint8_t *code,size_t *n,uint64_t d) {
+    for(unsigned i=0;i<4;++i)code[(*n)++]=(uint8_t)(d>>(8*i));
+}
+static size_t memory_code(uint8_t *code,SkrX64SystemState *s,unsigned kind,unsigned store,unsigned reg,unsigned form,unsigned wide,uint64_t address) {
+    size_t n=0;code[n++]=mandatory[kind];
+    if(form==2||form==4)code[n++]=0x67;
+    if(form==3||form==4){code[n++]=form==3?0x64:0x65;
+        if(form==3)s->segment_bases.fs=0x1000;else s->segment_bases.gs=0x1000;
+        address-=0x1000;}
+    code[n++]=(uint8_t)(0x40|(wide?8u:0u)|((reg>>3)<<2)|(form==5?3u:0u));
+    code[n++]=0x0f;code[n++]=(uint8_t)(0x10+store);
+    if(form==1){code[n++]=(uint8_t)(((reg&7)<<3)|5);displacement(code,&n,address-(s->rip+n+4));}
+    else if(form==5){code[n++]=(uint8_t)(0x44|((reg&7)<<3));code[n++]=0x8c;code[n++]=4;s->registers[12]=address-36;s->registers[9]=8;}
+    else {code[n++]=(uint8_t)(((reg&7)<<3)|2);s->registers[2]=address;
+        if(form==2||form==4)s->registers[2]|=UINT64_C(0x9265000000000000);}
+    return n;
+}
+static void memory_values(SkrX64RunMode mode) {
+    const unsigned offsets[]={1,15,PAGE-16};
+    for(unsigned kind=0;kind<3;++kind)for(unsigned store=0;store<2;++store)
+    for(unsigned reg=0;reg<16;++reg)for(unsigned form=0;form<6;++form)for(unsigned wide=0;wide<2;++wide){
+        Fixture f;init(&f);SkrX64SystemState s=initial();s.fx.mxcsr=0x3f;s.x87.status=0x8081;
+        const unsigned at=offsets[(reg+form)%3];uint8_t code[15],expected[16]={0},data[sizeof f.data];
+        const size_t n=memory_code(code,&s,kind,store,reg,form,wide,DATA_VA+at);
+        const SkrX64SystemState before=s;memcpy(data,f.data,sizeof data);
+        if(store)memcpy(data+at,s.fx.xmm[reg],widths[kind]);else memcpy(expected,data+at,widths[kind]);
+        SkrX64RunResult r;assert(run(&f,&s,code,n,0,mode,&r)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(r.instructions==1&&s.rip==before.rip+n&&r.memory_address==DATA_VA+at&&r.memory_width==widths[kind]);
+        if(!store)assert(!memcmp(s.fx.xmm[reg],expected,16));
+        assert(!memcmp(data,f.data,sizeof data));check_unrelated(&s,&before,reg,store);++cases;
+    }
+    for(unsigned kind=0;kind<3;++kind){
+        Fixture f;init(&f);SkrX64SystemState s=initial();
+        const uint64_t mapping=(TABLE_PA+3*PAGE)|PTE_P|PTE_W|PTE_U;
+        pte(&f,DATA_VA,mapping);s.registers[2]=DATA_VA+table_offset(3,DATA_VA)-3*PAGE;
+        const uint8_t code[]={mandatory[kind],0x0f,0x10,0x02};SkrX64RunResult r;
+        assert(run(&f,&s,code,sizeof code,0,mode,&r)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        const uint64_t value=get64(s.fx.xmm[0]);
+        assert(value==(widths[kind]==4?(uint32_t)(mapping|PTE_A):(mapping|PTE_A)));++cases;
+    }
+}
+static void faults(SkrX64RunMode mode) {
+    for(unsigned kind=0;kind<3;++kind)for(unsigned store=0;store<2;++store)
+    for(unsigned fault=0;fault<4;++fault){
+        Fixture f;init(&f);SkrX64SystemState s=initial();uint8_t code[15];
+        const size_t n=memory_code(code,&s,kind,store,8,4,1,DATA_VA+PAGE-2);
+        if(fault==0)pte(&f,DATA_VA+PAGE,0);
+        if(fault==1)pte(&f,DATA_VA+PAGE,leaf(&f,DATA_VA+PAGE)&~PTE_U);
+        if(fault==2)pte(&f,DATA_VA+PAGE,MMIO_PA|PTE_P|PTE_W|PTE_U|PTE_NX);
+        if(fault==3)pte(&f,DATA_VA+PAGE,UINT64_C(0x670000000)|PTE_P|PTE_W|PTE_U|PTE_NX);
+        const SkrX64SystemState before=s;uint8_t data[sizeof f.data];memcpy(data,f.data,sizeof data);SkrX64RunResult r;
+        assert(run(&f,&s,code,n,0,mode,&r)==(fault<2?SKR_X64_RUN_INTERRUPT_FAULT:SKR_X64_RUN_MEMORY_FAULT));
+        unchanged(&s,&before);assert(!memcmp(data,f.data,sizeof data)&&!r.instructions);
+        assert(!(leaf(&f,DATA_VA)&(PTE_A|PTE_D))&&!(leaf(&f,DATA_VA+PAGE)&(PTE_A|PTE_D))&&!f.mmio_calls);++cases;
+    }
+    for(unsigned kind=0;kind<3;++kind)for(unsigned store=0;store<2;++store)
+    for(unsigned control=0;control<8;++control)for(unsigned locked=0;locked<2;++locked){
+        Fixture f;init(&f);install_fault_gates(&f);SkrX64SystemState s=initial();
+        s.registers[2]=UINT64_C(0x800000000000);s.x87.status=0x8081;s.fx.mxcsr=0x3f;
+        if(control&1)f.paging.cr0_extra_flags|=SKR_X64_CR0_EM;
+        if(control&2)f.paging.cr0_extra_flags|=SKR_X64_CR0_TS;
+        if(control&4)f.paging.cr4&=~SKR_X64_CR4_OSFXSR;
+        uint8_t code[6]={mandatory[kind],0xf0,0x0f,(uint8_t)(0x10+store),0x02};
+        const uint8_t *p=code;size_t n=5;if(!locked){code[1]=0x0f;code[2]=(uint8_t)(0x10+store);code[3]=0x02;n=4;}
+        const SkrX64SystemState before=s;SkrX64RunResult r;
+        const unsigned vector=locked||(control&5)?6:(control&2)?7:13;
+        assert(run(&f,&s,p,n,1,mode,&r)==SKR_X64_RUN_HALTED&&r.interrupt_vector==vector&&r.exception_entries==1);
+        assert(!memcmp(&s.x87,&before.x87,sizeof s.x87)&&!memcmp(&s.fx,&before.fx,sizeof s.fx));
+        assert(!f.mmio_calls&&s.cr2==before.cr2&&!(leaf(&f,DATA_VA)&(PTE_A|PTE_D)));++cases;
+    }
+    const uint8_t complete[]={0xf3,0x67,0x64,0x4f,0x0f,0x10,0x84,0x8c,0x12,0x34,0x56,0x78};
+    for(size_t n=1;n<sizeof complete;++n)for(unsigned nx=0;nx<2;++nx){
+        Fixture f;init(&f);SkrX64SystemState s=initial();s.rip=CODE_VA+PAGE-n;
+        assert(skr_x64_decode_system(complete,n,s.rip).incomplete);
+        pte(&f,CODE_VA+PAGE,nx?leaf(&f,CODE_VA+PAGE)|PTE_NX:0);
+        const SkrX64SystemState before=s;SkrX64RunResult r;
+        assert(run(&f,&s,complete,sizeof complete,0,mode,&r)==SKR_X64_RUN_INTERRUPT_FAULT);
+        unchanged(&s,&before);assert(!r.instructions&&s.cr2==CODE_VA+PAGE);++cases;
+    }
+}
+
+#if defined(__x86_64__) && !defined(_WIN32)
+#include <sys/mman.h>
+#include <unistd.h>
+static void native_oracle(void) {
+    const size_t page=(size_t)sysconf(_SC_PAGESIZE);
+    uint8_t *code=mmap(NULL,page,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    uint8_t *data=mmap(NULL,2*page,PROT_READ|PROT_WRITE,MAP_PRIVATE|MAP_ANONYMOUS,-1,0);
+    assert(code!=MAP_FAILED&&data!=MAP_FAILED&&!mprotect(data+page,page,PROT_NONE));
+    _Alignas(16) uint8_t input[512],output[512],saved[512];
+    __asm__ volatile("fxsave64 %0":"=m"(input)::"memory");
+    for(unsigned i=0;i<256;++i)input[160+i]=(uint8_t)(i*13+3);
+    const unsigned registers[]={0,8,15};unsigned count=0;
+    for(unsigned kind=0;kind<3;++kind)for(unsigned direction=0;direction<2;++direction)
+    for(unsigned dest=0;dest<3;++dest)for(unsigned src=0;src<3;++src)
+    for(unsigned wide=0;wide<2;++wide)for(unsigned memory=0;memory<2;++memory){
+        /* Disjoint saved/input/output objects; only RCX names the data page.
+         * Saved host XMM/x87/MXCSR is restored before returning to C. */
+        assert(!mprotect(code,page,PROT_READ|PROT_WRITE));
+        const uint8_t prologue[]={0x48,0x0f,0xae,0x02,0x48,0x0f,0xae,0x0f};
+        memcpy(code,prologue,sizeof prologue);size_t n=sizeof prologue;
+        if(memory){code[n++]=mandatory[kind];code[n++]=(uint8_t)(0x40|(wide?8u:0u)|((registers[dest]>>3)<<2));
+            code[n++]=0x0f;code[n++]=(uint8_t)(0x10+direction);code[n++]=(uint8_t)(((registers[dest]&7)<<3)|1);}
+        else n+=move_register(code+n,kind,direction,registers[dest],registers[src],wide);
+        const uint8_t epilogue[]={0x48,0x0f,0xae,0x06,0x48,0x0f,0xae,0x0a,0xc3};memcpy(code+n,epilogue,sizeof epilogue);
+        assert(!mprotect(code,page,PROT_READ|PROT_EXEC));
+        uint8_t *operand=data+(src==0?1:src==1?15:page-widths[kind]);memset(data,0xa5,page);
+        uint8_t expected[256],expected_data[16];memcpy(expected,input+160,256);memcpy(expected_data,operand,widths[kind]);
+        if(memory&&direction)memcpy(expected_data,input+160+16*registers[dest],widths[kind]);
+        else if(memory){memset(expected+16*registers[dest],0,16);memcpy(expected+16*registers[dest],operand,widths[kind]);}
+        else memcpy(expected+16*registers[dest],input+160+16*registers[src],widths[kind]);
+        /* Unmasked sticky SIMD flags must remain inert for bit moves. */
+        input[24]=0x3f;input[25]=0;input[26]=input[27]=0;
+        void (*fn)(void*,void*,void*,void*);_Static_assert(sizeof fn==sizeof code,"function pointer width");memcpy(&fn,&code,sizeof fn);
+        fn(input,output,saved,operand);
+        assert(!memcmp(output+160,expected,256)&&!memcmp(operand,expected_data,widths[kind]));
+        assert(output[24]==0x3f&&!output[25]&&!output[26]&&!output[27]);++count;
+    }
+    assert(!munmap(code,page)&&!munmap(data,2*page));
+    printf("Legacy scalar/packed moves native AMD64 PASS cases=%u; merge/zero/width/direction/REX/MXCSR\n",count);
+}
+#endif
+static void all_cases(SkrX64RunMode mode){cases=0;registers(mode);memory_values(mode);faults(mode);}
+#endif
+int main(void) {
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+#if defined(__x86_64__) && !defined(_WIN32)
+    native_oracle();
+#endif
+    all_cases(SKR_X64_RUN_REFERENCE);printf("Legacy scalar/packed moves USIR PASS cases=%lu\n",cases);
+    if(skr_native_code_capability()!=SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE){
+        all_cases(SKR_X64_RUN_NATIVE);printf("Legacy scalar/packed moves AArch64 PASS cases=%lu\n",cases);}
+#else
+    for(unsigned k=0;k<3;++k)for(unsigned d=0;d<2;++d){
+        const uint8_t code[]={mandatory[k],0x0f,(uint8_t)(0x10+d),0xc1};
+        assert(skr_x64_decode_system(code,sizeof code,CODE_VA).opcode==SKR_X64_SYSTEM_NONE);assert(widths[k]<=16);}
+    puts("Legacy scalar/packed moves default profile unchanged");
+#endif
+    return 0;
+}

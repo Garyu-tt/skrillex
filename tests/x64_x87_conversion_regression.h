@@ -33,7 +33,7 @@ static void conversion_sample(Sha256 *hash, const ArithmeticForm *form, Test80 v
     assert(s.x87.operand_offset == before.registers[2] && !s.fx.operand_high && s.x87.operand_selector == before.ds);
     const uint64_t memory = get64(f.data + PAGE - 1);
 #if defined(__x86_64__)
-    hardware_compare(form, &before, &s, bits, memory);
+    hardware_compare(form, &before, &s, bits, memory, 0, 0);
 #endif
     const unsigned blocked = (s.x87.status & ~cw & (load ? 1u : 0x1fu)) != 0;
     const uint64_t ad = load ? PTE_A : blocked ? 0 : PTE_A | PTE_D;

@@ -18,7 +18,8 @@ typedef enum {
     SKR_X87_MULTIPLY,
     SKR_X87_DIVIDE,
     SKR_X87_SQRT,
-    SKR_X87_ROUND_TO_INT
+    SKR_X87_ROUND_TO_INT,
+    SKR_X87_SCALE
 } SkrX87Operation;
 
 typedef enum {
@@ -52,6 +53,20 @@ typedef struct {
     uint8_t exceptions;
 } SkrX87CompareResult;
 
+typedef struct {
+    SkrX87Ext80 significand;
+    SkrX87Ext80 exponent;
+    uint8_t exceptions;
+} SkrX87ExtractResult;
+
+typedef struct {
+    SkrX87Ext80 value;
+    uint8_t exceptions;
+    uint8_t quotient_mod8;
+    uint8_t partial;
+    uint8_t condition_codes_valid;
+} SkrX87RemainderResult;
+
 /* Per-call numerical evaluation only: no CPU state, host floating point,
  * allocation, globals or TLS. CW[5:0] are the actual exception masks;
  * CW[9:8] select 24/53/64 significand bits and CW[11:10] select rounding.
@@ -71,6 +86,7 @@ typedef struct {
  * architectural results. Load/compare/store instruction rules differ.
  *
  * Binary operations evaluate a OP b. SQRT and ROUND_TO_INT read only a.
+ * SCALE evaluates a * 2^trunc(b) with ext80 precision, independent of PC.
  * ROUND_TO_INT and conversions ignore precision control except its reserved
  * encoding. Conversions use the low format-width bits, zero-extend returned
  * narrow bit patterns, and always report inexact rounding. Use RC=11 for
@@ -91,6 +107,16 @@ SkrX87FloatStatus skr_x87_ext80_from_bits(SkrX87Format format, uint64_t bits,
     uint16_t control_word, SkrX87Ext80Result *result);
 SkrX87FloatStatus skr_x87_ext80_to_bits(SkrX87Format format, SkrX87Ext80 value,
     uint16_t control_word, SkrX87BitsResult *result);
+
+/* FXTRACT values before the caller decides stack writes/push and #MF. */
+SkrX87FloatStatus skr_x87_ext80_extract(SkrX87Ext80 value,
+    uint16_t control_word, SkrX87ExtractResult *result);
+
+/* One bounded FPREM/FPREM1 reduction. nearest=1 uses nearest-even quotient;
+ * nearest=0 truncates. Partial reductions remove 32..63 exponent bits and
+ * do not yet define quotient_mod8. No host floating point or unbounded loop. */
+SkrX87FloatStatus skr_x87_ext80_remainder(SkrX87Ext80 dividend, SkrX87Ext80 divisor,
+    uint16_t control_word, unsigned nearest, SkrX87RemainderResult *result);
 
 #ifdef __cplusplus
 }

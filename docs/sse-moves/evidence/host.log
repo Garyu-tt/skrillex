@@ -1,0 +1,2 @@
+Legacy scalar/packed moves native AMD64 PASS cases=216; merge/zero/width/direction/REX/MXCSR
+Legacy scalar/packed moves USIR PASS cases=4369

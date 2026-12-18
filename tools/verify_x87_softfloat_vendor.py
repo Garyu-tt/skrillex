@@ -47,9 +47,9 @@ def main() -> None:
         require(path.is_file() or path.is_dir(), f"special file {path}")
         if path.is_file():
             found.add(str(path.relative_to(root / "ext80-upstream")))
-    require(found == expected and len(expected) == 28, (found - expected, expected - found))
+    require(found == expected and len(expected) == 30, (found - expected, expected - found))
     subprocess.run([sys.executable, str(repository / "tools/verify_softfloat_vendor.py")], check=True)
-    print("Pinned Bochs ext80 extension: 28 byte-identical files + 42 shared files PASS")
+    print("Pinned Bochs ext80 extension: 30 byte-identical files + 42 shared files PASS")
 
 
 if __name__ == "__main__":

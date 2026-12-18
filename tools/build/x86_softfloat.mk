@@ -5,6 +5,12 @@ AR ?= ar
 CROSS_AR ?= aarch64-linux-gnu-ar
 SOFTFLOAT_ROOT = third_party/bochs-softfloat3e/upstream
 SOFTFLOAT_SOURCES = $(wildcard $(SOFTFLOAT_ROOT)/*.cc $(SOFTFLOAT_ROOT)/8086-SSE/*.cc) source/x86_softfloat.cc
+SOFTFLOAT_SOURCES += $(wildcard third_party/bochs-softfloat3e/sse-upstream/*.cc)
+SOFTFLOAT_SHARED_EXT_SOURCES = third_party/bochs-softfloat3e/ext80-upstream/s_roundToI32.cc \
+	third_party/bochs-softfloat3e/ext80-upstream/s_roundToI64.cc \
+	third_party/bochs-softfloat3e/ext80-upstream/8086-SSE/s_commonNaNToF32UI.cc \
+	third_party/bochs-softfloat3e/ext80-upstream/8086-SSE/s_commonNaNToF64UI.cc
+SOFTFLOAT_SOURCES += $(SOFTFLOAT_SHARED_EXT_SOURCES)
 SOFTFLOAT_HEADERS = $(wildcard $(SOFTFLOAT_ROOT)/include/*.h) source/x86_softfloat_config/config.h include/skrillex/x86_softfloat.h
 SOFTFLOAT_FLAGS = -std=c++17 -Wall -Wextra -Werror -Wpedantic \
 	-fno-exceptions -fno-rtti -ffreestanding -fno-threadsafe-statics \

@@ -911,8 +911,16 @@ opcode:
         ((primary == 0xdb && (group == 0u || group == 2u || group == 3u)) ||
          (primary == 0xdf && (group == 0u || group == 2u || group == 3u || group == 5u || group == 7u)) ||
          ((primary == 0xd9 || primary == 0xdd) && (group == 2u || group == 3u)));
+    const unsigned register_operation = (modrm >> 6) == 3u &&
+        ((primary == 0xd9 && ((modrm >= 0xe8u && modrm <= 0xeeu) || modrm == 0xe5u ||
+                              modrm == 0xf6u || modrm == 0xf7u || modrm == 0xd0u ||
+                              group < 2u || modrm == 0xe0u || modrm == 0xe1u)) ||
+         (primary == 0xdd && (group == 0u || group == 2u || group == 3u)) ||
+         ((primary == 0xda || primary == 0xdb) && group < 4u));
+    const unsigned transform = primary == 0xd9u &&
+        (modrm == 0xf4u || modrm == 0xfdu || modrm == 0xf5u || modrm == 0xf8u);
     if ((modrm >> 6) == 3u) {
-        const int valid = primary == 0xd8 ||
+        const int valid = register_operation || transform || primary == 0xd8 ||
             (primary == 0xdc && group != 2u && group != 3u) ||
             (primary == 0xde && (group != 2u && group != 3u)) ||
             (primary == 0xde && modrm == 0xd9) ||
@@ -933,7 +941,9 @@ opcode:
         decoded.source_segment = segment;
     }
     decoded.opcode = locked ? SKR_X64_SYSTEM_X87_ARITHMETIC_LOCK_UD :
-                    conversion ? SKR_X64_SYSTEM_X87_CONVERSION : SKR_X64_SYSTEM_X87_ARITHMETIC;
+                    conversion ? SKR_X64_SYSTEM_X87_CONVERSION :
+                    register_operation ? SKR_X64_SYSTEM_X87_REGISTER :
+                    transform ? SKR_X64_SYSTEM_X87_TRANSFORM : SKR_X64_SYSTEM_X87_ARITHMETIC;
     decoded.immediate = ((primary & 7u) << 8) | modrm;
     decoded.length = position;
     return decoded;
@@ -1021,6 +1031,151 @@ incomplete:
 }
 #endif
 
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+static int sse_integer_binary_opcode(unsigned op) {
+    return mmx_binary_opcode(op) || op == 0x6c || op == 0x6d || op == 0xd4 || op == 0xfb ||
+           op == 0xe4 || op == 0xf4 || op == 0xe0 || op == 0xe3 ||
+           op == 0xda || op == 0xde || op == 0xea || op == 0xee || op == 0xf6;
+}
+
+/* SSE2 packed integers share lane arithmetic with MMX, but use XMM state and
+ * SIMD control gates. Keep their mandatory 66 separate from MMX aliases. */
+static SkrX64SystemInstruction decode_sse_integer(const uint8_t *code, size_t size,
+                                                 uint64_t pc) {
+    SkrX64SystemInstruction decoded = {0};
+    const size_t bounded = size < X64_MAX_INSTRUCTION_BYTES ? size : X64_MAX_INSTRUCTION_BYTES;
+    size_t position = 0;
+    unsigned rex = 0, operand66 = 0, address32 = 0, locked = 0;
+    SkrX64AddressSegment segment = SKR_X64_ADDRESS_FLAT;
+    while (position < bounded) {
+        const unsigned byte = code[position];
+        if ((byte & 0xf0u) == 0x40u) rex = byte;
+        else {
+            switch (byte) {
+            case 0x66: operand66 = 1; break;
+            case 0xf2: case 0xf3: return decoded;
+            case 0xf0: locked = 1; break;
+            case 0x67: address32 = 1; break;
+            case 0x64: segment = SKR_X64_ADDRESS_FS; break;
+            case 0x65: segment = SKR_X64_ADDRESS_GS; break;
+            case 0x26: case 0x2e: case 0x36: case 0x3e:
+                segment = SKR_X64_ADDRESS_FLAT; break;
+            default: goto opcode;
+            }
+            rex = 0;
+        }
+        ++position;
+    }
+opcode:
+    if (!operand66 || position + 3 > X64_MAX_INSTRUCTION_BYTES) return decoded;
+    if (position == bounded) goto incomplete;
+    if (code[position++] != 0x0f) return decoded;
+    if (position == bounded) goto incomplete;
+    unsigned operation = code[position++];
+    const int immediate_shift = operation >= 0x71 && operation <= 0x73;
+    if (!immediate_shift && !sse_integer_binary_opcode(operation)) return decoded;
+    if (position == bounded) goto incomplete;
+    const unsigned modrm = code[position++];
+    decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+    decoded.width = 16;
+    if (immediate_shift) {
+        const unsigned group = (modrm >> 3) & 7u;
+        if ((modrm >> 6) != 3u) return decoded;
+        if (operation == 0x73 && (group == 3u || group == 7u)) operation = group == 3u ? 0x100 : 0x101;
+        else {
+            if ((group != 2u && group != 4u && group != 6u) || (operation == 0x73 && group == 4u)) return decoded;
+            operation = (group == 2u ? 0xd0 : group == 4u ? 0xe0 : 0xf0) | (operation & 3u);
+        }
+        if (position == bounded) goto incomplete;
+        decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
+        decoded.immediate = code[position++];
+        decoded.opcode = SKR_X64_SYSTEM_SSE_INTEGER_SHIFT_IMMEDIATE;
+    } else if ((modrm >> 6) == 3u) {
+        decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+        decoded.opcode = SKR_X64_SYSTEM_SSE_INTEGER_REGISTER;
+    } else {
+        if (!decode_memory_address(code, bounded, &position, modrm, rex, pc, 0,
+                                   &decoded.address)) goto incomplete;
+        decoded.address.address32 = (uint8_t)address32;
+        decoded.address.width = 16;
+        decoded.source_segment = segment;
+        decoded.opcode = SKR_X64_SYSTEM_SSE_INTEGER_MEMORY;
+    }
+    decoded.immediate |= (uint64_t)operation << 8;
+    if (locked) decoded.opcode = SKR_X64_SYSTEM_SSE_INTEGER_LOCK_UD;
+    decoded.length = position;
+    return decoded;
+incomplete:
+    decoded = (SkrX64SystemInstruction){0};
+    decoded.incomplete = bounded < X64_MAX_INSTRUCTION_BYTES;
+    return decoded;
+}
+
+/* Legacy MOVSS/MOVSD/MOVUPD are bit transfers, independent of SoftFloat.
+ * One mandatory-prefix kind selects the width; REX.W is ignored. */
+static SkrX64SystemInstruction decode_sse_move(const uint8_t *code, size_t size,
+                                               uint64_t pc) {
+    SkrX64SystemInstruction decoded = {0};
+    const size_t bounded = size < X64_MAX_INSTRUCTION_BYTES ? size : X64_MAX_INSTRUCTION_BYTES;
+    size_t position = 0;
+    unsigned rex = 0, address32 = 0, mandatory = 0, locked = 0;
+    SkrX64AddressSegment segment = SKR_X64_ADDRESS_FLAT;
+    while (position < bounded) {
+        const unsigned byte = code[position];
+        if ((byte & 0xf0u) == 0x40u) rex = byte;
+        else {
+            switch (byte) {
+            case 0x66: case 0xf2: case 0xf3:
+                if (mandatory && mandatory != byte) return decoded;
+                mandatory = byte; break;
+            case 0xf0: locked = 1; break;
+            case 0x67: address32 = 1; break;
+            case 0x64: segment = SKR_X64_ADDRESS_FS; break;
+            case 0x65: segment = SKR_X64_ADDRESS_GS; break;
+            case 0x26: case 0x2e: case 0x36: case 0x3e:
+                segment = SKR_X64_ADDRESS_FLAT; break;
+            default: goto opcode;
+            }
+            rex = 0; /* A later legacy prefix makes preceding REX ineffective. */
+        }
+        ++position;
+    }
+opcode:
+    if (!mandatory || position + 3 > X64_MAX_INSTRUCTION_BYTES) return decoded;
+    if (position == bounded) goto incomplete;
+    if (code[position++] != 0x0f) return decoded;
+    if (position == bounded) goto incomplete;
+    const unsigned operation = code[position++];
+    if (operation != 0x10 && operation != 0x11) return decoded;
+    if (position == bounded) goto incomplete;
+    const unsigned modrm = code[position++];
+    decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+    decoded.width = mandatory == 0x66 ? 16 : mandatory == 0xf2 ? 8 : 4;
+    if ((modrm >> 6) == 3u) {
+        decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+        if (operation == 0x11) {
+            const unsigned source = decoded.register_index;
+            decoded.register_index = (unsigned)decoded.immediate;
+            decoded.immediate = source;
+        }
+        decoded.opcode = SKR_X64_SYSTEM_SSE_MOVE_REGISTER;
+    } else {
+        if (!decode_memory_address(code, bounded, &position, modrm, rex, pc, 0,
+                                   &decoded.address)) goto incomplete;
+        decoded.address.address32 = (uint8_t)address32;
+        decoded.source_segment = segment;
+        decoded.opcode = operation == 0x11 ? SKR_X64_SYSTEM_SSE_MOVE_STORE : SKR_X64_SYSTEM_SSE_MOVE_LOAD;
+    }
+    if (locked) decoded.opcode = SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD;
+    decoded.length = position;
+    return decoded;
+incomplete:
+    decoded = (SkrX64SystemInstruction){0};
+    decoded.incomplete = bounded < X64_MAX_INSTRUCTION_BYTES;
+    return decoded;
+}
+#endif
+
 #ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
 /* The arithmetic prefix scan is isolated from every existing opcode family.
  * One mandatory-prefix kind is qualified (repeating that kind is harmless).
@@ -1058,13 +1213,45 @@ opcode:
     if (position == bounded) goto incomplete;
     if (code[position++] != 0x0f) return decoded;
     if (position == bounded) goto incomplete;
-    unsigned operation;
-    switch (code[position++]) {
+    unsigned operation, conversion = 0, packed_conversion = 0;
+    const unsigned arithmetic_opcode = code[position++];
+    switch (arithmetic_opcode) {
     case 0x58: operation = SKR_X86_FLOAT_ADD; break;
     case 0x5c: operation = SKR_X86_FLOAT_SUBTRACT; break;
     case 0x59: operation = SKR_X86_FLOAT_MULTIPLY; break;
     case 0x5e: operation = SKR_X86_FLOAT_DIVIDE; break;
     case 0x51: operation = SKR_X86_FLOAT_SQRT; break;
+    case 0x5d: operation = SKR_X86_FLOAT_MINIMUM; break;
+    case 0x5f: operation = SKR_X86_FLOAT_MAXIMUM; break;
+    case 0xc2: operation = SKR_X86_FLOAT_CMP_EQ; break;
+    case 0x2e: case 0x2f:
+        if (mandatory == 0xf2 || mandatory == 0xf3) return decoded;
+        operation = arithmetic_opcode == 0x2e ? SKR_X86_FLOAT_UCOMI : SKR_X86_FLOAT_COMI;
+        break;
+    case 0x2a: case 0x2c: case 0x2d:
+        if (mandatory != 0xf2 && mandatory != 0xf3) return decoded;
+        conversion = 1;
+        operation = (arithmetic_opcode == 0x2a ? 0u : arithmetic_opcode == 0x2d ? 4u : 8u) +
+            (mandatory == 0xf2 ? 2u : 0u) + ((rex >> 3) & 1u);
+        break;
+    case 0x5a:
+        conversion = 1;
+        packed_conversion = mandatory == 0 || mandatory == 0x66;
+        operation = mandatory == 0 || mandatory == 0xf3 ?
+            SKR_X86_CONVERT_F32_F64 : SKR_X86_CONVERT_F64_F32;
+        break;
+    case 0x5b:
+        if (mandatory == 0xf2) return decoded;
+        conversion = packed_conversion = 1;
+        operation = mandatory == 0 ? SKR_X86_CONVERT_I32_F32 :
+            mandatory == 0x66 ? SKR_X86_CONVERT_F32_I32 : SKR_X86_CONVERT_TRUNC_F32_I32;
+        break;
+    case 0xe6:
+        if (!mandatory) return decoded;
+        conversion = packed_conversion = 1;
+        operation = mandatory == 0xf3 ? SKR_X86_CONVERT_I32_F64 :
+            mandatory == 0xf2 ? SKR_X86_CONVERT_F64_I32 : SKR_X86_CONVERT_TRUNC_F64_I32;
+        break;
     default: return decoded;
     }
     if (position == bounded) goto incomplete;
@@ -1072,17 +1259,35 @@ opcode:
     decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
     decoded.width = mandatory == 0x66 || mandatory == 0xf2 ? 8 : 4;
     decoded.repeat = mandatory == 0xf3 ? 1 : mandatory == 0xf2 ? 2 : 0;
-    decoded.immediate = (uint64_t)operation << 8;
+    if (!conversion && (operation == SKR_X86_FLOAT_COMI || operation == SKR_X86_FLOAT_UCOMI))
+        decoded.repeat = decoded.width == 4 ? 1 : 2;
+    if (packed_conversion) {
+        decoded.width = operation == SKR_X86_CONVERT_F64_I32 ||
+            operation == SKR_X86_CONVERT_TRUNC_F64_I32 || operation == SKR_X86_CONVERT_F64_F32 ? 8 : 4;
+        decoded.repeat = operation == SKR_X86_CONVERT_I32_F64 || operation == SKR_X86_CONVERT_F32_F64 ? 8 : 4;
+    } else if (conversion) {
+        decoded.repeat = arithmetic_opcode == 0x2a ? decoded.width :
+            arithmetic_opcode == 0x5a ? (decoded.width == 4 ? 8 : 4) : rex & 8u ? 8 : 4;
+        if (arithmetic_opcode == 0x2a) decoded.width = rex & 8u ? 8 : 4;
+    }
+    /* Bit 7 identifies vector conversions; the low nibble remains the source register. */
+    decoded.immediate = ((uint64_t)operation << 8) | (packed_conversion ? 0x80u : 0u);
     if ((modrm >> 6) == 3u) {
         decoded.immediate |= (modrm & 7u) | ((rex & 1u) << 3);
-        decoded.opcode = SKR_X64_SYSTEM_SSE_FLOAT_REGISTER;
+        decoded.opcode = conversion ? SKR_X64_SYSTEM_SSE_CONVERT_REGISTER : SKR_X64_SYSTEM_SSE_FLOAT_REGISTER;
     } else {
-        if (!decode_memory_address(code, bounded, &position, modrm, rex, pc, 0,
+        if (!decode_memory_address(code, bounded, &position, modrm, rex, pc, arithmetic_opcode == 0xc2,
                                    &decoded.address)) goto incomplete;
         decoded.address.address32 = (uint8_t)address32;
         decoded.address.width = decoded.repeat ? decoded.width : 16;
+        if (packed_conversion)
+            decoded.address.width = decoded.width == 4 && decoded.repeat == 8 ? 8 : 16;
         decoded.source_segment = segment;
-        decoded.opcode = SKR_X64_SYSTEM_SSE_FLOAT_MEMORY;
+        decoded.opcode = conversion ? SKR_X64_SYSTEM_SSE_CONVERT_MEMORY : SKR_X64_SYSTEM_SSE_FLOAT_MEMORY;
+    }
+    if (arithmetic_opcode == 0xc2) {
+        if (position == bounded) goto incomplete;
+        decoded.immediate += (uint64_t)(code[position++] & 7u) << 8;
     }
     if (locked) decoded.opcode = SKR_X64_SYSTEM_SSE_FLOAT_LOCK_UD;
     decoded.length = position;
@@ -1106,6 +1311,10 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     SkrX64SystemInstruction decoded = decode_system_regular(code, size, pc);
     if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
     decoded = decode_mmx_prefixes(code, size, pc);
+    if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
+    decoded = decode_sse_move(code, size, pc);
+    if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
+    decoded = decode_sse_integer(code, size, pc);
     if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
 #ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
     return decode_sse_float(code, size, pc);

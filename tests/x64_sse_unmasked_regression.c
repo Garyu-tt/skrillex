@@ -11,7 +11,7 @@
 #include <ucontext.h>
 #endif
 
-typedef struct { uint8_t bytes[16]; uint32_t mxcsr; unsigned trapped; } Expected;
+typedef struct { uint8_t bytes[16]; uint32_t mxcsr; unsigned trapped; uint64_t flags, gpr; } Expected;
 static unsigned cases;
 static uint64_t word(const uint8_t *p, unsigned n) {
     uint64_t v=0; for(unsigned i=0;i<n;++i)v|=(uint64_t)p[i]<<(8u*i); return v;
@@ -51,6 +51,8 @@ static void trap(int signal,siginfo_t *info,void *context) {
     (void)info;ucontext_t *u=context;
     if(signal!=SIGFPE||u->uc_mcontext.gregs[REG_TRAPNO]!=19)_Exit(3);
     observed.mxcsr=u->uc_mcontext.fpregs->mxcsr;
+    observed.flags=(uint64_t)u->uc_mcontext.gregs[REG_EFL]&0x8d5u;
+    observed.gpr=(uint64_t)u->uc_mcontext.gregs[REG_RAX];
     const uint8_t *p=(const uint8_t *)&u->uc_mcontext.fpregs->_xmm[0];
     for(unsigned i=0;i<16;++i)observed.bytes[i]=p[i];
     observed.trapped=1;caught=1;siglongjmp(jump,1);
@@ -224,7 +226,10 @@ static void retry(SkrX64RunMode mode) {
     assert(word(s.fx.xmm[0],4)==0x7f800000u&&s.fx.mxcsr==0x1f84u);
     puts("SSE #XM handler mask/IRETQ/retry PASS");
 }
-int main(int argc,char **argv) {
+#ifndef SSE_UNMASKED_MAIN
+#define SSE_UNMASKED_MAIN main
+#endif
+int SSE_UNMASKED_MAIN(int argc,char **argv) {
     uint32_t empty[8];sha256((const uint8_t *)"",0,empty);assert(empty[0]==0xe3b0c442u&&empty[7]==0x7852b855u);
     const char *digest=argc==2&&strlen(argv[1])==64?argv[1]:NULL;
 #if defined(__x86_64__)

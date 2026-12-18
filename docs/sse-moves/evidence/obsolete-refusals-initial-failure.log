@@ -1,0 +1,2 @@
+SSE refusal case 90 status=guest interrupt or segment fault bytes=660f1100
+x64-system-sse-move: tests/x64_system_sse_move_regression.c:2731: verify_refusals: Assertion `status == SKR_X64_RUN_UNSUPPORTED_GUEST' failed.

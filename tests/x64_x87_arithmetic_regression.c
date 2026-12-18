@@ -53,12 +53,15 @@ static uint16_t control_word(unsigned index, unsigned mask) {
 typedef struct { _Alignas(16) uint8_t bytes[512]; } NativeFx;
 typedef struct { uint8_t bytes[28]; } NativeEnv;
 static void hardware_compare(const ArithmeticForm *form, const SkrX64SystemState *before,
-    const SkrX64SystemState *after, uint64_t bits, uint64_t expected_memory) {
+    const SkrX64SystemState *after, uint64_t bits, uint64_t expected_memory,
+    unsigned repeat_remainder, unsigned status_mask_override) {
     NativeFx saved = {{0}}, input = {{0}}, output = {{0}};
     NativeEnv environment = {{0}};
     uint64_t memory = bits;
     uint64_t native_flags = before->rflags << 8;
     uint8_t native_overflow = 0;
+    uint16_t loop_status = 0;
+    unsigned remaining = 2048;
     assert(!(before->rflags & 0x800u));
     put64(input.bytes, before->x87.control | ((uint64_t)before->x87.status << 16));
     put64(input.bytes + 24, before->fx.mxcsr);
@@ -72,22 +75,27 @@ static void hardware_compare(const ArithmeticForm *form, const SkrX64SystemState
      * output precedes FNSTENV, and complete host state is restored last.
      * Every native memory opcode in the independent list addresses [RDX]. */
 #define X87_CASE(p, m, w, c) case (p * 256u + m): \
-    __asm__ volatile("fxsave64 %[saved]; fxrstor64 %[input]; testb %%al,%%al; sahf; .byte " #p "," #m \
-        "; seto %[overflow]; lahf; fxsave64 %[output]; fnstenv %[environment]; fxrstor64 %[saved]" \
+    __asm__ volatile("fxsave64 %[saved]; fxrstor64 %[input]; testb %%al,%%al; sahf; 1: .byte " #p "," #m \
+        "; seto %[overflow]; lahf; cmpl $0,%[repeat]; je 2f; fnstsw %[loop]; testw $0x400,%[loop]; jz 2f; " \
+        "subl $1,%[remaining]; jnz 1b; 2: fxsave64 %[output]; fnstenv %[environment]; fxrstor64 %[saved]" \
         : [saved] "+m"(saved), [output] "+m"(output), [environment] "+m"(environment), [memory] "+m"(memory) \
-          , [flags] "+a"(native_flags), [overflow] "=m"(native_overflow) \
-        : [input] "m"(input), [pointer] "d"(&memory) \
+          , [flags] "+a"(native_flags), [overflow] "=m"(native_overflow), [loop] "+m"(loop_status), [remaining] "+m"(remaining) \
+        : [input] "m"(input), [pointer] "d"(&memory), [repeat] "m"(repeat_remainder) \
         : "st", "st(1)", "st(2)", "st(3)", "st(4)", "st(5)", "st(6)", "st(7)", "memory", "cc"); break;
     switch ((unsigned)form->primary * 256u + form->modrm) {
 #include "x64_x87_arithmetic_opcodes.h"
 #include "x64_x87_conversion_opcodes.h"
+#include "x64_x87_register_opcodes.h"
+#include "x64_x87_transform_opcodes.h"
     default: assert(0);
     }
 #undef X87_CASE
     const unsigned status = (unsigned)skr_x87_legacy_read_le(output.bytes + 2, 2);
     const unsigned tag = (unsigned)skr_x87_legacy_read_le(environment.bytes + 8, 2);
     /* C0/C2/C3 are undefined for arithmetic and a blocked comparison. */
-    const unsigned status_mask = form->compare == 2 || (form->compare && !(after->x87.status & 0x80u)) ? 0xffffu : 0xbaffu;
+    assert(remaining != 0);
+    const unsigned status_mask = status_mask_override ? status_mask_override :
+        form->compare == 2 || (form->compare && !(after->x87.status & 0x80u)) ? 0xffffu : 0xbaffu;
     int bad = ((status ^ after->x87.status) & status_mask) != 0 || tag != after->x87.tag;
     const unsigned next_top = (status >> 11) & 7u;
     for (unsigned i = 0; i < 8; ++i)
@@ -107,10 +115,10 @@ static void hardware_compare(const ArithmeticForm *form, const SkrX64SystemState
     assert(memory == expected_memory && !memcmp(output.bytes + 160, before->fx.xmm, sizeof before->fx.xmm));
     assert(skr_x87_legacy_read_le(output.bytes + 24, 4) == before->fx.mxcsr);
     const uint64_t flags = ((native_flags >> 8) & 0xd5u) | ((uint64_t)native_overflow << 11);
-    if ((after->rflags & 0x8d5u) != flags) fprintf(stderr,
+    if (!repeat_remainder && (after->rflags & 0x8d5u) != flags) fprintf(stderr,
         "flags mismatch opcode=%02x %02x cw=%04x native=%04" PRIx64 " guest=%04" PRIx64 " sw=%04x tag=%04x case=%lu\n",
         form->primary, form->modrm, before->x87.control, flags, after->rflags & 0x8d5u, status, tag, cases);
-    assert((after->rflags & 0x8d5u) == flags);
+    assert(repeat_remainder || (after->rflags & 0x8d5u) == flags);
     ++native_cases;
 }
 #endif
@@ -158,7 +166,7 @@ static void sample(Sha256 *hash, const ArithmeticForm *form, unsigned a, unsigne
     assert((leaf(&f, DATA_VA) & (PTE_A | PTE_D)) == (form->width ? PTE_A : 0));
     assert((leaf(&f, DATA_VA + PAGE) & (PTE_A | PTE_D)) == (form->width > 3 ? PTE_A : 0));
 #if defined(__x86_64__)
-    hardware_compare(form, &before, &s, bits, bits);
+    hardware_compare(form, &before, &s, bits, bits, 0, 0);
 #endif
     hash_number(hash, (unsigned)code[0] * 256 + code[1], 2); hash_number(hash, cw, 2);
     hash_number(hash, before.x87.status, 2); hash_number(hash, before.x87.tag, 2);
@@ -202,6 +210,8 @@ static void corpus(SkrX64RunMode mode, char output[65]) {
 }
 #include "x64_x87_arithmetic_controls.h"
 #include "x64_x87_conversion_regression.h"
+#include "x64_x87_register_regression.h"
+#include "x64_x87_transform_regression.h"
 #endif
 
 int main(int argc, char **argv) {
@@ -213,16 +223,26 @@ int main(int argc, char **argv) {
     char first[65]; corpus(SKR_X64_RUN_REFERENCE, first);
     arithmetic_controls(SKR_X64_RUN_REFERENCE);
     char conversion_first[65]; conversion_corpus(SKR_X64_RUN_REFERENCE, conversion_first);
+    char register_first[65]; register_corpus(SKR_X64_RUN_REFERENCE, register_first);
+    char transform_first[65]; transform_corpus(SKR_X64_RUN_REFERENCE, transform_first);
 #if defined(__aarch64__)
     char second[65]; corpus(SKR_X64_RUN_NATIVE, second); assert(!strcmp(first, second));
     arithmetic_controls(SKR_X64_RUN_NATIVE);
     char conversion_second[65]; conversion_corpus(SKR_X64_RUN_NATIVE, conversion_second);
     assert(!strcmp(conversion_first, conversion_second));
+    char register_second[65]; register_corpus(SKR_X64_RUN_NATIVE, register_second);
+    assert(!strcmp(register_first, register_second));
+    char transform_second[65]; transform_corpus(SKR_X64_RUN_NATIVE, transform_second);
+    assert(!strcmp(transform_first, transform_second));
 #endif
     if (argc > 1) assert(!strcmp(first, argv[1]));
     if (argc > 2) assert(!strcmp(conversion_first, argv[2]));
+    if (argc > 3) assert(!strcmp(register_first, argv[3]));
+    if (argc > 4) assert(!strcmp(transform_first, argv[4]));
     printf("x87 arithmetic: %lu guest cases, %lu native oracle, %lu controls, sha256=%s FPU=clear\n", cases, native_cases, controls, first);
     printf("x87 conversions: sha256=%s FPU=clear\n", conversion_first);
+    printf("x87 registers: sha256=%s FPU=clear\n", register_first);
+    printf("x87 transforms: sha256=%s FPU=clear\n", transform_first);
 #else
     (void)argc; (void)argv;
     for (unsigned i = 0; i < sizeof forms / sizeof forms[0]; ++i) {
@@ -240,6 +260,12 @@ int main(int argc, char **argv) {
     };
     for (unsigned i = 0; i < sizeof integer_forms / sizeof integer_forms[0]; ++i)
         assert(skr_x64_decode_system(integer_forms[i], 2, 0).opcode == SKR_X64_SYSTEM_NONE);
+    const uint8_t new_register_forms[][2] = {
+        {0xd9,0xe5},{0xdd,0xc0},{0xd9,0xf6},{0xd9,0xf7},
+        {0xd9,0xe9},{0xda,0xc1},{0xdb,0xc1},{0xd9,0xf4},{0xd9,0xfd},{0xd9,0xf5},{0xd9,0xf8}
+    };
+    for (unsigned i = 0; i < sizeof new_register_forms / sizeof new_register_forms[0]; ++i)
+        assert(skr_x64_decode_system(new_register_forms[i], 2, 0).opcode == SKR_X64_SYSTEM_NONE);
     puts("x87 arithmetic default profile: new opcodes refused, FPU=clear");
 #endif
     return 0;

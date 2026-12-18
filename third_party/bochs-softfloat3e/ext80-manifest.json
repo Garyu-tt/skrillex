@@ -61,6 +61,13 @@
       "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_div.cc"
     },
     {
+      "path": "extF80_extract.cc",
+      "size": 4357,
+      "sha256": "9b7546b5585691eb7f082c34775cd5f5ca91cec0cd1f615248c1e982cb2e3e9c",
+      "git_blob": "e944f8e311555941fd633e13c65d30d5e1b3387f",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_extract.cc"
+    },
+    {
       "path": "extF80_mul.cc",
       "size": 6181,
       "sha256": "7f77f647d09f4171c659f1392f582a23ccaa8a00a7a639b8fa95f5b8712a847b",
@@ -73,6 +80,13 @@
       "sha256": "cd6bcfbd11c56bfffea6cf2c3d7cee5f9fbccd7b99b8abae9af5e95aabd96efc",
       "git_blob": "ab0585eb94491a5a1d79158663d3880504cb1088",
       "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_roundToInt.cc"
+    },
+    {
+      "path": "extF80_scale.cc",
+      "size": 6108,
+      "sha256": "2a8cf2234cc50f61e644b070e89d737e5bc6c8124a271714cd30d7523a03451c",
+      "git_blob": "4d8ce3c997a95ac9c0502f1afe8cd8eba2724820",
+      "url": "https://raw.githubusercontent.com/bochs-emu/Bochs/0fa85971024ed751d9660a3c9fdc56df07e6984b/bochs/cpu/softfloat3e/extF80_scale.cc"
     },
     {
       "path": "extF80_sqrt.cc",
