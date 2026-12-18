@@ -408,7 +408,77 @@ static void check_wrapped_batch_fault_repair(void) {
     assert(calls == SIZE && !interrupt && !fixture.mmio_calls);
 }
 
+/* A fault in the last segment must prevent the entire chain from reaching
+ * the device, even after an earlier chain already wrote guest RAM. */
+static SkrVirtioSplitDisposition write_batch_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    unsigned *calls = context;
+    ++*calls;
+    if (count == 1) {
+        assert(segments[0].device_writable && segments[0].length == 1);
+        segments[0].writable[0] = 0xa1;
+        *used_length = 1;
+    } else {
+        assert(count == 3 && !segments[0].device_writable &&
+               segments[0].length == 2 && segments[0].readable);
+        assert(segments[1].device_writable && segments[1].length == 1 &&
+               segments[2].device_writable && segments[2].length == 1);
+        segments[1].writable[0] = segments[0].readable[0];
+        segments[2].writable[0] = segments[0].readable[1];
+        *used_length = 2;
+    }
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_late_segment_fault_after_write(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int irq = 0;
+    fixture.input[0] = 0xb2;
+    fixture.input[1] = 0xc3;
+    descriptor(&fixture, 0, OUTPUT_ADDRESS, 1, WRITE, 0);
+    descriptor(&fixture, 1, INPUT_ADDRESS, 2, NEXT, 2);
+    descriptor(&fixture, 2, OUTPUT_ADDRESS + 3, 1, WRITE | NEXT, 3);
+    descriptor(&fixture, 3, DEVICE_ADDRESS, 1, WRITE, 0);
+    offer(&fixture, 0);
+    offer(&fixture, 1);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && fixture.queue.completed == 1);
+    assert(fixture.output[0] == 0xa1 && get(fixture.used + 4, 4) == 0 &&
+           get(fixture.used + 8, 4) == 1);
+    uint8_t before[sizeof fixture.used], output_before[sizeof fixture.output];
+    memcpy(before, fixture.used, sizeof before);
+    memcpy(output_before, fixture.output, sizeof output_before);
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        irq = 1;
+        assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(calls == 1 && !irq && !fixture.mmio_calls &&
+               fixture.queue.completed == 1);
+        assert(!memcmp(before, fixture.used, sizeof before));
+        assert(!memcmp(output_before, fixture.output, sizeof output_before));
+    }
+    descriptor(&fixture, 3, OUTPUT_ADDRESS + 7, 1, WRITE, 0);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    output_before[3] = 0xb2;
+    output_before[7] = 0xc3;
+    assert(!memcmp(output_before, fixture.output, sizeof output_before));
+    put(before + 2, 2, 2);
+    put(before + 12, 4, 1);
+    put(before + 16, 4, 2);
+    assert(!memcmp(before, fixture.used, sizeof before));
+    assert(calls == 2 && irq && fixture.queue.completed == 2);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_late_segment_fault_after_write();
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
