@@ -469,10 +469,10 @@ $(BUILD_DIR)/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64_TEST) $
 $(BUILD_DIR)/x64-system-apic-base: tests/x64_system_apic_base_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/x64-system-sse-move: tests/x64_system_sse_move_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/x64-system-sse-move: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/x64-system-sse-move-default: tests/x64_system_sse_move_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/x64-system-sse-move-default: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)

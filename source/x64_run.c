@@ -1385,6 +1385,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY:
         case SKR_X64_SYSTEM_PXOR_REGISTER:
         case SKR_X64_SYSTEM_PCMPEQB_REGISTER:
+        case SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY:
         case SKR_X64_SYSTEM_PMOVMSKB_REGISTER:
         case SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY:
@@ -1609,6 +1610,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_MOVQ_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY ||
@@ -1622,6 +1624,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                                   (opcode == SKR_X64_SYSTEM_MOVUPS_XMM_STORE ||
                                    opcode == SKR_X64_SYSTEM_MOVAPS_XMM_STORE ||
                                    opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY ||
+                                   opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY) ? sizeof cpu->fx.xmm[0] : 8;
             const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
@@ -1634,7 +1637,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             /* Keep the established fail-closed policy for noncanonical
              * operands, including implicit SS bases. Add only alignment #GP. */
             if ((opcode == SKR_X64_SYSTEM_MOVAPS_XMM_STORE ||
-                 opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY) &&
+                 opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY ||
+                 opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY) &&
                 canonical_span(address, width) && (address & 15u))
                 return deliver_simd_fault(space, cpu, cache, result, 13u);
             if (!stage_data(&checked, address, width, store ? DATA_WRITE : DATA_READ, &stage, &fault))
@@ -1648,7 +1652,12 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 if (opcode == SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY || opcode == SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY)
                     memcpy(value, cpu->fx.xmm[instruction->register_index], sizeof value);
                 read_staged_data(&stage);
-                memcpy(value + (opcode == SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY ? 8 : 0), stage.bytes, width);
+                if (opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY) {
+                    for (unsigned i = 0; i < sizeof value; ++i)
+                        value[i] = cpu->fx.xmm[instruction->register_index][i] == stage.bytes[i] ? 0xff : 0;
+                } else {
+                    memcpy(value + (opcode == SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY ? 8 : 0), stage.bytes, width);
+                }
                 memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
             }
         } else if (opcode == SKR_X64_SYSTEM_FNINIT) {

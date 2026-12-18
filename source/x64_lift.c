@@ -504,8 +504,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     }
     /* The observed startup sequence needs only these legacy SSE2 forms.
      * 66 selects XMM here, not a 16-bit operand. REX.W is only admitted for
-     * the observed MOVQ GPR transfers. Other REX.W forms, vector logic
-     * memory operands and other SIMD encodings remain outside this subset. */
+     * the observed MOVQ GPR transfers. PCMPEQB also reads aligned m128 in
+     * strcmp. Other REX.W forms and vector logic memory operands stay closed. */
     if (operand16 &&
          (opcode == 0x6e || opcode == 0x60 || opcode == 0x61 || opcode == 0x62 ||
           opcode == 0x6c || opcode == 0x70 || opcode == 0x7e || opcode == 0xdb || opcode == 0xd6 ||
@@ -517,7 +517,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             (opcode == 0x7e && (!(rex & 8u) || !register_operand)) ||
             ((opcode == 0x60 || opcode == 0x61 || opcode == 0x62 || opcode == 0x6c ||
                opcode == 0x70 || opcode == 0xdb || opcode == 0xef ||
-               opcode == 0x74 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb) && !register_operand) ||
+               opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb) && !register_operand) ||
             (opcode == 0xd6 && register_operand)) return decoded;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         if (register_operand) {
@@ -546,6 +546,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
                                        &decoded.address)) goto incomplete;
             decoded.opcode = opcode == 0x6e ? SKR_X64_SYSTEM_MOVD_XMM_MEMORY :
+                             opcode == 0x74 ? SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY :
                                              SKR_X64_SYSTEM_MOVQ_XMM_STORE;
         }
         decoded.length = position;
