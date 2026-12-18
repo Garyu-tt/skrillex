@@ -288,6 +288,37 @@ static void discovery_utf8_boundaries(void) {
     }
 }
 
+/* Rejected discovery initialization must not destroy a running device's
+ * pending events, interrupt state, selected config or feedback callback. */
+static void discovery_invalid_live(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    offer(&f, 0, 1, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(used(&f, 0) == 1 && f.input.pending_count == 1 && reg(&f, 0x060) == 1);
+    assert(select_config(&f, 1, 0) == 22);
+    SkrVirtioInput before = f.input;
+    const unsigned irq_count = f.irq_count;
+    for (unsigned which = 0; which < 2; ++which) {
+        SkrVirtioInputInfo bad = f.input.info;
+        uint8_t *bytes = which ? bad.serial : bad.name;
+        uint8_t *size = which ? &bad.serial_size : &bad.name_size;
+        bytes[0] = 0xf0; bytes[1] = 0x90; bytes[2] = 0x80; *size = 3;
+        assert(!skr_virtio_input_init(&f.input, &bad, (SkrVirtioInputIo){0}));
+        assert(!memcmp(&before, &f.input, sizeof before));
+        assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 1);
+        assert(used(&f, 0) == 1 && f.irq_count == irq_count);
+        assert(read_value(&f, MMIO_BASE + 0x102, 1) == 22);
+    }
+    set(&f, 0x064, 1);
+    offer(&f, 0, 2, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA0, 0, 0, 0);
+    assert(used(&f, 0) == 2 && f.input.pending_count == 0);
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -727,6 +758,7 @@ int main(void) {
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
+    discovery_invalid_live();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
