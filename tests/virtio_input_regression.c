@@ -459,6 +459,41 @@ static void fault_reset_recovery(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* Refill a full FIFO after consuming only part of a report. A new
+ * report refills the wrapped tail of the backing array, without overtaking old data. */
+static void fifo_partial_refill(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent old[] = {{1, 30, 1}, {0, 0, 0}};
+    const SkrVirtioInputEvent fresh[] = {{1, 31, -1}, {1, 32, 2}, {0, 0, 0}};
+    const unsigned capacity = SKR_VIRTIO_INPUT_PENDING_EVENTS;
+    for (unsigned i = 0; i < capacity / 2; ++i)
+        assert(skr_virtio_input_enqueue_report(&f.input, old, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    for (unsigned i = 0; i < 3; ++i) {
+        offer(&f, 0, (uint16_t)(i + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        expect_event(f.ram + DATA0, old[i % 2].type, old[i % 2].code, old[i % 2].value);
+        if (i == 1) {
+            SkrVirtioInput before = f.input;
+            assert(skr_virtio_input_enqueue_report(&f.input, fresh, 3) == SKR_VIRTIO_INPUT_FULL);
+            assert(!memcmp(&before, &f.input, sizeof before));
+        }
+    }
+    assert(f.input.pending_head == 3 && f.input.pending_count == capacity - 3);
+    assert(skr_virtio_input_enqueue_report(&f.input, fresh, 3) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(f.input.pending_count == capacity);
+    for (unsigned i = 3; i < capacity + 3; ++i) {
+        offer(&f, 0, (uint16_t)(i + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        const SkrVirtioInputEvent *event = i < capacity ? &old[i % 2] : &fresh[i - capacity];
+        expect_event(f.ram + DATA0, event->type, event->code, event->value);
+    }
+    assert(used(&f, 0) == capacity + 3 && f.input.events_delivered == capacity + 3);
+    assert(f.input.pending_head == 3 && !f.input.pending_count);
+    assert(f.input.reports_queued == capacity / 2 + 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -468,6 +503,7 @@ int main(void) {
     independent_queue_progress();
     reset_and_reconfigure();
     fault_reset_recovery();
+    fifo_partial_refill();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
