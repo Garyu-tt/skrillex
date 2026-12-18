@@ -750,7 +750,47 @@ static void partial_status_batch_retry(void) {
     }
 }
 
+/* Exercise the complete report bound, not just the FIFO capacity. */
+static void maximum_report_boundary(void) {
+    Fixture f; init(&f); start(&f);
+    const unsigned count = SKR_VIRTIO_INPUT_REPORT_EVENTS;
+    SkrVirtioInputEvent report[SKR_VIRTIO_INPUT_REPORT_EVENTS + 1];
+    for (unsigned i = 0; i < count + 1; ++i)
+        report[i] = (SkrVirtioInputEvent){1, 30, (int32_t)i};
+    report[count] = (SkrVirtioInputEvent){0, 0, 0};
+    SkrVirtioInput before = f.input;
+    assert(skr_virtio_input_enqueue_report(&f.input, report, count + 1) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(skr_virtio_input_enqueue_report(&f.input, report, count) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    report[count - 1] = (SkrVirtioInputEvent){0, 0, 0};
+    report[count / 2] = (SkrVirtioInputEvent){0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, count) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    report[count / 2] = (SkrVirtioInputEvent){1, 30, (int32_t)(count / 2)};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, count) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(f.input.pending_count == count && f.input.reports_queued == 1);
+    before = f.input;
+    report[0] = (SkrVirtioInputEvent){0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, count) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, 1);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    const unsigned irq_before = f.irq_count;
+    for (unsigned i = 0; i < count; ++i) {
+        offer(&f, 0, (uint16_t)(i + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        if (i + 1 == count) expect_event(f.ram + DATA0, 0, 0, 0);
+        else expect_event(f.ram + DATA0, 1, 30, (int32_t)i);
+        assert(used(&f, 0) == i + 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before);
+    }
+    assert(!f.input.pending_count && f.input.events_delivered == count);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 int main(void) {
+    maximum_report_boundary();
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
