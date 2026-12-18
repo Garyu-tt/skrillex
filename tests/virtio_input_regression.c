@@ -315,6 +315,39 @@ static void discovery_bitmap_boundaries(void) {
     }
 }
 
+/* Exercise every absolute-axis validity bit, including bit 63, and ensure
+ * unadvertised backing data is not visible through discovery. */
+static void discovery_axis_mask(void) {
+    Fixture f; init(&f);
+    SkrVirtioInputInfo info = f.input.info;
+    for (unsigned axis = 0; axis < SKR_VIRTIO_INPUT_ABS_AXES; ++axis) {
+        info.abs[axis] = (SkrVirtioInputAbsInfo){
+            INT32_MIN + (int32_t)axis, INT32_MAX - (int32_t)axis,
+            -(int32_t)axis - 1, (int32_t)axis + 256, (int32_t)axis + 65536};
+    }
+    const uint64_t masks[] = {UINT64_C(0xaaaaaaaaaaaaaaaa), UINT64_C(0x5555555555555555)};
+    for (unsigned m = 0; m < sizeof masks / sizeof masks[0]; ++m) {
+        info.abs_valid = masks[m];
+        assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){&f, feedback}));
+        for (unsigned axis = 0; axis < SKR_VIRTIO_INPUT_ABS_AXES; ++axis) {
+            unsigned valid = (unsigned)((masks[m] >> axis) & 1u);
+            assert(select_config(&f, SKR_VIRTIO_INPUT_CFG_ABS_INFO, axis) == (valid ? 20u : 0u));
+            const uint32_t expected[] = {(uint32_t)info.abs[axis].minimum,
+                (uint32_t)info.abs[axis].maximum, (uint32_t)info.abs[axis].fuzz,
+                (uint32_t)info.abs[axis].flat, (uint32_t)info.abs[axis].resolution};
+            for (unsigned word = 0; word < 5; ++word)
+                assert(read_value(&f, MMIO_BASE + 0x108 + 4 * word, 4) == (valid ? expected[word] : 0));
+            for (unsigned byte = 20; byte < SKR_VIRTIO_INPUT_DATA_BYTES; ++byte)
+                assert(read_value(&f, MMIO_BASE + 0x108 + byte, 1) == 0);
+        }
+    }
+    for (unsigned axis = SKR_VIRTIO_INPUT_ABS_AXES; axis <= UINT8_MAX; ++axis) {
+        assert(select_config(&f, SKR_VIRTIO_INPUT_CFG_ABS_INFO, axis) == 0);
+        for (unsigned byte = 0; byte < SKR_VIRTIO_INPUT_DATA_BYTES; ++byte)
+            assert(read_value(&f, MMIO_BASE + 0x108 + byte, 1) == 0);
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -755,6 +788,7 @@ int main(void) {
     discovery_utf8();
     discovery_utf8_boundaries();
     discovery_bitmap_boundaries();
+    discovery_axis_mask();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
