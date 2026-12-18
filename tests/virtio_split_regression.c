@@ -431,7 +431,7 @@ static SkrVirtioSplitDisposition write_batch_request(
     return SKR_VIRTIO_SPLIT_COMPLETE;
 }
 
-static void check_late_segment_fault_after_write(void) {
+static void check_late_segment_fault_after_write(int alias_ring) {
     Fixture fixture;
     setup(&fixture);
     unsigned calls = 0;
@@ -441,7 +441,15 @@ static void check_late_segment_fault_after_write(void) {
     descriptor(&fixture, 0, OUTPUT_ADDRESS, 1, WRITE, 0);
     descriptor(&fixture, 1, INPUT_ADDRESS, 2, NEXT, 2);
     descriptor(&fixture, 2, OUTPUT_ADDRESS + 3, 1, WRITE | NEXT, 3);
-    descriptor(&fixture, 3, DEVICE_ADDRESS, 1, WRITE, 0);
+    if (alias_ring) {
+        /* A distinct guest address can still alias the host backing of a ring.
+         * Both guest address and host span must be checked before dispatch. */
+        assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS,
+                                   fixture.used, sizeof fixture.used,
+                                   SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    }
+    descriptor(&fixture, 3, alias_ring ? ALIAS_ADDRESS + 20 : DEVICE_ADDRESS,
+               1, WRITE, 0);
     offer(&fixture, 0);
     offer(&fixture, 1);
     assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
@@ -455,7 +463,7 @@ static void check_late_segment_fault_after_write(void) {
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
         irq = 1;
         assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
-               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+               (alias_ring ? SKR_VIRTIO_SPLIT_MALFORMED : SKR_VIRTIO_SPLIT_MEMORY_FAULT));
         assert(calls == 1 && !irq && !fixture.mmio_calls &&
                fixture.queue.completed == 1);
         assert(!memcmp(before, fixture.used, sizeof before));
@@ -478,7 +486,8 @@ static void check_late_segment_fault_after_write(void) {
 }
 
 int main(void) {
-    check_late_segment_fault_after_write();
+    check_late_segment_fault_after_write(0);
+    check_late_segment_fault_after_write(1);
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
