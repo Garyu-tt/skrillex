@@ -511,7 +511,7 @@ static void reset_after_feedback_fault(void) {
 
 /* Each split ring controls notification independently. Suppressing a used
  * interrupt never suppresses delivery, and the other queue can still raise it. */
-static void per_queue_interrupt_suppression(void) {
+static void per_queue_interrupt_suppression(unsigned active_queue) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
     const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
@@ -528,10 +528,15 @@ static void per_queue_interrupt_suppression(void) {
     expect_event(f.ram + DATA0, 1, 30, 1);
     assert(f.feedback_accepted == 1 && f.input.pending_count == 1);
     assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before);
-    /* RX remains suppressed, but a fresh TX event generates an IRQ. */
-    write_value(&f, RAM_BASE + TX_AVAIL, 2, 0);
-    offer(&f, 0, 2, 0); offer(&f, 1, 2, 0);
-    assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    /* Only the selected queue may generate an IRQ. Exercise both directions. */
+    write_value(&f, RAM_BASE + (active_queue ? TX_AVAIL : RX_AVAIL), 2, 0);
+    /* Complete the still-suppressed queue first, while its peer is empty. */
+    offer(&f, 1 - active_queue, 2, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(used(&f, 1 - active_queue) == 2 && used(&f, active_queue) == 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before);
+    offer(&f, active_queue, 2, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
     expect_event(f.ram + DATA0, 0, 0, 0);
     assert(used(&f, 0) == 2 && used(&f, 1) == 2);
     assert(f.input.pending_count == 0 && f.feedback_accepted == 2);
@@ -551,7 +556,8 @@ int main(void) {
     independent_queue_progress();
     reset_and_reconfigure();
     reset_after_feedback_fault();
-    per_queue_interrupt_suppression();
+    per_queue_interrupt_suppression(0);
+    per_queue_interrupt_suppression(1);
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
