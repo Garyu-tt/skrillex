@@ -574,7 +574,83 @@ static void check_read_alias_and_empty_boundary(void) {
     assert(calls == 1 && !irq && !fixture.mmio_calls);
 }
 
+
+/* A contiguous ring backing is legal: half-open boundaries must not be
+ * mistaken for aliases. A one-byte intrusion must still be rejected. */
+static SkrVirtioSplitDisposition adjacent_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    unsigned *calls = context;
+    ++*calls;
+    assert(count == 2 && segments[0].length == 1 && segments[1].length == 1);
+    assert(!segments[0].device_writable && segments[0].readable &&
+           segments[1].device_writable && segments[1].writable);
+    assert(segments[0].readable[0] == 0x39);
+    segments[1].writable[0] = segments[0].readable[0];
+    *used_length = 1;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_adjacent_ring_boundaries(void) {
+    enum { A = SIZE * 16, U = A + 4 + SIZE * 2, P = U + 4 + SIZE * 8 };
+    for (unsigned alias = 0; alias < 2; ++alias) {
+        for (unsigned suppress = 0; suppress < 2; ++suppress) {
+            uint8_t shared[P + 3] = {0}, expected[sizeof shared];
+            SkrMachine machine = {0};
+            SkrVirtioSplit queue;
+            assert(skr_machine_map_ram(&machine, DESC_ADDRESS, shared, sizeof shared,
+                       SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+            assert(skr_machine_map_ram(&machine, ALIAS_ADDRESS, shared + P - 1, 4,
+                       SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+            SkrVirtioSplitLayout layout = {DESC_ADDRESS, DESC_ADDRESS + A,
+                                           DESC_ADDRESS + U, SIZE};
+            memset(shared + U, 0x7d, P - U);
+            assert(skr_virtio_split_init(&queue, &machine, layout) == SKR_VIRTIO_SPLIT_OK);
+            shared[P] = 0x39;
+            shared[P + 1] = 0x5a;
+            shared[P + 2] = 0xa7;
+            put(shared + A, 2, suppress);
+            put(shared + A + 2, 2, 1);
+            const uint64_t payload = alias ? ALIAS_ADDRESS + 1 : DESC_ADDRESS + P;
+            put(shared, 8, payload);
+            put(shared + 8, 4, 1);
+            put(shared + 12, 2, NEXT);
+            put(shared + 14, 2, 1);
+            put(shared + 16, 8, payload + 1);
+            put(shared + 24, 4, 1);
+            put(shared + 28, 2, WRITE);
+            unsigned calls = 0;
+            int irq = 1;
+            for (unsigned fault = 0; fault < 2; ++fault) {
+                uint8_t *entry = shared + fault * 16;
+                put(entry, 8, payload - 1);
+                put(entry + 8, 4, 2);
+                memcpy(expected, shared, sizeof shared);
+                assert(skr_virtio_split_service(&queue, adjacent_request, &calls, &irq)
+                       == SKR_VIRTIO_SPLIT_MALFORMED);
+                assert(!calls && !irq && !queue.completed);
+                assert(!memcmp(expected, shared, sizeof shared));
+                put(entry, 8, payload + fault);
+                put(entry + 8, 4, 1);
+            }
+            memcpy(expected, shared, sizeof shared);
+            assert(skr_virtio_split_service(&queue, adjacent_request, &calls, &irq)
+                   == SKR_VIRTIO_SPLIT_OK);
+            put(expected + U + 2, 2, 1);
+            put(expected + U + 4, 4, 0);
+            put(expected + U + 8, 4, 1);
+            expected[P + 1] = 0x39;
+            assert(calls == 1 && irq == !suppress && queue.completed == 1);
+            assert(!memcmp(expected, shared, sizeof shared));
+            assert(skr_virtio_split_service(&queue, adjacent_request, &calls, &irq)
+                   == SKR_VIRTIO_SPLIT_EMPTY);
+            assert(calls == 1 && !irq && !memcmp(expected, shared, sizeof shared));
+        }
+    }
+}
+
 int main(void) {
+    check_adjacent_ring_boundaries();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
     check_late_segment_fault_after_write();
