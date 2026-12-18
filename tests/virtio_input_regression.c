@@ -315,6 +315,89 @@ static void discovery_bitmap_boundaries(void) {
     }
 }
 
+static void discovery_abs_mask(void) {
+    Fixture f; init(&f);
+    SkrVirtioInputInfo info = f.input.info;
+    for (unsigned axis = 0; axis < SKR_VIRTIO_INPUT_ABS_AXES; ++axis)
+        info.abs[axis] = (SkrVirtioInputAbsInfo){
+            INT32_MIN + (int32_t)axis, INT32_MAX - (int32_t)axis,
+            (int32_t)axis + 1, (int32_t)axis + 65, (int32_t)axis + 129};
+    for (unsigned valid = 0; valid < SKR_VIRTIO_INPUT_ABS_AXES; ++valid) {
+        info.abs_valid = UINT64_C(1) << valid;
+        assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){&f, feedback}));
+        for (unsigned axis = 0; axis < 256; ++axis) {
+            assert(select_config(&f, SKR_VIRTIO_INPUT_CFG_ABS_INFO, axis) ==
+                   (axis == valid ? 20u : 0u));
+            if (axis == valid) {
+                const uint32_t expected[] = {(uint32_t)info.abs[axis].minimum,
+                    (uint32_t)info.abs[axis].maximum, (uint32_t)info.abs[axis].fuzz,
+                    (uint32_t)info.abs[axis].flat, (uint32_t)info.abs[axis].resolution};
+                for (unsigned i = 0; i < 5; ++i)
+                    assert(read_value(&f, MMIO_BASE + 0x108 + 4 * i, 4) == expected[i]);
+            }
+            for (unsigned i = axis == valid ? 20u : 0u; i < SKR_VIRTIO_INPUT_DATA_BYTES; i += 4)
+                assert(read_value(&f, MMIO_BASE + 0x108 + i, 4) == 0);
+        }
+    }
+}
+
+
+static void discovery_utf8_padding(void) {
+    Fixture f; init(&f);
+    SkrVirtioInputInfo info = f.input.info;
+    memset(info.name, 'N', sizeof info.name);
+    memset(info.serial, 'S', sizeof info.serial);
+    info.name_size = info.serial_size = SKR_VIRTIO_INPUT_DATA_BYTES;
+    assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+    assert(select_config(&f, 1, 0) == SKR_VIRTIO_INPUT_DATA_BYTES);
+    assert(read_value(&f, MMIO_BASE + 0x187, 1) == 'N');
+    assert(select_config(&f, 2, 0) == SKR_VIRTIO_INPUT_DATA_BYTES);
+    assert(read_value(&f, MMIO_BASE + 0x187, 1) == 'S');
+    const uint8_t short_name[] = {0xe2, 0x82, 0xac};
+    memset(info.name, 0xff, sizeof info.name);
+    memset(info.serial, 0x80, sizeof info.serial);
+    memcpy(info.name, short_name, sizeof short_name);
+    info.name_size = sizeof short_name;
+    info.serial_size = 0;
+    assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        assert(select_config(&f, 1, 0) == sizeof short_name);
+        for (unsigned i = 0; i < SKR_VIRTIO_INPUT_DATA_BYTES; ++i)
+            assert(read_value(&f, MMIO_BASE + 0x108 + i, 1) ==
+                   (i < sizeof short_name ? short_name[i] : 0));
+        assert(select_config(&f, 2, 0) == 0);
+        for (unsigned i = 0; i < SKR_VIRTIO_INPUT_DATA_BYTES; ++i)
+            assert(read_value(&f, MMIO_BASE + 0x108 + i, 1) == 0);
+    }
+}
+
+
+/* Invalid identity replacement must not discard an already queued report
+ * or alter the active MMIO device and callbacks. */
+static void discovery_reject_live_replacement(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent report[] = {{1, 30, -7}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(select_config(&f, SKR_VIRTIO_INPUT_CFG_ID_NAME, 0) == 22);
+    SkrVirtioInputInfo bad = f.input.info;
+    bad.events[SKR_VIRTIO_INPUT_EVENT_TYPES - 1].size = 129;
+    const SkrVirtioInput before = f.input;
+    assert(!skr_virtio_input_init(&f.input, &bad, (SkrVirtioInputIo){0}));
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(reg(&f, 0x070) == 15);
+    assert(read_value(&f, MMIO_BASE + 0x102, 1) == 22);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 0, 1, RAM_BASE + DATA1, 8, 2, 0);
+    offer(&f, 0, 1, 0);
+    offer(&f, 0, 2, 1);
+    set(&f, 0x050, 0);
+    assert(used(&f, 0) == 2);
+    expect_event(f.ram + DATA0, 1, 30, -7);
+    expect_event(f.ram + DATA1, 0, 0, 0);
+    assert(f.input.pending_count == 0);
+    assert(reg(&f, 0x070) == 15);
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -755,6 +838,9 @@ int main(void) {
     discovery_utf8();
     discovery_utf8_boundaries();
     discovery_bitmap_boundaries();
+    discovery_utf8_padding();
+    discovery_abs_mask();
+    discovery_reject_live_replacement();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
