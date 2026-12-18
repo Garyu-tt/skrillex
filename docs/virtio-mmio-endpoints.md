@@ -38,7 +38,9 @@ The current one-queue block and two-queue network/GPU layouts configure every
 queue. Packed rings, indirect descriptors, EVENT_IDX and unsupported transport
 features are not offered; mapping rejects unsupported transport bits 24 through
 41. In particular, [VirtIO 1.3 sections 4.2.5 and 6](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html)
-reserve ADMIN_VQ (bit 41) for future MMIO use. Device features may
+reserve ADMIN_VQ (bit 41) for future MMIO use. Section 2.2 also reserves bits
+42 through 49 for future extensions; mapping rejects all eight before installing
+an MMIO region. Device features may
 be optional. The block adapter still requires RO for immutable media and allows
 the driver to decline FLUSH on writable media.
 
