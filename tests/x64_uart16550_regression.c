@@ -294,7 +294,62 @@ static void test_fifo_clock(void) {
     assert(!u.rx_ready && !skr_x64_uart16550_deadline(&u));
 }
 
+
+/* Independent half-bit framing table: no parity, parity, one or extended
+ * stop. Exercise both divisor bytes and the largest representable divisor. */
+static void test_fifo_timeout_framing_matrix(void) {
+    static const unsigned half_bits[16] = {
+        14, 16, 18, 20, 15, 18, 20, 22,
+        16, 18, 20, 22, 17, 20, 22, 24
+    };
+    static const unsigned divisors[] = {1, 2, 255, 256, 257, 65535};
+    for (unsigned frame = 0; frame < 16; ++frame) {
+        for (unsigned d = 0; d < sizeof divisors / sizeof divisors[0]; ++d) {
+            SkrX64Uart16550 u;
+            IrqTrace line = {0};
+            const unsigned divisor = divisors[d];
+            const uint64_t numerator = UINT64_C(1193182) * divisor * half_bits[frame];
+            const uint64_t limit = numerator / 57600 + (numerator % 57600 != 0);
+            assert(skr_x64_uart16550_init(&u, NULL, 0));
+            skr_x64_uart16550_connect_irq(&u, observe_irq, &line);
+            write_port(&u, 4, 8);
+            write_port(&u, 1, 1);
+            write_port(&u, 2, 0xc1);
+            write_port(&u, 3, 0x80);
+            write_port(&u, 0, (uint8_t)divisor);
+            write_port(&u, 1, (uint8_t)(divisor >> 8));
+            write_port(&u, 3, (uint8_t)frame);
+            assert(skr_x64_uart16550_receive(&u, 0x96));
+            assert(!line.level && skr_x64_uart16550_deadline(&u) == limit);
+            skr_x64_uart16550_advance(&u, limit - 1);
+            assert(!line.level && read_port(&u, 2) == 0xc1);
+            assert(skr_x64_uart16550_deadline(&u) == 1);
+            skr_x64_uart16550_advance(&u, 1);
+            assert(line.level && line.rising == 1 && read_port(&u, 2) == 0xcc);
+            assert(!skr_x64_uart16550_deadline(&u));
+            assert(read_port(&u, 0) == 0x96 && !line.level);
+            assert(line.calls == 3 && read_port(&u, 5) == 0x60);
+        }
+    }
+    SkrX64Uart16550 u;
+    IrqTrace line = {0};
+    assert(skr_x64_uart16550_init(&u, NULL, 0));
+    skr_x64_uart16550_connect_irq(&u, observe_irq, &line);
+    write_port(&u, 4, 8);
+    write_port(&u, 1, 1);
+    write_port(&u, 2, 0x41);
+    write_port(&u, 3, 0x80);
+    write_port(&u, 0, 0);
+    write_port(&u, 3, 3);
+    assert(skr_x64_uart16550_receive(&u, 0x72));
+    skr_x64_uart16550_advance(&u, UINT64_MAX);
+    assert(!line.level && !skr_x64_uart16550_deadline(&u));
+    assert(read_port(&u, 2) == 0xc1 && read_port(&u, 5) == 0x61);
+    assert(read_port(&u, 0) == 0x72 && line.calls == 1);
+}
+
 int main(void) {
+    test_fifo_timeout_framing_matrix();
     test_internal_loop_and_modem();
     test_fifo_clock();
     puts("16550 loopback, FIFO depth and timing, modem deltas and IRQ: PASS");
