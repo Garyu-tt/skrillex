@@ -206,11 +206,57 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* Rejected backend initialization must leave the current device usable. */
+static size_t backend_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    memcpy(bytes, (const uint8_t *)context + offset, size);
+    return size;
+}
+
+static size_t backend_write(void *context, uint64_t offset, const uint8_t *bytes, size_t size) {
+    memcpy((uint8_t *)context + offset, bytes, size);
+    return size;
+}
+
+static int backend_flush(void *context) {
+    return context != NULL;
+}
+
+static void check_failed_backend_init_preserves_device(void) {
+    Fixture fixture;
+    setup(&fixture);
+    SkrVirtioBlockIo valid = {fixture.image, backend_read, backend_write, backend_flush};
+    assert(skr_virtio_block_init_io(&fixture.block, valid, sizeof fixture.image));
+    SkrVirtioBlockIo invalid[] = {
+        {fixture.image, NULL, backend_write, backend_flush},
+        {fixture.image, backend_read, NULL, backend_flush},
+        {fixture.image, backend_read, backend_write, NULL}
+    };
+    for (size_t index = 0; index < sizeof invalid / sizeof invalid[0]; ++index)
+        assert(!skr_virtio_block_init_io(&fixture.block, invalid[index], sizeof fixture.image));
+    assert(!skr_virtio_block_init_io(&fixture.block, valid, 0));
+    assert(!skr_virtio_block_init_io(&fixture.block, valid, SECTOR + 1));
+    assert(!skr_virtio_block_init(&fixture.block, NULL, SECTOR));
+    assert(!skr_virtio_block_init(&fixture.block, fixture.image, SECTOR - 1));
+    assert(!fixture.block.image && fixture.block.size == sizeof fixture.image);
+    assert(fixture.block.io.context == valid.context && fixture.block.io.read == valid.read &&
+           fixture.block.io.write == valid.write && fixture.block.io.flush == valid.flush);
+    assert(skr_virtio_block_capacity(&fixture.block) == 3);
+    assert(skr_virtio_block_features(&fixture.block) == SKR_VIRTIO_BLOCK_F_FLUSH);
+    header(&fixture, 0, 2);
+    descriptor(&fixture, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+    descriptor(&fixture, 3, DATA_A, 1, WRITE, 0);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(!memcmp(fixture.data_b, fixture.image + 2 * SECTOR, SECTOR));
+    assert(fixture.data_a[0] == 0 && get(fixture.used + 8, 4) == SECTOR + 1);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
     check_command_rejection();
     check_invalid_destinations();
+    check_failed_backend_init_preserves_device();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
 }
