@@ -408,7 +408,48 @@ static void check_wrapped_batch_fault_repair(void) {
     assert(calls == SIZE && !interrupt && !fixture.mmio_calls);
 }
 
+/* Ring spans may touch but must never share even a single host byte. */
+static void check_adjacent_ring_backing(void) {
+    enum { D = SIZE * 16, A = 4 + SIZE * 2, U = 4 + SIZE * 8 };
+    SkrMachine machine = {0};
+    SkrVirtioSplit queue;
+    uint8_t backing[D + A + U + 1] = {0};
+    uint8_t before[sizeof backing];
+    uint8_t *desc = backing, *avail = backing + D, *used = backing + D + A;
+    memset(used, 0x7d, U + 1);
+    assert(skr_machine_map_ram(&machine, DESC_ADDRESS, desc, D, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, AVAIL_ADDRESS, avail, A, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, USED_ADDRESS, used, U, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, ALIAS_ADDRESS, avail - 1, A, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, SPLIT_ADDRESS, used - 1, U, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    SkrVirtioSplitLayout good = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, SIZE};
+    assert(skr_virtio_split_init(&queue, &machine, good) == SKR_VIRTIO_SPLIT_OK);
+    put(desc, 8, UINT64_MAX);
+    put(avail + 2, 2, 1);
+    memcpy(before, backing, sizeof backing);
+    SkrVirtioSplitLayout bad = good;
+    bad.available = ALIAS_ADDRESS;
+    assert(skr_virtio_split_init(&queue, &machine, bad) == SKR_VIRTIO_SPLIT_INVALID_LAYOUT);
+    bad = good;
+    bad.used = SPLIT_ADDRESS;
+    assert(skr_virtio_split_init(&queue, &machine, bad) == SKR_VIRTIO_SPLIT_INVALID_LAYOUT);
+    assert(!memcmp(before, backing, sizeof backing));
+    assert(queue.machine == &machine && queue.layout.descriptors == DESC_ADDRESS &&
+           queue.layout.available == AVAIL_ADDRESS && queue.layout.used == USED_ADDRESS &&
+           queue.layout.size == SIZE && queue.completed == 0);
+    unsigned calls = 0;
+    int irq = 0;
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) == SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && queue.completed == 1);
+    assert(!memcmp(before, backing, D + A));
+    assert(get(used + 2, 2) == 1 && get(used + 4, 4) == 0 && get(used + 8, 4) == 0);
+    assert(!memcmp(before + D + A + 12, used + 12, U + 1 - 12));
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq);
+}
+
 int main(void) {
+    check_adjacent_ring_backing();
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
