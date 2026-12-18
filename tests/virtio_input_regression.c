@@ -20,11 +20,14 @@ typedef struct Fixture {
     SkrVirtioInputEvent feedback;
     SkrVirtioInputStatusResult feedback_result;
     unsigned feedback_calls, feedback_accepted;
+    uint16_t retry_feedback_code;
     unsigned irq[32], irq_count;
 } Fixture;
 
 static SkrVirtioInputStatusResult feedback(void *context, const SkrVirtioInputEvent *event) {
     Fixture *f = context; ++f->feedback_calls;
+    if (f->retry_feedback_code && event->code == f->retry_feedback_code)
+        return SKR_VIRTIO_INPUT_STATUS_RETRY;
     if (f->feedback_result != SKR_VIRTIO_INPUT_STATUS_ACCEPTED) return f->feedback_result;
     f->feedback = *event; ++f->feedback_accepted;
     return SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
@@ -579,6 +582,125 @@ static void partial_batch_fault_preserves_completion(void) {
     }
 }
 
+/* A status-queue notify must preserve the accepted prefix on a later
+ * malformed descriptor, without servicing a pending event queue. */
+static void status_batch_fault_preserves_completion(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f; init(&f); start(&f);
+        const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+        const uint8_t first[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+        const uint8_t second[] = {0x11, 0, 3, 0, 0, 0, 0, 0};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+        offer(&f, 0, 1, 0);
+        memcpy(f.ram + DATA1, first, sizeof first);
+        memcpy(f.ram + DATA2, second, sizeof second);
+        descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+        descriptor(&f, 1, 1, RAM_BASE + DATA2, 7, 0, 0);
+        offer(&f, 1, 1, 0); offer(&f, 1, 2, 1);
+        write_value(&f, RAM_BASE + TX_AVAIL, 2, suppress);
+        set(&f, 0x050, 1);
+        assert(used(&f, 0) == 0 && used(&f, 1) == 1);
+        assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 12, 8) == 0);
+        assert(f.feedback_calls == 1 && f.feedback_accepted == 1 && f.input.status_events == 1);
+        assert(f.feedback.type == 0x11 && f.feedback.code == 2 && f.feedback.value == 1);
+        assert(!memcmp(f.ram + DATA1, first, sizeof first));
+        assert(!memcmp(f.ram + DATA2, second, sizeof second));
+        for (unsigned i = 0; i < 8; ++i) assert(f.ram[DATA0 + i] == 0xa5);
+        assert(f.input.pending_count == 2 && f.input.events_delivered == 0);
+        assert(reg(&f, 0x070) == (15 | 64));
+        assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
+        assert(f.irq_count == 2 && f.irq[1] == 1);
+        set(&f, 0x064, 2);
+        assert(reg(&f, 0x060) == (suppress ? 0u : 1u));
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        set(&f, 0x050, 0); set(&f, 0x050, 1);
+        assert(used(&f, 0) == 0 && used(&f, 1) == 1);
+        assert(f.feedback_calls == 1 && f.input.pending_count == 2 && reg(&f, 0x060) == 0);
+    }
+}
+
+/* A malformed second status descriptor must not repeat an accepted
+ * callback or undo the preceding RX and status completions. */
+static void status_poll_fault_preserves_completion(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f; init(&f); start(&f);
+        const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+        const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+        memcpy(f.ram + DATA1, wire, sizeof wire);
+        descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+        descriptor(&f, 1, 1, RAM_BASE + DATA2, 7, 0, 0);
+        write_value(&f, RAM_BASE + RX_AVAIL, 2, 1);
+        write_value(&f, RAM_BASE + TX_AVAIL, 2, suppress);
+        offer(&f, 0, 1, 0); offer(&f, 1, 1, 0); offer(&f, 1, 2, 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        assert(used(&f, 0) == 1 && used(&f, 1) == 1);
+        assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 12, 8) == 0);
+        expect_event(f.ram + DATA0, 1, 30, 1);
+        assert(!memcmp(f.ram + DATA1, wire, sizeof wire));
+        for (unsigned i = 0; i < 8; ++i) assert(f.ram[DATA2 + i] == 0xa5);
+        assert(f.input.pending_count == 1 && f.input.events_delivered == 1);
+        assert(f.feedback_calls == 1 && f.feedback_accepted == 1 && f.input.status_events == 1);
+        assert(reg(&f, 0x070) == (15 | 64));
+        assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
+        set(&f, 0x064, 3);
+        assert(reg(&f, 0x060) == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(used(&f, 0) == 1 && used(&f, 1) == 1 && f.feedback_calls == 1);
+    }
+}
+
+/* A retry after a completed status request must not duplicate the
+ * accepted callback, consume the blocked descriptor or raise NEEDS_RESET. */
+static void status_batch_retry_preserves_completion(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f; init(&f); start(&f);
+        const uint8_t first[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+        const uint8_t second[] = {0x11, 0, 3, 0, 0, 0, 0, 0};
+        memcpy(f.ram + DATA1, first, sizeof first);
+        memcpy(f.ram + DATA2, second, sizeof second);
+        descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+        descriptor(&f, 1, 1, RAM_BASE + DATA2, 8, 0, 0);
+        offer(&f, 1, 1, 0); offer(&f, 1, 2, 1);
+        write_value(&f, RAM_BASE + TX_AVAIL, 2, suppress);
+        f.retry_feedback_code = 3;
+        set(&f, 0x050, 1);
+        assert(used(&f, 1) == 1 && f.feedback_calls == 2);
+        assert(f.feedback_accepted == 1 && f.input.status_events == 1);
+        assert(f.feedback.code == 2 && f.feedback.value == 1);
+        assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 12, 8) == 0);
+        assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == (suppress ? 0u : 1u));
+        set(&f, 0x064, 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(used(&f, 1) == 1 && f.feedback_calls == 3);
+        assert(f.feedback_accepted == 1 && f.input.status_events == 1);
+        assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 0);
+        f.retry_feedback_code = 0;
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 1) == 2 && f.feedback_calls == 4);
+        assert(f.feedback_accepted == 2 && f.input.status_events == 2);
+        assert(f.feedback.code == 3 && f.feedback.value == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 12, 4) == 1);
+        assert(read_value(&f, RAM_BASE + TX_USED + 16, 4) == 0);
+        assert(!memcmp(f.ram + DATA1, first, sizeof first));
+        assert(!memcmp(f.ram + DATA2, second, sizeof second));
+        assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == (suppress ? 0u : 1u));
+        set(&f, 0x064, 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 4);
+        assert(reg(&f, 0x060) == 0);
+    }
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -591,6 +713,9 @@ int main(void) {
     reset_after_feedback_fault();
     per_queue_interrupt_suppression();
     partial_batch_fault_preserves_completion();
+    status_batch_fault_preserves_completion();
+    status_poll_fault_preserves_completion();
+    status_batch_retry_preserves_completion();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
