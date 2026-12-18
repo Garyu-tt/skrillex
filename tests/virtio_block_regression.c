@@ -206,7 +206,78 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+typedef struct ShortRead {
+    Fixture *fixture;
+    unsigned calls;
+    unsigned fail_at;
+    uint64_t offsets[4];
+    size_t lengths[4];
+} ShortRead;
+
+static size_t short_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    ShortRead *io = context;
+    assert(io->calls < 4 && offset <= sizeof io->fixture->image &&
+           size <= sizeof io->fixture->image - offset);
+    io->offsets[io->calls] = offset;
+    io->lengths[io->calls] = size;
+    ++io->calls;
+    size_t initialized = io->calls == io->fail_at ? 17 : size;
+    assert(initialized <= size);
+    memcpy(bytes, io->fixture->image + offset, initialized);
+    return initialized;
+}
+
+/* A short backend result exposes only the contiguous initialized prefix.
+ * The rest of the scatter buffer stays untouched apart from status. */
+static void check_short_scatter_read(void) {
+    for (unsigned fail_at = 1; fail_at <= 2; ++fail_at) {
+        Fixture fixture;
+        setup(&fixture);
+        ShortRead io = {.fixture = &fixture, .fail_at = fail_at};
+        SkrVirtioBlockIo backend = {.context = &io, .read = short_read};
+        assert(skr_virtio_block_init_io(&fixture.block, backend, sizeof fixture.image));
+        header(&fixture, 0, 1);
+        descriptor(&fixture, 2, DATA_A, sizeof fixture.data_a, WRITE | NEXT, 3);
+        descriptor(&fixture, 3, DATA_B, sizeof fixture.data_b, WRITE, 0);
+        uint8_t disk_before[sizeof fixture.image];
+        memcpy(disk_before, fixture.image, sizeof disk_before);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+        size_t prefix = fail_at == 1 ? 17 : sizeof fixture.data_a + 17;
+        assert(io.calls == fail_at && io.offsets[0] == SECTOR &&
+               io.lengths[0] == sizeof fixture.data_a);
+        if (fail_at == 2) {
+            assert(io.offsets[1] == SECTOR + sizeof fixture.data_a &&
+                   io.lengths[1] == sizeof fixture.data_b - 1);
+        }
+        assert(get(fixture.used + 2, 2) == 1 && get(fixture.used + 4, 4) == 0 &&
+               get(fixture.used + 8, 4) == prefix);
+        for (size_t i = 0; i < sizeof fixture.data_a; ++i)
+            assert(fixture.data_a[i] == (i < prefix ? fixture.image[SECTOR + i] : 0x7d));
+        for (size_t i = 0; i + 1 < sizeof fixture.data_b; ++i)
+            assert(fixture.data_b[i] == (sizeof fixture.data_a + i < prefix ?
+                   fixture.image[SECTOR + sizeof fixture.data_a + i] : 0x7d));
+        assert(fixture.data_b[sizeof fixture.data_b - 1] == 1);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == fail_at);
+
+        /* The failed request is complete, not retried implicitly. A new
+         * request against the same backend succeeds and advances once. */
+        put(fixture.avail + 6, 2, 0);
+        put(fixture.avail + 2, 2, 2);
+        header(&fixture, 0, 0);
+        descriptor(&fixture, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+        descriptor(&fixture, 3, DATA_A + 9, 1, WRITE, 0);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+        assert(io.calls == fail_at + 1 && io.offsets[fail_at] == 0 &&
+               io.lengths[fail_at] == SECTOR);
+        assert(!memcmp(fixture.data_b, fixture.image, SECTOR) && fixture.data_a[9] == 0);
+        assert(get(fixture.used + 2, 2) == 2 && get(fixture.used + 16, 4) == SECTOR + 1);
+        assert(!memcmp(fixture.image, disk_before, sizeof disk_before));
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == fail_at + 1);
+    }
+}
+
 int main(void) {
+    check_short_scatter_read();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
