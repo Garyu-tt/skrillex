@@ -625,7 +625,46 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* Half-open ring spans may touch in host and guest memory without aliasing. */
+static void check_adjacent_ring_spans(void) {
+    enum { DESC_BYTES = SIZE * 16, AVAIL_BYTES = 4 + SIZE * 2,
+           USED_BYTES = 4 + SIZE * 8, TOTAL = DESC_BYTES + AVAIL_BYTES + USED_BYTES };
+    uint8_t storage[TOTAL + 2], before[TOTAL + 2];
+    memset(storage, 0x93, sizeof storage);
+    uint8_t *desc = storage + 1, *avail = desc + DESC_BYTES,
+            *used = avail + AVAIL_BYTES;
+    memset(desc, 0, DESC_BYTES);
+    memset(avail, 0, AVAIL_BYTES);
+    put(avail + 2, 2, 1);
+    memcpy(before, storage, sizeof storage);
+    SkrMachine machine = {0};
+    SkrVirtioSplit queue = {0};
+    SkrVirtioSplitLayout layout = {DESC_ADDRESS, DESC_ADDRESS + DESC_BYTES,
+                                   DESC_ADDRESS + DESC_BYTES + AVAIL_BYTES, SIZE};
+    assert(skr_machine_map_ram(&machine, layout.descriptors, desc, DESC_BYTES,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, layout.available, avail, AVAIL_BYTES,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, layout.used, used, USED_BYTES,
+                               SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_virtio_split_init(&queue, &machine, layout) == SKR_VIRTIO_SPLIT_OK);
+    unsigned calls = 0;
+    int irq = 0;
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && queue.completed == 1);
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq);
+    assert(!memcmp(storage, before, 1 + DESC_BYTES + AVAIL_BYTES));
+    assert(get(used, 2) == 0 && get(used + 2, 2) == 1 &&
+           get(used + 4, 4) == 0 && get(used + 8, 4) == 0);
+    assert(!memcmp(used + 12, before + 1 + DESC_BYTES + AVAIL_BYTES + 12,
+                   USED_BYTES - 12 + 1));
+}
+
 int main(void) {
+    check_adjacent_ring_spans();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
