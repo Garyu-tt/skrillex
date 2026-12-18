@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PATH = Path(__file__).resolve().parents[1] / "tools/linux/prepare_stock_initramfs.py"
 SPEC = importlib.util.spec_from_file_location("stock_initramfs", PATH)
@@ -128,6 +129,41 @@ class ExpansionTests(unittest.TestCase):
                 with self.assertRaises(TOOL.FormatError):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
+
+    def test_failed_manifest_publication_leaves_no_final_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "stock.img"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            real_fsync = os.fsync
+
+            def partial_dump(report, stream, **kwargs):
+                stream.write('{"saved_output_verified": true,')
+                raise OSError("injected manifest write failure")
+
+            for fault in ("write", "fsync"):
+                with self.subTest(fault=fault):
+                    out = base / fault
+                    calls = 0
+
+                    def fail_second_fsync(fd):
+                        nonlocal calls
+                        calls += 1
+                        if calls == 2:
+                            raise OSError("injected manifest fsync failure")
+                        return real_fsync(fd)
+
+                    patch = (mock.patch.object(TOOL.json, "dump", partial_dump)
+                             if fault == "write" else
+                             mock.patch.object(TOOL.os, "fsync", fail_second_fsync))
+                    with patch, self.assertRaisesRegex(OSError, "injected manifest"):
+                        TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                    self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+                    self.assertEqual(sorted(p.name for p in out.iterdir()),
+                                     ["initrd.expanded.cpio"])
+                    self.assertEqual(source.read_bytes(), original)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
