@@ -206,7 +206,82 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+
+typedef struct WriteBackend {
+    uint8_t bytes[SECTOR];
+    unsigned writes, flushes;
+    int flush_ok;
+} WriteBackend;
+
+static size_t backend_read(void *ctx, uint64_t offset, uint8_t *bytes, size_t size) {
+    WriteBackend *b = ctx;
+    assert(offset <= sizeof b->bytes && size <= sizeof b->bytes - offset);
+    memcpy(bytes, b->bytes + offset, size);
+    return size;
+}
+static size_t backend_write(void *ctx, uint64_t offset, const uint8_t *bytes, size_t size) {
+    WriteBackend *b = ctx;
+    assert(offset <= sizeof b->bytes && size <= sizeof b->bytes - offset);
+    memcpy(b->bytes + offset, bytes, size);
+    ++b->writes;
+    return size;
+}
+static int backend_flush(void *ctx) {
+    WriteBackend *b = ctx;
+    ++b->flushes;
+    return b->flush_ok;
+}
+
+static void check_flush_contract(void) {
+    Fixture fixture;
+    setup(&fixture);
+    WriteBackend backend = {0};
+    SkrVirtioBlockIo io = {&backend, backend_read, backend_write, backend_flush};
+    assert(skr_virtio_block_init_io(&fixture.block, io, SECTOR));
+    assert(skr_virtio_block_features(&fixture.block) == SKR_VIRTIO_BLOCK_F_FLUSH);
+    header(&fixture, 1, 0);
+    descriptor(&fixture, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+    descriptor(&fixture, 3, DATA_B, 1, WRITE, 0);
+    /* Failed durability is an I/O error, not a claim that no bytes changed. */
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(backend.writes == 1 && backend.flushes == 1);
+    assert(fixture.data_b[0] == 1 && get(fixture.used + 8, 4) == 1);
+    assert(!memcmp(backend.bytes, fixture.write_source, SECTOR));
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
+    assert(backend.writes == 1 && backend.flushes == 1);
+
+    /* Negotiated write-back defers durability to an explicit flush. */
+    int irq = 0;
+    put(fixture.avail + 6, 2, 0);
+    put(fixture.avail + 2, 2, 2);
+    memset(fixture.write_source, 0x36, SECTOR);
+    assert(skr_virtio_split_service(&fixture.queue, skr_virtio_block_request_writeback,
+                                   &fixture.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+    assert(irq && backend.writes == 2 && backend.flushes == 1);
+    assert(fixture.data_b[0] == 0 && get(fixture.used + 16, 4) == 1);
+    assert(!memcmp(backend.bytes, fixture.write_source, SECTOR));
+
+    header(&fixture, 4, 0);
+    descriptor(&fixture, 2, DATA_B, 1, WRITE, 0);
+    for (unsigned i = 0; i < 2; ++i) {
+        backend.flush_ok = (int)i;
+        put(fixture.avail + 8 + 2*i, 2, 0);
+        put(fixture.avail + 2, 2, 3+i);
+        irq = 0;
+        assert(skr_virtio_split_service(&fixture.queue, skr_virtio_block_request_writeback,
+                                       &fixture.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(irq && fixture.data_b[0] == (i ? 0 : 1));
+        assert(backend.writes == 2 && backend.flushes == 2+i);
+        assert(get(fixture.used + 24 + 8*i, 4) == 1);
+    }
+    assert(get(fixture.used + 2, 2) == 4);
+    assert(skr_virtio_split_service(&fixture.queue, skr_virtio_block_request_writeback,
+                                   &fixture.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+    assert(backend.flushes == 3 && backend.writes == 2);
+}
+
 int main(void) {
+    check_flush_contract();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
