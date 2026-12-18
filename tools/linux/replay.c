@@ -369,6 +369,28 @@ int main(int argc, char **argv) {
             fprintf(stderr, "%02x", (unsigned)*byte);
         }
         fputc('\n', stderr);
+        /* Bounded operand evidence for libc's string routines. Probe only
+           readable guest RAM: never touch A/D bits or invoke MMIO. These
+           bytes are observations after the stop, not guessed ELF contents. */
+        static const unsigned operand_registers[] = {6, 7};
+        static const char *const operand_names[] = {"rsi", "rdi"};
+        for (unsigned operand = 0; operand < 2; ++operand) {
+            uint64_t address = state.registers[operand_registers[operand]];
+            unsigned length = 0;
+            fprintf(stderr, "guest-read %s=%016" PRIx64 " bytes=",
+                    operand_names[operand], address);
+            for (; length < 64 && address <= UINT64_MAX - length; ++length) {
+                SkrX64MmuResult probe;
+                const uint8_t *byte;
+                if (skr_x64_mmu_probe(&machine, &active, address + length,
+                        SKR_X64_MMU_READ, cpl, &probe) != SKR_X64_MMU_OK ||
+                    skr_machine_ram_span(&machine, probe.physical_address, 1,
+                        SKR_MACHINE_READ, &byte) != SKR_MACHINE_OK)
+                    break;
+                fprintf(stderr, "%02x", (unsigned)*byte);
+            }
+            fprintf(stderr, " length=%u\n", length);
+        }
     }
     /* No stop status, including HLT, is a claim that Linux booted. */
     rc = 3;
