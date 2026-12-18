@@ -477,7 +477,57 @@ static void check_late_segment_fault_after_write(void) {
     assert(calls == 2 && !irq && !fixture.mmio_calls);
 }
 
+/* An overrun of the available index after a successful transfer must
+ * neither replay the completed head nor consume any newly pending head. */
+static void check_overrun_after_completion(unsigned suppress) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int irq = 0;
+    fixture.queue.completed = UINT16_MAX - 1u;
+    put(fixture.available + 2, 2, fixture.queue.completed);
+    put(fixture.used + 2, 2, fixture.queue.completed);
+    put(fixture.available, 2, suppress);
+    descriptor(&fixture, 0, OUTPUT_ADDRESS, 1, WRITE, 0);
+    descriptor(&fixture, 1, OUTPUT_ADDRESS + 4, 1, WRITE, 0);
+    offer(&fixture, 0);
+    offer(&fixture, 1);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq == !suppress && fixture.queue.completed == UINT16_MAX);
+    assert(fixture.output[0] == 0xa1 && fixture.output[4] == 0x5a);
+    uint8_t before[sizeof fixture.used], output_before[sizeof fixture.output];
+    memcpy(before, fixture.used, sizeof before);
+    memcpy(output_before, fixture.output, sizeof output_before);
+    /* Keep the next head intact, but advertise one more than capacity. */
+    put(fixture.available + 2, 2, (uint16_t)(fixture.queue.completed + SIZE + 1u));
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        irq = 1;
+        assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(calls == 1 && !irq && !fixture.mmio_calls &&
+               fixture.queue.completed == UINT16_MAX);
+        assert(!memcmp(before, fixture.used, sizeof before));
+        assert(!memcmp(output_before, fixture.output, sizeof output_before));
+    }
+    put(fixture.available + 2, 2, 0);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    output_before[4] = 0xa1;
+    assert(!memcmp(output_before, fixture.output, sizeof output_before));
+    put(before + 2, 2, 0);
+    put(before + 4 + 3 * 8, 4, 1);
+    put(before + 8 + 3 * 8, 4, 1);
+    assert(!memcmp(before, fixture.used, sizeof before));
+    assert(calls == 2 && irq == !suppress && fixture.queue.completed == 0);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_overrun_after_completion(0);
+    check_overrun_after_completion(1);
     check_late_segment_fault_after_write();
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
