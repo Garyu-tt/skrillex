@@ -625,7 +625,58 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* Adjacent host backing is not an alias. A failed permission check must
+ * leave the old queue usable, including its completed prefix. */
+static void check_adjacent_and_permission_init(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int irq = 0;
+    descriptor(&fixture, 0, INPUT_ADDRESS, 0, 0, 0);
+    offer(&fixture, 0);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    uint8_t backing[SIZE * 16 + 4 + SIZE * 2], denied[4 + SIZE * 8];
+    uint8_t used_before[sizeof fixture.used], denied_before[sizeof denied];
+    memset(backing, 0, sizeof backing);
+    memset(denied, 0xa7, sizeof denied);
+    memcpy(denied_before, denied, sizeof denied);
+    memcpy(used_before, fixture.used, sizeof used_before);
+    assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, backing,
+                               SIZE * 16, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&fixture.machine, SPLIT_ADDRESS, backing + SIZE * 16,
+                               4 + SIZE * 2, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    const uint64_t denied_address = SPLIT_ADDRESS + 0x1000;
+    assert(skr_machine_map_ram(&fixture.machine, denied_address, denied,
+                               sizeof denied, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    SkrVirtioSplitLayout layout = {ALIAS_ADDRESS, SPLIT_ADDRESS, denied_address, SIZE};
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) ==
+           SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+    assert(fixture.queue.machine == &fixture.machine && fixture.queue.completed == 1);
+    assert(fixture.queue.layout.descriptors == DESC_ADDRESS &&
+           fixture.queue.layout.available == AVAIL_ADDRESS &&
+           fixture.queue.layout.used == USED_ADDRESS && fixture.queue.layout.size == SIZE);
+    assert(!memcmp(denied, denied_before, sizeof denied));
+    assert(!memcmp(fixture.used, used_before, sizeof used_before));
+    offer(&fixture, 0);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && irq && fixture.queue.completed == 2);
+    layout.used = USED_ADDRESS;
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(fixture.queue.completed == 0 && get(fixture.used, 4) == 0);
+    put(backing + SIZE * 16 + 2, 2, 1);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 3 && irq && fixture.queue.completed == 1);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 3 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_adjacent_and_permission_init();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
