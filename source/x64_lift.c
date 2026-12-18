@@ -489,8 +489,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     /* Observed startup uses these data movement forms. NP 0F 12 selects
      * MOVHLPS for a register source, MOVLPS for memory; 66 0F 12 is MOVLPD. */
     if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x12 || opcode == 0x16 || opcode == 0x28 || opcode == 0x29) && !operand16) ||
-         ((opcode == 0x6f || opcode == 0x12 || opcode == 0x16) && operand16)) &&
-        (!(rex & 8u) || opcode == 0x28 || opcode == 0x29)) {
+         ((opcode == 0x6f || opcode == 0x7f || opcode == 0x12 || opcode == 0x16) && operand16)) &&
+        (!(rex & 8u) || opcode == 0x28 || opcode == 0x29 || opcode == 0x7f)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) == 3u) {
@@ -518,7 +518,9 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                                                       SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY) :
                          opcode == 0x10 ? SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY :
                          opcode == 0x28 ? SKR_X64_SYSTEM_MOVAPS_XMM_MEMORY :
-                         opcode == 0x29 ? SKR_X64_SYSTEM_MOVAPS_XMM_STORE :
+                         /* MOVDQA m128 shares the aligned transactional store.
+                          * Its mandatory 66 selects XMM; REX.W is ignored. */
+                         opcode == 0x29 || opcode == 0x7f ? SKR_X64_SYSTEM_MOVAPS_XMM_STORE :
                                          SKR_X64_SYSTEM_MOVUPS_XMM_STORE;
         decoded.length = position;
         return decoded;
