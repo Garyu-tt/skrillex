@@ -288,6 +288,36 @@ static void discovery_utf8_boundaries(void) {
     }
 }
 
+/* Only the declared bytes may be visible to the guest, even when the
+ * backing snapshot contains nonzero bytes outside the declared payload. */
+static void discovery_zero_padding(void) {
+    Fixture f; init(&f);
+    SkrVirtioInputInfo info = f.input.info;
+    memset(info.name, 0xff, sizeof info.name);
+    memset(info.serial, 0xff, sizeof info.serial);
+    memset(info.properties.bytes, 0xff, sizeof info.properties.bytes);
+    memset(info.events[1].bytes, 0xff, sizeof info.events[1].bytes);
+    info.name[0] = 'X'; info.name_size = 1;
+    info.serial_size = 0;
+    info.properties.bytes[0] = 2; info.properties.size = 1;
+    info.events[1].bytes[0] = 4; info.events[1].size = 1;
+    assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+    const struct { unsigned select, subsel, size, first; } cases[] = {
+        {1, 0, 1, 'X'}, {2, 0, 0, 0}, {0x10, 0, 1, 2},
+        {0x11, 1, 1, 4}, {0x11, 2, 0, 0}, {1, 1, 0, 0}
+    };
+    for (unsigned pass = 0; pass < 2; ++pass) {
+        for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+            assert(select_config(&f, cases[i].select, cases[i].subsel) == cases[i].size);
+            for (unsigned byte = 3; byte < SKR_VIRTIO_INPUT_CONFIG_BYTES; ++byte) {
+                unsigned expected = byte == 8 ? cases[i].first : 0;
+                assert(read_value(&f, MMIO_BASE + 0x100 + byte, 1) == expected);
+            }
+        }
+        set(&f, 0x070, 0);
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -727,6 +757,7 @@ int main(void) {
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
+    discovery_zero_padding();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
