@@ -473,9 +473,14 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) == 3u) {
-            if (opcode != 0x6f && !(opcode == 0x12 && !operand16)) return decoded;
-            decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
-            decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+            if (opcode != 0x6f && opcode != 0x28 && opcode != 0x29 &&
+                !(opcode == 0x12 && !operand16)) return decoded;
+            const unsigned reg = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+            const unsigned rm = (modrm & 7u) | ((rex & 1u) << 3);
+            decoded.register_index = opcode == 0x29 ? rm : reg;
+            decoded.immediate = opcode == 0x29 ? reg : rm;
+            /* Register MOVAPS and MOVDQA are identical 128-bit copies. The
+             * store-direction encoding reverses the ModRM operands. */
             decoded.opcode = opcode == 0x12 ? SKR_X64_SYSTEM_MOVHLPS_REGISTER : SKR_X64_SYSTEM_MOVDQA_REGISTER;
             decoded.length = position;
             return decoded;
