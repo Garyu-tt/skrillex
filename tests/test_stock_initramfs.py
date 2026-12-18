@@ -209,6 +209,37 @@ class ExpansionTests(unittest.TestCase):
                              ["initrd.expanded.cpio", "manifest.json"])
             self.assertEqual(source.read_bytes(), original)
 
+    def test_corrupt_saved_output_cannot_publish_verified_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "stock.img"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            real_fsync = os.fsync
+            for fault in ("same-size-corruption", "truncated"):
+                with self.subTest(fault=fault):
+                    out = base / fault
+                    calls = []
+                    def corrupt_after_sync(fd):
+                        real_fsync(fd)
+                        calls.append(fd)
+                        saved = out / "initrd.expanded.cpio"
+                        with saved.open("r+b") as damaged:
+                            if fault == "same-size-corruption":
+                                damaged.seek(0)
+                                damaged.write(b"X")
+                            else:
+                                damaged.truncate(len(self.main) - 1)
+                    with mock.patch.object(TOOL.os, "fsync", corrupt_after_sync):
+                        with self.assertRaisesRegex(OSError, "saved output differs"):
+                            TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                    self.assertEqual(len(calls), 1)
+                    self.assertEqual(sorted(p.name for p in out.iterdir()),
+                                     ["initrd.expanded.cpio"])
+                    self.assertNotEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+                    self.assertEqual(source.read_bytes(), original)
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
         with tempfile.TemporaryDirectory() as tmp:
