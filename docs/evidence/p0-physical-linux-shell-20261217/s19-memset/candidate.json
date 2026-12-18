@@ -1,0 +1,25 @@
+{
+  "utc": "2026-12-18T01:37:11.092692+00:00",
+  "baseline": "50553085575da5f8faff2bdaec6d87030d1ad785",
+  "compile_command": "make -j2 BUILD_DIR=build/s19-memset build/s19-memset/x64-system-sse-move build/s19-memset/x64-system-sse-move-default",
+  "compile_exit": 0,
+  "test_sha256": "847352d23337ef6a3a3a8f8bfe18e3a0677347b1efaf25245d323a07351f3fb0",
+  "scope": "Host USIR verification only; subsequent physical sample pending",
+  "runs": [
+    {
+      "binary": "build/s19-memset/x64-system-sse-move",
+      "exit": 0,
+      "stdout": "Diagnostic SSE startup: exact S15-S19 witnesses, memset branches, XMM, controls and transactions PASS (USIR)\n",
+      "stderr": "",
+      "sha256": "6cce044b5e22240a4ff93c62c00335a239076be22548e77379e297565d830a3a"
+    },
+    {
+      "binary": "build/s19-memset/x64-system-sse-move-default",
+      "exit": 0,
+      "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+      "stderr": "",
+      "sha256": "bf55e425258d8f40668be9215c99ce258a70c76104b983d6e4268ab13a550782"
+    }
+  ],
+  "log_sha256": "3a2f52b4254d5aae35c7b97366b8ca56d12443daa311cc3fdf18ebc1e3b5aeb3"
+}

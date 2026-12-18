@@ -1,0 +1,4 @@
+make: 'build/s19-memset/x64-system-sse-move' is up to date.
+make: 'build/s19-memset/x64-system-sse-move-default' is up to date.
+Diagnostic SSE startup: exact S15-S19 witnesses, memset branches, XMM, controls and transactions PASS (USIR)
+Default profile: diagnostic SSE forms remain unavailable PASS

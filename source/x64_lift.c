@@ -462,39 +462,52 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
-    /* The observed pointer-list setup stores an unaligned 128-bit XMM value.
-     * Only the unprefixed memory destination form is supported here. */
-    if (opcode == 0x11 && !operand16 && !(rex & 8u)) {
+    /* Pointer-list setup uses MOVUPS; the observed memset loop uses MOVAPS.
+     * Only unprefixed memory destinations are supported here. */
+    if ((opcode == 0x11 || opcode == 0x29) && !operand16 && !(rex & 8u)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) == 3u) return decoded;
         if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
                                    &decoded.address)) goto incomplete;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
-        decoded.opcode = SKR_X64_SYSTEM_MOVUPS_XMM_STORE;
+        decoded.opcode = opcode == 0x29 ? SKR_X64_SYSTEM_MOVAPS_XMM_STORE :
+                                         SKR_X64_SYSTEM_MOVUPS_XMM_STORE;
         decoded.length = position;
         return decoded;
     }
     /* The observed startup sequence needs only these legacy SSE2 forms.
      * 66 selects XMM here, not a 16-bit operand. REX.W is only admitted for
-     * the observed MOVQ GPR source. Other REX.W forms, unpack/PAND
+     * the observed MOVQ GPR transfers. Other REX.W forms, unpack/PAND
      * memory operands and other SIMD encodings remain outside this subset. */
     if (operand16 &&
-        (opcode == 0x6e || opcode == 0x62 || opcode == 0x6c || opcode == 0xdb || opcode == 0xd6)) {
+        (opcode == 0x6e || opcode == 0x60 || opcode == 0x61 || opcode == 0x62 ||
+         opcode == 0x6c || opcode == 0x70 || opcode == 0x7e || opcode == 0xdb || opcode == 0xd6)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         const unsigned register_operand = (modrm >> 6) == 3u;
-        if (((rex & 8u) && !(opcode == 0x6e && register_operand)) ||
-            ((opcode == 0x62 || opcode == 0x6c || opcode == 0xdb) && !register_operand) ||
+        if (((rex & 8u) && !((opcode == 0x6e || opcode == 0x7e) && register_operand)) ||
+            (opcode == 0x7e && (!(rex & 8u) || !register_operand)) ||
+            ((opcode == 0x60 || opcode == 0x61 || opcode == 0x62 || opcode == 0x6c ||
+              opcode == 0x70 || opcode == 0xdb) && !register_operand) ||
             (opcode == 0xd6 && register_operand)) return decoded;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         if (register_operand) {
-            /* The second register is a GPR for MOVD, an XMM otherwise. */
+            /* ModR/M r/m is a GPR for MOVD/MOVQ transfers, an XMM otherwise. */
             decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+            if (opcode == 0x70) {
+                if (position == size) goto incomplete;
+                /* Low byte names the source XMM; high byte selects dwords. */
+                decoded.immediate |= (uint64_t)code[position++] << 8;
+            }
             decoded.opcode = opcode == 0x6e ? (rex & 8u ? SKR_X64_SYSTEM_MOVQ_XMM_GPR :
                                                          SKR_X64_SYSTEM_MOVD_XMM_REGISTER) :
+                             opcode == 0x60 ? SKR_X64_SYSTEM_PUNPCKLBW_REGISTER :
+                             opcode == 0x61 ? SKR_X64_SYSTEM_PUNPCKLWD_REGISTER :
                              opcode == 0x62 ? SKR_X64_SYSTEM_PUNPCKLDQ_REGISTER :
                              opcode == 0x6c ? SKR_X64_SYSTEM_PUNPCKLQDQ_REGISTER :
+                             opcode == 0x70 ? SKR_X64_SYSTEM_PSHUFD_REGISTER :
+                             opcode == 0x7e ? SKR_X64_SYSTEM_MOVQ_GPR_XMM :
                                               SKR_X64_SYSTEM_PAND_REGISTER;
         } else {
             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
