@@ -1,0 +1,45 @@
+{
+  "scope": "Independent static ELF fingerprint match; not attribution of the live guest mapping",
+  "window": 15,
+  "page_offset": "0x2d0",
+  "fingerprint": "e86eb17de7b1be2978753c5a54ce733d9bd9bd2f93c50107c44baea349321b8b",
+  "scanned": [
+    {
+      "path": "initrd/usr/lib/x86_64-linux-gnu/libkmod.so.2.4.1",
+      "sha256": "6108903e15200313fd0bb71bb7e17d8fb8d01a01fa7f3dd1649d4f0c6187c8d3"
+    },
+    {
+      "path": "initrd/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+      "sha256": "2785b623b3867b92d9c996b65b475a2e7ea048fd62155b80db5fbc1ead88b05e"
+    },
+    {
+      "path": "initrd/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "sha256": "8db37cf3f2169f59a0f07ef1fea308c35656668c64c8ff294e1860f4121eb161"
+    },
+    {
+      "path": "initrd/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5",
+      "sha256": "0a2128bc10841fb29e76d08d945864dfb0b6a66da5df6df5d8299197439e54bb"
+    },
+    {
+      "path": "initrd/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81"
+    },
+    {
+      "path": "initrd/usr/lib/udev/scsi_id",
+      "sha256": "c57e041f18345ae23e91e2aeb62c43445be7ab228df65ed2a718fc21b0e8c651"
+    },
+    {
+      "path": "initrd/usr/sbin/dhcpcd",
+      "sha256": "27275e58cddae1450788a81869c66163c687a21069d8761e1e910f4d213025b0"
+    }
+  ],
+  "matches": [
+    {
+      "path": "initrd/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "file_offset": "0x1e2d0",
+      "virtual_address": "0x1e2d0",
+      "length": 15,
+      "sha256": "e86eb17de7b1be2978753c5a54ce733d9bd9bd2f93c50107c44baea349321b8b"
+    }
+  ]
+}

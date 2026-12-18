@@ -1,0 +1,20 @@
+{
+  "reviewer": "independent exodus_cpu_audit agent",
+  "scope": "Read-only source review; no redundant test rerun",
+  "source_sha256": {
+    "tools/linux/replay_code_fingerprint.h": "dabc7016a86f3aa8626c3a7cb350d556614829027c704232e141e64b532f2da8",
+    "tools/linux/replay.c": "c688f04e415a94cbd8de95a104086943706e352be54ee6be380ca556e50bb053",
+    "Makefile": "b878ecd9d92bb7becb7f78272fbef1f72eab3e9346bc823a668549c606bba740",
+    "tests/linux_replay_code_fingerprint.c": "c08b01dcd0dcf3a5f5e780d44811b6591e4288dad51000c3e3131b47b76f625a",
+    "tests/linux_replay_rng_seed_cli.py": "508d0789b4f239c9ed2a0e1e5ed62d580ad91b2136294d7b3a8c48b174b50dd9"
+  },
+  "blocking_findings": [],
+  "checks": [
+    "Final CR3/CR4/MMU controls and actual CPL used",
+    "Execute probes and page-table reads are RAM-only; no A/D or MMIO callbacks",
+    "Wrap/noncanonical/NX/partial windows stop at first unavailable byte",
+    "Only initialized prefix bytes are hashed",
+    "Original fault/CPU state remains unchanged",
+    "Default opt-in/accounting/status gates and argc/duplicate/host-measure guards preserved"
+  ]
+}

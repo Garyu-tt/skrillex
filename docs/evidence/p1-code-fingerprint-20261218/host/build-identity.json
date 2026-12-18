@@ -1,0 +1,26 @@
+{
+  "compiler_version": "cc (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+  "compiler_sha256": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f",
+  "binaries": {
+    "build/linux-replay-code-fingerprint": {
+      "bytes": 30968,
+      "sha256": "f1e33aab7080d7e6e18309e0f59c05cfa6aad80629a28aa864a90111fe57103f"
+    },
+    "build/ld16-reference": {
+      "bytes": 304400,
+      "sha256": "84d9bb1ad28b72df539e6558d549d39526e51b05d75918176c3e9ad9c43f403a"
+    },
+    "build/ld16-reference-rng-seed-test": {
+      "bytes": 304744,
+      "sha256": "d791eb86d86dd7abc25cf2cf26788f89681f4880549d44ed95369c7d22e8f844"
+    },
+    "build/ld16-host-measure": {
+      "bytes": 299976,
+      "sha256": "342c3ea7f0d88733ab59e407decd5c28312b84809a8ec178b840ce60c48e2b0f"
+    },
+    "build/fingerprint-evidence/unit-asan": {
+      "bytes": 247032,
+      "sha256": "0e886952dcd83f7ae92e62e1e8cdead37685f4ba1b05f776a6e9be8ff26ac1a2"
+    }
+  }
+}

@@ -1,0 +1,4 @@
+"build/replay-rng-seed"
+SETUP_RNG_SEED transaction, provider faults, bounds, aliases and scratch erase: PASS
+python3 -B tests/linux_replay_rng_seed_cli.py "build/ld16-reference" "build/ld16-reference-rng-seed-test" "build/ld16-host-measure"
+Opt-in, translated record, native source, redaction, code-only fingerprint and CLI refusal: PASS

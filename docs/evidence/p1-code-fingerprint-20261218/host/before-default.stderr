@@ -1,0 +1,2 @@
+rng-seed-host setup-type=9 bytes=32 source=getrandom guest-consumption=unverified sensitive-diagnostics=omitted
+stop=unsupported guest instruction rip=0000000001000231 retired=13 opcode=49 memory=0000000000092018 port=03f8 calls=1

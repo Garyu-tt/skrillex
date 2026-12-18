@@ -1,0 +1,3 @@
+rng-seed-host setup-type=9 bytes=32 source=getrandom guest-consumption=unverified sensitive-diagnostics=omitted
+stop=unsupported guest instruction rip=0000000001000231 retired=13 opcode=49 memory=0000000000092018 port=03f8 calls=1
+guest-code-fingerprint version=1 rip=0000000001000231 window=15 length=15 complete=1 sha256=8d808b3f59e58546b19631e1f69e525a35bf23fadcddb49602694be0a411e754

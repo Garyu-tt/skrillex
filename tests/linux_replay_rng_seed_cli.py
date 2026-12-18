@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Small real CLI/translated guest control; no OS boot or network activity."""
+import hashlib
 import os
 import pathlib
 import struct
@@ -49,30 +50,41 @@ with tempfile.TemporaryDirectory() as temp:
     for profile in (False, True):
         for stopped in (False, True):
             kernel.write_bytes(seed_image(stopped=stopped))
-            seeded = run(fixture, "--rng-seed-host", profile=profile)
-            assert seeded.returncode == 3 and seeded.stdout == b"S\x09\x20", seeded.stderr
-            assert b"source=getrandom guest-consumption=unverified" in seeded.stderr
-            assert all(word not in seeded.stderr for word in (
-                b"guest-gpr", b"guest-xmm", b"guest-read", b"guest-bytes=", b" rcx="))
-            # Public test bytes still must not leak through hex/raw diagnostics.
-            public = b"PUBLIC-TEST-SEED-NEVER-ENTROPY!!"
-            for offset in range(0, 32, 8):
-                chunk = public[offset:offset + 8]
-                assert chunk not in seeded.stderr
-                assert chunk.hex().encode() not in seeded.stderr
-                assert chunk[::-1].hex().encode() not in seeded.stderr
+            for fingerprint in (False, True):
+                options = ("--code-fingerprint",) if fingerprint else ()
+                seeded = run(fixture, "--rng-seed-host", *options, profile=profile)
+                assert seeded.returncode == 3 and seeded.stdout == b"S\x09\x20", seeded.stderr
+                assert b"source=getrandom guest-consumption=unverified" in seeded.stderr
+                assert all(word not in seeded.stderr for word in (
+                    b"guest-gpr", b"guest-xmm", b"guest-read", b"guest-bytes=", b" rcx="))
+                # The hash covers executable bytes at RIP, never the seed in
+                # RCX/RAX or the seed operand to which RSI now points.
+                expected = hashlib.sha256(bytes.fromhex("49 0f 0b") + bytes(12)).hexdigest().encode()
+                if fingerprint and stopped:
+                    assert b"window=15 length=15 complete=1 sha256=" + expected in seeded.stderr
+                else:
+                    assert b"guest-code-fingerprint" not in seeded.stderr
+                # Public test bytes still must not leak through hex/raw diagnostics.
+                public = b"PUBLIC-TEST-SEED-NEVER-ENTROPY!!"
+                for offset in range(0, 32, 8):
+                    chunk = public[offset:offset + 8]
+                    assert chunk not in seeded.stderr
+                    assert chunk.hex().encode() not in seeded.stderr
+                    assert chunk[::-1].hex().encode() not in seeded.stderr
     kernel.write_bytes(seed_image())
     native = run(normal, "--rng-seed-host")
     assert native.returncode == 3 and native.stdout == b"S\x09\x20", native.stderr
     denied = run(fixture, "--rng-seed-host", mode="fail")
     assert denied.returncode == 2 and not denied.stdout
     assert b"Cannot supply host entropy" in denied.stderr and b"rng-seed-host setup-type=" not in denied.stderr
-    for options in (("--rng-seed-host", "--rng-seed-host"), ("--rng-seed-host=1",)):
+    for options in (("--rng-seed-host", "--rng-seed-host"), ("--rng-seed-host=1",),
+                    ("--code-fingerprint", "--code-fingerprint"), ("--code-fingerprint=1",)):
         denied = run(fixture, *options)
         assert denied.returncode == 2 and not denied.stdout and b"Usage:" in denied.stderr
-    denied = run(measure, "--rng-seed-host", profile=True)
-    assert denied.returncode == 2 and not denied.stdout and b"Usage:" in denied.stderr
+    for option in ("--rng-seed-host", "--code-fingerprint"):
+        denied = run(measure, option, profile=True)
+        assert denied.returncode == 2 and not denied.stdout and b"Usage:" in denied.stderr
     kernel.write_bytes(seed_image(supported=False))
     denied = run(fixture, "--rng-seed-host")
     assert denied.returncode == 2 and not denied.stdout and b"Cannot supply host entropy" in denied.stderr
-print("Opt-in, translated record, native source, redacted diagnostics and CLI refusal: PASS")
+print("Opt-in, translated record, native source, redaction, code-only fingerprint and CLI refusal: PASS")

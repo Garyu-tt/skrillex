@@ -1,0 +1,45 @@
+{
+  "results": [
+    {
+      "label": "build",
+      "argv": [
+        "aarch64-linux-gnu-gcc",
+        "-Iinclude",
+        "-O2",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+        "-UNDEBUG",
+        "-static",
+        "tests/linux_replay_code_fingerprint.c",
+        "source/x64_mmu.c",
+        "source/machine.c",
+        "-o",
+        "unit"
+      ],
+      "exit_code": 0,
+      "seconds": 1.5053495519999984
+    },
+    {
+      "label": "run",
+      "argv": [
+        "qemu-aarch64",
+        "unit"
+      ],
+      "exit_code": 0,
+      "seconds": 0.0393237649999989
+    }
+  ],
+  "sha256": {
+    "tools/linux/replay_code_fingerprint.h": "dabc7016a86f3aa8626c3a7cb350d556614829027c704232e141e64b532f2da8",
+    "tests/linux_replay_code_fingerprint.c": "c08b01dcd0dcf3a5f5e780d44811b6591e4288dad51000c3e3131b47b76f625a",
+    "source/x64_mmu.c": "f455b030e8190facf17de47189f8c04c0c19a58cc5c5f7b3be5fbf4c23f86617",
+    "source/machine.c": "96bde11f8e40f28602bde025bc0ab64c269c183e215e42a3b318d81812e0b58f",
+    "source/x64_mmu_internal.h": "7bd407da0242af2c02672a4b8c763cb0b1014881a4f24eb5f06a765f004c5ec2",
+    "source/linux_direct_sha256.h": "c87d41c903e1661d074cf09866b9bacf0a4b27f9749e2ffe3c2a1d688117e4c7",
+    "unit": "5515951a5cc74e77135f9795028479f3f96ca89314572fb9d948266bbdcfcf5b"
+  }
+}

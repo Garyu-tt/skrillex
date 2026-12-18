@@ -3,3 +3,7 @@ third_party/*.LICENSE.txt -text -whitespace
 LICENSE -text
 # Preserve the authenticated kernel package's license notices byte-for-byte.
 docs/evidence/p0-physical-linux-shell-20261217/minimal-kernel/licenses/* -text -whitespace
+# Raw COM1 protocol fixture: bytes 53 09 20, including its final space, no newline.
+docs/evidence/p1-code-fingerprint-20261218/host/before-default.stdout binary
+docs/evidence/p1-code-fingerprint-20261218/host/after-default.stdout binary
+docs/evidence/p1-code-fingerprint-20261218/host/after-option.stdout binary

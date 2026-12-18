@@ -1,0 +1,69 @@
+{
+  "source_base": "5f00a9f37cb681d0f84579ee10dc63b781b581ca",
+  "source_sha256": {
+    "tools/linux/replay.c": "c688f04e415a94cbd8de95a104086943706e352be54ee6be380ca556e50bb053",
+    "tools/linux/replay_code_fingerprint.h": "dabc7016a86f3aa8626c3a7cb350d556614829027c704232e141e64b532f2da8",
+    "tests/linux_replay_code_fingerprint.c": "c08b01dcd0dcf3a5f5e780d44811b6591e4288dad51000c3e3131b47b76f625a",
+    "tests/linux_replay_rng_seed_cli.py": "508d0789b4f239c9ed2a0e1e5ed62d580ad91b2136294d7b3a8c48b174b50dd9",
+    "Makefile": "b878ecd9d92bb7becb7f78272fbef1f72eab3e9346bc823a668549c606bba740"
+  },
+  "default_output_byte_identical_to_baseline": true,
+  "opt_in_only_added_fingerprint_line": true,
+  "results": [
+    {
+      "label": "unit",
+      "argv": [
+        "build/linux-replay-code-fingerprint"
+      ],
+      "exit_code": 0,
+      "seconds": 0.0056089980002980155,
+      "stdout_sha256": "993f20c7c48950a80c60e571ea97c39f59c016e0345b2fb1e592228ed23b110c",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "rng-suite",
+      "argv": [
+        "make",
+        "-j2",
+        "check-replay-rng-seed"
+      ],
+      "exit_code": 0,
+      "seconds": 0.11708001799979684,
+      "stdout_sha256": "221cadd0c2cc3d1eb6e9c1568bb5a3a673b9ba5bf8126591c6435864a1466611",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "after-default",
+      "argv": [
+        "build/ld16-reference-rng-seed-test",
+        "build/fingerprint-evidence/kernel",
+        "build/fingerprint-evidence/initrd",
+        "32",
+        "100",
+        "reference",
+        "--rng-seed-host"
+      ],
+      "exit_code": 3,
+      "seconds": 0.002457862000028399,
+      "stdout_sha256": "1118e7a202e0e5bd7142408030e6ae7ddeff9a98e2409f8ce52d5dd1b5f682bb",
+      "stderr_sha256": "f3c777f6b9a13f679ec46f55712a6165a5278fadcbfb492f103ac9e9d25c8fce"
+    },
+    {
+      "label": "after-option",
+      "argv": [
+        "build/ld16-reference-rng-seed-test",
+        "build/fingerprint-evidence/kernel",
+        "build/fingerprint-evidence/initrd",
+        "32",
+        "100",
+        "reference",
+        "--rng-seed-host",
+        "--code-fingerprint"
+      ],
+      "exit_code": 3,
+      "seconds": 0.0011512830001265684,
+      "stdout_sha256": "1118e7a202e0e5bd7142408030e6ae7ddeff9a98e2409f8ce52d5dd1b5f682bb",
+      "stderr_sha256": "5c878c4bf7db4ff31bbe2a624e6fbbf4d4c79ffce55cc9b0e1d4345ab09c8cf3"
+    }
+  ]
+}

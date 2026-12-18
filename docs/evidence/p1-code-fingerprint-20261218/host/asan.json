@@ -1,0 +1,12 @@
+{
+  "argv": [
+    "build/fingerprint-evidence/unit-asan"
+  ],
+  "exit_code": 0,
+  "seconds": 0.009834892000071704,
+  "environment_override": {
+    "ASAN_OPTIONS": "detect_leaks=0"
+  },
+  "scope": "ASan/UBSan, no leak claim; LeakSanitizer cannot operate under the existing ptrace host environment.",
+  "binary_sha256": "0e886952dcd83f7ae92e62e1e8cdead37685f4ba1b05f776a6e9be8ff26ac1a2"
+}

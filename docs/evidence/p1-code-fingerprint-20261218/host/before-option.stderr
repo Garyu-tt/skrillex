@@ -1,0 +1,1 @@
+Usage: build/fingerprint-evidence/before-runner bzImage initrd-or-- RAM-MiB instruction-budget reference|native [--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] [--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--extended-boot-budget] [--rng-seed-host] [--runtime-stats]

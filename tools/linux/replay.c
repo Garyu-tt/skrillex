@@ -12,6 +12,7 @@
 #include "replay_budget.h"
 #include "replay_system.h"
 #include "replay_fault_report.h"
+#include "replay_code_fingerprint.h"
 #include "replay_disk.h"
 #include "replay_net.h"
 #include "replay_gpu.h"
@@ -238,11 +239,11 @@ int main(int argc, char **argv) {
 #endif
     const char *custom = NULL;
     int writable = 0, serial_input = 0, profile16 = 0, net_user = 0, rtc_host = 0;
-    int native_kernel = 0, rng_seed_host = 0, runtime_stats = 0;
+    int native_kernel = 0, rng_seed_host = 0, runtime_stats = 0, code_fingerprint = 0;
     int gpu_api = 0, gpu_software_test = 0, seen_gpu_device = 0;
     const char *output_options = NULL;
     unsigned gpu_device = 0;
-    const int maximum_argc = 18
+    const int maximum_argc = 19
 #ifdef SKR_REPLAY_KERNEL_ZSTD
         + 1
 #endif
@@ -292,6 +293,9 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--runtime-stats")) {
             if (runtime_stats) invalid_option = 1;
             runtime_stats = 1;
+        } else if (!strcmp(argv[i], "--code-fingerprint")) {
+            if (code_fingerprint) invalid_option = 1;
+            code_fingerprint = 1;
         } else if (!strcmp(argv[i], "--net-user")) {
 #ifdef SKR_REPLAY_NET_USER
             if (net_user) invalid_option = 1;
@@ -388,14 +392,14 @@ int main(int argc, char **argv) {
 #ifdef SKR_LD16_HOST_MEASURE
     if (!invalid_option && (!profile16 || strcmp(argv[5], "reference") ||
         serial_input || custom || disk_path || media_path || net_user || rtc_host || gpu_api ||
-        extended_boot_budget || input_count || native_kernel || rng_seed_host))
+        extended_boot_budget || input_count || native_kernel || rng_seed_host || code_fingerprint))
         invalid_option = 1;
 #endif
     if (invalid_option) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
                         "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] "
-                        "[--extended-boot-budget] [--rng-seed-host] [--runtime-stats]"
+                        "[--extended-boot-budget] [--rng-seed-host] [--runtime-stats] [--code-fingerprint]"
 #ifdef SKR_REPLAY_NET_USER
                         " [--net-user]"
 #endif
@@ -694,6 +698,10 @@ int main(int argc, char **argv) {
             result.memory_address, (unsigned)result.port_io_port, calls);
     if (!rng_seed_host) fprintf(stderr, " rcx=%016" PRIx64, state.registers[1]);
     fputc('\n', stderr);
+    if (!accounting_fault && code_fingerprint) {
+        const SkrX64MmuConfig initial_paging = replay_paging(profile16);
+        replay_report_code_fingerprint(stderr, status, &machine, &initial_paging, &state);
+    }
     if (!accounting_fault && !rng_seed_host) {
         replay_report_fault(stderr, status, &state, &result);
         /* Final architectural registers distinguish reachable libc branches
