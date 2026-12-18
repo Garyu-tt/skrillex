@@ -1,0 +1,17 @@
+{
+  "schema": "p1-memory-not-native-export-v1",
+  "archive_bytes": 36489,
+  "archive_sha256": "489473e8993aaf0fa1fb16465d5fa808c3ec00ad2dc84fd7862d2b0cc7a2ffb2",
+  "archive_local": "/workspace/scratch/a6a743c60dfe/memory-not-native/native-evidence.tgz",
+  "archive_laptop": "p0/p1-memory-not-native-a6a743-v2/native-evidence.tgz",
+  "archive_members": 48,
+  "target_commit": "3064ba3c292bec20dceec5d7f9ea90e1c4038067",
+  "target_tree": "6a7bfaead905fd9a577123604d617513dada64e8",
+  "exact_dependency_files_independently_rechecked_against_target_commit": 35,
+  "binary": {
+    "path": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-memory-not-native-a6a743-v2/source/build/aarch64/x64-system-mmu-controls",
+    "bytes": 1050392,
+    "sha256": "56997ef2616196de0abc49d34accad4952f3bb86b25b34ae4373c40b35008f46"
+  },
+  "physical_execution": false
+}

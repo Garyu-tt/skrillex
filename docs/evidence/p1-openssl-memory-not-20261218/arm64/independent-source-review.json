@@ -1,0 +1,20 @@
+{
+  "reviewer": "independent /root/skrillex_audit",
+  "commit": "3064ba3c292bec20dceec5d7f9ea90e1c4038067",
+  "source_sha256": "fc5caefe10d28f50bc75b84c983fe3e9a553ebc947480ac29881d1e17551431e",
+  "production_lines": 19,
+  "findings": [],
+  "reasoning": [
+    "No encoded immediate: decode_memory_address receives0 for correct RIP-relative end",
+    "Existing width32/64 is retained; byte/word/LOCK profiles unchanged",
+    "IXOR UINT64_MAX is narrowed by lift_memory to operand width",
+    "X64_FLAGS_UNCHANGED preserves values and definedness",
+    "RAM-only RMW dispatch stages full read/write span before mutation, including split-page failures",
+    "Register path unchanged; REX.R remains group extension ignored",
+    "Root regression uses clearly synthetic operands because actual target qword was not captured"
+  ],
+  "reviewed_tests": "/workspace/scratch/a6a743c60dfe/skrillex-memory-not-p1/tests/x64_system_mmu_controls_regression.c",
+  "tests_rerun_by_reviewer": false,
+  "negative_control_qualification": "Old decoder fails truncated3byte prefix requires-more assertion before complete operand test; raw actual guest stop is separate full-instruction witness",
+  "existing_receipt_sha256": "a4ecdda863f704758abdca1e9ed0f4970532d92c871288dcecc4372bffacdfda"
+}

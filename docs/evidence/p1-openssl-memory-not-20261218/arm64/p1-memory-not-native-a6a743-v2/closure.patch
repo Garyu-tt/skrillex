@@ -1,0 +1,576 @@
+diff --git a/Makefile b/Makefile
+index 6c8ffe2..fbe6cdb 100644
+--- a/Makefile
++++ b/Makefile
+@@ -37,10 +37,6 @@ MACHINE = source/machine.c
+ VIRTIO_SPLIT = source/virtio_split.c $(MACHINE)
+ VIRTIO_BLOCK = source/virtio_block.c $(VIRTIO_SPLIT)
+ VIRTIO_MMIO = source/virtio_mmio.c $(VIRTIO_BLOCK)
+-VIRTIO_GPU = source/virtio_gpu.c $(VIRTIO_MMIO)
+-# Optional upstream renderer adapter; the portable device has no GL dependency.
+-VIRGL_CPPFLAGS ?= $(shell pkg-config --cflags virglrenderer epoxy 2>/dev/null)
+-VIRGL_LDLIBS ?= $(shell pkg-config --libs virglrenderer epoxy 2>/dev/null)
+ X64_MMU = source/x64_mmu.c $(MACHINE)
+ X64_LAPIC = source/x64_lapic.c
+ X64_PCI_CONFIG = source/x64_pci_config.c
+@@ -94,15 +90,6 @@ EXODUS_TESTS = exodus-alu-matrix exodus-cmpxchg exodus-muldiv exodus-shift-matri
+                exodus-double-shift exodus-exchange replay-disk x64-rtc
+ HOST_TESTS += x64-carry $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
+ AARCH64_TESTS += x64-carry $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
+-HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service virtio-gpu
+-AARCH64_TESTS += virtio-mmio-endpoint virtio-net virtio-gpu
+-VIRTIO_NET = source/virtio_net.c $(VIRTIO_MMIO)
+-REPLAY_NET = tools/linux/replay_net.c tools/linux/replay_net.h $(VIRTIO_NET)
+-REPLAY_GPU = tools/linux/replay_gpu.c tools/linux/replay_gpu.h tools/virgl/egl_device.c \
+-	tools/virgl/egl_device.h tools/virgl/virtio_gpu_virgl.c tools/virgl/virtio_gpu_virgl.h $(VIRTIO_GPU)
+-PKG_CONFIG ?= pkg-config
+-SLIRP_CFLAGS ?= $(shell $(PKG_CONFIG) --cflags slirp)
+-SLIRP_LIBS ?= $(shell $(PKG_CONFIG) --libs slirp)
+ REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
+ REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
+ SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
+@@ -233,38 +220,6 @@ LD16_FIXED = tests/x64_native_fixed_cache_arena.c tests/x64_native_fixed_cache_c
+ $(BUILD_DIR)/ld16-reference: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
+ 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+ 
+-# Optional hosted adapter. Normal/S27 targets do not link libslirp or open sockets.
+-$(BUILD_DIR)/ld16-reference-net-user: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_NET) $(HEADERS) | $(BUILD_DIR)
+-	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_NET_USER $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) -o "$@"
+-
+-# Native graphics is opt-in. The accepted static runner keeps no EGL/VirGL dependency.
+-$(BUILD_DIR)/ld16-reference-gpu-virgl: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_GPU) $(HEADERS) | $(BUILD_DIR)
+-	$(CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_GPU_VIRGL $(filter %.c,$^) $(LDFLAGS) $(VIRGL_LDLIBS) -o "$@"
+-
+-$(BUILD_DIR)/ld16-reference-net-gpu: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_NET) $(REPLAY_GPU) $(HEADERS) | $(BUILD_DIR)
+-	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_NET_USER -DSKR_REPLAY_GPU_VIRGL $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) $(VIRGL_LDLIBS) -o "$@"
+-
+-$(BUILD_DIR)/replay-gpu: tests/replay_gpu.c $(REPLAY_GPU) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+-	$(CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) $(VIRGL_LDLIBS) -o "$@"
+-
+-.PHONY: check-gpu-virgl
+-check-gpu-virgl: $(BUILD_DIR)/replay-gpu $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-reference-gpu-virgl $(BUILD_DIR)/ld16-reference-net-gpu
+-	"$(BUILD_DIR)/replay-gpu" --software-test
+-	"$(BUILD_DIR)/replay-gpu" --software-test --gles
+-	$(PYTHON) -B tests/linux_replay_gpu_cli.py "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/ld16-reference-gpu-virgl" "$(BUILD_DIR)/ld16-reference-net-gpu"
+-
+-$(BUILD_DIR)/replay-net: tests/replay_net.c $(REPLAY_NET) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+-	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) -o "$@"
+-
+-$(BUILD_DIR)/replay-service: tests/replay_service.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+-	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+-
+-.PHONY: check-net-user
+-check-net-user: $(BUILD_DIR)/replay-net $(BUILD_DIR)/replay-service $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-reference-net-user
+-	"$(BUILD_DIR)/replay-net"
+-	"$(BUILD_DIR)/replay-service"
+-	$(PYTHON) -B tests/linux_replay_net_cli.py "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/ld16-reference-net-user"
+-
+ $(BUILD_DIR)/ld16-host-measure: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
+ 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_LD16_HOST_MEASURE $(filter %.c,$^) $(LDFLAGS) -o "$@"
+ 
+@@ -276,18 +231,6 @@ $(BUILD_DIR)/aarch64/ld16-fixed-replay: tools/linux/replay.c tools/linux/replay_
+ 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static \
+ 		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
+ 
+-$(BUILD_DIR)/aarch64/ld16-fixed-replay-net-user: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(REPLAY_NET) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+-	$(CROSS_CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_REPLAY_NET_USER \
+-		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections $(SLIRP_LIBS) -o "$@"
+-
+-$(BUILD_DIR)/aarch64/ld16-fixed-replay-gpu-virgl: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(REPLAY_GPU) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+-	$(CROSS_CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_REPLAY_GPU_VIRGL \
+-		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections $(VIRGL_LDLIBS) -o "$@"
+-
+-$(BUILD_DIR)/aarch64/ld16-fixed-replay-net-gpu: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(REPLAY_NET) $(REPLAY_GPU) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+-	$(CROSS_CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_REPLAY_NET_USER -DSKR_REPLAY_GPU_VIRGL \
+-		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections $(SLIRP_LIBS) $(VIRGL_LDLIBS) -o "$@"
+-
+ LD16_SESSION = tests/ld16_native_session.c tools/exoboot/linux_direct16_session.c source/linux_direct_sha256.h \
+ 		tools/exoboot/linux_direct_cache_mmu.h \
+ 		tools/exoboot/linux_direct16_session.h tools/linux/replay_system.c tools/linux/replay_system.h \
+@@ -463,30 +406,6 @@ $(BUILD_DIR)/virtio-block: tests/virtio_block_regression.c $(VIRTIO_BLOCK) $(HEA
+ $(BUILD_DIR)/virtio-mmio: tests/virtio_mmio_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)
+ 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+ 
+-$(BUILD_DIR)/virtio-mmio-endpoint: tests/virtio_mmio_endpoint_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)
+-	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+-
+-$(BUILD_DIR)/aarch64/virtio-mmio-endpoint: tests/virtio_mmio_endpoint_regression.c $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)/aarch64
+-	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+-
+-$(BUILD_DIR)/virtio-net: tests/virtio_net_regression.c $(VIRTIO_NET) $(HEADERS) | $(BUILD_DIR)
+-	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+-
+-$(BUILD_DIR)/aarch64/virtio-net: tests/virtio_net_regression.c $(VIRTIO_NET) $(HEADERS) | $(BUILD_DIR)/aarch64
+-	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+-
+-$(BUILD_DIR)/virtio-gpu: tests/virtio_gpu_regression.c tests/virtio_gpu_fixture.h $(VIRTIO_GPU) $(HEADERS) | $(BUILD_DIR)
+-	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+-
+-$(BUILD_DIR)/aarch64/virtio-gpu: tests/virtio_gpu_regression.c tests/virtio_gpu_fixture.h $(VIRTIO_GPU) $(HEADERS) | $(BUILD_DIR)/aarch64
+-	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+-
+-$(BUILD_DIR)/virtio-gpu-virgl-smoke: tests/virtio_gpu_virgl_smoke.c tests/virtio_gpu_fixture.h \
+-		tests/virtio_gpu_egl_fixture.h tests/fixtures/virgl_p1_commands.h \
+-		tools/virgl/virtio_gpu_virgl.c tools/virgl/virtio_gpu_virgl.h $(VIRTIO_GPU) $(HEADERS) | $(BUILD_DIR)
+-	$(CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) \
+-		$(LDFLAGS) $(VIRGL_LDLIBS) -o "$@"
+-
+ $(BUILD_DIR)/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) | $(BUILD_DIR)
+ 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+ 
+diff --git a/include/skrillex/virtio_mmio.h b/include/skrillex/virtio_mmio.h
+index 754dca6..34e4df0 100644
+--- a/include/skrillex/virtio_mmio.h
++++ b/include/skrillex/virtio_mmio.h
+@@ -12,7 +12,6 @@ extern "C" {
+ #define SKR_VIRTIO_MMIO_MAGIC UINT32_C(0x74726976)
+ #define SKR_VIRTIO_MMIO_VENDOR UINT32_C(0x4c524b53)
+ #define SKR_VIRTIO_MMIO_F_VERSION_1 (UINT64_C(1) << 32)
+-#define SKR_VIRTIO_MMIO_MAX_QUEUES 8u
+ 
+ typedef enum SkrVirtioMmioStatusBit {
+     SKR_VIRTIO_MMIO_ACKNOWLEDGE = 1u,
+@@ -28,57 +27,22 @@ typedef enum SkrVirtioMmioInterrupt {
+     SKR_VIRTIO_MMIO_IRQ_CONFIG = 2u
+ } SkrVirtioMmioInterrupt;
+ 
+-/* A device-specific endpoint for the common modern MMIO transport. The
+- * description is copied at map time; context and callbacks remain caller-owned.
+- * Features are immutable until unmapping. VERSION_1 is supplied and required by
+- * the transport. Other required bits must be a subset of offered_features.
+- * All advertised queues must be configured before DRIVER_OK. No callback may
+- * reenter MMIO/queue service or change guest mappings. request has the same
+- * COMPLETE/BLOCKED/FAILED contract as SkrVirtioSplitHandler. */
+-typedef struct SkrVirtioMmioEndpoint {
+-    void *context;
+-    uint32_t device_id;
+-    uint16_t queue_count;
+-    uint16_t config_bytes;
+-    uint64_t offered_features;
+-    uint64_t required_features;
+-    int (*read_config)(void *context, uint64_t offset, uint8_t *bytes, size_t width);
+-    int (*write_config)(void *context, uint64_t offset, const uint8_t *bytes, size_t width);
+-    SkrVirtioSplitDisposition (*request)(
+-        void *context, unsigned queue, uint64_t negotiated_features,
+-        const SkrVirtioSplitSegment *segments, size_t count, uint32_t *used_length);
+-    void (*reset)(void *context);
+-} SkrVirtioMmioEndpoint;
+-
+-typedef struct SkrVirtioMmioQueue {
+-    SkrVirtioSplit queue;
+-    SkrVirtioSplitLayout layout;
+-    int ready;
+-} SkrVirtioMmioQueue;
+-
+ typedef struct SkrVirtioMmio {
+     const SkrMachine *machine;
+     SkrVirtioBlock *block;
+-    SkrVirtioMmioEndpoint endpoint;
+-    SkrVirtioMmioQueue queues[SKR_VIRTIO_MMIO_MAX_QUEUES];
++    SkrVirtioSplit queue;
++    SkrVirtioSplitLayout layout;
+     uint64_t driver_features;
+     uint32_t device_feature_selector;
+     uint32_t driver_feature_selector;
+     uint32_t queue_selector;
+     uint32_t status;
+     uint32_t interrupts;
+-    uint32_t config_generation;
++    int ready;
+     void (*set_irq)(void *context, unsigned level);
+     void *irq_context;
+ } SkrVirtioMmio;
+ 
+-/* Map a generic endpoint. Only direct split rings are offered: unsupported
+- * transport feature bits 24..41 (except VERSION_1) are rejected. Device config
+- * has up to 256 bytes with aligned 1/2/4-byte access; write_config is optional. */
+-SkrMachineStatus skr_virtio_mmio_map_device(
+-    SkrVirtioMmio *device, SkrMachine *machine, uint64_t base,
+-    SkrVirtioMmioEndpoint endpoint);
+-
+ /*
+  * Map one modern VirtIO-MMIO block device with one direct split queue at a
+  * four-byte-aligned physical base. Zero-initialize device before mapping.
+@@ -100,16 +64,6 @@ void skr_virtio_mmio_connect_irq(SkrVirtioMmio *device,
+ /* Level of the virtual interrupt line after a serialized access. */
+ int skr_virtio_mmio_irq_pending(const SkrVirtioMmio *device);
+ 
+-/* Service each ready queue at most its configured size. Call on the same
+- * serialized execution path as guest CPU access, including while the guest is
+- * halted waiting for I/O. Returns completed chains; -1 means invalid input.
+- * Retry leaves a chain pending. Queue errors raise NEEDS_RESET/config IRQ. */
+-int skr_virtio_mmio_poll(SkrVirtioMmio *device);
+-
+-/* The endpoint changed read-only configuration. Increment the generation and
+- * raise the config interrupt after DRIVER_OK. Call serialized with CPU access. */
+-void skr_virtio_mmio_config_changed(SkrVirtioMmio *device);
+-
+ #ifdef __cplusplus
+ }
+ #endif
+diff --git a/source/x64_lift.c b/source/x64_lift.c
+index 06305cc..4d71287 100644
+--- a/source/x64_lift.c
++++ b/source/x64_lift.c
+@@ -467,19 +467,21 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
+     if (position == size) goto incomplete;
+     const unsigned opcode = code[position++];
+ #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+-    /* Legacy XORPS performs only a 128-bit bitwise XOR. REX.W is ignored;
+-     * register operands can share PXOR's side-effect-free bitwise operation. */
+-    if (!operand16 && opcode == 0x57) {
++    /* Legacy ORPS/XORPS are 128-bit bitwise operations. REX.W is ignored;
++     * register operands share the existing integer-vector operations. */
++    if (!operand16 && (opcode == 0x56 || opcode == 0x57)) {
+         if (position == size) goto incomplete;
+         const unsigned modrm = code[position++];
+         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+         if ((modrm >> 6) == 3u) {
+             decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+-            decoded.opcode = SKR_X64_SYSTEM_PXOR_REGISTER;
++            decoded.opcode = opcode == 0x56 ? SKR_X64_SYSTEM_POR_REGISTER :
++                                             SKR_X64_SYSTEM_PXOR_REGISTER;
+         } else {
+             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
+                                        &decoded.address)) goto incomplete;
+-            decoded.opcode = SKR_X64_SYSTEM_XORPS_XMM_MEMORY;
++            decoded.opcode = opcode == 0x56 ? SKR_X64_SYSTEM_ORPS_XMM_MEMORY :
++                                             SKR_X64_SYSTEM_XORPS_XMM_MEMORY;
+         }
+         decoded.length = position;
+         return decoded;
+@@ -487,13 +489,21 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
+     /* Observed startup uses these data movement forms. NP 0F 12 selects
+      * MOVHLPS for a register source, MOVLPS for memory; 66 0F 12 is MOVLPD. */
+     if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x12 || opcode == 0x16 || opcode == 0x28 || opcode == 0x29) && !operand16) ||
+-         ((opcode == 0x6f || opcode == 0x12 || opcode == 0x16) && operand16)) && !(rex & 8u)) {
++         ((opcode == 0x6f || opcode == 0x12 || opcode == 0x16) && operand16)) &&
++        (!(rex & 8u) || opcode == 0x28 || opcode == 0x29)) {
+         if (position == size) goto incomplete;
+         const unsigned modrm = code[position++];
+         if ((modrm >> 6) == 3u) {
+-            if (opcode != 0x6f && !(opcode == 0x12 && !operand16)) return decoded;
++            if (opcode != 0x6f && opcode != 0x28 && opcode != 0x29 &&
++                !(opcode == 0x12 && !operand16)) return decoded;
+             decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+             decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
++            /* MOVAPS 0F 29 reverses the register direction; REX.W is ignored. */
++            if (opcode == 0x29) {
++                const unsigned source = decoded.register_index;
++                decoded.register_index = (unsigned)decoded.immediate;
++                decoded.immediate = source;
++            }
+             decoded.opcode = opcode == 0x12 ? SKR_X64_SYSTEM_MOVHLPS_REGISTER : SKR_X64_SYSTEM_MOVDQA_REGISTER;
+             decoded.length = position;
+             return decoded;
+@@ -526,19 +536,21 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
+         decoded.length = position;
+         return decoded;
+     }
+-    /* Immediate dword and byte-vector shifts used by the pinned copy and
++    /* Immediate dword, qword and byte-vector shifts used by the pinned copy and
+      * strcmp loops. ModR/M.reg is a group number, not an XMM destination. */
+     if (operand16 && (opcode == 0x72 || opcode == 0x73)) {
+         if (position == size) goto incomplete;
+         const unsigned modrm = code[position++];
+         const unsigned group = (modrm >> 3) & 7u;
+-        const unsigned right_group = opcode == 0x72 ? 2u : 3u;
++        const unsigned qword = opcode == 0x73 && (group == 2u || group == 6u);
++        const unsigned right_group = opcode == 0x72 || qword ? 2u : 3u;
+         if ((modrm >> 6) != 3u || (group != right_group + 4 && group != right_group) || (rex & 12u))
+             return decoded;
+         if (position == size) goto incomplete;
+         decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
+         decoded.immediate = code[position++];
+-        decoded.opcode = opcode == 0x72 ?
++        decoded.opcode = qword ?
++                         (group == 6u ? SKR_X64_SYSTEM_PSLLQ_REGISTER : SKR_X64_SYSTEM_PSRLQ_REGISTER) : opcode == 0x72 ?
+                          (group == 6u ? SKR_X64_SYSTEM_PSLLD_REGISTER : SKR_X64_SYSTEM_PSRLD_REGISTER) :
+                          (group == 7u ? SKR_X64_SYSTEM_PSLLDQ_REGISTER : SKR_X64_SYSTEM_PSRLDQ_REGISTER);
+         decoded.length = position;
+@@ -1212,9 +1224,22 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
+             decoded.operation = USIR_OP_ISUB;
+             goto complete;
+         }
+-        if (opcode == 0xf7 && group == 2 && !to_memory && !operand16) {
+-            decoded.kind = X64_ALU_IMMEDIATE;
+-            decoded.destination = (modrm & 7u) | rm_extension;
++        if (opcode == 0xf7 && group == 2 && !operand16) {
++            if (to_memory) {
++                if (!decode_memory_address(code, size, &position, modrm, rex,
++                                           instruction_pc, 0, &decoded.memory_access))
++                    return DECODE_INCOMPLETE;
++                decoded.kind = X64_MEMORY;
++                decoded.memory_access.width = (uint8_t)(decoded.width / 8);
++                decoded.memory_access.segment = (uint8_t)segment;
++                decoded.memory_access.is_store = 1;
++                decoded.memory_access.is_read_modify_write = 1;
++                decoded.memory_access.is_ram_only = 1;
++                decoded.alu_uses_immediate = 1;
++            } else {
++                decoded.kind = X64_ALU_IMMEDIATE;
++                decoded.destination = (modrm & 7u) | rm_extension;
++            }
+             decoded.operation = USIR_OP_IXOR;
+             decoded.immediate = UINT64_MAX;
+             decoded.integer_flags = X64_FLAGS_UNCHANGED;
+diff --git a/source/x64_lift_internal.h b/source/x64_lift_internal.h
+index d9c01ce..5c92ae8 100644
+--- a/source/x64_lift_internal.h
++++ b/source/x64_lift_internal.h
+@@ -113,6 +113,7 @@ typedef enum SkrX64SystemOpcode {
+     SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY,
+     SKR_X64_SYSTEM_PXOR_REGISTER,
+     SKR_X64_SYSTEM_XORPS_XMM_MEMORY,
++    SKR_X64_SYSTEM_ORPS_XMM_MEMORY,
+     SKR_X64_SYSTEM_PCMPEQB_REGISTER,
+     SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY,
+     SKR_X64_SYSTEM_PCMPEQD_REGISTER,
+@@ -129,6 +130,8 @@ typedef enum SkrX64SystemOpcode {
+     SKR_X64_SYSTEM_PSRLDQ_REGISTER,
+     SKR_X64_SYSTEM_PSLLD_REGISTER,
+     SKR_X64_SYSTEM_PSRLD_REGISTER,
++    SKR_X64_SYSTEM_PSLLQ_REGISTER,
++    SKR_X64_SYSTEM_PSRLQ_REGISTER,
+     SKR_X64_SYSTEM_POR_REGISTER,
+     SKR_X64_SYSTEM_MOVQ_XMM_STORE
+ #endif
+diff --git a/source/x64_run.c b/source/x64_run.c
+index 0b4d8d9..79782cf 100644
+--- a/source/x64_run.c
++++ b/source/x64_run.c
+@@ -1388,6 +1388,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
+         case SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY:
+         case SKR_X64_SYSTEM_PXOR_REGISTER:
+         case SKR_X64_SYSTEM_XORPS_XMM_MEMORY:
++        case SKR_X64_SYSTEM_ORPS_XMM_MEMORY:
+         case SKR_X64_SYSTEM_PCMPEQB_REGISTER:
+         case SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY:
+         case SKR_X64_SYSTEM_PCMPEQD_REGISTER:
+@@ -1404,6 +1405,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
+         case SKR_X64_SYSTEM_PSRLDQ_REGISTER:
+         case SKR_X64_SYSTEM_PSLLD_REGISTER:
+         case SKR_X64_SYSTEM_PSRLD_REGISTER:
++        case SKR_X64_SYSTEM_PSLLQ_REGISTER:
++        case SKR_X64_SYSTEM_PSRLQ_REGISTER:
+         case SKR_X64_SYSTEM_POR_REGISTER:
+         case SKR_X64_SYSTEM_MOVQ_XMM_STORE:
+ #endif
+@@ -1627,6 +1630,17 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
+                 }
+             }
+             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
++        } else if (opcode == SKR_X64_SYSTEM_PSLLQ_REGISTER || opcode == SKR_X64_SYSTEM_PSRLQ_REGISTER) {
++            uint8_t value[16] = {0};
++            const unsigned count = (unsigned)instruction->immediate;
++            if (count < 64) {
++                for (unsigned at = 0; at < sizeof value; at += 8) {
++                    uint64_t word = load_qword(cpu->fx.xmm[instruction->register_index] + at);
++                    word = opcode == SKR_X64_SYSTEM_PSLLQ_REGISTER ? word << count : word >> count;
++                    for (unsigned i = 0; i < 8; ++i) value[at + i] = (uint8_t)(word >> (8u * i));
++                }
++            }
++            memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
+         } else if (opcode == SKR_X64_SYSTEM_PSLLDQ_REGISTER || opcode == SKR_X64_SYSTEM_PSRLDQ_REGISTER) {
+             uint8_t value[16] = {0};
+             const unsigned count = (unsigned)instruction->immediate;
+@@ -1669,6 +1683,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
+                    opcode == SKR_X64_SYSTEM_MOVAPS_XMM_MEMORY ||
+                    opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY ||
+                    opcode == SKR_X64_SYSTEM_XORPS_XMM_MEMORY ||
++                   opcode == SKR_X64_SYSTEM_ORPS_XMM_MEMORY ||
+                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY ||
+                    opcode == SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY ||
+                    opcode == SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY ||
+@@ -1687,6 +1702,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
+                                    opcode == SKR_X64_SYSTEM_MOVAPS_XMM_MEMORY ||
+                                    opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY ||
+                                    opcode == SKR_X64_SYSTEM_XORPS_XMM_MEMORY ||
++                                   opcode == SKR_X64_SYSTEM_ORPS_XMM_MEMORY ||
+                                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY ||
+                                    opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY) ? sizeof cpu->fx.xmm[0] : 8;
+             const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+@@ -1702,6 +1718,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
+                  opcode == SKR_X64_SYSTEM_MOVAPS_XMM_MEMORY ||
+                  opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY ||
+                  opcode == SKR_X64_SYSTEM_XORPS_XMM_MEMORY ||
++                 opcode == SKR_X64_SYSTEM_ORPS_XMM_MEMORY ||
+                  opcode == SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY) &&
+                 canonical_span(address, width) && (address & 15u))
+                 return deliver_simd_fault(space, cpu, cache, result, 13u);
+@@ -1725,6 +1742,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
+                 } else if (opcode == SKR_X64_SYSTEM_XORPS_XMM_MEMORY) {
+                     for (unsigned i = 0; i < sizeof value; ++i)
+                         value[i] = cpu->fx.xmm[instruction->register_index][i] ^ stage.bytes[i];
++                } else if (opcode == SKR_X64_SYSTEM_ORPS_XMM_MEMORY) {
++                    for (unsigned i = 0; i < sizeof value; ++i)
++                        value[i] = cpu->fx.xmm[instruction->register_index][i] | stage.bytes[i];
+                 } else {
+                     memcpy(value + (high_half ? 8 : 0), stage.bytes, width);
+                 }
+diff --git a/tests/x64_system_mmu_controls_regression.c b/tests/x64_system_mmu_controls_regression.c
+index 7a0c389..10d9dc8 100644
+--- a/tests/x64_system_mmu_controls_regression.c
++++ b/tests/x64_system_mmu_controls_regression.c
+@@ -3715,7 +3715,154 @@ static void verify_cr4_pse_startup(SkrX64RunMode mode) {
+     assert(result.instructions == 1 && state.cr4 == seeded.cr4 && state.registers[0] == seeded.cr4);
+ }
+ 
++static void verify_memory_not(SkrX64RunMode mode) {
++    /* Original Alpine OpenSSL 3: 48 f7 57 a4 at 0x7f1a3591ccdd.
++     * RDI-0x5c was outside the forward state dump. All operands below are
++     * explicitly synthetic; only the instruction bytes are the live witness. */
++    static const uint8_t exact[] = {0x48,0xf7,0x57,0xa4};
++    UsirProgram program;
++    usir_program_init(&program);
++    SkrX64LiftResult lift;
++    for (size_t n = 1; n < sizeof exact; ++n) {
++        assert(skr_x64_lift_system_block(exact, n, UINT64_C(0x7f1a3591ccdd), 1,
++            &program, &lift) == USIR_STATUS_UNSUPPORTED);
++        assert(lift.needs_more && !lift.bytes_consumed && !lift.instruction_count &&
++               !program.instruction_count && !lift.memory_access.width);
++    }
++    assert(skr_x64_lift_system_block(exact, sizeof exact, UINT64_C(0x7f1a3591ccdd), 1,
++        &program, &lift) == USIR_STATUS_OK);
++    assert(lift.bytes_consumed == 4 && lift.instruction_count == 1 &&
++        lift.memory_access.width == 8 && lift.memory_access.is_read_modify_write &&
++        lift.memory_access.is_store && lift.memory_access.is_ram_only);
++    const uint8_t rejected[][5] = {
++        {0xf0,0x48,0xf7,0x57,0xa4}, /* LOCK remains outside this profile. */
++        {0x66,0xf7,0x57,0xa4,0},    /* Word form is a separate capability. */
++        {0xf6,0x57,0xa4,0,0},       /* Byte form is a separate capability. */
++        {0x67,0xf7,0x57,0xa4,0}
++    };
++    for (size_t n = 0; n < sizeof rejected / sizeof rejected[0]; ++n) {
++        assert(skr_x64_lift_system_block(rejected[n], sizeof rejected[n], CODE_VA, 1,
++            &program, &lift) == USIR_STATUS_UNSUPPORTED);
++        assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);
++    }
++    usir_program_free(&program);
++
++    const uint64_t inputs[] = {0, UINT64_MAX, UINT64_C(0x800000007fffffff),
++        UINT64_C(0x55aa33cc99887766), UINT64_C(0x0123456789abcdef)};
++    const unsigned offset = BOOT_ENTRY_OFFSET + 0x80;
++    const uint64_t rip = CODE_VA + offset;
++    /* Both rings; 32/64-bit stores; disp8, extended SIB, RIP and FS/GS. */
++    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
++        for (unsigned width = 4; width <= 8; width *= 2) {
++            for (unsigned form = 0; form < 5; ++form) {
++                for (size_t k = 0; k < sizeof inputs / sizeof inputs[0]; ++k) {
++                    Fixture f; init_fixture(&f);
++                    SkrMachine *m = &f.machine;
++                    const uint64_t va = cpl ? USER_DATA_VA : DATA_VA;
++                    const uint64_t pa = cpl ? USER_DATA_PA : DATA_PA;
++                    const uint64_t leaf = pa | PTE_PRESENT | PTE_WRITE | (cpl ? PTE_USER : 0);
++                    const unsigned data_offset = DATA_OFFSET + 1; /* Unaligned is legal. */
++                    const uint64_t target = va + data_offset;
++                    write64(m, leaf_address(va), leaf);
++                    write64(m, pa + data_offset, inputs[k]);
++                    uint8_t *code = f.control + offset;
++                    size_t n = 0;
++                    if (form >= 3) code[n++] = form == 3 ? 0x64 : 0x65;
++                    if (form == 1) code[n++] = width == 8 ? 0x4f : 0x47;
++                    else if (width == 8) code[n++] = 0x48;
++                    code[n++] = 0xf7;
++                    SkrX64SystemState state = initial_state(cpl, rip);
++                    if (form == 1) {
++                        code[n++] = 0x54; code[n++] = 0x9d; code[n++] = 0xf0;
++                        state.registers[13] = target - 12; state.registers[11] = 7;
++                    } else if (form == 2) {
++                        code[n++] = 0x15;
++                        uint32_t displacement = (uint32_t)(target - (rip + n + 4));
++                        for (unsigned b = 0; b < 4; ++b) code[n++] = (uint8_t)(displacement >> (8*b));
++                    } else {
++                        code[n++] = 0x57; code[n++] = 0xa4;
++                        state.segment_bases.fs = va; state.segment_bases.gs = va;
++                        state.registers[7] = (form >= 3 ? data_offset : target) + 0x5c;
++                    }
++                    code[n] = 0xf4;
++                    state.rflags = k & 1 ? ALU_INITIAL_RFLAGS :
++                        SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
++                    state.defined_flags = k & 1 ? SKR_X64_SYSTEM_DEFINED_FLAGS :
++                        UINT64_C(1) << USIR_FLAG_DIRECTION;
++                    const SkrX64SystemState before = state;
++                    uint8_t expected[PAGE_SIZE];
++                    uint8_t *data = cpl ? f.user_data : f.data;
++                    memcpy(expected, data, sizeof expected);
++                    for (unsigned b = 0; b < width; ++b) expected[data_offset+b] ^= 0xff;
++                    SkrX64RunResult result;
++                    assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
++                    assert(result.instructions == 1 && state.rip == rip+n &&
++                           result.memory_address == target && result.memory_width == width);
++                    assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
++                    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
++                    assert(!memcmp(data, expected, sizeof expected));
++                    assert(read64(m, leaf_address(va)) == (leaf | PTE_ACCESSED | PTE_DIRTY));
++                    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
++                }
++            }
++        }
++    }
++    /* A split destination is one transaction. A later page fault or MMIO
++     * refusal must not commit the first bytes, flags or page-table A/D bits. */
++    for (unsigned width = 4; width <= 8; width *= 2) {
++        Fixture f; init_fixture(&f);
++        SkrMachine *m = &f.machine;
++        const uint64_t first = DATA_PA | PTE_PRESENT | PTE_WRITE;
++        const uint64_t second = USER_DATA_PA | PTE_PRESENT;
++        write64(m, leaf_address(DATA_VA), first);
++        uint8_t *code = f.control + offset;
++        size_t n = 0;
++        if (width == 8) code[n++] = 0x48;
++        code[n++] = 0xf7; code[n++] = 0x57; code[n++] = 0xa4;
++        SkrX64SystemState initial = initial_state(0, rip);
++        initial.registers[7] = USER_DATA_VA - 2 + 0x5c;
++        initial.rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
++        initial.defined_flags = UINT64_C(1) << USIR_FLAG_DIRECTION;
++        uint8_t before_data[PAGE_SIZE], before_user[PAGE_SIZE];
++        memcpy(before_data, f.data, PAGE_SIZE); memcpy(before_user, f.user_data, PAGE_SIZE);
++        for (unsigned present = 0; present <= 1; ++present) {
++            uint64_t leaf = present ? second : 0;
++            write64(m, leaf_address(USER_DATA_VA), leaf);
++            SkrX64SystemState state = initial;
++            uint32_t pf = SKR_X64_MMU_PF_WRITE | (present ? SKR_X64_MMU_PF_PRESENT : 0);
++            assert(verify_page_fault(&f, &state, USER_DATA_VA, pf, mode) == width);
++            assert(state.defined_flags == initial.defined_flags);
++            assert(!memcmp(f.data, before_data, PAGE_SIZE) && !memcmp(f.user_data, before_user, PAGE_SIZE));
++            assert(read64(m, leaf_address(DATA_VA)) == first && read64(m, leaf_address(USER_DATA_VA)) == leaf);
++        }
++        unsigned calls = 0;
++        const uint64_t device = UINT64_C(0x860000000);
++        assert(skr_machine_map_mmio(m, device, PAGE_SIZE, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
++            &calls, observe_and_mmio_read, observe_and_mmio_write) == SKR_MACHINE_OK);
++        const uint64_t device_leaf = device | PTE_PRESENT | PTE_WRITE;
++        write64(m, leaf_address(USER_DATA_VA), device_leaf);
++        SkrX64SystemState state = initial; SkrX64RunResult result;
++        assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
++        assert(result.memory_status == SKR_MACHINE_NOT_RAM && !result.instructions &&
++               !result.mmio_accesses && !calls && result.memory_width == width);
++        assert(state.rip == initial.rip && state.rflags == initial.rflags &&
++               state.defined_flags == initial.defined_flags);
++        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
++        assert(!memcmp(f.data, before_data, PAGE_SIZE) && !memcmp(f.user_data, before_user, PAGE_SIZE));
++        assert(read64(m, leaf_address(DATA_VA)) == first && read64(m, leaf_address(USER_DATA_VA)) == device_leaf);
++        write64(m, leaf_address(USER_DATA_VA), second | PTE_WRITE);
++        state = initial;
++        assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
++        assert(result.instructions == 1 && state.rip == rip+n && result.memory_width == width);
++        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
++        for (unsigned b = PAGE_SIZE-2; b < PAGE_SIZE; ++b) before_data[b] ^= 0xff;
++        for (unsigned b = 0; b < width-2; ++b) before_user[b] ^= 0xff;
++        assert(!memcmp(f.data, before_data, PAGE_SIZE) && !memcmp(f.user_data, before_user, PAGE_SIZE));
++    }
++}
++
+ static void verify_all(SkrX64RunMode mode) {
++    verify_memory_not(mode);
+     verify_write_protect(mode);
+     verify_cr0_mp_am_startup(mode);
+     verify_cr0_extra_flags_seed(mode);
+@@ -3807,5 +3954,6 @@ int main(void) {
+     puts("AMD64 serialized LOCK CMPXCHG qword, flags, split faults and aliases: PASS");
+     puts("AMD64 serialized LOCK CMPXCHG dword, RAX and exact split writes: PASS");
+     puts("AMD64 serialized LOCK XADD memory, register exchange, flags and split faults: PASS");
++    puts("AMD64 OpenSSL NOT dword/qword RAM, unchanged flags, FS/GS/SIB/RIP and atomic split faults: PASS");
+     return 0;
+ }
