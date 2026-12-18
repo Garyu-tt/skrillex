@@ -144,8 +144,21 @@ if [ "$variant" = profile16-receiver ]; then
         echo "unexpected unverified runner or virt map in receiver" >&2
         exit 1
     fi
-    mv "$out/$image.map" "$publish/$image.map"
-    mv "$out/$artifact" "$publish/$artifact"
+    # Unlike mv, os.replace never interprets the destination as a directory.
+    # Check both paths before replacing either existing artifact.
+    python3 - "$out" "$publish" "$image.map" "$artifact" <<'PYRECEIVER'
+from pathlib import Path
+import os
+import sys
+
+source, destination = map(Path, sys.argv[1:3])
+names = sys.argv[3:]
+for name in names:
+    if (destination / name).is_dir():
+        raise SystemExit(f"receiver publication path is a directory: {name}")
+for name in names:
+    os.replace(source / name, destination / name)
+PYRECEIVER
     echo "ABI2 receiver object only. Requires independent platform ownership and the runtime linker script."
     exit 0
 fi
