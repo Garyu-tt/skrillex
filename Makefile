@@ -108,6 +108,8 @@ HOST_TESTS += linux-kernel-elf
 AARCH64_TESTS += linux-kernel-elf
 HOST_TESTS += linux-replay-code-fingerprint
 AARCH64_TESTS += linux-replay-code-fingerprint
+HOST_TESTS += x64-cet-disabled
+AARCH64_TESTS += x64-cet-disabled
 VIRTIO_NET = source/virtio_net.c $(VIRTIO_MMIO)
 REPLAY_NET = tools/linux/replay_net.c tools/linux/replay_net.h $(VIRTIO_NET)
 REPLAY_GPU = tools/linux/replay_gpu.c tools/linux/replay_gpu.h tools/virgl/egl_device.c \
@@ -712,6 +714,9 @@ $(BUILD_DIR)/x64-cpuid: tests/x64_cpuid_regression.c $(X64_CPUID) $(HEADERS) | $
 $(BUILD_DIR)/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/x64-cet-disabled: tests/x64_cet_disabled_regression.c tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_cpuid_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/x64-system-apic-base: tests/x64_system_apic_base_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
@@ -1107,6 +1112,9 @@ $(BUILD_DIR)/aarch64/x64-cpuid: tests/x64_cpuid_regression.c $(X64_CPUID) $(HEAD
 
 $(BUILD_DIR)/aarch64/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-cet-disabled: tests/x64_cet_disabled_regression.c tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_cpuid_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-apic-base: tests/x64_system_apic_base_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"

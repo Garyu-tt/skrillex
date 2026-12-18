@@ -1,0 +1,21 @@
+{
+  "package_sha256": "7509f658b1472a6d2b5095919dd573671c82e295166dd9b537485953b911507a",
+  "source_commit": "669e8794244d4a866494cceac4586bd5105a9c0b",
+  "source_tree": "16d9ada8e6370d6f64acf3cd99b24a4feca0ae31",
+  "source_files_verified": 339,
+  "libraries": {
+    "libvirglrenderer.so.1": {
+      "source": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-capture-01/runtime/lib/libvirglrenderer.so.1",
+      "sha256": "4f04de4a5ea194d99ad1f2031ad0088931cc29fc3be991e0890757fe0edd5ac3"
+    },
+    "libslirp.so.0": {
+      "source": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-capture-01/runtime/lib/libslirp.so.0",
+      "sha256": "12ee83fb069a5be30b9e450f69a5e07eec4861f2e9b574c46a4052f086c341f3"
+    },
+    "libzstd.so.1": {
+      "source": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-capture-01/runtime/lib/libzstd.so.1",
+      "sha256": "2b6086dc619ad12d716a5a6a6cec162b7ff9a71bd772b1d07b51751c503afefd"
+    }
+  },
+  "binary_sha256": "ab720dbff5beeeefd954fdd53fe538b006afa54e2b7dafd13be8b9219fad9d4d"
+}

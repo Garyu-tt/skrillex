@@ -1,0 +1,4 @@
+{"witness":"original Ubuntu ld.so 0x26051","mode":0,"status":"guest instruction budget exhausted","retired":5,"rip":"000030660000004e","opcode":0,"saved_ssp":"0000000000000000"}
+CET disabled: 136 RDSSPD/Q forms, 544 CPL/flags controls, truncation/refusal and original loader tail: PASS (mode=0)
+{"witness":"original Ubuntu ld.so 0x26051","mode":1,"status":"guest instruction budget exhausted","retired":5,"rip":"000030660000004e","opcode":0,"saved_ssp":"0000000000000000"}
+CET disabled: 136 RDSSPD/Q forms, 544 CPL/flags controls, truncation/refusal and original loader tail: PASS (mode=1)

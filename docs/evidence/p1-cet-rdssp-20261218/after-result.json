@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "make",
+    "-j2",
+    "build/x64-cet-disabled",
+    "CFLAGS=-O2 -g"
+  ],
+  "exit_code": 0,
+  "seconds": 5.712202337000235,
+  "production_changes": [
+    "source/x64_lift.c"
+  ],
+  "binary_sha256": "dd2e702359b55f31b4931e6332607dfcd11ca3568bbb6c44c998efa8c59e59aa",
+  "witness_exit_code": 0,
+  "matrix_exit_code": 0
+}

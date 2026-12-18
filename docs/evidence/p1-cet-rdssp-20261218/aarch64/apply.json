@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "git",
+    "apply",
+    "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cet-rdssp-proshka-20261218-v1/patch.diff"
+  ],
+  "exit_code": 0,
+  "seconds": 0.06984990000000835
+}

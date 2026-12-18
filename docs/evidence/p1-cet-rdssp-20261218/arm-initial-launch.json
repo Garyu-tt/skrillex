@@ -1,0 +1,10 @@
+{
+  "attempt": "Windows detached wsl process",
+  "pid": 28076,
+  "qualification_or_stage_files_before_retry": false,
+  "process_present_when_checked": false,
+  "stdout_bytes": 0,
+  "stderr_bytes": 0,
+  "conclusion": "No qualification result was produced; no cause inferred. Direct foreground invocation completed successfully, before applying patch source was verified clean.",
+  "retry_command": "wsl -d Ubuntu -- python3 /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cet-rdssp-proshka-20261218-v1/driver.py"
+}

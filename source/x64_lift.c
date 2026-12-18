@@ -837,6 +837,19 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     if (cs_padding && (opcode < 0x30 || opcode > 0x33)) return DECODE_UNSUPPORTED;
     if (opcode == 0x0f && position == size) return DECODE_INCOMPLETE;
     const unsigned secondary = opcode == 0x0f ? code[position] : 0;
+    if (repeat_prefix && opcode == 0x0f && secondary == 0x1e &&
+        !operand16 && !ds && segment == SKR_X64_ADDRESS_FLAT) {
+        if (position + 1 == size) return DECODE_INCOMPLETE;
+        if ((code[position + 1] & 0xf8u) == 0xc8u) {
+            /* RDSSPD/Q is a NOP when shadow stacks are disabled, including
+             * CPUs without CET (Intel SDM Vol. 2, RDSSPD/RDSSPQ). Our CPUID
+             * hides CET and the MMU rejects CR4.CET. Preserve the entire
+             * destination register even for the nominal r32 encoding. */
+            *out = (DecodedInstruction){.kind = X64_NOP, .length = position + 2};
+            return DECODE_SUPPORTED;
+        }
+        return DECODE_UNSUPPORTED;
+    }
     const int byte_swap = secondary >= 0xc8 && secondary <= 0xcf;
     const int bit_scan_forward = secondary == 0xbc;
     const int bit_scan_reverse = secondary == 0xbd;

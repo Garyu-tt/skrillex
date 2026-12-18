@@ -1,0 +1,11 @@
+{
+  "exit_code": 2,
+  "whole_guest_started": false,
+  "code_fingerprint_option_present": true,
+  "environment": {
+    "LD_LIBRARY_PATH": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-fingerprint-01/runtime/lib:/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/lib:/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu",
+    "LIBGL_ALWAYS_SOFTWARE": "1",
+    "GALLIUM_DRIVER": "llvmpipe"
+  },
+  "binary_sha256": "ab720dbff5beeeefd954fdd53fe538b006afa54e2b7dafd13be8b9219fad9d4d"
+}

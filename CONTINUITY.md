@@ -12,6 +12,11 @@ milestones, not completion of that goal. Current work is published in
 The new checkpoint supersedes older next-step instructions below without
 invalidating their original evidence or rollback configurations.
 
+The [CET-disabled RDSSPD/Q continuation](docs/cet-disabled-rdssp.md) records
+the original Ubuntu loader witness, qualified compatibility fix and the
+pending full-run executable-fingerprint attribution. Its narrow success is
+not a completed graphical boot.
+
 ## P0 update: physical Linux shell
 
 The owner now explicitly authorizes the first supported physical Switch Linux

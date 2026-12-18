@@ -1,0 +1,6 @@
+tests/x64_cet_disabled_regression.c: In function ‘verify_cet_disabled’:
+tests/x64_cet_disabled_regression.c:179:5: error: implicit declaration of function ‘usir_program_destroy’; did you mean ‘usir_program_reset’? [-Wimplicit-function-declaration]
+  179 |     usir_program_destroy(&program);
+      |     ^~~~~~~~~~~~~~~~~~~~
+      |     usir_program_reset
+make: *** [Makefile:702: build/x64-cet-disabled] Error 1

@@ -1,0 +1,38 @@
+{
+  "scope": "Independent static/semantic review; no repeated expensive tests or hardware operations",
+  "result": "no blocking defect found for existing CET-disabled profile",
+  "identities": [
+    {
+      "path": "source/x64_lift.c",
+      "sha256": "312f382f91d639443efef6c69a6fa3fb253ad496bd5109d3d3216cfcbc5d59c2"
+    },
+    {
+      "path": "tests/x64_cet_disabled_regression.c",
+      "sha256": "5109e891dd045ae60d2381474d81a98de1be0338fc822022bda5498a39f7dbab"
+    },
+    {
+      "path": "source/x64_mmu.c",
+      "sha256": "f455b030e8190facf17de47189f8c04c0c19a58cc5c5f7b3be5fbf4c23f86617"
+    },
+    {
+      "path": "source/x64_cpuid.c",
+      "sha256": "b1be30949578b38638f46dd0c285b97ffb61c78175560a8655528733c881876f"
+    }
+  ],
+  "primary_source": "https://cdrdv2-public.intel.com/874240/325462-090-sdm-vol-1-2abcd-3abcd-4.pdf#page=1843",
+  "primary_section": "RDSSPD/RDSSPQ; Intel SDM Vol. 2B, 4-558",
+  "primary_retrieval": "Direct full-PDF open errored; official indexed search returned exact instruction section, opcode table, operation, flags and LOCK exception. Older official 782156 PDF section also returned by search.",
+  "checked": [
+    "leading F3 and at most one REX; 0F1E /1 mod11 only",
+    "truncated 3/4-byte prefix exits before missing ModRM access",
+    "all16 REX values and8 low regs plus noREX match136 accepted forms",
+    "existing ENDBR64 early path unchanged",
+    "LOCK cannot enter new NOP fastpath",
+    "CET disabled/unsupported means no destination write, including nominal r32 high halves; no flags or operand memory access",
+    "current CPUID7 hides CET and CR4.CET load rejected",
+    "additional prefix variants remain unsupported implementation cases, not classified ISA-invalid",
+    "original stock witness tests a candidate fragment, not live F3 fault attribution"
+  ],
+  "new_test_runs": 0,
+  "physical_actions": 0
+}
