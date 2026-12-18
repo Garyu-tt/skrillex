@@ -1,0 +1,56 @@
+{
+  "purpose": "Reject VIRTIO_F_ADMIN_VQ bit 41, reserved for future MMIO use by VirtIO 1.3 sections 4.2.5/6",
+  "base_commit": "a393cc4354ab4491fbb17bf3622d3d4d2015ddfd",
+  "source_url": "https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html",
+  "physical_execution": false,
+  "commands": [
+    {
+      "command": [
+        "cc",
+        "-Iinclude",
+        "-O2",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "tests/virtio_mmio_endpoint_regression.c",
+        "build/virtio-mmio-pre-admin-vq.c",
+        "source/virtio_block.c",
+        "source/virtio_split.c",
+        "source/machine.c",
+        "-o",
+        "build/virtio-mmio-admin-vq-negative"
+      ],
+      "exit_code": 0,
+      "log": "admin-vq-negative-build.log"
+    },
+    {
+      "command": [
+        "build/virtio-mmio-admin-vq-negative"
+      ],
+      "exit_code": -6,
+      "log": "admin-vq-negative.log"
+    },
+    {
+      "command": [
+        "make",
+        "build/virtio-mmio-endpoint"
+      ],
+      "exit_code": 0,
+      "log": "admin-vq-build.log"
+    },
+    {
+      "command": [
+        "build/virtio-mmio-endpoint"
+      ],
+      "exit_code": 0,
+      "log": "admin-vq-pass.log"
+    }
+  ],
+  "source_sha256": {
+    "source/virtio_mmio.c": "8cd2ebcc322fbbb4640e4f2ea9a154433a192e06c018eee8b4cb8e99464135ba",
+    "tests/virtio_mmio_endpoint_regression.c": "c4c626c25795fbe20e8a40cda0ee5b954bb13d9d111d8fcb3d9e52af4487ff05",
+    "build/virtio-mmio-pre-admin-vq.c": "5585bc3a415988484145aed87c53347b6b05d01f8ffb8b7ca583f0e983439e30"
+  }
+}

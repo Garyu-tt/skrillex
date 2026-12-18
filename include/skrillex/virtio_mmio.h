@@ -73,7 +73,7 @@ typedef struct SkrVirtioMmio {
 } SkrVirtioMmio;
 
 /* Map a generic endpoint. Only direct split rings are offered: unsupported
- * transport feature bits 24..40 (except VERSION_1) are rejected. Device config
+ * transport feature bits 24..41 (except VERSION_1) are rejected. Device config
  * has up to 256 bytes with aligned 1/2/4-byte access; write_config is optional. */
 SkrMachineStatus skr_virtio_mmio_map_device(
     SkrVirtioMmio *device, SkrMachine *machine, uint64_t base,

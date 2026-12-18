@@ -128,6 +128,8 @@ static void check_endpoint_validation(void) {
     SkrVirtioMmioEndpoint e = endpoint(&f);
     e.offered_features = UINT64_C(1) << 29;
     assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
+    e = endpoint(&f); e.offered_features = UINT64_C(1) << 41;
+    assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
     e = endpoint(&f); e.required_features = 1;
     assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
     e = endpoint(&f); e.queue_count = SKR_VIRTIO_MMIO_MAX_QUEUES + 1;

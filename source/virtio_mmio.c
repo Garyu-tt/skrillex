@@ -360,7 +360,7 @@ SkrMachineStatus skr_virtio_mmio_map_device(
     SkrVirtioMmio *device, SkrMachine *machine, uint64_t base,
     SkrVirtioMmioEndpoint endpoint) {
     const uint64_t unsupported_transport =
-        ((UINT64_C(1) << 41) - (UINT64_C(1) << 24)) & ~SKR_VIRTIO_MMIO_F_VERSION_1;
+        ((UINT64_C(1) << 42) - (UINT64_C(1) << 24)) & ~SKR_VIRTIO_MMIO_F_VERSION_1;
     if (!device || !machine || device->machine || base % 4 || !endpoint.device_id ||
         !endpoint.queue_count || endpoint.queue_count > SKR_VIRTIO_MMIO_MAX_QUEUES ||
         endpoint.config_bytes > SKR_VIRTIO_MMIO_BYTES - REG_CONFIG ||

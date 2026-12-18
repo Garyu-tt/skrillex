@@ -31,9 +31,14 @@ The transport's public state fields remain implementation-owned.
 | `request` | Receives queue index, negotiated features, borrowed segments and used length |
 | `reset` | Optional serialized callback when the guest writes status zero |
 
-All advertised queues must be ready before DRIVER_OK. Packed rings, indirect
-descriptors, EVENT_IDX and unsupported transport features are not offered;
-mapping rejects unsupported transport bits 24 through 40. Device features may
+All advertised queues must be ready before DRIVER_OK. This is a deliberately
+limited endpoint contract, not a general VirtIO requirement: endpoints with
+optional queues need an explicit required-queue policy before using this API.
+The current one-queue block and two-queue network/GPU layouts configure every
+queue. Packed rings, indirect descriptors, EVENT_IDX and unsupported transport
+features are not offered; mapping rejects unsupported transport bits 24 through
+41. In particular, [VirtIO 1.3 sections 4.2.5 and 6](https://docs.oasis-open.org/virtio/virtio/v1.3/virtio-v1.3.html)
+reserve ADMIN_VQ (bit 41) for future MMIO use. Device features may
 be optional. The block adapter still requires RO for immutable media and allows
 the driver to decline FLUSH on writable media.
 
@@ -87,3 +92,7 @@ LeakSanitizer cannot run in this executor's ptrace environment; its failed first
 invocation is retained and the sanitizer retry explicitly disables leak checks.
 Exact commands, original output and source hashes are in
 `docs/evidence/p1-virtio-mmio-20261218/validation.json`.
+
+The focused follow-up in `admin-vq-validation.json` verifies that offering bit
+41 is rejected before mapping. The new witness fails against the original
+common transport and passes after widening its unsupported-feature mask.
