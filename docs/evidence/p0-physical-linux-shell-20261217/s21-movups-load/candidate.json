@@ -1,0 +1,25 @@
+{
+  "utc": "2026-12-18T01:58:00.766933+00:00",
+  "baseline": "e4d1e19e37df77f501d615cb795ee9dd4d0c847a",
+  "compile_command": "make -j2 BUILD_DIR=build/s21-movups-load build/s21-movups-load/x64-system-sse-move build/s21-movups-load/x64-system-sse-move-default",
+  "compile_exit": 0,
+  "test_sha256": "80eb6195ed8edc9ef1955c0ab064ab8e1d5fe1d1817dd9fa2742394d8df63e71",
+  "scope": "Host USIR verification only; subsequent physical sample pending",
+  "runs": [
+    {
+      "binary": "build/s21-movups-load/x64-system-sse-move",
+      "exit": 0,
+      "stdout": "Diagnostic SSE startup: exact S15-S21 witnesses, memset/copy branches, XMM, controls and transactions PASS (USIR)\n",
+      "stderr": "",
+      "sha256": "a45fcc7411b980d272620fab4cd996b601b2d130faa31da15010ca2bf1081d43"
+    },
+    {
+      "binary": "build/s21-movups-load/x64-system-sse-move-default",
+      "exit": 0,
+      "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+      "stderr": "",
+      "sha256": "e2f1165a6b646ab3fc783eadc6d4cf711e5d102969f8488c3ff830f6ea35f153"
+    }
+  ],
+  "log_sha256": "039a8398019cdcbc4f8024e1354e983ddda6e14257d10704c9ae221864c6b7ee"
+}

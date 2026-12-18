@@ -462,9 +462,9 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
-    /* Observed startup uses MOVUPS/MOVAPS stores and a 66-prefixed MOVDQA
-     * load. Admit only these memory forms, with their mandatory prefixes. */
-    if ((((opcode == 0x11 || opcode == 0x29) && !operand16) ||
+    /* Observed startup uses MOVUPS loads/stores, MOVAPS stores and a
+     * 66-prefixed MOVDQA load. Admit only these memory forms. */
+    if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x29) && !operand16) ||
          (opcode == 0x6f && operand16)) && !(rex & 8u)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
@@ -473,6 +473,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                                    &decoded.address)) goto incomplete;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         decoded.opcode = opcode == 0x6f ? SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY :
+                         opcode == 0x10 ? SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY :
                          opcode == 0x29 ? SKR_X64_SYSTEM_MOVAPS_XMM_STORE :
                                          SKR_X64_SYSTEM_MOVUPS_XMM_STORE;
         decoded.length = position;

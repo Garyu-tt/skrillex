@@ -1,0 +1,2 @@
+physical S21 MOVUPS load witness: status=unsupported guest instruction (5) retired=0 rip=000000000041619d
+old-s21: tests/x64_system_sse_move_regression.c:498: verify_movups_load_witness: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1' failed.

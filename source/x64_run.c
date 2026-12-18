@@ -1382,6 +1382,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MOVQ_GPR_XMM:
         case SKR_X64_SYSTEM_MOVAPS_XMM_STORE:
         case SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY:
+        case SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVQ_XMM_STORE:
 #endif
             break;
@@ -1565,6 +1566,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_MOVQ_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY ||
                    opcode == SKR_X64_SYSTEM_MOVAPS_XMM_STORE ||
                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_STORE ||
                    opcode == SKR_X64_SYSTEM_MOVQ_XMM_STORE) {
@@ -1575,6 +1577,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                                   (opcode == SKR_X64_SYSTEM_MOVUPS_XMM_STORE ||
                                    opcode == SKR_X64_SYSTEM_MOVAPS_XMM_STORE ||
                                    opcode == SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY ||
+                                   opcode == SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY) ? sizeof cpu->fx.xmm[0] : 8;
             const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
