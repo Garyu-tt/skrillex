@@ -252,6 +252,34 @@ static void discovery_utf8(void) {
     assert(select_config(&f, 2, 0) == 0);
 }
 
+/* The final code point may end exactly at the 128-byte config boundary. */
+static void discovery_utf8_boundary(void) {
+    Fixture f; init(&f);
+    const uint8_t scalar[] = {0xf0, 0x90, 0x80, 0x80};
+    for (unsigned which = 0; which < 2; ++which) {
+        SkrVirtioInputInfo info = f.input.info;
+        uint8_t *bytes = which ? info.serial : info.name;
+        uint8_t *size = which ? &info.serial_size : &info.name_size;
+        memset(bytes, 'a', SKR_VIRTIO_INPUT_DATA_BYTES);
+        memcpy(bytes + SKR_VIRTIO_INPUT_DATA_BYTES - sizeof scalar, scalar, sizeof scalar);
+        *size = SKR_VIRTIO_INPUT_DATA_BYTES;
+        assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+        assert(select_config(&f, which + 1, 0) == SKR_VIRTIO_INPUT_DATA_BYTES);
+        for (unsigned i = 0; i < *size; ++i)
+            assert(read_value(&f, MMIO_BASE + 0x108 + i, 1) == bytes[i]);
+        const SkrVirtioInput before = f.input;
+        for (unsigned missing = 1; missing <= 3; ++missing) {
+            *size = (uint8_t)(SKR_VIRTIO_INPUT_DATA_BYTES - missing);
+            assert(!skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+            assert(!memcmp(&before, &f.input, sizeof before));
+        }
+        *size = SKR_VIRTIO_INPUT_DATA_BYTES;
+        bytes[*size - 1] = 0xc0;
+        assert(!skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+        assert(!memcmp(&before, &f.input, sizeof before));
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -690,6 +718,7 @@ static void partial_status_batch_retry(void) {
 int main(void) {
     discovery_and_config();
     discovery_utf8();
+    discovery_utf8_boundary();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
