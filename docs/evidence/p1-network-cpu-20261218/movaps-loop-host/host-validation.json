@@ -1,0 +1,18 @@
+[
+  {
+    "test": "x64-system-sse-move",
+    "returncode": 0,
+    "seconds": 0.100141,
+    "stdout": "SSE startup: physical S15-S26, Alpine libc/OpenSSL vector loops, XMM, controls and transactions PASS (USIR)\n",
+    "stderr": "",
+    "binary_sha256": "810166e289a4a25fe91f592056f98f24d02b3a3d984e1e360c47d366f6285415"
+  },
+  {
+    "test": "x64-system-sse-move-default",
+    "returncode": 0,
+    "seconds": 0.002146,
+    "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+    "stderr": "",
+    "binary_sha256": "516e8f97adee4be3b7b20eeef30270cd63f7d552e306ab50f99498edf3b40bf3"
+  }
+]

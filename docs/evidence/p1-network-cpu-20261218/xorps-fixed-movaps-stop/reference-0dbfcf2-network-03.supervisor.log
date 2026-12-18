@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/srv/mirbi/memory/projects/p1-a6a743/alpine-rootfs-06-network/run-reference-0dbfcf2-network-03.py", line 116, in <module>
+    main()
+    ~~~~^^
+  File "/srv/mirbi/memory/projects/p1-a6a743/alpine-rootfs-06-network/run-reference-0dbfcf2-network-03.py", line 37, in main
+    assert subprocess.check_output(['git', '-C', str(SOURCE), 'rev-parse', 'HEAD^{tree}'], text=True).strip() == '05a6bbf080375b4f85001a6c42fe2d4d8d3f5d25'
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError

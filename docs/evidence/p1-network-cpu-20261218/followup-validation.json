@@ -1,0 +1,32 @@
+{
+  "schema": "p1-network-cpu-followup-v1",
+  "actual_xorps_replay": {
+    "integrated_source": "0dbfcf2f0c9475414dfc48cfeec2b74e3ca37b65",
+    "reference_tree": "b3ef23239a077be05d33d4e5aaab23616cac87ac",
+    "binary_sha256": "0960475dc2f6e5af0d0d8f3cb5e671ba02228835f2d6d3bcf2eaff1404b4dca4",
+    "exoboot_evidence_commit": "ebca718e",
+    "archive_bytes": 13408,
+    "archive_sha256": "579995ca64f10bc2843769f992d3dac1e48a0815da85ca6ae544e527dab55c21",
+    "actual_run": "reference-0dbfcf2-network-04",
+    "preflight_only": "reference-0dbfcf2-network-03",
+    "seconds": 410.158869,
+    "exit": 3,
+    "retired": 414068191,
+    "calls": 89561,
+    "dhcp_dns_pass": true,
+    "https_package_install_pass": false,
+    "stop": "MOVAPS xmm3,xmm0",
+    "rip": "0x7f572d105eee",
+    "bytes": "0f28d8f30f7e40084883c008660f73"
+  },
+  "new_source": "fe7b17784ab7b5a730230a6062f3c696c8a9fd31",
+  "new_source_tree": "2e822155d384892b8b329bee6a580d681bc5c118",
+  "new_source_host_regressions_pass": true,
+  "new_source_actual_guest_replay_completed": false,
+  "new_source_native_arm64_qualified": false,
+  "preserved_guest_distribution": "unmodified Alpine3.25.1 binaries",
+  "kernel_scope": "custom P1 diagnostic kernel; not stock-kernel/P1 acceptance",
+  "cpuid_expanded": false,
+  "physical_hardware_execution_in_this_packet": false,
+  "oracle_scope": "MOVAPS actual state; 9-instruction adjacent ELF continuation uses explicit synthetic memory fixture"
+}
