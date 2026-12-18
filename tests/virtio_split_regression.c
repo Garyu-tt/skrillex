@@ -361,7 +361,65 @@ static void check_maximum_direct_chain(void) {
     assert(calls == 1 && !irq);
 }
 
+/* At maximum queue occupancy, a bad final head must not erase completed
+ * entries. After correction, service resumes at the exact pending slot. */
+static void check_full_pending_recovery(void) {
+    enum { N = SKR_VIRTIO_SPLIT_MAX_SIZE };
+    SkrMachine machine = {0};
+    SkrVirtioSplit queue;
+    uint8_t desc[N * 16] = {0}, avail[4 + N * 2] = {0}, used[4 + N * 8];
+    memset(used, 0x7d, sizeof used);
+    assert(skr_machine_map_ram(&machine, DESC_ADDRESS, desc, sizeof desc,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, AVAIL_ADDRESS, avail, sizeof avail,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, USED_ADDRESS, used, sizeof used,
+                               SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_virtio_split_init(&queue, &machine,
+           (SkrVirtioSplitLayout){DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, N}) ==
+           SKR_VIRTIO_SPLIT_OK);
+    for (unsigned i = 0; i < N; ++i) {
+        put(desc + i * 16, 8, UINT64_MAX);
+        put(avail + 4 + i * 2, 2, N - 1 - i);
+    }
+    put(avail + 4 + (N - 1) * 2, 2, N);
+    put(avail + 2, 2, N + 1);
+    unsigned calls = 0;
+    int irq = 1;
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && !queue.completed && used[4] == 0x7d);
+    put(avail + 2, 2, N);
+    put(avail, 2, 1);
+    for (unsigned i = 0; i < N - 1; ++i) {
+        assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == i + 1 && !irq && queue.completed == i + 1);
+        assert(get(used + 4 + i * 8, 4) == N - 1 - i &&
+               get(used + 8 + i * 8, 4) == 0);
+    }
+    uint8_t before[sizeof used];
+    memcpy(before, used, sizeof used);
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(calls == N - 1 && !irq && queue.completed == N - 1 &&
+           !memcmp(before, used, sizeof used));
+    put(avail + 4 + (N - 1) * 2, 2, 0);
+    put(avail, 2, 0);
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == N && irq && queue.completed == N &&
+           get(used + 2, 2) == N &&
+           !memcmp(before + 4, used + 4, (N - 1) * 8) &&
+           get(used + 4 + (N - 1) * 8, 4) == 0 &&
+           get(used + 8 + (N - 1) * 8, 4) == 0);
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == N && !irq);
+}
+
 int main(void) {
+    check_full_pending_recovery();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
     check_layout();
