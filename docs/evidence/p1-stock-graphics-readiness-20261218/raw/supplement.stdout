@@ -1,0 +1,66 @@
+{
+  "schema": "p1-stock-graphics-supplement-v1",
+  "whole_guest_executed": false,
+  "mounts": [],
+  "image_writes": false,
+  "main_result_sha256": "86c3f1e1f2028e8d125fddbfc25ae42f92f98634bd7463fec91582ba59c9c170",
+  "source_before": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "source_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "optional_paths_absent": [
+    "/etc/X11/xorg.conf"
+  ],
+  "module_roots": [
+    "kernel/drivers/virtio/virtio_input.ko.zst",
+    "kernel/drivers/gpu/drm/virtio/virtio-gpu.ko.zst"
+  ],
+  "module_files": {
+    "kernel/drivers/gpu/drm/virtio/virtio-gpu.ko.zst": {
+      "inode": 1883,
+      "type": "regular",
+      "mode": 420,
+      "uid": 0,
+      "gid": 0,
+      "bytes": 48967
+    },
+    "kernel/drivers/virtio/virtio_dma_buf.ko.zst": {
+      "inode": 2319,
+      "type": "regular",
+      "mode": 420,
+      "uid": 0,
+      "gid": 0,
+      "bytes": 2506
+    },
+    "kernel/drivers/virtio/virtio_input.ko.zst": {
+      "inode": 2320,
+      "type": "regular",
+      "mode": 420,
+      "uid": 0,
+      "gid": 0,
+      "bytes": 7492
+    }
+  },
+  "virtio_aliases": [
+    "alias virtio:d00000012v* virtio_input",
+    "alias virtio:d00000010v* virtio_gpu"
+  ],
+  "package_md5_metadata_absent": [],
+  "additional_seed_objects_absent": [],
+  "source_after": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "source_final_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "source_unchanged": true,
+  "elapsed_seconds": 35.938366084126756
+}

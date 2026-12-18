@@ -1,0 +1,112 @@
+{
+  "schema": "p1-stock-graphics-late-probes-v1",
+  "source_image": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4",
+  "source_expected_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "source_identity": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "source_identity_matches_hash_verified_original": true,
+  "queries": [
+    {
+      "query": "ls -p /etc/sddm.conf.d",
+      "exit_code": 0,
+      "stdout": "late-probes/00.stdout",
+      "stdout_sha256": "04db3de0b3f03a56dd17b5be4acb6440eb5b095f03a42037c36fde5838ccbaf0",
+      "stderr": "late-probes/00.stderr",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    {
+      "query": "ls -p /usr/lib/sddm/sddm.conf.d",
+      "exit_code": 0,
+      "stdout": "late-probes/01.stdout",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr": "late-probes/01.stderr",
+      "stderr_sha256": "19918a65268ed7ee31de40026fe54f0ce50212bf65949ba233aaa1a0d977583d"
+    },
+    {
+      "query": "ls -p /usr/lib/x86_64-linux-gnu/sddm/sddm.conf.d",
+      "exit_code": 0,
+      "stdout": "late-probes/02.stdout",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr": "late-probes/02.stderr",
+      "stderr_sha256": "09c07f745caf42dd451bcae55bb8ee2741302da400c1c0b89290418b5b066910"
+    },
+    {
+      "query": "cat /etc/sddm.conf",
+      "exit_code": 0,
+      "stdout": "late-probes/03.stdout",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr": "late-probes/03.stderr",
+      "stderr_sha256": "887c6823bc1af6136f104c5246dfef32bf3e3e432b78987c2834a91125bf1461"
+    },
+    {
+      "query": "cat /home/p1/.pam_environment",
+      "exit_code": 0,
+      "stdout": "late-probes/04.stdout",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr": "late-probes/04.stderr",
+      "stderr_sha256": "f7577e3c0ea9ef077d80a18629579433b6e08d41a8015d1191a234dfd38bbd2e"
+    },
+    {
+      "query": "cat /etc/security/pam_env.conf",
+      "exit_code": 0,
+      "stdout": "late-probes/05.stdout",
+      "stdout_sha256": "7038e2676178dcda6a9bdd6b8948af8206af56f5291cb2cda7f563a9904c15bd",
+      "stderr": "late-probes/05.stderr",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    {
+      "query": "cat /etc/ld.so.preload",
+      "exit_code": 0,
+      "stdout": "late-probes/06.stdout",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr": "late-probes/06.stderr",
+      "stderr_sha256": "05c07829d735086a4ae6b84b71c44627827c32178777243924b6099bb7219f24"
+    },
+    {
+      "query": "cat /usr/lib/udev/rules.d/71-seat.rules",
+      "exit_code": 0,
+      "stdout": "late-probes/07.stdout",
+      "stdout_sha256": "a9644057ebdc016bc1590404e5b7fda7892586770b3950c3bc407884b58c66e0",
+      "stderr": "late-probes/07.stderr",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    {
+      "query": "cat /usr/lib/udev/rules.d/73-seat-late.rules",
+      "exit_code": 0,
+      "stdout": "late-probes/08.stdout",
+      "stdout_sha256": "959f9e5e3b149bdf01eeedf9950bbf526bdcb949993afda3a870ec200f6e9cc3",
+      "stderr": "late-probes/08.stderr",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    {
+      "query": "stat /etc/systemd/system/default.target",
+      "exit_code": 0,
+      "stdout": "late-probes/09.stdout",
+      "stdout_sha256": "fa9f1ac6039919c447c74308e49bf302860f3b13bf18428a17b54954b1eba346",
+      "stderr": "late-probes/09.stderr",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    {
+      "query": "stat /etc/systemd/system/display-manager.service",
+      "exit_code": 0,
+      "stdout": "late-probes/10.stdout",
+      "stdout_sha256": "69f3bc0506e2d13e7b926b82d76bb892ac4975892b1fc7dfa16968ac7a170f11",
+      "stderr": "late-probes/10.stderr",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    {
+      "query": "stat /etc/systemd/user/plasma-workspace.service",
+      "exit_code": 0,
+      "stdout": "late-probes/11.stdout",
+      "stdout_sha256": "69f4970fee1557a28b593b879f080605a685219ffedb526ceb6352996c3a9d42",
+      "stderr": "late-probes/11.stderr",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    }
+  ]
+}

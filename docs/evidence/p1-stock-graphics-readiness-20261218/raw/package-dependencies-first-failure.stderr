@@ -1,0 +1,11 @@
+Traceback (most recent call last):
+  File "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-graphics-audit-01/package_dependencies.py", line 56, in <module>
+    matches=[candidate for a in alternatives for candidate in candidates(a)]
+                                                              ~~~~~~~~~~^^^
+  File "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-graphics-audit-01/package_dependencies.py", line 41, in candidates
+    if not compare(candidate['version'],requirement['relation'],requirement['version']):continue
+           ~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-graphics-audit-01/package_dependencies.py", line 31, in compare
+    assert p.returncode in (0,1),(version,relation,required,p.stderr.decode())
+           ^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('4:5.27.12-0ubuntu0.1 /etc/X11/cursors/Breeze_Snow.theme d07bd91e996ff502767b1fb3476f2e02 /etc/X11/cursors/breeze_cursors.theme dd371d56b0c3d26722a7cc03ee44012d', '=', '4:5.27.12-0ubuntu0.1', "dpkg: error: version '4:5.27.12-0ubuntu0.1 /etc/X11/cursors/Breeze_Snow.theme d07bd91e996ff502767b1fb3476f2e02 /etc/X11/cursors/breeze_cursors.theme dd371d56b0c3d26722a7cc03ee44012d' has bad syntax: version string has embedded spaces\n")

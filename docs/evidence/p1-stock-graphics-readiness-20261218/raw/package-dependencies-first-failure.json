@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "python3",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-graphics-audit-01/package_dependencies.py"
+  ],
+  "script_sha256": "25e77bba65d5f69edea84b64c131e27f869ac23c1524c07eea86f4829aadd2bb",
+  "exit_code": 1,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "b20716b66ad3b767fb85a79a4637cb6c1da5f8cd8564c76aa54935bf45cbeb08"
+}

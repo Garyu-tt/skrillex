@@ -1,0 +1,28 @@
+{
+  "schema": "p1-stock-package-dependencies-v2",
+  "source_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "source_result_sha256": "86c3f1e1f2028e8d125fddbfc25ae42f92f98634bd7463fec91582ba59c9c170",
+  "status_sha256": "132a585766cecc7da6ed0590fcd8bc28208d9145dcbe9f63d381103451e695b2",
+  "status_parser_note": "v1 main-audit parser did not recognize empty field headers; corrected metadata was regenerated from the unchanged, hash-verified dpkg status bytes; main ELF/file scan remains unchanged",
+  "roots": [
+    "plasma-desktop",
+    "plasma-workspace-wayland",
+    "kwin-wayland",
+    "sddm",
+    "xserver-xorg-core",
+    "xwayland",
+    "mesa-libgallium",
+    "libgl1-mesa-dri",
+    "libegl-mesa0",
+    "libgbm1",
+    "libdrm2",
+    "libpam-systemd",
+    "dbus-user-session",
+    "qtwayland5"
+  ],
+  "scope": "selected installed-package Depends and Pre-Depends closure; first installed satisfying alternative; Recommends/Suggests excluded; amd64/all only",
+  "unsatisfied": [],
+  "passed": true,
+  "comparison_count": 761
+}
+packages 802 checks 4580

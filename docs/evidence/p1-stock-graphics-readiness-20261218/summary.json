@@ -1,0 +1,235 @@
+{
+  "schema": "p1-stock-graphics-readiness-summary-v1",
+  "created_utc": "2026-12-18T16:15:44Z",
+  "source_image": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4",
+  "source_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "source_bytes": 3221225472,
+  "source_identity": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "source_unchanged_all_three_full_hash_passes": true,
+  "image_mounted": false,
+  "image_writes": false,
+  "guest_programs_executed": false,
+  "static_result": "No absent required component found in the selected graphical stack; runtime graphics readiness is unproven.",
+  "counts": {
+    "primary_elf_objects": 229,
+    "primary_dt_needed_edges": 1251,
+    "all_selected_elf_objects": 236,
+    "additional_elf_objects": 5,
+    "dependency_tail_objects": 2,
+    "selected_package_closure": 802,
+    "dependency_groups_checked": 4580,
+    "unique_version_comparisons": 761,
+    "installed_metadata_md5_matches": 45
+  },
+  "missing_seed_objects": [],
+  "unresolved_needed": [],
+  "unsatisfied_package_dependencies": [],
+  "packages": {
+    "plasma-desktop": {
+      "Version": "4:5.27.12-0ubuntu0.1",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "plasma-workspace-wayland": {
+      "Version": "4:5.27.12-0ubuntu0.1",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "plasma-workspace": {
+      "Version": "4:5.27.12-0ubuntu0.1",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "kwin-wayland": {
+      "Version": "4:5.27.11-0ubuntu3",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "kwin-common": {
+      "Version": "4:5.27.11-0ubuntu3",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "sddm": {
+      "Version": "0.20.0-2ubuntu4.2",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "xserver-xorg-core": {
+      "Version": "2:21.1.12-1ubuntu1.9",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "xwayland": {
+      "Version": "2:23.2.6-1ubuntu0.8",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "mesa-libgallium": {
+      "Version": "25.2.8-0ubuntu0.24.04.5",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "libgl1-mesa-dri": {
+      "Version": "25.2.8-0ubuntu0.24.04.5",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "libegl-mesa0": {
+      "Version": "25.2.8-0ubuntu0.24.04.5",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "libgbm1": {
+      "Version": "25.2.8-0ubuntu0.24.04.5",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "libdrm2": {
+      "Version": "2.4.125-1ubuntu0.1~24.04.2",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "libpam-systemd": {
+      "Version": "255.4-1ubuntu8.19",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "dbus-user-session": {
+      "Version": "1.14.10-4ubuntu4.2",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "qtwayland5": {
+      "Version": "5.15.13-1",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "libllvm20": {
+      "Version": "1:20.1.2-0ubuntu1~24.04.3",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    },
+    "libc6": {
+      "Version": "2.39-0ubuntu8.8",
+      "Architecture": "amd64",
+      "Status": "install ok installed"
+    }
+  },
+  "core_file_hashes": {
+    "/usr/bin/sddm": {
+      "bytes": 477752,
+      "sha256": "2b986a563f52420274c9c7d11592d5b38d091db4ed7cd2d6392fdc9f66995e01",
+      "md5": "9959a62c8946524e00652ed127278dcb"
+    },
+    "/usr/bin/startplasma-wayland": {
+      "bytes": 207152,
+      "sha256": "bf00096d5897c4b07e2e040935e5d3fb380eed0b4f1990472e455d3cffaf6b19",
+      "md5": "5c370062bbd2668938fc32b510933848"
+    },
+    "/usr/bin/kwin_wayland_wrapper": {
+      "bytes": 43472,
+      "sha256": "cf5d50b4d2e8b065ba9e2939c0666c2e47408a28c88235630c6f22877ac2497f",
+      "md5": "5451b92b12ab740c5eb177052f1070dc"
+    },
+    "/usr/bin/kwin_wayland": {
+      "bytes": 1912584,
+      "sha256": "77cc7c0994fbf0e59e71f91a322f3d87ee7dc765022a02169eab408cebe5e33e",
+      "md5": "fefd8b18c296b722a464593000ceaf47"
+    },
+    "/usr/bin/plasmashell": {
+      "bytes": 776656,
+      "sha256": "302b44a89f4557aa755189eb91319e128bd93778fba5b54de6634051dc651710",
+      "md5": "a5451226916c2f0942849cf4a9d1f822"
+    },
+    "/usr/bin/Xwayland": {
+      "bytes": 2241784,
+      "sha256": "9bbd85d6cb9a763d05ad8d39b3e35baccb7542293de2d5cf03f76fdc875d0ca7",
+      "md5": "c27a921ba2b513161d4b2cf02ffe13b6"
+    },
+    "/usr/lib/x86_64-linux-gnu/libkwin.so.5.27.11": {
+      "bytes": 6167144,
+      "sha256": "a8647f114a4876978b1f01603039033b0fb492bae5c00514b2bb79a0939843cc",
+      "md5": "4fbcbb93a550ae1dab99f077ee2790b7"
+    },
+    "/usr/lib/x86_64-linux-gnu/libgallium-25.2.8-0ubuntu0.24.04.5.so": {
+      "bytes": 43554640,
+      "sha256": "74a08df4f8e63b67f7500e996072a0d8f6c16359d0c04b10de765f8c6acb87dc",
+      "md5": "9d1ea82d7335926d6b01c42b89bfd1d4"
+    },
+    "/usr/lib/x86_64-linux-gnu/dri/libdril_dri.so": {
+      "bytes": 117064,
+      "sha256": "6eaf2c5a544f84c8479365c5fd3f09aa0452f19ba724c3718aa21b777e3266d6",
+      "md5": "db1d34f2cf2031adedb881ae6118952a"
+    },
+    "/usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0.0.0": {
+      "bytes": 345528,
+      "sha256": "331e401f6b301ceb2ec07cc80b5819a5e0e6ae8143e0b8cd559cb59e7f9251c6",
+      "md5": "5c43e5ce378efd4cf26d71bc99034a37"
+    },
+    "/usr/lib/x86_64-linux-gnu/libgbm.so.1.0.0": {
+      "bytes": 22976,
+      "sha256": "0064d527c71ea5929f76f0e4503fd53b2c910172c9969d2274baff97dc08d8ad",
+      "md5": "9ec622ca0e59be514048b132296ed145"
+    },
+    "/usr/lib/x86_64-linux-gnu/gbm/dri_gbm.so": {
+      "bytes": 56424,
+      "sha256": "05e1de394065929f7727d09509fb6c1295e79a342ed7650250889f092fc93f5d",
+      "md5": "caf62c0e599485664b19a3aa8ed85c03"
+    }
+  },
+  "module_roots": [
+    "kernel/drivers/virtio/virtio_input.ko.zst",
+    "kernel/drivers/gpu/drm/virtio/virtio-gpu.ko.zst"
+  ],
+  "module_files": {
+    "kernel/drivers/gpu/drm/virtio/virtio-gpu.ko.zst": {
+      "inode": 1883,
+      "type": "regular",
+      "mode": 420,
+      "uid": 0,
+      "gid": 0,
+      "bytes": 48967
+    },
+    "kernel/drivers/virtio/virtio_dma_buf.ko.zst": {
+      "inode": 2319,
+      "type": "regular",
+      "mode": 420,
+      "uid": 0,
+      "gid": 0,
+      "bytes": 2506
+    },
+    "kernel/drivers/virtio/virtio_input.ko.zst": {
+      "inode": 2320,
+      "type": "regular",
+      "mode": 420,
+      "uid": 0,
+      "gid": 0,
+      "bytes": 7492
+    }
+  },
+  "virtio_aliases": [
+    "alias virtio:d00000012v* virtio_input",
+    "alias virtio:d00000010v* virtio_gpu"
+  ],
+  "legacy_optional_packages_absent": [
+    "kwin-wayland-backend-drm",
+    "kwin-x11",
+    "dbus-x11"
+  ],
+  "legacy_package_absence_interpretation": "The selected session is Plasma Wayland; KWin DRM is in libkwin; dbus-run-session and dbus-user-session are installed. These absent legacy/optional package names are not identified blockers.",
+  "analysis_parser_correction": "v1 main-audit parser did not recognize empty field headers; corrected metadata was regenerated from the unchanged, hash-verified dpkg status bytes; main ELF/file scan remains unchanged",
+  "scope_limits": [
+    "Static ELF lookup checks do not execute symbol version resolution, all QML/plugins, PAM, logind or session startup.",
+    "Kernel module registration, DRM nodes, VirGL capset negotiation and EGL context creation require the full guest run.",
+    "No guest frame, KWin session, renderer string or physical hardware acceleration is claimed by this audit.",
+    "The 45 MD5 matches compare to metadata inside the same image, not independent publisher signatures."
+  ]
+}
