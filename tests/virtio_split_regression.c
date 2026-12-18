@@ -431,22 +431,27 @@ static SkrVirtioSplitDisposition write_batch_request(
     return SKR_VIRTIO_SPLIT_COMPLETE;
 }
 
-static void check_late_segment_fault_after_write(void) {
+static void check_late_segment_fault_after_write(unsigned suppress, unsigned alias) {
     Fixture fixture;
     setup(&fixture);
     unsigned calls = 0;
+    put(fixture.available, 2, suppress);
     int irq = 0;
     fixture.input[0] = 0xb2;
     fixture.input[1] = 0xc3;
     descriptor(&fixture, 0, OUTPUT_ADDRESS, 1, WRITE, 0);
     descriptor(&fixture, 1, INPUT_ADDRESS, 2, NEXT, 2);
     descriptor(&fixture, 2, OUTPUT_ADDRESS + 3, 1, WRITE | NEXT, 3);
-    descriptor(&fixture, 3, DEVICE_ADDRESS, 1, WRITE, 0);
+    assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, fixture.used,
+                               sizeof fixture.used, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    /* Both direct and host-memory ring aliases must fail before dispatch. */
+    descriptor(&fixture, 3, alias == 2 ? ALIAS_ADDRESS + 4 :
+               alias == 1 ? USED_ADDRESS + 4 : DEVICE_ADDRESS, 1, WRITE, 0);
     offer(&fixture, 0);
     offer(&fixture, 1);
     assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
            SKR_VIRTIO_SPLIT_OK);
-    assert(calls == 1 && irq && fixture.queue.completed == 1);
+    assert(calls == 1 && irq == !suppress && fixture.queue.completed == 1);
     assert(fixture.output[0] == 0xa1 && get(fixture.used + 4, 4) == 0 &&
            get(fixture.used + 8, 4) == 1);
     uint8_t before[sizeof fixture.used], output_before[sizeof fixture.output];
@@ -455,7 +460,7 @@ static void check_late_segment_fault_after_write(void) {
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
         irq = 1;
         assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
-               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+               (alias ? SKR_VIRTIO_SPLIT_MALFORMED : SKR_VIRTIO_SPLIT_MEMORY_FAULT));
         assert(calls == 1 && !irq && !fixture.mmio_calls &&
                fixture.queue.completed == 1);
         assert(!memcmp(before, fixture.used, sizeof before));
@@ -471,14 +476,71 @@ static void check_late_segment_fault_after_write(void) {
     put(before + 12, 4, 1);
     put(before + 16, 4, 2);
     assert(!memcmp(before, fixture.used, sizeof before));
-    assert(calls == 2 && irq && fixture.queue.completed == 2);
+    assert(calls == 2 && irq == !suppress && fixture.queue.completed == 2);
     assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
            SKR_VIRTIO_SPLIT_EMPTY);
     assert(calls == 2 && !irq && !fixture.mmio_calls);
 }
 
+/* Empty buffers still carry direction. A zero-length WRITE followed by
+ * a readable descriptor is malformed, even though neither needs mapping. */
+static SkrVirtioSplitDisposition empty_direction_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    unsigned *calls = context;
+    ++*calls;
+    assert(count == 3);
+    for (size_t i = 0; i < count; ++i)
+        assert(!segments[i].length && !segments[i].readable && !segments[i].writable);
+    assert(!segments[0].device_writable && segments[1].device_writable &&
+           segments[2].device_writable);
+    *used_length = 0;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_empty_segment_direction(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture fixture;
+        setup(&fixture);
+        unsigned calls = 0;
+        int irq = 1;
+        descriptor(&fixture, 0, UINT64_MAX, 0, NEXT, 1);
+        descriptor(&fixture, 1, DEVICE_ADDRESS, 0, WRITE | NEXT, 2);
+        descriptor(&fixture, 2, UINT64_MAX, 0, 0, 0);
+        put(fixture.available, 2, suppress);
+        offer(&fixture, 0);
+        uint8_t before[sizeof fixture.used], output_before[sizeof fixture.output];
+        memcpy(before, fixture.used, sizeof before);
+        memcpy(output_before, fixture.output, sizeof output_before);
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            irq = 1;
+            assert(skr_virtio_split_service(&fixture.queue, empty_direction_request,
+                   &calls, &irq) == SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(!calls && !irq && !fixture.queue.completed && !fixture.mmio_calls);
+            assert(!memcmp(before, fixture.used, sizeof before));
+            assert(!memcmp(output_before, fixture.output, sizeof output_before));
+        }
+        descriptor(&fixture, 2, UINT64_MAX, 0, WRITE, 0);
+        assert(skr_virtio_split_service(&fixture.queue, empty_direction_request,
+               &calls, &irq) == SKR_VIRTIO_SPLIT_OK);
+        put(before + 2, 2, 1);
+        put(before + 4, 4, 0);
+        put(before + 8, 4, 0);
+        assert(!memcmp(before, fixture.used, sizeof before));
+        assert(!memcmp(output_before, fixture.output, sizeof output_before));
+        assert(calls == 1 && irq == !suppress && fixture.queue.completed == 1 &&
+               !fixture.mmio_calls);
+        assert(skr_virtio_split_service(&fixture.queue, empty_direction_request,
+               &calls, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 1 && !irq && !fixture.mmio_calls);
+    }
+}
+
 int main(void) {
-    check_late_segment_fault_after_write();
+    check_empty_segment_direction();
+    for (unsigned suppress = 0; suppress < 2; ++suppress)
+        for (unsigned alias = 0; alias < 3; ++alias)
+            check_late_segment_fault_after_write(suppress, alias);
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
