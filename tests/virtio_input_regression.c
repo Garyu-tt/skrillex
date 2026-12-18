@@ -389,6 +389,27 @@ static void feedback_retry_and_errors(void) {
     assert(f.feedback_calls == 0 && f.input.status_events == 1);
 }
 
+/* A valid feedback prefix cannot hide a malformed trailing descriptor.
+ * Validate the entire chain before invoking the host or writing the used ring. */
+static void feedback_trailing_descriptor_fault(void) {
+    for (unsigned scenario = 0; scenario < 2; ++scenario) {
+        Fixture f; init(&f); start(&f);
+        const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+        memcpy(f.ram + DATA0, wire, sizeof wire);
+        descriptor(&f, 1, 0, RAM_BASE + DATA0, 8, 1, 1);
+        descriptor(&f, 1, 1, RAM_BASE + DATA1, scenario ? 1 : 0, 2, 0);
+        offer(&f, 1, 1, 0);
+        SkrVirtioInput before = f.input;
+        uint8_t ram_before[sizeof f.ram]; memcpy(ram_before, f.ram, sizeof f.ram);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(used(&f, 1) == 0 && f.feedback_calls == 0 && f.feedback_accepted == 0);
+        assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 2);
+        assert(!memcmp(&before, &f.input, sizeof before));
+        assert(!memcmp(ram_before, f.ram, sizeof f.ram));
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 0);
+    }
+}
+
 /* An empty eventq must not starve feedback, and a blocked statusq must
  * not prevent input delivery. Both descriptor heads are consumed once. */
 static void independent_queue_progress(void) {
@@ -548,6 +569,7 @@ int main(void) {
     fifo_wrap_distinct_reports();
     receive_failure_is_atomic();
     feedback_retry_and_errors();
+    feedback_trailing_descriptor_fault();
     independent_queue_progress();
     reset_and_reconfigure();
     reset_after_feedback_fault();
