@@ -1256,6 +1256,19 @@ if [ "$#" -eq 0 ]; then
         printf '%064d  -\n' 0
         exit 0
     fi
+    case "$CHECKPOINT_HASH_MODE" in
+        wrong_name|extra_record|bare_digest|blank_record|no_newline)
+            record=$("$CHECKPOINT_REAL_SHA256SUM") || exit 8
+            digest=${record%% *}
+            case "$CHECKPOINT_HASH_MODE" in
+                wrong_name) printf '%s  unexpected\n' "$digest";;
+                extra_record) printf '%s\n%s\n' "$record" "$record";;
+                blank_record) printf '%s\n\n' "$record";;
+                no_newline) printf '%s' "$record";;
+                bare_digest) printf '%s\n' "$digest";;
+            esac
+            exit 0;;
+    esac
     if [ "$CHECKPOINT_HASH_MODE" = full ]; then
         "$CHECKPOINT_REAL_SHA256SUM" || exit 8
     fi
@@ -1264,9 +1277,9 @@ fi
 exec "$CHECKPOINT_REAL_SHA256SUM" "$@"
 SH
 chmod +x "$work/checkpoint-hash-bin/sha256sum"
-for hash_mode in empty full mismatch; do
+for hash_mode in empty full mismatch wrong_name extra_record bare_digest blank_record no_newline; do
     diagnostic="Checkpoint digest could not be read"
-    if [ "$hash_mode" = mismatch ]; then diagnostic="Checkpoint digest mismatch"; fi
+    case "$hash_mode" in mismatch|wrong_name|extra_record|bare_digest|blank_record|no_newline) diagnostic="Checkpoint digest mismatch";; esac
     rm -f -- "$work/checkpoint-hash-marker"
     PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE="$hash_mode" CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_refusal "$work/snapshot" "$diagnostic"
     [ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
@@ -1274,7 +1287,7 @@ for hash_mode in empty full mismatch; do
     PATH="$work/checkpoint-hash-bin:$PATH" CHECKPOINT_REAL_SHA256SUM="$checkpoint_real_sha256sum" CHECKPOINT_HASH_MODE=control CHECKPOINT_HASH_MARKER="$work/checkpoint-hash-marker" checkpoint_observed_control "$work/snapshot"
     [ "$(cat "$work/checkpoint-hash-marker")" = 'hash called' ]
 done
-printf 'PASS: two checkpoint hash failures, one digest mismatch and three same-path retries\n'
+printf 'PASS: two checkpoint hash failures, six invalid digest records and eight same-path retries\n'
 
 # A failing canonicalizer must not be trusted even when it prints a valid path.
 mkdir "$work/checkpoint-realpath-bin"
@@ -2482,6 +2495,7 @@ if [ "$#" -eq 3 ] && [ "$1" = build.log ] && [ "$2" = serial.log ] && [ "$3" = r
         reordered) "$REAL_SHA256SUM" "$2" "$1" "$3"; exit 0;;
         malformed) "$REAL_SHA256SUM" "$@" | sed '1s/^./z/'; exit 0;;
         extra) "$REAL_SHA256SUM" "$@" "$1"; exit 0;;
+        missing-lf) "$REAL_SHA256SUM" "$@" | head -c -1; exit 0;;
         wrong-digest) "$REAL_SHA256SUM" "$@" | sed '1s/^0/Z/; 1s/^[1-9a-f]/0/; 1s/^Z/1/'; exit 0;;
     esac
     if [ "${PARTIAL_MANIFEST_HASH-}" = 1 ]; then
@@ -2560,6 +2574,11 @@ SH
     export REAL_STAT
     cat > "$lifecycle/stat-bin/stat" <<'SH'
 #!/bin/sh
+# Fault only the final identity read, after real allocation and rename.
+if [ "$#" -eq 4 ] && [ "$1" = -c ] && [ "$2" = '%d:%i' ] && [ "$3" = -- ] && [ "$4" = RESULT-SHA256SUMS ]; then
+    if [ "${FINAL_IDENTITY_ERROR-}" = 1 ]; then "$REAL_STAT" "$@" || exit $?; exit 9; fi
+    if [ "${FINAL_IDENTITY_INVALID+x}" = x ]; then printf '%s\n' "$FINAL_IDENTITY_INVALID"; exit 0; fi
+fi
 if [ "$#" -eq 4 ] && [ "$1" = -c ] && [ "$2" = '%d:%i' ] && [ "$3" = -- ] && [ "${BAD_IDENTITY+x}" = x ]; then
     case "$4" in
         .RESULT-SHA256SUMS.*|RESULT-SHA256SUMS)
@@ -2572,7 +2591,12 @@ if [ "$#" -eq 4 ] && [ "$1" = -c ] && [ "$2" = '%d:%i' ] && [ "$3" = -- ] && [ "
     esac
 fi
 if [ "$#" -eq 4 ] && [ "$1" = -c ] && [ "$2" = %h ] && [ "$3" = -- ] && [ "${BAD_IDENTITY+x}" != x ]; then
-    case "$4" in .RESULT-SHA256SUMS.*)
+    case "$4" in
+    RESULT-SHA256SUMS)
+        if [ "${FINAL_STAT_ERROR-}" = 1 ]; then printf '1\n'; exit 9; fi
+        if [ "${FINAL_STAT_INVALID+x}" = x ]; then printf '%s\n' "$FINAL_STAT_INVALID"; exit 0; fi;;
+    .RESULT-SHA256SUMS.*)
+        if [ "${FINAL_STAT_ERROR-}" = 1 ] || [ "${FINAL_STAT_INVALID+x}" = x ] || [ "${FINAL_IDENTITY_ERROR-}" = 1 ] || [ "${FINAL_IDENTITY_INVALID+x}" = x ]; then exec "$REAL_STAT" "$@"; fi
         if [ "${STAT_INVALID_COUNT+x}" = x ]; then printf '%s\n' "$STAT_INVALID_COUNT"; exit 0; fi
         if [ "${STAT_FALSE_SUCCESS:-0}" = 1 ]; then printf '1\n'; fi
         echo SYNTHETIC_MANIFEST_STAT_FAILURE >&2; exit 9;;
@@ -2611,7 +2635,7 @@ SH
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
     : > "$lifecycle/empty-manifest"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error stat-error-count stat-empty-count stat-multiple-count stat-malformed-count identity-malformed identity-extra-colon identity-empty-device identity-extra-newline identity-missing-newline mv-error mv-noop mv-directory mv-symlink mv-hardlink mv-replacement mv-mutation cleanup-error cleanup-noop success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest hash-missing-lf mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error stat-error-count stat-empty-count stat-multiple-count stat-malformed-count identity-malformed identity-extra-colon identity-empty-device identity-extra-newline identity-missing-newline mv-error mv-noop mv-directory mv-symlink mv-hardlink mv-replacement mv-mutation final-stat-error final-stat-empty final-stat-malformed final-identity-error final-identity-empty final-identity-malformed cleanup-error cleanup-noop success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2622,7 +2646,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|stat-error-count|stat-empty-count|stat-multiple-count|stat-malformed-count|identity-malformed|identity-extra-colon|identity-empty-device|identity-extra-newline|identity-missing-newline|mv-error|mv-noop|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|hash-missing-lf|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|stat-error-count|stat-empty-count|stat-multiple-count|stat-malformed-count|identity-malformed|identity-extra-colon|identity-empty-device|identity-extra-newline|identity-missing-newline|mv-error|mv-noop|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation|final-stat-error|final-stat-empty|final-stat-malformed|final-identity-error|final-identity-empty|final-identity-malformed|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2647,7 +2671,7 @@ SH
                 hash-error) export PATH="$lifecycle/hash-bin:$PATH";;
                 hash-full-error) export FULL_MANIFEST_HASH=1 PATH="$lifecycle/hash-bin:$PATH";;
                 hash-partial-success) export PARTIAL_MANIFEST_HASH=1 PATH="$lifecycle/hash-bin:$PATH";;
-                hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest) export INVALID_MANIFEST_HASH="${outcome#hash-}" PATH="$lifecycle/hash-bin:$PATH";;
+                hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|hash-missing-lf) export INVALID_MANIFEST_HASH="${outcome#hash-}" PATH="$lifecycle/hash-bin:$PATH";;
                 mktemp-error) export PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-foreign) export FOREIGN_MANIFEST_PATH="$lifecycle/foreign-manifest" PATH="$lifecycle/mktemp-bin:$PATH";;
                 mktemp-suffix) export BAD_MANIFEST_SUFFIX=1 PATH="$lifecycle/mktemp-bin:$PATH";;
@@ -2662,6 +2686,12 @@ SH
                 identity-empty-device) export BAD_IDENTITY=:2 PATH="$lifecycle/stat-bin:$PATH";;
                 identity-extra-newline) export BAD_IDENTITY=1:2 IDENTITY_FRAME=extra PATH="$lifecycle/stat-bin:$PATH";;
                 identity-missing-newline) export BAD_IDENTITY=1:2 IDENTITY_FRAME=missing PATH="$lifecycle/stat-bin:$PATH";;
+                final-stat-error) export FINAL_STAT_ERROR=1 PATH="$lifecycle/stat-bin:$PATH";;
+                final-stat-empty) export FINAL_STAT_INVALID= PATH="$lifecycle/stat-bin:$PATH";;
+                final-stat-malformed) export FINAL_STAT_INVALID=1x PATH="$lifecycle/stat-bin:$PATH";;
+                final-identity-error) export FINAL_IDENTITY_ERROR=1 PATH="$lifecycle/stat-bin:$PATH";;
+                final-identity-empty) export FINAL_IDENTITY_INVALID= PATH="$lifecycle/stat-bin:$PATH";;
+                final-identity-malformed) export FINAL_IDENTITY_INVALID=1:2:3 PATH="$lifecycle/stat-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 mv-noop) export MANIFEST_MV_NOOP=1 PATH="$lifecycle/mv-bin:$PATH";;
                 mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation) export MANIFEST_MV_BAD_TYPE="${outcome#mv-}" PATH="$lifecycle/mv-bin:$PATH";;
@@ -2700,7 +2730,7 @@ SH
         case "$outcome" in
             # The injected mover itself created these foreign final entries.
             # Refuse them without treating them as our owned temporary file.
-            success|success-no-cleanup|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation) ;;
+            success|success-no-cleanup|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation|final-stat-error|final-stat-empty|final-stat-malformed|final-identity-error|final-identity-empty|final-identity-malformed) ;;
             *) require_absent "$result/RESULT-SHA256SUMS";;
         esac
         case "$outcome" in
@@ -2708,7 +2738,7 @@ SH
             verifier) [ "$rc" -eq 9 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
             mismatch-*) [ "$rc" -eq 1 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout";;
             hash-error|hash-full-error) [ "$rc" -eq 9 ]; require_absent "$result/RESULT-SHA256SUMS"; grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"; grep -Fxq SYNTHETIC_MANIFEST_HASH_FAILURE "$lifecycle/stderr";;
-            hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra)
+            hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-missing-lf)
                 [ "$rc" -eq 1 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 grep -Fxq "Result manifest hash output incomplete or invalid" "$lifecycle/stderr";;
@@ -2771,6 +2801,11 @@ SH
                 [ "$rc" -eq 1 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 grep -Fxq 'Result manifest identity unavailable' "$lifecycle/stderr";;
+            final-stat-error|final-stat-empty|final-stat-malformed|final-identity-error|final-identity-empty|final-identity-malformed)
+                [ "$rc" -eq 1 ]
+                grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+                grep -Fxq 'Result manifest publication did not complete' "$lifecycle/stderr"
+                (cd "$result"; require_manifest_file RESULT-SHA256SUMS; sha256sum build.log serial.log replay.log | cmp - RESULT-SHA256SUMS);;
             mv-noop)
                 [ "$rc" -eq 1 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
@@ -2812,7 +2847,7 @@ SH
         esac
     done
 )
-printf 'PASS: forty-four rejected synthetic replays (including thirty-five manifest failures and two cleanup failures) and two successful controls\n'
+printf 'PASS: 51 rejected synthetic replays and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
