@@ -458,22 +458,39 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    /* The observed pointer-list setup stores an unaligned 128-bit XMM value.
+     * Only the unprefixed memory destination form is supported here. */
+    if (opcode == 0x11 && !operand16 && !(rex & 8u)) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        if ((modrm >> 6) == 3u) return decoded;
+        if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
+                                   &decoded.address)) goto incomplete;
+        decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+        decoded.opcode = SKR_X64_SYSTEM_MOVUPS_XMM_STORE;
+        decoded.length = position;
+        return decoded;
+    }
     /* The observed startup sequence needs only these legacy SSE2 forms.
-     * 66 selects XMM here, not a 16-bit operand. REX.W forms, unpack/PAND
+     * 66 selects XMM here, not a 16-bit operand. REX.W is only admitted for
+     * the observed MOVQ GPR source. Other REX.W forms, unpack/PAND
      * memory operands and other SIMD encodings remain outside this subset. */
-    if (operand16 && !(rex & 8u) &&
-        (opcode == 0x6e || opcode == 0x62 || opcode == 0xdb || opcode == 0xd6)) {
+    if (operand16 &&
+        (opcode == 0x6e || opcode == 0x62 || opcode == 0x6c || opcode == 0xdb || opcode == 0xd6)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         const unsigned register_operand = (modrm >> 6) == 3u;
-        if (((opcode == 0x62 || opcode == 0xdb) && !register_operand) ||
+        if (((rex & 8u) && !(opcode == 0x6e && register_operand)) ||
+            ((opcode == 0x62 || opcode == 0x6c || opcode == 0xdb) && !register_operand) ||
             (opcode == 0xd6 && register_operand)) return decoded;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
         if (register_operand) {
             /* The second register is a GPR for MOVD, an XMM otherwise. */
             decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
-            decoded.opcode = opcode == 0x6e ? SKR_X64_SYSTEM_MOVD_XMM_REGISTER :
+            decoded.opcode = opcode == 0x6e ? (rex & 8u ? SKR_X64_SYSTEM_MOVQ_XMM_GPR :
+                                                         SKR_X64_SYSTEM_MOVD_XMM_REGISTER) :
                              opcode == 0x62 ? SKR_X64_SYSTEM_PUNPCKLDQ_REGISTER :
+                             opcode == 0x6c ? SKR_X64_SYSTEM_PUNPCKLQDQ_REGISTER :
                                               SKR_X64_SYSTEM_PAND_REGISTER;
         } else {
             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
