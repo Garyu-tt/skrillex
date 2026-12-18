@@ -34,6 +34,12 @@ typedef struct ReplayConfig {
     int (*receive)(SkrX64Uart16550 *, void *);
     void (*progress)(void *, uint64_t, uint64_t, uint64_t);
     void *context;
+    /* Optional serialized host event service. may_wait=0 before a CPU slice,
+     * may_wait=1 while an interruptible HLT waits for external I/O. The callback
+     * must bound its own wait and return nonzero on success. A NULL callback
+     * preserves deterministic replay behavior. No guest pointers are passed. */
+    int (*service)(void *, int may_wait);
+    void *service_context;
 } ReplayConfig;
 
 int replay_devices_init(ReplayDevices *serial,

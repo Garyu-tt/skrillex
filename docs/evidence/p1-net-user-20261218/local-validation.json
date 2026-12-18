@@ -1,0 +1,99 @@
+{
+  "schema": "p1-replay-native-network-contract-v1",
+  "saved_utc": "2026-12-18T05:03:19.354151+00:00",
+  "source_base_commit": "f6dee1efb3137ce8f611d4e086844bd5ab1cd80b",
+  "source_files": [
+    {
+      "path": "tools/linux/replay_net.h",
+      "bytes": 1175,
+      "sha256": "19d6ba5a242c1c1afadad6f1361e79b25de9cd11605f92b6c870c2afd477d659"
+    },
+    {
+      "path": "tools/linux/replay_net.c",
+      "bytes": 9242,
+      "sha256": "0233e807d6ccf0f69c3dd3cb6f83585cc787883c1564fb2aa0dbc88f8f905f10"
+    },
+    {
+      "path": "tools/linux/replay.c",
+      "bytes": 23220,
+      "sha256": "b85d785337edd948ea67cdab38110be34cd6b88df0e7e5d9e0933a245f6ae8db"
+    },
+    {
+      "path": "tools/linux/replay_system.h",
+      "bytes": 1699,
+      "sha256": "d6bf21815c7fa3a34f531bae2591c006be5613b4a3fa0ca5e336c2fca99c6f91"
+    },
+    {
+      "path": "tools/linux/replay_system.c",
+      "bytes": 10691,
+      "sha256": "f0cf1a4828252315af140ba305bf701e4d74bce5b1e6f1ee92c1de161ef62ffb"
+    },
+    {
+      "path": "tests/replay_net.c",
+      "bytes": 7856,
+      "sha256": "04ab3e52f3dd11213bcfccd3c939de11f05fc2509702ead198f20424fc7f8457"
+    },
+    {
+      "path": "tests/replay_service.c",
+      "bytes": 3730,
+      "sha256": "0fbc33075a16b8d3b69d4be3c183338cd30daa24cd3fb8913cfb2fe714e5f704"
+    },
+    {
+      "path": "tests/linux_replay_net_cli.py",
+      "bytes": 3638,
+      "sha256": "c7de8731fff707c404c01220b8fa23b2437dbce34465f3218da70bea2957f89f"
+    },
+    {
+      "path": "Makefile",
+      "bytes": 68300,
+      "sha256": "916c941505e4ca3208b5e1e4035cfec349cf62a5307b45c493d46cf305fada24"
+    }
+  ],
+  "artifacts": [
+    {
+      "path": "build/ld16-reference",
+      "bytes": 295768,
+      "sha256": "2ed4bd92a48b125e114e69fb14038a83095e608d30a449f1616755d2681677aa"
+    },
+    {
+      "path": "build/ld16-reference-net-user",
+      "bytes": 301368,
+      "sha256": "134448776569ffbd3bc6a98ccd12952dd062b5d96f7d5799b2d6df9e5018d039"
+    },
+    {
+      "path": "build/replay-net",
+      "bytes": 50144,
+      "sha256": "8771ad601b1f3a21eab4189200e78212a751f263c39db0aa887fc3ac1b4370de"
+    },
+    {
+      "path": "build/replay-service",
+      "bytes": 265912,
+      "sha256": "3e803872d79f6812fecdb9207d7c068d2652df7deed9881fd96dc395bf36a087"
+    },
+    {
+      "path": "build/net-user-deps/lib/libslirp.so.0",
+      "bytes": 149336,
+      "sha256": "12ee83fb069a5be30b9e450f69a5e07eec4861f2e9b574c46a4052f086c341f3"
+    }
+  ],
+  "check_command": [
+    "make",
+    "check-net-user",
+    "SLIRP_CFLAGS=-Ibuild/net-user-deps/include/slirp",
+    "SLIRP_LIBS=/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib/libslirp.so.0"
+  ],
+  "check_environment": {
+    "LD_LIBRARY_PATH": "/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib"
+  },
+  "check_exit": 0,
+  "check_output_provenance": "Completed exec session 95798 collected once; stdout preserved from tool result, test was not repeated for archival",
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "libslirp_runtime_version": "4.8.0",
+  "libslirp_runtime_package": "libslirp0 4.8.0-1+deb13u1 amd64",
+  "original_upstream_source_sha256": "1c2e3d30e41a055ed41f9d0b3234d0d143bc28f5ad84bb101413f830844df757",
+  "libslirp_development_deb_sha256": "9ea7af81a74fbf88c53b489a53c508c4d021a26e175a9e2fe7f19d5da81f860f",
+  "guest_linux_network_acceptance": false,
+  "physical_execution": false,
+  "stock_os_acceptance": false,
+  "hardware_network_configuration_changed": false
+}

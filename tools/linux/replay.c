@@ -10,6 +10,7 @@
 #include "replay_system.h"
 #include "replay_fault_report.h"
 #include "replay_disk.h"
+#include "replay_net.h"
 #include "replay_profile16.h"
 #include "skrillex/linux_direct16.h"
 #include <errno.h>
@@ -20,6 +21,7 @@
 #include <sys/stat.h>
 #include <poll.h>
 #include <unistd.h>
+#include <time.h>
 
 enum { PAGE = 4096, MIB = 1024 * 1024, BOOT = 0x90000, COMMAND = 0x91000,
        STACK = 0x8f000, TABLE = 0x1000, GDT = 0x7000 };
@@ -95,6 +97,30 @@ static int receive_input(SkrX64Uart16550 *uart, void *opaque) {
     return skr_x64_uart16550_receive(uart, byte);
 }
 
+/* A host clock is an explicit opt-in; deterministic/default replay keeps its
+ * original calendar. Program the standard CMOS interface before guest entry. */
+static int seed_host_rtc(SkrX64Rtc *rtc) {
+    time_t now = time(NULL);
+    struct tm *view = now == (time_t)-1 ? NULL : gmtime(&now);
+    if (!view || view->tm_year < -1900 || view->tm_year > 8099) return 0;
+    const struct tm utc = *view;
+    unsigned year = (unsigned)(utc.tm_year + 1900);
+    const unsigned registers[] = {11, 0, 2, 4, 6, 7, 8, 9, 0x32, 11};
+    const unsigned values[] = {0x82, (unsigned)utc.tm_sec, (unsigned)utc.tm_min,
+        (unsigned)utc.tm_hour, (unsigned)utc.tm_wday + 1, (unsigned)utc.tm_mday,
+        (unsigned)utc.tm_mon + 1, year % 100, year / 100, 2};
+    for (unsigned index = 0; index < sizeof registers / sizeof registers[0]; ++index) {
+        uint32_t reg = registers[index], value = values[index];
+        if (reg != 11) value = value / 10 * 16 + value % 10;
+        if (skr_x64_rtc_port_io(rtc, 0x70, 1, 1, &reg) != SKR_MACHINE_OK ||
+            skr_x64_rtc_port_io(rtc, 0x71, 1, 1, &value) != SKR_MACHINE_OK) return 0;
+    }
+    char selected[32];
+    if (!strftime(selected, sizeof selected, "%Y-%m-%dT%H:%M:%SZ", &utc)) return 0;
+    fprintf(stderr, "rtc-host utc=%s unix=%jd\n", selected, (intmax_t)now);
+    return 1;
+}
+
 int main(int argc, char **argv) {
 #ifdef SKR_LD16_HOST_MEASURE
     /* Dedicated hosted reference measurement. The call ceiling and
@@ -107,11 +133,14 @@ int main(int argc, char **argv) {
     uint64_t progress_interval = 0;
     int seen_max_calls = 0, seen_progress = 0, invalid_option = 0;
     ReplayDisk disk = {0}, media = {0};
+#ifdef SKR_REPLAY_NET_USER
+    ReplayNet network = {0};
+#endif
     const char *disk_path = NULL, *media_path = NULL;
     ReplayProfile16 profile = {0};
     const char *custom = NULL;
-    int writable = 0, serial_input = 0, profile16 = 0;
-    if (argc < 6 || argc > 13 || sizeof(size_t) < 8 ||
+    int writable = 0, serial_input = 0, profile16 = 0, net_user = 0, rtc_host = 0;
+    if (argc < 6 || argc > 15 || sizeof(size_t) < 8 ||
         !number(argv[3], &mib) ||
         mib < 32 || mib > 3072 || !number(argv[4], &budget) ||
         !budget || budget > retired_limit ||
@@ -128,6 +157,16 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--serial-stdin")) {
             if (serial_input) invalid_option = 1;
             serial_input = 1;
+        } else if (!strcmp(argv[i], "--rtc-host")) {
+            if (rtc_host) invalid_option = 1;
+            rtc_host = 1;
+        } else if (!strcmp(argv[i], "--net-user")) {
+#ifdef SKR_REPLAY_NET_USER
+            if (net_user) invalid_option = 1;
+            net_user = 1;
+#else
+            invalid_option = 1;
+#endif
         } else if (!strncmp(argv[i], "--media-ro=", 11)) {
             if (media_path || !argv[i][11]) invalid_option = 1;
             media_path = argv[i] + 11;
@@ -159,13 +198,17 @@ int main(int argc, char **argv) {
                                       : mib > 1024)) invalid_option = 1;
 #ifdef SKR_LD16_HOST_MEASURE
     if (!invalid_option && (!profile16 || strcmp(argv[5], "reference") ||
-        serial_input || custom || disk_path || media_path))
+        serial_input || custom || disk_path || media_path || net_user || rtc_host))
         invalid_option = 1;
 #endif
     if (invalid_option) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
-                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT]\n", argv[0]);
+                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host]"
+#ifdef SKR_REPLAY_NET_USER
+                        " [--net-user]"
+#endif
+                        "\n", argv[0]);
         return 2;
     }
     const size_t ram_size = (size_t)mib * MIB;
@@ -191,19 +234,18 @@ int main(int argc, char **argv) {
     SkrMachine machine = {0};
     uint64_t load;
     char cmdline[PAGE];
-    /* Describe the two independent MMIO windows before any bootloader
+    /* Describe independent MMIO windows before any bootloader
      * delimiter in a supplied command line. Keep the legacy default intact. */
     const char *disk_arg = disk_path ? REPLAY_DISK_CMDLINE : "";
     const char *media_arg = media_path ? REPLAY_MEDIA_CMDLINE : "";
+    const char *net_arg = net_user ? REPLAY_NET_CMDLINE : "";
+    char devices[sizeof REPLAY_DISK_CMDLINE + sizeof REPLAY_MEDIA_CMDLINE + sizeof REPLAY_NET_CMDLINE];
+    snprintf(devices, sizeof devices, "%s%s%s", disk_arg, media_arg, net_arg);
     int length;
-    if (custom && (disk_path || media_path)) {
-        /* Both descriptors include a leading space. */
-        length = snprintf(cmdline, sizeof cmdline, "%s%s %s",
-                          disk_path ? disk_arg + 1 : media_arg + 1,
-                          disk_path ? media_arg : "", custom);
+    if (custom && devices[0]) {
+        length = snprintf(cmdline, sizeof cmdline, "%s %s", devices + 1, custom);
     } else {
-        length = snprintf(cmdline, sizeof cmdline, "%s%s%s", custom ? custom : command,
-                          disk_arg, media_arg);
+        length = snprintf(cmdline, sizeof cmdline, "%s%s", custom ? custom : command, devices);
     }
     const uint32_t command_max = get32(kernel + 0x238);
     if (length < 0 || (size_t)length >= sizeof cmdline ||
@@ -274,6 +316,10 @@ int main(int argc, char **argv) {
     }
     ReplayDevices serial;
     if (!replay_devices_init(&serial, transmit, NULL)) goto done;
+    if (rtc_host && !seed_host_rtc(&serial.rtc)) {
+        fprintf(stderr, "Cannot seed guest CMOS from host UTC\n");
+        goto done;
+    }
     if (media_path) {
         if (!replay_media_attach(&media, &machine, &serial.pic, media_path)) {
             perror("Cannot attach read-only media");
@@ -296,16 +342,29 @@ int main(int argc, char **argv) {
         fprintf(stderr, "virtio-blk mode=%s bytes=%" PRIu64 "%s\n",
                 writable ? "rw" : "ro", disk.block.size, REPLAY_DISK_CMDLINE);
     }
+#ifdef SKR_REPLAY_NET_USER
+    if (net_user) {
+        if (!replay_net_attach(&network, &machine, &serial.pic)) {
+            perror("Cannot attach native libslirp network backend");
+            goto done;
+        }
+        fprintf(stderr, "net-user libslirp=%s mac=02:53:4b:52:00:02 subnet=10.0.2.0/24"
+                        " dhcp=10.0.2.15 dns=10.0.2.3%s\n", replay_net_version(), REPLAY_NET_CMDLINE);
+    }
+#endif
     const ReplayConfig config = {
         .entry = load + (info.entry_offset - info.protected_offset),
         .budget = budget, .max_calls = max_calls, .interval = progress_interval,
         .mode = !strcmp(argv[5], "native") ? SKR_X64_RUN_NATIVE : SKR_X64_RUN_REFERENCE,
         .profile16 = profile16, .receive = receive_input, .context = &serial_input,
-        .progress = show_progress
+        .progress = show_progress,
+#ifdef SKR_REPLAY_NET_USER
+        .service = net_user ? replay_net_service : NULL, .service_context = &network
+#endif
     };
     ReplayExecution execution;
     if (!replay_execute(&machine, &serial, &config, &execution)) {
-        fprintf(stderr, "Runner setup or COM1 input failed\n");
+        fprintf(stderr, "Runner setup, COM1 input or host event service failed\n");
         goto done;
     }
     const SkrX64SystemState state = execution.state;
@@ -410,6 +469,18 @@ int main(int argc, char **argv) {
     /* No stop status, including HLT, is a claim that Linux booted. */
     rc = 3;
 done:
+#ifdef SKR_REPLAY_NET_USER
+    if (network.backend)
+        fprintf(stderr, "net-user tx-packets=%" PRIu64 " tx-bytes=%" PRIu64
+                        " rx-packets=%" PRIu64 " rx-bytes=%" PRIu64
+                        " rx-dropped=%" PRIu64 " host-dropped=%" PRIu64
+                        " polls=%" PRIu64 " guest-errors=%" PRIu64 "\n",
+                network.device.tx_packets, network.device.tx_bytes,
+                network.device.rx_packets, network.device.rx_bytes,
+                network.device.rx_dropped, network.host_rx_dropped,
+                network.polls, network.guest_errors);
+    replay_net_close(&network);
+#endif
     if (media.pic)
         fprintf(stderr, "virtio-media read=%" PRIu64 " written=%" PRIu64 "\n",
                 media.read_bytes, media.written_bytes);

@@ -1,0 +1,6 @@
+{
+  "test_sha256": "d6732864dc2d9d12b3af18b3d2b327600c482e386c6bf876519964506e6e0492",
+  "exit_code": -6,
+  "observed_output": "replay-net: tests/replay_net.c:142: main: Assertion `size == 42' failed.\n",
+  "classification": "Test expected unpadded ARP; inspect actual upstream Ethernet padding before changing oracle"
+}
