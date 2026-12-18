@@ -303,7 +303,66 @@ static void check_index_rollover(void) {
     assert(calls == UINT32_C(65536) + SIZE);
 }
 
+/* The full 256-entry direct chain must fit the visited bitmap and segment
+ * array, including index 255. A cycle at that index must never call a device. */
+static SkrVirtioSplitDisposition maximum_chain_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    unsigned *calls = context;
+    ++*calls;
+    assert(count == SKR_VIRTIO_SPLIT_MAX_SIZE);
+    for (size_t i = 0; i + 1 < count; ++i)
+        assert(!segments[i].length && !segments[i].device_writable &&
+               !segments[i].readable && !segments[i].writable);
+    assert(segments[count - 1].device_writable && segments[count - 1].length == 1 &&
+           segments[count - 1].writable && !segments[count - 1].readable);
+    segments[count - 1].writable[0] = 0xa5;
+    *used_length = 1;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_maximum_direct_chain(void) {
+    enum { N = SKR_VIRTIO_SPLIT_MAX_SIZE };
+    SkrMachine machine = {0};
+    SkrVirtioSplit queue;
+    uint8_t desc[N * 16] = {0}, avail[4 + N * 2] = {0}, used[4 + N * 8];
+    uint8_t output = 0x5a;
+    memset(used, 0x7d, sizeof used);
+    assert(skr_machine_map_ram(&machine, DESC_ADDRESS, desc, sizeof desc, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, AVAIL_ADDRESS, avail, sizeof avail, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, USED_ADDRESS, used, sizeof used, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, OUTPUT_ADDRESS, &output, 1, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_virtio_split_init(&queue, &machine,
+           (SkrVirtioSplitLayout){DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, N}) == SKR_VIRTIO_SPLIT_OK);
+    for (unsigned i = 0; i < N; ++i) {
+        uint8_t *d = desc + i * 16;
+        put(d, 8, UINT64_MAX);
+        put(d + 12, 2, NEXT);
+        put(d + 14, 2, (i + 1) % N);
+    }
+    put(avail + 2, 2, 1);
+    unsigned calls = 0;
+    int irq = 1;
+    assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && !queue.completed && get(used, 4) == 0 &&
+           used[4] == 0x7d && output == 0x5a);
+    uint8_t *last = desc + (N - 1) * 16;
+    put(last, 8, OUTPUT_ADDRESS);
+    put(last + 8, 4, 1);
+    put(last + 12, 2, WRITE);
+    assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && queue.completed == 1 && get(used + 2, 2) == 1 &&
+           get(used + 4, 4) == 0 && get(used + 8, 4) == 1 &&
+           used[12] == 0x7d && output == 0xa5);
+    assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq);
+}
+
 int main(void) {
+    check_maximum_direct_chain();
     check_normal_and_backpressure();
     check_layout();
     check_malformed_chain();
