@@ -3810,54 +3810,59 @@ static void verify_memory_not(SkrX64RunMode mode) {
     /* A split destination is one transaction. A later page fault or MMIO
      * refusal must not commit the first bytes, flags or page-table A/D bits. */
     for (unsigned width = 4; width <= 8; width *= 2) {
-        Fixture f; init_fixture(&f);
-        SkrMachine *m = &f.machine;
-        const uint64_t first = DATA_PA | PTE_PRESENT | PTE_WRITE;
-        const uint64_t second = USER_DATA_PA | PTE_PRESENT;
-        write64(m, leaf_address(DATA_VA), first);
-        uint8_t *code = f.control + offset;
-        size_t n = 0;
-        if (width == 8) code[n++] = 0x48;
-        code[n++] = 0xf7; code[n++] = 0x57; code[n++] = 0xa4;
-        SkrX64SystemState initial = initial_state(0, rip);
-        initial.registers[7] = USER_DATA_VA - 2 + 0x5c;
-        initial.rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
-        initial.defined_flags = UINT64_C(1) << USIR_FLAG_DIRECTION;
-        uint8_t before_data[PAGE_SIZE], before_user[PAGE_SIZE];
-        memcpy(before_data, f.data, PAGE_SIZE); memcpy(before_user, f.user_data, PAGE_SIZE);
-        for (unsigned present = 0; present <= 1; ++present) {
-            uint64_t leaf = present ? second : 0;
-            write64(m, leaf_address(USER_DATA_VA), leaf);
-            SkrX64SystemState state = initial;
-            uint32_t pf = SKR_X64_MMU_PF_WRITE | (present ? SKR_X64_MMU_PF_PRESENT : 0);
-            assert(verify_page_fault(&f, &state, USER_DATA_VA, pf, mode) == width);
-            assert(state.defined_flags == initial.defined_flags);
+        for (unsigned split = 1; split < width; ++split) {
+            Fixture f; init_fixture(&f);
+            SkrMachine *m = &f.machine;
+            const uint64_t first = DATA_PA | PTE_PRESENT | PTE_WRITE;
+            const uint64_t second = USER_DATA_PA | PTE_PRESENT;
+            write64(m, leaf_address(DATA_VA), first);
+            uint8_t *code = f.control + offset;
+            size_t n = 0;
+            if (width == 8) code[n++] = 0x48;
+            code[n++] = 0xf7; code[n++] = 0x57; code[n++] = 0xa4;
+            SkrX64SystemState initial = initial_state(0, rip);
+            initial.registers[7] = USER_DATA_VA - split + 0x5c;
+            initial.rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF | RFLAGS_DF;
+            initial.defined_flags = UINT64_C(1) << USIR_FLAG_DIRECTION;
+            uint8_t before_data[PAGE_SIZE], before_user[PAGE_SIZE];
+            memcpy(before_data, f.data, PAGE_SIZE); memcpy(before_user, f.user_data, PAGE_SIZE);
+            for (unsigned present = 0; present <= 1; ++present) {
+                uint64_t leaf = present ? second : 0;
+                write64(m, leaf_address(USER_DATA_VA), leaf);
+                SkrX64SystemState state = initial;
+                uint32_t pf = SKR_X64_MMU_PF_WRITE | (present ? SKR_X64_MMU_PF_PRESENT : 0);
+                assert(verify_page_fault(&f, &state, USER_DATA_VA, pf, mode) == width);
+                assert(state.defined_flags == initial.defined_flags);
+                assert(!memcmp(f.data, before_data, PAGE_SIZE) && !memcmp(f.user_data, before_user, PAGE_SIZE));
+                assert(read64(m, leaf_address(DATA_VA)) == first && read64(m, leaf_address(USER_DATA_VA)) == leaf);
+            }
+            unsigned calls = 0;
+            const uint64_t device = UINT64_C(0x860000000);
+            assert(skr_machine_map_mmio(m, device, PAGE_SIZE, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
+                &calls, observe_and_mmio_read, observe_and_mmio_write) == SKR_MACHINE_OK);
+            const uint64_t device_leaf = device | PTE_PRESENT | PTE_WRITE;
+            write64(m, leaf_address(USER_DATA_VA), device_leaf);
+            SkrX64SystemState state = initial; SkrX64RunResult result;
+            assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+            assert(result.memory_status == SKR_MACHINE_NOT_RAM && !result.instructions &&
+                   !result.mmio_accesses && !calls && result.memory_width == width);
+            assert(state.rip == initial.rip && state.rflags == initial.rflags &&
+                   state.defined_flags == initial.defined_flags);
+            assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
             assert(!memcmp(f.data, before_data, PAGE_SIZE) && !memcmp(f.user_data, before_user, PAGE_SIZE));
-            assert(read64(m, leaf_address(DATA_VA)) == first && read64(m, leaf_address(USER_DATA_VA)) == leaf);
+            assert(read64(m, leaf_address(DATA_VA)) == first && read64(m, leaf_address(USER_DATA_VA)) == device_leaf);
+            write64(m, leaf_address(USER_DATA_VA), second | PTE_WRITE);
+            state = initial;
+            assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 && state.rip == rip+n && result.memory_width == width);
+            assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
+            for (unsigned b = PAGE_SIZE-split; b < PAGE_SIZE; ++b) before_data[b] ^= 0xff;
+            for (unsigned b = 0; b < width-split; ++b) before_user[b] ^= 0xff;
+            assert(!memcmp(f.data, before_data, PAGE_SIZE) && !memcmp(f.user_data, before_user, PAGE_SIZE));
+            assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
+            assert(read64(m, leaf_address(DATA_VA)) == (first | PTE_ACCESSED | PTE_DIRTY));
+            assert(read64(m, leaf_address(USER_DATA_VA)) == (second | PTE_WRITE | PTE_ACCESSED | PTE_DIRTY));
         }
-        unsigned calls = 0;
-        const uint64_t device = UINT64_C(0x860000000);
-        assert(skr_machine_map_mmio(m, device, PAGE_SIZE, SKR_MACHINE_READ | SKR_MACHINE_WRITE,
-            &calls, observe_and_mmio_read, observe_and_mmio_write) == SKR_MACHINE_OK);
-        const uint64_t device_leaf = device | PTE_PRESENT | PTE_WRITE;
-        write64(m, leaf_address(USER_DATA_VA), device_leaf);
-        SkrX64SystemState state = initial; SkrX64RunResult result;
-        assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
-        assert(result.memory_status == SKR_MACHINE_NOT_RAM && !result.instructions &&
-               !result.mmio_accesses && !calls && result.memory_width == width);
-        assert(state.rip == initial.rip && state.rflags == initial.rflags &&
-               state.defined_flags == initial.defined_flags);
-        assert(!memcmp(state.registers, initial.registers, sizeof state.registers));
-        assert(!memcmp(f.data, before_data, PAGE_SIZE) && !memcmp(f.user_data, before_user, PAGE_SIZE));
-        assert(read64(m, leaf_address(DATA_VA)) == first && read64(m, leaf_address(USER_DATA_VA)) == device_leaf);
-        write64(m, leaf_address(USER_DATA_VA), second | PTE_WRITE);
-        state = initial;
-        assert(run(&f, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
-        assert(result.instructions == 1 && state.rip == rip+n && result.memory_width == width);
-        assert(state.rflags == initial.rflags && state.defined_flags == initial.defined_flags);
-        for (unsigned b = PAGE_SIZE-2; b < PAGE_SIZE; ++b) before_data[b] ^= 0xff;
-        for (unsigned b = 0; b < width-2; ++b) before_user[b] ^= 0xff;
-        assert(!memcmp(f.data, before_data, PAGE_SIZE) && !memcmp(f.user_data, before_user, PAGE_SIZE));
     }
 }
 
