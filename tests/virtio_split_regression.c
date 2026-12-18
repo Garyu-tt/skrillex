@@ -361,7 +361,49 @@ static void check_maximum_direct_chain(void) {
     assert(calls == 1 && !irq);
 }
 
+
+/* Distinct guest ranges may still alias host storage. Reject every ring
+ * pair even when only its final/first byte overlaps; adjacent spans are
+ * valid. Failed initialization must leave the queue and backing bytes intact. */
+static void check_ring_host_alias_boundaries(void) {
+    enum { D = SIZE * 16, A = 4 + SIZE * 2, U = 4 + SIZE * 8 };
+    const size_t lengths[] = {D, A, U};
+    const uint64_t addresses[] = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS};
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
+    const SkrVirtioSplitLayout layout = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, SIZE};
+    for (unsigned first = 0; first < 3; ++first) {
+        for (unsigned second = 0; second < 3; ++second) {
+            if (first == second) continue;
+            for (unsigned overlap = 0; overlap <= 1; ++overlap) {
+                SkrMachine machine = {0};
+                SkrVirtioSplit queue = {0};
+                uint8_t backing[256], expected[256];
+                size_t offsets[3] = {192, 192, 192};
+                offsets[first] = 0;
+                offsets[second] = lengths[first] - overlap;
+                memset(backing, 0x7d, sizeof backing);
+                memcpy(expected, backing, sizeof backing);
+                for (unsigned i = 0; i < 3; ++i)
+                    assert(skr_machine_map_ram(&machine, addresses[i],
+                           backing + offsets[i], lengths[i], permissions[i]) ==
+                           SKR_MACHINE_OK);
+                SkrVirtioSplitStatus result = skr_virtio_split_init(&queue, &machine, layout);
+                if (overlap) {
+                    assert(result == SKR_VIRTIO_SPLIT_INVALID_LAYOUT);
+                    assert(!queue.machine && !queue.completed && !queue.layout.size);
+                } else {
+                    assert(result == SKR_VIRTIO_SPLIT_OK);
+                    assert(queue.machine == &machine && queue.layout.size == SIZE);
+                    memset(expected + offsets[2], 0, 4);
+                }
+                assert(!memcmp(backing, expected, sizeof backing));
+            }
+        }
+    }
+}
+
 int main(void) {
+    check_ring_host_alias_boundaries();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
     check_layout();
