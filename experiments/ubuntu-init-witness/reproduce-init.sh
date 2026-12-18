@@ -251,6 +251,8 @@ trap - 0
         echo 'Result manifest identity unavailable' >&2
         exit 1
     fi
+    manifest_digest=$(sha256sum < "$manifest")
+    manifest_digest=$(sha256sum < "$manifest")
     mv -T -- "$manifest" RESULT-SHA256SUMS
     if [ -e "$manifest" ] || [ -L "$manifest" ] || [ -L RESULT-SHA256SUMS ] || [ ! -f RESULT-SHA256SUMS ]; then
         echo 'Result manifest publication did not complete' >&2
@@ -262,6 +264,14 @@ trap - 0
         exit 1
     fi
     if ! published_identity=$(stat -c '%d:%i' -- RESULT-SHA256SUMS) || [ "$published_identity" != "$manifest_identity" ]; then
+        echo 'Result manifest publication did not complete' >&2
+        exit 1
+    fi
+    if ! published_digest=$(sha256sum < RESULT-SHA256SUMS) || [ "$published_digest" != "$manifest_digest" ]; then
+        echo 'Result manifest publication did not complete' >&2
+        exit 1
+    fi
+    if ! published_digest=$(sha256sum < RESULT-SHA256SUMS) || [ "$published_digest" != "$manifest_digest" ]; then
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
