@@ -1,0 +1,12 @@
+{
+  "gzip_binary": "/usr/bin/gzip",
+  "gzip_version": "gzip 1.13",
+  "gzip_returncode": 0,
+  "stderr": "",
+  "gzip_output_bytes": 27230720,
+  "gzip_output_sha256": "043ec66b08d33ee9db3117829e119e5d1677da52b764b2ea3688775f4dd3baf2",
+  "prefix_exact": true,
+  "suffix_exact": true,
+  "output_sha256": "fa8616079b7f71ac7bbe011c8a169395a29a215497d177f749bb4de404a05874",
+  "cpu_count": 32
+}

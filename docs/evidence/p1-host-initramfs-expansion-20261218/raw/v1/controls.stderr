@@ -1,0 +1,12 @@
+test_bad_gzip_crc_length_truncation_and_trailing_data (__main__.ExpansionTests.test_bad_gzip_crc_length_truncation_and_trailing_data) ... ok
+test_concatenated_gzip_and_trailer_boundaries (__main__.ExpansionTests.test_concatenated_gzip_and_trailer_boundaries) ... ok
+test_cpio_metadata_and_extent_validation (__main__.ExpansionTests.test_cpio_metadata_and_extent_validation) ... ok
+test_exact_cap_and_decompression_bomb_bound (__main__.ExpansionTests.test_exact_cap_and_decompression_bomb_bound) ... ok
+test_exact_single_and_mixed_archives (__main__.ExpansionTests.test_exact_single_and_mixed_archives) ... ok
+test_immutable_source_and_exclusive_output (__main__.ExpansionTests.test_immutable_source_and_exclusive_output) ... ok
+test_padding_is_added_only_between_archive_spans (__main__.ExpansionTests.test_padding_is_added_only_between_archive_spans) ... ok
+
+----------------------------------------------------------------------
+Ran 7 tests in 0.044s
+
+OK

@@ -1,0 +1,8 @@
+{
+  "input_sha256": "6877e6f862d7812c061b192add26ac849f6bd8ed00d15eececda9ba590d35863",
+  "output_sha256": "fa8616079b7f71ac7bbe011c8a169395a29a215497d177f749bb4de404a05874",
+  "input_bytes": 19657493,
+  "output_bytes": 38792704,
+  "gzip_members": 1,
+  "saved_output_verified": true
+}

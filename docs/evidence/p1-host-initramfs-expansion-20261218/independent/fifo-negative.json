@@ -1,0 +1,18 @@
+{
+  "timed_out": true,
+  "timeout_seconds": 1,
+  "stdout": "",
+  "stderr": "",
+  "source_sha256": "ff634f7b19c44f64fc7d09f0a2f40aaf3ebef91fd42db0a8658fc4438bf2d773",
+  "argv": [
+    "python3",
+    "/workspace/scratch/36b210e80f6e/initramfs-independent/prepare_stock_initramfs_ff634.py",
+    "/workspace/scratch/36b210e80f6e/initramfs-independent/input.fifo",
+    "--source-sha256",
+    "0000000000000000000000000000000000000000000000000000000000000000",
+    "--output-dir",
+    "/workspace/scratch/36b210e80f6e/initramfs-independent/must-not-exist"
+  ],
+  "elapsed_seconds": 1.002428884999972,
+  "output_exists": false
+}

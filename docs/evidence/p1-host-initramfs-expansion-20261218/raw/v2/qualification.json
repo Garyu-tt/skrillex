@@ -1,0 +1,35 @@
+[
+  {
+    "name": "controls",
+    "argv": [
+      "python3",
+      "/srv/mirbi/memory/projects/p1-proshka-20261218/initramfs-expansion-02/tests/test_stock_initramfs.py"
+    ],
+    "started_utc": "2026-12-18T16:37:17.276256+00:00",
+    "seconds": 0.23583407187834382,
+    "returncode": 0,
+    "stdout_bytes": 0,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_bytes": 1084,
+    "stderr_sha256": "9b0e1da5d901e4ca657dfe91bebab1c2f60f2f8fa97586912e39f0aa3619acec"
+  },
+  {
+    "name": "stock-expand",
+    "argv": [
+      "python3",
+      "/srv/mirbi/memory/projects/p1-proshka-20261218/initramfs-expansion-02/tools/linux/prepare_stock_initramfs.py",
+      "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/initrd.img-6.8.0-151-generic",
+      "--source-sha256",
+      "6877e6f862d7812c061b192add26ac849f6bd8ed00d15eececda9ba590d35863",
+      "--output-dir",
+      "/srv/mirbi/memory/projects/p1-proshka-20261218/initramfs-expansion-02/stock-output-01"
+    ],
+    "started_utc": "2026-12-18T16:37:17.512171+00:00",
+    "seconds": 2.6089016071055084,
+    "returncode": 0,
+    "stdout_bytes": 285,
+    "stdout_sha256": "e0ca69cc2d12af566725059ecde57ac0d08b80efbc74ee646bc93cf5e55721ce",
+    "stderr_bytes": 0,
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]
