@@ -625,7 +625,76 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* A one-byte span at the last physical address is valid, but extending
+ * that span by one byte must fault before dispatch or ring publication. */
+static SkrVirtioSplitDisposition top_byte_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    HandlerState *state = context;
+    ++state->calls;
+    assert(count == 1 && segments[0].length == 1);
+    if (state->reported) {
+        assert(segments[0].device_writable && segments[0].writable &&
+               !segments[0].readable);
+        segments[0].writable[0] = 0xa5;
+        *used_length = 1;
+    } else {
+        assert(!segments[0].device_writable && segments[0].readable &&
+               !segments[0].writable && segments[0].readable[0] == 0x5a);
+        *used_length = 0;
+    }
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_top_byte_fault_retry(void) {
+    for (unsigned writable = 0; writable < 2; ++writable) {
+        Fixture fixture;
+        setup(&fixture);
+        uint8_t backing[] = {0x39, 0x5a, 0xc7};
+        assert(skr_machine_map_ram(&fixture.machine, UINT64_MAX, backing + 1, 1,
+                                   writable ? SKR_MACHINE_WRITE : SKR_MACHINE_READ) ==
+               SKR_MACHINE_OK);
+        unsigned prefix_calls = 0;
+        int irq = 0;
+        descriptor(&fixture, 0, INPUT_ADDRESS, 0, 0, 0);
+        offer(&fixture, 0);
+        assert(skr_virtio_split_service(&fixture.queue, empty_request,
+                                        &prefix_calls, &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(prefix_calls == 1 && irq && fixture.queue.completed == 1);
+        descriptor(&fixture, 1, UINT64_MAX, 2, writable ? WRITE : 0, 0);
+        offer(&fixture, 1);
+        uint8_t used_before[sizeof fixture.used], avail_before[sizeof fixture.available];
+        uint8_t desc_before[sizeof fixture.descriptors];
+        memcpy(used_before, fixture.used, sizeof used_before);
+        memcpy(avail_before, fixture.available, sizeof avail_before);
+        memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, writable};
+        assert(skr_virtio_split_service(&fixture.queue, top_byte_request, &state,
+                                        &irq) == SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(!state.calls && !irq && fixture.queue.completed == 1);
+        assert(!memcmp(used_before, fixture.used, sizeof used_before));
+        assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+        assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+        assert(backing[0] == 0x39 && backing[1] == 0x5a && backing[2] == 0xc7);
+
+        descriptor(&fixture, 1, UINT64_MAX, 1, writable ? WRITE : 0, 0);
+        assert(skr_virtio_split_service(&fixture.queue, top_byte_request, &state,
+                                        &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 1 && irq && fixture.queue.completed == 2);
+        put(used_before + 2, 2, 2);
+        put(used_before + 12, 4, 1);
+        put(used_before + 16, 4, writable);
+        assert(!memcmp(used_before, fixture.used, sizeof used_before));
+        assert(backing[0] == 0x39 && backing[1] == (writable ? 0xa5 : 0x5a) &&
+               backing[2] == 0xc7);
+        assert(skr_virtio_split_service(&fixture.queue, top_byte_request, &state,
+                                        &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 1 && !irq && !fixture.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_top_byte_fault_retry();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
