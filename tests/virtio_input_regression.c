@@ -288,6 +288,30 @@ static void discovery_utf8_boundaries(void) {
     }
 }
 
+/* Invalid discovery replacement must not disrupt already queued guest input. */
+static void discovery_invalid_live_replacement(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(select_config(&f, 1, 0) == 22);
+    SkrVirtioInput before = f.input;
+    SkrVirtioInputInfo invalid = f.input.info;
+    invalid.serial[0] = 0xf5;
+    invalid.serial_size = 1;
+    assert(!skr_virtio_input_init(&f.input, &invalid, (SkrVirtioInputIo){0}));
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(reg(&f, 0x070) == 15);
+    assert(read_value(&f, MMIO_BASE + 0x102, 1) == 22);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 0, 1, RAM_BASE + DATA1, 8, 2, 0);
+    offer(&f, 0, 1, 0); offer(&f, 0, 2, 1);
+    set(&f, 0x050, 0);
+    assert(used(&f, 0) == 2);
+    expect_event(f.ram + DATA0, 1, 30, 1);
+    expect_event(f.ram + DATA1, 0, 0, 0);
+    assert(f.input.pending_count == 0);
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -727,6 +751,7 @@ int main(void) {
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
+    discovery_invalid_live_replacement();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
