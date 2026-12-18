@@ -206,11 +206,32 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* A misconfigured RAM mapping must not let a request overwrite its own
+ * block device metadata, even on the error/status-only path. */
+static void check_device_alias(void) {
+    Fixture fixture;
+    setup(&fixture);
+    header(&fixture, 4, 0); /* unsupported on immutable media */
+    const SkrVirtioBlock saved = fixture.block;
+    assert(skr_machine_map_ram(&fixture.machine, DISK_ALIAS,
+                               (uint8_t *)&fixture.block, sizeof fixture.block,
+                               SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    descriptor(&fixture, 2, DISK_ALIAS, 1, WRITE, 0);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+    assert(!memcmp(&saved, &fixture.block, sizeof saved));
+    assert(get(fixture.used + 2, 2) == 0);
+    /* Correcting the descriptor permits the same request to complete. */
+    descriptor(&fixture, 2, DATA_B, 1, WRITE, 0);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(fixture.data_b[0] == 2 && get(fixture.used + 2, 2) == 1);
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
     check_command_rejection();
     check_invalid_destinations();
+    check_device_alias();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
 }

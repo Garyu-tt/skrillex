@@ -56,7 +56,9 @@ static int writable_span_is_safe(const SkrVirtioBlock *device,
                                   const SkrVirtioSplitSegment *segments,
                                   size_t index) {
     const SkrVirtioSplitSegment *current = &segments[index];
-    if (!current->writable || (device->image &&
+    if (!current->writable ||
+        overlaps(current->writable, current->length, (const uint8_t *)device, sizeof *device) ||
+        (device->image &&
         overlaps(current->writable, current->length, device->image, (size_t)device->size)))
         return 0;
     for (size_t other_index = 0; other_index < index; ++other_index) {
