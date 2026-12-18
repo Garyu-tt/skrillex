@@ -33,10 +33,13 @@ build() {
       -ffreestanding -fno-builtin -ffunction-sections -fdata-sections \
       -static -pthread -Wl,--gc-sections "$@" $common_sources -o "$output"
 }
-for test in regression paged concurrent; do
+for test in regression paged prefix concurrent; do
     set --
     if [ "$test" = paged ]; then
         set -- -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87
+    fi
+    if [ "$test" = prefix ]; then
+        set -- -Wl,--wrap=skr_machine_ram_span
     fi
     build "$tmp/$test" "tests/x64_native_fixed_cache_$test.c" \
         tests/x64_native_fixed_cache_arena.c "$@"

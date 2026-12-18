@@ -1,0 +1,344 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
+/* Use the same real paging fixtures as the fixed-cache contract. The linker
+ * wrapper observes requested executable spans; it never replaces the MMU or
+ * the generated AArch64 code. */
+#include "skrillex/usir.h"
+#define usir_program_init(program) \
+    assert(usir_program_init_borrowed((program), (UsirInstruction[1024]){0}, \
+           1024, (UsirType[4097]){0}, 4096) == USIR_STATUS_OK)
+#define main owning_paged_regression_main
+#include "x64_paged_regression.c"
+#undef main
+#undef usir_program_init
+#include "x64_native_fixed_cache.h"
+#include <inttypes.h>
+#include <time.h>
+
+static uint64_t executable_bytes, executable_spans;
+
+SkrMachineStatus __real_skr_machine_ram_span(const SkrMachine *machine,
+    uint64_t address, size_t size, unsigned permissions, const uint8_t **bytes);
+
+SkrMachineStatus __wrap_skr_machine_ram_span(const SkrMachine *machine,
+    uint64_t address, size_t size, unsigned permissions, const uint8_t **bytes)
+{
+    if (permissions & SKR_MACHINE_EXECUTE) {
+        executable_bytes += size;
+        ++executable_spans;
+    }
+    return __real_skr_machine_ram_span(machine, address, size, permissions, bytes);
+}
+
+typedef struct Pair {
+    Fixture native, reference;
+    SkrX64Lapic native_lapic, reference_lapic;
+    SkrX64SystemConfig native_system, reference_system;
+    SkrX64FixedCacheSession session;
+    SkrX64RunResult result;
+    SkrX64SystemState state;
+    uint64_t fetched;
+} Pair;
+
+static void init_pair(Pair *pair)
+{
+    memset(pair, 0, sizeof *pair);
+    init_fixture(&pair->native);
+    init_fixture(&pair->reference);
+    assert(skr_x64_lapic_map(&pair->native_lapic, &pair->native.machine,
+        SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    assert(skr_x64_lapic_map(&pair->reference_lapic, &pair->reference.machine,
+        SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    pair->native_system = (SkrX64SystemConfig){
+        .idt = {.cs = 8, .ss = 16}, .lapic = &pair->native_lapic};
+    pair->reference_system = (SkrX64SystemConfig){
+        .idt = {.cs = 8, .ss = 16}, .lapic = &pair->reference_lapic};
+    assert(skr_x64_fixed_session_begin(&pair->session));
+}
+
+static SkrX64SystemState initial_state(uint64_t pc)
+{
+    return (SkrX64SystemState){.rip = pc,
+        .registers = {[0] = 17, [1] = 23, [3] = DATA_VA},
+        .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED,
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS};
+}
+
+static void put_code(Pair *pair, unsigned page, size_t offset,
+                     const uint8_t *bytes, size_t count)
+{
+    assert(page < 2 && offset <= PAGE && count <= PAGE - offset);
+    memcpy(pair->native.code[page] + offset, bytes, count);
+    memcpy(pair->reference.code[page] + offset, bytes, count);
+}
+
+static void put_leaf(Pair *pair, uint64_t address, uint64_t entry)
+{
+    put_entry(&pair->native, 3, address, entry);
+    put_entry(&pair->reference, 3, address, entry);
+}
+
+static SkrX64RunStatus run_pair(Pair *pair, SkrX64SystemState initial,
+                                size_t budget, size_t code_size)
+{
+    SkrX64SystemState reference_state = initial;
+    SkrX64RunResult reference;
+    pair->state = initial;
+    executable_bytes = executable_spans = 0;
+    SkrX64RunStatus status = skr_x64_fixed_session_run(&pair->session,
+        &pair->native.machine, &pair->native.config, &pair->native_system,
+        CODE_VA, code_size, &pair->state, budget, &pair->result);
+    pair->fetched = executable_bytes;
+    assert(skr_x64_run_system(&pair->reference.machine, &pair->reference.config,
+        &pair->reference_system, CODE_VA, code_size, &reference_state, budget,
+        SKR_X64_RUN_REFERENCE, &reference) == status);
+    assert(pair->result.instructions == reference.instructions);
+    assert(pair->result.guest_pc == reference.guest_pc);
+    assert(pair->result.mmu_status == reference.mmu_status);
+    assert(pair->result.memory_address == reference.memory_address);
+    assert(pair->result.mmu.page_fault_error == reference.mmu.page_fault_error);
+    assert(pair->state.rip == reference_state.rip);
+    assert(pair->state.rflags == reference_state.rflags);
+    assert(pair->state.defined_flags == reference_state.defined_flags);
+    assert(pair->state.interrupt_shadow == reference_state.interrupt_shadow);
+    assert(pair->state.tsc == reference_state.tsc);
+    assert(!memcmp(pair->state.registers, reference_state.registers,
+        sizeof pair->state.registers));
+    assert(!memcmp(pair->native.tables, pair->reference.tables,
+        sizeof pair->native.tables));
+    assert(!memcmp(pair->native.code, pair->reference.code, sizeof pair->native.code));
+    assert(!memcmp(pair->native.data, pair->reference.data, sizeof pair->native.data));
+    return status;
+}
+
+static void verify_short_memory_prefix(void)
+{
+    Pair pair;
+    init_pair(&pair);
+    const uint8_t load[] = {0x8b, 0x03}; /* mov eax,[rbx] */
+    put_code(&pair, 0, 0, load, sizeof load);
+    SkrX64SystemState initial = initial_state(CODE_VA);
+    assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.state.registers[0] == UINT64_C(0x5a5a5a5a));
+    assert(!pair.result.cache_hits);
+    assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.result.cache_hits == 1 && pair.fetched == sizeof load);
+
+    /* A changed speculative tail is not part of this complete instruction. */
+    const uint8_t changed_tail[] = {0xff, 0xc1};
+    put_code(&pair, 0, 32, changed_tail, sizeof changed_tail);
+    assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.result.cache_hits == 1 && pair.fetched == sizeof load);
+
+    /* Hits still restore A bits through the ordinary transactional staging. */
+    put_leaf(&pair, CODE_VA, CODE_PA0 | PTE_PRESENT | PTE_USER);
+    put_leaf(&pair, DATA_VA, DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+    assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.result.cache_hits == 1 && pair.fetched == 2 * sizeof load);
+    assert(leaf_ad(&pair.native, CODE_VA) == PTE_ACCESSED);
+    assert(leaf_ad(&pair.native, DATA_VA) == PTE_ACCESSED);
+
+    /* A real instruction mutation must miss and execute the new destination. */
+    const uint8_t changed_load[] = {0x8b, 0x0b}; /* mov ecx,[rbx] */
+    put_code(&pair, 0, 0, changed_load, sizeof changed_load);
+    assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(!pair.result.cache_hits && pair.state.registers[0] == 17);
+    assert(pair.state.registers[1] == UINT64_C(0x5a5a5a5a));
+
+    const uint8_t replacement[] = {0xb8, 77, 0, 0, 0};
+    put_code(&pair, 1, 0, replacement, sizeof replacement);
+    put_leaf(&pair, CODE_VA, CODE_PA1 | PTE_PRESENT | PTE_USER);
+    assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(!pair.result.cache_hits && pair.state.registers[0] == 77);
+    put_leaf(&pair, CODE_VA, CODE_PA1 | PTE_PRESENT | PTE_USER | PTE_NX);
+    assert(run_pair(&pair, initial, 1, 2 * PAGE) != SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(!pair.result.instructions && !pair.result.cache_hits);
+    assert(pair.result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+    assert(pair.state.registers[0] == initial.registers[0]);
+    assert(skr_x64_fixed_session_end(&pair.session));
+    puts("Prefix: 2-byte hits, tail independence, A-bit reset, code mutation, PTE remap and NX PASS");
+}
+
+static void verify_prefix_page_edges(void)
+{
+    for (unsigned crossing = 0; crossing <= 1; ++crossing) {
+        Pair pair;
+        init_pair(&pair);
+        const uint8_t load[] = {0x48, 0x8b, 0x03};
+        size_t offset = PAGE - sizeof load + crossing;
+        put_code(&pair, 0, offset, load, sizeof load - crossing);
+        if (crossing) put_code(&pair, 1, 0, load + sizeof load - 1, 1);
+        SkrX64SystemState initial = initial_state(CODE_VA + offset);
+        assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(pair.result.cache_hits == 1 && pair.fetched == sizeof load);
+        for (unsigned present = 0; present <= 1; ++present) {
+            put_leaf(&pair, CODE_VA + PAGE,
+                present ? CODE_PA1 | PTE_PRESENT | PTE_USER | PTE_NX : 0);
+            SkrX64RunStatus status = run_pair(&pair, initial, 1, 2 * PAGE);
+            if (crossing) {
+                assert(status != SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(!pair.result.instructions && !pair.result.cache_hits);
+                assert(pair.result.mmu.linear_address == CODE_VA + PAGE);
+                assert(pair.state.registers[0] == initial.registers[0]);
+            } else {
+                assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(pair.result.cache_hits == 1 && pair.fetched == sizeof load);
+            }
+            assert(leaf_ad(&pair.native, CODE_VA + PAGE) == 0);
+        }
+        assert(skr_x64_fixed_session_end(&pair.session));
+    }
+    puts("Prefix: consumed versus speculative cross-page NX/non-present faults PASS");
+}
+
+static void verify_dependent_endings(void)
+{
+    for (unsigned ending = 0; ending < 3; ++ending) {
+        Pair pair;
+        init_pair(&pair);
+        const uint8_t code[] = {0xff, 0xc0, 0x8b, 0x0b, 0xf4};
+        put_code(&pair, 0, 0, code, sizeof code);
+        size_t bound = ending == 2 ? 2 : 2 * PAGE;
+        if (ending == 1) {
+            const uint8_t halt = 0xf4;
+            put_code(&pair, 0, 2, &halt, 1);
+        }
+        SkrX64SystemState initial = initial_state(CODE_VA);
+        SkrX64RunStatus before = run_pair(&pair, initial, 2, bound);
+        assert(before == (ending == 1 ? SKR_X64_RUN_HALTED :
+                          ending == 2 ? SKR_X64_RUN_INVALID_PC : SKR_X64_RUN_BUDGET_EXHAUSTED));
+        const uint8_t next[] = {0xff, 0xc1}; /* inc ecx now belongs in the block */
+        put_code(&pair, 0, 2, next, sizeof next);
+        assert(run_pair(&pair, initial, 2, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(pair.state.registers[0] == 18 && pair.state.registers[1] == 24);
+        assert(!pair.result.cache_hits && pair.result.native_blocks == 1);
+        assert(skr_x64_fixed_session_end(&pair.session));
+    }
+    puts("Prefix: MEMORY_BOUNDARY, UNSUPPORTED and INPUT_END keep complete-window revalidation PASS");
+}
+
+static void verify_prefix_budget_and_shadow(void)
+{
+    Pair pair;
+    init_pair(&pair);
+    const uint8_t code[] = {0xff, 0xc0, 0xff, 0xc1, 0xeb, 0xfa};
+    put_code(&pair, 0, 0, code, sizeof code);
+    SkrX64SystemState initial = initial_state(CODE_VA);
+    assert(run_pair(&pair, initial, 3, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.result.native_blocks == 1 && !pair.result.cache_hits);
+    assert(run_pair(&pair, initial, 2, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.state.rip == CODE_VA + 4 && pair.result.instructions == 2);
+    assert(!pair.result.cache_hits);
+    initial.interrupt_shadow = 1;
+    assert(run_pair(&pair, initial, 2, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.state.rip == CODE_VA + 4 && pair.result.native_blocks == 2);
+    assert(!pair.state.interrupt_shadow);
+    assert(skr_x64_fixed_session_end(&pair.session));
+    puts("Prefix: reduced instruction budget and interrupt shadow match Reference PASS");
+}
+
+static void verify_warm_executable_leaf_alias(void)
+{
+    Pair pair;
+    init_pair(&pair);
+    const uint64_t executable_table = TABLE_PA + sizeof pair.native.tables;
+    const uint64_t entry = executable_table | PTE_PRESENT | PTE_USER;
+    uint8_t before[5];
+    for (unsigned byte = 0; byte < sizeof before; ++byte)
+        before[byte] = (uint8_t)(entry >> (byte * 8));
+    /* The low byte is ADD EAX,imm32; setting the PTE A bit makes it AND. */
+    assert(before[0] == 0x05 && (before[0] | PTE_ACCESSED) == 0x25);
+    const uint32_t immediate = (uint32_t)(entry >> 8);
+    put_code(&pair, 0, 0, before, sizeof before);
+    SkrX64SystemState initial = initial_state(CODE_VA);
+    initial.registers[0] = UINT32_C(0x11223344);
+    const uint32_t added = (uint32_t)initial.registers[0] + immediate;
+    const uint32_t masked = (uint32_t)initial.registers[0] & immediate;
+    assert(added != masked);
+
+    assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.state.registers[0] == added && !pair.result.cache_hits);
+    assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.state.registers[0] == added && pair.result.cache_hits == 1);
+    assert(pair.fetched == sizeof before);
+
+    assert(skr_machine_map_ram(&pair.native.machine, executable_table,
+        pair.native.tables + 3 * PAGE, PAGE,
+        SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&pair.reference.machine, executable_table,
+        pair.reference.tables + 3 * PAGE, PAGE,
+        SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    put_leaf(&pair, CODE_VA, entry);
+    assert(!leaf_ad(&pair.native, CODE_VA));
+    assert(!memcmp(pair.native.tables + 3 * PAGE, before, sizeof before));
+
+    /* The warm consumed prefix initially matches. The execute walk commits A,
+     * changes the aliased opcode, and must discard that match before effects. */
+    assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.result.instructions == 1 && !pair.result.cache_hits);
+    assert(pair.state.registers[0] == masked);
+    assert(get_entry(&pair.native, 3, CODE_VA) == (entry | PTE_ACCESSED));
+    assert(pair.native.tables[3 * PAGE] == 0x25);
+
+    assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.state.registers[0] == masked && pair.result.cache_hits == 1);
+    /* Two-way may retain the stale ADD in the other way and probe it first. */
+    assert(pair.fetched >= sizeof before && pair.fetched <= 2 * sizeof before);
+    assert(skr_x64_fixed_session_end(&pair.session));
+    puts("Prefix: warm executable PTE alias revalidates ADD-to-AND A-bit mutation PASS");
+}
+
+static void benchmark(void)
+{
+    Fixture fixture;
+    init_fixture(&fixture);
+    /* Real loads, stores and loop control, placed near a page boundary. This
+     * is a component benchmark under AArch64 Linux/QEMU, never Switch timing. */
+    const uint8_t loop[] = {0x8b, 0x03, 0xff, 0xc0, 0x89, 0x03,
+                            0xff, 0xc9, 0x75, 0xf6};
+    const size_t offset = PAGE - 32;
+    memcpy(fixture.code[0] + offset, loop, sizeof loop);
+    memset(fixture.data[0], 0, 4);
+    const uint64_t iterations = 50000;
+    uint64_t registers[16] = {[1] = iterations, [3] = DATA_VA};
+    struct timespec start, end;
+    SkrX64RunResult result;
+    executable_bytes = executable_spans = 0;
+    assert(clock_gettime(CLOCK_MONOTONIC, &start) == 0);
+    assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
+        CODE_VA, 2 * PAGE, CODE_VA + offset, registers, iterations * 5,
+        SKR_X64_RUN_NATIVE, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(clock_gettime(CLOCK_MONOTONIC, &end) == 0);
+    uint64_t elapsed = (uint64_t)(end.tv_sec - start.tv_sec) * UINT64_C(1000000000);
+    if (end.tv_nsec >= start.tv_nsec) elapsed += (uint64_t)(end.tv_nsec - start.tv_nsec);
+    else elapsed -= (uint64_t)(start.tv_nsec - end.tv_nsec);
+    uint64_t stored;
+    assert(skr_machine_read_le(&fixture.machine, DATA_PA0, 4, &stored) == SKR_MACHINE_OK);
+    assert(result.instructions == iterations * 5 && result.machine.registers[0] == iterations);
+    assert(!result.machine.registers[1] && stored == iterations);
+    printf("{\"iterations\":%" PRIu64 ",\"retired\":%zu,\"native_blocks\":%zu,"
+        "\"cache_hits\":%zu,\"execute_fetch_bytes\":%" PRIu64 ","
+        "\"execute_fetch_spans\":%" PRIu64 ",\"elapsed_ns\":%" PRIu64 "}\n",
+        iterations, result.instructions, result.native_blocks, result.cache_hits,
+        executable_bytes, executable_spans, elapsed);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc == 2 && !strcmp(argv[1], "--benchmark")) {
+        benchmark();
+        return 0;
+    }
+    if (argc == 2 && !strcmp(argv[1], "--warm-alias")) {
+        verify_warm_executable_leaf_alias();
+        return 0;
+    }
+    assert(argc == 1);
+    verify_short_memory_prefix();
+    verify_warm_executable_leaf_alias();
+    verify_prefix_page_edges();
+    verify_dependent_endings();
+    verify_prefix_budget_and_shadow();
+    puts("Fixed native cache prefix revalidation PASS");
+    return 0;
+}

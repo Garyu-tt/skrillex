@@ -1,0 +1,5 @@
+{
+  "exit_code": 0,
+  "seconds": 34.08065028185956,
+  "prior_attempt": "Foreground tool call exceeded its timeout without creating a plan; no guest started."
+}

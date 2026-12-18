@@ -1,0 +1,39 @@
+{
+  "source_sha256": {
+    "source/x64_run.c": "625203802fd00639166933e2e5c34bd633cef4709793abcc991025770a9f93da",
+    "source/x64_native_fixed_cache.h": "63a0c318e9f4fbce8feb68efb39ff8b5c38d49f41693731181411445d960a9ec",
+    "tests/x64_native_fixed_cache_prefix.c": "5382069410f7ab6fa414fdd41a8aec14426b74df6098d35a2380834489a296f4"
+  },
+  "steps": [
+    {
+      "argv": [
+        "make",
+        "-j2",
+        "build/x64-paged",
+        "build/x64-native-borrowed"
+      ],
+      "exit_code": 0,
+      "seconds": 8.211773700999856,
+      "stdout": "cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic tests/x64_paged_regression.c source/usir.c source/usir_opt.c source/aarch64_emit.c source/native_code.c source/block_cache.c source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c source/x64_interrupt.c source/x64_lapic.c source/x64_mmu.c source/machine.c source/x64_syscall.c source/x64_cpuid.c  -o \"build/x64-paged\"\ncc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -D_GNU_SOURCE -include tests/x64_native_borrowed_config.h -ffreestanding -fno-builtin -ffunction-sections -fdata-sections \\\n\ttests/x64_native_borrowed_regression.c source/usir.c source/aarch64_emit.c source/block_cache.c source/x64_lift.c source/x64_run.c source/x64_interrupt.c source/x64_lapic.c source/x64_mmu.c source/machine.c source/x64_syscall.c source/x64_cpuid.c  -Wl,--gc-sections -o \"build/x64-native-borrowed\"\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "build/x64-paged"
+      ],
+      "exit_code": 0,
+      "seconds": 0.045823453999901176,
+      "stdout": "0F AE e8 profile gate, precise retirement, flags and registers PASS\n0F AE f0 profile gate, precise retirement, flags and registers PASS\n0F AE f8 profile gate, precise retirement, flags and registers PASS\nAMD64 paged execution, cross-page transactions and precise faults: PASS (USIR)\nAMD64 paged cache reuse, executable alias refetch and PTE changes: PASS (USIR)\nAMD64 byte and word MOV, partial registers, paged RAM and MMIO: PASS (USIR)\nAMD64 C6/C7 immediate stores to checked paged RAM and MMIO: PASS (USIR)\nAMD64 CMP/TEST checked memory reads and flags: PASS (USIR)\nAMD64 accumulator CMP imm16, operand widths and flags: PASS (USIR)\nAMD64 register AND word immediates, partial registers and logical flags: PASS (USIR)\nAMD64 CMOVcc widths, predicates and checked reads: PASS (USIR)\nAMD64 MOVZX register lanes and exact-width paged reads: PASS (USIR)\nAMD64 MOVSX/MOVSXD signed lanes and checked reads: PASS (USIR)\nAMD64 F6/F7 immediate TEST registers, checked reads and exact fetch: PASS (USIR)\nAMD64 register-destination AND with checked memory source: PASS (USIR)\nAMD64 register-destination ADD/SUB with checked memory source: PASS (USIR)\nAMD64 checked RAM ADD/SUB, precise write faults and MMIO rejection: PASS (USIR)\nAMD64 byte memory immediate SUB, flags and precise write faults: PASS (USIR)\nAMD64 qword immediate AND, split writes, PTE aliases and MMIO rejection: PASS (USIR)\nAMD64 checked RAM immediate OR, signed immediates and flags: PASS (USIR)\nAMD64 checked RAM word register OR, split writes and flags: PASS (USIR)\nAMD64 serialized LOCK AND byte immediate, exact RAM write and flags: PASS (USIR)\nAMD64 locked qword BTS, signed bit offsets and checked writes: PASS (USIR)\nAMD64 locked qword BTR, old bit and precise checked writes: PASS (USIR)\nAMD64 locked qword immediate BTS, exact RIP target and atomic writes: PASS (USIR)\nAMD64 serialized LOCK ADD qword imm32, exact R12 target and transactional splits: PASS (USIR)\nAMD64 GS-relative dword OR, exact per-CPU target and precise writes: PASS (USIR)\nAMD64 GS-relative byte CMPXCHG, exact target and checked writes: PASS (USIR)\nAMD64 GS-relative qword ADD, exact per-CPU target and precise split writes: PASS (USIR)\nAMD64 word memory SAR-one, exact R12 target and precise split writes: PASS (USIR)\nAMD64 dword memory AND imm32, exact R14 target and precise writes: PASS (USIR)\nAMD64 dword memory OR imm32, exact R9 target and precise writes: PASS (USIR)\nAMD64 immediate qword BTR split faults and MMIO refusal: PASS (USIR)\nAMD64 memory-source IMUL, split reads and overflow: PASS (USIR)\nAMD64 byte register immediate XOR lanes and flag effects: PASS (USIR)\nAMD64 byte register immediate OR lanes and logical flags: PASS (USIR)\nAMD64 byte register XOR, REX lanes and flags: PASS (USIR)\nAMD64 byte register AND, REX lanes and logical flags: PASS (USIR)\nAMD64 byte register OR, REX lanes and logical flags: PASS (USIR)\nAMD64 operand-size NOP, exact fetch and state preservation: PASS (USIR)\nAMD64 register ROL/ROR immediate/one widths, count masks and flags: PASS (USIR)\nAMD64 byte/word register SHR immediate/one, lanes, count masks and flags: PASS (USIR)\nAMD64 register-immediate BT widths, flags and decode limits: PASS (USIR)\nAMD64 register-immediate BTS bit insertion, widths and flag effects: PASS (USIR)\nAMD64 two-operand register IMUL widths, signed overflow and flags: PASS (USIR)\nAMD64 CWD/CDQ/CQO register widths and flag preservation: PASS (USIR)\nAMD64 CBW/CWDE/CDQE accumulator widths and flag preservation: PASS (USIR)\nAMD64 register INC/DEC, overflow and carry preservation: PASS (USIR)\nAMD64 STI/HLT, IRQ wake and IRETQ: PASS (USIR)\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "build/x64-native-borrowed"
+      ],
+      "exit_code": 0,
+      "seconds": 0.001475343000038265,
+      "stdout": "",
+      "stderr": ""
+    }
+  ]
+}

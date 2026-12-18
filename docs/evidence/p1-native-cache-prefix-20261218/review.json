@@ -1,0 +1,91 @@
+{
+  "schema": 1,
+  "reviewer": "exoboot_recovery",
+  "scope": "Independent read-only review of native fixed cache prefix fastpath",
+  "date": "2026-12-18",
+  "base": "438e188c5f18d78c90974e969407e9027626b973",
+  "source_sha256": {
+    "source/x64_run.c": "625203802fd00639166933e2e5c34bd633cef4709793abcc991025770a9f93da",
+    "source/x64_native_fixed_cache.h": "63a0c318e9f4fbce8feb68efb39ff8b5c38d49f41693731181411445d960a9ec",
+    "tests/x64_native_fixed_cache_prefix.c": "5382069410f7ab6fa414fdd41a8aec14426b74df6098d35a2380834489a296f4",
+    "tests/check_x64_native_fixed_cache.sh": "f960930b38dd340cf74048102d94f004296027823aada160aa0ec7554ab2046b"
+  },
+  "production_findings": [],
+  "test_gap": "Existing executable page-table alias test only executes cold. Added independent warm ADD-to-AND PTE accessed-bit mutation case, handed to author for integration and ARM execution.",
+  "independent_case_sha256": "063a38a50866385fe43fa8859072d0c0a6d07c2e99081bc055edd50004c24b9b",
+  "local_syntax": {
+    "argv": [
+      "cc",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-Wpedantic",
+      "-Iinclude",
+      "-Isource",
+      "-Itests",
+      "-D_GNU_SOURCE",
+      "-include",
+      "tests/x64_native_fixed_cache_config.h",
+      "-fsyntax-only",
+      "/workspace/scratch/36b210e80f6e/cache-prefix-independent/prefix_with_independent_alias.c"
+    ],
+    "exit_code": 0,
+    "stdout": "syntax.stdout",
+    "stderr": "syntax.stderr"
+  },
+  "runtime_validation": {
+    "status": "PASS",
+    "receipt_path": "/workspace/scratch/36b210e80f6e/skrillex-cache/docs/evidence/p1-native-cache-prefix-20261218/qualification.json",
+    "receipt_sha256": "689f8d99170d2edcec405648e5e4a8327bef9f3f25b38ac0d3f78d2ee73a18cc",
+    "executed_by": "exodus_cpu_audit on WSL with qemu-aarch64 -cpu cortex-a57",
+    "reviewed_by": "exoboot_recovery inspected raw steps, stdout/stderr and source hashes",
+    "steps": [
+      {
+        "name": "review-build-0",
+        "exit_code": 0,
+        "elapsed_seconds": 12.427507602,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "review-prefix-0",
+        "exit_code": 0,
+        "elapsed_seconds": 0.054482594999999634,
+        "stdout_sha256": "5d7c25e4b3d846e9ca1e074607df7e6dab87607fd8e29d27e9f3e88fdb03e734",
+        "stderr_sha256": "ed03cea2d2e0a94848473761d0acf766835da4f020b8671982519fb5008886b2"
+      },
+      {
+        "name": "review-build-1",
+        "exit_code": 0,
+        "elapsed_seconds": 11.754116467,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "review-prefix-1",
+        "exit_code": 0,
+        "elapsed_seconds": 0.0541769080000023,
+        "stdout_sha256": "5d7c25e4b3d846e9ca1e074607df7e6dab87607fd8e29d27e9f3e88fdb03e734",
+        "stderr_sha256": "ed03cea2d2e0a94848473761d0acf766835da4f020b8671982519fb5008886b2"
+      },
+      {
+        "name": "review-mutant-build",
+        "exit_code": 0,
+        "elapsed_seconds": 11.703411421000002,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      {
+        "name": "review-mutant",
+        "exit_code": -6,
+        "elapsed_seconds": 0.04835376100000133,
+        "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stderr_sha256": "185eeb5d6d8090ec42ffc1376b0adcde26d5ac2f9f2be4906bf3db1b2b879a5d"
+      }
+    ],
+    "negative_control": "Only in a temporary source copy, skip post-A-bit refetch when prefix_entry is non-null; the warm alias must reject stale execution.",
+    "mutant_sha256": "f623915620a235fcd0f98830eadd07a0c8e9e4b4cdad8133012b641b493ed169"
+  },
+  "hardware_claims": "None; no Switch speedup or multicore correctness claim."
+}

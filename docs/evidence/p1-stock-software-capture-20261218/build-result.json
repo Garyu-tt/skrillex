@@ -1,0 +1,49 @@
+{
+  "source_commit": "5f00a9f37cb681d0f84579ee10dc63b781b581ca",
+  "source_tree": "55071e66b19cc20862d7679a598f5ea9e33395b0",
+  "argv": [
+    "make",
+    "-j2",
+    "build/ld16-reference-software-capture",
+    "build/replay-software-output",
+    "CC=/usr/bin/cc",
+    "CFLAGS=-O2",
+    "VIRGL_CPPFLAGS=-I/workspace/scratch/a6a743c60dfe/virgl-probe/native-deps/usr/include -I/workspace/scratch/a6a743c60dfe/egl-probe-validation/include -I/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src",
+    "VIRGL_LDLIBS=/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src/libvirglrenderer.so.1 -l:libepoxy.so.0",
+    "SLIRP_CFLAGS=-I/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/include/slirp",
+    "SLIRP_LIBS=/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib/libslirp.so.0",
+    "ZSTD_CFLAGS=-I/usr/include",
+    "ZSTD_LIBS=-l:libzstd.so.1"
+  ],
+  "cwd": "/workspace/scratch/36b210e80f6e/stock-capture-5f00a9f-20261218/source",
+  "physical_operations": false,
+  "whole_guest_started": false,
+  "source_changes": [],
+  "start_utc": "2026-12-18T14:11:43Z",
+  "compiler_version": "cc (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+  "compiler_sha256": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f",
+  "recipe_sha256": "1692bc005439235429286586ab3946ac32727ebf7758c418eb46e906c3e3e15e",
+  "exit_code": 0,
+  "elapsed_seconds": 9.491931895000107,
+  "outputs": {
+    "ld16-reference-software-capture": {
+      "bytes": 374736,
+      "sha256": "5a79402dfea08ba561b81f4fd14e3d40cf22b478ad8a9cc970bfd7a26ba00da3"
+    },
+    "replay-software-output": {
+      "bytes": 110280,
+      "sha256": "8bd196844ade56e71c8c34112b8605d3f8cb65989bbc871213b45e6ee4df2d3a"
+    }
+  },
+  "logs": {
+    "build.stdout": {
+      "bytes": 2790,
+      "sha256": "a5ddd503f432c7e46b6360062058281b807d56716ffec16cb646d33223ef5a6d"
+    },
+    "build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "source_clean_after": true
+}

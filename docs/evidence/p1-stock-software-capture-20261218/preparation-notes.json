@@ -1,0 +1,13 @@
+{
+  "preflight_environment_correction": {
+    "original_field": "preflight-result.json environment.LD_LIBRARY_PATH",
+    "actual_value": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-capture-01/runtime/lib:/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/lib:/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu",
+    "explanation": "The preflight subprocess used the new runtime/lib prefix; its receipt accidentally serialized the old template environment. All other explicitly overridden values are identical.",
+    "guest_or_process_changes": false
+  },
+  "preparation_attempt": {
+    "observed": "The first foreground linux_exec returned isError=true with error_code=INVALID_ARGUMENT after waiting. A subsequent read found no plan and no plan-maker process. The background attempt completed in 34.08 seconds.",
+    "timeout_cause": "Inferred from duration, not established by the returned error text. The prior_attempt text in plan-maker-result.json was broader than the directly observed evidence.",
+    "guest_started_during_failed_attempt": false
+  }
+}

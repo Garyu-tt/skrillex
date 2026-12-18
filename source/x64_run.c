@@ -2644,12 +2644,52 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         size_t offset = (size_t)(pc - code_start);
         size_t available = code_size - offset;
         if (available > X64_DECODE_WINDOW) available = X64_DECODE_WINDOW;
+        size_t remaining = instruction_budget - result->instructions;
+        size_t limit = remaining < SKR_X64_MAX_BLOCK_INSTRUCTIONS
+                           ? remaining : SKR_X64_MAX_BLOCK_INSTRUCTIONS;
+        if (cpu.shadow) limit = 1;
         uint8_t fetched[X64_DECODE_WINDOW];
         AccessFault fetch_fault = {0};
         int fetch_short = 0;
         const uint8_t *guest_bytes;
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+        SkrX64FixedCacheEntry *prefix_entry = NULL;
+        if (space->paging && mode == SKR_X64_RUN_NATIVE) {
+            size_t first = skr_x64_fixed_cache_index(pc);
+#ifdef SKR_X64_FIXED_CACHE_2WAY
+            first = (first % SKR_X64_FIXED_CACHE_SETS) * 2;
+            const unsigned ways = 2;
+#else
+            const unsigned ways = 1;
+#endif
+            for (unsigned way = 0; way < ways; ++way) {
+                SkrX64FixedCacheEntry *candidate = borrowed + first + way;
+                size_t prefix_size = skr_x64_fixed_cache_prefix_size(candidate,
+                    pc, available, limit, space->system != NULL);
+                if (!prefix_size) continue;
+                /* This is still a fresh execute-permission-checked page walk,
+                 * never a cached host pointer or a guest physical identity.
+                 * Failed or changed prefixes fall back to the original fetch
+                 * so partial-instruction and page-fault reporting stay intact. */
+                if (fetch_paged(space, pc, prefix_size, fetched, &fetch_fault) == prefix_size &&
+                    !memcmp(candidate->bytes, fetched, prefix_size)) {
+                    prefix_entry = candidate;
+                    available = prefix_size;
+                    break;
+                }
+            }
+        }
+#endif
         if (space->paging) {
-            size_t copied = fetch_paged(space, pc, available, fetched, &fetch_fault);
+            size_t copied = available;
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+            if (!prefix_entry) {
+                fetch_fault = (AccessFault){0};
+#endif
+                copied = fetch_paged(space, pc, available, fetched, &fetch_fault);
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+            }
+#endif
             if (!copied) {
                 status = report_access_fault(result, &fetch_fault, 1, SKR_X64_RUN_INVALID_PC);
                 goto memory_fault;
@@ -2666,6 +2706,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         int found = 0;
         SkrX64LiftResult lift;
         SkrX64SystemInstruction system_instruction = space->system
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+            && !prefix_entry
+#endif
             ? skr_x64_decode_system(guest_bytes, available, pc)
             : (SkrX64SystemInstruction){0};
         if (fetch_short && system_instruction.incomplete) {
@@ -2674,10 +2717,6 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             goto memory_fault;
         }
         int system_opcode = system_instruction.opcode != SKR_X64_SYSTEM_NONE;
-        size_t remaining = instruction_budget - result->instructions;
-        size_t limit = remaining < SKR_X64_MAX_BLOCK_INSTRUCTIONS
-                           ? remaining : SKR_X64_MAX_BLOCK_INSTRUCTIONS;
-        if (cpu.shadow) limit = 1;
         if (!system_opcode && cache_ready &&
             skr_block_cache_lookup_prefix(&cache, &key, &view, &found) !=
                 SKR_BLOCK_CACHE_OK) {
@@ -2693,19 +2732,21 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             if (lift.instruction_count > limit) found = 0;
         }
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
+        SkrX64FixedCacheEntry *be = prefix_entry;
+        int borrowed_hit = prefix_entry != NULL;
+        if (!prefix_entry) {
 #ifdef SKR_X64_FIXED_CACHE_2WAY
-        SkrX64FixedCacheEntry *be = NULL;
-        int borrowed_hit = 0;
-        if (mode == SKR_X64_RUN_NATIVE && !system_opcode)
-            be = skr_x64_fixed_cache_select(borrowed, borrowed_victim,
-                pc, guest_bytes, available, limit, space->system != NULL,
-                &borrowed_hit);
+            if (mode == SKR_X64_RUN_NATIVE && !system_opcode)
+                be = skr_x64_fixed_cache_select(borrowed, borrowed_victim,
+                    pc, guest_bytes, available, limit, space->system != NULL,
+                    &borrowed_hit);
 #else
-        SkrX64FixedCacheEntry *be = &borrowed[skr_x64_fixed_cache_index(pc)];
-        int borrowed_hit = mode == SKR_X64_RUN_NATIVE && !system_opcode &&
-            skr_x64_fixed_cache_match(be, pc, guest_bytes, available, limit,
-                                      space->system != NULL);
+            be = &borrowed[skr_x64_fixed_cache_index(pc)];
+            borrowed_hit = mode == SKR_X64_RUN_NATIVE && !system_opcode &&
+                skr_x64_fixed_cache_match(be, pc, guest_bytes, available, limit,
+                                          space->system != NULL);
 #endif
+        }
         if (borrowed_hit) lift = be->lift;
 #endif
         if (system_opcode) {
