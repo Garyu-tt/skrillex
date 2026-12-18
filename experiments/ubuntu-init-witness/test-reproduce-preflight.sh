@@ -2495,6 +2495,8 @@ if [ "$#" -eq 0 ] && [ -f RESULT-SHA256SUMS ]; then
         error) "$REAL_SHA256SUM" || exit $?; exit 9;;
         empty) cat >/dev/null; exit 0;;
         malformed) cat >/dev/null; printf 'invalid digest\n'; exit 0;;
+        extra-newline) "$REAL_SHA256SUM" || exit $?; printf '\n'; exit 0;;
+        missing-newline) "$REAL_SHA256SUM" | tr -d '\n'; exit 0;;
     esac
 fi
 
@@ -2646,7 +2648,7 @@ SH
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
     : > "$lifecycle/empty-manifest"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest hash-missing-lf mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error stat-error-count stat-empty-count stat-multiple-count stat-malformed-count identity-malformed identity-extra-colon identity-empty-device identity-extra-newline identity-missing-newline mv-error mv-noop mv-directory mv-symlink mv-hardlink mv-replacement mv-mutation final-stat-error final-stat-empty final-stat-malformed final-identity-error final-identity-empty final-identity-malformed final-hash-error final-hash-empty final-hash-malformed cleanup-error cleanup-noop success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest hash-missing-lf mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error stat-error-count stat-empty-count stat-multiple-count stat-malformed-count identity-malformed identity-extra-colon identity-empty-device identity-extra-newline identity-missing-newline mv-error mv-noop mv-directory mv-symlink mv-hardlink mv-replacement mv-mutation final-stat-error final-stat-empty final-stat-malformed final-identity-error final-identity-empty final-identity-malformed final-hash-error final-hash-empty final-hash-malformed final-hash-extra-newline final-hash-missing-newline cleanup-error cleanup-noop success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2657,7 +2659,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|hash-missing-lf|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|stat-error-count|stat-empty-count|stat-multiple-count|stat-malformed-count|identity-malformed|identity-extra-colon|identity-empty-device|identity-extra-newline|identity-missing-newline|mv-error|mv-noop|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation|final-stat-error|final-stat-empty|final-stat-malformed|final-identity-error|final-identity-empty|final-identity-malformed|final-hash-error|final-hash-empty|final-hash-malformed|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|hash-missing-lf|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|stat-error-count|stat-empty-count|stat-multiple-count|stat-malformed-count|identity-malformed|identity-extra-colon|identity-empty-device|identity-extra-newline|identity-missing-newline|mv-error|mv-noop|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation|final-stat-error|final-stat-empty|final-stat-malformed|final-identity-error|final-identity-empty|final-identity-malformed|final-hash-error|final-hash-empty|final-hash-malformed|final-hash-extra-newline|final-hash-missing-newline|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2703,7 +2705,7 @@ SH
                 final-identity-error) export FINAL_IDENTITY_ERROR=1 PATH="$lifecycle/stat-bin:$PATH";;
                 final-identity-empty) export FINAL_IDENTITY_INVALID= PATH="$lifecycle/stat-bin:$PATH";;
                 final-identity-malformed) export FINAL_IDENTITY_INVALID=1:2:3 PATH="$lifecycle/stat-bin:$PATH";;
-                final-hash-error|final-hash-empty|final-hash-malformed) export FINAL_HASH_FAULT="${outcome#final-hash-}" PATH="$lifecycle/hash-bin:$PATH";;
+                final-hash-error|final-hash-empty|final-hash-malformed|final-hash-extra-newline|final-hash-missing-newline) export FINAL_HASH_FAULT="${outcome#final-hash-}" PATH="$lifecycle/hash-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 mv-noop) export MANIFEST_MV_NOOP=1 PATH="$lifecycle/mv-bin:$PATH";;
                 mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation) export MANIFEST_MV_BAD_TYPE="${outcome#mv-}" PATH="$lifecycle/mv-bin:$PATH";;
@@ -2742,7 +2744,7 @@ SH
         case "$outcome" in
             # The injected mover itself created these foreign final entries.
             # Refuse them without treating them as our owned temporary file.
-            success|success-no-cleanup|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation|final-stat-error|final-stat-empty|final-stat-malformed|final-identity-error|final-identity-empty|final-identity-malformed|final-hash-error|final-hash-empty|final-hash-malformed) ;;
+            success|success-no-cleanup|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation|final-stat-error|final-stat-empty|final-stat-malformed|final-identity-error|final-identity-empty|final-identity-malformed|final-hash-error|final-hash-empty|final-hash-malformed|final-hash-extra-newline|final-hash-missing-newline) ;;
             *) require_absent "$result/RESULT-SHA256SUMS";;
         esac
         case "$outcome" in
@@ -2813,7 +2815,7 @@ SH
                 [ "$rc" -eq 1 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 grep -Fxq 'Result manifest identity unavailable' "$lifecycle/stderr";;
-            final-stat-error|final-stat-empty|final-stat-malformed|final-identity-error|final-identity-empty|final-identity-malformed|final-hash-error|final-hash-empty|final-hash-malformed)
+            final-stat-error|final-stat-empty|final-stat-malformed|final-identity-error|final-identity-empty|final-identity-malformed|final-hash-error|final-hash-empty|final-hash-malformed|final-hash-extra-newline|final-hash-missing-newline)
                 [ "$rc" -eq 1 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 grep -Fxq 'Result manifest publication did not complete' "$lifecycle/stderr"
@@ -2859,7 +2861,7 @@ SH
         esac
     done
 )
-printf 'PASS: 54 rejected synthetic replays and two successful controls\n'
+printf 'PASS: 56 rejected synthetic replays and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
