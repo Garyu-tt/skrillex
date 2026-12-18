@@ -648,7 +648,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     }
     /* Legacy shuffles used by musl and the stock Ubuntu loader.
      * The mandatory 66 selects SHUFPD and REX.W does not change its lanes.
-     * SHUFPS memory and VEX/EVEX forms retain their unsupported boundary. */
+     * SHUFPS memory uses the shared permutation decoder below; VEX/EVEX
+     * forms remain outside this legacy path. */
     if (opcode == 0xc6 && (operand16 || !(rex & 8u))) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
@@ -1211,17 +1212,24 @@ static SkrX64SystemInstruction decode_sse_permute(const uint8_t *code, size_t si
         ++position;
     }
 opcode:
-    if (!mandatory || position + 4 > X64_MAX_INSTRUCTION_BYTES) return decoded;
+    if (position + 4 > X64_MAX_INSTRUCTION_BYTES) return decoded;
     if (position == bounded) goto incomplete;
     if (code[position++] != 0x0f) return decoded;
     if (position == bounded) goto incomplete;
     const unsigned operation = code[position++];
-    if (operation != 0x70 && operation != 0xc4 && operation != 0xc5) return decoded;
-    if (operation != 0x70 && mandatory != 0x66) return decoded;
+    if (operation == 0xc6) {
+        /* SHUFPS selects from both old destination and source. SHUFPD keeps
+         * its existing 66-prefixed path; F2/F3 do not select a legacy form. */
+        if (mandatory) return decoded;
+    } else {
+        if (!mandatory || (operation != 0x70 && operation != 0xc4 && operation != 0xc5)) return decoded;
+        if (operation != 0x70 && mandatory != 0x66) return decoded;
+    }
     if (position == bounded) goto incomplete;
     const unsigned modrm = code[position++];
     decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
-    decoded.repeat = operation == 0xc4 ? SKR_X64_PERMUTE_INSERT_WORD :
+    decoded.repeat = operation == 0xc6 ? SKR_X64_PERMUTE_PACKED_SINGLE :
+                     operation == 0xc4 ? SKR_X64_PERMUTE_INSERT_WORD :
                      operation == 0xc5 ? SKR_X64_PERMUTE_EXTRACT_WORD :
                      mandatory == 0xf2 ? SKR_X64_PERMUTE_LOW_WORDS :
                      mandatory == 0xf3 ? SKR_X64_PERMUTE_HIGH_WORDS : SKR_X64_PERMUTE_DWORDS;
@@ -1250,8 +1258,8 @@ incomplete:
     return decoded;
 }
 
-/* Legacy MOVSS/MOVSD/MOVUPD are bit transfers, independent of SoftFloat.
- * One mandatory-prefix kind selects the width; REX.W is ignored. */
+/* Legacy scalar/packed moves are bit transfers, independent of SoftFloat.
+ * One mandatory-prefix kind selects the form; REX.W is ignored. */
 static SkrX64SystemInstruction decode_sse_move(const uint8_t *code, size_t size,
                                                uint64_t pc) {
     SkrX64SystemInstruction decoded = {0};
@@ -1285,14 +1293,27 @@ opcode:
     if (code[position++] != 0x0f) return decoded;
     if (position == bounded) goto incomplete;
     const unsigned operation = code[position++];
-    if (operation != 0x10 && operation != 0x11) return decoded;
+    const unsigned scalar_or_unaligned = operation == 0x10 || operation == 0x11;
+    const unsigned non_temporal = mandatory == 0x66 && operation == 0xe7;
+    const unsigned aligned = mandatory == 0x66 && (operation == 0x28 || operation == 0x29 || non_temporal);
+    const unsigned integer_unaligned = mandatory == 0xf3 && (operation == 0x6f || operation == 0x7f);
+    if (!scalar_or_unaligned && !aligned && !integer_unaligned) return decoded;
+    const unsigned store = operation == 0x11 || operation == 0x29 || operation == 0x7f || non_temporal;
     if (position == bounded) goto incomplete;
     const unsigned modrm = code[position++];
     decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
-    decoded.width = mandatory == 0x66 ? 16 : mandatory == 0xf2 ? 8 : 4;
+    decoded.width = !scalar_or_unaligned || mandatory == 0x66 ? 16 : mandatory == 0xf2 ? 8 : 4;
+    decoded.alignment = aligned ? 16 : 0;
     if ((modrm >> 6) == 3u) {
+        /* MOVNTDQ has no register form. Reuse the no-operand #UD dispatch,
+         * which must precede CR0/CR4 checks just as an illegal LOCK does. */
+        if (non_temporal) {
+            decoded.opcode = SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD;
+            decoded.length = position;
+            return decoded;
+        }
         decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
-        if (operation == 0x11) {
+        if (store) {
             const unsigned source = decoded.register_index;
             decoded.register_index = (unsigned)decoded.immediate;
             decoded.immediate = source;
@@ -1303,7 +1324,7 @@ opcode:
                                    &decoded.address)) goto incomplete;
         decoded.address.address32 = (uint8_t)address32;
         decoded.source_segment = segment;
-        decoded.opcode = operation == 0x11 ? SKR_X64_SYSTEM_SSE_MOVE_STORE : SKR_X64_SYSTEM_SSE_MOVE_LOAD;
+        decoded.opcode = store ? SKR_X64_SYSTEM_SSE_MOVE_STORE : SKR_X64_SYSTEM_SSE_MOVE_LOAD;
     }
     if (locked) decoded.opcode = SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD;
     decoded.length = position;
@@ -1450,11 +1471,12 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     /* Select the complete prefix/address path before older ORPS/XORPS aliases. */
     SkrX64SystemInstruction decoded = decode_sse_bits(code, size, pc);
     if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
+    /* MOVDQU's earlier load alias must also use the complete move path. */
+    decoded = decode_sse_move(code, size, pc);
+    if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
     decoded = decode_system_regular(code, size, pc);
     if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
     decoded = decode_mmx_prefixes(code, size, pc);
-    if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
-    decoded = decode_sse_move(code, size, pc);
     if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
     decoded = decode_sse_integer(code, size, pc);
     if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;

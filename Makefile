@@ -1502,6 +1502,7 @@ include tools/build/x87_environment.mk
 include tools/build/x86_sse_moves.mk
 include tools/build/x86_sse_integer.mk
 include tools/build/x86_sse_permute.mk
+include tools/build/x64_rep.mk
 # Original MMX shift/multiply and combined masked-SSE dispatch qualification.
 $(BUILD_DIR)/x64-mmx-shift-multiply: tests/x64_mmx_shift_multiply_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h tests/fixtures/mmx_imm8_cases.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"

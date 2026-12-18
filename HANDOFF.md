@@ -1,3 +1,21 @@
+## Active S32 and next candidate — 2026-12-18 20:44 UTC
+
+Physical S32 remains the frozen runtime remote9ace70f9 / tree489fbd9d,
+started20:23:19UTC, runner18197 starttime7821507 under supervisor17738.
+At20:41:22UTC it reached596864332 retired and the kernel clocksource switch;
+no guest frame or KDE acceptance yet. Do not relaunch or modify its inputs.
+Exoboot HANDOFF.md owns current transport, log reader and image identities.
+
+Next candidate at91674e6 combines precise SSE moves/permutations, guarded
+REP STOS batching and checked page-table entry loads. Combined CPU profile
+passed STOS, system MMU controls, SSE moves, permutations and startup suites.
+The generic MMU regression incorrectly assumed all admitted CR0 bits are set
+by Linux MP/AM input and rejected diagnostic CR4 bits. Test expectations are
+now profile-aware with explicit EM/TS and OSFXSR/OSXMMEXCPT roundtrips;
+production code is unchanged by that fix. Both default and diagnostic MMU
+suites pass. Original failing result and fresh logs are preserved under
+/workspace/scratch/bbd0941aa1fa/validation/next-candidate01.
+
 # Skrillex × Exoboot continuation — 2026-12-18
 
 ## Coordinator checkpoint

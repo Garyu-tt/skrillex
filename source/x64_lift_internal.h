@@ -198,7 +198,8 @@ typedef enum {
     SKR_X64_PERMUTE_LOW_WORDS,
     SKR_X64_PERMUTE_HIGH_WORDS,
     SKR_X64_PERMUTE_INSERT_WORD,
-    SKR_X64_PERMUTE_EXTRACT_WORD
+    SKR_X64_PERMUTE_EXTRACT_WORD,
+    SKR_X64_PERMUTE_PACKED_SINGLE
 } SkrX64PermuteOperation;
 #endif
 
@@ -221,6 +222,7 @@ typedef struct SkrX64SystemInstruction {
     SkrX64SegmentRegister segment_register;
     SkrX64AddressSegment source_segment;
     uint8_t width;  /* Operand width in bytes. */
+    uint8_t alignment; /* Required operand alignment in bytes; zero permits unaligned access. */
     uint8_t signed_operand;
     uint8_t repeat; /* 0: none, 1: F3 REP/REPE, 2: F2 REPNE. */
     unsigned port_from_dx;

@@ -1,0 +1,69 @@
+{
+  "cpu": 8,
+  "iterations_per_workload": 1000000,
+  "repetitions": 5,
+  "workloads": {
+    "probe-1g": {
+      "before_median_ns": 23.998,
+      "after_median_ns": 18.418,
+      "speedup": 1.3029644912585516,
+      "reduction_pct": 23.2519376614718,
+      "checksum": "03dde9783cfae6e0",
+      "before_range_ns": [
+        23.101,
+        26.775
+      ],
+      "after_range_ns": [
+        18.068,
+        18.855
+      ]
+    },
+    "probe-2m": {
+      "before_median_ns": 32.513,
+      "after_median_ns": 23.375,
+      "speedup": 1.3909304812834224,
+      "reduction_pct": 28.105680804601228,
+      "checksum": "00112993d8fae6e0",
+      "before_range_ns": [
+        31.826,
+        37.646
+      ],
+      "after_range_ns": [
+        22.463,
+        23.81
+      ]
+    },
+    "probe-4k": {
+      "before_median_ns": 40.963,
+      "after_median_ns": 28.366,
+      "speedup": 1.4440879926672778,
+      "reduction_pct": 30.75214217708664,
+      "checksum": "000f4333e6c8e6e0",
+      "before_range_ns": [
+        39.765,
+        44.405
+      ],
+      "after_range_ns": [
+        27.676,
+        28.956
+      ]
+    },
+    "stage-ad-4k": {
+      "before_median_ns": 59.536,
+      "after_median_ns": 47.29,
+      "speedup": 1.2589553816874604,
+      "reduction_pct": 20.569067454985223,
+      "checksum": "000f4333e6c8e6e0",
+      "before_range_ns": [
+        57.673,
+        64.043
+      ],
+      "after_range_ns": [
+        45.469,
+        69.561
+      ]
+    }
+  },
+  "scope": "Same checked MMU workload with unaligned host backing; not guest or Switch performance",
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0"
+}

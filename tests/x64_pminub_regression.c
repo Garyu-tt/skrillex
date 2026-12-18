@@ -125,11 +125,29 @@ static void verify_pminub_boundaries(SkrX64RunMode mode) {
         assert(run(&f,&s,stock_pminub,n,0,mode,&r)==SKR_X64_RUN_INTERRUPT_FAULT);
         assert(!r.instructions && s.rip==before.rip);unchanged(&s,&before);assert(!memcmp(&s.fx,&before.fx,sizeof s.fx));
     }
+    /* The shared SSE2 path now implements FS addressing and precise LOCK #UD. */
+    for(unsigned controls=0;controls<8;++controls){
+        Fixture f;init(&f);SkrX64SystemState s=initial();s.x87.status=0x8081;
+        if(controls&1)f.paging.cr0_extra_flags|=SKR_X64_CR0_EM;
+        if(controls&2)f.paging.cr0_extra_flags|=SKR_X64_CR0_TS;
+        if(controls&4)f.paging.cr4&=~SKR_X64_CR4_OSFXSR;
+        const uint8_t locked[]={0xf0,0x66,0x0f,0xda,0xc1};const SkrX64SystemState before=s;SkrX64RunResult r;
+        assert(run(&f,&s,locked,sizeof locked,0,mode,&r)==SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(r.interrupt_vector==6&&!r.exception_entries&&!r.instructions&&s.rip==before.rip&&s.cr2==before.cr2);
+        unchanged(&s,&before);assert(!memcmp(&s.fx,&before.fx,sizeof s.fx)&&!f.mmio_calls);
+    }
+    {
+        Fixture f;init(&f);SkrX64SystemState s=initial();s.registers[0]=0;s.segment_bases.fs=DATA_VA;
+        const uint8_t segmented[]={0x66,0x64,0x0f,0xda,0x00};const SkrX64SystemState before=s;SkrX64RunResult r;
+        assert(run(&f,&s,segmented,sizeof segmented,0,mode,&r)==SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(r.instructions==1&&s.rip==before.rip+sizeof segmented&&r.memory_address==DATA_VA&&r.memory_width==16);
+        for(unsigned i=0;i<16;++i)assert(s.fx.xmm[0][i]==(before.fx.xmm[0][i]<f.data[i]?before.fx.xmm[0][i]:f.data[i]));
+        min_unchanged(&s,&before,0);assert(!f.mmio_calls&&(leaf(&f,DATA_VA)&(PTE_A|PTE_D))==PTE_A);
+    }
     const uint8_t unsupported[][6]={{0x0f,0xda,0xc1},{0xf3,0x0f,0xda,0xc1},
-        {0xf0,0x66,0x0f,0xda,0xc1},{0x66,0x64,0x0f,0xda,0x00},
         {0xc5,0xf9,0xda,0xc1},{0x62,0xf1,0x7d,0x08,0xda,0xc1}};
-    const size_t n[]={3,4,5,5,4,6};
-    for(unsigned i=0;i<6;++i)assert(skr_x64_decode_system(unsupported[i],n[i],WITNESS_PC).opcode==SKR_X64_SYSTEM_NONE);
+    const size_t n[]={3,4,4,6};
+    for(unsigned i=0;i<sizeof n/sizeof n[0];++i)assert(skr_x64_decode_system(unsupported[i],n[i],WITNESS_PC).opcode==SKR_X64_SYSTEM_NONE);
     Fixture f;init(&f);assert(!(skr_x64_cpuid(&f.paging,1,0).edx&((1u<<25)|(1u<<26))));
 }
 #endif

@@ -83,7 +83,8 @@ static void lock_guest_matrix(SkrX64RunMode mode) {
         {{0xf0,0x66,0x0f,0xef,0x00},SKR_X64_SYSTEM_SSE_INTEGER_LOCK_UD},
         {{0xf0,0xf3,0x0f,0x10,0xc0},SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD},
         {{0xf0,0xf2,0x0f,0x11,0x00},SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD},
-        {{0xf0,0x66,0x0f,0x10,0x00},SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD}};
+        {{0xf0,0x66,0x0f,0x10,0x00},SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD},
+        {{0xf0,0xf3,0x0f,0x6f,0x00},SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD}};
     for(unsigned form=0;form<sizeof simd/sizeof simd[0];++form)
     for(unsigned controls=0;controls<8;++controls){
         Fixture f;init(&f);install_fault_gates(&f);SkrX64SystemState s=initial();
@@ -101,10 +102,10 @@ static void lock_guest_matrix(SkrX64RunMode mode) {
         assert(s.cr2==before.cr2&&!f.mmio_calls&&!r.mmio_accesses&&!leaf(&f,DATA_VA));
         assert(lock_word(f.stack+(size_t)(s.registers[4]-STACK_VA))==before.rip);++lock_guest_cases;
     }
-    /* MOVDQU and the remaining unqualified MMX prefix forms stay refused. */
-    const uint8_t other[][6]={{0xf0,0xf3,0x0f,0x6f,0x00},
-        {0xf0,0x67,0x0f,0x6f,0xc7},{0xf0,0xf0,0x0f,0x77},{0xf0,0x0f,0x0b}};
-    const size_t lengths[]={5,5,4,3};
+    /* The remaining unqualified MMX prefix forms stay refused. */
+    const uint8_t other[][6]={{0xf0,0x67,0x0f,0x6f,0xc7},
+        {0xf0,0xf0,0x0f,0x77},{0xf0,0x0f,0x0b}};
+    const size_t lengths[]={5,4,3};
     for(unsigned i=0;i<sizeof lengths/sizeof lengths[0];++i)
         assert(skr_x64_decode_system(other[i],lengths[i],CODE_VA).opcode==SKR_X64_SYSTEM_NONE);
     for(unsigned form=0;form<2;++form){

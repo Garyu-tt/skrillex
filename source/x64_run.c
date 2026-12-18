@@ -971,10 +971,85 @@ static int is_string_opcode(SkrX64SystemOpcode opcode) {
            opcode == SKR_X64_SYSTEM_COMPARE_STRING || opcode == SKR_X64_SYSTEM_SCAN_STRING;
 }
 
+/* No callback or interrupt can interleave these writes. A successful window
+ * stays inside one base page and is discarded before the next outer loop.
+ * Unsafe windows fall back without publishing A/D bits or touching data. */
+static size_t execute_stos_page(const AddressSpace *space,
+                                const SkrX64SystemInstruction *instruction,
+                                const SystemCpu *cpu, SkrBlockCache *cache,
+                                SkrX64RunResult *result, size_t limit) {
+    if (instruction->opcode != SKR_X64_SYSTEM_STORE_STRING || !instruction->repeat ||
+        cpu->interrupt_enabled || !space->system || space->system->route_interrupts)
+        return 0;
+#ifdef SKR_LINUX_DIRECT_PROGRESS
+    if (space->system->progress_observer) return 0;
+#endif
+    uint64_t *registers = result->machine.registers;
+    const size_t width = instruction->width;
+    const uint64_t address = registers[7];
+    const size_t offset = (size_t)(address & 4095);
+    if (width > 4096 - offset) return 0;
+    const int backward = (result->machine.flags &
+                          (UINT64_C(1) << USIR_FLAG_DIRECTION)) != 0;
+    size_t count = backward ? offset / width + 1 : (4096 - offset) / width;
+    if (count > limit) count = limit;
+    if (count > registers[1]) count = (size_t)registers[1];
+    if (count < 2) return 0;
+    const size_t bytes = count * width;
+    const uint64_t low = backward ? address - (count - 1) * width : address;
+    AddressSpace ram = *space;
+    ram.allow_mmio = 0;
+    DataStage destination = {0};
+    AccessFault fault = {0};
+    if (!stage_data(&ram, low, bytes, DATA_WRITE, &destination, &fault) ||
+        destination.part_count != 1 || destination.updates.count)
+        return 0;
+    /* A/D updates can themselves alias executable bytes. Requiring them to
+     * be already set lets the original element path publish the first update. */
+    uint8_t *target = destination.parts[0].destination;
+    const uint64_t pc = result->guest_pc;
+    if (instruction->length > 4096 - (pc & 4095)) return 0;
+    uint64_t physical;
+    if (physical_span(space, pc, instruction->length, SKR_X64_MMU_EXECUTE,
+                        &physical, &fault, NULL) != instruction->length)
+        return 0;
+    const uint8_t *code;
+    if (skr_machine_ram_span(space->machine, physical, instruction->length,
+                              SKR_MACHINE_EXECUTE, &code) != SKR_MACHINE_OK)
+        return 0;
+    const uintptr_t a = (uintptr_t)target, b = (uintptr_t)code;
+    if (a <= b ? b - a < bytes : a - b < instruction->length) return 0;
+    if (space->paging &&
+        (!skr_x64_mmu_tables_disjoint(space->machine, space->paging, low,
+                                      SKR_X64_MMU_WRITE, space->cpl, target, bytes) ||
+         !skr_x64_mmu_tables_disjoint(space->machine, space->paging, pc,
+                                      SKR_X64_MMU_EXECUTE, space->cpl, target, bytes)))
+        return 0;
+
+    uint8_t pattern[8];
+    for (size_t byte = 0; byte < width; ++byte)
+        pattern[byte] = (uint8_t)(registers[0] >> (8 * byte));
+    if (width == 1) memset(target, pattern[0], bytes);
+    else {
+        memcpy(target, pattern, width);
+        for (size_t filled = width; filled < bytes;) {
+            const size_t remaining = bytes - filled;
+            const size_t next = remaining < filled ? remaining : filled;
+            memcpy(target + filled, target, next);
+            filled += next;
+        }
+    }
+    registers[7] += backward ? UINT64_C(0) - bytes : bytes;
+    registers[1] -= count;
+    invalidate_all_blocks(cache, result);
+    return count;
+}
+
 static SkrX64RunStatus execute_string_element(const AddressSpace *space,
                                              const SkrX64SystemInstruction *instruction,
                                              SystemCpu *cpu, SkrBlockCache *cache,
-                                             SkrX64RunResult *result, int *again) {
+                                              SkrX64RunResult *result, int *again,
+                                              size_t limit, size_t *unfinished) {
     uint64_t *registers = result->machine.registers;
     *again = 0;
     if (instruction->repeat && registers[1] == 0) return SKR_X64_RUN_OK;
@@ -983,6 +1058,13 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
     if (!(result->machine.defined_flags & direction_flag)) {
         result->ir_status = USIR_STATUS_UNDEFINED_VALUE;
         return SKR_X64_RUN_EXECUTION_FAILED;
+    }
+
+    const size_t completed = execute_stos_page(space, instruction, cpu, cache, result, limit);
+    if (completed) {
+        *again = registers[1] != 0;
+        *unfinished = completed - !*again;
+        return SKR_X64_RUN_OK;
     }
 
     const int copy = instruction->opcode == SKR_X64_SYSTEM_MOVE_STRING;
@@ -1019,6 +1101,7 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
         if (instruction->repeat) --registers[1];
         *again = instruction->repeat && registers[1] &&
                  ((instruction->repeat == 1) == (left == right));
+        *unfinished = *again != 0;
         /* Preserve the incoming flags on an unfinished compare, including a
            later fault or work-quantum yield. Publish the terminating subtraction. */
         if (!*again) string_compare_flags(&result->machine, left, right, width);
@@ -1040,6 +1123,7 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
     registers[7] += step;
     if (instruction->repeat) --registers[1];
     *again = instruction->repeat && registers[1];
+    *unfinished = *again != 0;
     return SKR_X64_RUN_OK;
 }
 
@@ -1322,7 +1406,8 @@ static SkrX64RunStatus deliver_simd_fault(const AddressSpace *space, SystemCpu *
 static SkrX64RunStatus execute_system(const AddressSpace *space,
                                       const SkrX64SystemInstruction *instruction,
                                       SystemCpu *cpu, SkrBlockCache *cache,
-                                      SkrX64RunResult *result) {
+                                      SkrX64RunResult *result, size_t string_limit,
+                                      size_t *unfinished_string_steps) {
     SkrX64SystemOpcode opcode = instruction->opcode;
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     const int mmx = opcode == SKR_X64_SYSTEM_EMMS ||
@@ -1712,6 +1797,11 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 if (operation == SKR_X64_PERMUTE_INSERT_WORD) {
                     memcpy(value, cpu->fx.xmm[destination], sizeof value);
                     memcpy(value + 2u * (select & 7u), source, 2);
+                } else if (operation == SKR_X64_PERMUTE_PACKED_SINGLE) {
+                    for (unsigned lane = 0; lane < 4; ++lane) {
+                        const uint8_t *input = lane < 2 ? cpu->fx.xmm[destination] : source;
+                        memcpy(value + 4u * lane, input + 4u * ((select >> (2u * lane)) & 3u), 4);
+                    }
                 } else {
                     const unsigned lane_bytes = operation == SKR_X64_PERMUTE_DWORDS ? 4 : 2;
                     const unsigned start = operation == SKR_X64_PERMUTE_HIGH_WORDS ? 8 : 0;
@@ -1776,12 +1866,17 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 if (width - 1u <= UINT64_MAX - address && !canonical_span(address, width))
                     return deliver_x87_fault(space, cpu, cache, result,
                         x87_memory_segment(instruction) == SKR_X64_SEG_SS ? 12u : 13u);
+                if (instruction->alignment && (address & (instruction->alignment - 1u)))
+                    return deliver_simd_fault(space, cpu, cache, result, 13u);
                 const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
                                               .cpl = space->cpl};
                 DataStage stage = {0};AccessFault fault = {0};
                 if (!stage_data(&checked, address, width, store ? DATA_WRITE : DATA_READ, &stage, &fault))
                     return report_access_fault(result, &fault, (uint8_t)width, SKR_X64_RUN_MEMORY_FAULT);
                 if (store) {
+                    /* MOVNTDQ's cache policy is a hint. This single-vCPU
+                     * RAM backend uses the same completed store; guest
+                     * SFENCE/MFENCE retain the conservative host barrier. */
                     memcpy(stage.bytes, cpu->fx.xmm[instruction->register_index], width);
                     write_staged_data(&stage);invalidate_all_blocks(cache, result);
                 } else {
@@ -3170,7 +3265,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             arch.rip = target;
         } else if (is_string_opcode(opcode)) {
             int again;
-            SkrX64RunStatus status = execute_string_element(space, instruction, cpu, cache, result, &again);
+            SkrX64RunStatus status = execute_string_element(space, instruction, cpu, cache,
+                result, &again, string_limit, unfinished_string_steps);
             if (status != SKR_X64_RUN_OK) return status;
             result->ir_status = USIR_STATUS_OK;
             if (again) return SKR_X64_RUN_OK;
@@ -3652,12 +3748,15 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         }
         if (system_opcode) {
             result->stop_opcode = guest_bytes[0];
-            status = execute_system(space, &system_instruction, &cpu, &cache, result);
+            size_t unfinished_string_steps = 0;
+            status = execute_system(space, &system_instruction, &cpu, &cache, result,
+                X64_STRING_ITERATION_QUANTUM - pending_string_steps, &unfinished_string_steps);
             if (status != SKR_X64_RUN_OK) goto memory_fault;
             result->stop_opcode = 0;
+            pending_string_steps += unfinished_string_steps;
             /* Long REP instructions yield with their restart state even if none retired. */
             if (is_string_opcode(system_instruction.opcode) &&
-                result->guest_pc == pc && ++pending_string_steps == X64_STRING_ITERATION_QUANTUM) {
+                result->guest_pc == pc && pending_string_steps == X64_STRING_ITERATION_QUANTUM) {
                 status = SKR_X64_RUN_BUDGET_EXHAUSTED;
                 goto finish;
             }

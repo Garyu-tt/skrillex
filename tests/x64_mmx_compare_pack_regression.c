@@ -232,10 +232,13 @@ static void fault_forms(SkrX64RunMode mode) {
         if(fault==4)s.registers[2]=UINT64_C(0x800000000000);
         const SkrX64SystemState before=s;uint8_t old[sizeof f.data];memcpy(old,f.data,sizeof old);
         uint8_t code[]={0x0f,operations[o],0x02};SkrX64RunResult r;
-        assert(run(&f,&s,code,3,0,mode,&r)==(fault<2?SKR_X64_RUN_INTERRUPT_FAULT:SKR_X64_RUN_MEMORY_FAULT));
+        /* Noncanonical operands are architectural #GP; backing/MMIO refusals remain memory faults. */
+        const SkrX64RunStatus expected=fault<2||fault==4?SKR_X64_RUN_INTERRUPT_FAULT:SKR_X64_RUN_MEMORY_FAULT;
+        assert(run(&f,&s,code,3,0,mode,&r)==expected);
         assert(!r.instructions&&s.rip==before.rip);state_unchanged(&s,&before);
         if(fault<2)assert(r.mmu.page_fault_error==(SKR_X64_MMU_PF_USER|
                                             (fault?SKR_X64_MMU_PF_PRESENT:0)));
+        if(fault==4)assert(r.interrupt_vector==13&&!r.exception_entries&&s.cr2==before.cr2);
         assert(!memcmp(old,f.data,sizeof old)&&!f.mmio_calls&&!r.mmio_accesses);
         assert(!(leaf(&f,DATA_VA)&(PTE_A|PTE_D)) && !(leaf(&f,DATA_VA+PAGE)&(PTE_A|PTE_D)));++guest_cases;
     }

@@ -1,0 +1,25 @@
+{
+  "flags": "-O2 -ffreestanding -fno-builtin",
+  "repetitions": 3,
+  "hosted_binary_unchanged": true,
+  "freestanding_memcpy_call_absent": true,
+  "workloads": {
+    "probe-1g": {
+      "before_ns": 23.22,
+      "after_ns": 17.867
+    },
+    "probe-2m": {
+      "before_ns": 31.068,
+      "after_ns": 22.885
+    },
+    "probe-4k": {
+      "before_ns": 39.208,
+      "after_ns": 27.316
+    },
+    "stage-ad-4k": {
+      "before_ns": 56.939,
+      "after_ns": 46.621
+    }
+  },
+  "existing_mmu_regression_exit_code": 0
+}
