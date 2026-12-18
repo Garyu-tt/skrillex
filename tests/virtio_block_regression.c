@@ -206,7 +206,70 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* A short callback read must account only for the initialized prefix,
+ * preserve untouched bytes, and allow a new request on the same queue. */
+typedef struct ShortRead {
+    Fixture *fixture;
+    size_t budget;
+    unsigned calls;
+} ShortRead;
+
+static size_t bounded_read(void *context, uint64_t offset, uint8_t *data,
+                           size_t size) {
+    ShortRead *read = context;
+    ++read->calls;
+    assert(offset <= sizeof read->fixture->image &&
+           size <= sizeof read->fixture->image - offset);
+    size_t n = size < read->budget ? size : read->budget;
+    memcpy(data, read->fixture->image + (size_t)offset, n);
+    read->budget -= n;
+    return n;
+}
+
+static void check_callback_short_read(void) {
+    const size_t budgets[] = {0, 1, 332, 333, 334, 1023};
+    for (size_t k = 0; k < sizeof budgets / sizeof budgets[0]; ++k) {
+        Fixture fixture;
+        setup(&fixture);
+        ShortRead read = {&fixture, budgets[k], 0};
+        SkrVirtioBlockIo io = {.context = &read, .read = bounded_read};
+        assert(skr_virtio_block_init_io(&fixture.block, io, sizeof fixture.image));
+        header(&fixture, 0, 1);
+        descriptor(&fixture, 2, DATA_A, sizeof fixture.data_a, WRITE | NEXT, 3);
+        descriptor(&fixture, 3, DATA_B, sizeof fixture.data_b, WRITE, 0);
+        uint8_t original[sizeof fixture.image];
+        memcpy(original, fixture.image, sizeof original);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+        assert(read.calls == (budgets[k] < sizeof fixture.data_a ? 1u : 2u));
+        assert(get(fixture.used + 2, 2) == 1 &&
+               get(fixture.used + 4, 4) == 0 &&
+               get(fixture.used + 8, 4) == budgets[k]);
+        for (size_t i = 0; i < 2 * SECTOR; ++i) {
+            uint8_t actual = i < sizeof fixture.data_a ? fixture.data_a[i]
+                : fixture.data_b[i - sizeof fixture.data_a];
+            assert(actual == (i < budgets[k] ? original[SECTOR + i] : 0x7d));
+        }
+        assert(fixture.data_b[sizeof fixture.data_b - 1] == 1);
+        assert(!memcmp(original, fixture.image, sizeof original));
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
+        read.budget = 2 * SECTOR;
+        read.calls = 0;
+        put(fixture.avail + 6, 2, 0);
+        put(fixture.avail + 2, 2, 2);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+        assert(read.calls == 2 && !read.budget &&
+               get(fixture.used + 2, 2) == 2 &&
+               get(fixture.used + 16, 4) == 2 * SECTOR + 1);
+        assert(!memcmp(fixture.data_a, original + SECTOR, sizeof fixture.data_a));
+        assert(!memcmp(fixture.data_b, original + SECTOR + sizeof fixture.data_a,
+                       sizeof fixture.data_b - 1));
+        assert(fixture.data_b[sizeof fixture.data_b - 1] == 0);
+        assert(!memcmp(original, fixture.image, sizeof original));
+    }
+}
+
 int main(void) {
+    check_callback_short_read();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
