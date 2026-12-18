@@ -2547,6 +2547,7 @@ if [ "$#" -eq 4 ] && [ "$1" = -T ] && [ "$2" = -- ] && [ "$4" = RESULT-SHA256SUM
                 symlink) "$REAL_MV" -- "$3" saved-manifest; ln -s saved-manifest "$4"; exit 0;;
                 hardlink) "$REAL_MV" -- "$3" saved-manifest; ln saved-manifest "$4"; exit 0;;
                 replacement) "$REAL_MV" -- "$3" saved-manifest; printf "foreign replacement\n" > "$4"; exit 0;;
+                mutation) cp -- "$3" saved-manifest; "$REAL_MV" "$@" || exit $?; printf "foreign mutation\n" > "$4"; exit 0;;
             esac
             echo SYNTHETIC_MANIFEST_MV_FAILURE >&2; exit 9;;
     esac
@@ -2559,7 +2560,18 @@ SH
     export REAL_STAT
     cat > "$lifecycle/stat-bin/stat" <<'SH'
 #!/bin/sh
-if [ "$#" -eq 4 ] && [ "$1" = -c ] && [ "$2" = %h ] && [ "$3" = -- ]; then
+if [ "$#" -eq 4 ] && [ "$1" = -c ] && [ "$2" = '%d:%i' ] && [ "$3" = -- ] && [ "${BAD_IDENTITY+x}" = x ]; then
+    case "$4" in
+        .RESULT-SHA256SUMS.*|RESULT-SHA256SUMS)
+            case "${IDENTITY_FRAME-}" in
+                extra) printf '1:2\n\n';;
+                missing) printf '1:2';;
+                *) printf '%s\n' "$BAD_IDENTITY";;
+            esac
+            exit 0;;
+    esac
+fi
+if [ "$#" -eq 4 ] && [ "$1" = -c ] && [ "$2" = %h ] && [ "$3" = -- ] && [ "${BAD_IDENTITY+x}" != x ]; then
     case "$4" in .RESULT-SHA256SUMS.*)
         if [ "${STAT_INVALID_COUNT+x}" = x ]; then printf '%s\n' "$STAT_INVALID_COUNT"; exit 0; fi
         if [ "${STAT_FALSE_SUCCESS:-0}" = 1 ]; then printf '1\n'; fi
@@ -2599,7 +2611,7 @@ SH
     printf 'foreign sentinel\n' > "$lifecycle/foreign-manifest"
     cp "$lifecycle/foreign-manifest" "$lifecycle/foreign-before"
     : > "$lifecycle/empty-manifest"
-    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error stat-error-count stat-empty-count stat-multiple-count stat-malformed-count mv-error mv-noop mv-directory mv-symlink mv-hardlink mv-replacement cleanup-error cleanup-noop success-no-cleanup success; do
+    for outcome in exit0 exit2 exit4 verifier mismatch-serial mismatch-trace mismatch-both hash-error hash-full-error hash-partial-success hash-duplicate hash-reordered hash-malformed hash-extra hash-wrong-digest mktemp-error mktemp-foreign mktemp-suffix mktemp-nonempty mktemp-symlink mktemp-hardlink mktemp-directory mktemp-fifo mktemp-missing mktemp-failed-path stat-error stat-error-count stat-empty-count stat-multiple-count stat-malformed-count identity-malformed identity-extra-colon identity-empty-device identity-extra-newline identity-missing-newline mv-error mv-noop mv-directory mv-symlink mv-hardlink mv-replacement mv-mutation cleanup-error cleanup-noop success-no-cleanup success; do
         printf 'serial\n' > "$source/evidence/serial.log"
         printf 'trace\n' > "$source/evidence/replay.log"
         case "$outcome" in
@@ -2610,7 +2622,7 @@ SH
             mismatch-serial) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log";;
             mismatch-trace) replay_rc=3; verify_rc=0; printf 'different trace\n' > "$source/evidence/replay.log";;
             mismatch-both) replay_rc=3; verify_rc=0; printf 'different serial\n' > "$source/evidence/serial.log"; printf 'different trace\n' > "$source/evidence/replay.log";;
-            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|stat-error-count|stat-empty-count|stat-multiple-count|stat-malformed-count|mv-error|mv-noop|mv-directory|mv-symlink|mv-hardlink|mv-replacement|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
+            hash-error|hash-full-error|hash-partial-success|hash-duplicate|hash-reordered|hash-malformed|hash-extra|hash-wrong-digest|mktemp-error|mktemp-foreign|mktemp-suffix|mktemp-nonempty|mktemp-symlink|mktemp-hardlink|mktemp-directory|mktemp-fifo|mktemp-missing|mktemp-failed-path|stat-error|stat-error-count|stat-empty-count|stat-multiple-count|stat-malformed-count|identity-malformed|identity-extra-colon|identity-empty-device|identity-extra-newline|identity-missing-newline|mv-error|mv-noop|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation|cleanup-error|cleanup-noop|success-no-cleanup|success) replay_rc=3; verify_rc=0;;
         esac
         printf '%s\n' '#!/bin/sh' "printf 'serial\\n'" "printf 'trace\\n' >&2" "exit $replay_rc" > "$source/replay-fixture.sh"
         printf '%s\n' 'import sys' 'print("SYNTHETIC_VERIFIER_CALLED")' "sys.exit($verify_rc)" > "$source/verify_init_witness.py"
@@ -2645,9 +2657,14 @@ SH
                 stat-empty-count) export STAT_INVALID_COUNT='' PATH="$lifecycle/stat-bin:$PATH";;
                 stat-multiple-count) export STAT_INVALID_COUNT=2 PATH="$lifecycle/stat-bin:$PATH";;
                 stat-malformed-count) export STAT_INVALID_COUNT=1x PATH="$lifecycle/stat-bin:$PATH";;
+                identity-malformed) export BAD_IDENTITY=not-an-inode PATH="$lifecycle/stat-bin:$PATH";;
+                identity-extra-colon) export BAD_IDENTITY=1:2:3 PATH="$lifecycle/stat-bin:$PATH";;
+                identity-empty-device) export BAD_IDENTITY=:2 PATH="$lifecycle/stat-bin:$PATH";;
+                identity-extra-newline) export BAD_IDENTITY=1:2 IDENTITY_FRAME=extra PATH="$lifecycle/stat-bin:$PATH";;
+                identity-missing-newline) export BAD_IDENTITY=1:2 IDENTITY_FRAME=missing PATH="$lifecycle/stat-bin:$PATH";;
                 mv-error) export PATH="$lifecycle/mv-bin:$PATH";;
                 mv-noop) export MANIFEST_MV_NOOP=1 PATH="$lifecycle/mv-bin:$PATH";;
-                mv-directory|mv-symlink|mv-hardlink|mv-replacement) export MANIFEST_MV_BAD_TYPE="${outcome#mv-}" PATH="$lifecycle/mv-bin:$PATH";;
+                mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation) export MANIFEST_MV_BAD_TYPE="${outcome#mv-}" PATH="$lifecycle/mv-bin:$PATH";;
                 cleanup-error) export CLEANUP_MARKER="$lifecycle/cleanup-marker" PATH="$lifecycle/rm-bin:$PATH";;
                 cleanup-noop) export CLEANUP_NOOP=1 CLEANUP_MARKER="$lifecycle/noop-marker" PATH="$lifecycle/rm-bin:$PATH";;
                 success-no-cleanup) export MANIFEST_CLEANUP_FORBIDDEN=1 PATH="$lifecycle/rm-bin:$PATH";;
@@ -2683,7 +2700,7 @@ SH
         case "$outcome" in
             # The injected mover itself created these foreign final entries.
             # Refuse them without treating them as our owned temporary file.
-            success|success-no-cleanup|mv-directory|mv-symlink|mv-hardlink|mv-replacement) ;;
+            success|success-no-cleanup|mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation) ;;
             *) require_absent "$result/RESULT-SHA256SUMS";;
         esac
         case "$outcome" in
@@ -2750,11 +2767,15 @@ SH
                     mktemp-directory) [ -d "$result/.RESULT-SHA256SUMS.abcd1234" ]; [ ! -L "$result/.RESULT-SHA256SUMS.abcd1234" ]; grep -Fxq 'Result manifest allocator did not return an empty regular file' "$lifecycle/stderr";;
                     mktemp-fifo) [ -p "$result/.RESULT-SHA256SUMS.abcd1234" ]; [ ! -L "$result/.RESULT-SHA256SUMS.abcd1234" ]; grep -Fxq 'Result manifest allocator did not return an empty regular file' "$lifecycle/stderr";;
                 esac;;
+            identity-*)
+                [ "$rc" -eq 1 ]
+                grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
+                grep -Fxq 'Result manifest identity unavailable' "$lifecycle/stderr";;
             mv-noop)
                 [ "$rc" -eq 1 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 grep -Fxq "Result manifest publication did not complete" "$lifecycle/stderr";;
-            mv-directory|mv-symlink|mv-hardlink|mv-replacement)
+            mv-directory|mv-symlink|mv-hardlink|mv-replacement|mv-mutation)
                 [ "$rc" -eq 1 ]
                 grep -Fxq SYNTHETIC_VERIFIER_CALLED "$lifecycle/stdout"
                 grep -Fxq 'Result manifest publication did not complete' "$lifecycle/stderr"
@@ -2774,6 +2795,10 @@ SH
                         [ ! "$result/RESULT-SHA256SUMS" -ef "$result/saved-manifest" ]
                         printf "foreign replacement\n" | cmp - "$result/RESULT-SHA256SUMS"
                         saved=saved-manifest;;
+                    mv-mutation)
+                        require_manifest_file "$result/RESULT-SHA256SUMS"
+                        printf "foreign mutation\n" | cmp - "$result/RESULT-SHA256SUMS"
+                        saved=saved-manifest;;
                 esac
                 (cd "$result"; require_manifest_file "$saved"; sha256sum build.log serial.log replay.log | cmp - "$saved");;
             mktemp-error|mv-error)
@@ -2787,7 +2812,7 @@ SH
         esac
     done
 )
-printf 'PASS: thirty-eight rejected synthetic replays (including twenty-nine manifest failures and two cleanup failures) and two successful controls\n'
+printf 'PASS: forty-four rejected synthetic replays (including thirty-five manifest failures and two cleanup failures) and two successful controls\n'
 
 # An ignored build error could otherwise be followed by a runnable replay and
 # matching evidence. Inherited ignore-errors, touch, question or dry-run modes must not publish success.
