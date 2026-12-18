@@ -206,7 +206,53 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* Reject a late one-byte status alias before writing any earlier payload.
+ * Repair the same pending chain and check every untouched guard byte. */
+static void check_late_status_alias_recovery(void) {
+    for (unsigned disk_alias = 0; disk_alias < 2; ++disk_alias) {
+        Fixture fixture;
+        setup(&fixture);
+        header(&fixture, 0, 1);
+        uint8_t image_before[sizeof fixture.image], used_before[sizeof fixture.used];
+        uint8_t a_before[sizeof fixture.data_a], b_before[sizeof fixture.data_b];
+        memcpy(image_before, fixture.image, sizeof image_before);
+        memcpy(used_before, fixture.used, sizeof used_before);
+        memcpy(a_before, fixture.data_a, sizeof a_before);
+        memcpy(b_before, fixture.data_b, sizeof b_before);
+        uint8_t *alias = disk_alias ? fixture.image + sizeof fixture.image - 1
+                                    : fixture.data_b + SECTOR - sizeof fixture.data_a - 1;
+        assert(skr_machine_map_ram(&fixture.machine, DISK_ALIAS, alias, 1,
+                                   SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        descriptor(&fixture, 2, DATA_A, sizeof fixture.data_a, WRITE | NEXT, 3);
+        descriptor(&fixture, 3, DATA_B, SECTOR - sizeof fixture.data_a, WRITE | NEXT, 4);
+        descriptor(&fixture, 4, DISK_ALIAS, 1, WRITE, 0);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+        assert(fixture.queue.completed == 0);
+        assert(!memcmp(image_before, fixture.image, sizeof image_before));
+        assert(!memcmp(used_before, fixture.used, sizeof used_before));
+        assert(!memcmp(a_before, fixture.data_a, sizeof a_before));
+        assert(!memcmp(b_before, fixture.data_b, sizeof b_before));
+
+        descriptor(&fixture, 4, DATA_B + sizeof fixture.data_b - 1, 1, WRITE, 0);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+        memcpy(a_before, image_before + SECTOR, sizeof a_before);
+        memcpy(b_before, image_before + SECTOR + sizeof a_before, SECTOR - sizeof a_before);
+        b_before[sizeof b_before - 1] = 0;
+        put(used_before + 2, 2, 1);
+        put(used_before + 4, 4, 0);
+        put(used_before + 8, 4, SECTOR + 1);
+        assert(!memcmp(a_before, fixture.data_a, sizeof a_before));
+        assert(!memcmp(b_before, fixture.data_b, sizeof b_before));
+        assert(!memcmp(used_before, fixture.used, sizeof used_before));
+        assert(!memcmp(image_before, fixture.image, sizeof image_before));
+        assert(fixture.queue.completed == 1);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(!memcmp(used_before, fixture.used, sizeof used_before));
+    }
+}
+
 int main(void) {
+    check_late_status_alias_recovery();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
