@@ -361,7 +361,51 @@ static void check_maximum_direct_chain(void) {
     assert(calls == 1 && !irq);
 }
 
+
+/* A later malformed chain must not erase an already published completion or
+ * advance past the faulty head. Reinitialization with an invalid layout is
+ * likewise side-effect free; the original queue can resume after repair. */
+static void check_pending_chain_recovery(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int irq = 1;
+    descriptor(&fixture, 0, UINT64_MAX, 0, 0, 0);
+    descriptor(&fixture, 2, UINT64_MAX, 0, NEXT, 3);
+    descriptor(&fixture, 3, USED_ADDRESS + 8, 1, WRITE, 0);
+    offer(&fixture, 0);
+    offer(&fixture, 2);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && fixture.queue.completed == 1);
+    uint8_t previous[sizeof fixture.used];
+    memcpy(previous, fixture.used, sizeof previous);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(calls == 1 && !irq && fixture.queue.completed == 1 &&
+           !memcmp(previous, fixture.used, sizeof previous));
+    SkrVirtioSplitLayout bad = fixture.queue.layout;
+    bad.used = INPUT_ADDRESS;
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, bad) ==
+           SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+    assert(fixture.queue.completed == 1 && fixture.queue.layout.used == USED_ADDRESS &&
+           !memcmp(previous, fixture.used, sizeof previous));
+    descriptor(&fixture, 2, UINT64_MAX, 0, 0, 0);
+    put(fixture.available, 2, 1);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && !irq && fixture.queue.completed == 2 &&
+           get(fixture.used + 2, 2) == 2 &&
+           !memcmp(previous + 4, fixture.used + 4, 8) &&
+           get(fixture.used + 12, 4) == 2 && get(fixture.used + 16, 4) == 0 &&
+           fixture.used[20] == 0x7d);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq);
+}
+
 int main(void) {
+    check_pending_chain_recovery();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
     check_layout();
