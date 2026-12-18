@@ -625,7 +625,57 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* A one-byte-short replacement ring must not reset an active queue. */
+static void check_init_short_ring_atomicity(void) {
+    const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
+    for (unsigned index = 0; index < 3; ++index) {
+        Fixture fixture;
+        setup(&fixture);
+        unsigned calls = 0;
+        int irq = 0;
+        descriptor(&fixture, 0, INPUT_ADDRESS, 0, 0, 0);
+        offer(&fixture, 0);
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && irq && fixture.queue.completed == 1);
+        offer(&fixture, 0);
+        uint8_t backing[SIZE * 16 + 2], before[sizeof backing];
+        uint8_t used_before[sizeof fixture.used], avail_before[sizeof fixture.available];
+        memset(backing, 0x93, sizeof backing);
+        memcpy(before, backing, sizeof backing);
+        memcpy(used_before, fixture.used, sizeof used_before);
+        memcpy(avail_before, fixture.available, sizeof avail_before);
+        assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, backing + 1,
+                                   sizes[index] - 1, permissions[index]) == SKR_MACHINE_OK);
+        SkrVirtioSplitLayout layout = fixture.queue.layout;
+        uint64_t *addresses[] = {&layout.descriptors, &layout.available, &layout.used};
+        *addresses[index] = ALIAS_ADDRESS;
+        assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) ==
+               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(fixture.queue.machine == &fixture.machine &&
+               fixture.queue.layout.descriptors == DESC_ADDRESS &&
+               fixture.queue.layout.available == AVAIL_ADDRESS &&
+               fixture.queue.layout.used == USED_ADDRESS &&
+               fixture.queue.layout.size == SIZE && fixture.queue.completed == 1);
+        assert(!memcmp(backing, before, sizeof backing));
+        assert(!memcmp(fixture.used, used_before, sizeof used_before));
+        assert(!memcmp(fixture.available, avail_before, sizeof avail_before));
+        assert(!fixture.mmio_calls && calls == 1);
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 2 && irq && fixture.queue.completed == 2);
+        assert(get(fixture.used + 2, 2) == 2 &&
+               !memcmp(fixture.used + 4, used_before + 4, 8));
+        assert(get(fixture.used + 12, 4) == 0 && get(fixture.used + 16, 4) == 0);
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 2 && !irq && !fixture.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_init_short_ring_atomicity();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
