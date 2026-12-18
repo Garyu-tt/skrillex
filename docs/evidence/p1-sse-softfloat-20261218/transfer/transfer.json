@@ -1,0 +1,8 @@
+{
+  "payload_bytes": 86887,
+  "payload_sha256": "52daf1581cec71d599c5065adacbee9a471aec60d448c78370b90f83e06ab4d9",
+  "driver_sha256": "ad858fcb73760aa7eca160d0dd30daf5921786d1300bea617bcad4be4e90dc59",
+  "payload_b64_bytes": 115852,
+  "review_harness_patch_sha256": "4fd50d47c9ccb2218ca34c613d168b2a6ea4372b62e7d40abf3ae289abbeba55",
+  "qualification_commit": "1de175cc1b78287f854e2f3017a6607983290463"
+}

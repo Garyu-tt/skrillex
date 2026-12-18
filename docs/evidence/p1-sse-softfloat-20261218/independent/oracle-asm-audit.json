@@ -1,0 +1,39 @@
+{
+  "status": "PASS",
+  "assembly_paths": 40,
+  "slots": {
+    "request": "rsp+0x0c (4 bytes)",
+    "saved": "rsp+0x18 (4 bytes)",
+    "after": "rsp+0x1c (4 bytes)",
+    "result": "rsp+0x20 (16 bytes)"
+  },
+  "instruction_counts": {
+    "addps": 2,
+    "subps": 2,
+    "mulps": 2,
+    "divps": 2,
+    "sqrtps": 2,
+    "addpd": 2,
+    "subpd": 2,
+    "mulpd": 2,
+    "divpd": 2,
+    "sqrtpd": 2,
+    "addss": 2,
+    "subss": 2,
+    "mulss": 2,
+    "divss": 2,
+    "sqrtss": 2,
+    "addsd": 2,
+    "subsd": 2,
+    "mulsd": 2,
+    "divsd": 2,
+    "sqrtsd": 2
+  },
+  "mxcsr_sequence_counts": {
+    "stmxcsr 0x18(%rsp)": 40,
+    "ldmxcsr 0xc(%rsp)": 40,
+    "stmxcsr 0x1c(%rsp)": 40,
+    "ldmxcsr 0x18(%rsp)": 40
+  },
+  "qualification": "Observed GCC 14.2.0 -O3 -fstrict-aliasing disassembly; source input consumed before result write; no overlap between saved/requested/result controls."
+}

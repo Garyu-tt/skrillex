@@ -1,0 +1,24 @@
+{
+  "schema": "sse-softfloat-wsl-driver-v1",
+  "argv": [
+    "/usr/bin/python3",
+    "-B",
+    "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualify_arm.py",
+    "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/source",
+    "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/baseline",
+    "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01"
+  ],
+  "exit_code": 0,
+  "elapsed_seconds": 128.65294148499925,
+  "donor_before": {
+    "head": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+    "tree": "a3a37993b2203f63f440b75341591e6fed73adf5",
+    "status": ""
+  },
+  "donor_after": {
+    "head": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+    "tree": "a3a37993b2203f63f440b75341591e6fed73adf5",
+    "status": ""
+  },
+  "physical_execution": false
+}

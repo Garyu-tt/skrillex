@@ -1,0 +1,56 @@
+[
+  {
+    "name": "compiler",
+    "argv": [
+      "cc",
+      "--version"
+    ],
+    "returncode": 0,
+    "seconds": 0.001496102999226423,
+    "stdout_sha256": "78fc11ae2c3ff7c235eb18ed90989d18f6cc864fb27027f839368cd0888deebc",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "o3-check",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/sse-softfloat-independent-review-01/build",
+      "CFLAGS=-O3 -g -fstrict-aliasing",
+      "CXXFLAGS=-O3 -g -fstrict-aliasing",
+      "check-x64-sse-softfloat"
+    ],
+    "returncode": 2,
+    "seconds": 17.55846866899992,
+    "stdout_sha256": "21e411c692c25a4e24042dcb1e306aeb7052d5f62c3819c60c3ca9eb5da005ef",
+    "stderr_sha256": "287ce64e3ca468ecec19eea49e6a849ac0a5f62cb964040e47f2a7188f5d0c79"
+  },
+  {
+    "name": "o3-check-final",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/sse-softfloat-independent-review-01/build",
+      "CFLAGS=-O3 -g -fstrict-aliasing",
+      "CXXFLAGS=-O3 -g -fstrict-aliasing",
+      "check-x64-sse-softfloat"
+    ],
+    "returncode": 0,
+    "seconds": 18.172826501999225,
+    "stdout_sha256": "9b345414339f6d6d0229dbc1edea5242254a2a5585f69bbc8490a6a805a87782",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "oracle-disassembly",
+    "argv": [
+      "objdump",
+      "-drwC",
+      "--disassemble=sf_hardware",
+      "/workspace/scratch/2c4a84bc3181/sse-softfloat-independent-review-01/build/x64-sse-softfloat"
+    ],
+    "returncode": 0,
+    "seconds": 0.0034349119996477384,
+    "stdout_sha256": "5b065f4e619130b1cc54bd41ae7d393e424263e3613eee28fa5dc1c996fe1c09",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

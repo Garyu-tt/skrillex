@@ -1,0 +1,40 @@
+tests/x64_sse_softfloat_regression.c: In function ‘sf_address_forms’:
+tests/x64_sse_softfloat_regression.c:168:9: error: this ‘if’ clause does not guard... [-Werror=misleading-indentation]
+  168 |         if(a32)code[n++]=0x67;if(seg)code[n++]=seg==1?0x64:0x65;
+      |         ^~
+tests/x64_sse_softfloat_regression.c:168:31: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  168 |         if(a32)code[n++]=0x67;if(seg)code[n++]=seg==1?0x64:0x65;
+      |                               ^~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_faults’:
+tests/x64_sse_softfloat_regression.c:196:13: error: this ‘if’ clause does not guard... [-Werror=misleading-indentation]
+  196 |             if(controls&1)f.paging.cr0_extra_flags|=SKR_X64_CR0_EM;if(controls&2)f.paging.cr0_extra_flags|=SKR_X64_CR0_TS;if(controls&4)f.paging.cr4&=~SKR_X64_CR4_OSFXSR;
+      |             ^~
+tests/x64_sse_softfloat_regression.c:196:68: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  196 |             if(controls&1)f.paging.cr0_extra_flags|=SKR_X64_CR0_EM;if(controls&2)f.paging.cr0_extra_flags|=SKR_X64_CR0_TS;if(controls&4)f.paging.cr4&=~SKR_X64_CR4_OSFXSR;
+      |                                                                    ^~
+tests/x64_sse_softfloat_regression.c:208:13: error: this ‘if’ clause does not guard... [-Werror=misleading-indentation]
+  208 |             if(failure==0)pte(&f,DATA_VA+PAGE,0);if(failure==1)pte(&f,DATA_VA+PAGE,(DATA_PA+PAGE)|PTE_P|PTE_NX);if(failure==2)pte(&f,DATA_VA+PAGE,MMIO_PA|PTE_P|PTE_U|PTE_NX);if(failure==3)s.registers[10]=UINT64_C(0x0000800000000000);
+      |             ^~
+tests/x64_sse_softfloat_regression.c:208:50: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  208 |             if(failure==0)pte(&f,DATA_VA+PAGE,0);if(failure==1)pte(&f,DATA_VA+PAGE,(DATA_PA+PAGE)|PTE_P|PTE_NX);if(failure==2)pte(&f,DATA_VA+PAGE,MMIO_PA|PTE_P|PTE_U|PTE_NX);if(failure==3)s.registers[10]=UINT64_C(0x0000800000000000);
+      |                                                  ^~
+tests/x64_sse_softfloat_regression.c:219:13: error: this ‘if’ clause does not guard... [-Werror=misleading-indentation]
+  219 |             if(format<2||absent)assert(!(leaf(&f,DATA_VA)&(PTE_A|PTE_D))&&!(leaf(&f,DATA_VA+PAGE)&(PTE_A|PTE_D)));++sf_calls;
+      |             ^~
+tests/x64_sse_softfloat_regression.c:219:115: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘if’
+  219 |             if(format<2||absent)assert(!(leaf(&f,DATA_VA)&(PTE_A|PTE_D))&&!(leaf(&f,DATA_VA+PAGE)&(PTE_A|PTE_D)));++sf_calls;
+      |                                                                                                                   ^~
+In file included from tests/x64_sse_softfloat_regression.c:6:
+tests/../source/linux_direct_sha256.h: At top level:
+tests/../source/linux_direct_sha256.h:105:13: error: ‘sha256’ defined but not used [-Werror=unused-function]
+  105 | static void sha256(const uint8_t *bytes, size_t size, uint32_t output[8]) {
+      |             ^~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_native_faults’:
+tests/x64_sse_softfloat_regression.c:254:18: error: variable ‘format’ might be clobbered by ‘longjmp’ or ‘vfork’ [-Werror=clobbered]
+  254 |     for(unsigned format=0;format<4;++format)for(unsigned op=0;op<5;++op){
+      |                  ^~~~~~
+tests/x64_sse_softfloat_regression.c:254:58: error: variable ‘op’ might be clobbered by ‘longjmp’ or ‘vfork’ [-Werror=clobbered]
+  254 |     for(unsigned format=0;format<4;++format)for(unsigned op=0;op<5;++op){
+      |                                                          ^~
+cc1: all warnings being treated as errors
+make: *** [tools/build/x86_sse_softfloat.mk:7: /workspace/scratch/2c4a84bc3181/sse-build/x64-sse-softfloat] Error 1

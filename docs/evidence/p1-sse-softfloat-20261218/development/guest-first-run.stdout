@@ -1,0 +1,2 @@
+Native AMD64 operand boundary: 20 #GP/#PF and 20 exact-end reads PASS
+{"mode":"reference","matrix_cases":20480,"total_cases":31873,"corpus_sha256":"7f2c6d44b4a39dfc422668fd6d3a5034223ffd7cce45df6cc8c84fb220b2230e","status":"PASS"}

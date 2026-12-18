@@ -1,0 +1,122 @@
+In function ‘sf_put’,
+    inlined from ‘sf_values’ at tests/x64_sse_softfloat_regression.c:52:9,
+    inlined from ‘sf_one.constprop’ at tests/x64_sse_softfloat_regression.c:142:79:
+tests/x64_sse_softfloat_regression.c:40:42: error: writing 1 byte into a region of size 0 [-Werror=stringop-overflow=]
+   40 |     for(unsigned i=0;i<width;++i)bytes[i]=(uint8_t)(value>>(8u*i));
+      |                                  ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_one.constprop’:
+tests/x64_sse_softfloat_regression.c:142:13: note: at offset 16 into destination object ‘source’ of size 16
+  142 |     uint8_t source[16];sf_values(s.fx.xmm[dst],sf_width(format),sample,&seed);sf_values(source,sf_width(format),sample*7+1,&seed);
+      |             ^~~~~~
+In function ‘sf_put’,
+    inlined from ‘sf_values’ at tests/x64_sse_softfloat_regression.c:52:9,
+    inlined from ‘sf_one.constprop’ at tests/x64_sse_softfloat_regression.c:142:79:
+tests/x64_sse_softfloat_regression.c:40:42: error: writing 1 byte into a region of size 0 [-Werror=stringop-overflow=]
+   40 |     for(unsigned i=0;i<width;++i)bytes[i]=(uint8_t)(value>>(8u*i));
+      |                                  ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_one.constprop’:
+tests/x64_sse_softfloat_regression.c:142:13: note: at offset 24 into destination object ‘source’ of size 16
+  142 |     uint8_t source[16];sf_values(s.fx.xmm[dst],sf_width(format),sample,&seed);sf_values(source,sf_width(format),sample*7+1,&seed);
+      |             ^~~~~~
+In function ‘sf_put’,
+    inlined from ‘sf_values’ at tests/x64_sse_softfloat_regression.c:52:9,
+    inlined from ‘sf_one.constprop’ at tests/x64_sse_softfloat_regression.c:142:79:
+tests/x64_sse_softfloat_regression.c:40:42: error: writing 1 byte into a region of size 0 [-Werror=stringop-overflow=]
+   40 |     for(unsigned i=0;i<width;++i)bytes[i]=(uint8_t)(value>>(8u*i));
+      |                                  ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_one.constprop’:
+tests/x64_sse_softfloat_regression.c:142:13: note: at offset 16 into destination object ‘source’ of size 16
+  142 |     uint8_t source[16];sf_values(s.fx.xmm[dst],sf_width(format),sample,&seed);sf_values(source,sf_width(format),sample*7+1,&seed);
+      |             ^~~~~~
+In function ‘sf_put’,
+    inlined from ‘sf_values’ at tests/x64_sse_softfloat_regression.c:52:9,
+    inlined from ‘sf_one.constprop’ at tests/x64_sse_softfloat_regression.c:142:79:
+tests/x64_sse_softfloat_regression.c:40:42: error: writing 1 byte into a region of size 0 [-Werror=stringop-overflow=]
+   40 |     for(unsigned i=0;i<width;++i)bytes[i]=(uint8_t)(value>>(8u*i));
+      |                                  ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_one.constprop’:
+tests/x64_sse_softfloat_regression.c:142:13: note: at offset [17, 29] into destination object ‘source’ of size 16
+  142 |     uint8_t source[16];sf_values(s.fx.xmm[dst],sf_width(format),sample,&seed);sf_values(source,sf_width(format),sample*7+1,&seed);
+      |             ^~~~~~
+In function ‘sf_put’,
+    inlined from ‘sf_values’ at tests/x64_sse_softfloat_regression.c:52:9,
+    inlined from ‘sf_one.constprop’ at tests/x64_sse_softfloat_regression.c:142:79:
+tests/x64_sse_softfloat_regression.c:40:42: error: writing 1 byte into a region of size 0 [-Werror=stringop-overflow=]
+   40 |     for(unsigned i=0;i<width;++i)bytes[i]=(uint8_t)(value>>(8u*i));
+      |                                  ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_one.constprop’:
+tests/x64_sse_softfloat_regression.c:142:13: note: at offset [18, 30] into destination object ‘source’ of size 16
+  142 |     uint8_t source[16];sf_values(s.fx.xmm[dst],sf_width(format),sample,&seed);sf_values(source,sf_width(format),sample*7+1,&seed);
+      |             ^~~~~~
+In function ‘sf_put’,
+    inlined from ‘sf_values’ at tests/x64_sse_softfloat_regression.c:52:9,
+    inlined from ‘sf_one.constprop’ at tests/x64_sse_softfloat_regression.c:142:79:
+tests/x64_sse_softfloat_regression.c:40:42: error: writing 1 byte into a region of size 0 [-Werror=stringop-overflow=]
+   40 |     for(unsigned i=0;i<width;++i)bytes[i]=(uint8_t)(value>>(8u*i));
+      |                                  ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_one.constprop’:
+tests/x64_sse_softfloat_regression.c:142:13: note: at offset [19, 31] into destination object ‘source’ of size 16
+  142 |     uint8_t source[16];sf_values(s.fx.xmm[dst],sf_width(format),sample,&seed);sf_values(source,sf_width(format),sample*7+1,&seed);
+      |             ^~~~~~
+In function ‘sf_put’,
+    inlined from ‘sf_values’ at tests/x64_sse_softfloat_regression.c:52:9,
+    inlined from ‘sf_one’ at tests/x64_sse_softfloat_regression.c:142:79:
+tests/x64_sse_softfloat_regression.c:40:42: error: writing 1 byte into a region of size 0 [-Werror=stringop-overflow=]
+   40 |     for(unsigned i=0;i<width;++i)bytes[i]=(uint8_t)(value>>(8u*i));
+      |                                  ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_one’:
+tests/x64_sse_softfloat_regression.c:142:13: note: at offset 16 into destination object ‘source’ of size 16
+  142 |     uint8_t source[16];sf_values(s.fx.xmm[dst],sf_width(format),sample,&seed);sf_values(source,sf_width(format),sample*7+1,&seed);
+      |             ^~~~~~
+In function ‘sf_put’,
+    inlined from ‘sf_values’ at tests/x64_sse_softfloat_regression.c:52:9,
+    inlined from ‘sf_one’ at tests/x64_sse_softfloat_regression.c:142:79:
+tests/x64_sse_softfloat_regression.c:40:42: error: writing 1 byte into a region of size 0 [-Werror=stringop-overflow=]
+   40 |     for(unsigned i=0;i<width;++i)bytes[i]=(uint8_t)(value>>(8u*i));
+      |                                  ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_one’:
+tests/x64_sse_softfloat_regression.c:142:13: note: at offset 24 into destination object ‘source’ of size 16
+  142 |     uint8_t source[16];sf_values(s.fx.xmm[dst],sf_width(format),sample,&seed);sf_values(source,sf_width(format),sample*7+1,&seed);
+      |             ^~~~~~
+In function ‘sf_put’,
+    inlined from ‘sf_values’ at tests/x64_sse_softfloat_regression.c:52:9,
+    inlined from ‘sf_one’ at tests/x64_sse_softfloat_regression.c:142:79:
+tests/x64_sse_softfloat_regression.c:40:42: error: writing 1 byte into a region of size 0 [-Werror=stringop-overflow=]
+   40 |     for(unsigned i=0;i<width;++i)bytes[i]=(uint8_t)(value>>(8u*i));
+      |                                  ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_one’:
+tests/x64_sse_softfloat_regression.c:142:13: note: at offset 16 into destination object ‘source’ of size 16
+  142 |     uint8_t source[16];sf_values(s.fx.xmm[dst],sf_width(format),sample,&seed);sf_values(source,sf_width(format),sample*7+1,&seed);
+      |             ^~~~~~
+In function ‘sf_put’,
+    inlined from ‘sf_values’ at tests/x64_sse_softfloat_regression.c:52:9,
+    inlined from ‘sf_one’ at tests/x64_sse_softfloat_regression.c:142:79:
+tests/x64_sse_softfloat_regression.c:40:42: error: writing 1 byte into a region of size 0 [-Werror=stringop-overflow=]
+   40 |     for(unsigned i=0;i<width;++i)bytes[i]=(uint8_t)(value>>(8u*i));
+      |                                  ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_one’:
+tests/x64_sse_softfloat_regression.c:142:13: note: at offset [17, 29] into destination object ‘source’ of size 16
+  142 |     uint8_t source[16];sf_values(s.fx.xmm[dst],sf_width(format),sample,&seed);sf_values(source,sf_width(format),sample*7+1,&seed);
+      |             ^~~~~~
+In function ‘sf_put’,
+    inlined from ‘sf_values’ at tests/x64_sse_softfloat_regression.c:52:9,
+    inlined from ‘sf_one’ at tests/x64_sse_softfloat_regression.c:142:79:
+tests/x64_sse_softfloat_regression.c:40:42: error: writing 1 byte into a region of size 0 [-Werror=stringop-overflow=]
+   40 |     for(unsigned i=0;i<width;++i)bytes[i]=(uint8_t)(value>>(8u*i));
+      |                                  ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_one’:
+tests/x64_sse_softfloat_regression.c:142:13: note: at offset [18, 30] into destination object ‘source’ of size 16
+  142 |     uint8_t source[16];sf_values(s.fx.xmm[dst],sf_width(format),sample,&seed);sf_values(source,sf_width(format),sample*7+1,&seed);
+      |             ^~~~~~
+In function ‘sf_put’,
+    inlined from ‘sf_values’ at tests/x64_sse_softfloat_regression.c:52:9,
+    inlined from ‘sf_one’ at tests/x64_sse_softfloat_regression.c:142:79:
+tests/x64_sse_softfloat_regression.c:40:42: error: writing 1 byte into a region of size 0 [-Werror=stringop-overflow=]
+   40 |     for(unsigned i=0;i<width;++i)bytes[i]=(uint8_t)(value>>(8u*i));
+      |                                  ~~~~~~~~^~~~~~~~~~~~~~~~~~~~~~~~~
+tests/x64_sse_softfloat_regression.c: In function ‘sf_one’:
+tests/x64_sse_softfloat_regression.c:142:13: note: at offset [19, 31] into destination object ‘source’ of size 16
+  142 |     uint8_t source[16];sf_values(s.fx.xmm[dst],sf_width(format),sample,&seed);sf_values(source,sf_width(format),sample*7+1,&seed);
+      |             ^~~~~~
+cc1: all warnings being treated as errors
+make: *** [tools/build/x86_sse_softfloat.mk:7: /workspace/scratch/2c4a84bc3181/sse-softfloat-independent-review-01/build/x64-sse-softfloat] Error 1
