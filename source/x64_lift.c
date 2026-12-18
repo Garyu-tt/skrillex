@@ -1224,9 +1224,22 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             decoded.operation = USIR_OP_ISUB;
             goto complete;
         }
-        if (opcode == 0xf7 && group == 2 && !to_memory && !operand16) {
-            decoded.kind = X64_ALU_IMMEDIATE;
-            decoded.destination = (modrm & 7u) | rm_extension;
+        if (opcode == 0xf7 && group == 2 && !operand16) {
+            if (to_memory) {
+                if (!decode_memory_address(code, size, &position, modrm, rex,
+                                           instruction_pc, 0, &decoded.memory_access))
+                    return DECODE_INCOMPLETE;
+                decoded.kind = X64_MEMORY;
+                decoded.memory_access.width = (uint8_t)(decoded.width / 8);
+                decoded.memory_access.segment = (uint8_t)segment;
+                decoded.memory_access.is_store = 1;
+                decoded.memory_access.is_read_modify_write = 1;
+                decoded.memory_access.is_ram_only = 1;
+                decoded.alu_uses_immediate = 1;
+            } else {
+                decoded.kind = X64_ALU_IMMEDIATE;
+                decoded.destination = (modrm & 7u) | rm_extension;
+            }
             decoded.operation = USIR_OP_IXOR;
             decoded.immediate = UINT64_MAX;
             decoded.integer_flags = X64_FLAGS_UNCHANGED;
