@@ -1,0 +1,34 @@
+{
+  "source_commit": "0dbfcf2f0c9475414dfc48cfeec2b74e3ca37b65",
+  "instruction": "MOVAPS xmm3,xmm0 register form",
+  "guest_rip": "0x7f572d105eee",
+  "guest_bytes": "0f28d8f30f7e40084883c008660f73",
+  "retired": 414068191,
+  "calls": 89561,
+  "elf": "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3",
+  "elf_bytes": 4997904,
+  "elf_sha256": "562391bace1db9f892b4c99fbba2d682b0035eb0374fe7e90e073c7189297c19",
+  "file_offset": 642798,
+  "elf_vaddr": 642798,
+  "inferred_aslr_base": "0x7f572d069000",
+  "rx_segment": {
+    "type": 1,
+    "flags": 5,
+    "offset": 331776,
+    "vaddr": 331776,
+    "paddr": 331776,
+    "filesz": 2949518,
+    "memsz": 2949518,
+    "align": 4096
+  },
+  "neighbor_bytes": "8d45f883f809740b31d2498914c448ffc0ebf0f30f7e04244c89e0488d5424400f28d8f30f7e40084883c008660f73d3090f28e0660f73f4370f28cc0f56cb660fd648f84839c275d7660f73d009b9090000004c89e24889ee660fd644244048",
+  "qualification": "Actual MOVAPS register stop after XORPS fix. Adjacent ORPS bytes are static inspection only, not an observed subsequent stop. Original ELF is unmodified.",
+  "disassembly_command": [
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "-d",
+    "-Mintel",
+    "--start-address=0x9cea0",
+    "--stop-address=0x9cf70",
+    "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3"
+  ]
+}

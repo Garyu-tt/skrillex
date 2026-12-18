@@ -1,0 +1,32 @@
+
+Elf file type is DYN (Shared object file)
+Entry point 0x0
+There are 11 program headers, starting at offset 64
+
+Program Headers:
+  Type           Offset   VirtAddr           PhysAddr           FileSiz  MemSiz   Flg Align
+  LOAD           0x000000 0x0000000000000000 0x0000000000000000 0x050058 0x050058 R   0x1000
+  LOAD           0x051000 0x0000000000051000 0x0000000000051000 0x2d018e 0x2d018e R E 0x1000
+  LOAD           0x322000 0x0000000000322000 0x0000000000322000 0x125714 0x125714 R   0x1000
+  LOAD           0x447d30 0x0000000000448d30 0x0000000000448d30 0x07be88 0x07f078 RW  0x1000
+  DYNAMIC        0x4c08c0 0x00000000004c18c0 0x00000000004c18c0 0x0001f0 0x0001f0 RW  0x8
+  NOTE           0x0002a8 0x00000000000002a8 0x00000000000002a8 0x000030 0x000030 R   0x8
+  NOTE           0x0002d8 0x00000000000002d8 0x00000000000002d8 0x000024 0x000024 R   0x4
+  GNU_PROPERTY   0x0002a8 0x00000000000002a8 0x00000000000002a8 0x000030 0x000030 R   0x8
+  GNU_EH_FRAME   0x3b34dc 0x00000000003b34dc 0x00000000003b34dc 0x01a37c 0x01a37c R   0x4
+  GNU_STACK      0x000000 0x0000000000000000 0x0000000000000000 0x000000 0x000000 RW  0x10
+  GNU_RELRO      0x447d30 0x0000000000448d30 0x0000000000448d30 0x0792d0 0x0792d0 R   0x1
+
+ Section to Segment mapping:
+  Segment Sections...
+   00     .note.gnu.property .note.gnu.build-id .gnu.hash .dynsym .dynstr .gnu.version .gnu.version_d .rela.dyn .relr.dyn 
+   01     .init .text .fini 
+   02     .rodata .eh_frame_hdr .eh_frame 
+   03     .init_array .fini_array .data.rel.ro .dynamic .got .data .bss 
+   04     .dynamic 
+   05     .note.gnu.property 
+   06     .note.gnu.build-id 
+   07     .note.gnu.property 
+   08     .eh_frame_hdr 
+   09     
+   10     .init_array .fini_array .data.rel.ro .dynamic .got 

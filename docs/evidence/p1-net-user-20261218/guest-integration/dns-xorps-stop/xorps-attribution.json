@@ -1,0 +1,37 @@
+{
+  "captured_utc": "2026-12-18T05:30:15.591256+00:00",
+  "guest_rip": "00007fc82c50b16f",
+  "guest_bytes": "0f57c048895424084d89cc488d7d34",
+  "file": "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3",
+  "bytes": 4997904,
+  "sha256": "562391bace1db9f892b4c99fbba2d682b0035eb0374fe7e90e073c7189297c19",
+  "file_offset": "0x31216f",
+  "match_count": 1,
+  "disassembly": {
+    "xorps-libcrypto-segments": {
+      "argv": [
+        "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/readelf",
+        "-lW",
+        "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "d37aba0045c831588de8d9c188184d0357079dcf0b53e4cf3c5f171a5aa1d9c4",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "xorps-libcrypto-disassembly": {
+      "argv": [
+        "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+        "-d",
+        "--start-address=0x312120",
+        "--stop-address=0x3121f0",
+        "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3"
+      ],
+      "exit_code": 0,
+      "stdout_sha256": "cce2619dcac9dd647f5f012660c6c138b84c694c963a32db656b13dac411f5de",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  },
+  "elf_virtual_address": "0x31216f",
+  "inferred_load_base": "0x7fc82c1f9000",
+  "symbol_name": "No exact symbol asserted; stripped ELF disassembly uses nearest exported symbol"
+}

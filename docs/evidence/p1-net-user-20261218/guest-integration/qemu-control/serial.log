@@ -1,0 +1,209 @@
+Linux version 6.12.117-skrillex-p1 (exoboot@p1) (gcc (Debian 14.2.0-19) 14.2.0, GNU ld (GNU Binutils for Debian) 2.44) #1 Thu Jan 1 00:00:00 UTC 1970
+Command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init nolapic noapic acpi=off hpet=disable virtio_mmio.device=512@0xfeb00e00:12
+BIOS-provided physical RAM map:
+BIOS-e820: [mem 0x0000000000000000-0x000000000009fbff] usable
+BIOS-e820: [mem 0x000000000009fc00-0x000000000009ffff] reserved
+BIOS-e820: [mem 0x00000000000f0000-0x00000000000fffff] reserved
+BIOS-e820: [mem 0x0000000000100000-0x000000005fffffff] usable
+BIOS-e820: [mem 0x00000000fffc0000-0x00000000ffffffff] reserved
+printk: legacy bootconsole [earlyser0] enabled
+NX (Execute Disable) protection: active
+APIC: Static calls initialized
+tsc: Fast TSC calibration using PIT
+tsc: Detected 2000.012 MHz processor
+last_pfn = 0x60000 max_arch_pfn = 0x400000000
+x86/PAT: PAT support disabled because CONFIG_X86_PAT is disabled in the kernel.
+x86/PAT: Configuration [0-7]: WB  WT  UC- UC  WB  WT  UC- UC  
+found SMP MP-table at [mem 0x000f43b0-0x000f43bf]
+RAMDISK: [mem 0x5fc57000-0x5fffffff]
+Intel MultiProcessor Specification v1.4
+MPTABLE: OEM ID: BOCHSCPU
+MPTABLE: Product ID: 0.1         
+MPTABLE: APIC at: 0xFEE00000
+Zone ranges:
+  DMA32    [mem 0x0000000000001000-0x000000005fffffff]
+  Normal   empty
+Movable zone start for each node
+Early memory node ranges
+  node   0: [mem 0x0000000000001000-0x000000000009efff]
+  node   0: [mem 0x0000000000100000-0x000000005fffffff]
+Initmem setup node 0 [mem 0x0000000000001000-0x000000005fffffff]
+On node 0, zone DMA32: 1 pages in unavailable ranges
+On node 0, zone DMA32: 97 pages in unavailable ranges
+Intel MultiProcessor Specification v1.4
+MPTABLE: OEM ID: BOCHSCPU
+MPTABLE: Product ID: 0.1         
+MPTABLE: APIC at: 0xFEE00000
+Processor #0 (Bootup-CPU)
+IOAPIC[0]: apic_id 0, version 32, address 0xfec00000, GSI 0-23
+Processors: 1
+CPU topo: Max. logical packages:   1
+CPU topo: Max. logical dies:       1
+CPU topo: Max. dies per package:   1
+CPU topo: Max. threads per core:   1
+CPU topo: Num. cores per package:     1
+CPU topo: Num. threads per package:   1
+CPU topo: Allowing 1 present CPUs plus 0 hotplug CPUs
+[mem 0x60000000-0xfffbffff] available for PCI devices
+clocksource: refined-jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604462750000 ns
+Kernel command line: console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init nolapic noapic acpi=off hpet=disable virtio_mmio.device=512@0xfeb00e00:12
+Unknown kernel command line parameters "maxcpus=1 acpi=off", will be passed to user space.
+Dentry cache hash table entries: 262144 (order: 9, 2097152 bytes, linear)
+Inode-cache hash table entries: 131072 (order: 8, 1048576 bytes, linear)
+Built 1 zonelists, mobility grouping on.  Total pages: 393118
+mem auto-init: stack:all(zero), heap alloc:off, heap free:off
+SLUB: HWalign=64, Order=0-1, MinObjects=0, CPUs=1, Nodes=1
+NR_IRQS: 4352, nr_irqs: 48, preallocated irqs: 16
+clocksource: jiffies: mask: 0xffffffff max_cycles: 0xffffffff, max_idle_ns: 19112604462750000 ns
+printk: legacy console [ttyS0] enabled
+printk: legacy console [ttyS0] enabled
+printk: legacy bootconsole [earlyser0] disabled
+printk: legacy bootconsole [earlyser0] disabled
+APIC disabled via kernel command line
+APIC: Keep in PIC mode(8259)
+clocksource: tsc-early: mask: 0xffffffffffffffff max_cycles: 0x1cd43976ed6, max_idle_ns: 440795242551 ns
+Calibrating delay loop (skipped), value calculated using timer frequency.. 4000.02 BogoMIPS (lpj=20000120)
+Last level iTLB entries: 4KB 512, 2MB 255, 4MB 127
+Last level dTLB entries: 4KB 512, 2MB 255, 4MB 127, 1GB 0
+CPU: AMD QEMU Virtual CPU version 2.5+ (family: 0xf, model: 0x6b, stepping: 0x1)
+x86/fpu: x87 FPU will use FXSAVE
+pid_max: default: 32768 minimum: 301
+Mount-cache hash table entries: 4096 (order: 3, 32768 bytes, linear)
+Mountpoint-cache hash table entries: 4096 (order: 3, 32768 bytes, linear)
+Performance Events: 
+no APIC, boot with the "lapic" boot parameter to force-enable it.
+no hardware sampling interrupt available.
+PMU not available due to virtualization, using software events only.
+signal: max sigframe size: 1040
+Memory: 1528776K/1572472K available (6144K kernel code, 815K rwdata, 540K rodata, 528K init, 700K bss, 42364K reserved, 0K cma-reserved)
+devtmpfs: initialized
+futex hash table entries: 256 (order: 1, 6144 bytes, linear)
+NET: Registered PF_NETLINK/PF_ROUTE protocol family
+clocksource: Switched to clocksource tsc-early
+NET: Registered PF_INET protocol family
+IP idents hash table entries: 32768 (order: 6, 262144 bytes, linear)
+tcp_listen_portaddr_hash hash table entries: 1024 (order: 1, 8192 bytes, linear)
+Table-perturb hash table entries: 65536 (order: 6, 262144 bytes, linear)
+TCP established hash table entries: 16384 (order: 5, 131072 bytes, linear)
+TCP bind hash table entries: 16384 (order: 6, 262144 bytes, linear)
+TCP: Hash tables configured (established 16384 bind 16384)
+UDP hash table entries: 1024 (order: 3, 32768 bytes, linear)
+UDP-Lite hash table entries: 1024 (order: 3, 32768 bytes, linear)
+NET: Registered PF_UNIX/PF_LOCAL protocol family
+virtio-mmio: Registering device virtio-mmio.0 at 0xfeb00e00-0xfeb00fff, IRQ 12.
+platform rtc_cmos: registered platform RTC device (no PNP device found)
+Unpacking initramfs...
+workingset: timestamp_bits=62 max_order=19 bucket_order=0
+io scheduler mq-deadline registered
+io scheduler kyber registered
+Serial: 8250/16550 driver, 1 ports, IRQ sharing disabled
+serial8250: ttyS0 at I/O 0x3f8 (irq = 4, base_baud = 115200) is a 16550A
+NET: Registered PF_INET6 protocol family
+Segment Routing with IPv6
+In-situ OAM (IOAM) with IPv6
+sit: IPv6, IPv4 and MPLS over IPv4 tunneling driver
+NET: Registered PF_PACKET protocol family
+sched_clock: Marking stable (855842917, 9354513)->(862289172, 2908258)
+Freeing initrd memory: 3748K
+Freeing unused kernel image (initmem) memory: 528K
+Write protecting the kernel read-only data: 8192k
+Freeing unused kernel image (rodata/data gap) memory: 1508K
+Run /init as init process
+clocksource: tsc: mask: 0xffffffffffffffff max_cycles: 0x1cd43976ed6, max_idle_ns: 440795242551 ns
+clocksource: Switched to clocksource tsc
+P1:ALPINE devtmpfs-mounted
+P1:ALPINE begin unmodified distribution userspace
+P1:ALPINE release-begin
+3.25.1
+P1:ALPINE release-exit=0
+P1:ALPINE uname-begin
+x86_64
+P1:ALPINE uname-exit=0
+P1:ALPINE apk-version-begin
+apk-tools 3.0.12-r0, compiled for x86_64.
+P1:ALPINE apk-version-exit=0
+P1:ALPINE installed-packages-begin
+WARNING: opening from cache https://cdn.alpinelinux.org/v3.25/main/x86_64/APKINDEX.tar.gz: No such file or directory
+WARNING: opening from cache https://cdn.alpinelinux.org/v3.25/community/x86_64/APKINDEX.tar.gz: No such file or directory
+alpine-baselayout
+alpine-baselayout-data
+alpine-keys
+alpine-release
+apk-tools
+busybox
+busybox-binsh
+ca-certificates-bundle
+libapk
+libcrypto3
+libssl3
+musl
+musl-utils
+scanelf
+ssl_client
+zlib
+P1:ALPINE installed-packages-exit=0
+P1:ALPINE local-userspace PASS
+P1NET-BEGIN:052a81192a30cbed09a439a9ffb2c2a1
+02:53:4b:52:00:02
+P1NET-UTC:2026-12-18T05:06:42Z
+udhcpc: started, v1.38.0
+udhcpc: broadcasting discover
+udhcpc: broadcasting select for 10.0.2.15, server 10.0.2.2
+udhcpc: lease of 10.0.2.15 obtained from 10.0.2.2, lease time 86400
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc pfifo_fast state UP qlen 1000
+    inet 10.0.2.15/24 scope global eth0
+       valid_lft forever preferred_lft forever
+default via 10.0.2.2 dev eth0  metric 202 
+10.0.2.0/24 dev eth0 scope link  src 10.0.2.15 
+nameserver 10.0.2.3
+P1NET-DHCP:052a81192a30cbed09a439a9ffb2c2a1
+Server:		10.0.2.3
+Address:	10.0.2.3:53
+
+Non-authoritative answer:
+cdn.alpinelinux.org	canonical name = dualstack.j.sni.global.fastly.net
+Name:	dualstack.j.sni.global.fastly.net
+Address: 151.101.194.132
+Name:	dualstack.j.sni.global.fastly.net
+Address: 151.101.2.132
+Name:	dualstack.j.sni.global.fastly.net
+Address: 151.101.66.132
+Name:	dualstack.j.sni.global.fastly.net
+Address: 151.101.130.132
+
+Non-authoritative answer:
+cdn.alpinelinux.org	canonical name = dualstack.j.sni.global.fastly.net
+Name:	dualstack.j.sni.global.fastly.net
+Address: 2a04:4e42:400::644
+Name:	dualstack.j.sni.global.fastly.net
+Address: 2a04:4e42:200::644
+Name:	dualstack.j.sni.global.fastly.net
+Address: 2a04:4e42:600::644
+Name:	dualstack.j.sni.global.fastly.net
+Address: 2a04:4e42::644
+
+P1NET-DNS:052a81192a30cbed09a439a9ffb2c2a1
+https://cdn.alpinelinux.org/v3.25/main
+https://cdn.alpinelinux.org/v3.25/community
+7[fetch https://cdn.alpinelinux.org/v3.25/mai...]random: crng init done
+8[0K7[fetch https://cdn.alpinelinux.org/v3.25/com...]clocksource: timekeeping watchdog on CPU0: Marking clocksource 'tsc' as unstable because the skew is too large:
+clocksource:                       'refined-jiffies' wd_nsec: 500000000 wd_now: ffff8d5c wd_last: ffff8d2a mask: ffffffff
+clocksource:                       'tsc' cs_nsec: 539969133 cs_now: 35ae5e9f3 cs_last: 31a8743f4 mask: ffffffffffffffff
+clocksource:                       Clocksource 'tsc' skewed 39969133 ns (39 ms) over watchdog 'refined-jiffies' interval of 500000000 ns (500 ms)
+clocksource:                       'tsc' is current clocksource.
+tsc: Marking TSC unstable due to clocksource watchdog
+TSC found unstable after boot, most likely due to broken BIOS. Use 'tsc=unstable'.
+sched_clock: Marking unstable (6855808108, 9483315)<-(6862421145, 2908258)
+clocksource: Not enough CPUs to check clocksource 'tsc'.
+clocksource: Switched to clocksource refined-jiffies
+8[0Kv3.25.1-46-g71f5f0447dd [https://cdn.alpinelinux.org/v3.25/main]
+v3.25.1-46-g71f5f0447dd [https://cdn.alpinelinux.org/v3.25/community]
+OK: 28647 distinct packages available
+P1NET-HTTPS-INDEX:052a81192a30cbed09a439a9ffb2c2a1
+Downloading ca-certificates-20261020-r0
+7  0%                                             8[0K7 66% #############################               8[0K7100% ############################################8[0K5702c1776910ecdb12917c0d5f77427714ee52e7cea10a1c9471ba334958ad03  /run/p1-packages/ca-certificates-20261020-r0.apk
+P1NET-PACKAGE:052a81192a30cbed09a439a9ffb2c2a1
+P1NET-END:052a81192a30cbed09a439a9ffb2c2a1
+P1:ALPINE network-exit=0
+P1:ALPINE stock-kernel physical graphics GPU remain unqualified
+skrillex-alpine# [6n
