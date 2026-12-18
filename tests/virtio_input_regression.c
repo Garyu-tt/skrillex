@@ -429,6 +429,51 @@ static void reset_and_reconfigure(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
 }
 
+/* A fatal feedback error must stop both queues until reset, then permit
+ * delivery on freshly initialized rings without repeating failed feedback. */
+static void reset_after_feedback_fault(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent old[] = {{1, 30, 1}, {0, 0, 0}};
+    const SkrVirtioInputEvent fresh[] = {{1, 31, 1}, {0, 0, 0}};
+    const uint8_t failed[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    const uint8_t accepted[] = {0x11, 0, 3, 0, 0, 0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, old, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    memcpy(f.ram + DATA1, failed, sizeof failed);
+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+    offer(&f, 1, 1, 0);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ERROR;
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 2);
+    assert(used(&f, 1) == 0 && f.feedback_calls == 1 && f.feedback_accepted == 0);
+    assert(f.input.pending_count == 2);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    offer(&f, 0, 1, 0);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(used(&f, 0) == 0 && used(&f, 1) == 0 && f.feedback_calls == 1);
+    assert(f.ram[DATA0] == 0xa5 && f.input.pending_count == 2);
+    set(&f, 0x070, 0);
+    assert(!reg(&f, 0x070) && !reg(&f, 0x060) && f.irq[f.irq_count-1] == 0);
+    assert(f.input.reset_generation == 1 && f.input.pending_count == 0);
+    memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
+    start(&f);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
+    assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    offer(&f, 0, 1, 0);
+    memcpy(f.ram + DATA1, accepted, sizeof accepted);
+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+    offer(&f, 1, 1, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    expect_event(f.ram + DATA0, 1, 31, 1);
+    assert(f.feedback_calls == 2 && f.feedback_accepted == 1 && f.feedback.code == 3);
+    offer(&f, 0, 2, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA0, 0, 0, 0);
+    assert(f.input.pending_count == 0 && f.input.events_delivered == 2 && f.input.status_events == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -437,6 +482,7 @@ int main(void) {
     feedback_retry_and_errors();
     independent_queue_progress();
     reset_and_reconfigure();
+    reset_after_feedback_fault();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
