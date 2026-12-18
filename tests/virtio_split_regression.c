@@ -408,7 +408,46 @@ static void check_wrapped_batch_fault_repair(void) {
     assert(calls == SIZE && !interrupt && !fixture.mmio_calls);
 }
 
+/* Validate the entire chain before dispatch, even when its valid prefix
+ * includes a writable buffer and the final descriptor aliases a ring. */
+static void check_late_chain_alias(void) {
+    Fixture fixture;
+    setup(&fixture);
+    HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 0};
+    int irq = 1;
+    memcpy(fixture.input + 2, "bus", 3);
+    descriptor(&fixture, 3, INPUT_ADDRESS + 2, 3, NEXT, 0);
+    descriptor(&fixture, 0, OUTPUT_ADDRESS + 1, 1, WRITE | NEXT, 1);
+    assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, fixture.used,
+                               sizeof fixture.used, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    offer(&fixture, 3);
+    uint8_t before[sizeof fixture.used], output[sizeof fixture.output];
+    memcpy(before, fixture.used, sizeof before);
+    memcpy(output, fixture.output, sizeof output);
+    const uint64_t aliases[] = {USED_ADDRESS + 8, ALIAS_ADDRESS + 8};
+    for (size_t i = 0; i < sizeof aliases / sizeof aliases[0]; ++i) {
+        descriptor(&fixture, 1, aliases[i], 2, WRITE, 0);
+        irq = 1;
+        assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(!state.calls && !irq && !fixture.queue.completed);
+        assert(!memcmp(before, fixture.used, sizeof before));
+        assert(!memcmp(output, fixture.output, sizeof output));
+    }
+    descriptor(&fixture, 1, OUTPUT_ADDRESS + 6, 2, WRITE, 0);
+    assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(state.calls == 1 && irq && fixture.queue.completed == 1);
+    assert(get(fixture.used + 2, 2) == 1 && get(fixture.used + 4, 4) == 3 &&
+           get(fixture.used + 8, 4) == 3);
+    assert(fixture.output[1] == 'b' && !memcmp(fixture.output + 6, "us", 2));
+    assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(state.calls == 1 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_late_chain_alias();
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
