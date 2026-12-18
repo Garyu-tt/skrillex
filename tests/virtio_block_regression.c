@@ -206,7 +206,87 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* A write-through flush error must not be reported as a durable write.
+ * In write-back mode the explicit flush is the durability boundary. */
+typedef struct CallbackDisk {
+    uint8_t bytes[3 * SECTOR];
+    unsigned reads, writes, flushes;
+    int flush_ok;
+} CallbackDisk;
+
+static size_t disk_read(void *ctx, uint64_t offset, uint8_t *bytes, size_t size) {
+    CallbackDisk *disk = ctx;
+    assert(offset <= sizeof disk->bytes && size <= sizeof disk->bytes - offset);
+    ++disk->reads;
+    memcpy(bytes, disk->bytes + offset, size);
+    return size;
+}
+
+static size_t disk_write(void *ctx, uint64_t offset, const uint8_t *bytes, size_t size) {
+    CallbackDisk *disk = ctx;
+    assert(offset <= sizeof disk->bytes && size <= sizeof disk->bytes - offset);
+    ++disk->writes;
+    memcpy(disk->bytes + offset, bytes, size);
+    return size;
+}
+
+static int disk_flush(void *ctx) {
+    CallbackDisk *disk = ctx;
+    ++disk->flushes;
+    return disk->flush_ok;
+}
+
+static void check_flush_failure_recovery(void) {
+    for (int writeback = 0; writeback <= 1; ++writeback) {
+        Fixture fixture;
+        setup(&fixture);
+        CallbackDisk disk = {0};
+        SkrVirtioBlockIo io = {&disk, disk_read, disk_write, disk_flush};
+        assert(skr_virtio_block_init_io(&fixture.block, io, sizeof disk.bytes));
+        assert(skr_virtio_block_features(&fixture.block) == SKR_VIRTIO_BLOCK_F_FLUSH);
+        SkrVirtioSplitHandler handler = writeback ? skr_virtio_block_request_writeback
+                                                  : skr_virtio_block_request;
+        header(&fixture, 1, 1);
+        descriptor(&fixture, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+        descriptor(&fixture, 3, DATA_B, 1, WRITE, 0);
+        int irq = 0;
+        assert(skr_virtio_split_service(&fixture.queue, handler, &fixture.block, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(irq && fixture.data_b[0] == (writeback ? 0 : 1));
+        assert(disk.writes == 1 && disk.flushes == (unsigned)!writeback && !disk.reads);
+        assert(get(fixture.used + 8, 4) == 1);
+        assert(!memcmp(disk.bytes + SECTOR, fixture.write_source, SECTOR));
+        for (size_t i = 0; i < SECTOR; ++i)
+            assert(!disk.bytes[i] && !disk.bytes[2 * SECTOR + i]);
+
+        if (writeback) {
+            header(&fixture, 4, 0);
+            descriptor(&fixture, 2, DATA_B, 1, WRITE, 0);
+            put(fixture.avail + 4 + 2, 2, 0);
+            put(fixture.avail + 2, 2, 2);
+            assert(skr_virtio_split_service(&fixture.queue, handler, &fixture.block, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(irq && fixture.data_b[0] == 1 && disk.flushes == 1 && disk.writes == 1);
+            assert(get(fixture.used + 16, 4) == 1);
+        }
+        disk.flush_ok = 1;
+        unsigned next = writeback ? 3 : 2;
+        put(fixture.avail + 4 + 2 * (next - 1), 2, 0);
+        put(fixture.avail + 2, 2, next);
+        assert(skr_virtio_split_service(&fixture.queue, handler, &fixture.block, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(irq && fixture.data_b[0] == 0 && disk.flushes == 2);
+        assert(disk.writes == (writeback ? 1u : 2u) && !disk.reads);
+        assert(get(fixture.used + 2, 2) == next);
+        assert(get(fixture.used + 8 * next, 4) == 1);
+        assert(skr_virtio_split_service(&fixture.queue, handler, &fixture.block, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(!irq && disk.flushes == 2);
+    }
+}
+
 int main(void) {
+    check_flush_failure_recovery();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
