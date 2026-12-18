@@ -1416,3 +1416,6 @@ $(BUILD_DIR)/aarch64/x64-fx-controls: tests/x64_fx_controls_regression.c tests/x
 
 $(BUILD_DIR)/aarch64/x64-fx-controls-default: tests/x64_fx_controls_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+# Optional floating-point foundation: preserves the default guest build target.
+include tools/build/x86_softfloat.mk

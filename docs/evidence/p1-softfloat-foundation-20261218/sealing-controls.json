@@ -1,0 +1,34 @@
+{
+  "schema": "p1-softfloat-sealing-controls-v1",
+  "checks": [
+    {
+      "case": "unchanged-copy",
+      "exit": 0,
+      "expected_success": true,
+      "stdout": "Pinned Bochs SoftFloat3e source: 42 byte-identical files PASS\nSoftFloat evidence: 97 sealed artifacts, AMD64/ARM corpus and independent review PASS\n",
+      "stderr_last_line": ""
+    },
+    {
+      "case": "changed-qualified-source",
+      "exit": 1,
+      "expected_success": false,
+      "stdout": "",
+      "stderr_last_line": "ValueError: SoftFloat evidence verification failed: source/x86_softfloat.cc"
+    },
+    {
+      "case": "missing-raw-result",
+      "exit": 1,
+      "expected_success": false,
+      "stdout": "",
+      "stderr_last_line": "ValueError: SoftFloat evidence verification failed: docs/evidence/p1-softfloat-foundation-20261218/host-oracle.stdout"
+    },
+    {
+      "case": "extra-unrecorded-evidence",
+      "exit": 1,
+      "expected_success": false,
+      "stdout": "",
+      "stderr_last_line": "ValueError: SoftFloat evidence verification failed: complete evidence inventory"
+    }
+  ],
+  "whitespace_note": "Full git diff --check reports only inherited blank EOF lines in byte-preserved vendor/license and raw compiler outputs; author-owned adapter/API/test/build/verifier/doc changes pass the scoped check."
+}
