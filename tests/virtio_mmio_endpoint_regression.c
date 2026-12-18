@@ -195,10 +195,44 @@ static void check_peer_ring_aliases(void) {
     assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
 }
 
+
+/* Generation rollover is deliberately seeded at the boundary rather than
+ * issuing four billion notifications. IRQ is level-triggered and independent
+ * of generation; a failed device must not raise a fresh config IRQ. */
+static void check_config_generation_rollover(void) {
+    Fixture f; init(&f);
+    negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    f.transport.config_generation = UINT32_MAX - 1u;
+    assert(reg(&f, 0x0fc) == UINT32_MAX - 1u);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == UINT32_MAX && reg(&f, 0x060) == 2);
+    assert(f.irq_count == 2 && f.irq[1] == 1);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 0 && reg(&f, 0x060) == 2 && f.irq_count == 2);
+    set(&f, 0x064, 2);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 2);
+    assert(f.irq_count == 4 && f.irq[3] == 1);
+    set(&f, 0x064, 2);
+    set(&f, 0x070, 15 | 128);
+    assert(f.irq_count == 5 && f.irq[4] == 0);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 2 && reg(&f, 0x060) == 0 && f.irq_count == 5);
+    set(&f, 0x070, 0);
+    assert(reg(&f, 0x0fc) == 0 && reg(&f, 0x060) == 0 && f.endpoint.resets == 1);
+    negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 2);
+    assert(f.irq_count == 6 && f.irq[5] == 1);
+    assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
     check_peer_ring_aliases();
+    check_config_generation_rollover();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
