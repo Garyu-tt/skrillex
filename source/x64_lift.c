@@ -533,7 +533,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         const unsigned modrm = code[position++];
         const unsigned register_operand = (modrm >> 6) == 3u;
         if (((rex & 8u) && !((opcode == 0x6e || opcode == 0x7e) && register_operand)) ||
-            (opcode == 0x7e && (!(rex & 8u) || !register_operand)) ||
+            (opcode == 0x7e && !register_operand) ||
             ((opcode == 0x60 || opcode == 0x61 || opcode == 0x62 || opcode == 0x6c ||
                opcode == 0x70 || opcode == 0xdb || opcode == 0xef ||
                opcode == 0x76 || opcode == 0xd4 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb) && !register_operand) ||
@@ -554,7 +554,8 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                              opcode == 0x62 ? SKR_X64_SYSTEM_PUNPCKLDQ_REGISTER :
                              opcode == 0x6c ? SKR_X64_SYSTEM_PUNPCKLQDQ_REGISTER :
                              opcode == 0x70 ? SKR_X64_SYSTEM_PSHUFD_REGISTER :
-                             opcode == 0x7e ? SKR_X64_SYSTEM_MOVQ_GPR_XMM :
+                             opcode == 0x7e ? (rex & 8u ? SKR_X64_SYSTEM_MOVQ_GPR_XMM :
+                                                         SKR_X64_SYSTEM_MOVD_GPR_XMM) :
                              opcode == 0xef ? SKR_X64_SYSTEM_PXOR_REGISTER :
                              opcode == 0x74 ? SKR_X64_SYSTEM_PCMPEQB_REGISTER :
                              opcode == 0x76 ? SKR_X64_SYSTEM_PCMPEQD_REGISTER :

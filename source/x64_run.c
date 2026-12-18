@@ -1380,6 +1380,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_PUNPCKLWD_REGISTER:
         case SKR_X64_SYSTEM_PSHUFD_REGISTER:
         case SKR_X64_SYSTEM_SHUFPS_REGISTER:
+        case SKR_X64_SYSTEM_MOVD_GPR_XMM:
         case SKR_X64_SYSTEM_MOVQ_GPR_XMM:
         case SKR_X64_SYSTEM_MOVAPS_XMM_STORE:
         case SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY:
@@ -1556,8 +1557,11 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint8_t value[16] = {0};
             memcpy(value, cpu->fx.xmm[instruction->immediate], 8);
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
-        } else if (opcode == SKR_X64_SYSTEM_MOVQ_GPR_XMM) {
-            const uint64_t value = load_qword(cpu->fx.xmm[instruction->register_index]);
+        } else if (opcode == SKR_X64_SYSTEM_MOVQ_GPR_XMM ||
+                   opcode == SKR_X64_SYSTEM_MOVD_GPR_XMM) {
+            const uint64_t low = load_qword(cpu->fx.xmm[instruction->register_index]);
+            /* A 32-bit GPR destination zero-extends to the full 64-bit register. */
+            const uint64_t value = opcode == SKR_X64_SYSTEM_MOVD_GPR_XMM ? (uint32_t)low : low;
             result->machine.registers[instruction->immediate] = value;
             if (instruction->immediate == 4) arch.rsp = value;
         } else if (opcode == SKR_X64_SYSTEM_PAND_REGISTER) {
