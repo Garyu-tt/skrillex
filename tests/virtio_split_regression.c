@@ -625,7 +625,61 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* A candidate machine with a bad ring must not replace the live machine
+ * or publish the used header. Cover permissions and one-byte-short spans
+ * for each ring, including failure after both read-only rings validated. */
+static void check_init_foreign_machine_fault(void) {
+    const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
+    const uint64_t addresses[] = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS};
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
+    for (unsigned bad = 0; bad < 3; ++bad) {
+        for (unsigned short_span = 0; short_span < 2; ++short_span) {
+            Fixture fixture;
+            setup(&fixture);
+            unsigned calls = 0;
+            int irq = 0;
+            descriptor(&fixture, 0, INPUT_ADDRESS, 0, 0, 0);
+            offer(&fixture, 0);
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(calls == 1 && irq && fixture.queue.completed == 1);
+            SkrMachine candidate = {0};
+            uint8_t bytes[3][SIZE * 16], before[sizeof bytes];
+            uint8_t used_before[sizeof fixture.used];
+            memset(bytes, 0xa7, sizeof bytes);
+            memcpy(before, bytes, sizeof bytes);
+            memcpy(used_before, fixture.used, sizeof used_before);
+            for (unsigned ring = 0; ring < 3; ++ring) {
+                unsigned perm = permissions[ring];
+                if (ring == bad && !short_span)
+                    perm = perm == SKR_MACHINE_READ ? SKR_MACHINE_WRITE : SKR_MACHINE_READ;
+                assert(skr_machine_map_ram(&candidate, addresses[ring], bytes[ring],
+                                           sizes[ring] - (ring == bad && short_span),
+                                           perm) == SKR_MACHINE_OK);
+            }
+            assert(skr_virtio_split_init(&fixture.queue, &candidate, fixture.queue.layout) ==
+                   SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+            assert(fixture.queue.machine == &fixture.machine &&
+                   fixture.queue.layout.descriptors == DESC_ADDRESS &&
+                   fixture.queue.layout.available == AVAIL_ADDRESS &&
+                   fixture.queue.layout.used == USED_ADDRESS &&
+                   fixture.queue.layout.size == SIZE && fixture.queue.completed == 1);
+            assert(!memcmp(bytes, before, sizeof bytes));
+            assert(!memcmp(fixture.used, used_before, sizeof used_before));
+            offer(&fixture, 0);
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(calls == 2 && irq && fixture.queue.completed == 2);
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_EMPTY);
+            assert(calls == 2 && !irq && !fixture.mmio_calls);
+            assert(!memcmp(bytes, before, sizeof bytes));
+        }
+    }
+}
+
 int main(void) {
+    check_init_foreign_machine_fault();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
