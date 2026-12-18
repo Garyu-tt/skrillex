@@ -1,4 +1,4 @@
-name: Masked SSE and SSE2 guest arithmetic
+name: SSE and SSE2 guest arithmetic
 on:
   pull_request:
     paths:
@@ -11,10 +11,13 @@ on:
       - 'source/linux_direct_sha256.h'
       - 'third_party/bochs-softfloat3e/**'
       - 'tools/build/x86_*softfloat.mk'
+      - 'tools/build/x86_sse_unmasked.mk'
       - 'tools/verify_*softfloat*.py'
       - 'tests/x64_sse_softfloat_regression.c'
+      - 'tests/x64_sse_unmasked_regression.c'
       - 'tests/x64_system_sse_move_regression.c'
       - 'tests/fixtures/x64_sse_softfloat_sha256.txt'
+      - 'tests/fixtures/x64_sse_unmasked_sha256.txt'
       - 'docs/evidence/p1-sse-softfloat-20261218/**'
   push:
     branches: ['feat/x86-sse-masked-arithmetic-*', 'p1/continuation-*']
@@ -36,7 +39,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Verify the sealed qualification and execute all three profiles
+      - name: Verify the sealed qualification and execute masked and unmasked profiles
         shell: bash
         env:
           EXPECTED_ARCH: ${{ matrix.arch }}
@@ -46,7 +49,7 @@ jobs:
           python3 tools/verify_sse_softfloat_evidence.py
           make -j2 CFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \
             CXXFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \
-            LDFLAGS='-fsanitize=undefined' check-x64-sse-softfloat
+            LDFLAGS='-fsanitize=undefined' check-x64-sse-softfloat check-x64-sse-unmasked
           make -j2 BUILD_DIR=build-related \
             CPPFLAGS='-Iinclude -DSKR_DIAGNOSTIC_SSE_SOFTFLOAT' \
             CFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \

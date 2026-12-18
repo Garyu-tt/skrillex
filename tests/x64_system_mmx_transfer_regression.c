@@ -277,12 +277,13 @@ static void context_and_boundaries(SkrX64RunMode mode) {
     assert(!memcmp(s.x87.physical_registers,legacy_saved.physical_registers,sizeof s.x87.physical_registers));
     const uint8_t mm0_extract[]={0x48,0x0f,0x7e,0xc0};
     execute(&f,&s,mm0_extract,sizeof mm0_extract,mode);assert(s.registers[0]==0x1234);
-    const uint8_t refused[][5]={{0xf0,0x0f,0x77},{0x67,0x0f,0x6f,0x02},
+    const uint8_t refused[][5]={{0xf0,0x0f,0x77},{0x67,0x0f,0x6f,0xc2},
         {0xf2,0x0f,0x6e,0xc0},{0x66,0x0f,0x77}};
     const size_t sizes[]={3,4,4,3};
     for(unsigned i=0;i<4;++i) {
         init(&f);s=mmx_initial(2);SkrX64SystemState before=s;SkrX64RunResult r={0};
-        assert(run(&f,&s,refused[i],sizes[i],0,mode,&r)==SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(run(&f,&s,refused[i],sizes[i],0,mode,&r)==(i==0?SKR_X64_RUN_INTERRUPT_FAULT:SKR_X64_RUN_UNSUPPORTED_GUEST));
+        if(i==0)assert(r.interrupt_vector==6); /* Illegal LOCK now delivers #UD. */
         assert(!r.instructions&&s.rip==before.rip);state_equal(&s,&before);++checks;
     }
     init(&f);s=mmx_initial(2);s.rflags|=UINT64_C(1)<<18;
@@ -307,7 +308,9 @@ static void context_and_boundaries(SkrX64RunMode mode) {
     for(unsigned i=0;i<2;++i) {
         init(&f);s=mmx_initial(1);s.registers[2]=bad_addresses[i];before=s;
         const uint8_t memory[]={0x0f,0x6f,0x02};
-        assert(run(&f,&s,memory,sizeof memory,0,mode,&r)==SKR_X64_RUN_MEMORY_FAULT);
+        assert(run(&f,&s,memory,sizeof memory,0,mode,&r)==
+               (i==0?SKR_X64_RUN_INTERRUPT_FAULT:SKR_X64_RUN_MEMORY_FAULT));
+        if(i==0)assert(r.interrupt_vector==13); /* Noncanonical address now raises #GP. */
         assert(!r.instructions&&s.rip==before.rip);state_equal(&s,&before);++checks;
     }
 }

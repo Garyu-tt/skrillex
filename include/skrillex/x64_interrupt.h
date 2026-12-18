@@ -153,8 +153,8 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_x87_fault(
     const SkrX64InterruptConfig *config, unsigned vector, SkrX64InterruptState *state,
     SkrX64InterruptResult *result);
 
-/* Deliver diagnostic SIMD #UD/#NM without an error code, or #GP with error
- * code zero. All three save the faulting RIP and RF. */
+/* Deliver diagnostic SIMD #UD/#NM/#XM without an error code, or #GP with error
+ * code zero. All save the faulting RIP and RF. */
 SkrX64InterruptStatus skr_x64_interrupt_enter_simd_fault(
     const SkrMachine *machine, const SkrX64MmuConfig *paging,
     const SkrX64InterruptConfig *config, unsigned vector, SkrX64InterruptState *state,

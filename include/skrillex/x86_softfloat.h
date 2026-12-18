@@ -40,6 +40,16 @@ SkrX86FloatStatus skr_x86_float32_masked(SkrX86FloatOperation operation,
 SkrX86FloatStatus skr_x86_float64_masked(SkrX86FloatOperation operation,
     uint64_t a, uint64_t b, uint32_t mxcsr, SkrX86FloatResult *result);
 
+/* Evaluate with the actual MXCSR masks. A caller must aggregate the new flags
+ * over all packed lanes, prioritize pre-computation flags, and deliver #XM
+ * (or #UD without CR4.OSXMMEXCPT) before committing a destination if any new
+ * exception is unmasked. A result from a trapping operation is not writeable
+ * guest state. Existing sticky flags alone never request a new exception. */
+SkrX86FloatStatus skr_x86_float32_mxcsr(SkrX86FloatOperation operation,
+    uint32_t a, uint32_t b, uint32_t mxcsr, SkrX86FloatResult *result);
+SkrX86FloatStatus skr_x86_float64_mxcsr(SkrX86FloatOperation operation,
+    uint64_t a, uint64_t b, uint32_t mxcsr, SkrX86FloatResult *result);
+
 #ifdef __cplusplus
 }
 #endif

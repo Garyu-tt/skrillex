@@ -115,6 +115,8 @@ AARCH64_TESTS += x64-pminub x64-pminub-default
 HOST_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default x64-mmx-alu x64-mmx-alu-default x64-mmx-compare-pack x64-mmx-compare-pack-default
 AARCH64_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default x64-mmx-alu x64-mmx-alu-default x64-mmx-compare-pack x64-mmx-compare-pack-default
 HOST_TESTS += x64-mmx-shift-multiply x64-mmx-shift-multiply-default x64-mmx-shift-multiply-sse
+HOST_TESTS += x64-mmx-lock x64-mmx-lock-default
+AARCH64_TESTS += x64-mmx-lock x64-mmx-lock-default
 HOST_TESTS += x64-cmpxchg8b
 AARCH64_TESTS += x64-mmx-shift-multiply x64-mmx-shift-multiply-default x64-mmx-shift-multiply-sse
 AARCH64_TESTS += x64-cmpxchg8b
@@ -769,6 +771,15 @@ $(BUILD_DIR)/x64-mmx-alu-default: tests/x64_mmx_alu_regression.c tests/x64_syste
 $(BUILD_DIR)/x64-mmx-compare-pack: tests/x64_mmx_compare_pack_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/x64-mmx-lock: tests/x64_mmx_lock_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-memory: tests/x64_mmx_memory_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-memory-default: tests/x64_mmx_memory_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/x64-mmx-compare-pack-default: tests/x64_mmx_compare_pack_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
@@ -780,6 +791,9 @@ $(BUILD_DIR)/x64-x87-memory-default: tests/x64_x87_memory_regression.c tests/x64
 
 $(BUILD_DIR)/x64-x87-memory-native-oracle: tests/x64_x87_memory_native_oracle.c | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-lock-default: tests/x64_mmx_lock_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-system-mmx-transfer: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
@@ -1210,6 +1224,15 @@ $(BUILD_DIR)/aarch64/x64-mmx-alu-default: tests/x64_mmx_alu_regression.c tests/x
 $(BUILD_DIR)/aarch64/x64-mmx-compare-pack: tests/x64_mmx_compare_pack_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/aarch64/x64-mmx-lock: tests/x64_mmx_lock_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-memory: tests/x64_mmx_memory_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-memory-default: tests/x64_mmx_memory_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/aarch64/x64-mmx-compare-pack-default: tests/x64_mmx_compare_pack_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
@@ -1218,6 +1241,9 @@ $(BUILD_DIR)/aarch64/x64-x87-memory: tests/x64_x87_memory_regression.c tests/x64
 
 $(BUILD_DIR)/aarch64/x64-x87-memory-default: tests/x64_x87_memory_regression.c tests/x64_x87_memory_controls.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-lock-default: tests/x64_mmx_lock_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-mmx-transfer: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
@@ -1467,9 +1493,11 @@ include tools/build/x86_softfloat.mk
 
 # Explicit guest arithmetic builds; ordinary runtime profiles stay unchanged.
 include tools/build/x86_sse_softfloat.mk
+include tools/build/x86_sse_unmasked.mk
 
 # Optional ext80 backend; does not advertise an x87 guest profile.
 include tools/build/x87_softfloat.mk
+include tools/build/x87_environment.mk
 # Original MMX shift/multiply and combined masked-SSE dispatch qualification.
 $(BUILD_DIR)/x64-mmx-shift-multiply: tests/x64_mmx_shift_multiply_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h tests/fixtures/mmx_imm8_cases.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
@@ -1488,3 +1516,6 @@ $(BUILD_DIR)/aarch64/x64-mmx-shift-multiply-default: tests/x64_mmx_shift_multipl
 
 $(BUILD_DIR)/aarch64/x64-mmx-shift-multiply-sse: tests/x64_mmx_shift_multiply_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h tests/fixtures/mmx_imm8_cases.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) $(BUILD_DIR)/aarch64/libskrillex-softfloat.a | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_SSE_SOFTFLOAT -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(BUILD_DIR)/aarch64/libskrillex-softfloat.a $(LDFLAGS) -o "$@"
+
+# Explicit x87 arithmetic dispatcher; CPUID and ordinary profiles are unchanged.
+include tools/build/x87_arithmetic.mk

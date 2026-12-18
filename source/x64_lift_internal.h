@@ -7,6 +7,12 @@
 #if defined(SKR_DIAGNOSTIC_SSE_SOFTFLOAT) && !defined(SKR_DIAGNOSTIC_TRACK_OS_XMM)
 #error "SKR_DIAGNOSTIC_SSE_SOFTFLOAT requires SKR_DIAGNOSTIC_TRACK_OS_XMM"
 #endif
+#if defined(SKR_DIAGNOSTIC_X87_SOFTFLOAT) && !defined(SKR_DIAGNOSTIC_TRACK_OS_XMM)
+#error "SKR_DIAGNOSTIC_X87_SOFTFLOAT requires SKR_DIAGNOSTIC_TRACK_OS_XMM"
+#endif
+#if defined(SKR_DIAGNOSTIC_SSE_UNMASKED) && !defined(SKR_DIAGNOSTIC_SSE_SOFTFLOAT)
+#error "SKR_DIAGNOSTIC_SSE_UNMASKED requires SKR_DIAGNOSTIC_SSE_SOFTFLOAT"
+#endif
 
 typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_NONE,
@@ -159,6 +165,13 @@ typedef enum SkrX64SystemOpcode {
     SKR_X64_SYSTEM_SSE_FLOAT_LOCK_UD,
 #endif
     SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE,
+#ifdef SKR_DIAGNOSTIC_X87_SOFTFLOAT
+    SKR_X64_SYSTEM_X87_ARITHMETIC,
+    SKR_X64_SYSTEM_X87_ARITHMETIC_LOCK_UD,
+    SKR_X64_SYSTEM_X87_CONVERSION,
+#endif
+    SKR_X64_SYSTEM_FNSTENV_MEMORY,
+    SKR_X64_SYSTEM_FLDENV_MEMORY,
 #endif
 } SkrX64SystemOpcode;
 
@@ -187,6 +200,9 @@ typedef struct SkrX64SystemInstruction {
     unsigned operand16;
     unsigned address32;
     unsigned incomplete;
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    unsigned invalid_mmx_lock; /* Fully decoded MMX form with illegal leading LOCK. */
+#endif
 } SkrX64SystemInstruction;
 
 /* The system dispatcher handles these instructions outside the USIR lifter. */

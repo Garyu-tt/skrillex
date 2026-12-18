@@ -280,8 +280,9 @@ static void boundaries(SkrX64RunMode mode) {
     for(unsigned o=0;o<sizeof operations;++o){
         const uint8_t prefixes[]={0xf0,0x67,0xf2,0xf3};
         for(unsigned p=0;p<sizeof prefixes;++p){Fixture f;init(&f);SkrX64SystemState s=alu_initial(2),before=s;
-            uint8_t code[]={prefixes[p],0x0f,operations[o],0x02};SkrX64RunResult r;
-            assert(run(&f,&s,code,4,0,mode,&r)==SKR_X64_RUN_UNSUPPORTED_GUEST);
+            uint8_t code[]={prefixes[p],0x0f,operations[o],prefixes[p]==0x67?0xc2:0x02};SkrX64RunResult r;
+            assert(run(&f,&s,code,4,0,mode,&r)==(prefixes[p]==0xf0?SKR_X64_RUN_INTERRUPT_FAULT:SKR_X64_RUN_UNSUPPORTED_GUEST));
+            if(prefixes[p]==0xf0)assert(r.interrupt_vector==6);
             assert(!r.instructions&&s.rip==before.rip);state_unchanged(&s,&before);
             assert(!r.mmio_accesses&&!f.mmio_calls&&!(leaf(&f,DATA_VA)&(PTE_A|PTE_D)));++guest_cases;}
         const uint8_t xmm[]={0x66,0x0f,operations[o],0xc1};
