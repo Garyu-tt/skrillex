@@ -1,0 +1,26 @@
+{
+  "utc": "2026-12-18T02:49:16.886120+00:00",
+  "baseline": "80cf9032055c64d01812c80779bdc965bb6eb9c0",
+  "compile_command": "make -B -j2 BUILD_DIR=build/s25-pcmpeqb build/s25-pcmpeqb/x64-system-sse-move build/s25-pcmpeqb/x64-system-sse-move-default",
+  "compile_exit": 0,
+  "test_sha256": "87ad46629a63731180c72d5b1453dee3550c5fc0af6d0bcabe58b2e004a4da21",
+  "fixture_header_sha256": "088fb65040441940d05dfea629a8e4df676eeb81d2dcbfdb8aaf65c107b6d5fb",
+  "scope": "Host USIR verification only; subsequent physical candidate sample pending",
+  "runs": [
+    {
+      "binary": "build/s25-pcmpeqb/x64-system-sse-move",
+      "exit": 0,
+      "stdout": "Diagnostic SSE startup: exact S15-S25 witnesses, 36 pinned vDSO name pairs, XMM, controls and transactions PASS (USIR)\n",
+      "stderr": "",
+      "sha256": "4691d513e60235a944957b4db89c2a81cf371bd6196921f73fe015eb1a4da21d"
+    },
+    {
+      "binary": "build/s25-pcmpeqb/x64-system-sse-move-default",
+      "exit": 0,
+      "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+      "stderr": "",
+      "sha256": "5b3ddf093e83af2c764e986c648555a8d18afb6ee23bb7b0de12ed9e227237c7"
+    }
+  ],
+  "log_sha256": "bb4c2ac8a2cfb574f278bfd23b0774683b7070e2cb46696ccb0ceab958061fa0"
+}

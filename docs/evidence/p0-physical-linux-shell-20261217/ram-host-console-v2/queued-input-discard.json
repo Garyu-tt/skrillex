@@ -1,0 +1,28 @@
+{
+  "command": [
+    "python3",
+    "-B",
+    "tests/test_ram_host_console_initramfs.py",
+    "InteractiveRuntime.test_console_escape_eof_restore_echo_and_do_not_restart_or_kill_guest",
+    "InteractiveRuntime.test_guest_exit_wakes_idle_read_and_drains_final_stdout",
+    "-v"
+  ],
+  "exit_code": 0,
+  "seconds": 0.581,
+  "log_sha256": "dc1f7944b44e29c7ff1307722a82a4dcc4e830facaba3af05326e8d9f476a673",
+  "sources": {
+    "tools/linux/make_ram_host_initramfs.py": "d3a3b81879fd9b5245d212bda1fb75e14e9915e39ff8c19d393a17e67d2bd827",
+    "tests/test_ram_host_console_initramfs.py": "fdfeec0aa37c216cb89c3352c9608831e2f42b53fa7afc35ba566382813778ef",
+    "tools/linux/ram_host/v2/guest-console.sh": "9d7ac9935d9ca9360b816e93093f483facaf8420a88d50eb07e968f70e249a6c",
+    "tools/linux/ram_host/v2/guest-follow.sh": "afd770e61282586a7f2948efc1ddcea86c31fd5f9dff8ea70971cad4f1572024",
+    "tools/linux/ram_host/v2/guest-send.sh": "2351fff6d0cc59000d812f1d7e3160a06feea7e9e3efeee6a85c9bf034bc3bae",
+    "tools/linux/ram_host/v2/guest-state.sh": "39644b0fae5beab319b272414493d2a6b9c3c00d79be3733019099f9bf499f75",
+    "tools/linux/ram_host/v2/host-shell.sh": "e1dc01a4d178f3e3d6820bca69ec5dd7ea731f793a68ddec88c8f0ccfdfc3a03",
+    "tools/linux/ram_host/v2/run-sample.sh": "4d544185bf939acc9287917c67ad4c9ae1ddefe04c39ae2ce73c8eb93d3cf0b9"
+  },
+  "native_busybox_sha256": "7ae95c260622412ceba6eb9f45d68f616cdc091a1d71d6c0a08b5875bb2c31dd",
+  "negative_control": "Before the console change, the new local PTY test read unfinished-guest-command\\n after returning to host; expected only newline. This proved queued guest input leaked across the transition.",
+  "guest_kernel_executed": false,
+  "arm_code_executed": false,
+  "physical_hardware_used": false
+}

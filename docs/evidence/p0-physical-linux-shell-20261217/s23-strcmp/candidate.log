@@ -1,0 +1,4 @@
+make: 'build/s23-strcmp/x64-system-sse-move' is up to date.
+make: 'build/s23-strcmp/x64-system-sse-move-default' is up to date.
+Diagnostic SSE startup: exact S15-S23 witnesses, bounded libc paths, XMM, controls and transactions PASS (USIR)
+Default profile: diagnostic SSE forms remain unavailable PASS

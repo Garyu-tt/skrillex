@@ -1,0 +1,159 @@
+{
+  "busybox_sha256": "7ae95c260622412ceba6eb9f45d68f616cdc091a1d71d6c0a08b5875bb2c31dd",
+  "file_offset": 64,
+  "entry_size": 56,
+  "entry_count": 11,
+  "bytes": 616,
+  "sha256": "6811d40f4eab7c1456efbafa63e0898d4a42dd66202fbe591e6b0a4f0b3aae95",
+  "raw_base64": "AQAAAAQAAAAAAAAAAAAAAAAAQAAAAAAAAABAAAAAAADgBgAAAAAAAOAGAAAAAAAAABAAAAAAAAABAAAABQAAAAAQAAAAAAAAABBAAAAAAAAAEEAAAAAAAIWyGAAAAAAAhbIYAAAAAAAAEAAAAAAAAAEAAAAEAAAAANAYAAAAAAAA0FgAAAAAAADQWAAAAAAAQHAFAAAAAABAcAUAAAAAAAAQAAAAAAAAAQAAAAYAAABgRh4AAAAAAGBWXgAAAAAAYFZeAAAAAAAolwAAAAAAAGgLAQAAAAAAABAAAAAAAAAEAAAABAAAAKgCAAAAAAAAqAJAAAAAAACoAkAAAAAAACAAAAAAAAAAIAAAAAAAAAAIAAAAAAAAAAQAAAAEAAAAyAIAAAAAAADIAkAAAAAAAMgCQAAAAAAAJAAAAAAAAAAkAAAAAAAAAAQAAAAAAAAABAAAAAQAAAAgQB4AAAAAACBAXgAAAAAAIEBeAAAAAAAgAAAAAAAAACAAAAAAAAAABAAAAAAAAAAHAAAABAAAAGBGHgAAAAAAYFZeAAAAAABgVl4AAAAAAEAAAAAAAAAAggAAAAAAAAAIAAAAAAAAAFPldGQEAAAAqAIAAAAAAACoAkAAAAAAAKgCQAAAAAAAIAAAAAAAAAAgAAAAAAAAAAgAAAAAAAAAUeV0ZAYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAEAAAAAAAAABS5XRkBAAAAGBGHgAAAAAAYFZeAAAAAABgVl4AAAAAAKB5AAAAAAAAoHkAAAAAAAABAAAAAAAAAA==",
+  "headers": [
+    {
+      "index": 0,
+      "type": "0x1",
+      "flags": 4,
+      "offset": "0x0",
+      "vaddr": "0x400000",
+      "paddr": "0x400000",
+      "filesz": 1760,
+      "memsz": 1760,
+      "align": "0x1000"
+    },
+    {
+      "index": 1,
+      "type": "0x1",
+      "flags": 5,
+      "offset": "0x1000",
+      "vaddr": "0x401000",
+      "paddr": "0x401000",
+      "filesz": 1618565,
+      "memsz": 1618565,
+      "align": "0x1000"
+    },
+    {
+      "index": 2,
+      "type": "0x1",
+      "flags": 4,
+      "offset": "0x18d000",
+      "vaddr": "0x58d000",
+      "paddr": "0x58d000",
+      "filesz": 356416,
+      "memsz": 356416,
+      "align": "0x1000"
+    },
+    {
+      "index": 3,
+      "type": "0x1",
+      "flags": 6,
+      "offset": "0x1e4660",
+      "vaddr": "0x5e5660",
+      "paddr": "0x5e5660",
+      "filesz": 38696,
+      "memsz": 68456,
+      "align": "0x1000"
+    },
+    {
+      "index": 4,
+      "type": "0x4",
+      "flags": 4,
+      "offset": "0x2a8",
+      "vaddr": "0x4002a8",
+      "paddr": "0x4002a8",
+      "filesz": 32,
+      "memsz": 32,
+      "align": "0x8"
+    },
+    {
+      "index": 5,
+      "type": "0x4",
+      "flags": 4,
+      "offset": "0x2c8",
+      "vaddr": "0x4002c8",
+      "paddr": "0x4002c8",
+      "filesz": 36,
+      "memsz": 36,
+      "align": "0x4"
+    },
+    {
+      "index": 6,
+      "type": "0x4",
+      "flags": 4,
+      "offset": "0x1e4020",
+      "vaddr": "0x5e4020",
+      "paddr": "0x5e4020",
+      "filesz": 32,
+      "memsz": 32,
+      "align": "0x4"
+    },
+    {
+      "index": 7,
+      "type": "0x7",
+      "flags": 4,
+      "offset": "0x1e4660",
+      "vaddr": "0x5e5660",
+      "paddr": "0x5e5660",
+      "filesz": 64,
+      "memsz": 130,
+      "align": "0x8"
+    },
+    {
+      "index": 8,
+      "type": "0x6474e553",
+      "flags": 4,
+      "offset": "0x2a8",
+      "vaddr": "0x4002a8",
+      "paddr": "0x4002a8",
+      "filesz": 32,
+      "memsz": 32,
+      "align": "0x8"
+    },
+    {
+      "index": 9,
+      "type": "0x6474e551",
+      "flags": 6,
+      "offset": "0x0",
+      "vaddr": "0x0",
+      "paddr": "0x0",
+      "filesz": 0,
+      "memsz": 0,
+      "align": "0x10"
+    },
+    {
+      "index": 10,
+      "type": "0x6474e552",
+      "flags": 4,
+      "offset": "0x1e4660",
+      "vaddr": "0x5e5660",
+      "paddr": "0x5e5660",
+      "filesz": 31136,
+      "memsz": 31136,
+      "align": "0x1"
+    }
+  ],
+  "derived_sort_records": [
+    [
+      "0x400000",
+      "0x4006e0",
+      "0x5ee180",
+      "0x0"
+    ],
+    [
+      "0x401000",
+      "0x58c285",
+      "0x5ee180",
+      "0x0"
+    ],
+    [
+      "0x58d000",
+      "0x5e4040",
+      "0x5ee180",
+      "0x0"
+    ],
+    [
+      "0x5e5660",
+      "0x5f61c8",
+      "0x5ee180",
+      "0x0"
+    ]
+  ],
+  "record_provenance": "First two qwords derive from pinned PT_LOAD p_vaddr and p_memsz plus captured l_addr=0. Third qword is captured link-map RDI. Fourth is zero because the pinned ELF has no PT_GNU_EH_FRAME;45ac80 sets zero on that path. Future allocated record addresses, permutations, paging and return stack are synthetic. The exact runtime record count/content after the helper has not been captured."
+}

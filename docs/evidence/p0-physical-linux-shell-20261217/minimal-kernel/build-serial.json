@@ -1,0 +1,52 @@
+{
+  "artifacts": {
+    ".config": {
+      "bytes": 36021,
+      "sha256": "cf0002e8e12cf40cf2573d9f94a57f9fedf18da375002256d54fc4e7aeef541e"
+    },
+    "System.map": {
+      "bytes": 586322,
+      "sha256": "d10b55905287611ecfd4f95da4dd837bae11d7efec1ef72556629e821d9e6494"
+    },
+    "arch/x86/boot/bzImage": {
+      "bytes": 1180672,
+      "sha256": "9929c8f0f9707731fdc29692899418652df5150c24240ed3310810ec09e53908"
+    },
+    "include/generated/compile.h": {
+      "bytes": 192,
+      "sha256": "f699cd6e0860158312a3f3348af02e4166637d0fda11fae73a63fd70fa14aa55"
+    },
+    "vmlinux": {
+      "bytes": 10328352,
+      "sha256": "796c3d18c46e1ffd1b29b357db8315f6a926e0e1b211ea73c834a2b02222b7e7"
+    }
+  },
+  "command": [
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/make",
+    "-C",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/linux-source-6.12",
+    "O=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1",
+    "ARCH=x86_64",
+    "CC=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/bin/cc",
+    "HOSTCC=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/bin/cc",
+    "LD=/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/ld",
+    "AR=/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/ar",
+    "NM=/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/nm",
+    "OBJCOPY=/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objcopy",
+    "OBJDUMP=/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "STRIP=/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/strip",
+    "HOSTCFLAGS=-O2 -I/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/include",
+    "HOSTLDFLAGS=-L/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/lib/x86_64-linux-gnu",
+    "KCFLAGS=-ffile-prefix-map=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/linux-source-6.12=. -ffile-prefix-map=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1=build",
+    "-j2",
+    "bzImage"
+  ],
+  "config_sha256": "cf0002e8e12cf40cf2573d9f94a57f9fedf18da375002256d54fc4e7aeef541e",
+  "elapsed_seconds": 23.537,
+  "exit_code": 0,
+  "kernel_execution": false,
+  "log_sha256": "588ed2e85aa9a9c793316a42a0bf9514f9bf3aa29308998008d7321940fc5b52",
+  "source": "Debian Linux6.12.117-1",
+  "status": "BUILD_ONLY_PASS",
+  "system_install": false
+}

@@ -202,8 +202,11 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         if (position == size) goto incomplete;
     }
     const unsigned primary = code[position++];
-    /* Address-size override is implemented for the two x87 word stores. */
-    if (address32 && primary != 0xd9 && primary != 0xdd) return decoded;
+    /* Address-size override is implemented for the two x87 word stores.
+     * Direct near rel32 CALL has no address-size-dependent operand in long
+     * mode: keep its 64-bit target/stack and count 67 in the return PC.
+     * The ordinary CALL prefix checks below still apply. */
+    if (address32 && primary != 0xd9 && primary != 0xdd && primary != 0xe8) return decoded;
     if (notrack && primary != 0xff) return decoded;
     const int move_string = primary == 0xa4 || primary == 0xa5;
     const int store_string = (primary == 0xaa || primary == 0xab) &&
@@ -355,6 +358,32 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
             return decoded;
         }
     }
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    /* F3 selects the observed MOVQ / MOVDQU loads here, not REP. Keep
+     * the admitted opcodes and MOVDQU memory form explicit before the
+     * generic repeat refusal so no other opcode gains F3. */
+    if (repeat == 1 && primary == 0x0f && !operand16 && !(rex & 8u) &&
+        source_segment == SKR_X64_ADDRESS_FLAT) {
+        if (position == size) goto incomplete;
+        const unsigned opcode = code[position++];
+        if (opcode != 0x7e && opcode != 0x6f) return decoded;
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        if (opcode == 0x6f && (modrm >> 6) == 3u) return decoded;
+        decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+        if ((modrm >> 6) == 3u) {
+            decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+            decoded.opcode = SKR_X64_SYSTEM_MOVQ_XMM_REGISTER;
+        } else {
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
+                                       &decoded.address)) goto incomplete;
+            decoded.opcode = opcode == 0x6f ? SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY :
+                                             SKR_X64_SYSTEM_MOVQ_XMM_MEMORY;
+        }
+        decoded.length = position;
+        return decoded;
+    }
+#endif
     if (repeat || source_segment != SKR_X64_ADDRESS_FLAT) return decoded;
     const int immediate_port = primary >= 0xe4 && primary <= 0xe7;
     const int dx_port = primary >= 0xec && primary <= 0xef;
@@ -433,6 +462,98 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    /* Observed startup uses these data movement forms. MOVDQA also has
+     * a register source in the selected strcmp loop. */
+    if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x16 || opcode == 0x29) && !operand16) ||
+         ((opcode == 0x6f || opcode == 0x12 || opcode == 0x16) && operand16)) && !(rex & 8u)) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        if ((modrm >> 6) == 3u) {
+            if (opcode != 0x6f) return decoded;
+            decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+            decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+            decoded.opcode = SKR_X64_SYSTEM_MOVDQA_REGISTER;
+            decoded.length = position;
+            return decoded;
+        }
+        if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
+                                   &decoded.address)) goto incomplete;
+        decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+        decoded.opcode = opcode == 0x6f ? SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY :
+                         opcode == 0x12 ? SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY :
+                         opcode == 0x16 ? (operand16 ? SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY :
+                                                      SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY) :
+                         opcode == 0x10 ? SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY :
+                         opcode == 0x29 ? SKR_X64_SYSTEM_MOVAPS_XMM_STORE :
+                                         SKR_X64_SYSTEM_MOVUPS_XMM_STORE;
+        decoded.length = position;
+        return decoded;
+    }
+    /* The observed strcmp alignment paths need PSLLDQ/PSRLDQ xmm, imm8.
+     * ModR/M.reg selects /7 or /3, rather than an XMM destination. */
+    if (operand16 && opcode == 0x73) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        const unsigned group = (modrm >> 3) & 7u;
+        if ((modrm >> 6) != 3u || (group != 7u && group != 3u) || (rex & 12u)) return decoded;
+        if (position == size) goto incomplete;
+        decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
+        decoded.immediate = code[position++];
+        decoded.opcode = group == 7u ? SKR_X64_SYSTEM_PSLLDQ_REGISTER : SKR_X64_SYSTEM_PSRLDQ_REGISTER;
+        decoded.length = position;
+        return decoded;
+    }
+    /* The observed startup sequence needs only these legacy SSE2 forms.
+     * 66 selects XMM here, not a 16-bit operand. REX.W is only admitted for
+     * the observed MOVQ GPR transfers. PCMPEQB also reads aligned m128 in
+     * strcmp. Other REX.W forms and vector logic memory operands stay closed. */
+    if (operand16 &&
+         (opcode == 0x6e || opcode == 0x60 || opcode == 0x61 || opcode == 0x62 ||
+          opcode == 0x6c || opcode == 0x70 || opcode == 0x7e || opcode == 0xdb || opcode == 0xd6 ||
+          opcode == 0xef || opcode == 0x74 || opcode == 0x76 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb)) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        const unsigned register_operand = (modrm >> 6) == 3u;
+        if (((rex & 8u) && !((opcode == 0x6e || opcode == 0x7e) && register_operand)) ||
+            (opcode == 0x7e && (!(rex & 8u) || !register_operand)) ||
+            ((opcode == 0x60 || opcode == 0x61 || opcode == 0x62 || opcode == 0x6c ||
+               opcode == 0x70 || opcode == 0xdb || opcode == 0xef ||
+               opcode == 0x76 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb) && !register_operand) ||
+            (opcode == 0xd6 && register_operand)) return decoded;
+        decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+        if (register_operand) {
+            /* ModR/M r/m is a GPR for MOVD/MOVQ transfers, an XMM otherwise. */
+            decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+            if (opcode == 0x70) {
+                if (position == size) goto incomplete;
+                /* Low byte names the source XMM; high byte selects dwords. */
+                decoded.immediate |= (uint64_t)code[position++] << 8;
+            }
+            decoded.opcode = opcode == 0x6e ? (rex & 8u ? SKR_X64_SYSTEM_MOVQ_XMM_GPR :
+                                                         SKR_X64_SYSTEM_MOVD_XMM_REGISTER) :
+                             opcode == 0x60 ? SKR_X64_SYSTEM_PUNPCKLBW_REGISTER :
+                             opcode == 0x61 ? SKR_X64_SYSTEM_PUNPCKLWD_REGISTER :
+                             opcode == 0x62 ? SKR_X64_SYSTEM_PUNPCKLDQ_REGISTER :
+                             opcode == 0x6c ? SKR_X64_SYSTEM_PUNPCKLQDQ_REGISTER :
+                             opcode == 0x70 ? SKR_X64_SYSTEM_PSHUFD_REGISTER :
+                             opcode == 0x7e ? SKR_X64_SYSTEM_MOVQ_GPR_XMM :
+                             opcode == 0xef ? SKR_X64_SYSTEM_PXOR_REGISTER :
+                             opcode == 0x74 ? SKR_X64_SYSTEM_PCMPEQB_REGISTER :
+                             opcode == 0x76 ? SKR_X64_SYSTEM_PCMPEQD_REGISTER :
+                             opcode == 0xd7 ? SKR_X64_SYSTEM_PMOVMSKB_REGISTER :
+                             opcode == 0xf8 ? SKR_X64_SYSTEM_PSUBB_REGISTER :
+                             opcode == 0xeb ? SKR_X64_SYSTEM_POR_REGISTER :
+                                              SKR_X64_SYSTEM_PAND_REGISTER;
+        } else {
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
+                                       &decoded.address)) goto incomplete;
+            decoded.opcode = opcode == 0x6e ? SKR_X64_SYSTEM_MOVD_XMM_MEMORY :
+                             opcode == 0x74 ? SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY :
+                                             SKR_X64_SYSTEM_MOVQ_XMM_STORE;
+        }
+        decoded.length = position;
+        return decoded;
+    }
     /* Dispatch only the supported VERW form; the other 0F 00 groups
        must fall through to the pre-existing descriptor instructions. */
     if (opcode == 0x00 && !operand16 && !repeat && !rex &&
@@ -719,6 +840,14 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     const int extend_accumulator = opcode == 0x98;
     const int sign_accumulator_pair = opcode == 0x99;
     const int byte_register_immediate = opcode >= 0xb0 && opcode <= 0xb7;
+    /* FE /0 and /1 use byte operands, including with REX.W. Keep the
+     * existing application/prefix profile; System Mode needs this form
+     * for the Linux printk recursion counter. */
+    const int byte_inc_dec = system_mode && opcode == 0xfe;
+    /* Admit only plain System Mode word INC/DEC through the existing FF
+     * group. Keep LOCK, FS/GS and 66+REX.W outside this word profile. */
+    const int word_inc_dec = system_mode && operand16 && opcode == 0xff &&
+                            !locked && !(rex & 8u) && segment == SKR_X64_ADDRESS_FLAT;
     const int byte_operand =
         (exchange && (opcode == 0x86 || secondary == 0xc0)) ||
         ((alu_modrm || alu_accumulator) && !(opcode & 1u)) ||
@@ -727,13 +856,13 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         opcode == 0x10 || opcode == 0x12 || opcode == 0x14 ||
         opcode == 0x18 || opcode == 0x1a || opcode == 0x1c ||
         opcode == 0x20 || opcode == 0x22 || opcode == 0x28 || opcode == 0x2a ||
-        opcode == 0x30 || opcode == 0x32 || or_al || cmp_al;
+        opcode == 0x30 || opcode == 0x32 || or_al || cmp_al || byte_inc_dec;
     if ((segment != SKR_X64_ADDRESS_FLAT && !move && !compare && !immediate_group &&
          !test_group && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !cmov &&
          !extend_move && !multiply_immediate && !multiply_register && !alu_modrm && !memory_cmpxchg &&
          !exchange && !group2 && !double_shift && !bit_scan_forward && !bit_scan_reverse &&
          !bit_test_immediate && !memory_bit_modify && !memory_bit_test && opcode != 0xff) ||
-        (operand16 && !exchange && !accumulator_exchange &&
+        (operand16 && !word_inc_dec && !exchange && !accumulator_exchange &&
          !alu_modrm && !alu_accumulator && !word_register_immediate && !memory_cmpxchg &&
          !sized_move && !sized_compare && !immediate_group && opcode != 0xf7 &&
          opcode != 0xa9 && !register_destination_alu && !adc_modrm && !sbb_modrm && !sub_modrm && !sbb_accumulator && !adc_accumulator &&
@@ -1025,9 +1154,13 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             group != 7 && !rmw_group && !byte_register_or_xor && !word_register_logical)
             return DECODE_UNSUPPORTED;
         if (!to_memory && segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
-        if (opcode == 0xf7 && group == 3 && !to_memory) {
+        /* System Mode also needs F6 /3 for Linux's NEG r12b. Keep the
+         * register-only profile; REX.W does not widen a byte operand. */
+        if ((opcode == 0xf7 || (system_mode && opcode == 0xf6)) && group == 3 && !to_memory) {
             decoded.kind = X64_NEGATE;
             decoded.destination = (modrm & 7u) | rm_extension;
+            if (byte_operand)
+                decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
             decoded.operation = USIR_OP_ISUB;
             goto complete;
         }
@@ -1068,7 +1201,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);
         decoded.compare_only = test_group || group == 7;
         position += count;
-    } else if (opcode == 0xff) {
+    } else if (opcode == 0xff || byte_inc_dec) {
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
         const unsigned group = (modrm >> 3) & 7u;
@@ -1087,6 +1220,8 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
             if (locked || segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
             decoded.kind = X64_ALU_IMMEDIATE;
             decoded.destination = (modrm & 7u) | rm_extension;
+            if (byte_inc_dec)
+                decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
         }
         decoded.operation = group ? USIR_OP_ISUB : USIR_OP_IADD;
         decoded.immediate = 1;

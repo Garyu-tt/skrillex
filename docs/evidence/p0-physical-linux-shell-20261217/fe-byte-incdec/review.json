@@ -1,0 +1,22 @@
+{
+  "reviewer": "/root/extract_requirements",
+  "verdict": "APPROVE_SOURCE_AND_NARROW_REGRESSION",
+  "decoder_sha256": "5fcfd996acb18769ff0bb09e7aa3a853b1d6f2016473d655819c4bc892d607fd",
+  "test_sha256": "d7a7483846408947fd73be0221b4d8122064a8932ab45e20ed3abe3a745b1c02",
+  "blocking_findings": [],
+  "source_review": [
+    "System-mode FE /0 and /1 select byte arithmetic including REX.W",
+    "High-byte versus REX low-byte register selection is correct; group is not extended by REX.R",
+    "Existing carry-preserving flags and transactional width-one memory path are reused",
+    "Invalid group, excluded-prefix and application-mode refusals remain"
+  ],
+  "execution_evidence_reviewed_without_rerun": [
+    "Same new test rejects old decoder at first FE4D00 witness with exit -6",
+    "New decoder passes the narrow reference test with exit 0",
+    "Host architecture x86_64; AArch64 native execution explicitly false"
+  ],
+  "limits": [
+    "No independent compiler, guest or physical execution by reviewer",
+    "Next physical attempt must establish progress beyond the observed stop"
+  ]
+}

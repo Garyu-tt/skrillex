@@ -1,0 +1,12 @@
+native syncs=13370000 last_size=1748
+native syncs=13380000 last_size=200
+native syncs=13390000 last_size=240
+native syncs=13400000 last_size=264
+stop=guest page fault rip=00000000004a9089 retired=121284100 opcode=48 memory=00000000005f5f48 port=0000 calls=29264 rcx=0000000000000000
+fault-cpu cs=0033 ss=002b segments-loaded=1 rip=00000000004a9089 rsp=00007ffe16955f80 rflags=0000000000000202 pf-active=1 pf-return-rsp=fffffe0000002fd8
+fault-controls cr2=00000000005f5f48 cr3=00000000203a7000 cr3-loaded=1 cr4=00000000000006b0 cr4-loaded=1 controls-loaded=1 wp=1 nx=1 cr0-extra=0000000000040002
+fault-access mmu-status=4 pf-error-valid=1 pf-error=00000006 linear=00000000005f5f48 table=00000000203aefa8 memory=00000000005f5f48 width=8 mmu-machine-status=0 data-machine-status=0
+fault-tables idtr-loaded=1 idtr=fffffe0000000000 idt-limit=0fff gdtr-loaded=1 gdtr=fffffe0000001000 gdt-limit=007f tr=0040 tss=fffffe0000003000 tss-limit=00000067
+fault-raw-last-interrupt status=0 vector=0 linear=0000000000000000 mmu-status=0 pf-error-valid=0 pf-error=00000000 mmu-linear=0000000000000000 mmu-table=0000000000000000 machine-status=0
+fault-final-slice exceptions=0 interrupts=0 irets=1 syscalls=0 sysrets=0 cr3-writes=0
+native replay total syncs=13407432

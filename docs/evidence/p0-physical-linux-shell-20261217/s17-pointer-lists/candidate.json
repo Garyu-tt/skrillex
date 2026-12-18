@@ -1,0 +1,25 @@
+{
+  "utc": "2026-12-18T01:13:49.008497+00:00",
+  "baseline": "c0dad320588feb8ad0da7548874ec7b2ea5f3cca",
+  "compile_command": "make -j2 BUILD_DIR=build/s17-pointer build/s17-pointer/x64-system-sse-move build/s17-pointer/x64-system-sse-move-default",
+  "compile_exit": 0,
+  "test_sha256": "89a8d1a4e6f3c8c14d426daaa408c60637ed0f0e101ceff93ad17e75fd2086aa",
+  "scope": "Host USIR verification only; subsequent physical sample pending",
+  "runs": [
+    {
+      "binary": "build/s17-pointer/x64-system-sse-move",
+      "exit": 0,
+      "stdout": "Diagnostic SSE startup: exact S15/S16/S17 witnesses, XMM, controls and transactions PASS (USIR)\n",
+      "stderr": "",
+      "sha256": "07253468b522d86b99929bfa2bf5438553b7197bcc963bd38e6c8eae4596d0e5"
+    },
+    {
+      "binary": "build/s17-pointer/x64-system-sse-move-default",
+      "exit": 0,
+      "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+      "stderr": "",
+      "sha256": "384bfc62de05bfe8e06e5bd6951d8d6d84be031c579e0d46a65f312855603b7a"
+    }
+  ],
+  "log_sha256": "553c9008322152101df3e6bb2bd48c6635a00a7e7ccc97249cfd51aa792bd70f"
+}

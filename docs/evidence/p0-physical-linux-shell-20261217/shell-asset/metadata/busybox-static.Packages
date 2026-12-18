@@ -1,0 +1,21 @@
+Package: busybox-static
+Source: busybox (1:1.37.0-6)
+Version: 1:1.37.0-6+b9
+Installed-Size: 2067
+Maintainer: Debian Install System Team <debian-boot@lists.debian.org>
+Architecture: amd64
+Replaces: busybox
+Provides: busybox
+Conflicts: busybox
+Description: Standalone rescue shell with tons of builtin utilities
+Homepage: http://www.busybox.net
+Built-Using: glibc (= 2.41-12+deb13u4)
+Description-md5: 1ccce12e08e4aa13a2e6bdd5ffb85b65
+Tag: admin::recovery, interface::shell, role::program, scope::utility,
+ use::login, works-with::file
+Section: shells
+Priority: optional
+Filename: pool/main/b/busybox/busybox-static_1.37.0-6+b9_amd64.deb
+Size: 955316
+MD5sum: 608bc9dedd07ab4017e384be25d6edc6
+SHA256: 598a3fd92bdafc34cd81196b2952ad36e910e47a4ecf162f8ce5e8e262598e53

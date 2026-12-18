@@ -1,0 +1,3 @@
+# Preserve native test output and receipt bytes.
+*.log -text -whitespace
+*.json -text

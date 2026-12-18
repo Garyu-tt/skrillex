@@ -1,0 +1,75 @@
+{
+  "baseline": "19f53a8d2926f6ae1d70a9bd503b45d6a2170ce8",
+  "physical_sample": 26,
+  "archive": {
+    "path": "/workspace/scratch/95a313b70492/p0-transfer/sample-26.tgz",
+    "bytes": 10110,
+    "sha256": "293dee4a37047d5151d039071fe983e97d22cd7ed577f0e00bf5344ba546a367"
+  },
+  "physical_runner_sha256": "69803138e52e2562a5a7d50f210f59f8cec3c6a9bac2e9c9cdd79d1a32c6007b",
+  "reference_runner_sha256": "b70ca0634fe9015922660fa3b38256c49523f4b736d651fa79ad5bb3ae68e877",
+  "all_final_stop_and_guest_state_lines_equal": true,
+  "captured_state": [
+    "stop=unsupported guest instruction rip=000000000045b2ba retired=121426998 opcode=66 memory=00000000005ee4d6 port=0000 calls=29291 rcx=00000000005ea920",
+    "guest-gpr rax=0000000000000001 rcx=00000000005ea920 rdx=0000000000000000 rbx=00000000005be9b5",
+    "guest-gpr rsp=00007ffe16955ed0 rbp=00000000005e5660 rsi=0000000000001540 rdi=00000000005ee180",
+    "guest-gpr r8=00000000005ebe60 r9=0000000000000000 r10=00000000005ed748 r11=0000000000000000",
+    "guest-gpr r12=00000000000079a0 r13=0000000000000006 r14=00007ffe16955ef8 r15=00007ffe16955f00",
+    "guest-flags rflags=0000000000000246 defined=000000000000007b",
+    "guest-fx initialized=1 mxcsr=00001f80",
+    "guest-xmm0 bytes=00000000000000000000000000000000",
+    "guest-xmm1 bytes=00000000000000000000000000000000",
+    "guest-xmm2 bytes=00000000000000000000000000000000",
+    "guest-xmm3 bytes=00000000000000000000000000000000",
+    "guest-xmm4 bytes=000000000000ffffffffffffffffffff",
+    "guest-xmm5 bytes=00000000000000000000000000000000",
+    "guest-xmm6 bytes=00000000000000000000000000000000",
+    "guest-xmm7 bytes=00000000000000000000000000000000",
+    "guest-xmm8 bytes=00000000000000000000000000000000",
+    "guest-xmm9 bytes=00000000000000000000000000000000",
+    "guest-xmm10 bytes=00000000000000000000000000000000",
+    "guest-xmm11 bytes=00000000000000000000000000000000",
+    "guest-xmm12 bytes=00000000000000000000000000000000",
+    "guest-xmm13 bytes=00000000000000000000000000000000",
+    "guest-xmm14 bytes=00000000000000000000000000000000",
+    "guest-xmm15 bytes=00000000000000000000000000000000",
+    "guest-bytes=660f76c00f29055b111900e8e6faff",
+    "guest-read rsi=0000000000001540 bytes= length=0",
+    "guest-read rdi=00000000005ee180 bytes=000000000000000059d75b000000000000000000000000002020663800000000000000000000000080e15e0000000000000000000000000040e65e0000000000 length=64"
+  ],
+  "fixture_scope": "GPRs, RFLAGS246, defined_flags7b, FX initialized/MXCSR, all16 XMM arrays and RDI64B are physical telemetry. RSI1540 has a zero-length probe, not known operand bytes. x87, other FX metadata, target pre-store contents, paging and stack bytes are synthetic. PCMPEQD witness executes the actual3-instruction chain only, ending at call target45adb0.",
+  "code_slices": [
+    {
+      "name": "checkpoint_chain",
+      "start_vma": "0x45b2ba",
+      "end_vma": "0x45b2ca",
+      "file_offset": "0x5b2ba",
+      "bytes": 16,
+      "sha256": "954cff563ffc652f941922a63014b622a75d681092fe723b9818d2acb4e8cbdc"
+    },
+    {
+      "name": "main_function",
+      "start_vma": "0x45b2a0",
+      "end_vma": "0x45b437",
+      "file_offset": "0x5b2a0",
+      "bytes": 407,
+      "sha256": "529debe5378d511000e59b6034de26f88dbe5eba79dfcc11b4aeec21e26770ec"
+    },
+    {
+      "name": "sort",
+      "start_vma": "0x45ad10",
+      "end_vma": "0x45adad",
+      "file_offset": "0x5ad10",
+      "bytes": 157,
+      "sha256": "e08e48ab0e9784da26a3087f2c0152f45a6f67236f329a2b8c3cfa7341bf6e01"
+    },
+    {
+      "name": "helper",
+      "start_vma": "0x45adb0",
+      "end_vma": "0x45af5e",
+      "file_offset": "0x5adb0",
+      "bytes": 430,
+      "sha256": "17caf75d0865b827aa36f68a0c9209101976da3914f11469bd85e20eef200fc2"
+    }
+  ]
+}

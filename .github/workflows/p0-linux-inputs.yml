@@ -1,0 +1,37 @@
+name: P0 Linux input packaging
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/p0-linux-inputs.yml'
+      - 'tools/linux/make_shell_initramfs.py'
+      - 'tools/linux/make_ram_host_initramfs.py'
+      - 'tools/linux/ram_host/**'
+      - 'tests/test_shell_initramfs.py'
+      - 'tests/test_ram_host_initramfs.py'
+      - 'tests/test_ram_host_console_initramfs.py'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/p0-linux-inputs.yml'
+      - 'tools/linux/make_shell_initramfs.py'
+      - 'tools/linux/make_ram_host_initramfs.py'
+      - 'tools/linux/ram_host/**'
+      - 'tests/test_shell_initramfs.py'
+      - 'tests/test_ram_host_initramfs.py'
+      - 'tests/test_ram_host_console_initramfs.py'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  archive-contracts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check deterministic archives and malformed-input refusal
+        run: python3 -B -m unittest discover -s tests -p 'test_*_initramfs.py' -v

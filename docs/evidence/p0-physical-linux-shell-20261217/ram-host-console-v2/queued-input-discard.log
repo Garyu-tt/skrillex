@@ -1,0 +1,7 @@
+test_console_escape_eof_restore_echo_and_do_not_restart_or_kill_guest (__main__.InteractiveRuntime.test_console_escape_eof_restore_echo_and_do_not_restart_or_kill_guest) ... ok
+test_guest_exit_wakes_idle_read_and_drains_final_stdout (__main__.InteractiveRuntime.test_guest_exit_wakes_idle_read_and_drains_final_stdout) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 0.411s
+
+OK

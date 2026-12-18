@@ -1,0 +1,16 @@
+[
+  {
+    "name": "liblz4-1",
+    "version": "1.10.0-4",
+    "url": "https://deb.debian.org/debian/pool/main/l/lz4/liblz4-1_1.10.0-4_amd64.deb",
+    "bytes": 63900,
+    "sha256": "c31ec4c7c82755a38b2f3fe066fc0c5518cc91a601a268fbcd19bdacb1f22e1e"
+  },
+  {
+    "name": "lz4",
+    "version": "1.10.0-4",
+    "url": "https://deb.debian.org/debian/pool/main/l/lz4/lz4_1.10.0-4_amd64.deb",
+    "bytes": 51724,
+    "sha256": "46462967f67af3084e2f051b3c7d1e797ac4d7a829b2d9b6259e2fc1f33b5063"
+  }
+]

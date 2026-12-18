@@ -1,0 +1,98 @@
+{
+  "baseline": "80cf9032055c64d01812c80779bdc965bb6eb9c0",
+  "physical_sample": 25,
+  "archive": {
+    "path": "/workspace/scratch/95a313b70492/p0-transfer/sample-25.tgz",
+    "bytes": 10206,
+    "sha256": "44e68c5b63b505b8e1630d888f296f98839c30582274d50ec8f3ead66393c35a"
+  },
+  "physical_runner_sha256": "48bef0766a16ff82b8e3006d28b72ae50189f623dae62ebb6951ce11631b99a7",
+  "reference_runner_sha256": "22492ba8136aeb0ebdba46d21fcd762af50a3b4bb510ddcf65a4cf73219967d3",
+  "all_final_stop_and_guest_state_lines_equal": true,
+  "captured_state": [
+    "stop=unsupported guest instruction rip=00000000004ba06c retired=121404804 opcode=66 memory=00000000005be970 port=0000 calls=29288 rcx=000000000000000a",
+    "guest-gpr rax=000000000000000a rcx=000000000000000a rdx=000000000000ffff rbx=00007f2cb8e882d8",
+    "guest-gpr rsp=00007ffe16955ca8 rbp=0000000000000000 rsi=00000000005be970 rdi=00007f2cb8e88360",
+    "guest-gpr r8=0000000000000000 r9=00007f2cb8e882d8 r10=00000000005be97a r11=0000000038662020",
+    "guest-gpr r12=0000000038662020 r13=00000000005e8140 r14=00007f2cb8e88198 r15=00007f2cb8e88320",
+    "guest-flags rflags=0000000000000246 defined=000000000000007f",
+    "guest-fx initialized=1 mxcsr=00001f80",
+    "guest-xmm0 bytes=000000000000000000ff000000000000",
+    "guest-xmm1 bytes=7664736f5f74696d65005f5f7664736f",
+    "guest-xmm2 bytes=7664736f5f74696d65005f5f7664736f",
+    "guest-xmm3 bytes=7664736f5f74696d6500000000000000",
+    "guest-xmm4 bytes=005f5f7664736f5f636c6f636b5f6765",
+    "guest-xmm5 bytes=00000000000000000000000000000000",
+    "guest-xmm6 bytes=00000000000000000000000000000000",
+    "guest-xmm7 bytes=00000000000000000000000000000000",
+    "guest-xmm8 bytes=00000000000000000000000000000000",
+    "guest-xmm9 bytes=00000000000000000000000000000000",
+    "guest-xmm10 bytes=00000000000000000000000000000000",
+    "guest-xmm11 bytes=00000000000000000000000000000000",
+    "guest-xmm12 bytes=00000000000000000000000000000000",
+    "guest-xmm13 bytes=00000000000000000000000000000000",
+    "guest-xmm14 bytes=00000000000000000000000000000000",
+    "guest-xmm15 bytes=00000000000000000000000000000000",
+    "guest-bytes=660f740f660ff8c866440fd7c9d3ea",
+    "guest-read rsi=00000000005be970 bytes=7664736f5f74696d65005f5f7664736f5f676574637075005f5f7664736f5f636c6f636b5f676574726573005f5f7664736f5f67657472616e646f6d004c445f length=64",
+    "guest-read rdi=00007f2cb8e88360 bytes=636b5f676574726573005f5f7664736f5f676574637075005f5f7664736f5f67657472616e646f6d006c696e75782d7664736f2e736f2e31004c494e55585f32 length=64"
+  ],
+  "fixture_scope": "GPRs, flags, FX initialized/MXCSR, all 16 XMM byte arrays and both 64-byte operand windows are physically captured. x87, other FX metadata, paging, stack return slot and return sentinel are synthetic. Full names and code outside the captured windows come from the pinned input artifacts, not expanded physical reads.",
+  "busybox": {
+    "sha256": "7ae95c260622412ceba6eb9f45d68f616cdc091a1d71d6c0a08b5875bb2c31dd",
+    "size": 2024544
+  },
+  "pinned_vdso_sha256": "03a0b48dda82eb3a5c5a0f2f31d7083ec60a8524ff477fef61799c7090c84160",
+  "fixtures": [
+    {
+      "name": "strcmp",
+      "start_vma": "0x4b9fd0",
+      "end_vma": "0x4bb3f2",
+      "file_offset": "0xb9fd0",
+      "bytes": 5154,
+      "sha256": "bcda1053bf2e8c15e1491520057de3411bc45ddab291ffc0aa6db038bb31272d"
+    },
+    {
+      "name": "jump_table",
+      "start_vma": "0x5a8ad0",
+      "end_vma": "0x5a8b10",
+      "file_offset": "0x1a8ad0",
+      "bytes": 64,
+      "sha256": "e6dae9a941a855e05ad6f67520bbb44f4af356f2cd8eb940e68ab28060a64b73"
+    },
+    {
+      "name": "busybox_names",
+      "start_vma": "0x5be940",
+      "end_vma": "0x5be9c0",
+      "file_offset": "0x1be940",
+      "bytes": 128,
+      "sha256": "12104853ea708a445ecf0d8bfba6c388b9d7fb7713767efe876b9297847c6e45"
+    },
+    {
+      "name": "vdso_dynstr",
+      "start_vma": "0x320",
+      "end_vma": "0x3a3",
+      "file_offset": "0x320",
+      "bytes": 131,
+      "sha256": "39c7d186fd25b92195656835fbc637655a3270b9b50e8727446b40db2d495151"
+    }
+  ],
+  "vdso_runtime_base": "0x7f2cb8e88000",
+  "dynamic_name_offsets": [
+    "0x321",
+    "0x335",
+    "0x341",
+    "0x356",
+    "0x36a",
+    "0x378"
+  ],
+  "constant_name_vmas": [
+    "0x5be945",
+    "0x5be95a",
+    "0x5be96e",
+    "0x5be97a",
+    "0x5be988",
+    "0x5be99c"
+  ],
+  "matrix_scope": "All 36 dynamic-name/constant-name pairs at pinned addresses through the complete selected strcmp; these are synthetic calls using pinned data, not a claim that all 36 pairs executed in S25."
+}

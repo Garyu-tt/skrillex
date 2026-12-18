@@ -1,0 +1,36 @@
+{
+  "reviewer": "/root/extract_requirements",
+  "verdict": "APPROVE_SOURCE_AND_NARROW_REGRESSION",
+  "findings_remaining": [],
+  "base_commit": "c61856a43240729904faa382dbe24ade746b3324",
+  "reviewed_files": [
+    {
+      "path": "source/x64_lift.c",
+      "sha256": "ed38156a8fbfdb5be8720d0cafa88776361e4769db60f4ccf5bf97c3c0d22e67"
+    },
+    {
+      "path": "tests/x64_paged_regression.c",
+      "sha256": "9e1473e5db8044764cf13e3d469fd3f054129a346f9512f119162b95c00d30fd"
+    }
+  ],
+  "evidence": {
+    "physical-s10-decode.json": "5672c6f9eb4e2ab994ebdfe34707b1f158d726dd3f4d87d3397370c7ebcc04d0",
+    "old-decoder-negative.json": "991d2ab8a241ee8838420bd7205f675a1093666dd8f30a4064ed493bf2dd7601",
+    "old-decoder-negative.log": "49f5c101e31c865e61bf1024f6ac2735535704aea92e66ac35394fb79cf7eaab",
+    "oracle-correction-before.json": "c8109696cbd1989b1c57deb340eca3941a0af0abb37109e3bd01c581ed84c86a",
+    "oracle-correction-before.log": "5e3aba8f2698ed80eb426fff30755afe58bdfe6b906fc9f2d4f3519b970d2431",
+    "narrow-regression.json": "ff13b0422662e999f42fa37e7ab8d6a151f6ddcea5e3e8e07da74a669f253469",
+    "narrow-regression.log": "63c38d3c7f5cb83aec10efa604e5a4a52d1d90e80266ae5fce893f6eef21fd57"
+  },
+  "closed_finding": "Test expected architectural RFLAGS initially used USIR bit indices. Corrected only oracle masks/comment, production unchanged; prior failure retained. Old negative test SHA and corrected test SHA explicitly separate. First opcode-admission assertion unchanged.",
+  "scope": [
+    "System-only F6 /3 register path reuses X64_NEGATE; no memory expansion",
+    "CF=input!=0, OF at0x80, AF/PF/SF/ZF verified for every byte",
+    "High8/REX/W/B/R register slices and untouched bits preserved",
+    "Downstream SBB consumes defined carry",
+    "Memory, prefix, unsupported groups and application refusals preserve data/state",
+    "Strict narrow USIR run passes; no broad suite"
+  ],
+  "aarch64_native_executed": false,
+  "physical_guest_fix_executed": false
+}

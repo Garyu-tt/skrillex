@@ -1,0 +1,25 @@
+{
+  "utc": "2026-12-18T01:47:17.770715+00:00",
+  "baseline": "a11e65a796d6bb9cdf03314fb021ef196047ebff",
+  "compile_command": "make -j2 BUILD_DIR=build/s20-movdqa build/s20-movdqa/x64-system-sse-move build/s20-movdqa/x64-system-sse-move-default",
+  "compile_exit": 0,
+  "test_sha256": "5c43d00c21408c40172eb9c72590efe2c122dec1855353c9623c56c540666fbc",
+  "scope": "Host USIR verification only; subsequent physical sample pending",
+  "runs": [
+    {
+      "binary": "build/s20-movdqa/x64-system-sse-move",
+      "exit": 0,
+      "stdout": "Diagnostic SSE startup: exact S15-S20 witnesses, memset branches, XMM, controls and transactions PASS (USIR)\n",
+      "stderr": "",
+      "sha256": "02d40e5f251f76dbb060eb5372d7e823dfa98f7167d4d88d3f6386be7c7914fc"
+    },
+    {
+      "binary": "build/s20-movdqa/x64-system-sse-move-default",
+      "exit": 0,
+      "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+      "stderr": "",
+      "sha256": "2798f6171f6d62fe403901112ac17aab48e61fa2cef0735be99b37cfe043debe"
+    }
+  ],
+  "log_sha256": "3b48cdbab8ffb1d07571797cc251cd707217d0de9608759cd3aa38c8a1a9f81f"
+}

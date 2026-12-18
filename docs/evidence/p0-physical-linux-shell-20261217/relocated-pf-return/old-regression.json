@@ -1,0 +1,24 @@
+{
+  "base": "5128110fb3f3d89f1292a52490ea6da342bff2ef",
+  "commands": [
+    {
+      "argv": [
+        "make",
+        "-j2",
+        "BUILD_DIR=build/p0-relocated-pf-old",
+        "build/p0-relocated-pf-old/x64-system-privilege"
+      ],
+      "exit": 0,
+      "seconds": 4.1544979919999605
+    },
+    {
+      "argv": [
+        "build/p0-relocated-pf-old/x64-system-privilege"
+      ],
+      "exit": -6,
+      "seconds": 0.0011603569982980844
+    }
+  ],
+  "test_sha256": "8c4b462cf4f53f29f07ea6a5b638a35a10f52bb226fabfa164d5f91bf6c8ceea",
+  "physical_execution": false
+}

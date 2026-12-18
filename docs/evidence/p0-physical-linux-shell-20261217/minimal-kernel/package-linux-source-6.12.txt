@@ -1,0 +1,19 @@
+Package: linux-source-6.12
+Source: linux
+Version: 6.12.117-1
+Installed-Size: 149879
+Maintainer: Debian Kernel Team <debian-kernel@lists.debian.org>
+Architecture: all
+Depends: binutils, xz-utils
+Recommends: build-essential, bc, rsync, kmod, cpio, bison, flex, libelf-dev, libssl-dev, linux-config-6.12
+Suggests: libncurses-dev | ncurses-dev, qtbase5-dev, pkgconf
+Description: Linux kernel source for version 6.12 with Debian patches
+Multi-Arch: foreign
+Homepage: https://www.kernel.org/
+Description-md5: fc53c36e9fc69af8ceb72b6fe1b96ea0
+Section: kernel
+Priority: optional
+Filename: pool/main/l/linux/linux-source-6.12_6.12.117-1_all.deb
+Size: 153474904
+MD5sum: 22426fd9afe3c79fcd980c39a55ced09
+SHA256: 9141325315c7f1eca682113d185a8c77c82814aa6e32f7e127e61d6106403835

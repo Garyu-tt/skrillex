@@ -1,0 +1,18 @@
+{
+  "reviewer": "/root/extract_requirements",
+  "verdict": "APPROVE_SOURCE_AND_NARROW_FORMATTER_TEST",
+  "scope": "Captured fault diagnostics only; no core exception behavior changes",
+  "source_header_sha256": "5b58f7eb62a9061822a6e4a98cb048f4ebaab2a8b7e20ffa8132204da920a2da",
+  "test_sha256": "f94ce95469603ccf39834d5deb03abcc7fff32a03628c53b2aefb04539069284",
+  "regression_receipt_sha256": "2eb0df9faaa97b6369606eb42f46dfad9dd8d23b28783871e38c8267f6fcd312",
+  "findings": [],
+  "reviewed_properties": [
+    "Only const captured fields and fprintf; no guest memory reads or mutations",
+    "Full 64-bit addresses, control flags and cached IDT/GDT/TSS metadata",
+    "Original access and last interrupt faults remain separate",
+    "Raw last-interrupt and final-slice labels avoid claiming a fresh delivery",
+    "Strict compilation, formatter test and actual replay consumer syntax check passed"
+  ],
+  "aarch64_executed": false,
+  "physical_fix_claimed": false
+}

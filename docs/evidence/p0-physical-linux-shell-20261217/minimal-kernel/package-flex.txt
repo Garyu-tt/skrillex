@@ -1,0 +1,24 @@
+Package: flex
+Source: flex (2.6.4-8.2)
+Version: 2.6.4-8.2+b4
+Installed-Size: 1239
+Maintainer: Manoj Srivastava <srivasta@debian.org>
+Architecture: amd64
+Replaces: flex-old
+Depends: libc6 (>= 2.38), m4
+Pre-Depends: debconf | debconf-2.0
+Recommends: gcc | c-compiler, libfl-dev
+Suggests: bison, build-essential, flex-doc
+Conflicts: flex-old
+Description: fast lexical analyzer generator
+Multi-Arch: foreign
+Homepage: https://github.com/westes/flex
+Description-md5: c30a7ef9a61fca3debe97b92c3f65013
+Tag: devel::code-generator, implemented-in::c, interface::commandline,
+ role::program, scope::utility, works-with::software:source
+Section: devel
+Priority: optional
+Filename: pool/main/f/flex/flex_2.6.4-8.2+b4_amd64.deb
+Size: 423136
+MD5sum: 52853b92287366809b8783ea43ce45d0
+SHA256: 75f963765232c356d0a2fb70e780dfa9de2425aca036ec60eefb7fc98a2c905b

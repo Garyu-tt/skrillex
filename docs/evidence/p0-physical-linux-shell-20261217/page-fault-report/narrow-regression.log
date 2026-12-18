@@ -1,0 +1,11 @@
+$ make BUILD_DIR=build/p0-fault-report build/p0-fault-report/linux-replay-fault-report
+mkdir -p "build/p0-fault-report"
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -DSKR_X64_SYSTEM_CANONICAL_PAIR -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87 -UNDEBUG tests/linux_replay_fault_report.c  -o "build/p0-fault-report/linux-replay-fault-report"
+exit=0
+
+$ build/p0-fault-report/linux-replay-fault-report
+Captured replay fault state, independent delivery record and status filtering: PASS
+exit=0
+
+$ cc -Iinclude -Itools/linux -std=c11 -Wall -Wextra -Werror -Wpedantic -D_GNU_SOURCE -DSKR_X64_SYSTEM_CANONICAL_PAIR -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87 -fsyntax-only tools/linux/replay.c
+exit=0

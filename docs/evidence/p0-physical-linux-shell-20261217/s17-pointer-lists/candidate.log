@@ -1,0 +1,4 @@
+RUN x64-system-sse-move
+Diagnostic SSE startup: exact S15/S16/S17 witnesses, XMM, controls and transactions PASS (USIR)
+RUN x64-system-sse-move-default
+Default profile: diagnostic SSE forms remain unavailable PASS

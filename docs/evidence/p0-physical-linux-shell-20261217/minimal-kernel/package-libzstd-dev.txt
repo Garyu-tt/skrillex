@@ -1,0 +1,18 @@
+Package: libzstd-dev
+Source: libzstd
+Version: 1.5.7+dfsg-1
+Installed-Size: 1309
+Maintainer: RPM packaging team <team+pkg-rpm@tracker.debian.org>
+Architecture: amd64
+Depends: libzstd1 (= 1.5.7+dfsg-1)
+Description: fast lossless compression algorithm -- development files
+Multi-Arch: same
+Homepage: https://github.com/facebook/zstd
+Description-md5: 2a488d6e9949d76acce6c556e765f713
+Tag: devel::library, role::devel-lib
+Section: libdevel
+Priority: optional
+Filename: pool/main/libz/libzstd/libzstd-dev_1.5.7+dfsg-1_amd64.deb
+Size: 371112
+MD5sum: 9af76873fec47f09a9e9b0646fed1e15
+SHA256: de5f8aabcf4cb5cd1b441495ea4c24838e88ecbb30ae22c032a1b3b68a9d6f1e

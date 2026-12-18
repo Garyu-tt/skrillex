@@ -1,0 +1,53 @@
+{
+  "base": "5128110fb3f3d89f1292a52490ea6da342bff2ef",
+  "host": "x86_64",
+  "commands": [
+    {
+      "argv": [
+        "make",
+        "-j2",
+        "BUILD_DIR=build/p0-relocated-pf",
+        "build/p0-relocated-pf/x64-system-privilege",
+        "build/p0-relocated-pf/x64-system-fault",
+        "build/p0-relocated-pf/x64-system-gdt"
+      ],
+      "exit": 0,
+      "seconds": 9.120402266999008
+    },
+    {
+      "argv": [
+        "build/p0-relocated-pf/x64-system-privilege"
+      ],
+      "exit": 0,
+      "seconds": 0.0012228710002091248
+    },
+    {
+      "argv": [
+        "build/p0-relocated-pf/x64-system-fault"
+      ],
+      "exit": 0,
+      "seconds": 0.0008050319993344601
+    },
+    {
+      "argv": [
+        "build/p0-relocated-pf/x64-system-gdt"
+      ],
+      "exit": 0,
+      "seconds": 0.0009080770032596774
+    }
+  ],
+  "files": [
+    {
+      "path": "source/x64_run.c",
+      "bytes": 146080,
+      "sha256": "30a79a5ba7a6a3c8d4e4a61278a0cd856650d8c15b2e59ca6410307021aad6f9"
+    },
+    {
+      "path": "tests/x64_system_privilege_regression.c",
+      "bytes": 37722,
+      "sha256": "8c4b462cf4f53f29f07ea6a5b638a35a10f52bb226fabfa164d5f91bf6c8ceea"
+    }
+  ],
+  "physical_execution": false,
+  "log_sha256": "80e1efefd5b3b677b13349e9a07b1fb1e01ca18165ca322bfdbf5d6cd30bf49b"
+}

@@ -1,0 +1,33 @@
+{
+  "reviewer": "/root/extract_requirements",
+  "verdict": "APPROVE_SOURCE_AND_NARROW_REGRESSION",
+  "findings": [],
+  "base_commit": "cfae3186a2768109fdb0f4cf3ca0873b4926c2ce",
+  "reviewed_files": [
+    {
+      "path": "source/x64_lift.c",
+      "sha256": "8386c9e94ac496e84ba1a1096fb247277a90822be8e0e4be4ae6d450586f508d"
+    },
+    {
+      "path": "tests/x64_system_stack_regression.c",
+      "sha256": "84da7925b25a318c67ac713acce96e40d2f3cac22d052a1228bc9111062fffb6"
+    }
+  ],
+  "evidence": {
+    "physical-s12-decode.json": "a5cdfd636b2e07229c544aee5edf47c7a3f6d9adf0cf69e3a79d8b98585a140c",
+    "old-decoder-negative.json": "7f8387fc716a05c31c803a308dda75214f331916968f424930eb94a2d4c4971c",
+    "old-decoder-negative.log": "86c2b8d1c39efbb647690d4fe49ff823e4060bd771298b6029ebeebd19595b58",
+    "narrow-regression.json": "e59d8997de156e7b823404c2ab207f65705715f3f1027373db52553fc782c5b0",
+    "narrow-regression.log": "c48358112b0b532c477f571e4a4b44d1d9d24113f00b95f2fd001cb66d742297"
+  },
+  "scope": [
+    "Only E8 exemption in address32 guard; later prefix checks and executor unchanged",
+    "Exact pinned ELF entry+0x1b CPL3 witness; no inferred stripped symbol",
+    "Full 64-bit target/stack, signed rel32 and six-byte return PC",
+    "Canonical target check before stack mutation, split faults/rollback/retry, MMIO refusal",
+    "Other 67 opcodes, extra prefixes, truncated fetch and application boundary remain rejected",
+    "Identical test first rejects old cfae production then passes fixed USIR path"
+  ],
+  "aarch64_native_executed": false,
+  "physical_guest_fix_executed": false
+}

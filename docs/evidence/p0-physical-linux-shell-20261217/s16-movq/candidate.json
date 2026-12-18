@@ -1,0 +1,31 @@
+{
+  "utc": "2026-12-18T01:04:31.907913+00:00",
+  "baseline": "b968aae95737ee6e4b2eea0c8d3a826513d2e1b6",
+  "command": [
+    "make",
+    "-j2",
+    "BUILD_DIR=build/s16-movq",
+    "build/s16-movq/x64-system-sse-move",
+    "build/s16-movq/x64-system-sse-move-default"
+  ],
+  "compile_exit": 0,
+  "test_sha256": "f17047b4729c5d1dcf22846bc5d9604a50fd74c098e20b27aa7fa7e8303ba745",
+  "scope": "Host USIR verification only; subsequent physical sample pending",
+  "runs": [
+    {
+      "binary": "build/s16-movq/x64-system-sse-move",
+      "exit": 0,
+      "stdout": "Diagnostic MOVD/PUNPCKLDQ/MOVQ/PAND: exact S15/S16 witnesses, XMM, controls and transactions PASS (USIR)\n",
+      "stderr": "",
+      "sha256": "473b63757bde16c27d58831755382651a5be48790c1e0467a1f60076b9e843fc"
+    },
+    {
+      "binary": "build/s16-movq/x64-system-sse-move-default",
+      "exit": 0,
+      "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+      "stderr": "",
+      "sha256": "167e7be1ddc38e1e11d0be3d94c48215f7355bc11a1f20fe7cab4294ee2ac9c9"
+    }
+  ],
+  "log_sha256": "17ae712cfae17dbc0987dc236607fa19009e0e399aae06df581aff909a540226"
+}

@@ -1,0 +1,27 @@
+{
+  "artifact": "initramfs-shell.cpio.gz",
+  "base64_chars": 1418292,
+  "bytes": 1063719,
+  "generator_manifest": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/shell-input/manifest.json",
+  "package_provenance": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/package-provenance.json",
+  "parts": [
+    {
+      "chars": 480000,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/transfer/shell-initramfs-000.b64",
+      "sha256": "9b29c338ee2f19f970b3beedc84074750ef53b0ed7f1917f07f02b58ecd7efd8"
+    },
+    {
+      "chars": 480000,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/transfer/shell-initramfs-001.b64",
+      "sha256": "f29f26fcd7e24caf8b157e424f845963923fbff5693a39cb1c8a47ff1f14583f"
+    },
+    {
+      "chars": 458292,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/transfer/shell-initramfs-002.b64",
+      "sha256": "12d5f54aaae9ab5e983e9302b5ee6062812a92fd351fb86fe3ab07220817cb23"
+    }
+  ],
+  "preparation_receipt": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/shell-preparation.json",
+  "sha256": "f70507a9ce1f00baac2b7b4c6b087221154edade07dabd3509e5e231515b355c",
+  "source_commit": "0614b9bcb763af9dc95087822013162280edbfe3"
+}

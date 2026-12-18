@@ -1,0 +1,69 @@
+{
+  "admission": {
+    "entry64": 16777728,
+    "initrd_address": 133152768,
+    "initrd_bytes": 1063719,
+    "kernel_init_size": 10104832,
+    "load": 16777216,
+    "profile16": false,
+    "ram_mib": 128,
+    "scope": "host-only actual Skr C bzImage header and zero-page validation",
+    "status": "PASS"
+  },
+  "build_receipt_path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/evidence/build-final.json",
+  "bytes": 1168384,
+  "chunks": [
+    {
+      "bytes": 400000,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/transfer/bzImage-000.b64",
+      "sha256": "8d2e6d62ad6b357e859bddc5499e05aa437bfd3c51da21bc040a70f7b1264cbc"
+    },
+    {
+      "bytes": 400000,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/transfer/bzImage-001.b64",
+      "sha256": "f186d0f4d6d2b179baf355122807cb17c6d3de4ee45e891c8426ad7e55043d12"
+    },
+    {
+      "bytes": 400000,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/transfer/bzImage-002.b64",
+      "sha256": "35012f44d25db3511e5fcaf125e397437dd07d434ab76f911e838650c195196f"
+    },
+    {
+      "bytes": 357848,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/transfer/bzImage-003.b64",
+      "sha256": "be3a297087e234ef15ec0cde2ff0b5fba9d559cd7840b651f2516deb19faa690"
+    }
+  ],
+  "cmdline_bytes": 120,
+  "config_path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/.config",
+  "config_sha256": "2950548ec391eadca3bfcc1cb25df50b94761264289ed6203427626b63b5bc81",
+  "encoded_bytes": 1557848,
+  "encoded_sha256": "512ae15eba7d5731039141bf0223922c65a1133eb3018598fb5e6ccf90dd6883",
+  "encoding": "base64 of raw bzImage, no gzip or archive layer",
+  "kernel": "Debian Linux6.12.117-1, custom serial-only config",
+  "legacy_differences": [
+    "128MiB contiguous RAM instead of1536MiB profile16",
+    "1tick/instruction instead of8",
+    "64 canonical-domain-transition limit retained"
+  ],
+  "output_name": "bzImage",
+  "recommended_cmdline": "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init nolapic noapic acpi=off hpet=disable",
+  "runtime_guaranteed": false,
+  "schema": "skrillex-p0-tiny-kernel-transfer-v1",
+  "sha256": "5e43f34f7364836e86267b5510000188c989d9117b08acf325db2f5ac85e7db7",
+  "source_path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/arch/x86/boot/bzImage",
+  "source_provenance_path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/evidence/source-provenance.json",
+  "symbol_artifacts": {
+    "System.map": {
+      "bytes": 578848,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/System.map",
+      "sha256": "410a83b3993ccf05196bba137b98ea15bd3af760f8656f16e420d99ee84b3f1f"
+    },
+    "vmlinux": {
+      "bytes": 10319968,
+      "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/vmlinux",
+      "sha256": "7aa8ea8008c66211b06e9ce4db5b6a105974ee8c6a381efe0794005c5c199a06"
+    }
+  },
+  "ubuntu_compatibility_claim": false
+}

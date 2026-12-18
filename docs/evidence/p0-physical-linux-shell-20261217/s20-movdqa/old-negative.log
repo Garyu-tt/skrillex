@@ -1,0 +1,2 @@
+physical S20 MOVDQA witness: status=unsupported guest instruction (5) retired=0 rip=000000000047b99f
+old-s20: tests/x64_system_sse_move_regression.c:403: verify_movdqa_witness: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1' failed.

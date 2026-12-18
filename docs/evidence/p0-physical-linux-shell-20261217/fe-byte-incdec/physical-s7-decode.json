@@ -1,0 +1,25 @@
+{
+  "disassembly": "dec BYTE PTR [rbp+0x0]",
+  "guest_executed_by_this_analysis": false,
+  "instruction_bytes": "fe4d00",
+  "kernel_sha256": "5e43f34f7364836e86267b5510000188c989d9117b08acf325db2f5ac85e7db7",
+  "objdump_command": [
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "-d",
+    "-Mintel",
+    "--start-address=0xffffffff8104e896",
+    "--stop-address=0xffffffff8104e8d0",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/vmlinux"
+  ],
+  "objdump_output": "\n/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/vmlinux:     file format elf64-x86-64\n\n\nDisassembly of section .text:\n\nffffffff8104e896 <vprintk_store+0x326>:\nffffffff8104e896:\t80 e2 02             \tand    dl,0x2\nffffffff8104e899:\t48 8d 7c 24 68       \tlea    rdi,[rsp+0x68]\nffffffff8104e89e:\t75 07                \tjne    ffffffff8104e8a7 <vprintk_store+0x337>\nffffffff8104e8a0:\te8 8b 2e 00 00       \tcall   ffffffff81051730 <prb_commit>\nffffffff8104e8a5:\teb 05                \tjmp    ffffffff8104e8ac <vprintk_store+0x33c>\nffffffff8104e8a7:\te8 a4 34 00 00       \tcall   ffffffff81051d50 <prb_final_commit>\nffffffff8104e8ac:\t0f b7 c3             \tmovzx  eax,bx\nffffffff8104e8af:\t44 01 f0             \tadd    eax,r14d\nffffffff8104e8b2:\tfe 4d 00             \tdec    BYTE PTR [rbp+0x0]\nffffffff8104e8b5:\t48 83 7c 24 10 00    \tcmp    QWORD PTR [rsp+0x10],0x0\nffffffff8104e8bb:\t74 01                \tje     ffffffff8104e8be <vprintk_store+0x34e>\nffffffff8104e8bd:\tfb                   \tsti\nffffffff8104e8be:\t48 81 c4 88 00 00 00 \tadd    rsp,0x88\nffffffff8104e8c5:\t5b                   \tpop    rbx\nffffffff8104e8c6:\t5d                   \tpop    rbp\nffffffff8104e8c7:\t41 5c                \tpop    r12\nffffffff8104e8c9:\t41 5d                \tpop    r13\nffffffff8104e8cb:\t41 5e                \tpop    r14\nffffffff8104e8cd:\t41 5f                \tpop    r15\nffffffff8104e8cf:\tc3                   \tret\n",
+  "rip": "ffffffff8104e8b2",
+  "source_excerpt": "2066:  * The caller must check the boolean return value to see if the recursion is\n2067:  * allowed. On failure, interrupts are not disabled.\n2068:  *\n2069:  * @recursion_ptr must be a variable of type (u8 *) and is the same variable\n2070:  * that is passed to printk_exit_irqrestore().\n2071:  */\n2072: #define printk_enter_irqsave(recursion_ptr, flags)\t\\\n2073: ({\t\t\t\t\t\t\t\\\n2074: \tbool success = true;\t\t\t\t\\\n2075: \t\t\t\t\t\t\t\\\n2076: \ttypecheck(u8 *, recursion_ptr);\t\t\t\\\n2077: \tlocal_irq_save(flags);\t\t\t\t\\\n2078: \t(recursion_ptr) = __printk_recursion_counter();\t\\\n2079: \tif (*(recursion_ptr) > PRINTK_MAX_RECURSION) {\t\\\n2080: \t\tlocal_irq_restore(flags);\t\t\\\n2081: \t\tsuccess = false;\t\t\t\\\n2082: \t} else {\t\t\t\t\t\\\n2083: \t\t(*(recursion_ptr))++;\t\t\t\\\n2084: \t}\t\t\t\t\t\t\\\n2085: \tsuccess;\t\t\t\t\t\\\n2086: })\n2087: \n2088: /* Exit recursion tracking, restoring interrupts. */\n2089: #define printk_exit_irqrestore(recursion_ptr, flags)\t\\\n2090: \tdo {\t\t\t\t\t\t\\\n2091: \t\ttypecheck(u8 *, recursion_ptr);\t\t\\\n2092: \t\t(*(recursion_ptr))--;\t\t\t\\\n2093: \t\tlocal_irq_restore(flags);\t\t\\\n2094: \t} while (0)\n2095: \n2096: int printk_delay_msec __read_mostly;\n",
+  "source_path": "kernel/printk/printk.c",
+  "source_relationship": "The closing printk_exit_irqrestore(recursion_ptr, irqflags) macro decrements the byte recursion counter. RBP value was not provided; regression uses a synthetic address.",
+  "source_sha256": "03971eb062461078ce6366a2a9eb0485d778d3cdef4bef4d8f18a03c38ee73ff",
+  "symbol": "vprintk_store",
+  "symbol_offset": "0x342",
+  "symbol_start": "ffffffff8104e570",
+  "system_map_sha256": "410a83b3993ccf05196bba137b98ea15bd3af760f8656f16e420d99ee84b3f1f",
+  "vmlinux_sha256": "7aa8ea8008c66211b06e9ce4db5b6a105974ee8c6a381efe0794005c5c199a06"
+}

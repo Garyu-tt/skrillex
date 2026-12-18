@@ -1,0 +1,45 @@
+{
+  "reviewer": "/root/extract_requirements",
+  "verdict": "APPROVE_SOURCE_AND_NARROW_REGRESSION",
+  "findings": [],
+  "base_commit": "2b44e5f0109c14d5348c80a2428ae5fc019dde7c",
+  "reviewed_files": [
+    {
+      "path": "include/skrillex/x64_lapic.h",
+      "sha256": "5dd8aa8d2bbb2ee269c53537aa718772556d7a27c9defa4e302c96013e7ed4dd"
+    },
+    {
+      "path": "source/x64_lapic.c",
+      "sha256": "e4c86c6c6a7ecd6e9ff0643c96b3faec441ecf95bc9ee0f7d673480a8d6e1e23"
+    },
+    {
+      "path": "source/x64_run.c",
+      "sha256": "cb27a765193f60e775aad369dec27ad826d0481681712458a688bb3be3945e62"
+    },
+    {
+      "path": "tests/x64_system_apic_base_regression.c",
+      "sha256": "1afe478b62bf31d78800c41574616b0f6e8cf070f1fa36f62799b38f3546f86d"
+    },
+    {
+      "path": "Makefile",
+      "sha256": "a34e9a02abc5991a526728029ef76d24ad0ae141f6256f9288a97d7961fb8ca7"
+    }
+  ],
+  "evidence": {
+    "physical-s9-decode.json": "2f168fa38cd2ffe74f02be283169c7ade7ba02aa42e4262f5c46afa47eaba097",
+    "old-runtime-negative.json": "095bf7695ff3664de87170001bc76c985fa7b7c4fdb9fc2b07675c30a0d43579",
+    "old-runtime-negative.log": "4aa03d33620331da0fa293619d18c6de4a78291fd73690aa5fb505108904b6e7",
+    "narrow-regression.json": "a84a3f30c7e8d04658debd414ca73a3afe52da52cb2de006e9dbcbe2dc9e0ffa",
+    "narrow-regression.log": "87445ca062ee4f8560de5f489962c9969926de9007b042a4b90cbe63cd3fde8f"
+  },
+  "scope": [
+    "Actual existing LAPIC owns base/global-enable; per-CPU physical width checked",
+    "Global disable closes MMIO and fixed-edge delivery; independent interrupt source unaffected",
+    "All rejected writes and absent owners fail without state mutation",
+    "Fixed BSP/mapping and no global re-enable are explicit bounded model restrictions",
+    "Same narrow test rejects old production source first physical RDMSR witness, passes fixed USIR path",
+    "Existing small LAPIC regression passes; no broad rerun"
+  ],
+  "aarch64_native_executed": false,
+  "physical_guest_fix_executed": false
+}

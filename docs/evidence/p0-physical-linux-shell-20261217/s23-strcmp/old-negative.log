@@ -1,0 +1,2 @@
+physical S23 MOVLPD witness: status=unsupported guest instruction (5) retired=0 rip=00000000004b9fe6
+old-s23: tests/x64_system_sse_move_regression.c:774: verify_strcmp_witness: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1 && s.rip == pc + 4' failed.

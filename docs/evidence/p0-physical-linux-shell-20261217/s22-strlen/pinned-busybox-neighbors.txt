@@ -1,0 +1,115 @@
+
+build/s22-busybox-routine.bin:     file format binary
+
+
+Disassembly of section .data:
+
+00000000004bd2b0 <.data+0x30>:
+  4bd2b0:	66 0f ef c0          	pxor   xmm0,xmm0
+  4bd2b4:	66 0f ef c9          	pxor   xmm1,xmm1
+  4bd2b8:	66 0f ef d2          	pxor   xmm2,xmm2
+  4bd2bc:	66 0f ef db          	pxor   xmm3,xmm3
+  4bd2c0:	48 89 f8             	mov    rax,rdi
+  4bd2c3:	48 89 f9             	mov    rcx,rdi
+  4bd2c6:	48 81 e1 ff 0f 00 00 	and    rcx,0xfff
+  4bd2cd:	48 81 f9 cf 0f 00 00 	cmp    rcx,0xfcf
+  4bd2d4:	77 6a                	ja     0x4bd340
+  4bd2d6:	f3 0f 6f 20          	movdqu xmm4,XMMWORD PTR [rax]
+  4bd2da:	66 0f 74 e0          	pcmpeqb xmm4,xmm0
+  4bd2de:	66 0f d7 d4          	pmovmskb edx,xmm4
+  4bd2e2:	85 d2                	test   edx,edx
+  4bd2e4:	74 04                	je     0x4bd2ea
+  4bd2e6:	0f bc c2             	bsf    eax,edx
+  4bd2e9:	c3                   	ret
+  4bd2ea:	48 83 e0 f0          	and    rax,0xfffffffffffffff0
+  4bd2ee:	66 0f 74 48 10       	pcmpeqb xmm1,XMMWORD PTR [rax+0x10]
+  4bd2f3:	66 0f 74 50 20       	pcmpeqb xmm2,XMMWORD PTR [rax+0x20]
+  4bd2f8:	66 0f 74 58 30       	pcmpeqb xmm3,XMMWORD PTR [rax+0x30]
+  4bd2fd:	66 0f d7 d1          	pmovmskb edx,xmm1
+  4bd301:	66 44 0f d7 c2       	pmovmskb r8d,xmm2
+  4bd306:	66 0f d7 cb          	pmovmskb ecx,xmm3
+  4bd30a:	48 c1 e2 10          	shl    rdx,0x10
+  4bd30e:	48 c1 e1 10          	shl    rcx,0x10
+  4bd312:	4c 09 c1             	or     rcx,r8
+  4bd315:	48 c1 e1 20          	shl    rcx,0x20
+  4bd319:	48 09 ca             	or     rdx,rcx
+  4bd31c:	48 89 f9             	mov    rcx,rdi
+  4bd31f:	48 31 c1             	xor    rcx,rax
+  4bd322:	48 83 e0 c0          	and    rax,0xffffffffffffffc0
+  4bd326:	48 d3 fa             	sar    rdx,cl
+  4bd329:	48 85 d2             	test   rdx,rdx
+  4bd32c:	0f 84 7e 00 00 00    	je     0x4bd3b0
+  4bd332:	48 0f bc c2          	bsf    rax,rdx
+  4bd336:	c3                   	ret
+  4bd337:	66 0f 1f 84 00 00 00 	nop    WORD PTR [rax+rax*1+0x0]
+  4bd33e:	00 00
+  4bd340:	48 83 e0 c0          	and    rax,0xffffffffffffffc0
+  4bd344:	66 0f 74 00          	pcmpeqb xmm0,XMMWORD PTR [rax]
+  4bd348:	66 0f 74 48 10       	pcmpeqb xmm1,XMMWORD PTR [rax+0x10]
+  4bd34d:	66 0f 74 50 20       	pcmpeqb xmm2,XMMWORD PTR [rax+0x20]
+  4bd352:	66 0f 74 58 30       	pcmpeqb xmm3,XMMWORD PTR [rax+0x30]
+  4bd357:	66 0f d7 f0          	pmovmskb esi,xmm0
+  4bd35b:	66 0f d7 d1          	pmovmskb edx,xmm1
+  4bd35f:	66 44 0f d7 c2       	pmovmskb r8d,xmm2
+  4bd364:	66 0f d7 cb          	pmovmskb ecx,xmm3
+  4bd368:	48 c1 e2 10          	shl    rdx,0x10
+  4bd36c:	48 c1 e1 10          	shl    rcx,0x10
+  4bd370:	48 09 f2             	or     rdx,rsi
+  4bd373:	4c 09 c1             	or     rcx,r8
+  4bd376:	48 c1 e1 20          	shl    rcx,0x20
+  4bd37a:	48 09 ca             	or     rdx,rcx
+  4bd37d:	48 89 f9             	mov    rcx,rdi
+  4bd380:	48 31 c1             	xor    rcx,rax
+  4bd383:	48 83 e0 c0          	and    rax,0xffffffffffffffc0
+  4bd387:	48 d3 fa             	sar    rdx,cl
+  4bd38a:	48 85 d2             	test   rdx,rdx
+  4bd38d:	74 11                	je     0x4bd3a0
+  4bd38f:	48 0f bc c2          	bsf    rax,rdx
+  4bd393:	c3                   	ret
+  4bd394:	66 66 2e 0f 1f 84 00 	data16 cs nop WORD PTR [rax+rax*1+0x0]
+  4bd39b:	00 00 00 00
+  4bd39f:	90                   	nop
+  4bd3a0:	66 0f ef c9          	pxor   xmm1,xmm1
+  4bd3a4:	66 0f ef d2          	pxor   xmm2,xmm2
+  4bd3a8:	66 0f ef db          	pxor   xmm3,xmm3
+  4bd3ac:	0f 1f 40 00          	nop    DWORD PTR [rax+0x0]
+  4bd3b0:	66 0f 6f 40 40       	movdqa xmm0,XMMWORD PTR [rax+0x40]
+  4bd3b5:	66 0f da 40 50       	pminub xmm0,XMMWORD PTR [rax+0x50]
+  4bd3ba:	66 0f da 40 60       	pminub xmm0,XMMWORD PTR [rax+0x60]
+  4bd3bf:	66 0f da 40 70       	pminub xmm0,XMMWORD PTR [rax+0x70]
+  4bd3c4:	66 0f 74 c3          	pcmpeqb xmm0,xmm3
+  4bd3c8:	66 0f d7 d0          	pmovmskb edx,xmm0
+  4bd3cc:	85 d2                	test   edx,edx
+  4bd3ce:	75 30                	jne    0x4bd400
+  4bd3d0:	48 83 e8 80          	sub    rax,0xffffffffffffff80
+  4bd3d4:	66 0f 6f 00          	movdqa xmm0,XMMWORD PTR [rax]
+  4bd3d8:	66 0f da 40 10       	pminub xmm0,XMMWORD PTR [rax+0x10]
+  4bd3dd:	66 0f da 40 20       	pminub xmm0,XMMWORD PTR [rax+0x20]
+  4bd3e2:	66 0f da 40 30       	pminub xmm0,XMMWORD PTR [rax+0x30]
+  4bd3e7:	66 0f 74 c3          	pcmpeqb xmm0,xmm3
+  4bd3eb:	66 0f d7 d0          	pmovmskb edx,xmm0
+  4bd3ef:	85 d2                	test   edx,edx
+  4bd3f1:	75 11                	jne    0x4bd404
+  4bd3f3:	eb bb                	jmp    0x4bd3b0
+  4bd3f5:	66 66 2e 0f 1f 84 00 	data16 cs nop WORD PTR [rax+rax*1+0x0]
+  4bd3fc:	00 00 00 00
+  4bd400:	48 83 c0 40          	add    rax,0x40
+  4bd404:	66 0f ef c0          	pxor   xmm0,xmm0
+  4bd408:	66 0f 74 00          	pcmpeqb xmm0,XMMWORD PTR [rax]
+  4bd40c:	66 0f 74 48 10       	pcmpeqb xmm1,XMMWORD PTR [rax+0x10]
+  4bd411:	66 0f 74 50 20       	pcmpeqb xmm2,XMMWORD PTR [rax+0x20]
+  4bd416:	66 0f 74 58 30       	pcmpeqb xmm3,XMMWORD PTR [rax+0x30]
+  4bd41b:	66 0f d7 f0          	pmovmskb esi,xmm0
+  4bd41f:	66 0f d7 d1          	pmovmskb edx,xmm1
+  4bd423:	66 44 0f d7 c2       	pmovmskb r8d,xmm2
+  4bd428:	66 0f d7 cb          	pmovmskb ecx,xmm3
+  4bd42c:	48 c1 e2 10          	shl    rdx,0x10
+  4bd430:	48 c1 e1 10          	shl    rcx,0x10
+  4bd434:	48 09 f2             	or     rdx,rsi
+  4bd437:	4c 09 c1             	or     rcx,r8
+  4bd43a:	48 c1 e1 20          	shl    rcx,0x20
+  4bd43e:	48 09 ca             	or     rdx,rcx
+  4bd441:	48 0f bc d2          	bsf    rdx,rdx
+  4bd445:	48 01 d0             	add    rax,rdx
+  4bd448:	48 29 f8             	sub    rax,rdi
+  4bd44b:	c3                   	ret

@@ -1,0 +1,65 @@
+{
+  "purpose": "Physical S9 APIC_BASE bounded owner-backed MSR fix",
+  "base_commit": "2b44e5f0109c14d5348c80a2428ae5fc019dde7c",
+  "host": "x86_64",
+  "production_test_files": [
+    {
+      "path": "include/skrillex/x64_lapic.h",
+      "bytes": 3550,
+      "sha256": "5dd8aa8d2bbb2ee269c53537aa718772556d7a27c9defa4e302c96013e7ed4dd"
+    },
+    {
+      "path": "source/x64_lapic.c",
+      "bytes": 5827,
+      "sha256": "e4c86c6c6a7ecd6e9ff0643c96b3faec441ecf95bc9ee0f7d673480a8d6e1e23"
+    },
+    {
+      "path": "source/x64_run.c",
+      "bytes": 145816,
+      "sha256": "cb27a765193f60e775aad369dec27ad826d0481681712458a688bb3be3945e62"
+    },
+    {
+      "path": "tests/x64_system_apic_base_regression.c",
+      "bytes": 15048,
+      "sha256": "1afe478b62bf31d78800c41574616b0f6e8cf070f1fa36f62799b38f3546f86d"
+    },
+    {
+      "path": "tests/x64_lapic_regression.c",
+      "bytes": 10037,
+      "sha256": "d67df19d64d2a9629ba117265d96d70a0e69299d8e9c77746b0345daf752930e"
+    },
+    {
+      "path": "Makefile",
+      "bytes": 63621,
+      "sha256": "a34e9a02abc5991a526728029ef76d24ad0ae141f6256f9288a97d7961fb8ca7"
+    }
+  ],
+  "build_command": [
+    "make",
+    "BUILD_DIR=build/p0-apic-base",
+    "build/p0-apic-base/x64-system-apic-base",
+    "build/p0-apic-base/x64-lapic"
+  ],
+  "build_exit": 0,
+  "build_seconds": 4.155411828000069,
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "runs": [
+    {
+      "command": [
+        "build/p0-apic-base/x64-system-apic-base"
+      ],
+      "exit": 0,
+      "seconds": 0.0014438140005950117
+    },
+    {
+      "command": [
+        "build/p0-apic-base/x64-lapic"
+      ],
+      "exit": 0,
+      "seconds": 0.00153825599954871
+    }
+  ],
+  "aarch64_native_executed": false,
+  "physical_guest_fix_executed": false,
+  "log_sha256": "87445ca062ee4f8560de5f489962c9969926de9007b042a4b90cbe63cd3fde8f"
+}

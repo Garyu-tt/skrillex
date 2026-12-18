@@ -1,0 +1,17 @@
+Using /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/.config as base
+Merging /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config
+Value of CONFIG_HPET_TIMER is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_HPET_TIMER=y
+New value: # CONFIG_HPET_TIMER is not set
+
+Value of CONFIG_DEBUG_KERNEL is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_DEBUG_KERNEL=y
+New value: # CONFIG_DEBUG_KERNEL is not set
+
+Value of CONFIG_SERIO is redefined by fragment /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/minimal.config:
+Previous value: CONFIG_SERIO=y
+New value: # CONFIG_SERIO is not set
+
+#
+# merged configuration written to /srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/.config (needs make)
+#

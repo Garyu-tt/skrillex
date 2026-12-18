@@ -1,0 +1,1 @@
+/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/extracted/usr/bin/busybox: ELF 64-bit LSB executable, x86-64, version 1 (GNU/Linux), statically linked, BuildID[sha1]=d8649014c596b9370eae035e050a2799b8fbed41, for GNU/Linux 3.2.0, stripped

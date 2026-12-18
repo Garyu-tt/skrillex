@@ -1,0 +1,116 @@
+
+build/s19-busybox-section.bin:     file format binary
+
+
+Disassembly of section .data:
+
+00000000004189a0 <.data+0x20>:
+  4189a0:	66 0f 6e c6          	movd   xmm0,esi
+  4189a4:	48 89 f8             	mov    rax,rdi
+  4189a7:	66 0f 60 c0          	punpcklbw xmm0,xmm0
+  4189ab:	66 0f 61 c0          	punpcklwd xmm0,xmm0
+  4189af:	66 0f 70 c0 00       	pshufd xmm0,xmm0,0x0
+  4189b4:	48 83 fa 10          	cmp    rdx,0x10
+  4189b8:	0f 82 02 01 00 00    	jb     0x418ac0
+  4189be:	48 83 fa 20          	cmp    rdx,0x20
+  4189c2:	0f 87 81 00 00 00    	ja     0x418a49
+  4189c8:	0f 11 44 17 f0       	movups XMMWORD PTR [rdi+rdx*1-0x10],xmm0
+  4189cd:	0f 11 07             	movups XMMWORD PTR [rdi],xmm0
+  4189d0:	c3                   	ret
+  4189d1:	66 66 2e 0f 1f 84 00 	data16 cs nop WORD PTR [rax+rax*1+0x0]
+  4189d8:	00 00 00 00
+  4189dc:	66 66 2e 0f 1f 84 00 	data16 cs nop WORD PTR [rax+rax*1+0x0]
+  4189e3:	00 00 00 00
+  4189e7:	66 66 2e 0f 1f 84 00 	data16 cs nop WORD PTR [rax+rax*1+0x0]
+  4189ee:	00 00 00 00
+  4189f2:	66 66 2e 0f 1f 84 00 	data16 cs nop WORD PTR [rax+rax*1+0x0]
+  4189f9:	00 00 00 00
+  4189fd:	0f 1f 00             	nop    DWORD PTR [rax]
+  418a00:	66 0f 6e c6          	movd   xmm0,esi
+  418a04:	48 89 f8             	mov    rax,rdi
+  418a07:	66 0f 60 c0          	punpcklbw xmm0,xmm0
+  418a0b:	66 0f 61 c0          	punpcklwd xmm0,xmm0
+  418a0f:	66 0f 70 c0 00       	pshufd xmm0,xmm0,0x0
+  418a14:	48 83 fa 10          	cmp    rdx,0x10
+  418a18:	0f 82 a2 00 00 00    	jb     0x418ac0
+  418a1e:	48 83 fa 20          	cmp    rdx,0x20
+  418a22:	77 1c                	ja     0x418a40
+  418a24:	0f 11 07             	movups XMMWORD PTR [rdi],xmm0
+  418a27:	0f 11 44 17 f0       	movups XMMWORD PTR [rdi+rdx*1-0x10],xmm0
+  418a2c:	c3                   	ret
+  418a2d:	0f 1f 00             	nop    DWORD PTR [rax]
+  418a30:	0f 11 47 e0          	movups XMMWORD PTR [rdi-0x20],xmm0
+  418a34:	0f 11 47 f0          	movups XMMWORD PTR [rdi-0x10],xmm0
+  418a38:	c3                   	ret
+  418a39:	0f 1f 80 00 00 00 00 	nop    DWORD PTR [rax+0x0]
+  418a40:	48 3b 15 39 62 1d 00 	cmp    rdx,QWORD PTR [rip+0x1d6239]        # 0x5eec80
+  418a47:	77 5f                	ja     0x418aa8
+  418a49:	0f 11 07             	movups XMMWORD PTR [rdi],xmm0
+  418a4c:	0f 11 47 10          	movups XMMWORD PTR [rdi+0x10],xmm0
+  418a50:	48 01 d7             	add    rdi,rdx
+  418a53:	48 83 fa 40          	cmp    rdx,0x40
+  418a57:	76 d7                	jbe    0x418a30
+  418a59:	0f 11 40 20          	movups XMMWORD PTR [rax+0x20],xmm0
+  418a5d:	0f 11 40 30          	movups XMMWORD PTR [rax+0x30],xmm0
+  418a61:	48 83 c7 c0          	add    rdi,0xffffffffffffffc0
+  418a65:	48 81 fa 80 00 00 00 	cmp    rdx,0x80
+  418a6c:	76 2a                	jbe    0x418a98
+  418a6e:	48 8d 50 40          	lea    rdx,[rax+0x40]
+  418a72:	48 83 e2 f0          	and    rdx,0xfffffffffffffff0
+  418a76:	66 2e 0f 1f 84 00 00 	cs nop WORD PTR [rax+rax*1+0x0]
+  418a7d:	00 00 00
+  418a80:	0f 29 02             	movaps XMMWORD PTR [rdx],xmm0
+  418a83:	0f 29 42 10          	movaps XMMWORD PTR [rdx+0x10],xmm0
+  418a87:	0f 29 42 20          	movaps XMMWORD PTR [rdx+0x20],xmm0
+  418a8b:	0f 29 42 30          	movaps XMMWORD PTR [rdx+0x30],xmm0
+  418a8f:	48 83 ea c0          	sub    rdx,0xffffffffffffffc0
+  418a93:	48 39 fa             	cmp    rdx,rdi
+  418a96:	72 e8                	jb     0x418a80
+  418a98:	0f 11 07             	movups XMMWORD PTR [rdi],xmm0
+  418a9b:	0f 11 47 10          	movups XMMWORD PTR [rdi+0x10],xmm0
+  418a9f:	0f 11 47 20          	movups XMMWORD PTR [rdi+0x20],xmm0
+  418aa3:	0f 11 47 30          	movups XMMWORD PTR [rdi+0x30],xmm0
+  418aa7:	c3                   	ret
+  418aa8:	48 3b 15 81 d3 1d 00 	cmp    rdx,QWORD PTR [rip+0x1dd381]        # 0x5f5e30
+  418aaf:	73 4f                	jae    0x418b00
+  418ab1:	40 0f b6 c6          	movzx  eax,sil
+  418ab5:	48 89 d1             	mov    rcx,rdx
+  418ab8:	48 89 fa             	mov    rdx,rdi
+  418abb:	f3 aa                	rep stos BYTE PTR es:[rdi],al
+  418abd:	48 92                	xchg   rdx,rax
+  418abf:	c3                   	ret
+  418ac0:	66 48 0f 7e c6       	movq   rsi,xmm0
+  418ac5:	83 fa 08             	cmp    edx,0x8
+  418ac8:	7d 16                	jge    0x418ae0
+  418aca:	83 fa 04             	cmp    edx,0x4
+  418acd:	7d 1a                	jge    0x418ae9
+  418acf:	83 fa 01             	cmp    edx,0x1
+  418ad2:	7f 1c                	jg     0x418af0
+  418ad4:	7c 03                	jl     0x418ad9
+  418ad6:	40 88 37             	mov    BYTE PTR [rdi],sil
+  418ad9:	c3                   	ret
+  418ada:	66 0f 1f 44 00 00    	nop    WORD PTR [rax+rax*1+0x0]
+  418ae0:	48 89 37             	mov    QWORD PTR [rdi],rsi
+  418ae3:	48 89 74 17 f8       	mov    QWORD PTR [rdi+rdx*1-0x8],rsi
+  418ae8:	c3                   	ret
+  418ae9:	89 37                	mov    DWORD PTR [rdi],esi
+  418aeb:	89 74 17 fc          	mov    DWORD PTR [rdi+rdx*1-0x4],esi
+  418aef:	c3                   	ret
+  418af0:	66 89 37             	mov    WORD PTR [rdi],si
+  418af3:	40 88 74 17 ff       	mov    BYTE PTR [rdi+rdx*1-0x1],sil
+  418af8:	c3                   	ret
+  418af9:	0f 1f 80 00 00 00 00 	nop    DWORD PTR [rax+0x0]
+  418b00:	0f 11 07             	movups XMMWORD PTR [rdi],xmm0
+  418b03:	48 8d 54 17 c0       	lea    rdx,[rdi+rdx*1-0x40]
+  418b08:	48 83 cf 0f          	or     rdi,0xf
+  418b0c:	48 ff c7             	inc    rdi
+  418b0f:	90                   	nop
+  418b10:	66 0f e7 07          	movntdq XMMWORD PTR [rdi],xmm0
+  418b14:	66 0f e7 47 10       	movntdq XMMWORD PTR [rdi+0x10],xmm0
+  418b19:	66 0f e7 47 20       	movntdq XMMWORD PTR [rdi+0x20],xmm0
+  418b1e:	66 0f e7 47 30       	movntdq XMMWORD PTR [rdi+0x30],xmm0
+  418b23:	48 83 ef c0          	sub    rdi,0xffffffffffffffc0
+  418b27:	48 39 d7             	cmp    rdi,rdx
+  418b2a:	72 e4                	jb     0x418b10
+  418b2c:	0f ae f8             	sfence
+  418b2f:	0f 11              	movups XMMWORD PTR [rdx],xmm0

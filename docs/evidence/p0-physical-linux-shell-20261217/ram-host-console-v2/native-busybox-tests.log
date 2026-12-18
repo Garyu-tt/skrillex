@@ -1,0 +1,28 @@
+test_invalid_selection_refuses_before_creating_output (__main__.InteractivePackaging.test_invalid_selection_refuses_before_creating_output) ... ok
+test_opt_in_layouts_reproduce_and_keep_bounds_and_scope (__main__.InteractivePackaging.test_opt_in_layouts_reproduce_and_keep_bounds_and_scope) ... ok
+test_v1_payload_tree_remains_pinned_and_has_no_console (__main__.InteractivePackaging.test_v1_payload_tree_remains_pinned_and_has_no_console) ... FAIL
+test_console_escape_eof_restore_echo_and_do_not_restart_or_kill_guest (__main__.InteractiveRuntime.test_console_escape_eof_restore_echo_and_do_not_restart_or_kill_guest) ... ok
+test_console_rejects_pipe_and_second_attacher (__main__.InteractiveRuntime.test_console_rejects_pipe_and_second_attacher) ... ok
+test_full_fifo_sender_is_bounded_without_consuming_old_bytes (__main__.InteractiveRuntime.test_full_fifo_sender_is_bounded_without_consuming_old_bytes) ... ok
+test_guest_exit_wakes_idle_read_and_drains_final_stdout (__main__.InteractiveRuntime.test_guest_exit_wakes_idle_read_and_drains_final_stdout) ... ok
+test_sample_real_argv_bounds_receipts_and_second_start_refusal (__main__.InteractiveRuntime.test_sample_real_argv_bounds_receipts_and_second_start_refusal) ... ok
+test_sender_live_identity_and_refusals_preserve_fifo (__main__.InteractiveRuntime.test_sender_live_identity_and_refusals_preserve_fifo) ... ok
+
+======================================================================
+FAIL: test_v1_payload_tree_remains_pinned_and_has_no_console (__main__.InteractivePackaging.test_v1_payload_tree_remains_pinned_and_has_no_console)
+----------------------------------------------------------------------
+Traceback (most recent call last):
+  File "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-console-v2-host-tests-20261217/source/tests/test_ram_host_console_initramfs.py", line 43, in test_v1_payload_tree_remains_pinned_and_has_no_console
+    self.assertEqual(result["archive"]["sha256"],
+    ~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+                     "fc9d0f27c3d6e60e97ce145377009ee9560abd12126fbcacae038dbedb60715c")
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: '81ca2cb9c4f1d32cc9e98d6306cf743ab53281ed1b7d4014a19892fa312ddb3e' != 'fc9d0f27c3d6e60e97ce145377009ee9560abd12126fbcacae038dbedb60715c'
+- 81ca2cb9c4f1d32cc9e98d6306cf743ab53281ed1b7d4014a19892fa312ddb3e
++ fc9d0f27c3d6e60e97ce145377009ee9560abd12126fbcacae038dbedb60715c
+
+
+----------------------------------------------------------------------
+Ran 9 tests in 2.684s
+
+FAILED (failures=1)

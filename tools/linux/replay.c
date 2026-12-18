@@ -8,6 +8,7 @@
 #include "skrillex/x64_uart16550.h"
 #include "replay_budget.h"
 #include "replay_system.h"
+#include "replay_fault_report.h"
 #include "replay_disk.h"
 #include "replay_profile16.h"
 #include "skrillex/linux_direct16.h"
@@ -318,6 +319,23 @@ int main(int argc, char **argv) {
             accounting_fault ? "runner accounting fault" :
             skr_x64_run_status_name(status), state.rip, total, result.stop_opcode,
             result.memory_address, (unsigned)result.port_io_port, calls, state.registers[1]);
+    if (!accounting_fault) {
+        replay_report_fault(stderr, status, &state, &result);
+        /* Final architectural registers distinguish reachable libc branches
+           without another physical boot solely to recover an argument. */
+        static const char *const names[16] = {
+            "rax", "rcx", "rdx", "rbx", "rsp", "rbp", "rsi", "rdi",
+            "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"
+        };
+        _Static_assert(sizeof names / sizeof names[0] ==
+                       sizeof state.registers / sizeof state.registers[0],
+                       "GPR diagnostic names must match architectural state");
+        for (unsigned i = 0; i < 16; ++i) {
+            if (i % 4 == 0) fputs("guest-gpr", stderr);
+            fprintf(stderr, " %s=%016" PRIx64, names[i], state.registers[i]);
+            if (i % 4 == 3) fputc('\n', stderr);
+        }
+    }
     if (idle.uart_wakes)
         fprintf(stderr, "hlt uart-wakes=%" PRIu64 "\n", idle.uart_wakes);
     if (idle.pending_wakes || idle.pit_wakes || idle.rtc_wakes || idle.uart_wakes)
@@ -330,6 +348,21 @@ int main(int argc, char **argv) {
     /* Read diagnostic bytes through the final guest page tables, without
        setting A/D bits or invoking MMIO. Never guess bytes from the file. */
     if (!accounting_fault && status == SKR_X64_RUN_UNSUPPORTED_GUEST) {
+        fprintf(stderr, "guest-flags rflags=%016" PRIx64
+                        " defined=%016" PRIx64 "\n",
+                state.rflags, state.defined_flags);
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        fprintf(stderr, "guest-fx initialized=%u mxcsr=%08" PRIx32 "\n",
+                state.fx.initialized, state.fx.mxcsr);
+        if (state.fx.initialized) {
+            for (unsigned reg = 0; reg < 16; ++reg) {
+                fprintf(stderr, "guest-xmm%u bytes=", reg);
+                for (unsigned byte = 0; byte < sizeof state.fx.xmm[reg]; ++byte)
+                    fprintf(stderr, "%02x", (unsigned)state.fx.xmm[reg][byte]);
+                fputc('\n', stderr);
+            }
+        }
+#endif
         SkrX64MmuConfig active = replay_paging(profile16);
         if (state.cr3_loaded) active.cr3 = state.cr3;
         if (state.cr4_loaded) active.cr4 = state.cr4;
@@ -351,6 +384,28 @@ int main(int argc, char **argv) {
             fprintf(stderr, "%02x", (unsigned)*byte);
         }
         fputc('\n', stderr);
+        /* Bounded operand evidence for libc's string routines. Probe only
+           readable guest RAM: never touch A/D bits or invoke MMIO. These
+           bytes are observations after the stop, not guessed ELF contents. */
+        static const unsigned operand_registers[] = {6, 7};
+        static const char *const operand_names[] = {"rsi", "rdi"};
+        for (unsigned operand = 0; operand < 2; ++operand) {
+            uint64_t address = state.registers[operand_registers[operand]];
+            unsigned length = 0;
+            fprintf(stderr, "guest-read %s=%016" PRIx64 " bytes=",
+                    operand_names[operand], address);
+            for (; length < 64 && address <= UINT64_MAX - length; ++length) {
+                SkrX64MmuResult probe;
+                const uint8_t *byte;
+                if (skr_x64_mmu_probe(&machine, &active, address + length,
+                        SKR_X64_MMU_READ, cpl, &probe) != SKR_X64_MMU_OK ||
+                    skr_machine_ram_span(&machine, probe.physical_address, 1,
+                        SKR_MACHINE_READ, &byte) != SKR_MACHINE_OK)
+                    break;
+                fprintf(stderr, "%02x", (unsigned)*byte);
+            }
+            fprintf(stderr, " length=%u\n", length);
+        }
     }
     /* No stop status, including HLT, is a claim that Linux booted. */
     rc = 3;

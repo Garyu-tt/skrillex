@@ -1,0 +1,25 @@
+{
+  "disassembly": "dec ax",
+  "guest_executed_by_this_analysis": false,
+  "instruction_bytes": "66ffc8",
+  "kernel_sha256": "5e43f34f7364836e86267b5510000188c989d9117b08acf325db2f5ac85e7db7",
+  "objdump_command": [
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "-d",
+    "-Mintel",
+    "--start-address=0xffffffff81058640",
+    "--stop-address=0xffffffff81058670",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/vmlinux"
+  ],
+  "objdump_output": "\n/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/build-1/vmlinux:     file format elf64-x86-64\n\n\nDisassembly of section .text:\n\nffffffff81058640 <__srcu_read_unlock>:\nffffffff81058640:\t48 63 f6             \tmovsxd rsi,esi\nffffffff81058643:\t66 8b 04 77          \tmov    ax,WORD PTR [rdi+rsi*2]\nffffffff81058647:\t8d 50 ff             \tlea    edx,[rax-0x1]\nffffffff8105864a:\t66 89 14 77          \tmov    WORD PTR [rdi+rsi*2],dx\nffffffff8105864e:\t66 ff c8             \tdec    ax\nffffffff81058651:\t75 1b                \tjne    ffffffff8105866e <__srcu_read_unlock+0x2e>\nffffffff81058653:\t8a 47 05             \tmov    al,BYTE PTR [rdi+0x5]\nffffffff81058656:\t84 c0                \ttest   al,al\nffffffff81058658:\t74 14                \tje     ffffffff8105866e <__srcu_read_unlock+0x2e>\nffffffff8105865a:\t66 f7 05 26 ef 65 00 \ttest   WORD PTR [rip+0x65ef26],0xff01        # ffffffff816b7589 <pcpu_hot+0x9>\nffffffff81058661:\t01 ff \nffffffff81058663:\t75 09                \tjne    ffffffff8105866e <__srcu_read_unlock+0x2e>\nffffffff81058665:\t48 83 c7 18          \tadd    rdi,0x18\nffffffff81058669:\te9 f2 2f ff ff       \tjmp    ffffffff8104b660 <swake_up_one>\nffffffff8105866e:\tc3                   \tret\nffffffff8105866f:\t90                   \tnop\n",
+  "rip": "ffffffff8105864e",
+  "source_excerpt": "92: \n93: /*\n94:  * Removes the count for the old reader from the appropriate element of\n95:  * the srcu_struct.\n96:  */\n97: void __srcu_read_unlock(struct srcu_struct *ssp, int idx)\n98: {\n99: \tint newval;\n100: \n101: \tpreempt_disable();  // Needed for PREEMPT_AUTO\n102: \tnewval = READ_ONCE(ssp->srcu_lock_nesting[idx]) - 1;\n103: \tWRITE_ONCE(ssp->srcu_lock_nesting[idx], newval);\n104: \tpreempt_enable();\n105: \tif (!newval && READ_ONCE(ssp->srcu_gp_waiting) && in_task())\n106: \t\tswake_up_one(&ssp->srcu_wq);\n107: }\n108: EXPORT_SYMBOL_GPL(__srcu_read_unlock);\n109: \n110: /*\n111:  * Workqueue handler to drive one grace period and invoke any callbacks\n112:  * that become ready as a result.  Single-CPU and !PREEMPTION operation\n113:  * means that we get away with murder on synchronization.  ;-)\n114:  */\n115: void srcu_drive_gp(struct work_struct *wp)\n116: {\n117: \tint idx;\n118: \tstruct rcu_head *lh;\n119: \tstruct rcu_head *rhp;\n120: \tstruct srcu_struct *ssp;\n121: \n122: \tssp = container_of(wp, struct srcu_struct, srcu_work);\n",
+  "source_path": "kernel/rcu/srcutiny.c",
+  "source_relationship": "The compiler decrements the 16-bit SRCU lock nesting value and tests the zero result in __srcu_read_unlock. Regression register values are synthetic.",
+  "source_sha256": "46d5541d980ec7859ffe1ebbb065bdf618590608e66a08c1384a171e7933c246",
+  "symbol": "__srcu_read_unlock",
+  "symbol_offset": "0xe",
+  "symbol_start": "ffffffff81058640",
+  "system_map_sha256": "410a83b3993ccf05196bba137b98ea15bd3af760f8656f16e420d99ee84b3f1f",
+  "vmlinux_sha256": "7aa8ea8008c66211b06e9ce4db5b6a105974ee8c6a381efe0794005c5c199a06"
+}

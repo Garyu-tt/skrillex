@@ -1,0 +1,19 @@
+Package: bc
+Version: 1.07.1-4
+Installed-Size: 236
+Maintainer: Ryan Kavanagh <rak@debian.org>
+Architecture: amd64
+Depends: libc6 (>= 2.34), libreadline8t64 (>= 6.0)
+Description: GNU bc arbitrary precision calculator language
+Multi-Arch: foreign
+Homepage: https://www.gnu.org/software/bc/
+Description-md5: b8da7e3f115e4c703a180cdb05aec611
+Tag: devel::interpreter, field::mathematics, implemented-in::c,
+ interface::text-mode, role::program, scope::utility, suite::gnu,
+ uitoolkit::ncurses
+Section: math
+Priority: optional
+Filename: pool/main/b/bc/bc_1.07.1-4_amd64.deb
+Size: 103196
+MD5sum: f2dc0d6416600d680c32c1bedddd8c8d
+SHA256: d055a11f0f9c5f8fe78b31d502c01dfe46ddf9c24f753aaddadaaff95fcc75ad

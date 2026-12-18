@@ -1,0 +1,34 @@
+{
+  "arm64_executed": false,
+  "debian_patches_touching_timeout": [],
+  "files": [
+    {
+      "bytes": 2279,
+      "filename": "busybox_1.37.0-6.dsc",
+      "sha256": "3ba2c096eef0c391f744f093edbe0df7b21ab118652487cc076818e92cb57e8e",
+      "url": "https://deb.debian.org/debian/pool/main/b/busybox/busybox_1.37.0-6.dsc"
+    },
+    {
+      "bytes": 2565764,
+      "filename": "busybox_1.37.0.orig.tar.bz2",
+      "sha256": "3311dff32e746499f4df0d5df04d7eb396382d7e108bb9250e7b519b837043a4",
+      "url": "https://deb.debian.org/debian/pool/main/b/busybox/busybox_1.37.0.orig.tar.bz2"
+    },
+    {
+      "bytes": 65032,
+      "filename": "busybox_1.37.0-6.debian.tar.xz",
+      "sha256": "10b2cd64b41c26ae134e1cd6135b68575bbe79356c20985f35e32f32a1746c34",
+      "url": "https://deb.debian.org/debian/pool/main/b/busybox/busybox_1.37.0-6.debian.tar.xz"
+    }
+  ],
+  "index_compressed_bytes": 10538456,
+  "index_compressed_sha256": "b449439c113900c8607c1005f7a1ec0704d0f3b7376ba312b2150c79e4e4e06c",
+  "index_uncompressed_bytes": 57421616,
+  "index_uncompressed_sha256": "bf5985d42584fc9c4459e0413bd78c40ee9683021f0e8bfb2423567711dd1766",
+  "index_url": "https://deb.debian.org/debian/dists/trixie/main/source/by-hash/SHA256/b449439c113900c8607c1005f7a1ec0704d0f3b7376ba312b2150c79e4e4e06c",
+  "signed_release_sha256": "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870",
+  "source_built": false,
+  "source_package": "busybox",
+  "timeout_source_sha256": "985e5125c2f906028177ccc7b67c834de9f5b7b92d9717a33dfa24e4fb487514",
+  "version": "1:1.37.0-6"
+}

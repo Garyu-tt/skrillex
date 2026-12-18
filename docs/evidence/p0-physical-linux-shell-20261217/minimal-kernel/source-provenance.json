@@ -1,0 +1,91 @@
+{
+  "authentication": {
+    "inrelease_sha256": "bfacad4ca61899ce20d4a0d439f29339f66541561b67506364efb88e27dee870",
+    "keyring_sha256": "506b815cbb32d9b6066b4a2aa524071e071761e7e7f68c3ac74f3061ba852017",
+    "packages_sha256": "2efd6103f013081f8118f4c9f228739bc97bff2e4e1de496f80458c7e72a24ac",
+    "previous_signature_verification": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-shell-input-0614b9b/metadata/signature-verification.log"
+  },
+  "kernel_execution": false,
+  "package_receipts": [
+    {
+      "bytes": 103196,
+      "package": "bc",
+      "sha256": "d055a11f0f9c5f8fe78b31d502c01dfe46ddf9c24f753aaddadaaff95fcc75ad",
+      "url": "https://deb.debian.org/debian/pool/main/b/bc/bc_1.07.1-4_amd64.deb",
+      "version": "1.07.1-4"
+    },
+    {
+      "bytes": 1169636,
+      "package": "bison",
+      "sha256": "ce6eb1f7aad18850e32d223a68f54bcbe756d74f138c8ec5460ad9d220f4d335",
+      "url": "https://deb.debian.org/debian/pool/main/b/bison/bison_3.8.2+dfsg-1+b2_amd64.deb",
+      "version": "2:3.8.2+dfsg-1+b2"
+    },
+    {
+      "bytes": 423136,
+      "package": "flex",
+      "sha256": "75f963765232c356d0a2fb70e780dfa9de2425aca036ec60eefb7fc98a2c905b",
+      "url": "https://deb.debian.org/debian/pool/main/f/flex/flex_2.6.4-8.2+b4_amd64.deb",
+      "version": "2.6.4-8.2+b4"
+    },
+    {
+      "bytes": 93212,
+      "package": "libelf-dev",
+      "sha256": "7a67f944281523d6e3c55c1797449bab223b08665cc6ad8b51293056b65d9bd6",
+      "url": "https://deb.debian.org/debian/pool/main/e/elfutils/libelf-dev_0.192-4_amd64.deb",
+      "version": "0.192-4"
+    },
+    {
+      "bytes": 189408,
+      "package": "libelf1t64",
+      "sha256": "94497b7e17b6f574a0605b380d454e20d3f01a9c63b70c2a2263f679d30053e1",
+      "url": "https://deb.debian.org/debian/pool/main/e/elfutils/libelf1t64_0.192-4_amd64.deb",
+      "version": "0.192-4"
+    },
+    {
+      "bytes": 371112,
+      "package": "libzstd-dev",
+      "sha256": "de5f8aabcf4cb5cd1b441495ea4c24838e88ecbb30ae22c032a1b3b68a9d6f1e",
+      "url": "https://deb.debian.org/debian/pool/main/libz/libzstd/libzstd-dev_1.5.7+dfsg-1_amd64.deb",
+      "version": "1.5.7+dfsg-1"
+    },
+    {
+      "bytes": 153474904,
+      "package": "linux-source-6.12",
+      "sha256": "9141325315c7f1eca682113d185a8c77c82814aa6e32f7e127e61d6106403835",
+      "url": "https://deb.debian.org/debian/pool/main/l/linux/linux-source-6.12_6.12.117-1_all.deb",
+      "version": "6.12.117-1"
+    },
+    {
+      "bytes": 293956,
+      "package": "m4",
+      "sha256": "221b3e224708c1da2a1a88b6824380593579b2254ae7d914afa14cbd5d343334",
+      "url": "https://deb.debian.org/debian/pool/main/m/m4/m4_1.4.19-8_amd64.deb",
+      "version": "1.4.19-8"
+    },
+    {
+      "bytes": 463104,
+      "package": "make",
+      "sha256": "70a9709e665383b06068ccd423d62ea191b65355f318a25565dbf324b254cec6",
+      "url": "https://deb.debian.org/debian/pool/main/m/make-dfsg/make_4.4.1-2_amd64.deb",
+      "version": "4.4.1-2"
+    },
+    {
+      "bytes": 919568,
+      "package": "zlib1g-dev",
+      "sha256": "88ebb839a7a54c97dceb647e2a2bfa2451d6f440801ceef3d56f654022637eb9",
+      "url": "https://deb.debian.org/debian/pool/main/z/zlib/zlib1g-dev_1.3.dfsg+really1.3.1-1+deb13u1_amd64.deb",
+      "version": "1:1.3.dfsg+really1.3.1-1+deb13u1"
+    }
+  ],
+  "source_directory": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/linux-source-6.12",
+  "source_package": "linux-source-6.12",
+  "source_tar": {
+    "bytes": 151932328,
+    "path": "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/source-package/usr/src/linux-source-6.12.tar.xz",
+    "sha256": "3b8ee8eaec6ff5e1661343ff73ac04ce59d020f552f29543c02f571960d75345"
+  },
+  "source_version": "6.12.117-1",
+  "status": "SOURCE_AND_TASK_LOCAL_TOOLS_READY",
+  "system_install": false
+}

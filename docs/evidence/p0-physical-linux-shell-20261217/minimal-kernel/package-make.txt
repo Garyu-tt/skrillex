@@ -1,0 +1,23 @@
+Package: make
+Source: make-dfsg
+Version: 4.4.1-2
+Installed-Size: 1766
+Maintainer: Stephen Kitt <skitt@debian.org>
+Architecture: amd64
+Replaces: make-guile
+Depends: libc6 (>= 2.38)
+Suggests: make-doc
+Conflicts: make-guile
+Description: utility for directing compilation
+Multi-Arch: allowed
+Homepage: https://www.gnu.org/software/make/
+Description-md5: 3ef13fe0be8e85cb535b13ff062ae8eb
+Build-Essential: yes
+Tag: devel::buildtools, implemented-in::c, interface::commandline,
+ role::program, scope::utility, suite::gnu, works-with::software:source
+Section: devel
+Priority: optional
+Filename: pool/main/m/make-dfsg/make_4.4.1-2_amd64.deb
+Size: 463104
+MD5sum: 350a0c1b4b19d2ea8d2ff98ba42a54da
+SHA256: 70a9709e665383b06068ccd423d62ea191b65355f318a25565dbf324b254cec6

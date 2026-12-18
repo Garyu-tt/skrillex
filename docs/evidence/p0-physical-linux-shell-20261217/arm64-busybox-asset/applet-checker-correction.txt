@@ -1,0 +1,1 @@
+The first static comparison incorrectly omitted the BusyBox self applet and refused the match. The corrected comparison includes all 272 documented names, including busybox, and matches one exact NUL-separated table in the unchanged authenticated binary. No ARM executable was run.

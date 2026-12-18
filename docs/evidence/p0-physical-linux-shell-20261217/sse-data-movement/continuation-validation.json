@@ -1,0 +1,38 @@
+{
+  "utc": "2026-12-18T00:55:17.985654+00:00",
+  "baseline": "8ccef3e385d06526ba4d58b7fbf09d33cea7a596",
+  "source": "Recovered unfinished WIP from previous session; original worktree preserved unchanged",
+  "scope": "Strict host USIR verification only. Physical Switch next sample pending.",
+  "runs": [
+    {
+      "binary": "build/sse-continuation/x64-system-sse-move",
+      "exit": 0,
+      "stdout": "Diagnostic MOVD/PUNPCKLDQ/MOVQ: exact physical witness, XMM, controls and transactions PASS (USIR)\n",
+      "stderr": "",
+      "sha256": "e96b800d9c7e8a3b30015f7fc4ff1a82f5532fcea931c93b301c5f8c0cb90d40"
+    },
+    {
+      "binary": "build/sse-continuation/x64-system-sse-move-default",
+      "exit": 0,
+      "stdout": "Default profile: diagnostic SSE forms remain unavailable PASS\n",
+      "stderr": "",
+      "sha256": "e44b705235a735c72606b46555e65e36ce5dc637d0d3ad19f15192ad75577306"
+    },
+    {
+      "binary": "build/sse-default-neighbor/x64-interrupt",
+      "exit": 0,
+      "stdout": "AMD64 IDT interrupt entry, atomic LAPIC acceptance and IRETQ: PASS\nAMD64 #PF error frame, saved RF and atomic entry: PASS\nAMD64 trap-gate live and saved IF, #PF and pending LAPIC delivery: PASS\nAMD64 guest GDT descriptors, Accessed bit and rollback: PASS\nAMD64 same-ring segment loads, IRQ/#PF and IRETQ selectors: PASS\nAMD64 LTR Busy transaction and IST stacks for IRQ and #PF: PASS\nAMD64 CPL3 IRQ/#PF stack switching and IRETQ: PASS\nAMD64 #DE no-error frame, saved RF, ring transition and rollback: PASS\n",
+      "stderr": "",
+      "sha256": "b3e35b1149d6d52b42907681bbd2d8876f8ffd69f3e5275cab70d0846f8cc04c"
+    }
+  ],
+  "source_sha256": {
+    "Makefile": "3f5ccc2189e2e643110e018002554be024473234d158d014f91b1127a9590951",
+    "include/skrillex/x64_interrupt.h": "eaea64b2eef2beac33f9e5039cbb9bd8bdd6864f079edeb278bc02c795856c97",
+    "source/x64_interrupt.c": "7d02fdc146f9ed89624f73cd76a523350d039590713a139f9875a102b5a10a56",
+    "source/x64_lift.c": "371d6439ffd0063bbd7a1068739396cc8380799901603d95e0157bbd78b3e4ab",
+    "source/x64_lift_internal.h": "0a8a64c1126b1d747a4f312a3b1c129e0633022ef125fd9d0a48a490b86615d9",
+    "source/x64_run.c": "97a5956fb9c58f176614e7e399df14039a5b1100b980c0ab0e76f02bc556e70a",
+    "tests/x64_system_sse_move_regression.c": "655bb0064b527f86fac74f75925ae1e783e3b9fc1ecfb31561e2902df6b98dcd"
+  }
+}

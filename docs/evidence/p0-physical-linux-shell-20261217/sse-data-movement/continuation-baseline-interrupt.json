@@ -1,0 +1,28 @@
+{
+  "utc": "2026-12-18T00:54:48.937141+00:00",
+  "baseline": "8ccef3e385d06526ba4d58b7fbf09d33cea7a596",
+  "compile_exit": 0,
+  "command": [
+    "cc",
+    "-Iinclude",
+    "-Isource",
+    "-O2",
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wpedantic",
+    "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+    "tests/x64_interrupt_regression.c",
+    "/workspace/scratch/95a313b70492/skrillex-sse/build/sse-continuation-baseline/x64_interrupt-8ccef3e3.c",
+    "source/x64_lapic.c",
+    "source/x64_mmu.c",
+    "source/machine.c",
+    "-o",
+    "/workspace/scratch/95a313b70492/skrillex-sse/build/sse-continuation-baseline/baseline-interrupt"
+  ],
+  "scope": "Attribute optional diagnostic override incompatibility in default interrupt fixture; no production change",
+  "run_exit": -6,
+  "stdout": "",
+  "stderr": "baseline-interrupt: tests/x64_interrupt_regression.c:381: check_iret_failures: Assertion `iretq(&fixture, &state, NULL) == SKR_X64_INTERRUPT_INVALID_FRAME' failed.\n"
+}
