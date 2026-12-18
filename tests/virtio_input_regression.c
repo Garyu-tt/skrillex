@@ -579,6 +579,42 @@ static void partial_batch_fault_preserves_completion(void) {
     }
 }
 
+/* A completed feedback callback must not repeat when a subsequent status
+ * descriptor faults in the same poll, even with used IRQ suppression. */
+static void partial_status_batch_fault(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f; init(&f); start(&f);
+        const uint8_t first[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+        const uint8_t second[] = {0x11, 0, 3, 0, 0, 0, 0, 0};
+        memcpy(f.ram + DATA0, first, sizeof first);
+        memcpy(f.ram + DATA1, second, sizeof second);
+        descriptor(&f, 1, 0, RAM_BASE + DATA0, 8, 0, 0);
+        descriptor(&f, 1, 1, RAM_BASE + DATA1, 7, 0, 0);
+        write_value(&f, RAM_BASE + TX_AVAIL, 2, suppress);
+        offer(&f, 1, 1, 0); offer(&f, 1, 2, 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 1) == 1 && used(&f, 0) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 12, 8) == 0);
+        assert(f.feedback_calls == 1 && f.feedback_accepted == 1);
+        assert(f.feedback.type == 0x11 && f.feedback.code == 2 && f.feedback.value == 1);
+        assert(f.input.status_events == 1 && f.input.events_delivered == 0);
+        assert(!memcmp(f.ram + DATA0, first, sizeof first));
+        assert(!memcmp(f.ram + DATA1, second, sizeof second));
+        assert(reg(&f, 0x070) == (15 | 64));
+        assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
+        assert(f.irq_count == 2 && f.irq[1] == 1);
+        set(&f, 0x064, 2);
+        assert(reg(&f, 0x060) == (suppress ? 0u : 1u));
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(used(&f, 1) == 1 && f.feedback_calls == 1);
+        assert(f.input.status_events == 1 && f.irq_count == 3);
+    }
+}
+
 int main(void) {
     discovery_and_config();
     whole_reports_and_scatter();
@@ -591,6 +627,7 @@ int main(void) {
     reset_after_feedback_fault();
     per_queue_interrupt_suppression();
     partial_batch_fault_preserves_completion();
+    partial_status_batch_fault();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
