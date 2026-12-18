@@ -361,7 +361,45 @@ static void check_maximum_direct_chain(void) {
     assert(calls == 1 && !irq);
 }
 
+/* An overrun after a committed prefix must leave all used entries intact.
+ * Repairing the advertised index must resume at the first pending entry. */
+static void check_pending_overrun_recovery(void) {
+    Fixture f;
+    setup(&f);
+    unsigned calls = 0;
+    int irq = 0;
+    for (unsigned i = 0; i < SIZE; ++i) {
+        descriptor(&f, i, UINT64_MAX, 0, 0, 0);
+        offer(&f, (uint16_t)i);
+    }
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && f.queue.completed == 1);
+    offer(&f, 0); /* exactly SIZE pending, with a wrapped available slot */
+    uint8_t saved[sizeof f.used];
+    memcpy(saved, f.used, sizeof saved);
+    put(f.available + 2, 2, SIZE + 2); /* one too many */
+    irq = 1;
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(calls == 1 && !irq && f.queue.completed == 1);
+    assert(!memcmp(saved, f.used, sizeof saved));
+    put(f.available + 2, 2, SIZE + 1);
+    put(f.available, 2, 1);
+    for (unsigned i = 1; i <= SIZE; ++i) {
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == i + 1 && !irq && f.queue.completed == i + 1);
+        assert(get(f.used + 4 + (i % SIZE) * 8, 4) == i % SIZE);
+        assert(get(f.used + 8 + (i % SIZE) * 8, 4) == 0);
+    }
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == SIZE + 1 && !irq && get(f.used + 2, 2) == SIZE + 1);
+}
+
 int main(void) {
+    check_pending_overrun_recovery();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
     check_layout();
