@@ -354,6 +354,24 @@ static void feedback_retry_and_errors(void) {
     assert(f.feedback_calls == 0 && f.input.status_events == 1);
 }
 
+/* Even after all eight feedback bytes are read, a trailing writable
+ * segment is invalid. Reject before invoking any external callback. */
+static void feedback_rejects_trailing_writable(void) {
+    Fixture f; init(&f); start(&f);
+    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    memcpy(f.ram + DATA0, wire, sizeof wire);
+    descriptor(&f, 1, 0, RAM_BASE + DATA0, 8, 1, 1);
+    descriptor(&f, 1, 1, RAM_BASE + DATA1, 8, 2, 0);
+    offer(&f, 1, 1, 0);
+    SkrVirtioInput before = f.input;
+    uint8_t ram_before[sizeof f.ram]; memcpy(ram_before, f.ram, sizeof f.ram);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(used(&f, 1) == 0 && f.feedback_calls == 0 && f.feedback_accepted == 0);
+    assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 2);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(!memcmp(ram_before, f.ram, sizeof f.ram));
+}
+
 /* An empty eventq must not starve feedback, and a blocked statusq must
  * not prevent input delivery. Both descriptor heads are consumed once. */
 static void independent_queue_progress(void) {
@@ -435,6 +453,7 @@ int main(void) {
     fifo_backpressure_and_reset();
     receive_failure_is_atomic();
     feedback_retry_and_errors();
+    feedback_rejects_trailing_writable();
     independent_queue_progress();
     reset_and_reconfigure();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
