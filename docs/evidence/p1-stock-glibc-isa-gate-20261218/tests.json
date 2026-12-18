@@ -1,0 +1,18 @@
+[
+  {
+    "binary": "x64-stock-isa-gate",
+    "sha256": "6d4f936876467d5111ae7d2629fd9979a360bc8d0e33ae0446e1f6629d36d30f",
+    "exit_code": 0,
+    "seconds": 0.004383753999718465,
+    "stdout": "{\"witness\":\"Ubuntu 2.39-0ubuntu8.8 original loader ISA gate\",\"mode\":0,\"cpuid_1_edx\":\"0000a070\",\"isa_1\":0,\"libc_needed\":1,\"rejected\":true}\nOriginal stock ISA classifier: 128 feature combinations, 384 property branches, raw/usable controls and actual CPL3 CPUID readback: PASS (mode=0)\n",
+    "stderr": ""
+  },
+  {
+    "binary": "x64-stock-isa-gate-diagnostic",
+    "sha256": "75225d9c3b78e99e130c78794bd4d71e990fa4eb58756f19d36dc099866eda50",
+    "exit_code": 0,
+    "seconds": 0.003949460000512772,
+    "stdout": "{\"witness\":\"Ubuntu 2.39-0ubuntu8.8 original loader ISA gate\",\"mode\":0,\"cpuid_1_edx\":\"0000a071\",\"isa_1\":0,\"libc_needed\":1,\"rejected\":true}\nOriginal stock ISA classifier: 128 feature combinations, 384 property branches, raw/usable controls and actual CPL3 CPUID readback: PASS (mode=0)\n",
+    "stderr": ""
+  }
+]

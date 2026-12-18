@@ -1,0 +1,2 @@
+PMINUB: original loader block65 inputs,65536 unsigned lane pairs,512 register/REX aliases, memory/fault boundaries PASS (USIR)
+PMINUB: identical stock block and instruction fixtures PASS (native AArch64)

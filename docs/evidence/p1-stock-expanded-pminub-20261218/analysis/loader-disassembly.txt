@@ -1,0 +1,52 @@
+
+/workspace/scratch/36b210e80f6e/isa-baseline-20261218/ld-linux-x86-64.so.2:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000028bf0 <_dl_mcount@@GLIBC_2.2.5+0xac40>:
+   28bf0:	66 0f ef c9          	pxor   %xmm1,%xmm1
+   28bf4:	66 0f ef d2          	pxor   %xmm2,%xmm2
+   28bf8:	66 0f ef db          	pxor   %xmm3,%xmm3
+   28bfc:	0f 1f 40 00          	nopl   0x0(%rax)
+   28c00:	66 0f 6f 40 40       	movdqa 0x40(%rax),%xmm0
+   28c05:	66 0f da 40 50       	pminub 0x50(%rax),%xmm0
+   28c0a:	66 0f da 40 60       	pminub 0x60(%rax),%xmm0
+   28c0f:	66 0f da 40 70       	pminub 0x70(%rax),%xmm0
+   28c14:	66 0f 74 c3          	pcmpeqb %xmm3,%xmm0
+   28c18:	66 0f d7 d0          	pmovmskb %xmm0,%edx
+   28c1c:	85 d2                	test   %edx,%edx
+   28c1e:	75 30                	jne    28c50 <_dl_mcount@@GLIBC_2.2.5+0xaca0>
+   28c20:	48 83 e8 80          	sub    $0xffffffffffffff80,%rax
+   28c24:	66 0f 6f 00          	movdqa (%rax),%xmm0
+   28c28:	66 0f da 40 10       	pminub 0x10(%rax),%xmm0
+   28c2d:	66 0f da 40 20       	pminub 0x20(%rax),%xmm0
+   28c32:	66 0f da 40 30       	pminub 0x30(%rax),%xmm0
+   28c37:	66 0f 74 c3          	pcmpeqb %xmm3,%xmm0
+   28c3b:	66 0f d7 d0          	pmovmskb %xmm0,%edx
+   28c3f:	85 d2                	test   %edx,%edx
+   28c41:	75 11                	jne    28c54 <_dl_mcount@@GLIBC_2.2.5+0xaca4>
+   28c43:	eb bb                	jmp    28c00 <_dl_mcount@@GLIBC_2.2.5+0xac50>
+   28c45:	66 66 2e 0f 1f 84 00 	data16 cs nopw 0x0(%rax,%rax,1)
+   28c4c:	00 00 00 00 
+   28c50:	48 83 c0 40          	add    $0x40,%rax
+   28c54:	66 0f ef c0          	pxor   %xmm0,%xmm0
+   28c58:	66 0f 74 00          	pcmpeqb (%rax),%xmm0
+   28c5c:	66 0f 74 48 10       	pcmpeqb 0x10(%rax),%xmm1
+   28c61:	66 0f 74 50 20       	pcmpeqb 0x20(%rax),%xmm2
+   28c66:	66 0f 74 58 30       	pcmpeqb 0x30(%rax),%xmm3
+   28c6b:	66 0f d7 f0          	pmovmskb %xmm0,%esi
+   28c6f:	66 0f d7 d1          	pmovmskb %xmm1,%edx
+   28c73:	66 44 0f d7 c2       	pmovmskb %xmm2,%r8d
+   28c78:	66 0f d7 cb          	pmovmskb %xmm3,%ecx
+   28c7c:	48 c1 e2 10          	shl    $0x10,%rdx
+   28c80:	48 c1 e1 10          	shl    $0x10,%rcx
+   28c84:	48 09 f2             	or     %rsi,%rdx
+   28c87:	4c 09 c1             	or     %r8,%rcx
+   28c8a:	48 c1 e1 20          	shl    $0x20,%rcx
+   28c8e:	48 09 ca             	or     %rcx,%rdx
+   28c91:	48 0f bc d2          	bsf    %rdx,%rdx
+   28c95:	48 01 d0             	add    %rdx,%rax
+   28c98:	48 29 f8             	sub    %rdi,%rax
+   28c9b:	c3                   	ret
+   28c9c:	0f 1f 40 00          	nopl   0x0(%rax)

@@ -1,0 +1,138 @@
+{
+  "status": "PASS",
+  "commands": [
+    {
+      "name": "clone",
+      "args": [
+        "git",
+        "clone",
+        "--no-hardlinks",
+        "--no-checkout",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-integrated-runtime-proshka-20261218-v3/source",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218/source"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218",
+      "exit": 0,
+      "seconds": 0.8681473731994629
+    },
+    {
+      "name": "checkout",
+      "args": [
+        "git",
+        "checkout",
+        "--detach",
+        "f393c2468a791dbaf3c8d740eebcc2539623e246"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218/source",
+      "exit": 0,
+      "seconds": 10.346230506896973
+    },
+    {
+      "name": "apply",
+      "args": [
+        "git",
+        "apply",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218/production-and-tests.patch"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218/source",
+      "exit": 0,
+      "seconds": 0.061712026596069336
+    },
+    {
+      "name": "source-head",
+      "args": [
+        "git",
+        "rev-parse",
+        "HEAD",
+        "HEAD^{tree}"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218/source",
+      "exit": 0,
+      "seconds": 0.09253263473510742
+    },
+    {
+      "name": "cc-version",
+      "args": [
+        "/usr/bin/aarch64-linux-gnu-gcc",
+        "--version"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218",
+      "exit": 0,
+      "seconds": 0.008772134780883789
+    },
+    {
+      "name": "qemu-version",
+      "args": [
+        "/usr/bin/qemu-aarch64",
+        "--version"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218",
+      "exit": 0,
+      "seconds": 0.012313365936279297
+    },
+    {
+      "name": "build",
+      "args": [
+        "make",
+        "-j2",
+        "CROSS_CC=/usr/bin/aarch64-linux-gnu-gcc",
+        "BUILD_DIR=../build",
+        "../build/aarch64/x64-pminub",
+        "../build/aarch64/x64-pminub-default"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218/source",
+      "exit": 0,
+      "seconds": 14.305202722549438
+    },
+    {
+      "name": "x64-pminub",
+      "args": [
+        "/usr/bin/qemu-aarch64",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218/build/aarch64/x64-pminub"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218",
+      "exit": 0,
+      "seconds": 0.13923263549804688
+    },
+    {
+      "name": "x64-pminub-default",
+      "args": [
+        "/usr/bin/qemu-aarch64",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218/build/aarch64/x64-pminub-default"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-pminub-proshka-20261218",
+      "exit": 0,
+      "seconds": 0.03641963005065918
+    }
+  ],
+  "files": {
+    "source/source/x64_lift.c": {
+      "bytes": 136795,
+      "sha256": "83cf42665b5da89c0ac363253c64adb904f03ea7622fe10412eff55c8ccc40bf"
+    },
+    "source/source/x64_lift_internal.h": {
+      "bytes": 5880,
+      "sha256": "68c587a1da5074ef0792f83bf0c0d3ae78622360bf9e1cba5e98660118b34d55"
+    },
+    "source/source/x64_run.c": {
+      "bytes": 167812,
+      "sha256": "21f1e03b90f434395efddd68b216246a6befc612cd78d0de7dc876619e639fda"
+    },
+    "source/tests/x64_pminub_regression.c": {
+      "bytes": 10547,
+      "sha256": "742a43cc5e6fabe4b648933382f4c966ec5c1c12ce35df26fb9554603b9a4f59"
+    },
+    "source/tests/fixtures/p1_ubuntu_pminub.h": {
+      "bytes": 476,
+      "sha256": "91b7791c89b30c2b7341180b52e155d46b55abb25b745d90d156f914d43ebdea"
+    },
+    "build/aarch64/x64-pminub": {
+      "bytes": 1052080,
+      "sha256": "e99218324318df20e68fa2d8aeb80685cfcdac31a5ad52b422ce3734f9045bba"
+    },
+    "build/aarch64/x64-pminub-default": {
+      "bytes": 849984,
+      "sha256": "95f7a44ec9a268231086722e27c89428ae1aa1f55f1847e19f3f49689c4eaf41"
+    }
+  }
+}

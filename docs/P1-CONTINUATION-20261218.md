@@ -1,10 +1,12 @@
 # P1 continuation — 18 December 2026
 
-Recorded hosted snapshot: 16:56:03 UTC (18:56:03 Kyiv). The original f393
-gzip run has reached `/init`, then failed the stock glibc baseline ISA gate and
-panicked. It was sealed and externally terminated at 16:52:34 UTC. A separate
-f393 run with losslessly expanded initrd remains active; check its current
-result before describing any later outcome.
+Recorded hosted outcome: 17:09:29 UTC (19:09:29 Kyiv). Both frozen f393
+hosted runs have ended. The original gzip run reached `/init`, failed the
+stock glibc baseline ISA gate and panicked; it was sealed and externally
+terminated at 16:52:34 UTC. The separate losslessly expanded-initrd run
+stopped naturally on an original-loader PMINUB instruction. Its exact
+fingerprint, full final logs and qualified fix are preserved below. Neither
+run produced a guest frame or reached KDE.
 
 ## Goal and ownership
 
@@ -38,6 +40,8 @@ Do not restart from old B130 source or discard the preserved checkouts.
 | Opt-in executable fingerprint | `669e8794244d4a866494cceac4586bd5105a9c0b` | Qualified 15-byte RAM-only probe; preserves MMU A/D state, original fault attribution and default seed/register redaction. |
 | Compressed base, bounded COW and boot-input release | `0b1b649646da9191bdf2c2de7f8fe2d292a6abc6` | Integrates `11c2b83d8d7a13c097b9c7b02308fd6e8d9955f5`; original 3 GiB logical content verified through the production reader, malformed-container/I/O controls and ARM64 VirtIO qualification. |
 | CET-disabled RDSSPD/Q compatibility | `f393c2468a791dbaf3c8d740eebcc2539623e246` | Integrates qualified `061df520a037d068ebc20f245180d755b9fcfe3d`; tree `a3a37993b2203f63f440b75341591e6fed73adf5`. |
+| Exact original glibc ISA-gate regression | `31a6b93` | Integrates `bf7f088`; original loader classifier/property branch reproduces baseline rejection without changing guest libc or CPUID. |
+| Original-loader PMINUB | `80616095798cd1868954503214ad42bd69df5487` | Integrates qualified `11c50ef473c336055ffe8b6e4a7be67854021330`; original block, native AMD64 oracle and ARM reference/native controls pass. CPUID unchanged. |
 
 The original old worktree metadata referenced a missing parent directory.
 Recovery used isolated new clones and alternate indexes; original snapshots,
@@ -90,7 +94,7 @@ changed to accommodate this instruction.
 | `5f00a9f...` / `stock-desktop-capture-01` | Natural exit 3 at 14:57:12 UTC after 1,876,976,031 instructions, unsupported F3. No fingerprint in this frozen binary, zero GPU commands/frames. |
 | `669e879...` / `stock-desktop-fingerprint-01` | Natural exit 3 at 15:44:57 UTC after 1,862,758,333 instructions, 229321 calls. The complete executable window identifies original-loader RDSSPQ; zero GPU commands/frames. |
 | `f393c24...` / `stock-desktop-rdssp-01` | Actual `/init` at guest serial 299.168508 s, then original libc rejects the advertised CPU baseline and PID1 exits 127; kernel panic. Sealed, authorized external stop at 16:52:34 UTC, raw −15. |
-| `f393c24...` / `stock-desktop-expanded-01` | Separate guest started 16:40:54 UTC with lossless expanded CPIO boot buffer. At 16:56:03 UTC, 737,064,716 retired / 89986 calls, no final result or `/init` marker. |
+| `f393c24...` / `stock-desktop-expanded-01` | Started 16:40:54 UTC with lossless expanded CPIO. Natural exit 3 at 17:09:29 UTC, 1,258,106,569 retired / 157377 calls. Exact fingerprint matches original-loader PMINUB; no recorded `/init` marker, zero guest frames. |
 
 All four directories are under
 `/srv/mirbi/memory/projects/p1-proshka-20261218/`. Preserve their separate
@@ -149,7 +153,7 @@ unsupported instruction status. No guest frame was produced. Original libc
 FXSR/MMX/SSE/SSE2 support is not established by the current diagnostic subset;
 do not advertise missing features merely to bypass this check.
 
-### Active expanded-initrd hosted comparison
+### Completed expanded-initrd hosted comparison
 
 `stock-desktop-expanded-01` retains the exact f393 runtime, original kernel and
 fresh copy of the original logical rootfs. Only initrd container preparation
@@ -161,14 +165,40 @@ file is repacked or changed. Plan SHA256 is
 `ed369fbe699e61a3622130560ca3afe0b68cffe63ec4146d13f4ff7d878fc007`.
 Runner PID `1514449`, starttime `180591574`; supervisor PID `1510072`, starttime
 `180587873`. Its 8e9/1.1m/7200-second bounds and one software scanout remain.
-It received no signal when the original run was stopped. Compare its eventual
-outcome without assuming equal retirement/time, and preserve its own final log.
+It received no signal when the original run was stopped. It later ended
+naturally, exit 3, at 17:09:29 UTC. All three owned processes had exited when
+its final result was archived. Preserve its own final disk and logs.
+
+The [completed PMINUB packet](evidence/p1-stock-expanded-pminub-20261218/README.md)
+contains final result SHA256
+`1c2a5e50035d643c863c92d568c89416da3f96eee49cae80d729b8989fca0869`,
+full runner/serial logs, original-versus-expanded argv and input comparisons.
+The complete 15-byte fingerprint
+`e33abc7b14b9563d7ed23210b836671c9bc572539cf11135bfe479d4e771dadb`
+has one match among 45 original initrd ELF files / 2203 executable windows:
+loader file/VA `0x28c05`, `66 0F DA 40 50`, PMINUB xmm0,[rax+0x50].
+The runtime RIP was `0x0000701e590d9c05`. The printed memory address alone
+was not assigned to a PMINUB page fault: a frozen original 28-byte loader
+block reproduces the stale address of the preceding MOVDQA before the
+unsupported PMINUB decoder calculates any operand.
+
+The fix now runs that unchanged six-instruction block on 65 string inputs,
+all 65536 unsigned byte pairs and 512 register/REX alias combinations.
+Alignment, permission, MMIO, fetch truncation and #UD/#NM/#GP/#PF controls
+pass. An independent native AMD64 oracle and static AArch64 USIR/native
+qualification pass; a separate source/scope review found no blocker. These
+are component results, not a new successful whole boot. Seeds and host RTC
+were fresh, so the two completed runs are not deterministic performance
+comparisons. No guest library or other guest file was modified.
 
 The next implementation tasks are missing baseline CPU families: CX8/CMPXCHG8B,
 MMX, and FX/MXCSR control-state semantics, with independent native-x86 and ARM
 reference/native qualification. Keep CPUID feature admission separate from
-individual opcode completion. The expanded run is still frozen f393 and will
-not acquire these fixes live.
+individual opcode completion. FX state controls, MMX and CX8 remain
+separately qualified work; new software-FP foundations do not establish full
+x87/SSE coverage by themselves. A next full attempt needs a new integrated
+source/binary freeze and fresh mutable disk. Neither completed f393 run can
+acquire these fixes retroactively.
 
 Read-only inspection of that exact rootfs confirms installed Plasma, KWin
 Wayland and SDDM, the graphical default target, and existing automatic login

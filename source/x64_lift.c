@@ -548,6 +548,23 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         decoded.length = position;
         return decoded;
     }
+    /* Legacy SSE2 unsigned-byte minimum used by the original Ubuntu loader.
+     * REX.W is ignored; the unprefixed MMX and VEX/EVEX forms stay separate. */
+    if (operand16 && opcode == 0xda) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+        if ((modrm >> 6) == 3u) {
+            decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+            decoded.opcode = SKR_X64_SYSTEM_PMINUB_REGISTER;
+        } else {
+            if (!decode_memory_address(code,size,&position,modrm,rex,pc,0,&decoded.address))
+                goto incomplete;
+            decoded.opcode = SKR_X64_SYSTEM_PMINUB_XMM_MEMORY;
+        }
+        decoded.length = position;
+        return decoded;
+    }
     /* Immediate dword, qword and byte-vector shifts used by the pinned copy and
      * strcmp loops. ModR/M.reg is a group number, not an XMM destination. */
     if (operand16 && (opcode == 0x72 || opcode == 0x73)) {

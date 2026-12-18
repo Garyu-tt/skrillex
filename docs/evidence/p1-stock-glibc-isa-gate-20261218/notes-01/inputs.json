@@ -1,0 +1,82 @@
+{
+  "schema": "p1-original-ubuntu-elf-isa-notes-v1",
+  "guest_changed": false,
+  "records": [
+    {
+      "kind": "loader",
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/ubuntu-fault-01/initrd/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "bytes": 236616,
+      "sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+      "identity_unchanged": true,
+      "notes": [
+        {
+          "offset": 680,
+          "type": 5,
+          "owner_hex": "474e5500",
+          "descriptor_hex": "020000c0040000000300000000000000",
+          "properties": [
+            {
+              "type": 3221225474,
+              "size": 4,
+              "data_hex": "03000000",
+              "uint32": 3
+            }
+          ]
+        },
+        {
+          "offset": 712,
+          "type": 3,
+          "owner_hex": "474e5500",
+          "descriptor_hex": "f58808c9c8a388055b126492a1706d732761f86e"
+        }
+      ],
+      "version_strings": [
+        "ld.so (Ubuntu GLIBC 2.39-0ubuntu8.8) stable release version 2.39.\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.\nThere is NO warranty; not even for MERCHANTABILITY or FITNESS FOR A\nPARTICULAR PURPOSE.\n"
+      ]
+    },
+    {
+      "kind": "libc",
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/ubuntu-fault-01/initrd/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "bytes": 2125328,
+      "sha256": "8db37cf3f2169f59a0f07ef1fea308c35656668c64c8ff294e1860f4121eb161",
+      "identity_unchanged": true,
+      "notes": [
+        {
+          "offset": 848,
+          "type": 5,
+          "owner_hex": "474e5500",
+          "descriptor_hex": "020000c0040000000300000000000000028000c0040000000100000000000000",
+          "properties": [
+            {
+              "type": 3221225474,
+              "size": 4,
+              "data_hex": "03000000",
+              "uint32": 3
+            },
+            {
+              "type": 3221258242,
+              "size": 4,
+              "data_hex": "01000000",
+              "uint32": 1
+            }
+          ]
+        },
+        {
+          "offset": 896,
+          "type": 3,
+          "owner_hex": "474e5500",
+          "descriptor_hex": "328820b908de8ea1ef79afa8995e302e819163d7"
+        },
+        {
+          "offset": 932,
+          "type": 1,
+          "owner_hex": "474e5500",
+          "descriptor_hex": "00000000030000000200000000000000"
+        }
+      ],
+      "version_strings": [
+        "GNU C Library (Ubuntu GLIBC 2.39-0ubuntu8.8) stable release version 2.39.\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.\nThere is NO warranty; not even for MERCHANTABILITY or FITNESS FOR A\nPARTICULAR PURPOSE.\nCompiled by GNU CC version 13.3.0.\nlibc ABIs: UNIQUE IFUNC ABSOLUTE\nMinimum supported kernel: 3.2.0\nFor bug reporting instructions, please see:\n<https://bugs.launchpad.net/ubuntu/+source/glibc/+bugs>.\n"
+      ]
+    }
+  ]
+}

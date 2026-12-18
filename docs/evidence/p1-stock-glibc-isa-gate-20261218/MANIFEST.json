@@ -1,0 +1,60 @@
+{
+  "files": {
+    "README.md": {
+      "bytes": 5533,
+      "sha256": "002954cbe055a1652425eb57916f0df5934b7e824cc24f2cd5c5c7c05fd8abb8"
+    },
+    "build.log": {
+      "bytes": 1013,
+      "sha256": "3af5279bb8e5130d40a6e7f764df57a3ff0ffbfb47c6139b596c007bb47a0849"
+    },
+    "fixture-spans.json": {
+      "bytes": 372,
+      "sha256": "1fa28797ab52523c8cd5a496a8f4b7213506ed20e40f75799f3b8c15994b25a9"
+    },
+    "notes-01/inputs.json": {
+      "bytes": 3012,
+      "sha256": "be4111f674c019959c7f73b750f8b89835fa1e9a6a081934ce9d9a20cc447251"
+    },
+    "primary-source/dl-prop.h": {
+      "bytes": 7846,
+      "sha256": "c1c86a17e47adf274ba2d36348673dea533508c393feecaf57fc4fe5a86b1dfb"
+    },
+    "primary-source/get-isa-level.h": {
+      "bytes": 2689,
+      "sha256": "09d946a52d4368d04abb19c4764f472b63ccb6c585567b3acf6fd36d33061ffd"
+    },
+    "primary-source/manifest.json": {
+      "bytes": 965,
+      "sha256": "d86ca81eac1d5f44a7289c9f92d546badabed45d98dbb56fec0d04197cb137d0"
+    },
+    "record_stock_isa_inputs.py": {
+      "bytes": 2590,
+      "sha256": "a4019eed651d815e2f61ccc4c8baaa07b0978f41a1072150b8abf93a48007e73"
+    },
+    "tests.json": {
+      "bytes": 1056,
+      "sha256": "9a38454c7d1651dfba7687bbd4fcf6d03afca8b622090079225f681a03dd9f8b"
+    },
+    "verify_fixture.py": {
+      "bytes": 2341,
+      "sha256": "d26002994a0e01dc21f794fbf7916477f7fce57db11177e21674357349cc3747"
+    },
+    "x64-stock-isa-gate-diagnostic.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-stock-isa-gate-diagnostic.stdout": {
+      "bytes": 284,
+      "sha256": "9528501399821ebfd9354bb6e5deed10d84b1658db3d60ff00673e8337ff6e5e"
+    },
+    "x64-stock-isa-gate.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "x64-stock-isa-gate.stdout": {
+      "bytes": 284,
+      "sha256": "72934c0ebedb4a9a98c5a7fc35963a0b4c5400a8e48f488ef72b033fdd73b55b"
+    }
+  }
+}
