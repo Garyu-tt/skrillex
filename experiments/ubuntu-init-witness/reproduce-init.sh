@@ -246,6 +246,22 @@ trap - 0
         echo 'Result manifest digest verification failed' >&2
         exit 1
     fi
+    # Inode identity alone cannot detect a mover that alters the file in place.
+    if ! expected_manifest_digest=$(sha256sum < "$manifest"); then
+        echo 'Result manifest digest verification failed' >&2
+        exit 1
+    fi
+    case "$expected_manifest_digest" in
+        *'  -') manifest_hash=${expected_manifest_digest%'  -'} ;;
+        *) echo 'Result manifest digest verification failed' >&2; exit 1 ;;
+    esac
+    case "$manifest_hash" in
+        *[!0123456789abcdef]*) echo 'Result manifest digest verification failed' >&2; exit 1 ;;
+    esac
+    if [ "${#manifest_hash}" -ne 64 ]; then
+        echo 'Result manifest digest verification failed' >&2
+        exit 1
+    fi
     # A successful rename must publish the verified file, not a substitute.
     if ! manifest_identity=$(stat -c '%d:%i' -- "$manifest") || [ -z "$manifest_identity" ]; then
         echo 'Result manifest identity unavailable' >&2
@@ -262,6 +278,10 @@ trap - 0
         exit 1
     fi
     if ! published_identity=$(stat -c '%d:%i' -- RESULT-SHA256SUMS) || [ "$published_identity" != "$manifest_identity" ]; then
+        echo 'Result manifest publication did not complete' >&2
+        exit 1
+    fi
+    if ! published_manifest_digest=$(sha256sum < RESULT-SHA256SUMS) || [ "$published_manifest_digest" != "$expected_manifest_digest" ]; then
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
