@@ -285,6 +285,11 @@ trap - 0
         echo 'Result manifest publication did not complete' >&2
         exit 1
     fi
+    # A mover may preserve the manifest while changing a referenced log.
+    if ! sha256sum --check --strict RESULT-SHA256SUMS > /dev/null; then
+        echo 'Result manifest publication did not complete' >&2
+        exit 1
+    fi
     # The temporary name no longer exists after successful publication.
     trap - 0
 )
