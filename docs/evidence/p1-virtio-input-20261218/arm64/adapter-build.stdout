@@ -1,0 +1,3 @@
+mkdir -p "build/aarch64-input"
+/usr/bin/aarch64-linux-gnu-gcc -Iinclude -I/tmp/p1-input-a6a743-nexfwp3r/libevdev-1.13.7 -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG tests/evdev_input_regression.c tools/linux/evdev_input.c source/virtio_input.c source/virtio_mmio.c source/virtio_block.c source/virtio_split.c source/machine.c -static \
+	-Wl,--wrap=libevdev_new_from_fd,--wrap=libevdev_next_event /tmp/p1-input-a6a743-nexfwp3r/libevdev-1.13.7/libevdev/.libs/libevdev.a -lm -o "build/aarch64-input/evdev-input"

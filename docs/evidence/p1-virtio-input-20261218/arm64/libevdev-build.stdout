@@ -1,0 +1,10 @@
+make: Entering directory '/tmp/p1-input-a6a743-nexfwp3r/libevdev-1.13.7/libevdev'
+/usr/bin/python3 ./make-event-names.py ../include/linux/linux/input.h ../include/linux/linux/input-event-codes.h  > event-names.h
+make  all-am
+make[1]: Entering directory '/tmp/p1-input-a6a743-nexfwp3r/libevdev-1.13.7/libevdev'
+  CC       libevdev.lo
+  CC       libevdev-uinput.lo
+  CC       libevdev-names.lo
+  CCLD     libevdev.la
+make[1]: Leaving directory '/tmp/p1-input-a6a743-nexfwp3r/libevdev-1.13.7/libevdev'
+make: Leaving directory '/tmp/p1-input-a6a743-nexfwp3r/libevdev-1.13.7/libevdev'

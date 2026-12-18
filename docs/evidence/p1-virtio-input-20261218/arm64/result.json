@@ -1,0 +1,166 @@
+{
+  "runs": [
+    {
+      "name": "libevdev-configure",
+      "argv": [
+        "./configure",
+        "--host=aarch64-linux-gnu",
+        "--disable-shared",
+        "--enable-static",
+        "--disable-dependency-tracking"
+      ],
+      "cwd": "/tmp/p1-input-a6a743-nexfwp3r/libevdev-1.13.7",
+      "exit_code": 0,
+      "seconds": 7.460315308999999,
+      "stdout_sha256": "ad430c17a8c910b4ab265ffb74579d33767e87b267c1f10a9be3aaddda9bc180",
+      "stderr_sha256": "e4bee30db9622e6083bebfe0fb247278c82f449c142e0f98a64f1cd68d04d9bc"
+    },
+    {
+      "name": "libevdev-build",
+      "argv": [
+        "make",
+        "-C",
+        "libevdev",
+        "-j2"
+      ],
+      "cwd": "/tmp/p1-input-a6a743-nexfwp3r/libevdev-1.13.7",
+      "exit_code": 0,
+      "seconds": 1.019035775999999,
+      "stdout_sha256": "8d5145c06474ce12730628fb17d0ffee19e9e9bb79443b206d10d1ca48476054",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "portable-build",
+      "argv": [
+        "make",
+        "build/aarch64/virtio-input"
+      ],
+      "cwd": "/tmp/p1-input-a6a743-nexfwp3r/source",
+      "exit_code": 0,
+      "seconds": 1.0997182159999994,
+      "stdout_sha256": "861e57a0f4f281ac538167cd2bc0a7265957fc4a4e70e7076cf7311f3aecc0ba",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "adapter-build",
+      "argv": [
+        "make",
+        "BUILD_DIR=build/aarch64-input",
+        "build/aarch64-input/evdev-input",
+        "CC=/usr/bin/aarch64-linux-gnu-gcc",
+        "LDFLAGS=-static",
+        "LIBEVDEV_CFLAGS=-I/tmp/p1-input-a6a743-nexfwp3r/libevdev-1.13.7",
+        "LIBEVDEV_LIBS=/tmp/p1-input-a6a743-nexfwp3r/libevdev-1.13.7/libevdev/.libs/libevdev.a -lm"
+      ],
+      "cwd": "/tmp/p1-input-a6a743-nexfwp3r/source",
+      "exit_code": 0,
+      "seconds": 1.148615968999998,
+      "stdout_sha256": "fe45c691a4516eb4a4c70024991b736b7a406cb48c57662538d5b39c27e9666a",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "virtio-input-elf",
+      "argv": [
+        "aarch64-linux-gnu-readelf",
+        "-h",
+        "-l",
+        "/tmp/p1-input-a6a743-nexfwp3r/source/build/aarch64/virtio-input"
+      ],
+      "cwd": "/tmp/p1-input-a6a743-nexfwp3r/source",
+      "exit_code": 0,
+      "seconds": 0.009315973999999727,
+      "stdout_sha256": "e63e9c1d40618b1478fe117f502f6d94b6ed6b94c7e95a84c40809cf21d1c058",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "virtio-input-test",
+      "argv": [
+        "qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/tmp/p1-input-a6a743-nexfwp3r/source/build/aarch64/virtio-input"
+      ],
+      "cwd": "/tmp/p1-input-a6a743-nexfwp3r/source",
+      "exit_code": 0,
+      "seconds": 0.027961051999998432,
+      "stdout_sha256": "8be844eb6374254bb8c2fa4da1ce572a4b12d2186616457f5639e17a1196ec77",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "evdev-input-elf",
+      "argv": [
+        "aarch64-linux-gnu-readelf",
+        "-h",
+        "-l",
+        "/tmp/p1-input-a6a743-nexfwp3r/source/build/aarch64-input/evdev-input"
+      ],
+      "cwd": "/tmp/p1-input-a6a743-nexfwp3r/source",
+      "exit_code": 0,
+      "seconds": 0.0065144980000013675,
+      "stdout_sha256": "14fcd8ce59d76c0d3d87588fad15c12cc74b1490e741eea5a53043f251fa3683",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "evdev-input-test",
+      "argv": [
+        "qemu-aarch64",
+        "-cpu",
+        "cortex-a57",
+        "/tmp/p1-input-a6a743-nexfwp3r/source/build/aarch64-input/evdev-input"
+      ],
+      "cwd": "/tmp/p1-input-a6a743-nexfwp3r/source",
+      "exit_code": 0,
+      "seconds": 0.024059188999999037,
+      "stdout_sha256": "c4a8613b4980b6191ef6aa1ece28dc09e2311cd0dfa80f11615c950ca2bf52db",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "claim": "ARM64 user-mode QEMU regression; no physical input or guest driver",
+  "start_unix": 1797572341.188438,
+  "libevdev_url": "https://www.freedesktop.org/software/libevdev/libevdev-1.13.7.tar.xz",
+  "libevdev_archive_sha256": "0caf824971108f15bb2ad356433bae198d7d3bf1e82d43f63626e069e060bfa6",
+  "source_archive_sha256": "b4a5cfe2a01cf38f10b8c1959f6aba8a7de79e9069a6f10b1143e76ef2f8223d",
+  "compiler": {
+    "path": "/usr/bin/aarch64-linux-gnu-gcc",
+    "sha256": "50d0961827e521a7c06d7794d4b15282559a117d365a149aaca5726917ab1603",
+    "version": "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0\nCopyright (C) 2025 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n"
+  },
+  "qemu_version": "qemu-aarch64 version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu4.3)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n",
+  "libc_a_sha256": "76a89dad8c7ecb9ccd4efdfa190315c04f8172c08d3fac1623d98dd07002bac7",
+  "source_manifest": {
+    "source_commit": "e77e619b726cfacfe9f79edc7f17f85a681db9e6",
+    "source_tree": "35a307cb3c8d70f884620f198708816b5f3de02e",
+    "files": {
+      "Makefile": "05635ba96cb36a06978332c1efcd66b31094ac0f35bf19c94f32da7f89a1b1c9",
+      "source/x64_mmu_internal.h": "7bd407da0242af2c02672a4b8c763cb0b1014881a4f24eb5f06a765f004c5ec2",
+      "source/x64_lift_internal.h": "5e761e743111e642aea9b371a685c017469f18c59fca5284ee49402c82553d94",
+      "source/machine.c": "96bde11f8e40f28602bde025bc0ab64c269c183e215e42a3b318d81812e0b58f",
+      "source/virtio_split.c": "766d64dd1296e4af598b5b52b17970641a5830e6390666764f82e50565a58ede",
+      "source/virtio_block.c": "9aa0f186822d6a29619e18d54cf6c829d32390a0eefffd47c0e9ad0032930bb1",
+      "source/virtio_mmio.c": "8cd2ebcc322fbbb4640e4f2ea9a154433a192e06c018eee8b4cb8e99464135ba",
+      "source/virtio_input.c": "3f8bc992cce4a8d38e797eee39d01a8c3dc03c35fd64bc2522f48a1f82c69e8c",
+      "tools/linux/evdev_input.c": "d518b9b3755ac066ebc3710d12924fbb2669d4df5c6c8c5a6572614c508d9ef4",
+      "tools/linux/evdev_input.h": "b23919da671b48591f6a3f9c0e4fcb8c50829f725ef9a2cbf5f827af6afe6a44",
+      "tests/virtio_input_regression.c": "fb4d3a78b76caa922e201ee94950e6a6b236466556f49da347a30ddd521a6b8c",
+      "tests/evdev_input_regression.c": "3f6c0d54b49fddfeac5a54ce5b579ffa08d670642c2c5eb709751374bb571ad6",
+      "include/skrillex/machine.h": "07cd6facb3754729ca7f9ccaaa460deb33eac3638e52e60f91b8f89a61460766",
+      "include/skrillex/virtio_block.h": "b7b2fcdb941356b75dd56dec69ea9b5d5cf6256abab6abce83d6ea6a928ab424",
+      "include/skrillex/virtio_input.h": "9595ffd9928337d0552ae47f312ba38c82e6bce365798d859176f88d5eac67ac",
+      "include/skrillex/virtio_mmio.h": "db72036a77f907c25e3a95414c54d09da65f00400f0a64d51f7e60b8403b0d0e",
+      "include/skrillex/virtio_split.h": "1d28725ce14ca3546a283a19277c7b80c01cb9b3769074022d6c32adcaf1263a"
+    }
+  },
+  "libevdev_static_sha256": "92ed229fcad75fb05569f15d6e34f7b85237a93fe9dfa8630b7c3ef8c6913fd4",
+  "binaries": {
+    "virtio-input": {
+      "sha256": "47d466a6649d843f1919aab3f481856c9f40d466fe6c45c67d31c168b3a5e54c",
+      "bytes": 709104
+    },
+    "evdev-input": {
+      "sha256": "0d26622ca0ca0d1fd535a88a9b8b75fde49ac6d46229c5d32748023d8db38fbb",
+      "bytes": 784064
+    }
+  },
+  "status": "PASS",
+  "finish_unix": 1797572352.600231
+}

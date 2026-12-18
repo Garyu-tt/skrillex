@@ -1,0 +1,21 @@
+{
+  "source_commit": "e77e619b726cfacfe9f79edc7f17f85a681db9e6",
+  "source_tree": "35a307cb3c8d70f884620f198708816b5f3de02e",
+  "base_commit": "17bd457e4f3b3e551aa45a34fdacfdb94be5c4a2",
+  "source_sha256": {
+    "Makefile": "05635ba96cb36a06978332c1efcd66b31094ac0f35bf19c94f32da7f89a1b1c9",
+    "docs/virtio-input.md": "4686db6065a3c0b7505cc1a3cc7d61af74fea52feed4efa0f8d670229d7173aa",
+    "include/skrillex/virtio_input.h": "9595ffd9928337d0552ae47f312ba38c82e6bce365798d859176f88d5eac67ac",
+    "source/virtio_input.c": "3f8bc992cce4a8d38e797eee39d01a8c3dc03c35fd64bc2522f48a1f82c69e8c",
+    "tests/evdev_input_regression.c": "3f6c0d54b49fddfeac5a54ce5b579ffa08d670642c2c5eb709751374bb571ad6",
+    "tests/virtio_input_regression.c": "fb4d3a78b76caa922e201ee94950e6a6b236466556f49da347a30ddd521a6b8c",
+    "tools/linux/evdev_input.c": "d518b9b3755ac066ebc3710d12924fbb2669d4df5c6c8c5a6572614c508d9ef4",
+    "tools/linux/evdev_input.h": "b23919da671b48591f6a3f9c0e4fcb8c50829f725ef9a2cbf5f827af6afe6a44"
+  },
+  "physical_input_opened": false,
+  "standard_guest_driver_tested": false,
+  "native_execution": "qemu-aarch64 cortex-a57 user mode, static binaries",
+  "host_and_arm64_suites": "PASS",
+  "asan_ubsan": "PASS with detect_leaks=0",
+  "raw_arm64_archive_sha256": "4a803c95326febf46847c2204b7880c2fe4f9d05f369be730f670382af0ceed4"
+}
