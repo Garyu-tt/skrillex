@@ -1,0 +1,44 @@
+{
+  "purpose": "P1 official Alpine userspace and extended kernel on hosted reference",
+  "physical_execution": false,
+  "guest_input_commands_sent": [],
+  "source_commit": "8eb31b3225ed82584c4122ce172e235292c6742a",
+  "source_tree": "98c1403896f2e8619b2e928aff144ec75ef5d135",
+  "binary_sha256": "bd2a1d7a80b3b6ee431cf6f1c5157764da490ad07be946e6b20a5c299882745f",
+  "command": [
+    "/usr/bin/timeout",
+    "-s",
+    "TERM",
+    "-k",
+    "5",
+    "600",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-alpine-cpu-a6a743/source/build/ld16-reference",
+    "/srv/mirbi/memory/projects/p1-a6a743/kernel-01/build/arch/x86/boot/bzImage",
+    "/srv/mirbi/memory/projects/p1-a6a743/alpine-rootfs-03/initramfs-p1-alpine-3.25.1-x86_64.cpio.gz",
+    "1536",
+    "3200000000",
+    "reference",
+    "--profile16",
+    "--max-calls=440000",
+    "--progress=4000000",
+    "--serial-stdin",
+    "--cmdline=console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init nolapic noapic acpi=off hpet=disable"
+  ],
+  "mem_available_bytes_before": 12983619584,
+  "cgroup_before": {
+    "system.slice/mirbi-infra.service": {
+      "memory_max": "max",
+      "memory_current": 14911254528
+    },
+    "system.slice": {
+      "memory_max": "max",
+      "memory_current": 16618008576
+    }
+  },
+  "rlimit_as_bytes": 4294967296,
+  "nice_increment": 10,
+  "start_utc": "2026-12-18T04:02:59Z",
+  "start_host_uptime": "1760440.02 54620563.14",
+  "timeout_pid": 2195907,
+  "timeout_proc_starttime": "176044002"
+}

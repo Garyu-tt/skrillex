@@ -1,0 +1,53 @@
+
+/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+0000000000181477 <OPENSSL_issetugid@@OPENSSL_3.0.0+0x24f>:
+  181477:	41 0f ba e1 1b       	bt     $0x1b,%r9d
+  18147c:	73 20                	jae    18149e <OPENSSL_issetugid@@OPENSSL_3.0.0+0x276>
+  18147e:	31 c9                	xor    %ecx,%ecx
+  181480:	0f 01 d0             	xgetbv
+  181483:	25 e6 00 00 00       	and    $0xe6,%eax
+  181488:	3d e6 00 00 00       	cmp    $0xe6,%eax
+  18148d:	74 26                	je     1814b5 <OPENSSL_issetugid@@OPENSSL_3.0.0+0x28d>
+  18148f:	81 67 08 ff ff de 3f 	andl   $0x3fdeffff,0x8(%rdi)
+  181496:	83 e0 06             	and    $0x6,%eax
+  181499:	83 f8 06             	cmp    $0x6,%eax
+  18149c:	74 17                	je     1814b5 <OPENSSL_issetugid@@OPENSSL_3.0.0+0x28d>
+  18149e:	81 67 14 ff ff 7f ff 	andl   $0xff7fffff,0x14(%rdi)
+  1814a5:	b8 ff e7 ff ef       	mov    $0xefffe7ff,%eax
+  1814aa:	41 21 c1             	and    %eax,%r9d
+  1814ad:	b8 df ff de 3f       	mov    $0x3fdeffdf,%eax
+  1814b2:	21 47 08             	and    %eax,0x8(%rdi)
+  1814b5:	49 c1 e1 20          	shl    $0x20,%r9
+  1814b9:	44 89 d0             	mov    %r10d,%eax
+  1814bc:	4c 89 c3             	mov    %r8,%rbx
+  1814bf:	4c 09 c8             	or     %r9,%rax
+  1814c2:	f3 c3                	repz ret
+  1814c4:	90                   	nop
+  1814c5:	66 66 2e 0f 1f 84 00 	data16 cs nopw 0x0(%rax,%rax,1)
+  1814cc:	00 00 00 00 
+
+00000000001814d0 <OPENSSL_cleanse@@OPENSSL_3.0.0>:
+  1814d0:	f3 0f 1e fa          	endbr64
+  1814d4:	48 31 c0             	xor    %rax,%rax
+  1814d7:	48 83 fe 0f          	cmp    $0xf,%rsi
+  1814db:	73 23                	jae    181500 <OPENSSL_cleanse@@OPENSSL_3.0.0+0x30>
+  1814dd:	48 83 fe 00          	cmp    $0x0,%rsi
+  1814e1:	74 0c                	je     1814ef <OPENSSL_cleanse@@OPENSSL_3.0.0+0x1f>
+  1814e3:	88 07                	mov    %al,(%rdi)
+  1814e5:	48 83 ee 01          	sub    $0x1,%rsi
+  1814e9:	48 8d 7f 01          	lea    0x1(%rdi),%rdi
+  1814ed:	75 f4                	jne    1814e3 <OPENSSL_cleanse@@OPENSSL_3.0.0+0x13>
+  1814ef:	f3 c3                	repz ret
+  1814f1:	90                   	nop
+  1814f2:	0f 1f 00             	nopl   (%rax)
+  1814f5:	66 66 2e 0f 1f 84 00 	data16 cs nopw 0x0(%rax,%rax,1)
+  1814fc:	00 00 00 00 
+  181500:	48 f7 c7 07 00 00 00 	test   $0x7,%rdi
+  181507:	74 0c                	je     181515 <OPENSSL_cleanse@@OPENSSL_3.0.0+0x45>
+  181509:	88 07                	mov    %al,(%rdi)
+  18150b:	48 8d 76 ff          	lea    -0x1(%rsi),%rsi
+  18150f:	48                   	rex.W

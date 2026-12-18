@@ -1,0 +1,45 @@
+{
+  "source": "a6b32be83755ba734ef5290e33118e7c690c81bb",
+  "tree": "4459438e18bf97fa43a972690c65eb48c73bd863",
+  "physical_execution": false,
+  "command": [
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/tools/usr/bin/make",
+    "-j2",
+    "CC=/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p0-tiny-linux-6.12.117/bin/cc",
+    "LDFLAGS=-static",
+    "build/ld16-reference",
+    "build/x64-system-sse-move",
+    "build/x64-system-sse-move-default"
+  ],
+  "exit_code": 0,
+  "seconds": 18.247948,
+  "bundle_sha256": "3061583c28d4ec4c48c733dc42e57375601ee1812a3feff8df34c6f4c540f7cb",
+  "artifacts": {
+    "ld16-reference": {
+      "bytes": 1060192,
+      "sha256": "69fe1a9c13cff301ba90879b3b6370eb73de08d9844081961b580a47c787f3b4"
+    },
+    "x64-system-sse-move": {
+      "bytes": 1108360,
+      "sha256": "8eb0560835a7b23a0350d01488ecedc7c447dfda81e435deb32d01cbe2b48560"
+    },
+    "x64-system-sse-move-default": {
+      "bytes": 980232,
+      "sha256": "2077cce6e121091681d871604e8513c0ea02d3c5241bb612198b5db972ca13ef"
+    }
+  },
+  "tests": [
+    {
+      "binary": "x64-system-sse-move",
+      "exit_code": 0,
+      "seconds": 0.131902,
+      "log_sha256": "58ea74e0c75114065cadeee68b48464806a2da95f5d98267126b8ba65fffa981"
+    },
+    {
+      "binary": "x64-system-sse-move-default",
+      "exit_code": 0,
+      "seconds": 0.001219,
+      "log_sha256": "2dd7bba304f69ab758a847268286850777dd588a9538aa65d84279d5c2d50758"
+    }
+  ]
+}

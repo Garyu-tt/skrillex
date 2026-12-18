@@ -1,0 +1,7 @@
+{
+  "pid": 2249378,
+  "source": "/srv/mirbi/memory/projects/p1-a6a743/alpine-rootfs-03/run-reference-dd695d8-p1.py",
+  "source_sha256": "7a26018bc56e2ccef1561db17024d122d53e785fdfe833caee104c282440c4af",
+  "start_utc": "2026-12-18T04:21:38Z",
+  "completion_stop": "Only owned timeout process after full ordered serial marker set and dynamic prompt; otherwise 600 s maximum bound"
+}

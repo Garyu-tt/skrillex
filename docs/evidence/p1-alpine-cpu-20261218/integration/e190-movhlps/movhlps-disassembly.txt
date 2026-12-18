@@ -1,0 +1,42 @@
+
+/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/lib/ld-musl-x86_64.so.1:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+00000000000392a2 <gethostname+0x2562>:
+   392a2:	48 8b 35 77 dc 06 00 	mov    0x6dc77(%rip),%rsi        # a6f20 <__timezone+0x20>
+   392a9:	49 8b 8c 24 08 01 00 	mov    0x108(%r12),%rcx
+   392b0:	00 
+   392b1:	f3 41 0f 6f 84 24 00 	movdqu 0x100(%r12),%xmm0
+   392b8:	01 00 00 
+   392bb:	4d 8b 6c 24 08       	mov    0x8(%r12),%r13
+   392c0:	48 8d 56 01          	lea    0x1(%rsi),%rdx
+   392c4:	48 f7 d9             	neg    %rcx
+   392c7:	48 89 15 52 dc 06 00 	mov    %rdx,0x6dc52(%rip)        # a6f20 <__timezone+0x20>
+   392ce:	66 0f 6f c8          	movdqa %xmm0,%xmm1
+   392d2:	0f 12 d0             	movhlps %xmm0,%xmm2
+   392d5:	4c 89 ef             	mov    %r13,%rdi
+   392d8:	49 89 94 24 18 01 00 	mov    %rdx,0x118(%r12)
+   392df:	00 
+   392e0:	48 8b 15 e1 b0 06 00 	mov    0x6b0e1(%rip),%rdx        # a43c8 <_dl_debug_addr+0x8>
+   392e7:	66 0f 73 d9 08       	psrldq $0x8,%xmm1
+   392ec:	66 0f d4 c8          	paddq  %xmm0,%xmm1
+   392f0:	48 f7 da             	neg    %rdx
+   392f3:	48 21 ca             	and    %rcx,%rdx
+   392f6:	48 8b 0d 1b dc 06 00 	mov    0x6dc1b(%rip),%rcx        # a6f18 <__timezone+0x18>
+   392fd:	48 f7 da             	neg    %rdx
+   39300:	48 89 15 c1 b0 06 00 	mov    %rdx,0x6b0c1(%rip)        # a43c8 <_dl_debug_addr+0x8>
+   39307:	66 48 0f 7e ca       	movq   %xmm1,%rdx
+   3930c:	48 8d 4c 11 ff       	lea    -0x1(%rcx,%rdx,1),%rcx
+   39311:	66 48 0f 7e d2       	movq   %xmm2,%rdx
+   39316:	48 83 ea 01          	sub    $0x1,%rdx
+   3931a:	48 01 c8             	add    %rcx,%rax
+   3931d:	48 21 d0             	and    %rdx,%rax
+   39320:	48 29 c1             	sub    %rax,%rcx
+   39323:	49 89 8c 24 10 01 00 	mov    %rcx,0x110(%r12)
+   3932a:	00 
+   3932b:	48                   	rex.W
+   3932c:	89                   	.byte 0x89
+   3932d:	0d                   	.byte 0xd
+   3932e:	e6 db                	out    %al,$0xdb

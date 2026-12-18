@@ -1,0 +1,20 @@
+[
+  {
+    "binary": "x64-system-stack",
+    "sha256": "6b18290de4e8ba2b24f93e4501d104b36104a02fd8218fca414eaf8990f7b5d1",
+    "exit_code": 0,
+    "seconds": 0.00667
+  },
+  {
+    "binary": "x64-system-sse-move",
+    "sha256": "4aa24b14856ffff1c4675b43197bb59b2d3add68af5f28949a25bbfdc7be2a4d",
+    "exit_code": 0,
+    "seconds": 0.0746
+  },
+  {
+    "binary": "x64-system-sse-move-default",
+    "sha256": "29a0694e2e61128029f192710969ad6c22290823376a57552e38a2224ecea9da",
+    "exit_code": 0,
+    "seconds": 0.002248
+  }
+]

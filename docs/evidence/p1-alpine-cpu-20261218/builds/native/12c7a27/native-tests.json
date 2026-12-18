@@ -1,0 +1,27 @@
+{
+  "source": "12c7a275390532962ce67cfb9d9f23323a147872",
+  "tree": "29ffce86a9e858b3d9eb9bb30f0de04233fb0e30",
+  "command": [
+    "make",
+    "-j2",
+    "CROSS_CC=aarch64-linux-gnu-gcc",
+    "build/aarch64/x64-system-sse-move",
+    "build/aarch64/x64-system-sse-move-default"
+  ],
+  "seconds": 13.158,
+  "tests": [
+    {
+      "binary": "x64-system-sse-move",
+      "sha256": "eb0c7fd7dd5d7e5c03dde44853805ead94801fa42712228419e6ef0c1614d19d",
+      "exit_code": 0,
+      "output": "Diagnostic SSE startup: exact S15-S26 witnesses, pinned vDSO names and PT_LOAD sort, XMM, controls and transactions PASS (USIR)\nDiagnostic MOVD/PUNPCKLDQ/MOVQ/PAND: PASS (native AArch64)\n"
+    },
+    {
+      "binary": "x64-system-sse-move-default",
+      "sha256": "f52d1016d2aba70f8aad1d4a53cbec9c4b7f6abbcb39d845563e0fa882d596a1",
+      "exit_code": 0,
+      "output": "Default profile: diagnostic SSE forms remain unavailable PASS\n"
+    }
+  ],
+  "original_checkout_unchanged": true
+}

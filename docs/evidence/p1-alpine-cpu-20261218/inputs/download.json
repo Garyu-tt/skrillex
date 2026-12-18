@@ -1,0 +1,11 @@
+{
+  "url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz",
+  "checksum_url": "https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/alpine-minirootfs-3.25.1-x86_64.tar.gz.sha256",
+  "bytes": 3722961,
+  "sha256": "b1382140c8e6c1b83d2aa7a1e2f1ea96d049110e9e75f79ea64af63ec0fa5a53",
+  "checksum_sha256": "509466137be96d83852844df0586c35ae1f48992a666b02e47652a4e66d777c4",
+  "downloaded_utc": "2026-12-18T03:46:37Z",
+  "checksum_verified": true,
+  "signature_verified": false,
+  "physical_execution": false
+}

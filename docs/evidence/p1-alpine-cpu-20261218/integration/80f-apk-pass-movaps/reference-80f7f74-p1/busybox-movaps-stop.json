@@ -1,0 +1,64 @@
+{
+  "source_elf": "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/bin/busybox",
+  "original_archive_member": "./bin/busybox",
+  "original_archive_bytes_equal": true,
+  "elf_bytes": 812800,
+  "elf_sha256": "3ea1250fe9c1b8f11a9e5ca133d0c1b7820d0247566787d6c91ec02a8c19c21b",
+  "unique_file_byte_offset": "0x4cf2d",
+  "elf_virtual_address": "0x4cf2d",
+  "runtime_rip": "0x5572771fdf2d",
+  "inferred_load_base": "0x5572771b1000",
+  "inference": "Execution follows exec /bin/sh and exact unique bytes match original BusyBox ELF; guest mappings not separately dumped",
+  "instruction": "MOVAPS xmm0, m128 (RIP relative)",
+  "instruction_bytes": "0f2805cc410500",
+  "constant_elf_va": "0xa1100",
+  "constant_file_offset": "0xa1100",
+  "constant_bytes": "02020202020202020202020202020202",
+  "constant_inferred_guest_va": "0x557277252100",
+  "guest_xmm0_before": "00000000000000009b00926500000000",
+  "guest_cr0_cr4": "not captured in runner output; regression control operands must be labelled scaffolding",
+  "load_segments": [
+    {
+      "flags": 4,
+      "offset": 0,
+      "vaddr": 0,
+      "filesz": 23176,
+      "memsz": 23176
+    },
+    {
+      "flags": 5,
+      "offset": 24576,
+      "vaddr": 24576,
+      "filesz": 632085,
+      "memsz": 632085
+    },
+    {
+      "flags": 4,
+      "offset": 659456,
+      "vaddr": 659456,
+      "filesz": 136940,
+      "memsz": 136940
+    },
+    {
+      "flags": 6,
+      "offset": 796720,
+      "vaddr": 800816,
+      "filesz": 14328,
+      "memsz": 16992
+    }
+  ],
+  "objdump_command": [
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "-d",
+    "--start-address=0x4cf24",
+    "--stop-address=0x4cf6a",
+    "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/bin/busybox"
+  ],
+  "retired": 297745869,
+  "apk_version_exit": 0,
+  "installed_packages_exit": 0,
+  "dynamic_prompt_observed": false,
+  "stock_full_os_acceptance": false,
+  "kernel": "custom diagnostic 6.12.117-skrillex-p1",
+  "physical_execution": false
+}

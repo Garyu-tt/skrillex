@@ -1,0 +1,14 @@
+[
+  {
+    "binary": "x64-system-sse-move",
+    "exit_code": 0,
+    "seconds": 0.056747,
+    "sha256": "9c047acf08d99f6f3b834d1af82bde9547c8f7c19b263c7b28baacf880a0b6dd"
+  },
+  {
+    "binary": "x64-system-sse-move-default",
+    "exit_code": 0,
+    "seconds": 0.000989,
+    "sha256": "38c7a6527cb491c2234d4752f1bf5fbfaddfc0b78d80ee5389a7e3d04d8fa8db"
+  }
+]

@@ -1,0 +1,17 @@
+{
+  "actual_context": "660f7ec025f00fff0f3d5006050075",
+  "hits": [
+    {
+      "file": "usr/lib/libcrypto.so.3",
+      "offset": "0x18141d",
+      "bytes": 4997904,
+      "sha256": "562391bace1db9f892b4c99fbba2d682b0035eb0374fe7e90e073c7189297c19"
+    },
+    {
+      "file": "usr/lib/ossl-modules/legacy.so",
+      "offset": "0x257d",
+      "bytes": 100184,
+      "sha256": "8e3fbf4a434bfe2ead627e5bcbc080fa3923b39ca36a250d64255352512bd4c6"
+    }
+  ]
+}

@@ -1,0 +1,98 @@
+profile=16 ram-mib=1536 kernel=2413568 initrd=3834349
+virtio-blk mode=rw bytes=16777216 virtio_mmio.device=512@0xf0000000:5
+progress retired=4005968 calls=793 rip=0000000001b7e897
+progress retired=8011856 calls=1282 rip=0000000001b7e89d
+progress retired=12017744 calls=1771 rip=0000000001b7e856
+progress retired=16023632 calls=2260 rip=0000000001b7e860
+progress retired=20026381 calls=4544 rip=ffffffff81023360
+progress retired=24028255 calls=5055 rip=ffffffff810139ff
+progress retired=28032185 calls=5563 rip=ffffffff818e4946
+progress retired=32038073 calls=6052 rip=ffffffff818e4721
+progress retired=36043961 calls=6541 rip=ffffffff818e48f5
+progress retired=40049849 calls=7030 rip=ffffffff818e4961
+progress retired=44055737 calls=7519 rip=ffffffff810ab1e8
+progress retired=48061625 calls=8008 rip=ffffffff818e494f
+progress retired=52067513 calls=8497 rip=ffffffff818e479f
+progress retired=56070102 calls=12105 rip=ffffffff818e6dd2
+progress retired=60075990 calls=12594 rip=ffffffff818e6dcc
+progress retired=64079578 calls=13235 rip=ffffffff810af142
+progress retired=68081110 calls=13896 rip=ffffffff8119b875
+progress retired=72086502 calls=14601 rip=ffffffff8119e2b2
+progress retired=76092570 calls=15446 rip=ffffffff8119e297
+progress retired=80095873 calls=16290 rip=ffffffff8119e289
+progress retired=84098030 calls=17145 rip=ffffffff8119e2ad
+progress retired=88100286 calls=17992 rip=ffffffff8119e2de
+progress retired=92105734 calls=18845 rip=ffffffff8119e2c0
+progress retired=96108857 calls=19696 rip=ffffffff8119e654
+progress retired=100113421 calls=20527 rip=ffffffff8119e2a2
+progress retired=104115724 calls=21423 rip=ffffffff810af142
+progress retired=108115919 calls=22209 rip=ffffffff8119bd00
+progress retired=112120077 calls=23068 rip=ffffffff810af142
+progress retired=116128136 calls=23959 rip=ffffffff8119e2a5
+progress retired=120130078 calls=24972 rip=ffffffff8119e55f
+progress retired=124135136 calls=25792 rip=ffffffff8119e28c
+progress retired=128138104 calls=26594 rip=ffffffff8119e5a1
+progress retired=132146055 calls=27459 rip=ffffffff8119e2aa
+progress retired=136150278 calls=28198 rip=ffffffff8119e657
+progress retired=140158341 calls=29014 rip=ffffffff8119e388
+progress retired=144163515 calls=29826 rip=ffffffff8119e384
+progress retired=148170290 calls=30509 rip=ffffffff8119e338
+progress retired=152174246 calls=31257 rip=ffffffff8104b0e9
+progress retired=156179287 calls=32131 rip=ffffffff8119e64b
+progress retired=160181700 calls=32934 rip=ffffffff8119e333
+progress retired=164182098 calls=33850 rip=ffffffff81193ec3
+progress retired=168189961 calls=34844 rip=ffffffff8119e35d
+progress retired=172192294 calls=35641 rip=ffffffff8119e2cf
+progress retired=176199286 calls=36500 rip=ffffffff8119e2ad
+progress retired=180204857 calls=37359 rip=ffffffff8119e537
+progress retired=184210705 calls=38218 rip=ffffffff8119e56c
+progress retired=188218083 calls=39016 rip=ffffffff8119e2ad
+progress retired=192222870 calls=39876 rip=ffffffff8119e285
+progress retired=196229125 calls=41228 rip=ffffffff8119e569
+progress retired=200230830 calls=42395 rip=ffffffff8119e403
+progress retired=204234276 calls=43255 rip=ffffffff8119e5ab
+progress retired=208239409 calls=44115 rip=ffffffff8119e3d0
+progress retired=212239617 calls=44963 rip=ffffffff81193ec3
+progress retired=216247450 calls=45771 rip=ffffffff8119f4ac
+progress retired=220249818 calls=46691 rip=ffffffff8119e569
+progress retired=224254894 calls=47552 rip=ffffffff8119e650
+progress retired=228254905 calls=48803 rip=ffffffff8119e3d8
+progress retired=232261129 calls=49600 rip=ffffffff8119e56c
+progress retired=236263806 calls=50581 rip=ffffffff8119e56c
+progress retired=240270134 calls=51628 rip=ffffffff8119e3cd
+progress retired=244274555 calls=52985 rip=ffffffff8119e64b
+progress retired=248278071 calls=53788 rip=ffffffff8119e289
+progress retired=252283407 calls=54591 rip=ffffffff8119e3ba
+progress retired=256285832 calls=55430 rip=ffffffff81193ec3
+progress retired=260291888 calls=56384 rip=ffffffff8119e564
+progress retired=264298547 calls=57260 rip=ffffffff8119e2ea
+progress retired=268298793 calls=61637 rip=ffffffff810ae070
+progress retired=272300639 calls=64336 rip=ffffffff8119350b
+progress retired=276308101 calls=65000 rip=ffffffff81094fe6
+stop=unsupported guest instruction rip=00007fe85ca58d57 retired=276914385 opcode=f memory=00007fe85ca2e158 port=0000 calls=65120 rcx=00007fe85ca2e189
+guest-gpr rax=00007fe85ca2e159 rcx=00007fe85ca2e189 rdx=000055daf268e634 rbx=00007fe85ca2e149
+guest-gpr rsp=00007ffe1f54a3e8 rbp=000000000000004e rsi=00007fe85ca2e148 rdi=000055daf268e623
+guest-gpr r8=000055daf268e620 r9=000000000000004b r10=0000000000000040 r11=000055daf268e624
+guest-gpr r12=000055daf268e620 r13=000055daf268e620 r14=000000000000004a r15=00000000000003ff
+guest-flags rflags=0000000000000202 defined=000000000000007f
+guest-fx initialized=1 mxcsr=00001f80
+guest-xmm0 bytes=746d7066746d7066746d7066746d7066
+guest-xmm1 bytes=70667320000000000000000000000000
+guest-xmm2 bytes=73202f64657620646576746d70667320
+guest-xmm3 bytes=00000000000000000000000000000000
+guest-xmm4 bytes=00000000000000000000000000000000
+guest-xmm5 bytes=00000000000000000000000000000000
+guest-xmm6 bytes=00000000000000000000000000000000
+guest-xmm7 bytes=00000000000000000000000000000000
+guest-xmm8 bytes=00000000000000000000000000000000
+guest-xmm9 bytes=00000000000000000000000000000000
+guest-xmm10 bytes=00000000000000000000000000000000
+guest-xmm11 bytes=00000000000000000000000000000000
+guest-xmm12 bytes=00000000000000000000000000000000
+guest-xmm13 bytes=00000000000000000000000000000000
+guest-xmm14 bytes=00000000000000000000000000000000
+guest-xmm15 bytes=00000000000000000000000000000000
+guest-bytes=0fc6c2000fc6c298660f72f218660f
+guest-read rsi=00007fe85ca2e148 bytes=746d706673202f64657620646576746d7066732072772c72656c6174696d652c73697a653d3736343032386b2c6e725f696e6f6465733d3139313030372c6d6f length=64
+guest-read rdi=000055daf268e623 bytes=746673002f00726f6f7466730072772c73697a653d3736343032386b2c6e725f696e6f6465733d313931303037003020300a0000000000000000000000000000 length=64
+virtio-blk read=160768 written=0 guest-flushes=0

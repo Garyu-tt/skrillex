@@ -1,0 +1,13 @@
+{
+  "command": [
+    "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/bin/objdump",
+    "-d",
+    "--start-address=0x1813d0",
+    "--stop-address=0x181480",
+    "/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3"
+  ],
+  "ld_library_path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/lib/x86_64-linux-gnu",
+  "exit_code": 0,
+  "stderr": "",
+  "elf_mapping_qualification": "Context occurs in libcrypto.so.3 and ossl-modules/legacy.so; no guest maps captured. libcrypto attribution inferred from dependency startup and matching global capability pointer offset."
+}

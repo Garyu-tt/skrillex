@@ -1,0 +1,74 @@
+{
+  "purpose": "P1 official Alpine userspace and extended kernel on hosted reference",
+  "physical_execution": false,
+  "stock_kernel_acceptance": false,
+  "guest_input_commands_sent": [],
+  "source_commit": "12c7a275390532962ce67cfb9d9f23323a147872",
+  "source_tree": "29ffce86a9e858b3d9eb9bb30f0de04233fb0e30",
+  "binary_sha256": "3c4b575409fa6b5c1c1085a3fa89c3b1080678830a6a76263079ecdbe4c950a0",
+  "command": [
+    "/usr/bin/timeout",
+    "-s",
+    "TERM",
+    "-k",
+    "5",
+    "600",
+    "/srv/mirbi/memory/projects/exoboot-skrillex-b130-20261217-cab492/p1-alpine-movaps-a6a743/source-r2/build/ld16-reference",
+    "/srv/mirbi/memory/projects/p1-a6a743/kernel-01/build/arch/x86/boot/bzImage",
+    "/srv/mirbi/memory/projects/p1-a6a743/alpine-rootfs-03/initramfs-p1-alpine-3.25.1-x86_64.cpio.gz",
+    "1536",
+    "3200000000",
+    "reference",
+    "--profile16",
+    "--max-calls=440000",
+    "--progress=4000000",
+    "--serial-stdin",
+    "--cmdline=console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 rdinit=/init nolapic noapic acpi=off hpet=disable"
+  ],
+  "mem_available_bytes_before": 12972097536,
+  "cgroup_before": {
+    "system.slice/mirbi-infra.service": {
+      "memory_max": "max",
+      "memory_current": 15256170496
+    },
+    "system.slice": {
+      "memory_max": "max",
+      "memory_current": 16981082112
+    }
+  },
+  "rlimit_as_bytes": 4294967296,
+  "nice_increment": 10,
+  "start_utc": "2026-12-18T04:42:56Z",
+  "start_host_uptime": "1762837.61 54691892.09",
+  "timeout_pid": 2774856,
+  "timeout_proc_starttime": "176283762",
+  "completion_markers": [
+    "P1:ALPINE release-exit=0",
+    "P1:ALPINE uname-exit=0",
+    "P1:ALPINE apk-version-exit=0",
+    "P1:ALPINE installed-packages-exit=0",
+    "P1:ALPINE local-userspace PASS",
+    "skrillex-alpine#"
+  ],
+  "completion_triggered_stop": true,
+  "completion_observed_utc": "2026-12-18T04:47:21Z",
+  "completion_observed_serial_sha256": "83b0cec96ed450b01944a7d44d67cddcafdb2afe8a365ef350267ad15b25fef2",
+  "exit_code": -15,
+  "elapsed_seconds": 265.107428,
+  "end_host_uptime": "1763102.72 54698896.61",
+  "child_user_seconds": 264.900901,
+  "child_system_seconds": 0.19136499999999998,
+  "child_max_rss_kib": 64636,
+  "guest_init_acceptance_claim": false,
+  "qualification": "Existing reference engine on hosted x86_64, not Switch native execution. GNU timeout may report 124 at its wall limit; that is not physical raw 143. No guest commands are supplied.",
+  "artifacts": {
+    "serial.log": {
+      "bytes": 7145,
+      "sha256": "83b0cec96ed450b01944a7d44d67cddcafdb2afe8a365ef350267ad15b25fef2"
+    },
+    "runner.log": {
+      "bytes": 4454,
+      "sha256": "b5d673d0d99b8007fc20eddbee62b998c325de12b943a70afeafdfbb82a8d1e9"
+    }
+  }
+}

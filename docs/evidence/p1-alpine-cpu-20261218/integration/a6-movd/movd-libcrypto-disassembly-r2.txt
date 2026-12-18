@@ -1,0 +1,55 @@
+
+/srv/mirbi/memory/projects/p1-a6a743/alpine-host-02/usr/lib/libcrypto.so.3:     file format elf64-x86-64
+
+
+Disassembly of section .text:
+
+00000000001813d0 <OPENSSL_issetugid@@OPENSSL_3.0.0+0x1a8>:
+  1813d0:	41 83 fa 00          	cmp    $0x0,%r10d
+  1813d4:	74 14                	je     1813ea <OPENSSL_issetugid@@OPENSSL_3.0.0+0x1c2>
+  1813d6:	81 ca 00 00 00 10    	or     $0x10000000,%edx
+  1813dc:	c1 eb 10             	shr    $0x10,%ebx
+  1813df:	80 fb 01             	cmp    $0x1,%bl
+  1813e2:	77 06                	ja     1813ea <OPENSSL_issetugid@@OPENSSL_3.0.0+0x1c2>
+  1813e4:	81 e2 ff ff ff ef    	and    $0xefffffff,%edx
+  1813ea:	41 81 e1 00 08 00 00 	and    $0x800,%r9d
+  1813f1:	81 e1 ff f7 ff ff    	and    $0xfffff7ff,%ecx
+  1813f7:	41 09 c9             	or     %ecx,%r9d
+  1813fa:	41 89 d2             	mov    %edx,%r10d
+  1813fd:	41 83 fb 07          	cmp    $0x7,%r11d
+  181401:	72 74                	jb     181477 <OPENSSL_issetugid@@OPENSSL_3.0.0+0x24f>
+  181403:	b8 07 00 00 00       	mov    $0x7,%eax
+  181408:	31 c9                	xor    %ecx,%ecx
+  18140a:	0f a2                	cpuid
+  18140c:	66 0f 6e c8          	movd   %eax,%xmm1
+  181410:	41 0f ba e1 1a       	bt     $0x1a,%r9d
+  181415:	72 06                	jb     18141d <OPENSSL_issetugid@@OPENSSL_3.0.0+0x1f5>
+  181417:	81 e3 ff ff f7 ff    	and    $0xfff7ffff,%ebx
+  18141d:	66 0f 7e c0          	movd   %xmm0,%eax
+  181421:	25 f0 0f ff 0f       	and    $0xfff0ff0,%eax
+  181426:	3d 50 06 05 00       	cmp    $0x50650,%eax
+  18142b:	75 06                	jne    181433 <OPENSSL_issetugid@@OPENSSL_3.0.0+0x20b>
+  18142d:	81 e3 ff ff fe ff    	and    $0xfffeffff,%ebx
+  181433:	89 5f 08             	mov    %ebx,0x8(%rdi)
+  181436:	89 4f 0c             	mov    %ecx,0xc(%rdi)
+  181439:	89 57 10             	mov    %edx,0x10(%rdi)
+  18143c:	66 0f 7e c8          	movd   %xmm1,%eax
+  181440:	83 f8 01             	cmp    $0x1,%eax
+  181443:	72 32                	jb     181477 <OPENSSL_issetugid@@OPENSSL_3.0.0+0x24f>
+  181445:	b8 07 00 00 00       	mov    $0x7,%eax
+  18144a:	b9 01 00 00 00       	mov    $0x1,%ecx
+  18144f:	0f a2                	cpuid
+  181451:	89 47 14             	mov    %eax,0x14(%rdi)
+  181454:	89 57 18             	mov    %edx,0x18(%rdi)
+  181457:	89 5f 1c             	mov    %ebx,0x1c(%rdi)
+  18145a:	89 4f 20             	mov    %ecx,0x20(%rdi)
+  18145d:	81 e2 00 00 08 00    	and    $0x80000,%edx
+  181463:	83 fa 00             	cmp    $0x0,%edx
+  181466:	74 0f                	je     181477 <OPENSSL_issetugid@@OPENSSL_3.0.0+0x24f>
+  181468:	b8 24 00 00 00       	mov    $0x24,%eax
+  18146d:	b9 00 00 00 00       	mov    $0x0,%ecx
+  181472:	0f a2                	cpuid
+  181474:	89 5f 24             	mov    %ebx,0x24(%rdi)
+  181477:	41 0f ba e1 1b       	bt     $0x1b,%r9d
+  18147c:	73 20                	jae    18149e <OPENSSL_issetugid@@OPENSSL_3.0.0+0x276>
+  18147e:	31 c9                	xor    %ecx,%ecx

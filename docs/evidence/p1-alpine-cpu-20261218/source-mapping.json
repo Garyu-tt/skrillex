@@ -1,0 +1,144 @@
+{
+  "base_local": "ff074342ac961e7438e6c4c51786a53bbf81ab79",
+  "base_remote": "b5e871782e1f768faec68d61ecedd161b1a9c9e7",
+  "base_tree": "6e11f8230896b741f502dc9f7566d66fdb151ddf",
+  "mapping": [
+    {
+      "local": "8eb31b3225ed82584c4122ce172e235292c6742a",
+      "remote": "b4b4e497635636182a3dcc6cd9475983e61415a6",
+      "tree": "98c1403896f2e8619b2e928aff144ec75ef5d135",
+      "parent": "b5e871782e1f768faec68d61ecedd161b1a9c9e7",
+      "files": [
+        {
+          "path": "source/x64_lift.c",
+          "blob": "4696c84bac527a14ca9aba1d5511380ed1bad260"
+        },
+        {
+          "path": "source/x64_lift_internal.h",
+          "blob": "71fa73caa42622e53309e2df53ea58b2ffc261c6"
+        },
+        {
+          "path": "source/x64_run.c",
+          "blob": "1f557e7b70c2d6fd82e35f5ba519d00942f68543"
+        },
+        {
+          "path": "tests/x64_system_sse_move_regression.c",
+          "blob": "53b74d9a3c7c201c3b4d46aa6179b81b48fc3960"
+        }
+      ]
+    },
+    {
+      "local": "b1a4b5827141a551c3c5b39ca72def881bf30318",
+      "remote": "b6f9ad98fd4c11ea6e840f9ac60ac0977bbaa063",
+      "tree": "011137d9e94b92605b2e687527c5e788a19b7d04",
+      "parent": "b4b4e497635636182a3dcc6cd9475983e61415a6",
+      "files": [
+        {
+          "path": "source/x64_lift.c",
+          "blob": "edaa3fb72325db5de92976ca98017515be864ec4"
+        },
+        {
+          "path": "source/x64_lift_internal.h",
+          "blob": "92cef3586582777ad508e1fe57c673b5e1f4726f"
+        },
+        {
+          "path": "source/x64_run.c",
+          "blob": "8baca23147e806735f75c8cd9eadeb9dc5397985"
+        },
+        {
+          "path": "tests/x64_system_sse_move_regression.c",
+          "blob": "f25068f228a65b6d4690fe1d8aed830862d518ac"
+        }
+      ]
+    },
+    {
+      "local": "a6b32be83755ba734ef5290e33118e7c690c81bb",
+      "remote": "050ec8c61b073ef09227fcda549870e246e833d2",
+      "tree": "4459438e18bf97fa43a972690c65eb48c73bd863",
+      "parent": "b6f9ad98fd4c11ea6e840f9ac60ac0977bbaa063",
+      "files": [
+        {
+          "path": "source/x64_lift.c",
+          "blob": "64a7fe78e19e5b9656e4c6532f364daf91b76e66"
+        },
+        {
+          "path": "source/x64_lift_internal.h",
+          "blob": "eaa2ed1358e09458d6c1b54f432d6b86f46c9eff"
+        },
+        {
+          "path": "source/x64_run.c",
+          "blob": "0ae4e591fa5e77f21311fccd99972b837132582f"
+        },
+        {
+          "path": "tests/x64_system_sse_move_regression.c",
+          "blob": "9161d707d1b626ec9c965e46cd5379ee7a8e944f"
+        }
+      ]
+    },
+    {
+      "local": "dd695d8ac60fc93ca94a46e33f37c0f932e13420",
+      "remote": "c12b41430101db838a69420120c34bde02b3c3e2",
+      "tree": "3c2b0529cac1fe59c143c6001c822b3bfd472ecb",
+      "parent": "050ec8c61b073ef09227fcda549870e246e833d2",
+      "files": [
+        {
+          "path": "source/x64_lift.c",
+          "blob": "881bdd62940e2f16a49bb497d811a9926646fab2"
+        },
+        {
+          "path": "source/x64_lift_internal.h",
+          "blob": "8322079661dc0847a9712c75b8e11835b031934d"
+        },
+        {
+          "path": "source/x64_run.c",
+          "blob": "55e779bfea4b5541a50eb157462b28aca56815f8"
+        },
+        {
+          "path": "tests/x64_system_sse_move_regression.c",
+          "blob": "3481af7f50c27a88233d44f818f5d0291634a71d"
+        }
+      ]
+    },
+    {
+      "local": "80f7f74a66e60e5d82e129195f9e188bc940597c",
+      "remote": "a6163a37941b0cf6741745126f6ca2a91b3fbc86",
+      "tree": "37ec5d123e6132574a85ab265f0514eec7c24e3e",
+      "parent": "c12b41430101db838a69420120c34bde02b3c3e2",
+      "files": [
+        {
+          "path": "source/x64_lift.c",
+          "blob": "d9bea454161dd4b3f1e20c11cc1811e057d7b6b6"
+        },
+        {
+          "path": "tests/x64_system_stack_regression.c",
+          "blob": "0e4462cd42ab6d3add14c2bb8fe314a471de0218"
+        }
+      ]
+    },
+    {
+      "local": "12c7a275390532962ce67cfb9d9f23323a147872",
+      "remote": "a049863396533b3d251fd5596611cedbce329df8",
+      "tree": "29ffce86a9e858b3d9eb9bb30f0de04233fb0e30",
+      "parent": "a6163a37941b0cf6741745126f6ca2a91b3fbc86",
+      "files": [
+        {
+          "path": "source/x64_lift.c",
+          "blob": "bf5752f325285ac3cb73127cacb2c2e7864ebb44"
+        },
+        {
+          "path": "source/x64_lift_internal.h",
+          "blob": "03731e39f9ae2743134a87d99e27ed55a9b00f6c"
+        },
+        {
+          "path": "source/x64_run.c",
+          "blob": "e18ab2e0b3ab244544bb8c17792d03ddefdff32e"
+        },
+        {
+          "path": "tests/x64_system_sse_move_regression.c",
+          "blob": "202866f6aa65aa0ce5de206e008d9732dfc8bcc2"
+        }
+      ]
+    }
+  ],
+  "note": "Connector-created commits preserve exact trees and ordered parents; identities differ from local commits. Branch and PR receipt is recorded after publication."
+}

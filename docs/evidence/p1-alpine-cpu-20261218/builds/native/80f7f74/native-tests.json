@@ -1,0 +1,34 @@
+{
+  "source": "80f7f74a66e60e5d82e129195f9e188bc940597c",
+  "tree": "37ec5d123e6132574a85ab265f0514eec7c24e3e",
+  "command": [
+    "make",
+    "-j2",
+    "CROSS_CC=aarch64-linux-gnu-gcc",
+    "build/aarch64/x64-system-stack",
+    "build/aarch64/x64-system-sse-move",
+    "build/aarch64/x64-system-sse-move-default"
+  ],
+  "seconds": 20.849,
+  "tests": [
+    {
+      "binary": "x64-system-stack",
+      "sha256": "08fb38207dc3dcd67a65115dea935a0effb2b3a867c657a4fc5e2f0e1c9b7de8",
+      "exit_code": 0,
+      "output": "AMD64 REP RET witness, count/flags preservation and precise stack faults: PASS (USIR)\nAMD64 system -> USIR -> stack transfers, MOVS and precise faults: PASS\nAMD64 system -> USIR -> POPFQ privilege and register JMP: PASS\nAMD64 system -> USIR -> indirect memory JMP and precise faults: PASS\nAMD64 system -> USIR -> indirect CALL, restart and deferred fetch: PASS\nAMD64 system -> USIR -> LEAVE widths and precise stack faults: PASS\nAMD64 system -> USIR -> PUSHFQ/PUSHF flags and precise stack faults: PASS\nAMD64 system -> USIR -> signed dword division and precise divide error: PASS\nAMD64 system -> USIR -> unsigned qword division and precise divide error: PASS\nAMD64 qword MUL/IMUL full products, source aliases and flags: PASS\nAMD64 system -> USIR -> unsigned dword division and precise divide error: PASS\nAMD64 signed memory dword IDIV with precise read and divide faults: PASS\nAMD64 system -> USIR -> STOS widths, restart and work quantum: PASS\nAMD64 REP RET witness, count/flags preservation and precise stack faults: PASS (AArch64)\nAMD64 system -> AArch64 -> stack transfers, MOVS and precise faults: PASS\nAMD64 system -> AArch64 -> POPFQ privilege and register JMP: PASS\nAMD64 system -> AArch64 -> indirect memory JMP and precise faults: PASS\nAMD64 system -> AArch64 -> indirect CALL, restart and deferred fetch: PASS\nAMD64 system -> AArch64 -> LEAVE widths and precise stack faults: PASS\nAMD64 system -> AArch64 -> PUSHFQ/PUSHF flags and precise stack faults: PASS\nAMD64 system -> AArch64 -> signed dword division and precise divide error: PASS\nAMD64 system -> AArch64 -> unsigned qword division and precise divide error: PASS\nAMD64 system -> AArch64 -> STOS widths, restart and work quantum: PASS\n"
+    },
+    {
+      "binary": "x64-system-sse-move",
+      "sha256": "57973eda4b3cd235640d32d56b70302e4ec4a5f95d1d3f972d9ba524c99a486d",
+      "exit_code": 0,
+      "output": "Diagnostic SSE startup: exact S15-S26 witnesses, pinned vDSO names and PT_LOAD sort, XMM, controls and transactions PASS (USIR)\nDiagnostic MOVD/PUNPCKLDQ/MOVQ/PAND: PASS (native AArch64)\n"
+    },
+    {
+      "binary": "x64-system-sse-move-default",
+      "sha256": "d6993a0afab58679b6677039045089fd420e61d763f1e5d025f08a0c33592d20",
+      "exit_code": 0,
+      "output": "Default profile: diagnostic SSE forms remain unavailable PASS\n"
+    }
+  ],
+  "original_checkout_unchanged": true
+}
