@@ -1,0 +1,17 @@
+{
+  "schema": "p1-softfloat-foundation-qualified-inputs-v1",
+  "base_commit": "af93888ea7d4a0696af4958c54a29acc2a792bc1",
+  "upstream_commit": "0fa85971024ed751d9660a3c9fdc56df07e6984b",
+  "wsl_source_bundle_sha256": "7e5a05a2db22d3561e2be7235cf4848e0de8934fd0fb97e6366c15e1064ec576",
+  "wsl_evidence_bundle_sha256": "f2fcff1242c906feecad36c0340bdda477e1d25867989a20403ce042bb16f6ae",
+  "files": {
+    "source/x86_softfloat.cc": "608b1cd8aa6a5093570c0f43296a85a907b0fb913f86ec8f468950b0fac145ce",
+    "source/x86_softfloat_config/config.h": "f9d4dce92d2faa7dfe501cccbe46449f04cd7d86aeedd84642927225d5854a17",
+    "include/skrillex/x86_softfloat.h": "938a174bae51da326e63ef8d8315f3e76d6d71b31556d9f37f1adcb98dac79fa",
+    "tests/x86_softfloat_regression.c": "ffa6993f35016b07e132182a02b7c75a0ae60788ecb879e893367a2dd16ab6db",
+    "tests/fixtures/x86_softfloat_oracle_sha256.txt": "ce5ea17f5561f52827547301cd1cff17f841362a6cc21ad4b92349a40670a1fc",
+    "source/linux_direct_sha256.h": "c87d41c903e1661d074cf09866b9bacf0a4b27f9749e2ffe3c2a1d688117e4c7",
+    "tools/build/x86_softfloat.mk": "5e2b5fd541e1855b0c11c44048e7b18112ce3dc06e81a1a4c080f23e6cc35f8e"
+  },
+  "scope": "masked arithmetic foundation; no decoded guest instructions, no feature bits or physical execution"
+}

@@ -1,0 +1,22 @@
+[
+  {
+    "case": "content",
+    "exit": 1,
+    "stderr_last": "ValueError: SoftFloat source verification failed: f32_addsub.cc"
+  },
+  {
+    "case": "extra",
+    "exit": 1,
+    "stderr_last": "ValueError: SoftFloat source verification failed: ({'unpinned.cc'}, set())"
+  },
+  {
+    "case": "symlink",
+    "exit": 1,
+    "stderr_last": "ValueError: SoftFloat source verification failed: f32_addsub.cc"
+  },
+  {
+    "case": "wrong-commit",
+    "exit": 1,
+    "stderr_last": "ValueError: SoftFloat source verification failed: commit/errors"
+  }
+]

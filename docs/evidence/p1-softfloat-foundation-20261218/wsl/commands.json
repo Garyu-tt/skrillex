@@ -1,0 +1,26 @@
+[
+  {
+    "argv": [
+      "make",
+      "-j4",
+      "BUILD_DIR=build-qualified",
+      "check-x86-softfloat-oracle"
+    ],
+    "exit": 0,
+    "seconds": 1.0719988346099854,
+    "stdout_sha256": "b42fb0ddd9f52a10ae2c0205393924dff842a8ec7b16cfd40ea01a8df1d117c4",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "argv": [
+      "make",
+      "-j4",
+      "BUILD_DIR=build-qualified",
+      "check-x86-softfloat-aarch64"
+    ],
+    "exit": 0,
+    "seconds": 1.4229021072387695,
+    "stdout_sha256": "540a95602be4d43e78987b43021a5a0966c7ebedcbfa3739a7bf705925c4c2ea",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

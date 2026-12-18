@@ -1376,3 +1376,6 @@ $(BUILD_DIR)/skrillex-preos-p0-witness.o: $(BUILD_DIR)/skrillex-preos-amd64-clos
 	$(PREOS_CC) -nostdlib -r -no-pie -o "$@" $^
 
 -include $(PREOS_CORE_OBJECTS:.o=.d) $(BUILD_DIR)/preos/preos_memory.d $(BUILD_DIR)/preos/exoboot_p0_witness.d
+
+# Optional floating-point foundation: preserves the default guest build target.
+include tools/build/x86_softfloat.mk

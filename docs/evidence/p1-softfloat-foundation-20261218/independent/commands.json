@@ -1,0 +1,13 @@
+[
+  {
+    "argv": [
+      "make",
+      "-j4",
+      "BUILD_DIR=/workspace/scratch/36b210e80f6e/softfloat-independent-review/build",
+      "CXXFLAGS=-O3 -fstrict-enums",
+      "check-x86-softfloat-oracle"
+    ],
+    "returncode": 0,
+    "seconds": 0.6582405509998352
+  }
+]
