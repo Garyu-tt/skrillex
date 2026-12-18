@@ -6,6 +6,7 @@
 #include <errno.h>
 #include <limits.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -26,8 +27,51 @@ typedef struct HostNet {
     struct pollfd fds[MAX_FDS];
     unsigned fd_count;
     HostTimer timers[MAX_TIMERS];
+    uint64_t pipe_count;
     int failed, in_library;
 } HostNet;
+
+/* Upstream slirp_send() uses send(..., flags) without MSG_NOSIGNAL. A closed
+ * native stream must become EPIPE, not terminate the translator. On Linux this
+ * mask is per calling thread; no process-wide signal disposition is changed.
+ * Preserve any SIGPIPE already pending before entering the native library. */
+typedef struct PipeGuard { sigset_t previous, pipe; int pending; } PipeGuard;
+static int pipe_begin(PipeGuard *guard) {
+    sigemptyset(&guard->pipe); sigaddset(&guard->pipe, SIGPIPE);
+    if (sigprocmask(SIG_BLOCK, &guard->pipe, &guard->previous)) return 0;
+    sigset_t pending;
+    if (sigpending(&pending)) {
+        int saved = errno;
+        (void)sigprocmask(SIG_SETMASK, &guard->previous, NULL);
+        errno = saved; return 0;
+    }
+    guard->pending = sigismember(&pending, SIGPIPE);
+    return 1;
+}
+static int pipe_end(HostNet *host, PipeGuard *guard, const char *boundary) {
+    int saved = errno, ok = 1;
+    if (!guard->pending) {
+        int result;
+        do { result = sigtimedwait(&guard->pipe, NULL, &(struct timespec){0}); }
+        while (result < 0 && errno == EINTR);
+        if (result == SIGPIPE) {
+            if (!host->pipe_count++)
+                fprintf(stderr, "net-user host-sigpipe-suppressed boundary=%s\n", boundary);
+        } else if (result >= 0 || errno != EAGAIN) ok = 0;
+    }
+    if (sigprocmask(SIG_SETMASK, &guard->previous, NULL)) ok = 0;
+    if (!ok) host->failed = 1;
+    errno = ok ? saved : EIO;
+    return ok;
+}
+static int cleanup_library(HostNet *host) {
+    if (!host->slirp) return 1;
+    PipeGuard guard;
+    if (!pipe_begin(&guard)) { host->failed = 1; return 0; }
+    slirp_cleanup(host->slirp); host->slirp = NULL;
+    (void)pipe_end(host, &guard, "cleanup");
+    return 1;
+}
 
 static int64_t clock_ns(void *context) {
     HostNet *host = context;
@@ -103,12 +147,15 @@ static SkrVirtioNetSendResult send_frame(void *context, const uint8_t *frame, si
     HostNet *host = context;
     if (host->failed || host->in_library || !host->slirp || size > INT_MAX)
         return SKR_VIRTIO_NET_SEND_ERROR;
+    PipeGuard guard;
+    if (!pipe_begin(&guard)) { host->failed = 1; return SKR_VIRTIO_NET_SEND_ERROR; }
     host->in_library = 1;
     /* libslirp copies IPv4/IPv6 payloads into its own mbufs and consumes ARP
      * synchronously. It never receives a borrowed guest pointer: frame is the
      * VirtIO device's bounded TX copy and is valid only through this call. */
     slirp_input(host->slirp, frame, (int)size);
     host->in_library = 0;
+    (void)pipe_end(host, &guard, "input");
     /* Input was submitted. Even a later backend error cannot undo that fact
      * or return RETRY/ERROR under the VirtIO callback transaction contract. */
     return SKR_VIRTIO_NET_SEND_ACCEPTED;
@@ -138,7 +185,10 @@ int replay_net_attach(ReplayNet *net, SkrMachine *machine, SkrX64Pic8259 *pic) {
         inet_pton(AF_INET, "10.0.2.2", &config.vhost) != 1 ||
         inet_pton(AF_INET, "10.0.2.15", &config.vdhcp_start) != 1 ||
         inet_pton(AF_INET, "10.0.2.3", &config.vnameserver) != 1) goto failed;
+    PipeGuard guard;
+    if (!pipe_begin(&guard)) goto failed;
     host->slirp = slirp_new(&config, &callbacks, host);
+    (void)pipe_end(host, &guard, "new");
     if (!host->slirp || host->failed ||
         skr_virtio_net_map(&net->transport, machine, REPLAY_NET_BASE, &net->device) != SKR_MACHINE_OK)
         goto failed;
@@ -147,7 +197,11 @@ int replay_net_attach(ReplayNet *net, SkrMachine *machine, SkrX64Pic8259 *pic) {
     skr_virtio_mmio_connect_irq(&net->transport, set_irq, net);
     return 1;
 failed:
-    if (host->slirp) slirp_cleanup(host->slirp);
+    if (!cleanup_library(host)) {
+        /* Fail closed if signal containment cannot be established: retain the
+         * native object for a later close, never destroy it unprotected. */
+        net->backend = host; errno = EIO; return 0;
+    }
     free(host);
     *net = (ReplayNet){0};
     errno = EINVAL;
@@ -190,6 +244,8 @@ int replay_net_poll(ReplayNet *net, unsigned maximum_wait_ms) {
     if (host->failed) { errno = EIO; return 0; }
     uint32_t timeout = maximum_wait_ms;
     int64_t now_ms = clock_ns(host) / 1000000;
+    PipeGuard guard;
+    if (!pipe_begin(&guard)) { host->failed = 1; return 0; }
     host->in_library = 1;
     for (unsigned index = 0; index < MAX_TIMERS; ++index) {
         HostTimer *timer = &host->timers[index];
@@ -211,11 +267,15 @@ int replay_net_poll(ReplayNet *net, unsigned maximum_wait_ms) {
     /* The application owns the maximum wait even if a future library changes
      * timeout behavior. The array and each fd index remain strictly bounded. */
     if (timeout > maximum_wait_ms) timeout = maximum_wait_ms;
-    if (host->failed) { host->in_library = 0; errno = EIO; return 0; }
+    if (host->failed) {
+        host->in_library = 0; (void)pipe_end(host, &guard, "poll");
+        errno = EIO; return 0;
+    }
     int ready = poll(host->fds, host->fd_count, (int)timeout);
     int saved_errno = errno;
     slirp_pollfds_poll(host->slirp, ready < 0, get_revents, host);
     host->in_library = 0;
+    (void)pipe_end(host, &guard, "poll");
     if (host->failed || (ready < 0 && saved_errno != EINTR)) { errno = EIO; return 0; }
     return skr_virtio_mmio_poll(&net->transport) >= 0;
 }
@@ -227,9 +287,9 @@ int replay_net_service(void *context, int may_wait) {
 void replay_net_close(ReplayNet *net) {
     if (!net || !net->backend) return;
     HostNet *host = net->backend;
-    slirp_cleanup(host->slirp);
+    if (!cleanup_library(host)) { errno = EIO; return; }
     free(host);
-    set_irq(net, 0);
+    if (net->pic) set_irq(net, 0);
     net->backend = NULL;
     net->pic = NULL;
     net->device.io = (SkrVirtioNetIo){0};

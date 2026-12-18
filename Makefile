@@ -234,12 +234,17 @@ $(BUILD_DIR)/ld16-reference-net-user: tools/linux/replay.c tools/linux/replay_bu
 $(BUILD_DIR)/replay-net: tests/replay_net.c $(REPLAY_NET) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) -o "$@"
 
+$(BUILD_DIR)/replay-net-sigpipe: tests/replay_net_sigpipe.c tests/replay_net.c $(REPLAY_NET) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/replay_net.c,$(filter %.c,$^)) $(LDFLAGS) $(SLIRP_LIBS) \
+		-Wl,--wrap=slirp_new,--wrap=slirp_input,--wrap=slirp_pollfds_poll,--wrap=slirp_cleanup -o "$@"
+
 $(BUILD_DIR)/replay-service: tests/replay_service.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 .PHONY: check-net-user
-check-net-user: $(BUILD_DIR)/replay-net $(BUILD_DIR)/replay-service $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-reference-net-user
+check-net-user: $(BUILD_DIR)/replay-net $(BUILD_DIR)/replay-net-sigpipe $(BUILD_DIR)/replay-service $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-reference-net-user
 	"$(BUILD_DIR)/replay-net"
+	"$(BUILD_DIR)/replay-net-sigpipe"
 	"$(BUILD_DIR)/replay-service"
 	$(PYTHON) -B tests/linux_replay_net_cli.py "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/ld16-reference-net-user"
 

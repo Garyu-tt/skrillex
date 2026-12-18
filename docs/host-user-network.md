@@ -69,6 +69,23 @@ PIC IRQ. The existing instruction and call limits still bound execution; idle
 socket waits do not invent retired instructions or virtual clock ticks. HLT
 with interrupts disabled remains a stop. A service failure stops the runner.
 
+Native libslirp calls temporarily block SIGPIPE on the calling Linux thread.
+Before restoring the caller's mask, the adapter consumes a newly generated
+SIGPIPE, allowing an upstream closed-stream write to report ordinary EPIPE.
+The caller's signal dispositions remain unchanged, and an already-pending
+SIGPIPE remains pending. Constructor, input, timer/poll and cleanup boundaries
+all use this policy. The first contained signal is recorded on host stderr.
+It does not change guest signals, TCP, certificate checks or CPU execution.
+
+This closes the actual hosted network06 termination by signal 13. The pinned
+original libslirp 4.8.0 `slirp_send()` forwards native `send()` flags without
+MSG_NOSIGNAL. QEMU's original
+[early POSIX setup](https://github.com/qemu/qemu/blob/v10.0.0/os-posix.c) also
+establishes SIGPIPE policy for its embedding process. Here the guard is scoped
+to library execution on the caller's thread; the original Linux glibc
+[sigprocmask implementation](https://github.com/bminor/glibc/blob/glibc-2.39/sysdeps/unix/sysv/linux/sigprocmask.c)
+delegates to its thread-mask implementation.
+
 ## Certificate time
 
 `--rtc-host` is a separate, explicit option. It programs the existing CMOS device
@@ -86,6 +103,13 @@ DHCP OFFER/ACK through VirtIO descriptor rings, including DNS/router options,
 checks a delayed external IRQ after HLT, default behavior, call exhaustion and
 service errors. CLI tests check opt-in wiring, all three devices, default CMOS
 time and explicit host time. The existing replay CLI suite passes unchanged.
+
+The SIGPIPE regression injects an actual closed native socket into each wrapped
+upstream call while retaining the unchanged real ARP/DHCP/ring test. It checks
+default, custom and ignored dispositions, mask restoration and preservation of
+an earlier pending SIGPIPE. The same test with the old adapter dies by signal
+13 at its first native send. This is an embedding contract test; it does not
+assert that the earlier remote peer's exact close sequence was reproduced.
 
 These are adapter and platform contract tests. They do not establish guest DHCP,
 DNS, HTTPS, package downloads, a stock distribution boot, or physical execution.
