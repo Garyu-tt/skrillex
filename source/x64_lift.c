@@ -171,6 +171,10 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     }
     if (size >= 2 && code[0] == 0x48 && code[1] == 0xcf)
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_IRETQ, .length = 2};
+    /* Legacy REP RET is a two-byte near return, not a counted operation.
+     * Reuse the ordinary transactional stack pop and target validation. */
+    if (size >= 2 && code[0] == 0xf3 && code[1] == 0xc3)
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_RETURN_NEAR, .length = 2};
 
     /* CET/IBT is disabled in this system profile. The DS/NOTRACK
      * prefix on near indirect CALL/JMP therefore retains ordinary semantics. */
@@ -729,6 +733,11 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     }
     const int repeat_prefix = code[0] == 0xf3;
     if (repeat_prefix) {
+        if (size >= 2 && code[1] == 0xc3) {
+            /* Preserve the application's terminal-RET contract for REP RET. */
+            *out = (DecodedInstruction){.kind = X64_RETURN, .length = 2};
+            return DECODE_SUPPORTED;
+        }
         if (system_mode && size >= 2 && code[1] == 0x90) {
             /* PAUSE is a spin-loop hint. It retires normally, unlike HLT. */
             *out = (DecodedInstruction){.kind = X64_NOP, .length = 2};
