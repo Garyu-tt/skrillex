@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check every MOV moffs width/direction against actual GNU assembler output."""
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -35,7 +36,10 @@ def verify(forms):
         identities.add(identity)
         for pattern in form["patterns"]:
             widths = pattern["moffs_bits_by_address_size"]
-            if ("MEMDISPv()" in pattern["tokens"]) != (widths is not None):
+            tokens = pattern["tokens"]
+            if not isinstance(tokens, list) or any(not isinstance(token, str) for token in tokens):
+                raise ValueError(f"{identity}: invalid moffs pattern tokens")
+            if ("MEMDISPv()" in tokens) != (widths is not None):
                 raise ValueError(f"{form['id']}: moffs token/width mismatch")
             if widths is None:
                 continue
@@ -43,6 +47,10 @@ def verify(forms):
             if (not isinstance(literals, list) or len(literals) != 1
                     or not isinstance(literals[0], str)):
                 raise ValueError(f"{identity}: invalid moffs literal bytes")
+            encoded = [token.upper() for token in tokens
+                       if re.fullmatch(r"0x[0-9A-Fa-f]{2}", token)]
+            if tokens.count("MEMDISPv()") != 1 or encoded != [literals[0].upper()]:
+                raise ValueError(f"{identity}: invalid moffs pattern tokens")
             key = int(literals[0], 16)
             if form["iclass"] != "MOV" or key in offsets or pattern["explicit_immediate_reads"] != []:
                 raise ValueError(f"unexpected moffs pattern {form['id']}")
