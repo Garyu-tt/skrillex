@@ -1274,7 +1274,68 @@ static void check_wrapped_ring_alias_repair(void) {
     }
 }
 
+/* A readable guest alias into ring backing must not leak metadata to a
+ * handler after the producer and consumer indices wrap. */
+static void check_wrapped_read_ring_alias_repair(void) {
+    for (unsigned ring = 0; ring < 3; ++ring) {
+        Fixture f;
+        setup(&f);
+        uint8_t *backing[] = {f.descriptors, f.available, f.used};
+        const size_t sizes[] = {sizeof f.descriptors, sizeof f.available, sizeof f.used};
+        assert(skr_machine_map_ram(&f.machine, ALIAS_ADDRESS, backing[ring],
+                                   sizes[ring], SKR_MACHINE_READ) == SKR_MACHINE_OK);
+        memcpy(f.input + 2, "bus", 3);
+        f.queue.completed = UINT16_MAX;
+        put(f.used + 2, 2, UINT16_MAX);
+        put(f.available + 2, 2, UINT16_MAX);
+        descriptor(&f, 0, UINT64_MAX, 0, 0, 0);
+        descriptor(&f, 1, ALIAS_ADDRESS + sizes[ring] - 3, 3, NEXT, 2);
+        descriptor(&f, 2, OUTPUT_ADDRESS + 1, 1, WRITE | NEXT, 3);
+        descriptor(&f, 3, OUTPUT_ADDRESS + 6, 2, WRITE, 0);
+        offer(&f, 0);
+        offer(&f, 1);
+        unsigned calls = 0;
+        int irq = 0;
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && irq && f.queue.completed == 0);
+        uint8_t used[sizeof f.used], output[sizeof f.output];
+        uint8_t desc[sizeof f.descriptors], avail[sizeof f.available];
+        memcpy(used, f.used, sizeof used);
+        memcpy(output, f.output, sizeof output);
+        memcpy(desc, f.descriptors, sizeof desc);
+        memcpy(avail, f.available, sizeof avail);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 0};
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(!state.calls && !irq && f.queue.completed == 0 && !f.mmio_calls);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+            assert(!memcmp(avail, f.available, sizeof avail));
+        }
+        descriptor(&f, 1, INPUT_ADDRESS + 2, 3, NEXT, 2);
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        put(used + 2, 2, 1);
+        put(used + 4, 4, 1);
+        put(used + 8, 4, 3);
+        output[1] = 'b';
+        memcpy(output + 6, "us", 2);
+        assert(state.calls == 1 && irq && f.queue.completed == 1);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 1 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_wrapped_read_ring_alias_repair();
     check_wrapped_ring_alias_repair();
     check_wrapped_dma_fault_repair();
     check_wrapped_zero_length_order();
