@@ -160,6 +160,43 @@ class ExpansionTests(unittest.TestCase):
             self.assertTrue(report["saved_output_verified"])
             self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
 
+    def test_source_changes_during_payload_sync_leave_no_receipt(self):
+        from unittest import mock
+        for change in ("replace-parent", "mutate-file"):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                parent = base / "source"
+                parent.mkdir()
+                source = parent / "stock.img"
+                out = base / "prepared"
+                original = packed(self.main)
+                source.write_bytes(original)
+                pin = hashlib.sha256(original).hexdigest()
+                sync = os.fsync
+                calls = 0
+
+                def mutate_after_payload_sync(fd):
+                    nonlocal calls
+                    sync(fd)
+                    calls += 1
+                    if calls != 1:
+                        return
+                    if change == "replace-parent":
+                        parent.rename(base / "old-source")
+                        parent.mkdir()
+                    source.write_bytes(packed(self.early))
+
+                with mock.patch.object(TOOL.os, "fsync", side_effect=mutate_after_payload_sync):
+                    with self.assertRaisesRegex(TOOL.FormatError, "source.*changed"):
+                        TOOL.prepare(source, out, pin, TOOL.DEFAULT_BYTES, TOOL.DEFAULT_BYTES)
+                self.assertFalse((out / "manifest.json").exists())
+                self.assertEqual(source.read_bytes(), packed(self.early))
+                source.write_bytes(original)
+                retry = base / "retry"
+                report = TOOL.prepare(source, retry, pin, TOOL.DEFAULT_BYTES, TOOL.DEFAULT_BYTES)
+                self.assertTrue(report["saved_output_verified"])
+                self.assertEqual((retry / "initrd.expanded.cpio").read_bytes(), self.main)
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
         with tempfile.TemporaryDirectory() as tmp:

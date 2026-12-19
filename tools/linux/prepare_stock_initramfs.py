@@ -257,6 +257,15 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
             stored_hash = hashlib.file_digest(stream, "sha256").hexdigest()
         if stored_hash != report["output_sha256"] or saved.stat().st_size != len(expanded):
             raise OSError("saved output differs from validated boot buffer")
+        # Payload I/O may take time. Recheck both the descriptor and pathname
+        # before making a completion receipt visible; a partial output directory
+        # is not a successful preparation.
+        try:
+            if (identity(os.fstat(fd)) != identity(before)
+                    or identity(source.stat(follow_symlinks=False)) != identity(before)):
+                raise FormatError("source identity/path changed during output publication")
+        except OSError as exc:
+            raise FormatError("source path changed during output publication") from exc
         report["saved_output_verified"] = True
         with (destination / "manifest.json").open("x", encoding="utf-8", newline="\n") as stream:
             json.dump(report, stream, indent=2)
