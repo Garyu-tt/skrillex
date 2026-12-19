@@ -84,7 +84,24 @@ for version, count in ((1, 7), (2, 8)):
     prefix = f"raw/v{version}"
     commands = read(prefix + "/qualification.json")
     exact_inventory(commands, "name", ("controls", "stock-expand"), prefix + " commands")
+    # These are historical, fixed command receipts, not a general argv parser.
+    work = ("/srv/mirbi/memory/projects/p1-proshka-20261218/"
+            f"initramfs-expansion-0{version}")
+    control_script = ("test_stock_initramfs_preparation.py" if version == 1
+                      else "test_stock_initramfs.py")
+    expected_argv = {
+        "controls": ["python3", f"{work}/tests/{control_script}"],
+        "stock-expand": [
+            "python3", f"{work}/tools/linux/prepare_stock_initramfs.py",
+            "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/"
+            "initrd.img-6.8.0-151-generic", "--source-sha256",
+            "6877e6f862d7812c061b192add26ac849f6bd8ed00d15eececda9ba590d35863",
+            "--output-dir", f"{work}/stock-output-01",
+        ],
+    }
     for command in commands:
+        require(command["argv"] == expected_argv[command["name"]],
+                prefix + ": command identity mismatch: " + command["name"])
         require(exact_int(command["returncode"], 0), "evidence check: command[\"returncode\"] == 0")
         for stream in ("stdout", "stderr"):
             path = ROOT / prefix / (command["name"] + "." + stream)
