@@ -140,6 +140,24 @@ require(bad["source_sha256"] == digest(ROOT / "raw/v1/tools/linux/prepare_stock_
 require(fixed["timed_out"] is False and exact_int(fixed["exit_code"], 2) and fixed["output_exists"] is False, "evidence check: not fixed[\"timed_out\"] and fixed[\"exit_code\"] == 2 and not fixed[\"output_exists\"]")
 require(fixed["source_sha256"] == digest(REPO / "tools/linux/prepare_stock_initramfs.py"), "evidence check: fixed[\"source_sha256\"] == digest(REPO / \"tools/linux/prepare_stock_initramfs.py\")")
 
+review = read("independent/review.json")
+require(review["schema"] == "p1-independent-stock-initramfs-review-v1",
+        "independent review: wrong schema")
+require(review["source_before_sha256"] == bad["source_sha256"] and
+        review["source_after_sha256"] == fixed["source_sha256"],
+        "independent review: wrong source identity")
+require(review["result"] == "PASS after FIFO refusal fix",
+        "independent review: wrong result or scope")
+receipts = review["receipts"]
+require(isinstance(receipts, dict) and set(receipts) ==
+        {"fifo-negative.json", "fifo-corrected.json"},
+        "independent review: wrong receipt inventory")
+for name, entry in receipts.items():
+    path = ROOT / "independent" / name
+    require(exact_int(entry["bytes"], path.stat().st_size) and
+            entry["sha256"] == digest(path),
+            "independent review: receipt identity mismatch")
+
 print(json.dumps({"passed": True, "sealed_artifacts": len(manifest["files"]),
                   "current_controls": 8, "fifo_before_after": "verified",
                   "stock_output_bytes": outputs[1]["output_bytes"],
