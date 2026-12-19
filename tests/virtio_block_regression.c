@@ -537,7 +537,56 @@ static void check_flush_failure_recovery(void) {
     assert(!memcmp(fixture.image+2*SECTOR,before+2*SECTOR,SECTOR));
 }
 
+/* Invalid backend configuration must not replace a live writable device.
+ * Confirm both its capability bits and the original callbacks by issuing
+ * a subsequent guest write through the same queue. */
+static void check_invalid_backend_reinit(void) {
+    Fixture fixture;
+    setup(&fixture);
+    FlushFault io = {.fixture=&fixture};
+    SkrVirtioBlockIo backend = {.context=&io,.read=flush_fault_read,
+        .write=flush_fault_write,.flush=flush_fault_flush};
+    assert(skr_virtio_block_init_io(&fixture.block, backend, sizeof fixture.image));
+    uint8_t before[sizeof fixture.image];
+    memcpy(before, fixture.image, sizeof before);
+    header(&fixture, 1, 1);
+    descriptor(&fixture, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+    descriptor(&fixture, 3, DATA_A, 1, WRITE, 0);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(io.writes == 1 && io.flushes == 1 && fixture.data_a[0] == 0);
+
+    FlushFault rejected = {.fixture=&fixture,.fail=1};
+    SkrVirtioBlockIo bad = backend;
+    bad.context = &rejected;
+    const SkrVirtioBlockIo invalid[] = {
+        {.context=&rejected,.write=flush_fault_write,.flush=flush_fault_flush},
+        {.context=&rejected,.read=flush_fault_read,.write=flush_fault_write},
+        {.context=&rejected,.read=flush_fault_read,.flush=flush_fault_flush}
+    };
+    for (size_t i=0; i<sizeof invalid/sizeof invalid[0]; ++i)
+        assert(!skr_virtio_block_init_io(&fixture.block, invalid[i], sizeof fixture.image));
+    assert(!skr_virtio_block_init_io(&fixture.block, bad, 0));
+    assert(!skr_virtio_block_init_io(&fixture.block, bad, sizeof fixture.image-1));
+    assert(skr_virtio_block_capacity(&fixture.block) == 3);
+    assert(skr_virtio_block_features(&fixture.block) == SKR_VIRTIO_BLOCK_F_FLUSH);
+    assert(io.writes == 1 && io.flushes == 1 && !rejected.writes && !rejected.flushes);
+    assert(!memcmp(fixture.image+SECTOR,fixture.write_source,SECTOR));
+
+    memset(fixture.write_source, 0xa9, SECTOR);
+    put(fixture.avail+6,2,0);
+    put(fixture.avail+2,2,2);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(io.writes == 2 && io.flushes == 2 && !rejected.writes && !rejected.flushes);
+    assert(fixture.data_a[0] == 0 && get(fixture.used+2,2) == 2 &&
+           get(fixture.used+16,4) == 1);
+    assert(!memcmp(fixture.image+SECTOR,fixture.write_source,SECTOR));
+    assert(!memcmp(fixture.image,before,SECTOR));
+    assert(!memcmp(fixture.image+2*SECTOR,before+2*SECTOR,SECTOR));
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.writes == 2 && io.flushes == 2);
+}
+
 int main(void) {
+    check_invalid_backend_reinit();
     check_flush_failure_recovery();
     check_short_scatter_write();
     check_scatter_write_boundary();
