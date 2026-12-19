@@ -17,6 +17,17 @@ def unique_object(pairs):
     return result
 
 
+def regular_file(root, name):
+    path = root / name
+    current = root
+    for part in Path(name).parts:
+        current = current / part
+        require(not current.is_symlink(), "expected regular non-symlink file: " + str(name))
+    require(path.is_file() and path.resolve().is_relative_to(root),
+            "expected regular non-symlink file: " + str(name))
+    return path
+
+
 def read(name):
     def finite_float(token):
         value = float(token)
@@ -24,7 +35,7 @@ def read(name):
         return value
     def reject_constant(token):
         raise SystemExit(name + ": nonfinite JSON constant " + token)
-    return json.loads((ROOT / name).read_bytes(), object_pairs_hook=unique_object,
+    return json.loads(regular_file(ROOT, name).read_bytes(), object_pairs_hook=unique_object,
                       parse_float=finite_float, parse_constant=reject_constant)
 
 
@@ -85,7 +96,7 @@ require(type(manifest) is dict and manifest.get("schema") ==
         "p1-initramfs-expansion-export-v1", "unexpected manifest schema")
 require_inventory(manifest["files"], REQUIRED_EVIDENCE, "evidence")
 for entry in manifest["files"]:
-    path = ROOT / entry["path"]
+    path = regular_file(ROOT, entry["path"])
     require(path.resolve().is_relative_to(ROOT), "evidence check: path.resolve().is_relative_to(ROOT)")
     require(path.stat().st_size == entry["bytes"], "evidence check: path.stat().st_size == entry[\"bytes\"]")
     require(digest(path) == entry["sha256"], "artifact digest: " + entry["path"])
@@ -157,7 +168,7 @@ require(outputs[0]["cpio_archives"] == outputs[1]["cpio_archives"], "evidence ch
 source_pins = read("raw/v2/source-pins.json")
 require_inventory(source_pins, REQUIRED_SOURCES, "source pins")
 for entry in source_pins:
-    path = REPO / entry["path"]
+    path = regular_file(REPO, entry["path"])
     require(path.stat().st_size == entry["bytes"] and digest(path) == entry["sha256"], "evidence check: path.stat().st_size == entry[\"bytes\"] and digest(path) == entry[\"sha256\"]")
 
 gzip = read("raw/v1/independent-gzip.json")
