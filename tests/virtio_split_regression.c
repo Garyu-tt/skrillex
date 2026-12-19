@@ -1161,7 +1161,50 @@ static void check_invalid_service_arguments(void) {
     assert(!irq && calls == 1 && !f.mmio_calls);
 }
 
+/* Permission faults during reinitialization must not change the active
+ * queue, either ring's backing bytes, or device state. */
+static void check_init_permission_atomicity(void) {
+    const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
+    const unsigned wrong[] = {SKR_MACHINE_WRITE, SKR_MACHINE_WRITE, SKR_MACHINE_READ};
+    for (unsigned which = 0; which < 3; ++which) {
+        Fixture f;
+        setup(&f);
+        unsigned calls = 0;
+        int irq = 1;
+        descriptor(&f, 0, INPUT_ADDRESS, 0, 0, 0);
+        offer(&f, 0);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        uint8_t backing[SIZE * 16], before[sizeof backing], used[sizeof f.used];
+        memset(backing, 0xa6, sizeof backing);
+        memcpy(before, backing, sizeof before);
+        memcpy(used, f.used, sizeof used);
+        assert(skr_machine_map_ram(&f.machine, ALIAS_ADDRESS, backing, sizes[which],
+                                   wrong[which]) == SKR_MACHINE_OK);
+        SkrVirtioSplitLayout layout = f.queue.layout;
+        uint64_t *addresses[] = {&layout.descriptors, &layout.available, &layout.used};
+        *addresses[which] = ALIAS_ADDRESS;
+        assert(skr_virtio_split_init(&f.queue, &f.machine, layout) ==
+               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(f.queue.machine == &f.machine && f.queue.completed == 1 &&
+               f.queue.layout.descriptors == DESC_ADDRESS &&
+               f.queue.layout.available == AVAIL_ADDRESS &&
+               f.queue.layout.used == USED_ADDRESS && f.queue.layout.size == SIZE);
+        assert(!memcmp(backing, before, sizeof backing));
+        assert(!memcmp(f.used, used, sizeof used));
+        assert(calls == 1 && !f.mmio_calls);
+        offer(&f, 0);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, NULL) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 2 && f.queue.completed == 2 && get(f.used + 2, 2) == 2);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 2 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_init_permission_atomicity();
     check_invalid_service_arguments();
     check_wrapped_pending_overrun();
     check_ring_address_limit();
