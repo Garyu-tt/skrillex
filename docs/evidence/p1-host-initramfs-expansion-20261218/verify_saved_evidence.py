@@ -152,6 +152,26 @@ for version, count in ((1, 7), (2, 8)):
     require(output["archive_sequence_sha256"] ==
             "d4a2dac8841a31c0d9a211b9e9d9dcff9968724cae249238ec4083788a47927b",
             "wrong CPIO archive sequence digest")
+    # Historical input has one raw CPIO followed by one gzip member.
+    # Validate the member map independently of the archive summary above.
+    expected_members = [
+        {"kind": "cpio", "source_offset": 0, "source_bytes": 11561688,
+         "output_offset": 0, "output_bytes": 11561688},
+        {"kind": "gzip", "source_offset": 11561984, "source_bytes": 8095509,
+         "source_sha256": "9dbc3b58ea5d54acde964bf2c6281210c9c230cace0496fc7c3bcd68c288905f",
+         "output_offset": 11561984, "output_bytes": 27230720,
+         "decoded_sha256": "043ec66b08d33ee9db3117829e119e5d1677da52b764b2ea3688775f4dd3baf2",
+         "archives": 1},
+    ]
+    members = output["members"]
+    require(isinstance(members, list) and len(members) == len(expected_members),
+            prefix + ": wrong member map inventory")
+    for member, expected in zip(members, expected_members):
+        require(isinstance(member, dict) and member.keys() == expected.keys(),
+                prefix + ": wrong member map fields")
+        for name, value in expected.items():
+            require(type(member[name]) is type(value) and member[name] == value,
+                    prefix + ": wrong member map field: " + name)
     stdout = read(prefix + "/stock-expand.stdout")
     require(isinstance(stdout, dict) and set(stdout) == {
         "input_sha256", "output_sha256", "input_bytes", "output_bytes",
