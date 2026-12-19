@@ -181,9 +181,20 @@ static void check_normal_and_backpressure(void) {
     put(fixture.available, 2, 1);
     put(fixture.available + 2, 2, 1);
     offer(&fixture, 3);
+    uint8_t saved_used[sizeof fixture.used], saved_output[sizeof fixture.output];
+    memcpy(saved_used, fixture.used, sizeof saved_used);
+    memcpy(saved_output, fixture.output, sizeof saved_output);
+    state.reported = UINT32_MAX;
+    interrupt = 1;
+    assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &interrupt) ==
+           SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+    assert(state.calls == 5 && !interrupt && fixture.queue.completed == 1);
+    assert(!memcmp(saved_used, fixture.used, sizeof saved_used));
+    assert(!memcmp(saved_output, fixture.output, sizeof saved_output));
+    state.reported = 0;
     assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &interrupt) ==
            SKR_VIRTIO_SPLIT_OK);
-    assert(state.calls == 5 && !interrupt && get(fixture.used + 2, 2) == 2);
+    assert(state.calls == 6 && !interrupt && get(fixture.used + 2, 2) == 2);
     assert(get(fixture.used + 12, 4) == 3 && get(fixture.used + 16, 4) == 3);
 }
 
