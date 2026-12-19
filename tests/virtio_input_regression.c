@@ -915,7 +915,46 @@ static void empty_segments_preserve_wire_bytes(void) {
     }
 }
 
+/* Both split rings must survive the 16-bit index rollover. A retry
+ * at the boundary must not publish the used entry or skip the head. */
+static void input_ring_index_rollover(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent report[] = {{1, 30, -7}, {0, 0, 0}};
+    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    memcpy(f.ram + DATA1, wire, sizeof wire);
+    for (unsigned q = 0; q < 2; ++q) {
+        f.transport.queues[q].queue.completed = UINT16_MAX;
+        write_value(&f, RAM_BASE + avail_offset(q) + 2, 2, UINT16_MAX);
+        write_value(&f, RAM_BASE + used_offset(q) + 2, 2, UINT16_MAX);
+    }
+    descriptor(&f, 0, 3, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 1, 5, RAM_BASE + DATA1, 8, 0, 0);
+    offer(&f, 0, 0, 3); offer(&f, 1, 0, 5);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(used(&f, 0) == 0 && used(&f, 1) == UINT16_MAX);
+    assert(read_value(&f, RAM_BASE + RX_USED + 4 + 7 * 8, 4) == 3);
+    assert(read_value(&f, RAM_BASE + RX_USED + 8 + 7 * 8, 4) == 8);
+    assert(read_value(&f, RAM_BASE + TX_USED + 4 + 7 * 8, 4) == 0);
+    expect_event(f.ram + DATA0, 1, 30, -7);
+    assert(f.feedback_calls == 1 && !f.feedback_accepted);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+    descriptor(&f, 0, 4, RAM_BASE + DATA2, 8, 2, 0);
+    offer(&f, 0, 1, 4);
+    assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    assert(used(&f, 0) == 1 && used(&f, 1) == 0);
+    assert(read_value(&f, RAM_BASE + RX_USED + 4, 4) == 4);
+    assert(read_value(&f, RAM_BASE + TX_USED + 4 + 7 * 8, 4) == 5);
+    assert(read_value(&f, RAM_BASE + TX_USED + 8 + 7 * 8, 4) == 0);
+    expect_event(f.ram + DATA2, 0, 0, 0);
+    assert(!f.input.pending_count && f.input.events_delivered == 2);
+    assert(f.feedback_calls == 2 && f.feedback_accepted == 1 && f.input.status_events == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+}
+
 int main(void) {
+    input_ring_index_rollover();
     empty_segments_preserve_wire_bytes();
     trailing_invalid_segment_is_atomic();
     reset_after_receive_fault_with_feedback();
