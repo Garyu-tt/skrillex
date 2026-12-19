@@ -1357,7 +1357,50 @@ static void check_wrapped_read_ring_alias_repair(void) {
     }
 }
 
+/* A zero-length descriptor must not access an otherwise forbidden
+ * alias, even at index wrap, regardless of descriptor direction. */
+static void check_wrapped_empty_ring_alias(void) {
+    for (unsigned ring = 0; ring < 3; ++ring) {
+        for (unsigned writable = 0; writable < 2; ++writable) {
+            Fixture f;
+            setup(&f);
+            uint8_t *backing[] = {f.descriptors, f.available, f.used};
+            const size_t sizes[] = {sizeof f.descriptors, sizeof f.available, sizeof f.used};
+            assert(skr_machine_map_ram(&f.machine, ALIAS_ADDRESS, backing[ring],
+                       sizes[ring], writable ? SKR_MACHINE_WRITE : SKR_MACHINE_READ) == SKR_MACHINE_OK);
+            f.queue.completed = UINT16_MAX;
+            put(f.used + 2, 2, UINT16_MAX);
+            put(f.available + 2, 2, UINT16_MAX);
+            descriptor(&f, 0, ALIAS_ADDRESS + sizes[ring] - 1, 0,
+                       writable ? WRITE : 0, 0);
+            offer(&f, 0);
+            uint8_t used[sizeof f.used], desc[sizeof f.descriptors];
+            uint8_t avail[sizeof f.available], output[sizeof f.output];
+            memcpy(used, f.used, sizeof used);
+            memcpy(desc, f.descriptors, sizeof desc);
+            memcpy(avail, f.available, sizeof avail);
+            memcpy(output, f.output, sizeof output);
+            unsigned calls = 0;
+            int irq = 0;
+            assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            put(used + 2, 2, 0);
+            put(used + 4 + (SIZE - 1) * 8, 4, 0);
+            put(used + 8 + (SIZE - 1) * 8, 4, 0);
+            assert(calls == 1 && irq && f.queue.completed == 0 && !f.mmio_calls);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+            assert(!memcmp(avail, f.available, sizeof avail));
+            assert(!memcmp(output, f.output, sizeof output));
+            assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_EMPTY);
+            assert(calls == 1 && !irq && !f.mmio_calls);
+        }
+    }
+}
+
 int main(void) {
+    check_wrapped_empty_ring_alias();
     check_wrapped_read_ring_alias_repair();
     check_wrapped_ring_alias_repair();
     check_wrapped_dma_fault_repair();
