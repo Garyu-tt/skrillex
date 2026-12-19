@@ -43,5 +43,40 @@ class ExactIntegerReceipts(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout.decode())
                     self.assertIn(b"integer", result.stderr)
 
+    def test_byte_count_types_rejected(self):
+        cases = [
+            ("MANIFEST.json", "files", "raw/v1/controls.stdout", "bytes", False),
+            ("MANIFEST.json", "files", "raw/v1/qualification.json", "bytes", 1380.0),
+            ("raw/v2/qualification.json", None, "controls", "stdout_bytes", False),
+            ("raw/v2/source-pins.json", None, "tools/linux/prepare_stock_initramfs.py", "bytes", "float"),
+        ]
+        for name, container, identity, key, value in cases:
+            with self.subTest(name=name, key=key, value=value), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp)
+                packet = repo / ROOT.relative_to(REPO)
+                shutil.copytree(ROOT, packet)
+                for entry in json.loads((ROOT / "raw/v2/source-pins.json").read_bytes()):
+                    path = Path(entry["path"])
+                    dest = repo / path
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(REPO / path, dest)
+                target = packet / name
+                receipt = json.loads(target.read_bytes())
+                rows = receipt[container] if container else receipt
+                row = next(x for x in rows if x.get("path", x.get("name")) == identity)
+                row[key] = float(row[key]) if value == "float" else value
+                data = json.dumps(receipt).encode()
+                target.write_bytes(data)
+                if name != "MANIFEST.json":
+                    manifest_path = packet / "MANIFEST.json"
+                    manifest = json.loads(manifest_path.read_bytes())
+                    entry = next(x for x in manifest["files"] if x["path"] == name)
+                    entry.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+                    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                for flags in ([], ["-O"]):
+                    result = subprocess.run([sys.executable, *flags, str(packet / "verify_saved_evidence.py")], capture_output=True, timeout=20)
+                    self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+                    self.assertIn(b"integer", result.stderr)
+
 if __name__ == "__main__":
     unittest.main()

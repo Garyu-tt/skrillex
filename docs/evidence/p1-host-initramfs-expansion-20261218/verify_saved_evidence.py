@@ -76,7 +76,7 @@ exact_inventory(manifest["files"], "path", (
 for entry in manifest["files"]:
     path = ROOT / entry["path"]
     require(path.resolve().is_relative_to(ROOT), "evidence check: path.resolve().is_relative_to(ROOT)")
-    require(path.stat().st_size == entry["bytes"], "evidence check: path.stat().st_size == entry[\"bytes\"]")
+    require(exact_int(entry["bytes"], path.stat().st_size), "evidence check: path.stat().st_size == entry[\"bytes\"]")
     require(digest(path) == entry["sha256"], "artifact digest: " + entry["path"])
 
 outputs = []
@@ -88,7 +88,7 @@ for version, count in ((1, 7), (2, 8)):
         require(exact_int(command["returncode"], 0), "evidence check: command[\"returncode\"] == 0")
         for stream in ("stdout", "stderr"):
             path = ROOT / prefix / (command["name"] + "." + stream)
-            require(path.stat().st_size == command[stream + "_bytes"], "evidence check: path.stat().st_size == command[stream + \"_bytes\"]")
+            require(exact_int(command[stream + "_bytes"], path.stat().st_size), "evidence check: path.stat().st_size == command[stream + \"_bytes\"]")
             require(digest(path) == command[stream + "_sha256"], "evidence check: digest(path) == command[stream + \"_sha256\"]")
     controls = (ROOT / prefix / "controls.stderr").read_text()
     require(f"Ran {count} tests" in controls and controls.rstrip().endswith("OK"), "evidence check: f\"Ran {count} tests\" in controls and controls.rstrip().endswith(\"OK\")")
@@ -110,7 +110,7 @@ exact_inventory(source_pins, "path",
                 "qualified source pins")
 for entry in source_pins:
     path = REPO / entry["path"]
-    require(path.stat().st_size == entry["bytes"] and digest(path) == entry["sha256"], "evidence check: path.stat().st_size == entry[\"bytes\"] and digest(path) == entry[\"sha256\"]")
+    require(exact_int(entry["bytes"], path.stat().st_size) and digest(path) == entry["sha256"], "evidence check: path.stat().st_size == entry[\"bytes\"] and digest(path) == entry[\"sha256\"]")
 
 gzip = read("raw/v1/independent-gzip.json")
 require(exact_int(gzip["gzip_returncode"], 0) and gzip["prefix_exact"] is True and gzip["suffix_exact"] is True, "evidence check: gzip[\"gzip_returncode\"] == 0 and gzip[\"prefix_exact\"] and gzip[\"suffix_exact\"]")
