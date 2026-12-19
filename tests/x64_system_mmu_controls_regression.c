@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/x64_lift.h"
+#include "../source/x64_lift_internal.h"
 #include "skrillex/x64_run.h"
 
 #include <assert.h>
@@ -2593,6 +2594,42 @@ static void verify_f3_scan_truncation(void) {
     usir_program_free(&program);
 }
 
+static void verify_locked_f3_scan_refusals(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const unsigned offset = BOOT_ENTRY_OFFSET + 0x30;
+    const uint64_t rip = CODE_VA + offset;
+    /* LOCK is invalid on both register and memory bit-scan forms, even
+     * when combined with F3 or the operand-size override. */
+    for (unsigned reverse = 0; reverse < 2; ++reverse)
+    for (unsigned variant = 0; variant < 4; ++variant)
+    for (unsigned width = 0; width < 2; ++width)
+    for (unsigned memory = 0; memory < 2; ++memory) {
+        uint8_t *code = fixture.control + offset;
+        size_t n = 0;
+        if (variant == 3) code[n++] = 0x66;
+        if (variant >= 2) code[n++] = 0xf3;
+        code[n++] = 0xf0;
+        if (variant == 1) code[n++] = 0xf3;
+        code[n++] = width ? 0x48 : 0x40;
+        code[n++] = 0x0f;
+        code[n++] = reverse ? 0xbd : 0xbc;
+        code[n++] = memory ? 0x02 : 0xc2;
+        code[n] = 0xf4;
+        SkrX64SystemState state = initial_state(0, rip);
+        state.registers[0] = UINT64_C(0xa55aa55abbccddee);
+        state.registers[2] = DATA_VA + DATA_OFFSET;
+        state.rflags = ALU_INITIAL_RFLAGS;
+        state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
+        const SkrX64SystemState before = state;
+        SkrX64RunResult result;
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && state.rip == rip && result.stop_opcode == code[0]);
+        assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    }
+}
+
 static void verify_rip_relative_memory_inc_dec(SkrX64RunMode mode) {
     const uint64_t pointer = CODE_VA + 0xf4000;
     const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
@@ -3438,6 +3475,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_register_bit_scan(mode);
     verify_f3_register_scans(mode);
     verify_f3_scan_truncation();
+    verify_locked_f3_scan_refusals(mode);
     verify_rip_relative_memory_inc_dec(mode);
     verify_split_memory_inc_dec(mode, 0);
     verify_memory_inc_dec_aliases(mode, 0);
