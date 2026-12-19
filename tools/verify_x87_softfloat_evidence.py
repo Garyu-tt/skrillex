@@ -101,8 +101,11 @@ def commands(directory, names, independent=False):
         code = record["returncode"] if independent else record["exit_code"]
         require(type(code) is int and code == expected, f"command exit {name}")
         if not independent:
-            require(record["expected_exit"] == expected, f"expected exit {name}")
-        require(isinstance(record["argv"], list) and record["argv"], f"argv {name}")
+            require(type(record["expected_exit"]) is int and record["expected_exit"] == expected,
+                    f"expected exit {name}")
+        require(isinstance(record["argv"], list) and record["argv"]
+                and all(type(arg) is str and chr(0) not in arg for arg in record["argv"])
+                and bool(record["argv"][0]), f"argv {name}")
         for stream in ("stdout", "stderr"):
             require(sha(directory / f"{name}.{stream}") == record[f"{stream}_sha256"],
                     f"command stream {name}.{stream}")
@@ -175,9 +178,9 @@ def qualification(directory, mode, freeze):
 
 def tool_receipt(record):
     require(record.get("isError") is False, "transport isError")
-    decoded = json.loads(record["content"][0]["text"])
-    require(decoded["code"] == 0, "transport command status")
-    return json.loads(decoded["stdout"])
+    decoded = json.loads(record["content"][0]["text"], object_pairs_hook=unique_object)
+    require(type(decoded["code"]) is int and decoded["code"] == 0, "transport command status")
+    return json.loads(decoded["stdout"], object_pairs_hook=unique_object)
 
 
 def main():
