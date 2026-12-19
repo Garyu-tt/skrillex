@@ -33,6 +33,9 @@ typedef enum SkrNativeCodeStatus {
     SKR_NATIVE_CODE_CLEANUP_FAILED
 } SkrNativeCodeStatus;
 
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+#include "skrillex/native_stage_clock.h"
+#endif
 typedef struct SkrNativeCodeResult {
     SkrNativeCodeStatus status;
     SkrNativeCodeCapability capability;
@@ -40,6 +43,13 @@ typedef struct SkrNativeCodeResult {
     uint64_t platform_error;
     size_t allocation_size;
     unsigned executed;
+#ifdef SKR_X64_NATIVE_PROFILE
+    /* Per invocation, reset with the rest of the result. */
+    unsigned full_syncs, short_syncs;
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    SkrStageClock stages;
+#endif
+#endif
 } SkrNativeCodeResult;
 
 typedef struct SkrNativeCode SkrNativeCode;

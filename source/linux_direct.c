@@ -3,6 +3,9 @@
 #include "skrillex/linux_bzimage.h"
 #include "skrillex/x64_run.h"
 #include <string.h>
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+#include "x64_native_fixed_cache.h"
+#endif
 
 enum {
     PAGE_BYTES = 0x1000,
@@ -29,6 +32,16 @@ enum {
 };
 #define EXPECTED_ELF4 UINT32_C(0x464c457f)
 #define EXPECTED_CR2 UINT64_C(0x01000000)
+
+#ifdef SKR_LINUX_DIRECT_NATIVE
+#define SKR_LINUX_DIRECT_RUN_MODE SKR_X64_RUN_NATIVE
+#define SKR_LINUX_DIRECT_MODE_FLAG SKR_LINUX_DIRECT_F_NATIVE
+#define SKR_LINUX_DIRECT_EXPECTED_PASS_MASK SKR_LINUX_DIRECT_F_NATIVE_PASS_MASK
+#else
+#define SKR_LINUX_DIRECT_RUN_MODE SKR_X64_RUN_REFERENCE
+#define SKR_LINUX_DIRECT_MODE_FLAG SKR_LINUX_DIRECT_F_REFERENCE
+#define SKR_LINUX_DIRECT_EXPECTED_PASS_MASK SKR_LINUX_DIRECT_F_REFERENCE_PASS_MASK
+#endif
 
 static const char command_line[] =
     "console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr "
@@ -189,7 +202,7 @@ static void initialize_report(SkrLinuxDirectReport *report, uint32_t generation)
     r[SKR_LD_R_HEADER_WORDS] = REPORT_HEADER_WORDS;
     r[SKR_LD_R_PROFILE] = SKR_LINUX_DIRECT_PROFILE;
     r[SKR_LD_R_BUDGET] = SKR_LINUX_DIRECT_INSTRUCTION_BUDGET;
-    r[SKR_LD_R_RUN_MODE] = SKR_X64_RUN_REFERENCE;
+    r[SKR_LD_R_RUN_MODE] = SKR_LINUX_DIRECT_RUN_MODE;
     r[SKR_LD_R_CACHE_ENTRIES] = 0;
     r[SKR_LD_R_GENERATION] = generation;
     r[SKR_LD_R_EXPECTED_ELF4] = EXPECTED_ELF4;
@@ -369,7 +382,15 @@ static void copy_kernel_with_progress(
 
 static SkrLinuxDirectStatus linux_direct_elf4_progress_impl(
     const SkrLinuxDirectInputs *inputs, SkrLinuxDirectReport *report,
-    SkrLinuxDirectProgressObserver observer, void *observer_context) {
+    SkrLinuxDirectProgressObserver observer, void *observer_context
+#ifdef SKR_X64_NATIVE_PROFILE
+    ,uint8_t *profile,size_t capacity
+#endif
+    ) {
+#ifdef SKR_X64_NATIVE_PROFILE
+    if(profile && capacity>=SKR_PROFILE_WIRE_BYTES)
+        memset(profile,0,SKR_PROFILE_WIRE_BYTES);
+#endif
     uint32_t progress_heartbeat = 0;
 #else
 SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
@@ -490,7 +511,7 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
     put64(inputs->guest + GDT + 16, UINT64_C(0x00af9b000000ffff));
     put64(inputs->guest + GDT + 24, UINT64_C(0x00cf93000000ffff));
     r[SKR_LD_R_FLAGS] |= SKR_LINUX_DIRECT_F_LAYOUT |
-                         SKR_LINUX_DIRECT_F_REFERENCE |
+                         SKR_LINUX_DIRECT_MODE_FLAG |
                          SKR_LINUX_DIRECT_F_CACHE_ZERO;
 #ifdef SKR_LINUX_DIRECT_PROGRESS
     observe_progress(observer, observer_context,
@@ -557,6 +578,14 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
                      SKR_LINUX_DIRECT_PROGRESS_RUNNER_BEGIN, 0, 0, 0,
                      &progress_heartbeat, state.rip);
 #endif
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+    SkrX64FixedCacheSession fixed_session = {0};
+    const int fixed_session_open = skr_x64_fixed_session_begin(&fixed_session);
+    if (!fixed_session_open) {
+        finish_report(report, SKR_LINUX_DIRECT_RUNNER_STOP, SKR_LINUX_DIRECT_STOP_RUNNER);
+        return SKR_LINUX_DIRECT_RUNNER_STOP;
+    }
+#endif
     while (retired < SKR_LINUX_DIRECT_INSTRUCTION_BUDGET) {
         const size_t remaining =
             SKR_LINUX_DIRECT_INSTRUCTION_BUDGET - (size_t)retired;
@@ -573,12 +602,25 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
         runner_progress.retired_before = retired;
         runner_progress.runner_calls = calls;
 #endif
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+        run_status = skr_x64_fixed_session_run(&fixed_session,
+            &machine, &paging, &system, code_start,
+            (size_t)(UINT64_C(1) << 47), &state, call_budget, &result);
+#else
         run_status = skr_x64_run_system(
             &machine, &paging, &system, code_start,
             (size_t)(UINT64_C(1) << 47), &state, call_budget,
-            SKR_X64_RUN_REFERENCE, &result);
+            SKR_LINUX_DIRECT_RUN_MODE, &result);
+#endif
         retired += result.instructions;
         exception_entries += result.exception_entries;
+#ifdef SKR_X64_NATIVE_PROFILE_LIVE
+        if (profile && observer_context && (calls==1 || !(calls&255u))) {
+            uint8_t sample[SKR_PROFILE_WIRE_BYTES];
+            if(skr_x64_fixed_session_profile(&fixed_session,sample,sizeof sample)==sizeof sample)
+                skr_linux_direct_live_observe(observer_context,sample,sizeof sample,inputs->generation);
+        }
+#endif
 #ifdef SKR_LINUX_DIRECT_PROGRESS
         /* After the coarse call, profile14 intentionally uses budget-one
          * calls. Journal at most every 256 returns to avoid thousands of
@@ -617,6 +659,27 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
             continue;
         break;
     }
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+#if defined(SKR_X64_NATIVE_PROFILE) && defined(SKR_LINUX_DIRECT_PROGRESS)
+    if(profile && capacity>=SKR_PROFILE_WIRE_BYTES) {
+#ifdef SKR_X64_NATIVE_PROFILE_LIVE
+        if(skr_x64_fixed_session_profile(&fixed_session,profile,capacity)==SKR_PROFILE_WIRE_BYTES && observer_context)
+            skr_linux_direct_live_observe(observer_context,profile,SKR_PROFILE_WIRE_BYTES,inputs->generation);
+#else
+        (void)skr_x64_fixed_session_profile(&fixed_session,profile,capacity);
+#endif
+    }
+#endif
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    SkrStageClock timing;
+    if(profile&&observer_context&&skr_x64_fixed_session_timing(&fixed_session,&timing))
+        skr_linux_direct_timing_observe(observer_context,&timing);
+#endif
+    if (!skr_x64_fixed_session_end(&fixed_session)) {
+        finish_report(report, SKR_LINUX_DIRECT_RUNNER_STOP, SKR_LINUX_DIRECT_STOP_RUNNER);
+        return SKR_LINUX_DIRECT_RUNNER_STOP;
+    }
+#endif
     if (retired >= SKR_LINUX_DIRECT_INSTRUCTION_BUDGET &&
         final_status != SKR_LINUX_DIRECT_PASS) {
         final_status = SKR_LINUX_DIRECT_BUDGET_EXHAUSTED;
@@ -661,7 +724,7 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
         r[SKR_LD_R_FLAGS] |= SKR_LINUX_DIRECT_F_CHECKPOINT;
     if (retired <= SKR_LINUX_DIRECT_INSTRUCTION_BUDGET)
         r[SKR_LD_R_FLAGS] |= SKR_LINUX_DIRECT_F_BOUNDED;
-    if (r[SKR_LD_R_FLAGS] != SKR_LINUX_DIRECT_F_PASS_MASK)
+    if (r[SKR_LD_R_FLAGS] != SKR_LINUX_DIRECT_EXPECTED_PASS_MASK)
         final_status = SKR_LINUX_DIRECT_PREDICATE_FAILED;
     finish_report(report, final_status, stop_reason);
     return final_status;
@@ -670,15 +733,35 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
 #ifdef SKR_LINUX_DIRECT_PROGRESS
 SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
                                            SkrLinuxDirectReport *report) {
-    return linux_direct_elf4_progress_impl(inputs, report, NULL, NULL);
+    return linux_direct_elf4_progress_impl(inputs, report, NULL, NULL
+#ifdef SKR_X64_NATIVE_PROFILE
+        ,NULL,0
+#endif
+        );
 }
 
 SkrLinuxDirectStatus skr_linux_direct_elf4_progress(
     const SkrLinuxDirectInputs *inputs, SkrLinuxDirectReport *report,
     SkrLinuxDirectProgressObserver observer, void *observer_context) {
     return linux_direct_elf4_progress_impl(
-        inputs, report, observer, observer_context);
+        inputs, report, observer, observer_context
+#ifdef SKR_X64_NATIVE_PROFILE
+        ,NULL,0
+#endif
+        );
 }
+#ifdef SKR_X64_NATIVE_PROFILE
+SkrLinuxDirectStatus skr_linux_direct_elf4_profile(
+    const SkrLinuxDirectInputs *inputs,SkrLinuxDirectReport *report,
+    SkrLinuxDirectProgressObserver observer,void *observer_context,
+    uint8_t *profile,size_t capacity)
+{
+    if(!profile || capacity<SKR_PROFILE_WIRE_BYTES)
+        return SKR_LINUX_DIRECT_INVALID_ARGUMENT;
+    return linux_direct_elf4_progress_impl(inputs,report,observer,observer_context,
+                                         profile,capacity);
+}
+#endif
 #endif
 
 int skr_linux_direct_report_valid(const SkrLinuxDirectReport *report) {
@@ -702,10 +785,10 @@ int skr_linux_direct_report_passed(const SkrLinuxDirectReport *report) {
     const uint32_t *r = report->words;
     if (r[SKR_LD_R_STATUS] != SKR_LINUX_DIRECT_PASS ||
         r[SKR_LD_R_STOP_REASON] != SKR_LINUX_DIRECT_STOP_REQUESTED_CHECKPOINT ||
-        r[SKR_LD_R_FLAGS] != SKR_LINUX_DIRECT_F_PASS_MASK ||
+        r[SKR_LD_R_FLAGS] != SKR_LINUX_DIRECT_EXPECTED_PASS_MASK ||
         r[SKR_LD_R_BUDGET] != SKR_LINUX_DIRECT_INSTRUCTION_BUDGET ||
         r[SKR_LD_R_RUNNER_STATUS] != SKR_X64_RUN_BUDGET_EXHAUSTED ||
-        r[SKR_LD_R_RUN_MODE] != SKR_X64_RUN_REFERENCE ||
+        r[SKR_LD_R_RUN_MODE] != SKR_LINUX_DIRECT_RUN_MODE ||
         r[SKR_LD_R_CACHE_ENTRIES] != 0 || r[SKR_LD_R_GENERATION] != 1)
         return 0;
     if (r[SKR_LD_R_RETIRED_HI] || r[SKR_LD_R_RETIRED_LO] <= COARSE_RETIREMENT ||

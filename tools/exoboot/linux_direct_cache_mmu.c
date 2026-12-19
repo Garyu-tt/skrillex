@@ -9,6 +9,23 @@
 #ifndef SKR_LINUX_DIRECT_PROGRESS
 #error "the cache/MMU experiment requires the diagnostic progress journal"
 #endif
+#ifdef SKR_LINUX_DIRECT_NATIVE
+#ifndef SKR_NATIVE_CODE_BARE_METAL
+#error "the native cache/MMU runtime requires the bare-metal backend"
+#endif
+#ifndef SKR_NATIVE_CODE_BARE_METAL_BASE
+#error "the native cache/MMU runtime requires a fixed backend base"
+#endif
+#ifndef SKR_NATIVE_CODE_BARE_METAL_BYTES
+#error "the native cache/MMU runtime requires fixed backend bytes"
+#endif
+_Static_assert((uint64_t)(SKR_NATIVE_CODE_BARE_METAL_BASE) ==
+                   SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA,
+               "native backend and EL3 arena base diverged");
+_Static_assert((uint64_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES) ==
+                   SKR_LD_CACHE_MMU_PROFILE15_NATIVE_ARENA_BYTES,
+               "native backend and EL3 arena size diverged");
+#endif
 
 #define A57_MIDR_IMPLEMENTER_PART_MASK UINT64_C(0xff00fff0)
 #define A57_MIDR_IMPLEMENTER_PART UINT64_C(0x4100d070)

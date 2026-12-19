@@ -34,6 +34,24 @@ typedef enum SkrX64RunStatus {
     SKR_X64_RUN_PORT_IO_FAULT
 } SkrX64RunStatus;
 
+#ifdef SKR_X64_NATIVE_PROFILE
+#if !defined(SKR_X64_NATIVE_FIXED_CACHE) || !defined(SKR_X64_NATIVE_BORROWED) || !defined(SKR_NATIVE_CODE_BARE_METAL) || defined(SKR_X64_REFERENCE_ONLY)
+#error "Native profiling requires the borrowed fixed-cache bare-metal backend"
+#endif
+/* Diagnostic ABI: all translation units must use the same profile flag.
+ * Counts are per runner call; occupancy is a gauge under the exclusive lease.
+ * Hits/misses count native execution-path attempts, not guest instructions. */
+typedef struct SkrX64NativeProfile {
+    uint64_t hit_attempts, miss_attempts, emitted_blocks, emitted_bytes;
+    uint64_t replaced_slots, full_syncs, short_syncs;
+    uint64_t occupied_slots, resident_code_bytes;
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    SkrStageClock stages;
+#endif
+    unsigned available;
+} SkrX64NativeProfile;
+#endif
+
 typedef struct SkrX64RunResult {
     UsirMachine machine;
     uint64_t guest_pc;
@@ -64,6 +82,9 @@ typedef struct SkrX64RunResult {
     SkrMachineStatus port_io_status; /* Status of the last attempted port transaction. */
     uint16_t port_io_port;
     uint8_t port_io_width;
+#ifdef SKR_X64_NATIVE_PROFILE
+    SkrX64NativeProfile native_profile;
+#endif
 } SkrX64RunResult;
 
 #ifdef SKR_LINUX_DIRECT_PROGRESS

@@ -93,6 +93,107 @@ _Static_assert((size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES) >= X64_CODE_CAPACITY,
                "native emitter arena must hold one complete x64 block");
 #endif
 
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+#ifndef SKR_X64_NATIVE_BORROWED
+#error SKR_X64_NATIVE_FIXED_CACHE requires SKR_X64_NATIVE_BORROWED
+#endif
+#include "x64_native_fixed_cache.h"
+#include "native_code_fixed_internal.h"
+_Static_assert(SKR_NATIVE_CODE_BARE_METAL_BYTES >=
+    SKR_X64_FIXED_CACHE_SLOTS * X64_CODE_CAPACITY, "fixed cache arena too small");
+_Static_assert(SKR_X64_FIXED_CACHE_SLOTS == 128, "fixed cache geometry mismatch");
+_Static_assert((int)X64_DECODE_WINDOW == (int)SKR_X64_FIXED_CACHE_WINDOW,
+    "fixed cache decode window mismatch");
+static SkrX64FixedCacheLease borrowed_arena_busy;
+static SkrX64FixedCacheEntry borrowed_slots[SKR_X64_FIXED_CACHE_SLOTS];
+static SkrX64FixedCacheSession *borrowed_owner;
+
+int skr_x64_fixed_session_begin(SkrX64FixedCacheSession *session)
+{
+    if (!session || !skr_x64_fixed_cache_acquire(&borrowed_arena_busy))
+        return 0;
+    uintptr_t arena = (uintptr_t)(SKR_NATIVE_CODE_BARE_METAL_BASE);
+    if (!arena || (arena & (SKR_X64_NATIVE_EMITTER_ARENA_ALIGNMENT - 1u)) ||
+        arena > UINTPTR_MAX - (size_t)SKR_NATIVE_CODE_BARE_METAL_BYTES) {
+        skr_x64_fixed_cache_release(&borrowed_arena_busy);
+        return 0;
+    }
+    memset(borrowed_slots, 0, sizeof borrowed_slots);
+    session->arena = arena;
+    session->call.busy = 0;
+#ifdef SKR_X64_NATIVE_PROFILE
+    session->totals = (SkrNativeProfileTotals){0};
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+    session->stages=(SkrStageClock){0};
+#endif
+#endif
+    __atomic_store_n(&borrowed_owner, session, __ATOMIC_RELEASE);
+    return 1;
+}
+
+#ifdef SKR_X64_NATIVE_PROFILE
+size_t skr_x64_fixed_session_profile(SkrX64FixedCacheSession *session,
+                                     uint8_t *out,size_t cap)
+{
+    if (!session || !out || cap < SKR_PROFILE_WIRE_BYTES ||
+        __atomic_load_n(&borrowed_owner,__ATOMIC_ACQUIRE)!=session ||
+        !skr_x64_fixed_cache_acquire(&session->call))
+        return 0;
+    size_t n=0;
+    if (__atomic_load_n(&borrowed_owner,__ATOMIC_ACQUIRE)==session)
+        n=skr_profile_encode(&session->totals,out,cap);
+    skr_x64_fixed_cache_release(&session->call);
+    return n;
+}
+
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+int skr_x64_fixed_session_timing(SkrX64FixedCacheSession *s,SkrStageClock *out)
+{
+    if(!s||!out||__atomic_load_n(&borrowed_owner,__ATOMIC_ACQUIRE)!=s||
+       !skr_x64_fixed_cache_acquire(&s->call))return 0;
+    int ok=__atomic_load_n(&borrowed_owner,__ATOMIC_ACQUIRE)==s;
+    if(ok)*out=s->stages;
+    skr_x64_fixed_cache_release(&s->call);
+    return ok;
+}
+#endif
+
+static void accumulate_profile(SkrNativeProfileTotals *t,const SkrX64RunResult *r)
+{
+    const SkrX64NativeProfile *p=&r->native_profile;
+#define ADD(field,value) skr_profile_add(&t->field,(value),&t->flags)
+    ADD(calls,1); ADD(retired,r->instructions);
+    ADD(native_blocks,r->native_blocks); ADD(cache_hits,r->cache_hits);
+    ADD(hit_attempts,p->hit_attempts); ADD(miss_attempts,p->miss_attempts);
+    ADD(emitted_blocks,p->emitted_blocks); ADD(emitted_bytes,p->emitted_bytes);
+    ADD(replaced_slots,p->replaced_slots); ADD(full_syncs,p->full_syncs);
+    ADD(short_syncs,p->short_syncs);
+#undef ADD
+    t->occupied_slots=p->occupied_slots;
+    t->resident_code_bytes=p->resident_code_bytes;
+    if(t->occupied_slots>t->peak_slots)t->peak_slots=t->occupied_slots;
+    if(t->resident_code_bytes>t->peak_code_bytes)t->peak_code_bytes=t->resident_code_bytes;
+}
+#endif
+
+int skr_x64_fixed_session_end(SkrX64FixedCacheSession *session)
+{
+    if (!session || __atomic_load_n(&borrowed_owner, __ATOMIC_ACQUIRE) != session ||
+        !skr_x64_fixed_cache_acquire(&session->call))
+        return 0;
+    if (__atomic_load_n(&borrowed_owner, __ATOMIC_ACQUIRE) != session) {
+        skr_x64_fixed_cache_release(&session->call);
+        return 0;
+    }
+    memset(borrowed_slots, 0, sizeof borrowed_slots);
+    __atomic_store_n(&borrowed_owner, NULL, __ATOMIC_RELEASE);
+    session->arena = 0;
+    skr_x64_fixed_cache_release(&session->call);
+    skr_x64_fixed_cache_release(&borrowed_arena_busy);
+    return 1;
+}
+#endif
+
 typedef struct AddressSpace {
     const SkrMachine *machine;
     const SkrX64MmuConfig *paging;
@@ -102,6 +203,9 @@ typedef struct AddressSpace {
     SkrX64SystemState *state;
     SkrX64MmuConfig *active_paging;
     const SkrX64MmuConfig *paging_capabilities;
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+    SkrX64FixedCacheSession *fixed_session;
+#endif
 } AddressSpace;
 
 typedef struct SystemCpu {
@@ -1478,6 +1582,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     usir_program_init(&program);
 #endif
     SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+    SkrX64FixedCacheEntry *borrowed = borrowed_slots;
+    int borrowed_lease = 0, session_call = 0;
+#endif
 #if defined(SKR_X64_REFERENCE_ONLY) || defined(SKR_X64_NATIVE_BORROWED)
     const int cache_ready = 0;
 #else
@@ -1497,16 +1605,48 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #ifndef SKR_X64_REFERENCE_ONLY
     if (mode == SKR_X64_RUN_NATIVE) {
 #ifdef SKR_X64_NATIVE_BORROWED
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+        if (space->fixed_session) {
+            if (__atomic_load_n(&borrowed_owner, __ATOMIC_ACQUIRE) != space->fixed_session ||
+                !skr_x64_fixed_cache_acquire(&space->fixed_session->call)) {
+                result->native_status = SKR_NATIVE_CODE_PROTECTION_FAILED;
+                status = SKR_X64_RUN_EXECUTION_FAILED;
+                goto done;
+            }
+            session_call = 1;
+            if (__atomic_load_n(&borrowed_owner, __ATOMIC_ACQUIRE) != space->fixed_session) {
+                result->native_status = SKR_NATIVE_CODE_PROTECTION_FAILED;
+                status = SKR_X64_RUN_EXECUTION_FAILED;
+                goto done;
+            }
+        } else {
+            if (!skr_x64_fixed_cache_acquire(&borrowed_arena_busy)) {
+                result->native_status = SKR_NATIVE_CODE_PROTECTION_FAILED;
+                status = SKR_X64_RUN_EXECUTION_FAILED;
+                goto done;
+            }
+            borrowed_lease = 1;
+            memset(borrowed_slots, 0, sizeof borrowed_slots);
+        }
+#endif
         const uintptr_t arena =
             (uintptr_t)(SKR_NATIVE_CODE_BARE_METAL_BASE);
         if (!arena ||
             (arena & (SKR_X64_NATIVE_EMITTER_ARENA_ALIGNMENT - 1u)) != 0 ||
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+            arena > UINTPTR_MAX - (size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES) ||
+            (space->fixed_session && arena != space->fixed_session->arena)) {
+#else
             arena > UINTPTR_MAX - X64_CODE_CAPACITY) {
+#endif
             result->native_status = SKR_NATIVE_CODE_PROTECTION_FAILED;
             status = SKR_X64_RUN_EXECUTION_FAILED;
             goto done;
         }
         scratch = (uint8_t *)arena;
+#ifdef SKR_X64_NATIVE_PROFILE
+        result->native_profile.available = 1;
+#endif
 #else
         scratch = malloc(X64_CODE_CAPACITY);
         if (!scratch || !cache_ready) {
@@ -1645,15 +1785,32 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             memcpy(&lift, view.payload, sizeof lift);
             if (lift.instruction_count > limit) found = 0;
         }
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+        SkrX64FixedCacheEntry *be = &borrowed[skr_x64_fixed_cache_index(pc)];
+        int borrowed_hit = mode == SKR_X64_RUN_NATIVE && !system_opcode &&
+            skr_x64_fixed_cache_match(be, pc, guest_bytes, available, limit,
+                                      space->system != NULL);
+        if (borrowed_hit) lift = be->lift;
+#endif
         if (system_opcode) {
             lift = (SkrX64LiftResult){
                 .bytes_consumed = system_instruction.length,
                 .instruction_count = 1
             };
-        } else if (!found) {
+        } else if (!found
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+                   && !borrowed_hit
+#endif
+        ) {
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+            uint64_t lift_start=skr_stage_now();
+#endif
             result->ir_status = space->system
                 ? skr_x64_lift_system_block(key.source, key.source_size, pc, limit, &program, &lift)
                 : skr_x64_lift_block_limit(key.source, key.source_size, pc, limit, &program, &lift);
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+            if(mode==SKR_X64_RUN_NATIVE)skr_stage_record(&result->native_profile.stages,SKR_STAGE_LIFT,lift_start,skr_stage_now());
+#endif
             if (result->ir_status != USIR_STATUS_OK) {
                 result->stop_opcode = lift.stop_opcode;
                 if (fetch_short && lift.needs_more) {
@@ -1791,6 +1948,56 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 goto finish;
             }
             SkrAarch64EmitResult emission;
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+            uint8_t *slot = scratch + (size_t)(be - borrowed) * X64_CODE_CAPACITY;
+            if (!borrowed_hit) {
+#ifdef SKR_X64_NATIVE_PROFILE
+                ++result->native_profile.miss_attempts;
+                if (be->code_size) ++result->native_profile.replaced_slots;
+#endif
+                be->code_size = 0;
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+                uint64_t emit_start=skr_stage_now();
+                const int emit_ok=skr_aarch64_emit_machine(&program,slot,X64_CODE_CAPACITY,&emission)==SKR_AARCH64_EMIT_OK;
+                skr_stage_record(&result->native_profile.stages,SKR_STAGE_EMIT,emit_start,skr_stage_now());
+                if (!emit_ok) {
+#else
+                if (skr_aarch64_emit_machine(&program, slot, X64_CODE_CAPACITY,
+                                             &emission) != SKR_AARCH64_EMIT_OK) {
+#endif
+                    status = SKR_X64_RUN_TRANSLATION_FAILED;
+                    goto finish;
+                }
+#ifdef SKR_X64_NATIVE_PROFILE
+                ++result->native_profile.emitted_blocks;
+                result->native_profile.emitted_bytes += emission.code_size;
+#endif
+                const uint64_t pe = skr_native_code_fixed_pe();
+                result->native_status = skr_native_code_execute_machine(
+                    slot, emission.code_size, &next, &execution);
+                if (result->native_status == SKR_NATIVE_CODE_OK &&
+                    execution.executed && pe == skr_native_code_fixed_pe()) {
+                    skr_x64_fixed_cache_publish(be, pc, guest_bytes, available,
+                        limit, space->system != NULL, &lift, emission.code_size);
+                    be->published_pe = pe;
+                }
+            } else {
+#ifdef SKR_X64_NATIVE_PROFILE
+                ++result->native_profile.hit_attempts;
+#endif
+                result->native_status = skr_native_code_execute_fixed_hit(
+                    slot, be->code_size, be->published_pe, &next, &execution);
+                if (result->native_status == SKR_NATIVE_CODE_OK)
+                    ++result->cache_hits;
+            }
+#ifdef SKR_X64_NATIVE_PROFILE
+            result->native_profile.full_syncs += execution.full_syncs;
+            result->native_profile.short_syncs += execution.short_syncs;
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+            skr_stage_merge(&result->native_profile.stages,&execution.stages);
+#endif
+#endif
+#else
             if (skr_aarch64_emit_machine(&program, scratch,
                                          X64_CODE_CAPACITY, &emission) !=
                     SKR_AARCH64_EMIT_OK) {
@@ -1799,6 +2006,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
             result->native_status = skr_native_code_execute_machine(
                 scratch, emission.code_size, &next, &execution);
+#endif
 #else
             if (found) {
                 result->native_status = skr_native_code_execute_prepared_machine(
@@ -1966,6 +2174,31 @@ done:
             status = SKR_X64_RUN_EXECUTION_FAILED;
     }
     usir_program_free(&program);
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+#ifdef SKR_X64_NATIVE_PROFILE
+    /* Read metadata only while the acquired call/arena lease is still held. */
+    if (result->native_profile.available) {
+        for (size_t i = 0; i < SKR_X64_FIXED_CACHE_SLOTS; ++i) {
+            if (!borrowed[i].code_size) continue;
+            ++result->native_profile.occupied_slots;
+            result->native_profile.resident_code_bytes += borrowed[i].code_size;
+        }
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+        if(session_call){
+            accumulate_profile(&space->fixed_session->totals,result);
+            skr_stage_merge(&space->fixed_session->stages,&result->native_profile.stages);
+        }
+#else
+        if(session_call)
+            accumulate_profile(&space->fixed_session->totals,result);
+#endif
+    }
+#endif
+    if (session_call)
+        skr_x64_fixed_cache_release(&space->fixed_session->call);
+    if (borrowed_lease)
+        skr_x64_fixed_cache_release(&borrowed_arena_busy);
+#endif
 #ifndef SKR_X64_REFERENCE_ONLY
 #ifndef SKR_X64_NATIVE_BORROWED
     free(scratch);
@@ -2039,7 +2272,12 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
                     &space, initial_registers, result);
 }
 
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+static SkrX64RunStatus run_system_impl(SkrX64FixedCacheSession *fixed_session,
+                                       const SkrMachine *machine,
+#else
 SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
+#endif
                                   const SkrX64MmuConfig *paging,
                                   const SkrX64SystemConfig *system,
                                   uint64_t code_start, size_t code_size,
@@ -2106,10 +2344,38 @@ SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
     bounded.idt.rflags_mask = SKR_X64_SYSTEM_RFLAGS_MASK;
     const AddressSpace space = {.machine = machine, .paging = &active, .allow_mmio = 1,
                                 .system = &bounded, .state = state, .active_paging = &active,
-                                .paging_capabilities = paging};
+                                .paging_capabilities = paging
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+                                , .fixed_session = fixed_session
+#endif
+                                };
     return run_code(NULL, code_size, code_start, state->rip, instruction_budget, mode,
                     &space, state->registers, result);
 }
+
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+SkrX64RunStatus skr_x64_run_system(const SkrMachine *machine,
+    const SkrX64MmuConfig *paging, const SkrX64SystemConfig *system,
+    uint64_t code_start, size_t code_size, SkrX64SystemState *state,
+    size_t budget, SkrX64RunMode mode, SkrX64RunResult *result)
+{
+    return run_system_impl(NULL, machine, paging, system, code_start,
+        code_size, state, budget, mode, result);
+}
+
+SkrX64RunStatus skr_x64_fixed_session_run(SkrX64FixedCacheSession *session,
+    const SkrMachine *machine, const SkrX64MmuConfig *paging,
+    const SkrX64SystemConfig *system, uint64_t code_start, size_t code_size,
+    SkrX64SystemState *state, size_t budget, SkrX64RunResult *result)
+{
+    if (!session) {
+        if (result) *result = (SkrX64RunResult){.guest_pc = state ? state->rip : 0};
+        return SKR_X64_RUN_INVALID_ARGUMENT;
+    }
+    return run_system_impl(session, machine, paging, system, code_start,
+        code_size, state, budget, SKR_X64_RUN_NATIVE, result);
+}
+#endif
 
 const char *skr_x64_run_status_name(SkrX64RunStatus status) {
     static const char *const names[] = {

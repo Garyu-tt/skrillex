@@ -4,6 +4,9 @@
 
 #include <stddef.h>
 #include <stdint.h>
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+#include "skrillex/native_stage_clock.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -245,7 +248,21 @@ enum {
     SKR_LINUX_DIRECT_F_BOUNDED = 1u << 6,
     SKR_LINUX_DIRECT_F_REFERENCE = 1u << 7,
     SKR_LINUX_DIRECT_F_CACHE_ZERO = 1u << 8,
-    SKR_LINUX_DIRECT_F_PASS_MASK = (1u << 9) - 1
+    SKR_LINUX_DIRECT_F_NATIVE = 1u << 9,
+    SKR_LINUX_DIRECT_F_REFERENCE_PASS_MASK =
+        SKR_LINUX_DIRECT_F_HASHES | SKR_LINUX_DIRECT_F_LAYOUT |
+        SKR_LINUX_DIRECT_F_PAGE_FAULT | SKR_LINUX_DIRECT_F_ELF4 |
+        SKR_LINUX_DIRECT_F_NO_PENDING | SKR_LINUX_DIRECT_F_CHECKPOINT |
+        SKR_LINUX_DIRECT_F_BOUNDED | SKR_LINUX_DIRECT_F_REFERENCE |
+        SKR_LINUX_DIRECT_F_CACHE_ZERO,
+    SKR_LINUX_DIRECT_F_NATIVE_PASS_MASK =
+        SKR_LINUX_DIRECT_F_HASHES | SKR_LINUX_DIRECT_F_LAYOUT |
+        SKR_LINUX_DIRECT_F_PAGE_FAULT | SKR_LINUX_DIRECT_F_ELF4 |
+        SKR_LINUX_DIRECT_F_NO_PENDING | SKR_LINUX_DIRECT_F_CHECKPOINT |
+        SKR_LINUX_DIRECT_F_BOUNDED | SKR_LINUX_DIRECT_F_CACHE_ZERO |
+        SKR_LINUX_DIRECT_F_NATIVE,
+    /* Source-compatible name for the established reference ABI. */
+    SKR_LINUX_DIRECT_F_PASS_MASK = SKR_LINUX_DIRECT_F_REFERENCE_PASS_MASK
 };
 
 typedef struct SkrLinuxDirectInputs {
@@ -268,6 +285,29 @@ SkrLinuxDirectStatus skr_linux_direct_elf4(const SkrLinuxDirectInputs *inputs,
 SkrLinuxDirectStatus skr_linux_direct_elf4_progress(
     const SkrLinuxDirectInputs *inputs, SkrLinuxDirectReport *report,
     SkrLinuxDirectProgressObserver observer, void *observer_context);
+#ifdef SKR_X64_NATIVE_PROFILE
+/* Separate terminal diagnostic extension, outside the legacy 137 words. */
+#define SKR_LD_PROFILE_OFFSET 0x400u
+#define SKR_LD_PROFILE_WORDS 40u
+#define SKR_LD_PROFILE_MAGIC UINT32_C(0x3150444c)
+#ifdef SKR_X64_NATIVE_PROFILE_TIMED
+#define SKR_LD_TIMING_OFFSET 0x600u
+#define SKR_LD_TIMING_WORDS 25u
+void skr_linux_direct_timing_observe(void *context,const SkrStageClock *timing);
+#endif
+#ifdef SKR_X64_NATIVE_PROFILE_LIVE
+#define SKR_LD_LIVE_OFFSET 0x500u
+#define SKR_LD_LIVE_WORDS 44u
+#define SKR_LD_LIVE_MAGIC UINT32_C(0x3156504c)
+/* Single producer, invoked only at completed runner boundaries. */
+void skr_linux_direct_live_observe(void *context,const uint8_t *profile,
+                                   size_t capacity,uint32_t generation);
+#endif
+SkrLinuxDirectStatus skr_linux_direct_elf4_profile(
+    const SkrLinuxDirectInputs *inputs,SkrLinuxDirectReport *report,
+    SkrLinuxDirectProgressObserver observer,void *observer_context,
+    uint8_t *profile,size_t capacity);
+#endif
 void skr_linux_direct_progress_encode(
     uint32_t words[SKR_LINUX_DIRECT_PROGRESS_WORDS], uint32_t sequence,
     const SkrLinuxDirectProgress *progress);
