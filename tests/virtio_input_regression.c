@@ -315,6 +315,25 @@ static void discovery_bitmap_boundaries(void) {
     }
 }
 
+/* The API explicitly permits initializing from its own discovery snapshot. */
+static void discovery_self_snapshot(void) {
+    Fixture f; init(&f);
+    const SkrVirtioInputInfo saved = f.input.info;
+    const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(select_config(&f, SKR_VIRTIO_INPUT_CFG_EV_BITS, 1) == 128);
+    assert(skr_virtio_input_init(&f.input, &f.input.info, (SkrVirtioInputIo){&f, feedback}));
+    assert(!memcmp(&saved, &f.input.info, sizeof saved));
+    assert(f.input.initialized && !f.input.pending_count && !f.input.pending_head);
+    assert(!f.input.select && !f.input.subsel && !f.input.reports_queued);
+    assert(f.input.io.context == &f);
+    assert(select_config(&f, SKR_VIRTIO_INPUT_CFG_EV_BITS, 1) == 128);
+    assert(read_value(&f, MMIO_BASE + 0x187, 1) == 0x80);
+    assert(select_config(&f, SKR_VIRTIO_INPUT_CFG_ID_NAME, 0) == 22);
+    assert(read_value(&f, MMIO_BASE + 0x108, 1) == 'p');
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -755,6 +774,7 @@ int main(void) {
     discovery_utf8();
     discovery_utf8_boundaries();
     discovery_bitmap_boundaries();
+    discovery_self_snapshot();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
