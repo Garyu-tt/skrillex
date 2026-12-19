@@ -21,7 +21,36 @@ def require(condition, message):
         raise SystemExit(message)
 
 
+def exact_inventory(entries, key, expected, label):
+    require(isinstance(entries, list), label + ": expected list")
+    names = [entry[key] for entry in entries]
+    require(len(names) == len(expected) and set(names) == set(expected),
+            label + ": missing, duplicate or unexpected entry")
+
+
 manifest = read("MANIFEST.json")
+require(manifest["schema"] == "p1-initramfs-expansion-export-v1", "wrong evidence schema")
+exact_inventory(manifest["files"], "path", (
+    "raw/v1/qualification.json",
+    "raw/v1/controls.stdout",
+    "raw/v1/controls.stderr",
+    "raw/v1/stock-expand.stdout",
+    "raw/v1/stock-expand.stderr",
+    "raw/v1/stock-output-01/manifest.json",
+    "raw/v1/independent-gzip.json",
+    "raw/v1/tools/linux/prepare_stock_initramfs.py",
+    "raw/v2/qualification.json",
+    "raw/v2/controls.stdout",
+    "raw/v2/controls.stderr",
+    "raw/v2/stock-expand.stdout",
+    "raw/v2/stock-expand.stderr",
+    "raw/v2/stock-output-01/manifest.json",
+    "raw/v2/source-pins.json",
+    "independent/fifo-negative.json",
+    "independent/fifo-corrected.json",
+    "independent/REVIEW.md",
+    "independent/review.json",
+), "sealed files")
 for entry in manifest["files"]:
     path = ROOT / entry["path"]
     require(path.resolve().is_relative_to(ROOT), "evidence check: path.resolve().is_relative_to(ROOT)")
@@ -31,7 +60,9 @@ for entry in manifest["files"]:
 outputs = []
 for version, count in ((1, 7), (2, 8)):
     prefix = f"raw/v{version}"
-    for command in read(prefix + "/qualification.json"):
+    commands = read(prefix + "/qualification.json")
+    exact_inventory(commands, "name", ("controls", "stock-expand"), prefix + " commands")
+    for command in commands:
         require(command["returncode"] == 0, "evidence check: command[\"returncode\"] == 0")
         for stream in ("stdout", "stderr"):
             path = ROOT / prefix / (command["name"] + "." + stream)
@@ -51,7 +82,11 @@ for version, count in ((1, 7), (2, 8)):
     outputs.append(output)
 require(outputs[0]["cpio_archives"] == outputs[1]["cpio_archives"], "evidence check: outputs[0][\"cpio_archives\"] == outputs[1][\"cpio_archives\"]")
 
-for entry in read("raw/v2/source-pins.json"):
+source_pins = read("raw/v2/source-pins.json")
+exact_inventory(source_pins, "path",
+                ("tools/linux/prepare_stock_initramfs.py", "tests/test_stock_initramfs.py"),
+                "qualified source pins")
+for entry in source_pins:
     path = REPO / entry["path"]
     require(path.stat().st_size == entry["bytes"] and digest(path) == entry["sha256"], "evidence check: path.stat().st_size == entry[\"bytes\"] and digest(path) == entry[\"sha256\"]")
 
