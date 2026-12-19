@@ -657,7 +657,46 @@ static void check_reserved_avail_flags(void) {
     assert(calls == 1 && !irq);
 }
 
+/* Every reserved descriptor bit must fail before a device handler runs,
+ * including when it is discovered after a writable segment. */
+static void check_reserved_descriptor_flags(void) {
+    for (unsigned slot = 0; slot < 3; ++slot) {
+        for (unsigned bit = 3; bit < 16; ++bit) {
+            Fixture fixture;
+            setup(&fixture);
+            HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 0};
+            int irq = 1;
+            const uint16_t flags[] = {NEXT, WRITE | NEXT, WRITE};
+            const uint64_t addresses[] = {INPUT_ADDRESS, OUTPUT_ADDRESS + 1,
+                                           OUTPUT_ADDRESS + 6};
+            const uint32_t lengths[] = {3, 1, 2};
+            for (unsigned i = 0; i < 3; ++i)
+                descriptor(&fixture, i, addresses[i], lengths[i],
+                           flags[i] | (i == slot ? 1u << bit : 0), i + 1);
+            offer(&fixture, 0);
+            uint8_t used_before[sizeof fixture.used], output_before[sizeof fixture.output];
+            memcpy(used_before, fixture.used, sizeof used_before);
+            memcpy(output_before, fixture.output, sizeof output_before);
+            assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(!state.calls && !irq && !fixture.queue.completed && !fixture.mmio_calls);
+            assert(!memcmp(used_before, fixture.used, sizeof used_before));
+            assert(!memcmp(output_before, fixture.output, sizeof output_before));
+            descriptor(&fixture, slot, addresses[slot], lengths[slot], flags[slot], slot + 1);
+            assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(state.calls == 1 && irq && fixture.queue.completed == 1);
+            assert(get(fixture.used + 2, 2) == 1 && get(fixture.used + 4, 4) == 0 &&
+                   get(fixture.used + 8, 4) == 3);
+            assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_EMPTY);
+            assert(state.calls == 1 && !irq);
+        }
+    }
+}
+
 int main(void) {
+    check_reserved_descriptor_flags();
     check_reserved_avail_flags();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
