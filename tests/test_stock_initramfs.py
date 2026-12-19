@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PATH = Path(__file__).resolve().parents[1] / "tools/linux/prepare_stock_initramfs.py"
 SPEC = importlib.util.spec_from_file_location("stock_initramfs", PATH)
@@ -128,6 +129,42 @@ class ExpansionTests(unittest.TestCase):
                 with self.assertRaises(TOOL.FormatError):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
+
+    def test_source_changed_during_expansion_refuses_publication(self):
+        # Mutate only a disposable fixture after the first pinned read.
+        # Recheck must refuse both a same-size change and growth over the cap.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            original = packed(self.main)
+            pin = hashlib.sha256(original).hexdigest()
+            expand = TOOL.expand_bytes
+            for name, changed, message in (
+                ("same-size", original[:-1] + bytes([original[-1] ^ 1]),
+                 "input identity/content changed"),
+                ("grown", original + b"x", "input grew during verification"),
+            ):
+                with self.subTest(name=name):
+                    source = base / (name + ".img")
+                    out = base / name
+                    source.write_bytes(original)
+                    before = source.stat()
+
+                    def mutate_after_read(data, limit):
+                        self.assertEqual(data, original)
+                        result = expand(data, limit)
+                        source.write_bytes(changed)
+                        os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+                        return result
+
+                    with mock.patch.object(TOOL, "expand_bytes", side_effect=mutate_after_read):
+                        with self.assertRaisesRegex(TOOL.FormatError, message):
+                            TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                    self.assertFalse(out.exists())
+                    self.assertEqual(source.read_bytes(), changed)
+                    source.write_bytes(original)
+                    result = TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                    self.assertTrue(result["saved_output_verified"])
+                    self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
