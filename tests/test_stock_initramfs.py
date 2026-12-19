@@ -12,6 +12,8 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import struct
+import zlib
 from unittest.mock import patch
 
 PATH = Path(__file__).resolve().parents[1] / "tools/linux/prepare_stock_initramfs.py"
@@ -95,6 +97,32 @@ class ExpansionTests(unittest.TestCase):
         self.assertLessEqual(max(input_sizes), 64 * 1024)
         with self.assertRaises(TOOL.FormatError):
             TOOL.expand_bytes(source, len(expected) - 1)
+
+    def test_gzip_optional_header_across_input_chunk_boundary(self):
+        # RFC 1952 optional fields: an extra field and long filename cross
+        # the decoder input window, with a header CRC and a second member.
+        extra = b"XY" * 32765
+        header = (b"\x1f\x8b\x08\x1e" + b"\0" * 6 +
+                  struct.pack("<H", len(extra)) + extra +
+                  b"stock-initramfs.img\0comment\0")
+        crc = struct.pack("<H", zlib.crc32(header) & 0xffff)
+        first = header + crc + packed(self.main)[10:]
+        second = packed(self.early)
+        expected = self.main + self.early
+        result, receipt = TOOL.expand_bytes(first + second, len(expected))
+        self.assertEqual(result, expected)
+        self.assertEqual(receipt["gzip_members"], 2)
+        self.assertEqual([m["source_offset"] for m in receipt["members"]], [0, len(first)])
+        self.assertEqual([m["source_bytes"] for m in receipt["members"]], [len(first), len(second)])
+        self.assertEqual(receipt["members"][0]["source_sha256"], hashlib.sha256(first).hexdigest())
+        bad = bytearray(first)
+        bad[len(header)] ^= 1
+        for damaged in (bytes(bad) + second, first[:65536], first[:-1]):
+            with self.subTest(length=len(damaged)):
+                with self.assertRaises(TOOL.FormatError):
+                    TOOL.expand_bytes(damaged, len(expected))
+        with self.assertRaises(TOOL.FormatError):
+            TOOL.expand_bytes(first + second, len(expected) - 1)
 
     def test_padding_is_added_only_between_archive_spans(self):
         source = b"\0" + packed(self.main) + b"\0" * 3 + packed(self.early)
