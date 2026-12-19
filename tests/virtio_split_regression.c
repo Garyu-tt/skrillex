@@ -442,7 +442,7 @@ static SkrVirtioSplitDisposition write_batch_request(
     return SKR_VIRTIO_SPLIT_COMPLETE;
 }
 
-static void check_late_segment_fault_after_write(void) {
+static void check_late_segment_fault_after_write(uint64_t bad_address) {
     Fixture fixture;
     setup(&fixture);
     unsigned calls = 0;
@@ -452,7 +452,7 @@ static void check_late_segment_fault_after_write(void) {
     descriptor(&fixture, 0, OUTPUT_ADDRESS, 1, WRITE, 0);
     descriptor(&fixture, 1, INPUT_ADDRESS, 2, NEXT, 2);
     descriptor(&fixture, 2, OUTPUT_ADDRESS + 3, 1, WRITE | NEXT, 3);
-    descriptor(&fixture, 3, DEVICE_ADDRESS, 1, WRITE, 0);
+    descriptor(&fixture, 3, bad_address, 1, WRITE, 0);
     offer(&fixture, 0);
     offer(&fixture, 1);
     assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
@@ -460,9 +460,11 @@ static void check_late_segment_fault_after_write(void) {
     assert(calls == 1 && irq && fixture.queue.completed == 1);
     assert(fixture.output[0] == 0xa1 && get(fixture.used + 4, 4) == 0 &&
            get(fixture.used + 8, 4) == 1);
-    uint8_t before[sizeof fixture.used], output_before[sizeof fixture.output];
+    uint8_t before[sizeof fixture.used], output_before[sizeof fixture.output],
+            input_before[sizeof fixture.input];
     memcpy(before, fixture.used, sizeof before);
     memcpy(output_before, fixture.output, sizeof output_before);
+    memcpy(input_before, fixture.input, sizeof input_before);
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
         irq = 1;
         assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
@@ -471,6 +473,7 @@ static void check_late_segment_fault_after_write(void) {
                fixture.queue.completed == 1);
         assert(!memcmp(before, fixture.used, sizeof before));
         assert(!memcmp(output_before, fixture.output, sizeof output_before));
+        assert(!memcmp(input_before, fixture.input, sizeof input_before));
     }
     descriptor(&fixture, 3, OUTPUT_ADDRESS + 7, 1, WRITE, 0);
     assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
@@ -478,6 +481,7 @@ static void check_late_segment_fault_after_write(void) {
     output_before[3] = 0xb2;
     output_before[7] = 0xc3;
     assert(!memcmp(output_before, fixture.output, sizeof output_before));
+    assert(!memcmp(input_before, fixture.input, sizeof input_before));
     put(before + 2, 2, 2);
     put(before + 12, 4, 1);
     put(before + 16, 4, 2);
@@ -1220,7 +1224,9 @@ int main(void) {
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
-    check_late_segment_fault_after_write();
+    check_late_segment_fault_after_write(DEVICE_ADDRESS);
+    /* Ordinary RAM without write permission must be rejected just as MMIO. */
+    check_late_segment_fault_after_write(INPUT_ADDRESS + 8);
     check_wrapped_batch_fault_repair();
     check_maximum_direct_chain();
     check_normal_and_backpressure();
