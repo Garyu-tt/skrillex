@@ -3,6 +3,7 @@
 """Standalone packer contract; no guest execution or compiler required."""
 import hashlib
 import importlib.util
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -36,6 +37,30 @@ class PackContract(unittest.TestCase):
             self.assertEqual(receipt["original_sha256"], hashlib.sha256(original).hexdigest())
             self.assertEqual(raw.read_bytes(), original)
 
+
+    def test_existing_receipt_refuses_before_creating_archive(self):
+        for kind in ("file", "dangling_symlink", "directory", "fifo"):
+            with self.subTest(kind=kind), tempfile.TemporaryDirectory() as directory:
+                raw = Path(directory) / "original.raw"
+                out = Path(directory) / "packed.skrz"
+                side = Path(str(out) + ".json")
+                raw.write_bytes(b"A" * 512)
+                if kind == "file":
+                    side.write_bytes(b"old receipt")
+                elif kind == "dangling_symlink":
+                    side.symlink_to(Path(directory) / "missing")
+                elif kind == "directory":
+                    side.mkdir()
+                else:
+                    os.mkfifo(side)
+                before = side.lstat()
+                with self.assertRaises(FileExistsError):
+                    packer.pack(raw, out)
+                self.assertFalse(out.exists())
+                self.assertEqual(side.lstat().st_ino, before.st_ino)
+                self.assertEqual(raw.read_bytes(), b"A" * 512)
+                if kind == "file":
+                    self.assertEqual(side.read_bytes(), b"old receipt")
 
     def test_output_replacement_after_sync_is_not_certified(self):
         for replacement in ("file", "symlink", "in_place"):
