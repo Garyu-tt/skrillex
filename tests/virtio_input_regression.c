@@ -288,6 +288,28 @@ static void discovery_utf8_boundaries(void) {
     }
 }
 
+/* Identity updates must never expose bytes beyond the declared UTF-8 length. */
+static void discovery_identity_tail(void) {
+    Fixture f; init(&f);
+    const uint8_t scalar[] = {0xf4, 0x8f, 0xbf, 0xbf};
+    const unsigned lengths[] = {128, 4, 0, 4};
+    for (unsigned which = 0; which < 2; ++which) {
+        for (unsigned i = 0; i < sizeof lengths / sizeof lengths[0]; ++i) {
+            SkrVirtioInputInfo info = f.input.info;
+            uint8_t *bytes = which ? info.serial : info.name;
+            uint8_t *size = which ? &info.serial_size : &info.name_size;
+            memset(bytes, 0xff, SKR_VIRTIO_INPUT_DATA_BYTES);
+            *size = lengths[i];
+            if (*size == 128) memset(bytes, 'Z', *size);
+            if (*size) memcpy(bytes + *size - sizeof scalar, scalar, sizeof scalar);
+            assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+            assert(select_config(&f, which ? 2 : 1, 0) == *size);
+            for (unsigned j = 0; j < SKR_VIRTIO_INPUT_DATA_BYTES; ++j)
+                assert(read_value(&f, MMIO_BASE + 0x108 + j, 1) == (j < *size ? bytes[j] : 0));
+        }
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -727,6 +749,7 @@ int main(void) {
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
+    discovery_identity_tail();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
