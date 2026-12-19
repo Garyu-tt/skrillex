@@ -833,7 +833,7 @@ static void reset_after_receive_fault_with_feedback(void) {
 /* A complete event prefix does not license a malformed trailing segment.
  * Validate the entire chain before copying input or calling feedback. */
 static void trailing_invalid_segment_is_atomic(void) {
-    for (unsigned scenario = 0; scenario < 12; ++scenario) {
+    for (unsigned scenario = 0; scenario < 14; ++scenario) {
         unsigned queue = scenario % 2;
         Fixture f; init(&f); start(&f);
         const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
@@ -855,9 +855,12 @@ static void trailing_invalid_segment_is_atomic(void) {
         } else if (scenario < 10) {
             /* NEXT refers past the eight-entry table. */
             descriptor(&f, queue, 1, RAM_BASE + DATA1, 1, queue ? 1 : 3, 8);
-        } else {
+        } else if (scenario < 12) {
             /* INDIRECT was not negotiated. */
             descriptor(&f, queue, 1, RAM_BASE + DATA1, 16, 4, 0);
+        } else {
+            /* Reserved flags remain invalid even after a complete event. */
+            descriptor(&f, queue, 1, RAM_BASE + DATA1, 1, (queue ? 0 : 2) | 8, 0);
         }
         offer(&f, queue, 1, 0);
         const SkrVirtioInput before = f.input;
