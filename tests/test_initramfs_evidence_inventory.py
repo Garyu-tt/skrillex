@@ -216,5 +216,20 @@ class EvidenceInventory(unittest.TestCase):
                     self.assertNotIn('"passed": true', result.stdout)
 
 
+    def test_packet_and_source_symlinks_are_refused(self):
+        for optimized in (False, True):
+            for rel in (PACKET / "MANIFEST.json",
+                        PACKET / "raw/v2/stock-expand.stdout",
+                        Path(SOURCES[0])):
+                with self.subTest(optimized=optimized, rel=rel):
+                    root = self.fixture()
+                    path = root / rel
+                    original = path.with_name(path.name + ".original")
+                    path.rename(original)
+                    path.symlink_to(original.name)
+                    result = self.verify(root, optimized)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("regular non-symlink", result.stderr)
+
 if __name__ == "__main__":
     unittest.main()
