@@ -1,0 +1,574 @@
+{
+  "scope": "Static ELF placement only. No execution, hit rate or speedup measured.",
+  "objdump": "GNU objdump (GNU Binutils for Ubuntu) 2.46",
+  "slots": 1536,
+  "window": 1024,
+  "biases": [
+    "0x0",
+    "0x555555554000",
+    "0x7f0040000000",
+    "0x7ec46d737000"
+  ],
+  "elf": {
+    "Xorg": {
+      "sha256": "f90b527b655f1cd38311e42360e3131d6b034ddac14129427063a9f1c1c6a705",
+      "instructions": 447886,
+      "candidate_starts": 102819,
+      "little_endian_u64_starts_sha256": "716c5db0beead30167bd8b34b944b8498d58e4b5e4a9406487f31a2ad95116d1",
+      "windows_per_bias": 100,
+      "unscored_tail": 419,
+      "excess_tags": {
+        "original_2": {
+          "by_bias": [
+            14346,
+            14306,
+            14346,
+            14466
+          ],
+          "mean_pct": 14.0293,
+          "max_per_window": 177
+        },
+        "original_4": {
+          "by_bias": [
+            6639,
+            6647,
+            6639,
+            6684
+          ],
+          "mean_pct": 6.4963,
+          "max_per_window": 94
+        },
+        "original_8": {
+          "by_bias": [
+            2390,
+            2422,
+            2390,
+            2422
+          ],
+          "mean_pct": 2.3496,
+          "max_per_window": 40
+        },
+        "mixed_2": {
+          "by_bias": [
+            16255,
+            16356,
+            16151,
+            16252
+          ],
+          "mean_pct": 15.8726,
+          "max_per_window": 194
+        },
+        "mixed_4": {
+          "by_bias": [
+            8074,
+            8187,
+            8165,
+            8229
+          ],
+          "mean_pct": 7.9724,
+          "max_per_window": 109
+        },
+        "mixed_8": {
+          "by_bias": [
+            3206,
+            3337,
+            3192,
+            3219
+          ],
+          "mean_pct": 3.1626,
+          "max_per_window": 54
+        },
+        "fold10_2": {
+          "by_bias": [
+            14915,
+            14949,
+            14889,
+            14921
+          ],
+          "mean_pct": 14.5688,
+          "max_per_window": 181
+        },
+        "fold10_4": {
+          "by_bias": [
+            7421,
+            7448,
+            7393,
+            7387
+          ],
+          "mean_pct": 7.2385,
+          "max_per_window": 101
+        },
+        "fold10_8": {
+          "by_bias": [
+            2900,
+            2975,
+            2882,
+            2833
+          ],
+          "mean_pct": 2.8296,
+          "max_per_window": 56
+        },
+        "skew_first_fit": {
+          "by_bias": [
+            10181,
+            10165,
+            10136,
+            10161
+          ],
+          "mean_pct": 9.9226,
+          "max_per_window": 122
+        },
+        "skew_optimum": {
+          "by_bias": [
+            1326,
+            1314,
+            1250,
+            1367
+          ],
+          "mean_pct": 1.2834,
+          "max_per_window": 33
+        }
+      }
+    },
+    "modesetting_drv.so": {
+      "sha256": "134469c79c4db6fac706906878f9ee6da3404cf3d4e3fc68bf9d25cb0a7ebde7",
+      "instructions": 16063,
+      "candidate_starts": 3517,
+      "little_endian_u64_starts_sha256": "bb07c03df249da6576333ba40ac42b68c02939a60434fa0d0948363f067b41dc",
+      "windows_per_bias": 3,
+      "unscored_tail": 445,
+      "excess_tags": {
+        "original_2": {
+          "by_bias": [
+            405,
+            404,
+            405,
+            426
+          ],
+          "mean_pct": 13.3464,
+          "max_per_window": 158
+        },
+        "original_4": {
+          "by_bias": [
+            201,
+            197,
+            201,
+            207
+          ],
+          "mean_pct": 6.5592,
+          "max_per_window": 76
+        },
+        "original_8": {
+          "by_bias": [
+            76,
+            74,
+            76,
+            62
+          ],
+          "mean_pct": 2.3438,
+          "max_per_window": 30
+        },
+        "mixed_2": {
+          "by_bias": [
+            512,
+            480,
+            486,
+            524
+          ],
+          "mean_pct": 16.2923,
+          "max_per_window": 185
+        },
+        "mixed_4": {
+          "by_bias": [
+            248,
+            258,
+            233,
+            279
+          ],
+          "mean_pct": 8.2845,
+          "max_per_window": 108
+        },
+        "mixed_8": {
+          "by_bias": [
+            90,
+            120,
+            90,
+            120
+          ],
+          "mean_pct": 3.418,
+          "max_per_window": 56
+        },
+        "fold10_2": {
+          "by_bias": [
+            455,
+            490,
+            460,
+            433
+          ],
+          "mean_pct": 14.9577,
+          "max_per_window": 181
+        },
+        "fold10_4": {
+          "by_bias": [
+            218,
+            245,
+            240,
+            189
+          ],
+          "mean_pct": 7.2591,
+          "max_per_window": 98
+        },
+        "fold10_8": {
+          "by_bias": [
+            100,
+            116,
+            88,
+            78
+          ],
+          "mean_pct": 3.1087,
+          "max_per_window": 51
+        },
+        "skew_first_fit": {
+          "by_bias": [
+            304,
+            303,
+            300,
+            304
+          ],
+          "mean_pct": 9.8551,
+          "max_per_window": 110
+        },
+        "skew_optimum": {
+          "by_bias": [
+            45,
+            51,
+            39,
+            40
+          ],
+          "mean_pct": 1.4242,
+          "max_per_window": 28
+        }
+      }
+    },
+    "libglamoregl.so": {
+      "sha256": "404127fbf1c686b60f8218177b873fba8d110b284c7d84fd8fed5e4a1e276f39",
+      "instructions": 32448,
+      "candidate_starts": 6637,
+      "little_endian_u64_starts_sha256": "f7400726e0e6e4d9236663319ebcfb1dcad375039b9992353477d26b934892bb",
+      "windows_per_bias": 6,
+      "unscored_tail": 493,
+      "excess_tags": {
+        "original_2": {
+          "by_bias": [
+            867,
+            868,
+            867,
+            918
+          ],
+          "mean_pct": 14.3229,
+          "max_per_window": 176
+        },
+        "original_4": {
+          "by_bias": [
+            423,
+            400,
+            423,
+            430
+          ],
+          "mean_pct": 6.8197,
+          "max_per_window": 88
+        },
+        "original_8": {
+          "by_bias": [
+            166,
+            164,
+            166,
+            154
+          ],
+          "mean_pct": 2.6449,
+          "max_per_window": 41
+        },
+        "mixed_2": {
+          "by_bias": [
+            971,
+            963,
+            983,
+            1013
+          ],
+          "mean_pct": 15.9912,
+          "max_per_window": 182
+        },
+        "mixed_4": {
+          "by_bias": [
+            484,
+            478,
+            471,
+            500
+          ],
+          "mean_pct": 7.8654,
+          "max_per_window": 95
+        },
+        "mixed_8": {
+          "by_bias": [
+            185,
+            203,
+            187,
+            196
+          ],
+          "mean_pct": 3.1372,
+          "max_per_window": 44
+        },
+        "fold10_2": {
+          "by_bias": [
+            926,
+            933,
+            920,
+            902
+          ],
+          "mean_pct": 14.978,
+          "max_per_window": 176
+        },
+        "fold10_4": {
+          "by_bias": [
+            435,
+            420,
+            442,
+            447
+          ],
+          "mean_pct": 7.0964,
+          "max_per_window": 86
+        },
+        "fold10_8": {
+          "by_bias": [
+            148,
+            142,
+            141,
+            178
+          ],
+          "mean_pct": 2.478,
+          "max_per_window": 40
+        },
+        "skew_first_fit": {
+          "by_bias": [
+            607,
+            605,
+            603,
+            655
+          ],
+          "mean_pct": 10.0505,
+          "max_per_window": 123
+        },
+        "skew_optimum": {
+          "by_bias": [
+            82,
+            79,
+            88,
+            109
+          ],
+          "mean_pct": 1.4567,
+          "max_per_window": 27
+        }
+      }
+    },
+    "ld-musl-x86_64.so.1": {
+      "sha256": "cc3e02006173e4d7c11c5d37deded8749cfe7786f71a70a5c87fa6f509714647",
+      "instructions": 92329,
+      "candidate_starts": 22948,
+      "little_endian_u64_starts_sha256": "2fad50861a8a16c4506be26ba75e729798eb6c079c76adddd0bfd991a76ab258",
+      "windows_per_bias": 22,
+      "unscored_tail": 420,
+      "excess_tags": {
+        "original_2": {
+          "by_bias": [
+            3144,
+            3121,
+            3144,
+            3180
+          ],
+          "mean_pct": 13.9704,
+          "max_per_window": 164
+        },
+        "original_4": {
+          "by_bias": [
+            1475,
+            1456,
+            1475,
+            1556
+          ],
+          "mean_pct": 6.6162,
+          "max_per_window": 84
+        },
+        "original_8": {
+          "by_bias": [
+            516,
+            525,
+            516,
+            529
+          ],
+          "mean_pct": 2.3149,
+          "max_per_window": 39
+        },
+        "mixed_2": {
+          "by_bias": [
+            3551,
+            3598,
+            3583,
+            3547
+          ],
+          "mean_pct": 15.8458,
+          "max_per_window": 185
+        },
+        "mixed_4": {
+          "by_bias": [
+            1805,
+            1786,
+            1793,
+            1809
+          ],
+          "mean_pct": 7.9823,
+          "max_per_window": 107
+        },
+        "mixed_8": {
+          "by_bias": [
+            767,
+            757,
+            713,
+            779
+          ],
+          "mean_pct": 3.3469,
+          "max_per_window": 54
+        },
+        "fold10_2": {
+          "by_bias": [
+            3240,
+            3313,
+            3269,
+            3265
+          ],
+          "mean_pct": 14.523,
+          "max_per_window": 166
+        },
+        "fold10_4": {
+          "by_bias": [
+            1627,
+            1609,
+            1643,
+            1600
+          ],
+          "mean_pct": 7.1899,
+          "max_per_window": 95
+        },
+        "fold10_8": {
+          "by_bias": [
+            682,
+            595,
+            648,
+            683
+          ],
+          "mean_pct": 2.8942,
+          "max_per_window": 49
+        },
+        "skew_first_fit": {
+          "by_bias": [
+            2263,
+            2239,
+            2220,
+            2248
+          ],
+          "mean_pct": 9.9543,
+          "max_per_window": 118
+        },
+        "skew_optimum": {
+          "by_bias": [
+            318,
+            279,
+            306,
+            296
+          ],
+          "mean_pct": 1.3306,
+          "max_per_window": 31
+        }
+      }
+    }
+  },
+  "synthetic_excess_tags": {
+    "aligned16": {
+      "original_2": 256,
+      "original_4": 0,
+      "original_8": 0,
+      "mixed_2": 162,
+      "mixed_4": 77,
+      "mixed_8": 31,
+      "fold10_2": 0,
+      "fold10_4": 0,
+      "fold10_8": 0,
+      "skew_first_fit": 160,
+      "skew_optimum": 64
+    },
+    "page4K_same_offset": {
+      "original_2": 976,
+      "original_4": 976,
+      "original_8": 976,
+      "mixed_2": 165,
+      "mixed_4": 85,
+      "mixed_8": 33,
+      "fold10_2": 0,
+      "fold10_4": 0,
+      "fold10_8": 0,
+      "skew_first_fit": 488,
+      "skew_optimum": 488
+    },
+    "page4K_varied_offset": {
+      "original_2": 244,
+      "original_4": 90,
+      "original_8": 37,
+      "mixed_2": 148,
+      "mixed_4": 78,
+      "mixed_8": 34,
+      "fold10_2": 60,
+      "fold10_4": 23,
+      "fold10_8": 4,
+      "skew_first_fit": 143,
+      "skew_optimum": 58
+    },
+    "region4G_alias": {
+      "original_2": 640,
+      "original_4": 256,
+      "original_8": 0,
+      "mixed_2": 152,
+      "mixed_4": 75,
+      "mixed_8": 27,
+      "fold10_2": 0,
+      "fold10_4": 0,
+      "fold10_8": 0,
+      "skew_first_fit": 208,
+      "skew_optimum": 160
+    },
+    "stride2M": {
+      "original_2": 1018,
+      "original_4": 1012,
+      "original_8": 1000,
+      "mixed_2": 157,
+      "mixed_4": 86,
+      "mixed_8": 32,
+      "fold10_2": 0,
+      "fold10_4": 0,
+      "fold10_8": 0,
+      "skew_first_fit": 509,
+      "skew_optimum": 509
+    },
+    "capacity3072": {
+      "original_2": 1536,
+      "original_4": 1536,
+      "original_8": 1536,
+      "mixed_2": 1618,
+      "mixed_4": 1558,
+      "mixed_8": 1539,
+      "fold10_2": 1536,
+      "fold10_4": 1536,
+      "fold10_8": 1536,
+      "skew_first_fit": 1536,
+      "skew_optimum": 1536
+    }
+  }
+}
