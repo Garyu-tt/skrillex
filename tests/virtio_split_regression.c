@@ -580,7 +580,9 @@ static void check_init_alias_atomicity(void) {
     const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
     const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
     for (unsigned first = 0; first < 3; ++first) {
-        for (unsigned second = first + 1; second < 3; ++second) {
+        for (unsigned second = 0; second < 3; ++second) {
+            if (first == second)
+                continue;
             Fixture fixture;
             setup(&fixture);
             unsigned calls = 0;
@@ -591,10 +593,14 @@ static void check_init_alias_atomicity(void) {
                    SKR_VIRTIO_SPLIT_OK);
             assert(calls == 1 && irq && fixture.queue.completed == 1);
 
+            offer(&fixture, 0); /* pending before the rejected reinitialization */
             uint8_t backing[128], before[128], used_before[sizeof fixture.used];
+            uint8_t desc_before[sizeof fixture.descriptors], avail_before[sizeof fixture.available];
             memset(backing, 0x93, sizeof backing);
             memcpy(before, backing, sizeof before);
             memcpy(used_before, fixture.used, sizeof used_before);
+            memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+            memcpy(avail_before, fixture.available, sizeof avail_before);
             assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, backing,
                                        sizes[first], permissions[first]) == SKR_MACHINE_OK);
             assert(skr_machine_map_ram(&fixture.machine, SPLIT_ADDRESS,
@@ -612,11 +618,15 @@ static void check_init_alias_atomicity(void) {
                    fixture.queue.layout.used == USED_ADDRESS &&
                    fixture.queue.layout.size == SIZE && fixture.queue.completed == 1);
             assert(!memcmp(backing, before, sizeof backing));
+            assert(!memcmp(fixture.descriptors, desc_before, sizeof desc_before));
+            assert(!memcmp(fixture.available, avail_before, sizeof avail_before));
             assert(!memcmp(fixture.used, used_before, sizeof used_before));
             assert(!fixture.mmio_calls);
-            offer(&fixture, 0);
             assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
                    SKR_VIRTIO_SPLIT_OK);
+            put(used_before + 2, 2, 2);
+            memset(used_before + 12, 0, 8);
+            assert(!memcmp(fixture.used, used_before, sizeof used_before));
             assert(calls == 2 && irq && fixture.queue.completed == 2);
             assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
                    SKR_VIRTIO_SPLIT_EMPTY);
