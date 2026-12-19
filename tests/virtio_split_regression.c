@@ -929,7 +929,173 @@ static void check_successful_reinit_resets_only_header(void) {
     assert(get(fixture.used + 2, 2) == 1);
 }
 
+static void check_ring_address_limit(void) {
+    const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
+    const unsigned alignment[] = {16, 2, 4};
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
+    for (unsigned ring = 0; ring < 3; ++ring) {
+        Fixture f;
+        setup(&f);
+        descriptor(&f, 0, INPUT_ADDRESS, 0, 0, 0);
+        offer(&f, 0);
+        uint8_t desc[sizeof f.descriptors], avail[sizeof f.available], used[sizeof f.used];
+        memcpy(desc, f.descriptors, sizeof desc);
+        memcpy(avail, f.available, sizeof avail);
+        memcpy(used, f.used, sizeof used);
+        uint8_t storage[SIZE * 16 + 2], expected[sizeof storage];
+        memset(storage, 0xa5, sizeof storage);
+        const uint8_t *originals[] = {desc, avail, used};
+        memcpy(storage + 1, originals[ring], sizes[ring]);
+        memcpy(expected, storage, sizeof expected);
+        uint64_t base = UINT64_MAX - (sizes[ring] - 1);
+        assert(skr_machine_map_ram(&f.machine, base, storage + 1,
+                                   sizes[ring], permissions[ring]) == SKR_MACHINE_OK);
+        SkrVirtioSplitLayout layout = f.queue.layout;
+        uint64_t *addresses[] = {&layout.descriptors, &layout.available, &layout.used};
+        *addresses[ring] = base + alignment[ring];
+        assert(skr_virtio_split_init(&f.queue, &f.machine, layout) ==
+               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(f.queue.machine == &f.machine && f.queue.completed == 0 &&
+               f.queue.layout.descriptors == DESC_ADDRESS &&
+               f.queue.layout.available == AVAIL_ADDRESS && f.queue.layout.used == USED_ADDRESS);
+        assert(!memcmp(storage, expected, sizeof storage));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        assert(!memcmp(used, f.used, sizeof used));
+        *addresses[ring] = base;
+        assert(skr_virtio_split_init(&f.queue, &f.machine, layout) == SKR_VIRTIO_SPLIT_OK);
+        if (ring == 2) memset(expected + 1, 0, 4);
+        assert(!memcmp(storage, expected, sizeof storage));
+        unsigned calls = 0;
+        int irq = 0;
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        uint8_t *expected_used = ring == 2 ? expected + 1 : used;
+        put(expected_used + 2, 2, 1);
+        memset(expected_used + 4, 0, 8);
+        assert(!memcmp(storage, expected, sizeof storage));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(calls == 1 && irq && f.queue.completed == 1 && !f.mmio_calls);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 1 && !irq && !f.mmio_calls);
+    }
+}
+
+/* An overflowing payload must not reach the handler or retire the offer.
+ * Repairing just the descriptor must allow one exact-end transfer. */
+typedef struct LimitPayload {
+    unsigned calls;
+    int writable;
+    uint8_t *expected;
+} LimitPayload;
+
+static SkrVirtioSplitDisposition limit_payload_handler(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    LimitPayload *p = context;
+    ++p->calls;
+    assert(count == 1 && segments[0].length == 4);
+    assert(segments[0].device_writable == p->writable);
+    if (p->writable) {
+        assert(!segments[0].readable && segments[0].writable == p->expected);
+        memcpy(segments[0].writable, "edge", 4);
+    } else {
+        assert(!segments[0].writable && segments[0].readable == p->expected);
+        assert(!memcmp(segments[0].readable, "data", 4));
+    }
+    *used_length = p->writable ? 4 : 0;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_payload_address_limit(void) {
+    for (int writable = 0; writable <= 1; ++writable) {
+        Fixture f;
+        setup(&f);
+        uint8_t payload[] = {0xa5, 'd', 'a', 't', 'a', 0x5a};
+        uint8_t before[sizeof payload], used[sizeof f.used];
+        memcpy(before, payload, sizeof payload);
+        memcpy(used, f.used, sizeof used);
+        assert(skr_machine_map_ram(&f.machine, UINT64_MAX - 3, payload + 1, 4,
+                                   writable ? SKR_MACHINE_WRITE : SKR_MACHINE_READ) ==
+               SKR_MACHINE_OK);
+        descriptor(&f, 0, UINT64_MAX - 2, 4, writable ? WRITE : 0, 0);
+        offer(&f, 0);
+        LimitPayload ctx = {0, writable, payload + 1};
+        int irq = 1;
+        assert(skr_virtio_split_service(&f.queue, limit_payload_handler, &ctx, &irq) ==
+               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(!ctx.calls && !irq && !f.queue.completed && !f.mmio_calls);
+        assert(!memcmp(payload, before, sizeof payload));
+        assert(!memcmp(f.used, used, sizeof used));
+        descriptor(&f, 0, UINT64_MAX - 3, 4, writable ? WRITE : 0, 0);
+        assert(skr_virtio_split_service(&f.queue, limit_payload_handler, &ctx, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        if (writable) memcpy(before + 1, "edge", 4);
+        put(used + 2, 2, 1);
+        put(used + 4, 4, 0);
+        put(used + 8, 4, writable ? 4 : 0);
+        assert(!memcmp(payload, before, sizeof payload));
+        assert(!memcmp(f.used, used, sizeof used));
+        assert(ctx.calls == 1 && irq && f.queue.completed == 1 && !f.mmio_calls);
+        assert(skr_virtio_split_service(&f.queue, limit_payload_handler, &ctx, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(ctx.calls == 1 && !irq && !f.mmio_calls);
+    }
+}
+
+/* A late overflowing writable descriptor must not expose an earlier
+ * writable segment to the device. Repair the last descriptor only. */
+static void check_late_payload_address_limit(void) {
+    Fixture f;
+    setup(&f);
+    uint8_t edge[] = {0xa5, 0x5a, 0x5a, 0x5a, 0x5a, 0xa5};
+    uint8_t old_edge[sizeof edge], old_output[sizeof f.output], old_used[sizeof f.used];
+    memcpy(old_edge, edge, sizeof edge);
+    memcpy(old_output, f.output, sizeof old_output);
+    memcpy(old_used, f.used, sizeof old_used);
+    assert(skr_machine_map_ram(&f.machine, UINT64_MAX - 3, edge + 1, 4,
+                               SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    f.input[0] = 0xb2;
+    f.input[1] = 0xc3;
+    descriptor(&f, 0, INPUT_ADDRESS, 2, NEXT, 1);
+    descriptor(&f, 1, OUTPUT_ADDRESS, 1, WRITE | NEXT, 2);
+    descriptor(&f, 2, UINT64_MAX, 2, WRITE, 0);
+    offer(&f, 0);
+    unsigned calls = 0;
+    int irq = 1;
+    for (unsigned i = 0; i < 2; ++i) {
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, write_batch_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(!calls && !irq && !f.queue.completed && !f.mmio_calls);
+        assert(!memcmp(old_edge, edge, sizeof edge));
+        assert(!memcmp(old_output, f.output, sizeof old_output));
+        assert(!memcmp(old_used, f.used, sizeof old_used));
+    }
+    descriptor(&f, 2, UINT64_MAX, 1, WRITE, 0);
+    assert(skr_virtio_split_service(&f.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    old_output[0] = 0xb2;
+    old_edge[4] = 0xc3;
+    put(old_used + 2, 2, 1);
+    put(old_used + 4, 4, 0);
+    put(old_used + 8, 4, 2);
+    assert(!memcmp(old_edge, edge, sizeof edge));
+    assert(!memcmp(old_output, f.output, sizeof old_output));
+    assert(!memcmp(old_used, f.used, sizeof old_used));
+    assert(calls == 1 && irq && f.queue.completed == 1 && !f.mmio_calls);
+    assert(skr_virtio_split_service(&f.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq && !f.mmio_calls);
+}
+
 int main(void) {
+    check_ring_address_limit();
+    check_payload_address_limit();
+    check_late_payload_address_limit();
     check_last_physical_byte();
     check_reserved_flags_after_prefix();
     check_empty_descriptor_direction_order();
