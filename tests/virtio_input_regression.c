@@ -953,7 +953,34 @@ static void input_ring_index_rollover(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
 }
 
+/* A guest cannot publish more than one ring of outstanding heads,
+ * even when avail.idx wraps. Reject before DMA or feedback callbacks. */
+static void input_ring_overrun_at_rollover(void) {
+    for (unsigned queue = 0; queue < 2; ++queue) {
+        Fixture f; init(&f); start(&f);
+        const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+        const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        memcpy(f.ram + DATA1, wire, sizeof wire);
+        descriptor(&f, queue, 3, RAM_BASE + (queue ? DATA1 : DATA0), 8, queue ? 0 : 2, 0);
+        f.transport.queues[queue].queue.completed = UINT16_MAX;
+        write_value(&f, RAM_BASE + used_offset(queue) + 2, 2, UINT16_MAX);
+        write_value(&f, RAM_BASE + avail_offset(queue) + 4 + 7 * 2, 2, 3);
+        write_value(&f, RAM_BASE + avail_offset(queue) + 2, 2, 8);
+        const SkrVirtioInput before = f.input;
+        uint8_t ram_before[sizeof f.ram]; memcpy(ram_before, f.ram, sizeof ram_before);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(used(&f, queue) == UINT16_MAX && !used(&f, 1 - queue));
+        assert(f.transport.queues[queue].queue.completed == UINT16_MAX);
+        assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 2);
+        assert(!f.feedback_calls && !memcmp(&before, &f.input, sizeof before));
+        assert(!memcmp(ram_before, f.ram, sizeof ram_before));
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && !f.feedback_calls);
+    }
+}
+
 int main(void) {
+    input_ring_overrun_at_rollover();
     input_ring_index_rollover();
     empty_segments_preserve_wire_bytes();
     trailing_invalid_segment_is_atomic();
