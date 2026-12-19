@@ -129,7 +129,7 @@ $(BUILD_DIR)/elf64-image: tests/elf64_image_regression.c source/elf64_image.c $(
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/linux-direct-elf4: tools/linux/linux_direct_elf4_verify.c $(LINUX_DIRECT_SOURCES) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LINUX_DIRECT_DEFINES) $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -328,7 +328,7 @@ $(BUILD_DIR)/aarch64/x64-native-borrowed: tests/x64_native_borrowed_regression.c
 		fi
 
 $(BUILD_DIR)/aarch64/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)/aarch64
-	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/linux-direct-elf4: tools/linux/linux_direct_elf4_verify.c $(LINUX_DIRECT_SOURCES) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LINUX_DIRECT_DEFINES) \
