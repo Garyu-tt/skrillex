@@ -3,6 +3,7 @@
 
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 enum {
@@ -171,6 +172,22 @@ static void verify_truncated_ranges(void) {
     expect_failure(NULL, HEADER_END, sizeof file, SKR_LINUX_BZIMAGE_INVALID_ARGUMENT);
     assert(skr_linux_bzimage_inspect_header(file, HEADER_END, sizeof file, NULL) ==
            SKR_LINUX_BZIMAGE_INVALID_ARGUMENT);
+}
+
+/* Exercise every byte boundary, including buffers with no accessible tail.
+ * ASan can detect a read past the supplied header rather than just a bad result. */
+static void verify_all_truncations(void) {
+    uint8_t file[IMAGE_BYTES];
+    make_image(file, EXPLICIT_SETUP_SECTORS);
+    for (size_t size = 0; size < HEADER_END; ++size) {
+        uint8_t *header = malloc(size ? size : 1);
+        assert(header != NULL);
+        memcpy(header, file, size);
+        expect_failure(header, size, sizeof file, SKR_LINUX_BZIMAGE_INVALID_FORMAT);
+        free(header);
+    }
+    for (size_t size = 0; size < sizeof file; ++size)
+        expect_failure(file, HEADER_END, size, SKR_LINUX_BZIMAGE_INVALID_FORMAT);
 }
 
 static void verify_invalid_headers(void) {
@@ -472,6 +489,7 @@ int main(void) {
     verify_modern_layout();
     verify_header_extent_and_absent_payload();
     verify_truncated_ranges();
+    verify_all_truncations();
     verify_invalid_headers();
     verify_zero_page_layout();
     verify_full_zero_page_map();
