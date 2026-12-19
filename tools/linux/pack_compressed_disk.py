@@ -51,6 +51,15 @@ def pack(source, output, *, level=6, expected=None):
         raise ValueError("expected SHA256 must contain exactly 64 hexadecimal digits")
     started = time.monotonic()
     source, output = pathlib.Path(source), pathlib.Path(output)
+    receipt_path = pathlib.Path(str(output) + ".json")
+    # Refuse even a dangling symlink or FIFO before creating the archive.
+    # Exclusive receipt creation below remains necessary for concurrent writers.
+    try:
+        receipt_path.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise FileExistsError(f"receipt already exists: {receipt_path}")
     pin = os.open(source, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         before = os.fstat(pin)
@@ -181,7 +190,7 @@ def pack(source, output, *, level=6, expected=None):
         raise ValueError("output identity changed before receipt")
     if identity(source.lstat()) != identity(before):
         raise ValueError("original identity changed before receipt")
-    with pathlib.Path(str(output) + ".json").open("x") as record:
+    with receipt_path.open("x") as record:
         json.dump(receipt, record, indent=2)
         record.write("\n")
     return receipt
