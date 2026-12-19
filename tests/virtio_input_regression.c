@@ -288,6 +288,35 @@ static void discovery_utf8_boundaries(void) {
     }
 }
 
+/* Reject invalid identity updates without losing an already queued report or
+ * altering an operational transport's configuration and callbacks. */
+static void invalid_live_identity_preserves_report(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent report[] = {{1, 30, -7}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(select_config(&f, 1, 0) == 22);
+    const SkrVirtioInput before = f.input;
+    for (unsigned which = 0; which < 2; ++which) {
+        SkrVirtioInputInfo bad = f.input.info;
+        uint8_t *bytes = which ? bad.serial : bad.name;
+        unsigned size = which ? bad.serial_size : bad.name_size;
+        bytes[size - 1] = 0xc2; /* Truncated scalar at the declared boundary. */
+        assert(!skr_virtio_input_init(&f.input, &bad, (SkrVirtioInputIo){0}));
+        assert(!memcmp(&before, &f.input, sizeof before));
+        assert(reg(&f, 0x070) == 15 && used(&f, 0) == 0);
+        assert(read_value(&f, MMIO_BASE + 0x102, 1) == 22);
+    }
+    for (unsigned i = 0; i < 2; ++i) {
+        descriptor(&f, 0, i, RAM_BASE + DATA0 + 8 * i, 8, 2, 0);
+        offer(&f, 0, i + 1, i);
+        set(&f, 0x050, 0);
+        assert(used(&f, 0) == i + 1);
+        expect_event(f.ram + DATA0 + 8 * i, report[i].type, report[i].code, report[i].value);
+    }
+    assert(f.input.pending_count == 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && used(&f, 0) == 2);
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -727,6 +756,7 @@ int main(void) {
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
+    invalid_live_identity_preserves_report();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
