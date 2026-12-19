@@ -108,6 +108,36 @@ class ExpansionTests(unittest.TestCase):
             with self.assertRaises(TOOL.FormatError):
                 TOOL.expand_bytes(source, limit)
 
+    def test_output_limit_includes_alignment_and_all_members(self):
+        for prefix in range(4):
+            for middle in range(4):
+                with self.subTest(prefix=prefix, middle=middle):
+                    source = b"\0" * prefix + packed(self.main) + b"\0" * middle + packed(self.early)
+                    expected = b"\0" * ((prefix + 3) & ~3) + self.main + b"\0" * ((middle + 3) & ~3) + self.early
+                    result, receipt = TOOL.expand_bytes(source, len(expected))
+                    self.assertEqual(result, expected)
+                    self.assertEqual(receipt["inserted_inter_archive_zero_bytes"],
+                                     (-prefix % 4) + (-middle % 4))
+                    self.assertEqual(receipt["output_sha256"], hashlib.sha256(expected).hexdigest())
+                    with self.assertRaises(TOOL.FormatError):
+                        TOOL.expand_bytes(source, len(expected) - 1)
+
+    def test_late_member_failure_never_publishes_earlier_valid_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            for index, tail in enumerate((packed(self.early)[:-1], b"junk",
+                                          packed(record("missing-trailer")))):
+                with self.subTest(index=index):
+                    source = base / f"input-{index}"
+                    out = base / f"output-{index}"
+                    original = packed(self.main) + tail
+                    source.write_bytes(original)
+                    with self.assertRaises(TOOL.FormatError):
+                        TOOL.prepare(source, out, hashlib.sha256(original).hexdigest(),
+                                     len(original), TOOL.DEFAULT_BYTES)
+                    self.assertFalse(out.exists())
+                    self.assertEqual(source.read_bytes(), original)
+
     def test_immutable_source_and_exclusive_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp); source = base / "stock.img"; out = base / "prepared"
