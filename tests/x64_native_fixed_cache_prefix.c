@@ -110,6 +110,7 @@ static SkrX64RunStatus run_pair(Pair *pair, SkrX64SystemState initial,
     return status;
 }
 
+#ifndef SKR_X64_PREFIX_FIXTURE_ONLY
 static void verify_short_memory_prefix(void)
 {
     Pair pair;
@@ -342,3 +343,4 @@ int main(int argc, char **argv)
     puts("Fixed native cache prefix revalidation PASS");
     return 0;
 }
+#endif

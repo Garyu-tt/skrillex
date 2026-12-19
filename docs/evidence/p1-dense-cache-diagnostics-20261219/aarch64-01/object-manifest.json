@@ -1,0 +1,59 @@
+{
+  "schema": "native09-default-aarch64-objects-v1",
+  "pairs": {
+    "ordinary-runner": {
+      "byte_identical": true,
+      "bytes": 84800,
+      "sha256": "3b35f6938981f69b3678a73cc339457bdcebd8082de17040dd69d3392e3e2305"
+    },
+    "dense-runner": {
+      "byte_identical": true,
+      "bytes": 98880,
+      "sha256": "deebb78bbc07be5f44cf857cb320380d0a50872ad17aa067ad6c91d6cbba17e1"
+    },
+    "replay-system": {
+      "byte_identical": true,
+      "bytes": 13120,
+      "sha256": "d77d4635f114a3f84d9694ed83aac13ea2caa9b9fa2d9afe0d38057f04a5c6b7"
+    },
+    "replay-output": {
+      "byte_identical": true,
+      "bytes": 35080,
+      "sha256": "d796da02f832c3c9243605a6c9e483982f554466893363a874341e8f831cd244"
+    }
+  },
+  "files": {
+    "ordinary-runner-baseline.o": {
+      "bytes": 84800,
+      "sha256": "3b35f6938981f69b3678a73cc339457bdcebd8082de17040dd69d3392e3e2305"
+    },
+    "ordinary-runner-candidate.o": {
+      "bytes": 84800,
+      "sha256": "3b35f6938981f69b3678a73cc339457bdcebd8082de17040dd69d3392e3e2305"
+    },
+    "dense-runner-baseline.o": {
+      "bytes": 98880,
+      "sha256": "deebb78bbc07be5f44cf857cb320380d0a50872ad17aa067ad6c91d6cbba17e1"
+    },
+    "dense-runner-candidate.o": {
+      "bytes": 98880,
+      "sha256": "deebb78bbc07be5f44cf857cb320380d0a50872ad17aa067ad6c91d6cbba17e1"
+    },
+    "replay-system-baseline.o": {
+      "bytes": 13120,
+      "sha256": "d77d4635f114a3f84d9694ed83aac13ea2caa9b9fa2d9afe0d38057f04a5c6b7"
+    },
+    "replay-system-candidate.o": {
+      "bytes": 13120,
+      "sha256": "d77d4635f114a3f84d9694ed83aac13ea2caa9b9fa2d9afe0d38057f04a5c6b7"
+    },
+    "replay-output-baseline.o": {
+      "bytes": 35080,
+      "sha256": "d796da02f832c3c9243605a6c9e483982f554466893363a874341e8f831cd244"
+    },
+    "replay-output-candidate.o": {
+      "bytes": 35080,
+      "sha256": "d796da02f832c3c9243605a6c9e483982f554466893363a874341e8f831cd244"
+    }
+  }
+}

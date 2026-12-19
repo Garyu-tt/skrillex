@@ -1,0 +1,23 @@
+{
+  "schema": "native09-dense-observer-source-v1",
+  "published_base_commit": "df4adc4b074d9fbe96ec29cff298e11bec175c58",
+  "local_base_commit": "121876038e85f651c1a943c30b6073a2d5aba3a6",
+  "base_tree": "c96942e46fef49eeeed87a64275fe843457df393",
+  "local_base_tree_verified": "c96942e46fef49eeeed87a64275fe843457df393",
+  "public_commit_object_available_locally": false,
+  "observer_pr": "https://github.com/Garyu-tt/skrillex/pull/1708",
+  "observer_live_head": "18739fc8e9c2cd0acc86c1a1a177d2d647727bc5",
+  "observer_live_tree": "ebab344958f34b7d10a5e95933355022b70e8ec9",
+  "observer_local_carry": "c198361296500425db22149a233aa51fa2b74516",
+  "observer_reuse": "selective production delta and existing C fixture/prefix include guard; no old Python verifier copied",
+  "duplicate_check": "Read-only PR1708 and PR1272, latest 30 repository comments and 34 open cache PR matches checked by github_recovery. No identical dense-overflow observer reserve found in that checked scope. No external reservation message sent.",
+  "current_runtime_modified": false,
+  "physical_execution": false,
+  "aarch64_execution_in_host_evidence": false,
+  "new_counters": [
+    "emitter_calls",
+    "overflow_retries",
+    "overflow_executions"
+  ],
+  "counter_version": 2
+}

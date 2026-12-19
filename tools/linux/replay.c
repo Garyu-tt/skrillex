@@ -126,6 +126,15 @@ static void show_statistics(void *context, const ReplayStatistics *stats) {
         stats->calls, stats->rip, stats->results, stats->native_blocks,
         stats->cache_hits, stats->overflow, (unsigned)stats->status,
         stats->accounting_fault);
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+    /* No new clock read or guest data. Emitted only with --runtime-stats. */
+    fprintf(stderr, "fixed-cache-stats version=2 final=%u retired=%" PRIu64
+                    " calls=%" PRIu64, stats->final, stats->retired, stats->calls);
+#define SHOW_FIXED_STAT(name) fprintf(stderr, " " #name "=%" PRIu64, stats->fixed_cache.name);
+    SKR_X64_FIXED_STATS_FIELDS(SHOW_FIXED_STAT)
+#undef SHOW_FIXED_STAT
+    fprintf(stderr, " overflow=%u\n", stats->fixed_cache.overflow);
+#endif
 }
 
 /* Guest time uses a separate, explicitly selected provider. Runtime statistics

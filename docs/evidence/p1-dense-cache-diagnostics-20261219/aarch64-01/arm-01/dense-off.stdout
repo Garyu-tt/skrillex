@@ -1,0 +1,39 @@
+dense-boundary bytes=4096 emitter_calls=1 byte-parity=PASS
+dense-boundary bytes=4112 emitter_calls=2 byte-parity=PASS
+dense-refusal bytes=74072 emitter_calls=1 unchanged-arena=PASS
+case=cold status=6 retired=1 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=warm status=6 retired=1 native=1 reused=1 execute_bytes=2 parity=PASS
+case=unused-tail status=6 retired=1 native=1 reused=1 execute_bytes=2 parity=PASS
+case=changed-prefix status=6 retired=1 native=1 reused=0 execute_bytes=962 parity=PASS
+case=collision-cold status=6 retired=1 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=colliding-pc status=6 retired=1 native=1 reused=0 execute_bytes=960 parity=PASS
+case=colliding-pc status=6 retired=1 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=evicted-pc-return status=6 retired=1 native=1 reused=0 execute_bytes=960 parity=PASS
+case=tail-cold status=12 retired=2 native=1 reused=0 execute_bytes=2880 parity=PASS
+case=tail-full-hit status=12 retired=2 native=1 reused=1 execute_bytes=1920 parity=PASS
+case=budget-cold status=6 retired=3 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=budget-reduced status=6 retired=2 native=1 reused=0 execute_bytes=960 parity=PASS
+case=alias-cold-add status=6 retired=1 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=alias-warm-add status=6 retired=1 native=1 reused=1 execute_bytes=5 parity=PASS
+case=alias-A-commit-retry status=6 retired=1 native=1 reused=0 execute_bytes=975 parity=PASS
+case=alias-warm-and status=6 retired=1 native=1 reused=1 execute_bytes=10 parity=PASS
+case=fault-control-warmup status=6 retired=1 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=NX-rejected-prefix status=11 retired=0 native=0 reused=0 execute_bytes=0 parity=PASS
+case=data-fault-after-lookup status=11 retired=0 native=0 reused=0 execute_bytes=4 parity=PASS
+case=unsupported-lift status=5 retired=0 native=0 reused=0 execute_bytes=960 parity=PASS
+case=host-emitter-failure status=7 retired=0 parity=PASS
+case=host-failure-recovery status=6 retired=1 native=1 reused=0 execute_bytes=960 parity=PASS
+case=host-invocation-failure status=8 retired=0 parity=PASS
+case=host-failure-recovery status=6 retired=1 native=1 reused=0 execute_bytes=960 parity=PASS
+Fixed-cache observations: native/reference state, faults and memory parity PASS
+case=exact-fit-4096-reused status=12 retired=33 native=1 reused=0 execute_bytes=2880 parity=PASS
+case=exact-fit-4096-reused status=12 retired=33 native=1 reused=1 execute_bytes=1103 parity=PASS
+case=exact-fit-4096-reused status=12 retired=33 native=1 reused=1 execute_bytes=1103 parity=PASS
+case=overflow-4112-repeated status=12 retired=34 native=1 reused=0 execute_bytes=2880 parity=PASS
+case=overflow-4112-repeated status=12 retired=34 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=overflow-4112-repeated status=12 retired=34 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=overflow-retry-refusal retired=0 parity=PASS
+case=overflow-regeneration status=12 retired=34 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=overflow-invocation-refusal retired=0 parity=PASS
+case=overflow-regeneration status=12 retired=34 native=1 reused=0 execute_bytes=1920 parity=PASS
+Dense observer: exact-fit, uncached overflow, refusal and regeneration parity PASS

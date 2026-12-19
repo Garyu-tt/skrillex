@@ -65,10 +65,19 @@ static inline void skr_x64_dense_reset(uint8_t *arena)
 /* OUTPUT_TOO_SMALL is a preflight result: no output bytes have been written.
  * Retrying the same program preserves the old 64 KiB admission ceiling. The
  * overflow buffer is uncached; callers must never publish its address/size. */
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+static inline SkrAarch64EmitStatus skr_x64_dense_emit_observed(
+    const UsirProgram *program, uint8_t *arena, size_t index,
+    uint8_t **code, SkrAarch64EmitResult *result, SkrX64FixedCacheStats *stats)
+#else
 static inline SkrAarch64EmitStatus skr_x64_dense_emit(
     const UsirProgram *program, uint8_t *arena, size_t index,
     uint8_t **code, SkrAarch64EmitResult *result)
+#endif
 {
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+    if (stats) skr_x64_fixed_stats_add(&stats->emitter_calls, 1, &stats->overflow);
+#endif
     if (!arena || !code || !result || index >= SKR_X64_FIXED_CACHE_SLOTS)
         return skr_aarch64_emit_machine(NULL, NULL, 0, result);
     *code = arena + index * SKR_X64_FIXED_CACHE_SLOT_BYTES;
@@ -78,7 +87,23 @@ static inline SkrAarch64EmitStatus skr_x64_dense_emit(
         result->code_size > SKR_X64_DENSE_OVERFLOW_BYTES)
         return status;
     *code = arena + SKR_X64_DENSE_OVERFLOW_OFFSET;
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+    if (stats) {
+        skr_x64_fixed_stats_add(&stats->overflow_retries, 1, &stats->overflow);
+        skr_x64_fixed_stats_add(&stats->emitter_calls, 1, &stats->overflow);
+    }
+#endif
     return skr_aarch64_emit_machine(program, *code,
                                     SKR_X64_DENSE_OVERFLOW_BYTES, result);
 }
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+/* Preserve the unobserved helper's source interface for other internal users.
+ * Only the runner supplies its per-call result; counters never drive policy. */
+static inline SkrAarch64EmitStatus skr_x64_dense_emit(
+    const UsirProgram *program, uint8_t *arena, size_t index,
+    uint8_t **code, SkrAarch64EmitResult *result)
+{
+    return skr_x64_dense_emit_observed(program, arena, index, code, result, NULL);
+}
+#endif
 #endif

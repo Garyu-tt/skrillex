@@ -1,0 +1,32 @@
+{
+  "schema": "native09-dense-observer-owner-v1",
+  "pid": 59646,
+  "startticks": 8467335,
+  "pgid": 59646,
+  "sid": 59646,
+  "state": "R",
+  "nice": 19,
+  "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+  "start_utc": "2026-12-19T14:39:32.370660+00:00",
+  "argv": [
+    "/usr/bin/python3",
+    "-I",
+    "-B",
+    "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/run_dense_observer_once.py"
+  ],
+  "python": "/usr/bin/python3",
+  "wrapper": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/run_dense_observer_once.py",
+  "wrapper_record": {
+    "bytes": 21016,
+    "sha256": "18824f2e03bea426d842fb29108f0e30242a1fe62e1ea296b5bf496fe2c77310"
+  },
+  "attempt": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+  "baseline": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-runtime-probe-643a-09/source",
+  "source_only_tree": "bd8afd84e1f35be86e66fc74745d6c4ee9393efa",
+  "whole_deadline_seconds": 1800,
+  "niceness": 19,
+  "automatic_repeat": false,
+  "physical_execution": false,
+  "full_runtime_build": false,
+  "network_requested": false
+}
