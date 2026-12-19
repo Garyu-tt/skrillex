@@ -574,7 +574,71 @@ static void check_read_alias_and_empty_boundary(void) {
     assert(calls == 1 && !irq && !fixture.mmio_calls);
 }
 
+
+/* A host alias can overlap a ring even when its first byte is outside it. */
+static SkrVirtioSplitDisposition boundary_byte(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    unsigned *calls = context;
+    ++*calls;
+    assert(count == 1 && segments[0].length == 1 &&
+           segments[0].device_writable && segments[0].writable);
+    segments[0].writable[0] = 0xa5;
+    *used_length = 1;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_partial_host_ring_alias(void) {
+    Fixture fixture;
+    setup(&fixture);
+    uint8_t padded[SIZE * 16 + 2] = {0};
+    padded[0] = 0x31;
+    padded[sizeof padded - 1] = 0x42;
+    assert(skr_machine_map_ram(&fixture.machine, SPLIT_ADDRESS, padded + 1,
+                               SIZE * 16, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, padded,
+                               sizeof padded, SKR_MACHINE_READ | SKR_MACHINE_WRITE)
+           == SKR_MACHINE_OK);
+    SkrVirtioSplitLayout layout = {SPLIT_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, SIZE};
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) ==
+           SKR_VIRTIO_SPLIT_OK);
+    offer(&fixture, 0);
+    const unsigned offsets[] = {0, SIZE * 16, 0};
+    const unsigned lengths[] = {2, 2, SIZE * 16 + 2};
+    unsigned calls = 0;
+    uint8_t used_before[sizeof fixture.used];
+    memcpy(used_before, fixture.used, sizeof used_before);
+    for (unsigned writable = 0; writable < 2; ++writable) {
+        for (unsigned i = 0; i < 3; ++i) {
+            descriptor(&fixture, 0, ALIAS_ADDRESS + offsets[i], lengths[i],
+                       writable ? WRITE : 0, 0);
+            memcpy(padded + 1, fixture.descriptors, sizeof fixture.descriptors);
+            uint8_t before[sizeof padded];
+            memcpy(before, padded, sizeof padded);
+            int irq = 1;
+            assert(skr_virtio_split_service(&fixture.queue, boundary_byte, &calls, &irq)
+                   == SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(!calls && !irq && !fixture.queue.completed && !fixture.mmio_calls);
+            assert(!memcmp(before, padded, sizeof padded));
+            assert(!memcmp(used_before, fixture.used, sizeof used_before));
+        }
+    }
+    descriptor(&fixture, 0, ALIAS_ADDRESS + sizeof padded - 1, 1, WRITE, 0);
+    memcpy(padded + 1, fixture.descriptors, sizeof fixture.descriptors);
+    int irq = 0;
+    assert(skr_virtio_split_service(&fixture.queue, boundary_byte, &calls, &irq)
+           == SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && fixture.queue.completed == 1);
+    assert(padded[0] == 0x31 && padded[sizeof padded - 1] == 0xa5);
+    assert(!memcmp(padded + 1, fixture.descriptors, sizeof fixture.descriptors));
+    assert(get(fixture.used + 2, 2) == 1 && get(fixture.used + 8, 4) == 1);
+    assert(skr_virtio_split_service(&fixture.queue, boundary_byte, &calls, &irq)
+           == SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_partial_host_ring_alias();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
     check_late_segment_fault_after_write();
