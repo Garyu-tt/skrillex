@@ -1548,3 +1548,4 @@ include tools/build/user_gp.mk
 include tools/build/privileged_gp.mk
 include tools/build/cache_density.mk
 include tools/build/divide_fault.mk
+include tools/build/user_io.mk
