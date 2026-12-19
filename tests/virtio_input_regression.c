@@ -981,7 +981,7 @@ static void input_ring_overrun_at_rollover(void) {
 
 /* Exactly a full ring is legal, including when both indices wrap.
  * Publish distinct events and check used slots in guest publication order. */
-static void input_full_ring_at_rollover(void) {
+static void input_full_ring_at_rollover(unsigned retry) {
     Fixture f; init(&f); start(&f);
     const uint16_t initial = UINT16_MAX - 3;
     for (unsigned q = 0; q < 2; ++q) {
@@ -1006,7 +1006,27 @@ static void input_full_ring_at_rollover(void) {
         offer(&f, 0, next, (uint16_t)head);
         offer(&f, 1, next, (uint16_t)head);
     }
-    assert(skr_virtio_mmio_poll(&f.transport) == 16);
+    if (retry) {
+        uint8_t tx_used_before[4 + 8 * 8];
+        memcpy(tx_used_before, f.ram + TX_USED, sizeof tx_used_before);
+        f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+        /* RX drains even though every TX descriptor remains outstanding. */
+        assert(skr_virtio_mmio_poll(&f.transport) == 8);
+        assert(used(&f, 0) == 4 && used(&f, 1) == initial);
+        assert(f.input.events_delivered == 8 && !f.input.pending_count);
+        assert(f.feedback_calls == 1 && !f.feedback_accepted && !f.input.status_events);
+        assert(!memcmp(tx_used_before, f.ram + TX_USED, sizeof tx_used_before));
+        assert(reg(&f, 0x060) == 1);
+        set(&f, 0x064, 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(used(&f, 1) == initial && f.feedback_calls == 2);
+        assert(!memcmp(tx_used_before, f.ram + TX_USED, sizeof tx_used_before));
+        assert(!reg(&f, 0x060));
+        f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+        assert(skr_virtio_mmio_poll(&f.transport) == 8);
+    } else {
+        assert(skr_virtio_mmio_poll(&f.transport) == 16);
+    }
     assert(used(&f, 0) == 4 && used(&f, 1) == 4);
     for (unsigned i = 0; i < 8; ++i) {
         unsigned slot = (initial + i) & 7;
@@ -1023,14 +1043,15 @@ static void input_full_ring_at_rollover(void) {
         }
     }
     assert(f.input.events_delivered == 8 && !f.input.pending_count);
-    assert(f.feedback_calls == 8 && f.feedback_accepted == 8 && f.input.status_events == 8);
+    assert(f.feedback_calls == 8 + 2 * retry && f.feedback_accepted == 8 && f.input.status_events == 8);
     assert(f.feedback.value == 7);
     assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 1);
-    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 8);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 8 + 2 * retry);
 }
 
 int main(void) {
-    input_full_ring_at_rollover();
+    input_full_ring_at_rollover(0);
+    input_full_ring_at_rollover(1);
     input_ring_overrun_at_rollover();
     input_ring_index_rollover();
     empty_segments_preserve_wire_bytes();
