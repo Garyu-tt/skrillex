@@ -833,7 +833,7 @@ static void reset_after_receive_fault_with_feedback(void) {
 /* A complete event prefix does not license a malformed trailing segment.
  * Validate the entire chain before copying input or calling feedback. */
 static void trailing_invalid_segment_is_atomic(void) {
-    for (unsigned scenario = 0; scenario < 6; ++scenario) {
+    for (unsigned scenario = 0; scenario < 10; ++scenario) {
         unsigned queue = scenario % 2;
         Fixture f; init(&f); start(&f);
         const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
@@ -846,9 +846,15 @@ static void trailing_invalid_segment_is_atomic(void) {
         } else if (scenario < 4) {
             /* A same-direction span straddling the end of guest RAM. */
             descriptor(&f, queue, 1, RAM_BASE + sizeof f.ram - 1, 2, queue ? 0 : 2, 0);
-        } else {
+        } else if (scenario < 6) {
             /* Even unused bytes may not alias either queue's ring. */
             descriptor(&f, queue, 1, RAM_BASE + desc_offset(1 - queue), 1, queue ? 0 : 2, 0);
+        } else {
+            /* A distinct guest address can alias the same host ring backing. */
+            assert(skr_machine_map_ram(&f.machine, RAM_ALIAS, f.ram, sizeof f.ram,
+                                       SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+            unsigned ring_queue = scenario < 8 ? queue : 1 - queue;
+            descriptor(&f, queue, 1, RAM_ALIAS + desc_offset(ring_queue), 1, queue ? 0 : 2, 0);
         }
         offer(&f, queue, 1, 0);
         const SkrVirtioInput before = f.input;
