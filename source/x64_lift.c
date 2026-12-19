@@ -1259,7 +1259,8 @@ incomplete:
 }
 
 /* Legacy scalar/packed moves are bit transfers, independent of SoftFloat.
- * One mandatory-prefix kind selects the form; REX.W is ignored. */
+ * One mandatory-prefix kind selects the form; REX.W selects the
+ * 64-bit width only for MOVD/MOVQ from XMM to memory. */
 static SkrX64SystemInstruction decode_sse_move(const uint8_t *code, size_t size,
                                                uint64_t pc) {
     SkrX64SystemInstruction decoded = {0};
@@ -1297,14 +1298,19 @@ opcode:
     const unsigned non_temporal = mandatory == 0x66 && operation == 0xe7;
     const unsigned aligned = mandatory == 0x66 && (operation == 0x28 || operation == 0x29 || non_temporal);
     const unsigned integer_unaligned = mandatory == 0xf3 && (operation == 0x6f || operation == 0x7f);
-    if (!scalar_or_unaligned && !aligned && !integer_unaligned) return decoded;
-    const unsigned store = operation == 0x11 || operation == 0x29 || operation == 0x7f || non_temporal;
+    const unsigned xmm_extract = mandatory == 0x66 && operation == 0x7e;
+    if (!scalar_or_unaligned && !aligned && !integer_unaligned && !xmm_extract) return decoded;
+    const unsigned store = operation == 0x11 || operation == 0x29 || operation == 0x7f || non_temporal || xmm_extract;
     if (position == bounded) goto incomplete;
     const unsigned modrm = code[position++];
     decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
-    decoded.width = !scalar_or_unaligned || mandatory == 0x66 ? 16 : mandatory == 0xf2 ? 8 : 4;
+    decoded.width = xmm_extract ? ((rex & 8u) ? 8 : 4) :
+                    !scalar_or_unaligned || mandatory == 0x66 ? 16 : mandatory == 0xf2 ? 8 : 4;
     decoded.alignment = aligned ? 16 : 0;
     if ((modrm >> 6) == 3u) {
+        /* 66 0F 7E mod=3 names a GPR, not a second XMM. Keep its
+         * existing decoder and register semantics (including refusals). */
+        if (xmm_extract) return (SkrX64SystemInstruction){0};
         /* MOVNTDQ has no register form. Reuse the no-operand #UD dispatch,
          * which must precede CR0/CR4 checks just as an illegal LOCK does. */
         if (non_temporal) {
