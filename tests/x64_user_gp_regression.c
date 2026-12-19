@@ -7,6 +7,7 @@
 
 #if defined(__linux__) && defined(__x86_64__)
 #include <signal.h>
+#include <stdlib.h>
 #include <ucontext.h>
 
 static volatile sig_atomic_t native_faults;
@@ -115,9 +116,13 @@ static void verify_missing_gate(uint8_t opcode, SkrX64RunMode mode) {
     f.user[USER_CLI_OFFSET] = opcode;
     SkrX64SystemState s = user_state(1);
     const SkrX64SystemState before = s;
-    uint8_t stack_before[PAGE_SIZE], gdt_before[PAGE_SIZE];
+    SkrX64MmuResult fetch;
+    assert(skr_x64_mmu_touch(&f.machine, &paging, s.rip,
+                            SKR_X64_MMU_EXECUTE, 3, &fetch) == SKR_X64_MMU_OK);
+    uint8_t stack_before[PAGE_SIZE], gdt_before[PAGE_SIZE], tables_before[sizeof f.tables];
     memcpy(stack_before, f.kernel_stack, sizeof stack_before);
     memcpy(gdt_before, f.gdt, sizeof gdt_before);
+    memcpy(tables_before, f.tables, sizeof tables_before);
     SkrX64RunResult r;
     const SkrX64RunStatus status = run(&f, &s, 1, mode, &r);
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
@@ -132,6 +137,7 @@ static void verify_missing_gate(uint8_t opcode, SkrX64RunMode mode) {
     assert(!memcmp(s.registers, before.registers, sizeof s.registers));
     assert(!memcmp(stack_before, f.kernel_stack, sizeof stack_before));
     assert(!memcmp(gdt_before, f.gdt, sizeof gdt_before));
+    assert(!memcmp(tables_before, f.tables, sizeof tables_before));
 }
 
 static void verify_fetch_priority(uint8_t opcode, SkrX64RunMode mode) {
@@ -150,6 +156,29 @@ static void verify_fetch_priority(uint8_t opcode, SkrX64RunMode mode) {
            (SKR_X64_MMU_PF_USER | SKR_X64_MMU_PF_INSTRUCTION));
 }
 
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+static void verify_nested_msr_guard(uint8_t opcode, SkrX64RunMode mode) {
+    Fixture f;
+    init_fixture(&f);
+    f.user[USER_CLI_OFFSET] = opcode;
+    install_gate(&f.machine, 13u, KERNEL_CODE_VA + PF_HANDLER_OFFSET);
+    f.kernel[PF_HANDLER_OFFSET] = 0x0f;
+    f.kernel[PF_HANDLER_OFFSET + 1] = 0x32; /* Immediately faulting RDMSR. */
+    SkrX64SystemState s = user_state(1);
+    s.registers[1] = UINT64_C(0x2badca11);
+    SkrX64RunResult r;
+    assert(run(&f, &s, 1, mode, &r) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(!r.instructions && r.exception_entries == 1 && r.interrupt_vector == 13);
+    assert(s.rip == KERNEL_CODE_VA + PF_HANDLER_OFFSET);
+    assert(s.registers[4] == KERNEL_STACK_VA + PF_FRAME_OFFSET);
+    assert(s.cs == KERNEL_CS && !s.ss && s.cr2 == PRESERVED_CR2);
+    assert(!s.halted && !s.interrupt_shadow && !s.page_fault_active);
+    assert(read64(&f.machine, KERNEL_STACK_PA + PF_FRAME_OFFSET) == 0);
+    assert(read64(&f.machine, KERNEL_STACK_PA + PF_FRAME_OFFSET + 8) ==
+           USER_CODE_VA + USER_CLI_OFFSET);
+}
+#endif
+
 static void verify_user_gp(SkrX64RunMode mode) {
     const uint8_t opcodes[] = {0xfa, 0xfb, 0xf4};
     for (size_t i = 0; i < sizeof opcodes; ++i) {
@@ -158,6 +187,9 @@ static void verify_user_gp(SkrX64RunMode mode) {
                 verify_delivery(opcodes[i], enabled, unmapped, mode);
         verify_missing_gate(opcodes[i], mode);
         verify_fetch_priority(opcodes[i], mode);
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        verify_nested_msr_guard(opcodes[i], mode);
+#endif
     }
 }
 

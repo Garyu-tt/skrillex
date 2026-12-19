@@ -325,7 +325,10 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * With an active GDT, a CPL0 IRETQ can restore a CPL3 frame. User instructions
  * and operands use user page permissions. IRQ and #PF can return to CPL0
  * through TSS.RSP0 or IST. Recognized privileged instructions at CPL3 stop
- * before retirement. System PUSH and near CALL write checked qwords to the
+ * before retirement. RDMSR/WRMSR deliver #GP(0); the diagnostic TRACK_OS_XMM
+ * profile also delivers #GP(0) for CLI/STI/HLT in its fixed IOPL=0 mode.
+ * The ordinary profile retains its explicit CLI/STI/HLT refusal.
+ * System PUSH and near CALL write checked qwords to the
  * guest stack, including calls through a register or a checked RAM pointer.
  * POP and C3 RET read checked qwords in both supported rings.
  * The 48 CB far return consumes two qwords and loads a same-ring CPL0
