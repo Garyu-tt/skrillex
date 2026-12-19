@@ -625,7 +625,48 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+static SkrVirtioSplitDisposition empty_pair_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    unsigned *calls = context;
+    ++*calls;
+    assert(count == 2);
+    for (size_t i = 0; i < count; ++i)
+        assert(!segments[i].length && !segments[i].readable && !segments[i].writable);
+    *used_length = 0;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_empty_descriptor_direction_order(void) {
+    Fixture f;
+    setup(&f);
+    unsigned calls = 0;
+    int irq = 1;
+    descriptor(&f, 0, UINT64_MAX, 0, WRITE | NEXT, 1);
+    descriptor(&f, 1, UINT64_MAX, 0, 0, 0);
+    offer(&f, 0);
+    uint8_t before[sizeof f.used];
+    memcpy(before, f.used, sizeof before);
+    assert(skr_virtio_split_service(&f.queue, empty_pair_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && !f.queue.completed && !f.mmio_calls);
+    assert(!memcmp(before, f.used, sizeof before));
+    /* A zero-length descriptor still participates in direction ordering. */
+    descriptor(&f, 0, UINT64_MAX, 0, NEXT, 1);
+    assert(skr_virtio_split_service(&f.queue, empty_pair_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && f.queue.completed == 1);
+    put(before + 2, 2, 1);
+    put(before + 4, 4, 0);
+    put(before + 8, 4, 0);
+    assert(!memcmp(before, f.used, sizeof before));
+    assert(skr_virtio_split_service(&f.queue, empty_pair_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq && !f.mmio_calls);
+}
+
 int main(void) {
+    check_empty_descriptor_direction_order();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
