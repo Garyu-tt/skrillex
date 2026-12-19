@@ -1130,6 +1130,15 @@ static void full_fifo_and_rx_ring_wrap(void) {
                 assert(f.ram[DATA0 + 16 * i + j] == 0xa5);
         }
         if (batch == 0) {
+            /* Eight freed FIFO slots cannot accept a nine-event report.
+             * The rejected report must not change pending data or accounting. */
+            SkrVirtioInputEvent too_large[9] = {{0, 0, 0}};
+            for (unsigned i = 0; i < 8; ++i)
+                too_large[i] = (SkrVirtioInputEvent){1, 31, (int32_t)i};
+            SkrVirtioInput before = f.input;
+            assert(skr_virtio_input_enqueue_report(&f.input, too_large, 9) ==
+                   SKR_VIRTIO_INPUT_FULL);
+            assert(!memcmp(&before, &f.input, sizeof before));
             for (unsigned i = 0; i < 4; ++i) {
                 const SkrVirtioInputEvent fresh[] = {{1, 30, (int32_t)(capacity / 2 + i)}, {0, 0, 0}};
                 assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
