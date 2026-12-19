@@ -248,14 +248,19 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
         after = os.fstat(fd)
         if identity(before) != identity(after) or after_digest.hexdigest() != expected_sha256:
             raise FormatError("input identity/content changed during preparation")
-        # An open descriptor alone cannot detect replacement of an ancestor
-        # directory: the pinned bytes can remain intact at a different path.
-        try:
-            current_path = source.stat(follow_symlinks=False)
-        except OSError as exc:
-            raise FormatError("input path changed during preparation") from exc
-        if identity(current_path) != identity(before):
-            raise FormatError("input path identity changed during preparation")
+        def verify_source_identity():
+            # Check both the descriptor and the original path; a rename of an
+            # ancestor can leave the descriptor intact but change that path.
+            if identity(os.fstat(fd)) != identity(before):
+                raise FormatError("input identity changed during preparation")
+            try:
+                current_path = source.stat(follow_symlinks=False)
+            except OSError as exc:
+                raise FormatError("input path changed during preparation") from exc
+            if identity(current_path) != identity(before):
+                raise FormatError("input path identity changed during preparation")
+
+        verify_source_identity()
         report.update(source_path=str(source), source_identity=identity(before),
                       source_unchanged_two_hash_passes=True,
                       output_filename="initrd.expanded.cpio")
@@ -282,6 +287,9 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
+            # Output write/readback and receipt fsync may be slow. Refuse a
+            # changed source as close as possible to receipt publication.
+            verify_source_identity()
             os.replace(pending, destination / "manifest.json")
         finally:
             pending.unlink(missing_ok=True)

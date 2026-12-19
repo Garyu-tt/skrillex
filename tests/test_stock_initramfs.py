@@ -194,6 +194,32 @@ class ExpansionTests(unittest.TestCase):
             self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
             self.assertFalse((out / "manifest.json").exists())
 
+    def test_source_mutation_during_output_or_receipt_sync_refuses_receipt(self):
+        for sync_number in (1, 2):
+            with self.subTest(sync_number=sync_number), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                source = base / "stock.img"
+                out = base / "prepared"
+                original = packed(self.main)
+                source.write_bytes(original)
+                pin = hashlib.sha256(original).hexdigest()
+                real_sync = os.fsync
+                calls = []
+
+                def mutate_during_sync(fd):
+                    real_sync(fd)
+                    calls.append(fd)
+                    if len(calls) == sync_number:
+                        source.write_bytes(original + b"x")
+
+                with patch.object(TOOL.os, "fsync", side_effect=mutate_during_sync):
+                    with self.assertRaisesRegex(TOOL.FormatError, "input .*changed"):
+                        TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                self.assertEqual(source.read_bytes(), original + b"x")
+                self.assertFalse((out / "manifest.json").exists())
+                self.assertFalse((out / ".manifest.pending").exists())
+                self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+
     def test_source_path_replacement_via_parent_rename_is_refused(self):
         from unittest.mock import patch
         with tempfile.TemporaryDirectory() as tmp:
