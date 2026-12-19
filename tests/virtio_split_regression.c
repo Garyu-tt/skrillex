@@ -625,7 +625,40 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* Exactly adjacent half-open ranges are legal, including one backing map.
+ * Initialization and one completion must not touch any neighbouring bytes. */
+static void check_adjacent_rings(void) {
+    Fixture fixture;
+    setup(&fixture);
+    enum { D = SIZE * 16, A = 4 + SIZE * 2, U = 4 + SIZE * 8 };
+    uint8_t storage[1 + D + A + U + 1], before[sizeof storage];
+    uint8_t *desc = storage + 1, *avail = desc + D;
+    memset(storage, 0x93, sizeof storage);
+    memset(desc, 0, D);
+    memset(avail, 0, A);
+    put(desc, 8, INPUT_ADDRESS);
+    put(avail + 2, 2, 1);
+    memcpy(before, storage, sizeof storage);
+    assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, desc, D + A + U,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    SkrVirtioSplitLayout layout = {ALIAS_ADDRESS, ALIAS_ADDRESS + D,
+                                   ALIAS_ADDRESS + D + A, SIZE};
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) == SKR_VIRTIO_SPLIT_OK);
+    memset(before + 1 + D + A, 0, 4);
+    assert(!memcmp(storage, before, sizeof storage));
+    unsigned calls = 0;
+    int irq = 0;
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) == SKR_VIRTIO_SPLIT_OK);
+    put(before + 1 + D + A + 2, 2, 1);
+    memset(before + 1 + D + A + 4, 0, 8);
+    assert(!memcmp(storage, before, sizeof storage));
+    assert(calls == 1 && irq && fixture.queue.completed == 1 && !fixture.mmio_calls);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq && !memcmp(storage, before, sizeof storage));
+}
+
 int main(void) {
+    check_adjacent_rings();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
