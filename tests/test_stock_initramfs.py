@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 PATH = Path(__file__).resolve().parents[1] / "tools/linux/prepare_stock_initramfs.py"
 SPEC = importlib.util.spec_from_file_location("stock_initramfs", PATH)
@@ -65,12 +66,54 @@ class ExpansionTests(unittest.TestCase):
         self.assertEqual(receipt["gzip_members"], 2)
         self.assertEqual(len(receipt["cpio_archives"]), 2)
 
+    def test_gzip_decoder_input_is_bounded_across_many_members(self):
+        from unittest.mock import patch
+        import random
+        data = random.Random(42).randbytes(256 * 1024)
+        large = record("data", data) + TRAILER
+        source = packed(large) + packed(self.early) * 128
+        expected = large + self.early * 128
+        original = TOOL.zlib.decompressobj
+        input_sizes = []
+
+        class ObservedDecoder:
+            def __init__(self, *args):
+                self.inner = original(*args)
+
+            def decompress(self, data, max_length):
+                input_sizes.append(len(data))
+                return self.inner.decompress(data, max_length)
+
+            def __getattr__(self, name):
+                return getattr(self.inner, name)
+
+        with patch.object(TOOL.zlib, "decompressobj", ObservedDecoder):
+            result, receipt = TOOL.expand_bytes(source, len(expected))
+        self.assertEqual(result, expected)
+        self.assertEqual(receipt["gzip_members"], 129)
+        self.assertTrue(input_sizes)
+        self.assertLessEqual(max(input_sizes), 64 * 1024)
+        with self.assertRaises(TOOL.FormatError):
+            TOOL.expand_bytes(source, len(expected) - 1)
+
     def test_padding_is_added_only_between_archive_spans(self):
         source = b"\0" + packed(self.main) + b"\0" * 3 + packed(self.early)
         expected = b"\0" * 4 + self.main + b"\0" * 4 + self.early
         result, receipt = TOOL.expand_bytes(source)
         self.assertEqual(result, expected)
         self.assertEqual(receipt["inserted_inter_archive_zero_bytes"], 4)
+
+    def test_large_zero_padding_and_nonzero_boundary(self):
+        pad = b"\0" * (1024 * 1024)
+        source = self.early + pad + packed(self.main) + pad
+        expected = self.early + pad + self.main + pad
+        self.assertEqual(TOOL.expand_bytes(source, len(expected))[0], expected)
+        for data in (bytes(pad + b"x"), bytearray(pad + b"x")):
+            self.assertEqual(TOOL.zero_end(data, 7), len(pad))
+            self.assertEqual(TOOL.zero_end(data, len(pad)), len(pad))
+            self.assertEqual(TOOL.zero_end(data, len(data)), len(data))
+        with self.assertRaises(TOOL.FormatError):
+            TOOL.expand_bytes(source + b"x", len(expected) + 1)
 
     def test_bad_gzip_crc_length_truncation_and_trailing_data(self):
         valid = packed(self.main)
@@ -128,6 +171,58 @@ class ExpansionTests(unittest.TestCase):
                 with self.assertRaises(TOOL.FormatError):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
+
+    @unittest.skipUnless(hasattr(os, "O_NONBLOCK"), "Preparation requires POSIX")
+    def test_failed_receipt_sync_does_not_publish_final_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "prepared"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            real_sync = os.fsync
+            calls = []
+            def fail_receipt_sync(fd):
+                calls.append(fd)
+                if len(calls) == 2:
+                    raise OSError("simulated receipt sync failure")
+                return real_sync(fd)
+            with patch.object(TOOL.os, "fsync", side_effect=fail_receipt_sync):
+                with self.assertRaisesRegex(OSError, "receipt sync failure"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(source.read_bytes(), original)
+            self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+            self.assertFalse((out / "manifest.json").exists())
+
+    def test_source_path_replacement_via_parent_rename_is_refused(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            parent = base / "input"
+            parent.mkdir()
+            source = parent / "stock.img"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            out = base / "prepared"
+            expand = TOOL.expand_bytes
+
+            def replace_parent(data, limit):
+                result = expand(data, limit)
+                parent.rename(base / "original-input")
+                parent.mkdir()
+                source.write_bytes(packed(self.early))
+                return result
+
+            with patch.object(TOOL, "expand_bytes", side_effect=replace_parent):
+                with self.assertRaises(TOOL.FormatError):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertFalse(out.exists())
+            preserved = base / "original-input" / "stock.img"
+            self.assertEqual(preserved.read_bytes(), original)
+            report = TOOL.prepare(preserved, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(report["input_sha256"], pin)
+            self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):

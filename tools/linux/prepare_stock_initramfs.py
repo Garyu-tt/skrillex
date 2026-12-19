@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import struct
@@ -85,10 +86,13 @@ def archive(data, start):
         pos = next_pos
 
 
+NONZERO_BYTE = re.compile(rb"[^\x00]")
+
+
 def zero_end(data, pos):
-    while pos < len(data) and data[pos] == 0:
-        pos += 1
-    return pos
+    # Search the buffer directly in C; avoid a Python iteration per padding byte.
+    match = NONZERO_BYTE.search(data, pos)
+    return len(data) if match is None else match.start()
 
 
 def cpio_stream(data):
@@ -146,15 +150,26 @@ def expand_bytes(data, max_output_bytes=DEFAULT_BYTES):
             raise FormatError("unsupported member magic or trailing nonzero data")
         align_output()
         decoder = zlib.decompressobj(31)
+        # Feed bounded slices: passing the entire remaining suffix for every
+        # member repeatedly copies compressed input and unused_data.
+        decoded = bytearray()
+        cursor = pos
+        limit = max_output_bytes - len(output)
         try:
-            decoded = decoder.decompress(data[pos:], max_output_bytes - len(output) + 1)
+            while cursor < len(data) and not decoder.eof:
+                end = min(cursor + 64 * 1024, len(data))
+                decoded.extend(decoder.decompress(memoryview(data)[cursor:end],
+                                                  limit - len(decoded) + 1))
+                cursor = end
+                if len(decoded) > limit:
+                    raise FormatError("expanded initramfs exceeds output limit")
+                if decoder.unconsumed_tail:
+                    raise FormatError("truncated gzip stream or output limit reached")
         except zlib.error as exc:
             raise FormatError("gzip header/stream/CRC/size validation failed: " + str(exc)) from exc
-        if len(decoded) > max_output_bytes - len(output):
-            raise FormatError("expanded initramfs exceeds output limit")
-        if not decoder.eof or decoder.unconsumed_tail:
+        if not decoder.eof:
             raise FormatError("truncated gzip stream or output limit reached")
-        consumed = len(data) - pos - len(decoder.unused_data)
+        consumed = cursor - pos - len(decoder.unused_data)
         if consumed <= 0:
             raise FormatError("gzip decoder made no progress")
         decoded_records = cpio_stream(decoded)
@@ -233,6 +248,14 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
         after = os.fstat(fd)
         if identity(before) != identity(after) or after_digest.hexdigest() != expected_sha256:
             raise FormatError("input identity/content changed during preparation")
+        # An open descriptor alone cannot detect replacement of an ancestor
+        # directory: the pinned bytes can remain intact at a different path.
+        try:
+            current_path = source.stat(follow_symlinks=False)
+        except OSError as exc:
+            raise FormatError("input path changed during preparation") from exc
+        if identity(current_path) != identity(before):
+            raise FormatError("input path identity changed during preparation")
         report.update(source_path=str(source), source_identity=identity(before),
                       source_unchanged_two_hash_passes=True,
                       output_filename="initrd.expanded.cpio")
@@ -250,11 +273,18 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
         if stored_hash != report["output_sha256"] or saved.stat().st_size != len(expanded):
             raise OSError("saved output differs from validated boot buffer")
         report["saved_output_verified"] = True
-        with (destination / "manifest.json").open("x", encoding="utf-8", newline="\n") as stream:
-            json.dump(report, stream, indent=2)
-            stream.write("\n")
-            stream.flush()
-            os.fsync(stream.fileno())
+        pending = destination / ".manifest.pending"
+        # A reader must never see a completion receipt before its write and
+        # sync succeed. Publish atomically inside the fresh private directory.
+        try:
+            with pending.open("x", encoding="utf-8", newline="\n") as stream:
+                json.dump(report, stream, indent=2)
+                stream.write("\n")
+                stream.flush()
+                os.fsync(stream.fileno())
+            os.replace(pending, destination / "manifest.json")
+        finally:
+            pending.unlink(missing_ok=True)
         return report
     finally:
         os.close(fd)
