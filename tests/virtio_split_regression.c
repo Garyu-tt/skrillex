@@ -625,7 +625,48 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* Adjacent host backing spans are legal even when the guest ring addresses
+ * are far apart. Check each ordering and a complete request on the new queue. */
+static void check_adjacent_ring_backing(void) {
+    const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
+    for (unsigned first = 0; first < 3; ++first) {
+        for (unsigned second = 0; second < 3; ++second) {
+            if (first == second) continue;
+            Fixture fixture;
+            setup(&fixture);
+            uint8_t backing[128] = {0};
+            uint8_t *rings[] = {fixture.descriptors, fixture.available, fixture.used};
+            rings[first] = backing;
+            rings[second] = backing + sizes[first];
+            assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, rings[first],
+                                       sizes[first], permissions[first]) == SKR_MACHINE_OK);
+            assert(skr_machine_map_ram(&fixture.machine, SPLIT_ADDRESS, rings[second],
+                                       sizes[second], permissions[second]) == SKR_MACHINE_OK);
+            SkrVirtioSplitLayout layout = fixture.queue.layout;
+            uint64_t *addresses[] = {&layout.descriptors, &layout.available, &layout.used};
+            *addresses[first] = ALIAS_ADDRESS;
+            *addresses[second] = SPLIT_ADDRESS;
+            assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            put(rings[0], 8, INPUT_ADDRESS);
+            put(rings[1] + 2, 2, 1);
+            unsigned calls = 0;
+            int irq = 0;
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(calls == 1 && irq && fixture.queue.completed == 1);
+            assert(get(rings[2] + 2, 2) == 1 && get(rings[2] + 4, 4) == 0 &&
+                   get(rings[2] + 8, 4) == 0 && !fixture.mmio_calls);
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_EMPTY);
+            assert(calls == 1 && !irq);
+        }
+    }
+}
+
 int main(void) {
+    check_adjacent_ring_backing();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
