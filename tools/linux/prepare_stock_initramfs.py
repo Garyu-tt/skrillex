@@ -258,8 +258,12 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
             os.fsync(stream.fileno())
         saved = destination / "initrd.expanded.cpio"
         with saved.open("rb") as stream:
+            stored_identity = identity(os.fstat(stream.fileno()))
             stored_hash = hashlib.file_digest(stream, "sha256").hexdigest()
-        if stored_hash != report["output_sha256"] or saved.stat().st_size != len(expanded):
+            if identity(os.fstat(stream.fileno())) != stored_identity:
+                raise OSError("saved output differs from validated boot buffer")
+        if (stored_hash != report["output_sha256"] or stored_identity["st_size"] != len(expanded)
+                or identity(saved.stat(follow_symlinks=False)) != stored_identity):
             raise OSError("saved output differs from validated boot buffer")
         report["saved_output_verified"] = True
         pending = destination / ".manifest.pending"
@@ -273,6 +277,13 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
                 os.fsync(stream.fileno())
             # The payload and receipt writes may take time. Recheck the open
             # file and its pathname immediately before publishing completion.
+            with saved.open("rb") as stream:
+                if (identity(os.fstat(stream.fileno())) != stored_identity
+                        or hashlib.file_digest(stream, "sha256").hexdigest() != stored_hash
+                        or identity(os.fstat(stream.fileno())) != stored_identity):
+                    raise OSError("saved output differs from validated boot buffer")
+            if identity(saved.stat(follow_symlinks=False)) != stored_identity:
+                raise OSError("saved output differs from validated boot buffer")
             verify_source_identity(source, fd, identity(after))
             os.replace(pending, destination / "manifest.json")
         finally:

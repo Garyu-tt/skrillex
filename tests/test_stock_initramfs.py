@@ -240,6 +240,30 @@ class ExpansionTests(unittest.TestCase):
             receipt = TOOL.prepare(source, base / "retry", pin, len(original), TOOL.DEFAULT_BYTES)
             self.assertTrue(receipt["saved_output_verified"])
 
+    def test_payload_changed_during_receipt_sync_refuses_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "failed"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            real_sync = TOOL.os.fsync
+            calls = []
+            def corrupt_during_receipt_sync(fd):
+                real_sync(fd)
+                calls.append(fd)
+                if len(calls) == 2:
+                    with (out / "initrd.expanded.cpio").open("r+b") as payload:
+                        payload.write(b"X")
+            with patch.object(TOOL.os, "fsync", side_effect=corrupt_during_receipt_sync):
+                with self.assertRaisesRegex(OSError, "saved output differs"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(len(calls), 2)
+            self.assertFalse((out / "manifest.json").exists())
+            self.assertFalse((out / ".manifest.pending").exists())
+            self.assertEqual(source.read_bytes(), original)
+            receipt = TOOL.prepare(source, base / "retry", pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertTrue(receipt["saved_output_verified"])
+
     def test_payload_fsync_failure_has_no_completion_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp); source = base / "stock.img"
