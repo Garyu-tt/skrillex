@@ -402,7 +402,48 @@ static void check_sparse_write_crossing_capacity(void) {
     }
 }
 
+/* FLUSH accepts no payload and a zero sector only in writeback mode.
+ * Malformed requests must never reach the backing adapter. A valid request
+ * on the same queue must still complete after all refusals. */
+static void check_explicit_flush_shape(void) {
+    for (unsigned wb = 0; wb < 2; ++wb) {
+        Fixture fixture;
+        setup(&fixture);
+        SparseWrite state = {0};
+        SkrVirtioBlockIo io = {.context = &state, .read = unused_read,
+                               .write = sparse_write, .flush = sparse_flush};
+        assert(skr_virtio_block_init_io(&fixture.block, io, sizeof fixture.image));
+        for (unsigned i = 0; i < 4; ++i) {
+            header(&fixture, 4, i == 0 ? UINT64_MAX : 0);
+            if (i == 1) {
+                descriptor(&fixture, 2, WRITE_SOURCE, 1, NEXT, 3);
+                descriptor(&fixture, 3, DATA_B, 1, WRITE, 0);
+            } else {
+                descriptor(&fixture, 2, DATA_B, i == 2 ? 2 : 1, WRITE, 0);
+            }
+            memset(fixture.data_b, 0x7d, sizeof fixture.data_b);
+            put(fixture.avail + 4 + 2 * i, 2, 0);
+            put(fixture.avail + 2, 2, i + 1);
+            int irq = 0;
+            assert(skr_virtio_split_service(&fixture.queue,
+                   wb ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+                   &fixture.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+            const unsigned status = !wb ? 2 : i == 3 ? 0 : 1;
+            const size_t status_pos = i == 2 ? 1 : 0;
+            assert(irq && get(fixture.used + 2, 2) == i + 1);
+            assert(get(fixture.used + 8 + 8 * i, 4) == (i == 2 ? 0 : 1));
+            assert(state.writes == 0 && state.flushes == (wb && i == 3 ? 1u : 0u));
+            for (size_t j = 0; j < sizeof fixture.data_b; ++j)
+                assert(fixture.data_b[j] == (j == status_pos ? status : 0x7d));
+            for (size_t j = 0; j < sizeof fixture.write_source; ++j)
+                assert(fixture.write_source[j] == 0xfe);
+            assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
+        }
+    }
+}
+
 int main(void) {
+    check_explicit_flush_shape();
     check_sparse_write_crossing_capacity();
     check_sparse_crossing_capacity();
     check_sparse_write_boundary();
