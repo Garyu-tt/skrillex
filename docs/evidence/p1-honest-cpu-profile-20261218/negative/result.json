@@ -1,0 +1,19 @@
+{
+  "build_command": [
+    "make",
+    "BUILD_DIR=/workspace/scratch/2c4a84bc3181/honest-profile-negative/build",
+    "/workspace/scratch/2c4a84bc3181/honest-profile-negative/build/ld16-reference",
+    "LD16_DIAGNOSTIC_FLAGS=-DSKR_X64_SYSTEM_CANONICAL_PAIR -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87"
+  ],
+  "probe_command": [
+    "python3",
+    "-B",
+    "tests/linux_direct16_cpu_profile.py",
+    "reference",
+    "/workspace/scratch/2c4a84bc3181/honest-profile-negative/build/ld16-reference"
+  ],
+  "probe_exit_code": 1,
+  "expected_rejection": true,
+  "historical_partial_profile": "0000a171",
+  "no_stock_guest_boot": true
+}

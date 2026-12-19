@@ -1,0 +1,39 @@
+{
+  "source_commit": "0d04fe6fe3e4d69ab48af848053f99de344b12d1",
+  "source_tree": "fd962c8df55d96fb0e8c19f2b8a4a079c260b5f7",
+  "binary_sha256": "9d4d932d05628f80223b6d899ec57b930cfa451221db3deca654d7d479a9ba4d",
+  "start_utc": "2026-12-18T18:17:31Z",
+  "end_utc": "2026-12-18T18:21:43Z",
+  "elapsed_seconds": 252.27265100600198,
+  "raw_exit_code": -15,
+  "supervisor_stop_reason": "supervisor-signal",
+  "guest_boundary": "Original kernel refuses absent FPU before /init; no kernel-panic marker",
+  "serial_bytes": 8768,
+  "serial_sha256": "eea51a79317678ccdfa3953ca34b8268a8ed717bfd08e43fd1ad1c67fb9270a8",
+  "latest_periodic_retired": 172225876,
+  "latest_periodic_calls": 22982,
+  "latest_periodic_rip": "ffffffff83aceae5",
+  "periodic_records": 43,
+  "exact_final_retired_available": false,
+  "original_processes": [
+    {
+      "pid": 1707533,
+      "starttime": "181171201",
+      "original_process_absent": true
+    },
+    {
+      "pid": 1707532,
+      "starttime": "181171201",
+      "original_process_absent": true
+    },
+    {
+      "pid": 1707151,
+      "starttime": "181165611",
+      "original_process_absent": true
+    }
+  ],
+  "source_disk_unchanged": true,
+  "mutable_disk_unchanged": true,
+  "guest_frame_count": 1,
+  "physical_execution": false
+}

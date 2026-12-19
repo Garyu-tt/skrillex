@@ -1,0 +1,79 @@
+name: AMD64 baseline component integration
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/x64-cpu-integration.yml'
+      - 'Makefile'
+      - 'source/**'
+      - 'include/skrillex/**'
+      - 'tests/**'
+      - 'tools/exoboot/build_linux_direct_runtime.sh'
+  push:
+    branches: ['p1/continuation-*']
+    paths:
+      - '.github/workflows/x64-cpu-integration.yml'
+      - 'Makefile'
+      - 'source/**'
+      - 'include/skrillex/**'
+      - 'tests/**'
+      - 'tools/exoboot/build_linux_direct_runtime.sh'
+permissions:
+  contents: read
+jobs:
+  integrated-cpu:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Execute combined CPU families and original loader gate
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "$EXPECTED_ARCH"
+          git rev-parse HEAD 'HEAD^{tree}'
+          tests=(x64-system-mmx-transfer x64-system-mmx-transfer-default
+                 x64-mmx-alu x64-mmx-alu-default
+                 x64-mmx-compare-pack x64-mmx-compare-pack-default
+                 x64-x87-memory x64-x87-memory-default
+                 x64-mmx-shift-multiply x64-mmx-shift-multiply-default x64-mmx-shift-multiply-sse
+                 x64-mmx-lock x64-mmx-lock-default
+                 x64-fx-controls x64-fx-controls-default x64-pminub x64-pminub-default
+                 x64-stock-isa-gate x64-stock-isa-gate-diagnostic x64-cmpxchg8b
+                 x64-system-cpuid x64-system-sse-move)
+          targets=()
+          for test_name in "${tests[@]}"; do targets+=("build/$test_name"); done
+          make -s -j2 "${targets[@]}"
+          for test_name in "${tests[@]}"; do
+            "./build/$test_name" | tee "$RUNNER_TEMP/$test_name.log"
+          done
+          python3 -O -B docs/evidence/p1-x87-memory-values-20261218/verify.py
+          if [[ "$EXPECTED_ARCH" == x86_64 ]]; then
+            make -s build/x64-x87-memory-native-oracle
+            ./build/x64-x87-memory-native-oracle
+          fi
+          make -s build/ld16-reference
+          python3 -B tests/test_linux_direct16_build_tools.py
+          python3 -B tests/linux_direct16_cpu_profile.py reference ./build/ld16-reference
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+            python3 -B tests/linux_direct16_cpu_profile.py native ./build/ld16-reference
+            grep -Fq 'PASS (native AArch64)' "$RUNNER_TEMP/x64-system-sse-move.log"
+            grep -Fq 'AMD64 CMPXCHG8B AArch64: PASS' "$RUNNER_TEMP/x64-cmpxchg8b.log"
+            grep -Fq 'MMX ALU guest native PASS' "$RUNNER_TEMP/x64-mmx-alu.log"
+            grep -Fq 'MMX compare/pack/unpack guest native PASS' "$RUNNER_TEMP/x64-mmx-compare-pack.log"
+            grep -Fq 'x87 memory value corpus native PASS' "$RUNNER_TEMP/x64-x87-memory.log"
+            grep -Fq 'MMX shift/multiply guest native PASS' "$RUNNER_TEMP/x64-mmx-shift-multiply.log"
+            grep -Fq 'MMX shift/multiply guest native PASS' "$RUNNER_TEMP/x64-mmx-shift-multiply-sse.log"
+            grep -Fq 'MMX LOCK guest native PASS' "$RUNNER_TEMP/x64-mmx-lock.log"
+          fi

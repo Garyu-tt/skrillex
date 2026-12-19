@@ -1,0 +1,8 @@
+﻿{
+    "archive_sha256":  "688041b8c14fe43136f2bd600e3658b10fb4e6ecc9acdf3813ae2bd748e443a5",
+    "driver_sha256":  "eadec1b1d842ead25bf3d3c0ef0e5c4cef595ac28e05f9dd8e6452326dd3791f",
+    "process_id":  25780,
+    "command":  "wsl.exe -d Ubuntu -- python3 /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-compare-proshka-20261218-v1/driver.py",
+    "return_value":  0,
+    "time_utc":  "2026-12-18T18:17:21.7650848Z"
+}

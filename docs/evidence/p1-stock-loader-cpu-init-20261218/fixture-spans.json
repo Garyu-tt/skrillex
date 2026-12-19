@@ -1,0 +1,91 @@
+{
+  "loader_sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+  "loader_bytes": 236616,
+  "spans": [
+    {
+      "name": "common",
+      "file_offset": 99328,
+      "virtual_address": 99328,
+      "size": 416,
+      "sha256": "ef770dbd1b65cf065f456871345837ff21ec84a3f168a35bb288995c2889a9fc"
+    },
+    {
+      "name": "active",
+      "file_offset": 102128,
+      "virtual_address": 102128,
+      "size": 1594,
+      "sha256": "92e452009464951e8ed782f506f4757671f5fbb87d2ac4dd48e818131c39ec5a"
+    },
+    {
+      "name": "init",
+      "file_offset": 103904,
+      "virtual_address": 103904,
+      "size": 381,
+      "sha256": "ab30a3a59df2780bf14aa88637747bc1f37caf0fae80e3b2d0b8484615cd46bb"
+    },
+    {
+      "name": "amd_vendor",
+      "file_offset": 104352,
+      "virtual_address": 104352,
+      "size": 36,
+      "sha256": "1718a261fc945e2179f37de157dcb708aef8d6cb80311e7e742e94421cb994bb"
+    },
+    {
+      "name": "sigsize",
+      "file_offset": 106560,
+      "virtual_address": 106560,
+      "size": 16,
+      "sha256": "3f3bcc6ef283c287069d39636c9d29ac27d1897b7cf166777f51bcaf9066b8ea"
+    },
+    {
+      "name": "other_vendors",
+      "file_offset": 106616,
+      "virtual_address": 106616,
+      "size": 69,
+      "sha256": "9ca15869b9b456237099efbf6efafad800f0e9ad12e17c204f611fe20204170d"
+    },
+    {
+      "name": "intel",
+      "file_offset": 107512,
+      "virtual_address": 107512,
+      "size": 88,
+      "sha256": "ba49f9850ea48d225c6cc864de02ba115662915b52c1fb785fbfb40467da514f"
+    },
+    {
+      "name": "extended",
+      "file_offset": 107912,
+      "virtual_address": 107912,
+      "size": 79,
+      "sha256": "3fa12bb34822aec92b2b1a208a6272f0ae1dd78d8d3082b823020b0d87775757"
+    },
+    {
+      "name": "unknown",
+      "file_offset": 108702,
+      "virtual_address": 108702,
+      "size": 45,
+      "sha256": "6bbe9534ade062c9752c31f10bd260d0c2bca238f836b5287bf2ecfcf4904eaa"
+    },
+    {
+      "name": "property",
+      "file_offset": 140938,
+      "virtual_address": 140938,
+      "size": 19,
+      "sha256": "2740cc3e317a52fd07019ba39a9ba156b5c1c22ef962f290a535ff0bf60db305"
+    }
+  ],
+  "original_zero_ranges": [
+    [
+      228032,
+      228040
+    ],
+    [
+      228112,
+      228632
+    ],
+    [
+      228816,
+      228824
+    ]
+  ],
+  "header_sha256": "20837cd1eabcb76b72b34fef1e4a5c83a4abdd29660e5cfcffd0f605138e0c47"
+}

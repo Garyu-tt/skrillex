@@ -1,0 +1,48 @@
+[
+  {
+    "name": "build-final",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/workspace/scratch/36b210e80f6e/fx-controls-20261218/host-final-build",
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/host-final-build/x64-fx-controls",
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/host-final-build/x64-fx-controls-default",
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/host-final-build/x64-system-sse-move",
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/host-final-build/x64-system-sse-move-default"
+    ],
+    "returncode": 0,
+    "seconds": 16.87350911899921
+  },
+  {
+    "name": "run-final-x64-fx-controls",
+    "argv": [
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/host-final-build/x64-fx-controls"
+    ],
+    "returncode": 0,
+    "seconds": 0.009114040998611017
+  },
+  {
+    "name": "run-final-x64-fx-controls-default",
+    "argv": [
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/host-final-build/x64-fx-controls-default"
+    ],
+    "returncode": 0,
+    "seconds": 0.0015751610008010175
+  },
+  {
+    "name": "run-final-x64-system-sse-move",
+    "argv": [
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/host-final-build/x64-system-sse-move"
+    ],
+    "returncode": 0,
+    "seconds": 0.120621576999838
+  },
+  {
+    "name": "run-final-x64-system-sse-move-default",
+    "argv": [
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/host-final-build/x64-system-sse-move-default"
+    ],
+    "returncode": 0,
+    "seconds": 0.0012905229996249545
+  }
+]

@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "/tmp/ext80-evidence-negative-d4afl6d8/tools/verify_x87_softfloat_evidence.py", line 298, in <module>
+    main()
+  File "/tmp/ext80-evidence-negative-d4afl6d8/tools/verify_x87_softfloat_evidence.py", line 197, in main
+    qualification(EVIDENCE / "host", "host", freeze)
+  File "/tmp/ext80-evidence-negative-d4afl6d8/tools/verify_x87_softfloat_evidence.py", line 150, in qualification
+    corpus(directory / "native-oracle.stdout", [True])
+  File "/tmp/ext80-evidence-negative-d4afl6d8/tools/verify_x87_softfloat_evidence.py", line 89, in corpus
+    require(record == expected and all(type(record[k]) is type(v) for k, v in expected.items()),
+  File "/tmp/ext80-evidence-negative-d4afl6d8/tools/verify_x87_softfloat_evidence.py", line 27, in require
+    raise ValueError(f"ext80 evidence: {detail}")
+ValueError: ext80 evidence: typed corpus result /tmp/ext80-evidence-negative-d4afl6d8/docs/evidence/p1-x87-softfloat-20261218/host/native-oracle.stdout

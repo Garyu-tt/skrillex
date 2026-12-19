@@ -1,0 +1,15 @@
+{
+  "supervisor_pid": 1226777,
+  "supervisor_starttime": "179729015",
+  "argv": [
+    "/usr/bin/python3",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-capture-01/run_stock_capture.py",
+    "--plan-sha256",
+    "ebbe794042dc82b32c1eb57af2fce0be69cbdfb85a2b66cf9e2f090adc859f44"
+  ],
+  "plan_sha256": "ebbe794042dc82b32c1eb57af2fce0be69cbdfb85a2b66cf9e2f090adc859f44",
+  "source_commit": "5f00a9f37cb681d0f84579ee10dc63b781b581ca",
+  "source_tree": "55071e66b19cc20862d7679a598f5ea9e33395b0",
+  "binary_sha256": "5a79402dfea08ba561b81f4fd14e3d40cf22b478ad8a9cc970bfd7a26ba00da3",
+  "utc": "2026-12-18T14:17:09Z"
+}

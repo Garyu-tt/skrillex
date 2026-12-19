@@ -1,0 +1,25 @@
+{
+  "mutation": "replace only volatile scratch zero stores with reads in an isolated copy",
+  "argv": [
+    "cc",
+    "-Iinclude",
+    "-Itools/linux",
+    "-O2",
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wpedantic",
+    "-UNDEBUG",
+    "tests/replay_rng_seed.c",
+    "build/rng-negative/no-erase.c",
+    "source/linux_bzimage.c",
+    "source/machine.c",
+    "-o",
+    "build/rng-negative/no-erase"
+  ],
+  "build_exit": 0,
+  "test_exit": -6,
+  "expected_failure": true,
+  "core_dumps": false
+}

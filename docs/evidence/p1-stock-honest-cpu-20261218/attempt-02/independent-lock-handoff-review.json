@@ -1,0 +1,58 @@
+{
+  "compile": {
+    "argv": [
+      "cc",
+      "-std=c11",
+      "-O2",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-pedantic",
+      "/workspace/scratch/2c4a84bc3181/hosted-honest-lock-handoff-01/backend.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/hosted-honest-lock-handoff-01/backend"
+    ],
+    "exit": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "actual_runtime_header_sha256": "e138470f8c6fabea22fe3dbe86d614501f6bba5fd0d917d29ac4875e6fb37f82",
+  "backend_sha256": "b7f05547f0d1e6c1a4e295de41a1d7827b882b3010ca8f3752903f91154b20c6",
+  "controls": [
+    {
+      "name": "supervisor-held-lock-reproduces-exit2",
+      "exit": 2,
+      "stdout": "{\"opened\":false,\"errno\":11}\n",
+      "stderr": "",
+      "digest_unchanged": true
+    },
+    {
+      "name": "released-lock-runtime-open-lock-write-close",
+      "opened": {
+        "opened": true,
+        "size": 4096
+      },
+      "contender_errno": 11,
+      "exit": 0,
+      "stdout": "",
+      "stderr": "",
+      "exact_write_verified": true
+    },
+    {
+      "name": "runtime-close-releases-lock",
+      "passed": true
+    }
+  ],
+  "status": "PASS",
+  "retry_placement_review": {
+    "path": "/workspace/scratch/2c4a84bc3181/stock-baseline-honest-01/delivery-retry/run_stock_capture.py",
+    "sha256": "9895e78d419440d607ad1a51424905f0494e998e7d70bf34d3254bda2acc5519",
+    "status": "PASS",
+    "final_identity_then_close_then_none_then_Popen": true,
+    "finally_conditional_close": true,
+    "validate_only_unchanged": true,
+    "run_directory": "stock-baseline-honest-02",
+    "plan_name": "run-plan.json",
+    "guest_start_boundary_explicit": true
+  }
+}

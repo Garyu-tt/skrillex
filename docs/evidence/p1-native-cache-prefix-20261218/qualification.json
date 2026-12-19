@@ -1,0 +1,635 @@
+{
+  "schema": 1,
+  "scope": "AArch64 Linux/QEMU component qualification; no Switch execution",
+  "baseline_local_commit": "438e188c5f18d78c90974e969407e9027626b973",
+  "baseline_frozen_commit": "a578f58150ab0d2fff54311e8d6b8ac68328def0",
+  "baseline_frozen_tree": "974931d498cceb6ca1e21275ff99f9cd7b9570e4",
+  "exported_utc": "2026-12-18T14:14:25.367552+00:00",
+  "phases": {
+    "validation": {
+      "scope": "AArch64 Linux/QEMU component, no Switch execution",
+      "steps": [
+        {
+          "name": "compiler",
+          "argv": [
+            "aarch64-linux-gnu-gcc",
+            "--version"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 0.05143310199997586,
+          "stdout": "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0\nCopyright (C) 2025 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+          "stdout_sha256": "0958916a79285b07a23628cc3097ec28bdb27f93c67704e33617e97c0f96f7e3",
+          "stderr": "",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "qemu",
+          "argv": [
+            "qemu-aarch64",
+            "--version"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 0.011933027999987189,
+          "stdout": "qemu-aarch64 version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu4.3)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n",
+          "stdout_sha256": "eb8a1b271cf0c4deef0afccc0d261960c54f7174cbed13df6db75ca54c5d84dd",
+          "stderr": "",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "baseline-build",
+          "argv": [
+            "aarch64-linux-gnu-gcc",
+            "-Iinclude",
+            "-Isource",
+            "-O2",
+            "-std=c11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wpedantic",
+            "-mcpu=cortex-a57",
+            "-mno-outline-atomics",
+            "-mgeneral-regs-only",
+            "-mstrict-align",
+            "-D_GNU_SOURCE",
+            "-include",
+            "tests/x64_native_fixed_cache_config.h",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-static",
+            "-pthread",
+            "-Wl,--gc-sections",
+            "-Wl,--wrap=skr_machine_ram_span",
+            "tests/x64_native_fixed_cache_prefix.c",
+            "tests/x64_native_fixed_cache_arena.c",
+            "source/usir.c",
+            "source/block_cache.c",
+            "source/x64_lift.c",
+            "source/x64_run.c",
+            "source/machine.c",
+            "source/x64_mmu.c",
+            "source/x64_lapic.c",
+            "source/x64_interrupt.c",
+            "source/x64_syscall.c",
+            "source/x64_cpuid.c",
+            "source/aarch64_emit.c",
+            "source/native_code.c",
+            "-o",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/baseline-prefix"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/baseline",
+          "exit_code": 0,
+          "elapsed_seconds": 11.407108025000014,
+          "stdout": "",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr": "",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "candidate-build",
+          "argv": [
+            "aarch64-linux-gnu-gcc",
+            "-Iinclude",
+            "-Isource",
+            "-O2",
+            "-std=c11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wpedantic",
+            "-mcpu=cortex-a57",
+            "-mno-outline-atomics",
+            "-mgeneral-regs-only",
+            "-mstrict-align",
+            "-D_GNU_SOURCE",
+            "-include",
+            "tests/x64_native_fixed_cache_config.h",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-static",
+            "-pthread",
+            "-Wl,--gc-sections",
+            "-Wl,--wrap=skr_machine_ram_span",
+            "tests/x64_native_fixed_cache_prefix.c",
+            "tests/x64_native_fixed_cache_arena.c",
+            "source/usir.c",
+            "source/block_cache.c",
+            "source/x64_lift.c",
+            "source/x64_run.c",
+            "source/machine.c",
+            "source/x64_mmu.c",
+            "source/x64_lapic.c",
+            "source/x64_interrupt.c",
+            "source/x64_syscall.c",
+            "source/x64_cpuid.c",
+            "source/aarch64_emit.c",
+            "source/native_code.c",
+            "-o",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate",
+          "exit_code": 0,
+          "elapsed_seconds": 11.904767230000004,
+          "stdout": "",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr": "",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "baseline-negative",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/baseline-prefix"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": -6,
+          "elapsed_seconds": 0.04066114799996967,
+          "stdout": "",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr": "baseline-prefix: tests/x64_native_fixed_cache_prefix.c:124: verify_short_memory_prefix: Assertion `pair.result.cache_hits == 1 && pair.fetched == sizeof load' failed.\nqemu: uncaught target signal 6 (Aborted) - core dumped\n",
+          "stderr_sha256": "f3b58a307e50625bb942a434b6f51f1d5b8d73b02770d0cc3bd0f7d87206ef64"
+        },
+        {
+          "name": "candidate-prefix",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 0.05050413600002912,
+          "stdout": "Prefix: 2-byte hits, tail independence, A-bit reset, code mutation, PTE remap and NX PASS\nPrefix: consumed versus speculative cross-page NX/non-present faults PASS\nPrefix: MEMORY_BOUNDARY, UNSUPPORTED and INPUT_END keep complete-window revalidation PASS\nPrefix: reduced instruction budget and interrupt shadow match Reference PASS\nFixed native cache prefix revalidation PASS\n",
+          "stdout_sha256": "655694cb504558e2cb30bc4fd9c9cd5c5951f171c5261a4061a445e838901c08",
+          "stderr": "native replay total syncs=16\n",
+          "stderr_sha256": "a687a54be3e073deda69b912ce20ad73ed15585bb96caca36597de996dbe4c2b"
+        },
+        {
+          "name": "baseline-benchmark-0",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/baseline-prefix",
+            "--benchmark"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 0.8814948079999567,
+          "stdout": "{\"iterations\":50000,\"retired\":250000,\"native_blocks\":200000,\"cache_hits\":199995,\"execute_fetch_bytes\":192000960,\"execute_fetch_spans\":400002,\"elapsed_ns\":844414905}\n",
+          "stdout_sha256": "f9240372d5b208f80fb4c57d7382180b6ff1affd4bcf5eba5ea9f82fe0826df3",
+          "stderr": "native replay total syncs=5\n",
+          "stderr_sha256": "a631806aefe8089fa47aaab19ba5511735fda0789d1978fa5e81840f5bf8d7eb"
+        },
+        {
+          "name": "candidate-benchmark-0",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix",
+            "--benchmark"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 0.580978870000024,
+          "stdout": "{\"iterations\":50000,\"retired\":250000,\"native_blocks\":200000,\"cache_hits\":199995,\"execute_fetch_bytes\":48404788,\"execute_fetch_spans\":250006,\"elapsed_ns\":543038496}\n",
+          "stdout_sha256": "1535bf9111468d5dee9be42e2904bb33f9a62efc907549d63d0023aa561eee79",
+          "stderr": "native replay total syncs=5\n",
+          "stderr_sha256": "a631806aefe8089fa47aaab19ba5511735fda0789d1978fa5e81840f5bf8d7eb"
+        },
+        {
+          "name": "candidate-benchmark-1",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix",
+            "--benchmark"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 0.5838532000000214,
+          "stdout": "{\"iterations\":50000,\"retired\":250000,\"native_blocks\":200000,\"cache_hits\":199995,\"execute_fetch_bytes\":48404788,\"execute_fetch_spans\":250006,\"elapsed_ns\":545095484}\n",
+          "stdout_sha256": "e9428afe4b5aee8804759f4f6d42c22e1a2f9da18f42630362a57cbf77d54c18",
+          "stderr": "native replay total syncs=5\n",
+          "stderr_sha256": "a631806aefe8089fa47aaab19ba5511735fda0789d1978fa5e81840f5bf8d7eb"
+        },
+        {
+          "name": "baseline-benchmark-1",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/baseline-prefix",
+            "--benchmark"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 0.841848744999993,
+          "stdout": "{\"iterations\":50000,\"retired\":250000,\"native_blocks\":200000,\"cache_hits\":199995,\"execute_fetch_bytes\":192000960,\"execute_fetch_spans\":400002,\"elapsed_ns\":806110197}\n",
+          "stdout_sha256": "84d3036b55637233289264a48e1f4cf598137b56599f975469420741b91304de",
+          "stderr": "native replay total syncs=5\n",
+          "stderr_sha256": "a631806aefe8089fa47aaab19ba5511735fda0789d1978fa5e81840f5bf8d7eb"
+        },
+        {
+          "name": "baseline-benchmark-2",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/baseline-prefix",
+            "--benchmark"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 0.8327659870000161,
+          "stdout": "{\"iterations\":50000,\"retired\":250000,\"native_blocks\":200000,\"cache_hits\":199995,\"execute_fetch_bytes\":192000960,\"execute_fetch_spans\":400002,\"elapsed_ns\":799191414}\n",
+          "stdout_sha256": "14156ff1b4e373241af16c7026dda9ae6f5946470936581a4cc37ca74dd0bfc9",
+          "stderr": "native replay total syncs=5\n",
+          "stderr_sha256": "a631806aefe8089fa47aaab19ba5511735fda0789d1978fa5e81840f5bf8d7eb"
+        },
+        {
+          "name": "candidate-benchmark-2",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix",
+            "--benchmark"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 0.5824851059999787,
+          "stdout": "{\"iterations\":50000,\"retired\":250000,\"native_blocks\":200000,\"cache_hits\":199995,\"execute_fetch_bytes\":48404788,\"execute_fetch_spans\":250006,\"elapsed_ns\":547826529}\n",
+          "stdout_sha256": "3a1129d84f4ef2095cc27e26c483e1f39c56a2976aacfbe9e6e72dc6b1922fca",
+          "stderr": "native replay total syncs=5\n",
+          "stderr_sha256": "a631806aefe8089fa47aaab19ba5511735fda0789d1978fa5e81840f5bf8d7eb"
+        },
+        {
+          "name": "candidate-benchmark-3",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix",
+            "--benchmark"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 0.5709961539999995,
+          "stdout": "{\"iterations\":50000,\"retired\":250000,\"native_blocks\":200000,\"cache_hits\":199995,\"execute_fetch_bytes\":48404788,\"execute_fetch_spans\":250006,\"elapsed_ns\":533830387}\n",
+          "stdout_sha256": "a6ea2011a73fed5157ce3f60167f6371ed60eaf1f6bf3cab2ddfafd4b3591094",
+          "stderr": "native replay total syncs=5\n",
+          "stderr_sha256": "a631806aefe8089fa47aaab19ba5511735fda0789d1978fa5e81840f5bf8d7eb"
+        },
+        {
+          "name": "baseline-benchmark-3",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/baseline-prefix",
+            "--benchmark"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 0.8829440020000447,
+          "stdout": "{\"iterations\":50000,\"retired\":250000,\"native_blocks\":200000,\"cache_hits\":199995,\"execute_fetch_bytes\":192000960,\"execute_fetch_spans\":400002,\"elapsed_ns\":842297101}\n",
+          "stdout_sha256": "37d198837e8db632cee41ed36fb985dbab08653fc2e49351ceb72f85e6e49433",
+          "stderr": "native replay total syncs=5\n",
+          "stderr_sha256": "a631806aefe8089fa47aaab19ba5511735fda0789d1978fa5e81840f5bf8d7eb"
+        },
+        {
+          "name": "baseline-benchmark-4",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/baseline-prefix",
+            "--benchmark"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 1.037671228000022,
+          "stdout": "{\"iterations\":50000,\"retired\":250000,\"native_blocks\":200000,\"cache_hits\":199995,\"execute_fetch_bytes\":192000960,\"execute_fetch_spans\":400002,\"elapsed_ns\":1000260653}\n",
+          "stdout_sha256": "43e9b47c47a1360a43f91b4ff3bf4a3b96f248b95b47e7d3c86613c6a2fd9311",
+          "stderr": "native replay total syncs=5\n",
+          "stderr_sha256": "a631806aefe8089fa47aaab19ba5511735fda0789d1978fa5e81840f5bf8d7eb"
+        },
+        {
+          "name": "candidate-benchmark-4",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix",
+            "--benchmark"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1",
+          "exit_code": 0,
+          "elapsed_seconds": 0.6708036510000284,
+          "stdout": "{\"iterations\":50000,\"retired\":250000,\"native_blocks\":200000,\"cache_hits\":199995,\"execute_fetch_bytes\":48404788,\"execute_fetch_spans\":250006,\"elapsed_ns\":632023400}\n",
+          "stdout_sha256": "c5f23c135f23c62d667e706824feaf364f0b019a0b8d6ea16a06a1e3b0332910",
+          "stderr": "native replay total syncs=5\n",
+          "stderr_sha256": "a631806aefe8089fa47aaab19ba5511735fda0789d1978fa5e81840f5bf8d7eb"
+        },
+        {
+          "name": "candidate-suite-0",
+          "argv": [
+            "sh",
+            "tests/check_x64_native_fixed_cache.sh"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate",
+          "exit_code": 0,
+          "elapsed_seconds": 39.262799709000035,
+          "stdout": "loop PASS hits=8\nSMC ref=0 native=0 rax=10/10 hits=6\nself-modifying immediate PASS\nFixed cache conflict/LRU trace PASS\nAll 128 fixed slots: 128 cold fills, 256 cross-call hits PASS\nSession: 127 cross-call hits, code mutation miss, stale owner refused, new session cold PASS\nFixed native cache: eight paging regression groups PASS\nFixed native cache LOCK bit operations, DS, FS/GS and split faults PASS\n0F AE e8 profile gate, precise retirement, flags and registers PASS\nVERW/LTR/LLDT/STR decoder coexistence PASS\nVERW [RIP+disp32]: 9 GDT permission cases, flags and read-only descriptor PASS\nFXRSTOR64 + FXSAVE64: live x87/XMM state, split read, protection and malformed inputs PASS\nAMD64 x87 108-byte FNSAVE/FRSTOR: aligned and split guest RAM PASS (mode 1)\nFixed native cache: shifts, GS, LFENCE, VERW, FXRSTOR64 and x87 PASS\nPrefix: 2-byte hits, tail independence, A-bit reset, code mutation, PTE remap and NX PASS\nPrefix: consumed versus speculative cross-page NX/non-present faults PASS\nPrefix: MEMORY_BOUNDARY, UNSUPPORTED and INPUT_END keep complete-window revalidation PASS\nPrefix: reduced instruction budget and interrupt shadow match Reference PASS\nFixed native cache prefix revalidation PASS\nouter result=32 mmio=32 hits=61\n256 concurrent Native refusals + 256 Reference runs + lease reacquire PASS\nnull, misaligned and 2 overflowing arena bases rejected before code execution\nvalid run after all rejections PASS\n32 cached hits without sync, simulated PE mismatch forces sync, 4 invalid hit requests refused\nFixed native cache regression suite PASS\n",
+          "stdout_sha256": "edcc1423e8b7553d3d95e9f37d6f1a484b9546c319bccc934f69abca1cfba07b",
+          "stderr": "native replay total syncs=10\nnative replay total syncs=5776\nnative replay total syncs=16\nnative replay total syncs=5\n",
+          "stderr_sha256": "1c3b63a4153c3a3e0c51184f3c67a55f4e37c411fa0dcd443b551fe3e2f0f0b9"
+        },
+        {
+          "name": "candidate-suite-1",
+          "argv": [
+            "sh",
+            "tests/check_x64_native_fixed_cache.sh"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate",
+          "exit_code": 0,
+          "elapsed_seconds": 38.478891997999995,
+          "stdout": "loop PASS hits=8\nSMC ref=0 native=0 rax=10/10 hits=6\nself-modifying immediate PASS\nFixed cache conflict/LRU trace PASS\nAll 128 fixed slots: 128 cold fills, 256 cross-call hits PASS\nSession: 127 cross-call hits, code mutation miss, stale owner refused, new session cold PASS\nFixed native cache: eight paging regression groups PASS\nFixed native cache LOCK bit operations, DS, FS/GS and split faults PASS\n0F AE e8 profile gate, precise retirement, flags and registers PASS\nVERW/LTR/LLDT/STR decoder coexistence PASS\nVERW [RIP+disp32]: 9 GDT permission cases, flags and read-only descriptor PASS\nFXRSTOR64 + FXSAVE64: live x87/XMM state, split read, protection and malformed inputs PASS\nAMD64 x87 108-byte FNSAVE/FRSTOR: aligned and split guest RAM PASS (mode 1)\nFixed native cache: shifts, GS, LFENCE, VERW, FXRSTOR64 and x87 PASS\nPrefix: 2-byte hits, tail independence, A-bit reset, code mutation, PTE remap and NX PASS\nPrefix: consumed versus speculative cross-page NX/non-present faults PASS\nPrefix: MEMORY_BOUNDARY, UNSUPPORTED and INPUT_END keep complete-window revalidation PASS\nPrefix: reduced instruction budget and interrupt shadow match Reference PASS\nFixed native cache prefix revalidation PASS\nouter result=32 mmio=32 hits=61\n256 concurrent Native refusals + 256 Reference runs + lease reacquire PASS\nnull, misaligned and 2 overflowing arena bases rejected before code execution\nvalid run after all rejections PASS\n32 cached hits without sync, simulated PE mismatch forces sync, 4 invalid hit requests refused\nFixed native cache regression suite PASS\n",
+          "stdout_sha256": "edcc1423e8b7553d3d95e9f37d6f1a484b9546c319bccc934f69abca1cfba07b",
+          "stderr": "native replay total syncs=10\nnative replay total syncs=5771\nnative replay total syncs=16\nnative replay total syncs=5\n",
+          "stderr_sha256": "af5182b0f706754cd0f5ee8a838f721a6b2a50dae3cfaf28f6d1694ea6f7f9d0"
+        }
+      ],
+      "source_sha256": {
+        "baseline": {
+          "source/x64_run.c": "7a31250c77c5518b584777c3ae52fd0ba6090520263ca284cc5bca5c1350222f",
+          "source/x64_native_fixed_cache.h": "263d5b84f3cc94a3874eae2929dd854d7db73173488f4b151be4834c12b90f15",
+          "tests/x64_native_fixed_cache_prefix.c": "9a765ff6d5a7abe8962a77054989d5c71014fe936e2824f425ead07083b61b58"
+        },
+        "candidate": {
+          "source/x64_run.c": "625203802fd00639166933e2e5c34bd633cef4709793abcc991025770a9f93da",
+          "source/x64_native_fixed_cache.h": "63a0c318e9f4fbce8feb68efb39ff8b5c38d49f41693731181411445d960a9ec",
+          "tests/x64_native_fixed_cache_prefix.c": "9a765ff6d5a7abe8962a77054989d5c71014fe936e2824f425ead07083b61b58"
+        }
+      },
+      "complete": true
+    },
+    "review-validation": {
+      "scope": "Independent warm executable PTE alias regression",
+      "steps": [
+        {
+          "name": "review-build-0",
+          "argv": [
+            "aarch64-linux-gnu-gcc",
+            "-Iinclude",
+            "-Isource",
+            "-O2",
+            "-std=c11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wpedantic",
+            "-mcpu=cortex-a57",
+            "-mno-outline-atomics",
+            "-mgeneral-regs-only",
+            "-mstrict-align",
+            "-D_GNU_SOURCE",
+            "-include",
+            "tests/x64_native_fixed_cache_config.h",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-static",
+            "-pthread",
+            "-Wl,--gc-sections",
+            "-Wl,--wrap=skr_machine_ram_span",
+            "tests/x64_native_fixed_cache_prefix.c",
+            "tests/x64_native_fixed_cache_arena.c",
+            "source/usir.c",
+            "source/block_cache.c",
+            "source/x64_lift.c",
+            "source/x64_run.c",
+            "source/machine.c",
+            "source/x64_mmu.c",
+            "source/x64_lapic.c",
+            "source/x64_interrupt.c",
+            "source/x64_syscall.c",
+            "source/x64_cpuid.c",
+            "source/aarch64_emit.c",
+            "source/native_code.c",
+            "-o",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix-r2-0"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate",
+          "exit_code": 0,
+          "elapsed_seconds": 12.427507602,
+          "stdout": "",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr": "",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "review-prefix-0",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix-r2-0"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate",
+          "exit_code": 0,
+          "elapsed_seconds": 0.054482594999999634,
+          "stdout": "Prefix: 2-byte hits, tail independence, A-bit reset, code mutation, PTE remap and NX PASS\nPrefix: warm executable PTE alias revalidates ADD-to-AND A-bit mutation PASS\nPrefix: consumed versus speculative cross-page NX/non-present faults PASS\nPrefix: MEMORY_BOUNDARY, UNSUPPORTED and INPUT_END keep complete-window revalidation PASS\nPrefix: reduced instruction budget and interrupt shadow match Reference PASS\nFixed native cache prefix revalidation PASS\n",
+          "stdout_sha256": "5d7c25e4b3d846e9ca1e074607df7e6dab87607fd8e29d27e9f3e88fdb03e734",
+          "stderr": "native replay total syncs=18\n",
+          "stderr_sha256": "ed03cea2d2e0a94848473761d0acf766835da4f020b8671982519fb5008886b2"
+        },
+        {
+          "name": "review-build-1",
+          "argv": [
+            "aarch64-linux-gnu-gcc",
+            "-DSKR_X64_FIXED_CACHE_2WAY=1",
+            "-Iinclude",
+            "-Isource",
+            "-O2",
+            "-std=c11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wpedantic",
+            "-mcpu=cortex-a57",
+            "-mno-outline-atomics",
+            "-mgeneral-regs-only",
+            "-mstrict-align",
+            "-D_GNU_SOURCE",
+            "-include",
+            "tests/x64_native_fixed_cache_config.h",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-static",
+            "-pthread",
+            "-Wl,--gc-sections",
+            "-Wl,--wrap=skr_machine_ram_span",
+            "tests/x64_native_fixed_cache_prefix.c",
+            "tests/x64_native_fixed_cache_arena.c",
+            "source/usir.c",
+            "source/block_cache.c",
+            "source/x64_lift.c",
+            "source/x64_run.c",
+            "source/machine.c",
+            "source/x64_mmu.c",
+            "source/x64_lapic.c",
+            "source/x64_interrupt.c",
+            "source/x64_syscall.c",
+            "source/x64_cpuid.c",
+            "source/aarch64_emit.c",
+            "source/native_code.c",
+            "-o",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix-r2-1"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate",
+          "exit_code": 0,
+          "elapsed_seconds": 11.754116467,
+          "stdout": "",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr": "",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "review-prefix-1",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix-r2-1"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate",
+          "exit_code": 0,
+          "elapsed_seconds": 0.0541769080000023,
+          "stdout": "Prefix: 2-byte hits, tail independence, A-bit reset, code mutation, PTE remap and NX PASS\nPrefix: warm executable PTE alias revalidates ADD-to-AND A-bit mutation PASS\nPrefix: consumed versus speculative cross-page NX/non-present faults PASS\nPrefix: MEMORY_BOUNDARY, UNSUPPORTED and INPUT_END keep complete-window revalidation PASS\nPrefix: reduced instruction budget and interrupt shadow match Reference PASS\nFixed native cache prefix revalidation PASS\n",
+          "stdout_sha256": "5d7c25e4b3d846e9ca1e074607df7e6dab87607fd8e29d27e9f3e88fdb03e734",
+          "stderr": "native replay total syncs=18\n",
+          "stderr_sha256": "ed03cea2d2e0a94848473761d0acf766835da4f020b8671982519fb5008886b2"
+        },
+        {
+          "name": "review-mutant-build",
+          "argv": [
+            "aarch64-linux-gnu-gcc",
+            "-Iinclude",
+            "-Isource",
+            "-O2",
+            "-std=c11",
+            "-Wall",
+            "-Wextra",
+            "-Werror",
+            "-Wpedantic",
+            "-mcpu=cortex-a57",
+            "-mno-outline-atomics",
+            "-mgeneral-regs-only",
+            "-mstrict-align",
+            "-D_GNU_SOURCE",
+            "-include",
+            "tests/x64_native_fixed_cache_config.h",
+            "-ffreestanding",
+            "-fno-builtin",
+            "-ffunction-sections",
+            "-fdata-sections",
+            "-static",
+            "-pthread",
+            "-Wl,--gc-sections",
+            "-Wl,--wrap=skr_machine_ram_span",
+            "tests/x64_native_fixed_cache_prefix.c",
+            "tests/x64_native_fixed_cache_arena.c",
+            "source/usir.c",
+            "source/block_cache.c",
+            "source/x64_lift.c",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/x64_run_without_ad_prefix_refetch.c",
+            "source/machine.c",
+            "source/x64_mmu.c",
+            "source/x64_lapic.c",
+            "source/x64_interrupt.c",
+            "source/x64_syscall.c",
+            "source/x64_cpuid.c",
+            "source/aarch64_emit.c",
+            "source/native_code.c",
+            "-o",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix-mutant"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate",
+          "exit_code": 0,
+          "elapsed_seconds": 11.703411421000002,
+          "stdout": "",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr": "",
+          "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        {
+          "name": "review-mutant",
+          "argv": [
+            "qemu-aarch64",
+            "-cpu",
+            "cortex-a57",
+            "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate-prefix-mutant",
+            "--warm-alias"
+          ],
+          "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cache-proshka-v1/candidate",
+          "exit_code": -6,
+          "elapsed_seconds": 0.04835376100000133,
+          "stdout": "",
+          "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+          "stderr": "candidate-prefix-mutant: tests/x64_native_fixed_cache_prefix.c:100: run_pair: Assertion `pair->state.rflags == reference_state.rflags' failed.\nqemu: uncaught target signal 6 (Aborted) - core dumped\n",
+          "stderr_sha256": "185eeb5d6d8090ec42ffc1376b0adcde26d5ac2f9f2be4906bf3db1b2b879a5d"
+        }
+      ],
+      "negative_control": "Only in a temporary source copy, skip post-A-bit refetch when prefix_entry is non-null; the warm alias must reject stale execution.",
+      "source_sha256": {
+        "source/x64_run.c": "625203802fd00639166933e2e5c34bd633cef4709793abcc991025770a9f93da",
+        "source/x64_native_fixed_cache.h": "63a0c318e9f4fbce8feb68efb39ff8b5c38d49f41693731181411445d960a9ec",
+        "tests/x64_native_fixed_cache_prefix.c": "5382069410f7ab6fa414fdd41a8aec14426b74df6098d35a2380834489a296f4"
+      },
+      "mutant_sha256": "f623915620a235fcd0f98830eadd07a0c8e9e4b4cdad8133012b641b493ed169",
+      "complete": true
+    }
+  },
+  "drivers": {
+    "run-validation.py": "import hashlib, json, os, pathlib, resource, subprocess, time\n\nroot = pathlib.Path(__file__).resolve().parent\nresource.setrlimit(resource.RLIMIT_CORE, (0, 0))\nreport = {\"scope\": \"AArch64 Linux/QEMU component, no Switch execution\", \"steps\": []}\n\ndef run(name, argv, cwd, timeout=180, env=None, expect=0):\n    begin = time.monotonic()\n    p = subprocess.run(argv, cwd=cwd, env=env, stdout=subprocess.PIPE,\n                       stderr=subprocess.PIPE, timeout=timeout)\n    (root / (name + '.stdout')).write_bytes(p.stdout)\n    (root / (name + '.stderr')).write_bytes(p.stderr)\n    row = dict(name=name, argv=argv, cwd=str(cwd), exit_code=p.returncode,\n               elapsed_seconds=time.monotonic()-begin)\n    report['steps'].append(row)\n    (root / 'validation.json').write_text(json.dumps(report, indent=2)+'\\n')\n    print(name, p.returncode, flush=True)\n    if expect is not None and p.returncode != expect:\n        raise RuntimeError(name + ': ' + p.stderr.decode(errors='replace')[-2500:])\n    return p\n\nrun('compiler', ['aarch64-linux-gnu-gcc','--version'], root)\nrun('qemu', ['qemu-aarch64','--version'], root)\nsources = ['source/' + s + '.c' for s in (\n    'usir','block_cache','x64_lift','x64_run','machine','x64_mmu','x64_lapic',\n    'x64_interrupt','x64_syscall','x64_cpuid','aarch64_emit','native_code')]\nflags = ['-Iinclude','-Isource','-O2','-std=c11','-Wall','-Wextra','-Werror','-Wpedantic',\n    '-mcpu=cortex-a57','-mno-outline-atomics','-mgeneral-regs-only','-mstrict-align',\n    '-D_GNU_SOURCE','-include','tests/x64_native_fixed_cache_config.h','-ffreestanding',\n    '-fno-builtin','-ffunction-sections','-fdata-sections','-static','-pthread',\n    '-Wl,--gc-sections','-Wl,--wrap=skr_machine_ram_span']\nfor variant in ('baseline','candidate'):\n    run(variant+'-build', ['aarch64-linux-gnu-gcc']+flags+[\n        'tests/x64_native_fixed_cache_prefix.c','tests/x64_native_fixed_cache_arena.c']+\n        sources+['-o',str(root/(variant+'-prefix'))], root/variant)\nnegative = run('baseline-negative', ['qemu-aarch64','-cpu','cortex-a57',str(root/'baseline-prefix')], root, expect=None)\nassert negative.returncode != 0 and b'pair.fetched == sizeof load' in negative.stderr\nrun('candidate-prefix', ['qemu-aarch64','-cpu','cortex-a57',str(root/'candidate-prefix')], root)\nfor sample in range(5):\n    for variant in (('baseline','candidate') if sample%2 == 0 else ('candidate','baseline')):\n        run(f'{variant}-benchmark-{sample}', ['qemu-aarch64','-cpu','cortex-a57',\n            str(root/(variant+'-prefix')), '--benchmark'], root, timeout=60)\nfor assoc in ('0','1'):\n    env = dict(os.environ, FIXED_CACHE_ASSOC=assoc)\n    run('candidate-suite-'+assoc, ['sh','tests/check_x64_native_fixed_cache.sh'], root/'candidate', timeout=240, env=env)\nreport['source_sha256'] = {variant: {name:hashlib.sha256((root/variant/name).read_bytes()).hexdigest()\n    for name in ('source/x64_run.c','source/x64_native_fixed_cache.h','tests/x64_native_fixed_cache_prefix.c')}\n    for variant in ('baseline','candidate')}\nreport['complete'] = True\n(root/'validation.json').write_text(json.dumps(report, indent=2)+'\\n')\nprint('COMPLETE', flush=True)\n",
+    "run-review-validation.py": "import hashlib, json, pathlib, resource, subprocess, time\nroot = pathlib.Path(__file__).resolve().parent\nresource.setrlimit(resource.RLIMIT_CORE, (0, 0))\nprimary = json.loads((root/'validation.json').read_text())\nbuild = next(s['argv'] for s in primary['steps'] if s['name']=='candidate-build')\nreport = {'scope':'Independent warm executable PTE alias regression', 'steps':[]}\ndef run(name, argv, expected=0):\n    begin = time.monotonic()\n    p = subprocess.run(argv, cwd=root/'candidate', stdout=subprocess.PIPE,\n        stderr=subprocess.PIPE, timeout=90)\n    (root/(name+'.stdout')).write_bytes(p.stdout)\n    (root/(name+'.stderr')).write_bytes(p.stderr)\n    report['steps'].append(dict(name=name, argv=argv, cwd=str(root/'candidate'),\n        exit_code=p.returncode, elapsed_seconds=time.monotonic()-begin))\n    (root/'review-validation.json').write_text(json.dumps(report,indent=2)+'\\n')\n    print(name,p.returncode,flush=True)\n    if expected is not None and p.returncode!=expected:\n        raise RuntimeError(p.stderr.decode(errors='replace'))\n    return p\nfor assoc in ('0','1'):\n    argv = list(build)\n    argv[-1] = str(root/('candidate-prefix-r2-'+assoc))\n    if assoc=='1': argv.insert(1,'-DSKR_X64_FIXED_CACHE_2WAY=1')\n    run('review-build-'+assoc,argv)\n    run('review-prefix-'+assoc,['qemu-aarch64','-cpu','cortex-a57',argv[-1]])\ntext = (root/'candidate/source/x64_run.c').read_text()\nold = 'if (fetch_paged(space, pc, available, refreshed, &update_fault) != available ||\\n                    memcmp(refreshed, fetched, available) != 0)'\nnew = 'if (!prefix_entry && (fetch_paged(space, pc, available, refreshed, &update_fault) != available ||\\n                    memcmp(refreshed, fetched, available) != 0))'\nassert text.count(old)==1\nmutant = root/'x64_run_without_ad_prefix_refetch.c'\nmutant.write_text(text.replace(old,new))\nargv = [str(mutant) if a=='source/x64_run.c' else a for a in build]\nargv[-1] = str(root/'candidate-prefix-mutant')\nrun('review-mutant-build',argv)\np = run('review-mutant',['qemu-aarch64','-cpu','cortex-a57',argv[-1],'--warm-alias'],None)\nassert p.returncode != 0 and b'run_pair' in p.stderr\nreport['negative_control']='Only in a temporary source copy, skip post-A-bit refetch when prefix_entry is non-null; the warm alias must reject stale execution.'\nreport['source_sha256']={name:hashlib.sha256((root/'candidate'/name).read_bytes()).hexdigest()\n    for name in ('source/x64_run.c','source/x64_native_fixed_cache.h','tests/x64_native_fixed_cache_prefix.c')}\nreport['mutant_sha256']=hashlib.sha256(mutant.read_bytes()).hexdigest()\nreport['complete']=True\n(root/'review-validation.json').write_text(json.dumps(report,indent=2)+'\\n')\n"
+  },
+  "binaries": {
+    "baseline-prefix": {
+      "sha256": "369a1486730f30fbd080b0f31f5fd6524733bfdb56762b910483c57db2d395a5",
+      "bytes": 848368
+    },
+    "candidate-prefix": {
+      "sha256": "2ef9334ff8508c09f99e077b7c767394994f68e38c89a19e90957861c64fde41",
+      "bytes": 848440
+    },
+    "candidate-prefix-r2-0": {
+      "sha256": "fae6f5c9c2e9cecd3ebfba28ccec4e82382982987ae1a6d73b900bc8b9b35c14",
+      "bytes": 848576
+    },
+    "candidate-prefix-r2-1": {
+      "sha256": "9ba345445d6d116302537b18d9c574ef6f19e7c2ff0ff89e3f3465b4a1363c8d",
+      "bytes": 848624
+    },
+    "candidate-prefix-mutant": {
+      "sha256": "9e276c11066cac8d5b44fc32656a7343a5ee30e27daab3dc7641e270428f2d93",
+      "bytes": 848608
+    }
+  }
+}

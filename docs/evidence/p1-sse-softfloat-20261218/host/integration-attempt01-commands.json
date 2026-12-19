@@ -1,0 +1,34 @@
+[
+  {
+    "name": "compiler",
+    "argv": [
+      "cc",
+      "--version"
+    ],
+    "exit_code": 0,
+    "seconds": 0.0018057500001305016,
+    "stdout_sha256": "78fc11ae2c3ff7c235eb18ed90989d18f6cc864fb27027f839368cd0888deebc",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "machine",
+    "argv": [
+      "uname",
+      "-a"
+    ],
+    "exit_code": 0,
+    "seconds": 0.0014323880004667444,
+    "stdout_sha256": "b27eda1a98ed5ff28ee5aa9b1bd2b0207c58319181d2a7badbba20f56d2c26fd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "cpu",
+    "argv": [
+      "lscpu"
+    ],
+    "exit_code": 1,
+    "seconds": 0.0019830270011880202,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "13b388611d74ea1337e92025f71f5af8777ff9daa19fdf196b79f3e6d6d4657c"
+  }
+]

@@ -1,0 +1,1 @@
+Native AMD64 PMINUB: 16384 vector cases (register,memory,REX.W,self-alias), flags/MXCSR unchanged; 2 aligned, 15 alignment #GP, 1 PROT_NONE #PF PASS

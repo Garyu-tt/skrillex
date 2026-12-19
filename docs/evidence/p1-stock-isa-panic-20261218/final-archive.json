@@ -1,0 +1,78 @@
+{
+  "schema": "p1-hosted-final-archive-v1",
+  "run_root": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01",
+  "source_commit": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+  "source_tree": "a3a37993b2203f63f440b75341591e6fed73adf5",
+  "binary_sha256": "189588fae7a70306c105f5ec7202c60f575c502c223721259de92b939c9bab85",
+  "collected_utc": "2026-12-18T16:53:33Z",
+  "source_result_sha256": "46d6396339a25750b74a8d40214cf1152e37bc981bff85db4330eefddc118c1c",
+  "exit_code": -15,
+  "end_utc": "2026-12-18T16:52:34Z",
+  "elapsed_seconds": 3932.57376614213,
+  "source_disk_unchanged": true,
+  "source_disk_final_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "mutable_disk_final": {
+    "bytes": 3221225472,
+    "sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202"
+  },
+  "stop_line": null,
+  "fingerprint_line": null,
+  "full_kde_acceptance": false,
+  "observed_markers": {
+    "kernel_init": {
+      "utc": "2026-12-18T16:50:10Z",
+      "elapsed_seconds": 3788.438703814987,
+      "observed_serial_bytes": 25433
+    }
+  },
+  "capture_artifacts": {
+    "events.jsonl": {
+      "bytes": 189,
+      "sha256": "cf5063682ccadeebcae0e035151a68bc921315a994a80e614396b8839adf0064"
+    }
+  },
+  "bundle_bytes": 30945,
+  "bundle_sha256": "e88a47ed90acab07e1df236f8723679d724308068610d0f93b6a55f465d2fe94",
+  "files": {
+    "run-01/result.json": {
+      "bytes": 5971,
+      "sha256": "46d6396339a25750b74a8d40214cf1152e37bc981bff85db4330eefddc118c1c"
+    },
+    "run-01/observed-kernel_init.json": {
+      "bytes": 110,
+      "sha256": "35f5b9a25b0698e06cfd256c1c996c2f1197ac1ac3eeb0638ba999c58e00a362"
+    },
+    "run-01/progress.json": {
+      "bytes": 285,
+      "sha256": "e7e1ca475d6b6f8dbf5cb09f4904963fc13c650a0f207840751bb9b76385e1c6"
+    },
+    "run-01/runner-identity.json": {
+      "bytes": 175,
+      "sha256": "57db252d5e684cb88a92bb571fd04a58165997158cf624fed2c31fa75994a383"
+    },
+    "run-01/runner.argv.nul": {
+      "bytes": 965,
+      "sha256": "a62d12fa258dd11a9724ab29639cb85c540540d270917b2b92cee1c7e3a1ffa0"
+    },
+    "run-01/runner.log": {
+      "bytes": 51777,
+      "sha256": "65011ae1c9573b7208fb1439b726776e41b5380a138ab51469c47d4b35479f89"
+    },
+    "run-01/runner.maps.initial": {
+      "bytes": 50061,
+      "sha256": "8f9c4af6eccc46d34e2353f59e9fe74b22224f413834e0bacd7f568c3dc87492"
+    },
+    "run-01/serial.log": {
+      "bytes": 28077,
+      "sha256": "52faa8e69c99b159263b807733e75eacee5399ed24679d6d9b921259acc2c478"
+    },
+    "run-01/started.json": {
+      "bytes": 3713,
+      "sha256": "a31aeab6d16226bdd1d814f08e739dfd26ec748adf472e8aaa6993c152cd19af"
+    },
+    "capture/events.jsonl": {
+      "bytes": 189,
+      "sha256": "cf5063682ccadeebcae0e035151a68bc921315a994a80e614396b8839adf0064"
+    }
+  }
+}

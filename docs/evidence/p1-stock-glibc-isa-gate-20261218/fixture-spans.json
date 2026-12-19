@@ -1,0 +1,16 @@
+[
+  {
+    "name": "ubuntu_isa_classifier",
+    "start": 102581,
+    "end": 103722,
+    "bytes": 1141,
+    "sha256": "6e5d9fd83f3b9f08b6f07fb608f83582de9a15b11f714c8e4496210c1abfbd4f"
+  },
+  {
+    "name": "ubuntu_isa_rejection",
+    "start": 140938,
+    "end": 140957,
+    "bytes": 19,
+    "sha256": "2740cc3e317a52fd07019ba39a9ba156b5c1c22ef962f290a535ff0bf60db305"
+  }
+]

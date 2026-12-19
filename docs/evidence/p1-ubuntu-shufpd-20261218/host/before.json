@@ -1,0 +1,9 @@
+{
+  "source_commit": "438e188c",
+  "test": "exact Ubuntu loader auxiliary-vector block first, then SHUFPD register semantics",
+  "exit_code": -6,
+  "seconds": 0.0015084020000131204,
+  "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "stderr_sha256": "0022b99fe3029ef9f0eaa471ad53b63816f35bdb9f06507cb6dc693e6bd528ac",
+  "guest_runtime_attribution": "not established by this isolated instruction control"
+}

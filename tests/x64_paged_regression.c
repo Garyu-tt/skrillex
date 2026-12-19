@@ -7475,14 +7475,23 @@ static void verify_x87_legacy_context(SkrX64RunMode mode) {
         uint8_t before[2][PAGE], expected[2][PAGE];
         memcpy(before, fixture.data, sizeof before);
         memcpy(expected, before, sizeof expected);
-        SkrX87LegacyState decoded = {.control = 0x027f, .status = 0x3000, .tag = 0x5555,
+        SkrX87LegacyState decoded = {.control = 0x027f, .status = 0x3000, .tag = 0x55ff,
             .ip_offset = 0x12345678, .ip_selector_opcode = 0x01230008, .operand_offset = 0x23456789,
             .operand_selector = 0x10};
         for (unsigned r = 0; r < 8; ++r)
             for (unsigned j = 0; j < 10; ++j)
                 decoded.physical_registers[r][j] = (uint8_t)(r*16u+j);
         uint8_t image[SKR_X87_LEGACY_STATE_BYTES];
-        assert(skr_x87_legacy_encode(image, sizeof image, &decoded));
+        /* Architectural FNSAVE reconstructs nonempty tags from the raw
+         * values; it does not serialize inconsistent synthetic zero tags. */
+        SkrX87LegacyState saved = decoded;
+        saved.tag = 0;
+        for (unsigned r = 0; r < 8; ++r) {
+            unsigned tag = ((decoded.tag >> (2u*r)) & 3u) == 3u ? 3u :
+                           skr_fx64_tag(decoded.physical_registers[r]);
+            saved.tag |= (uint16_t)(tag << (2u*r));
+        }
+        assert(skr_x87_legacy_encode(image, sizeof image, &saved));
         for (unsigned j = 0; j < sizeof image; ++j) {
             const unsigned pos = start + j;
             expected[pos / PAGE][pos % PAGE] = image[j];
@@ -7529,7 +7538,7 @@ static void verify_x87_legacy_context(SkrX64RunMode mode) {
                     sizeof restore, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(result.instructions == 1 && result.memory_width == sizeof image);
         assert(state.x87.control == decoded.control && state.x87.status == decoded.status);
-        assert(state.x87.tag == decoded.tag && state.x87.ip_offset == decoded.ip_offset);
+        assert(state.x87.tag == saved.tag && state.x87.ip_offset == decoded.ip_offset);
         assert(state.x87.ip_selector_opcode == decoded.ip_selector_opcode);
         assert(state.x87.operand_offset == decoded.operand_offset && state.x87.operand_selector == decoded.operand_selector);
         assert(!memcmp(state.x87.physical_registers, decoded.physical_registers, sizeof decoded.physical_registers));

@@ -1,5 +1,23 @@
 # B130 takeover continuity — Skrillex
 
+## Current continuation: 18 December 2026
+
+Start with [the recovered P1 checkpoint](docs/P1-CONTINUATION-20261218.md)
+and the linked shared task queue. The current goal is an unchanged x86-64
+Linux distribution reaching KDE on the physical Switch, then guest graphics
+acceleration. The historical `/init` and shell results below are preserved
+milestones, not completion of that goal. Current work is published in
+[PR #1704](https://github.com/Garyu-tt/skrillex/pull/1704).
+
+The new checkpoint supersedes older next-step instructions below without
+invalidating their original evidence or rollback configurations.
+
+The [CET-disabled RDSSPD/Q continuation](docs/cet-disabled-rdssp.md) records
+the confirmed original Ubuntu loader stop, qualified compatibility fix and
+the subsequent full original-guest run. The current process and physical
+runtime identities are in the recovered P1 checkpoint. A narrow instruction
+fix or a presenter preflight is not a completed graphical boot.
+
 ## P0 update: physical Linux shell
 
 The owner now explicitly authorizes the first supported physical Switch Linux

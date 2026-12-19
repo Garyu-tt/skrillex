@@ -1,0 +1,17 @@
+{
+  "pass": true,
+  "commands": 12,
+  "default_objects": [
+    {
+      "file": "x64_run.c",
+      "bytes": 37296,
+      "sha256": "b5a4606354525b8ac5a2e58c966cb88e13f2af47295f5e75c76da906a0720f39"
+    },
+    {
+      "file": "x64_lift.c",
+      "bytes": 69720,
+      "sha256": "020c8b9c39221c44b621a268919a78b4a1f9eb60fac3f90856abf7cac76671b0"
+    }
+  ],
+  "physical_execution": false
+}

@@ -1,0 +1,68 @@
+{
+  "schema": "p1-hosted-final-archive-v1",
+  "run_root": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-expanded-01",
+  "source_commit": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+  "source_tree": "a3a37993b2203f63f440b75341591e6fed73adf5",
+  "binary_sha256": "189588fae7a70306c105f5ec7202c60f575c502c223721259de92b939c9bab85",
+  "collected_utc": "2026-12-18T17:12:02Z",
+  "source_result_sha256": "1c2a5e50035d643c863c92d568c89416da3f96eee49cae80d729b8989fca0869",
+  "exit_code": 3,
+  "end_utc": "2026-12-18T17:09:29Z",
+  "elapsed_seconds": 1714.6913803929929,
+  "source_disk_unchanged": true,
+  "source_disk_final_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "mutable_disk_final": {
+    "bytes": 3221225472,
+    "sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202"
+  },
+  "stop_line": "stop=unsupported guest instruction rip=0000701e590d9c05 retired=1258106569 opcode=66 memory=00007fff6e542000 port=0000 calls=157377",
+  "fingerprint_line": "guest-code-fingerprint version=1 rip=0000701e590d9c05 window=15 length=15 complete=1 sha256=e33abc7b14b9563d7ed23210b836671c9bc572539cf11135bfe479d4e771dadb",
+  "full_kde_acceptance": false,
+  "observed_markers": {},
+  "capture_artifacts": {
+    "events.jsonl": {
+      "bytes": 325,
+      "sha256": "2ecd24385e1aa80e2557143e06b91266e0727d43915e4d55c24b4836effdd3df"
+    }
+  },
+  "bundle_bytes": 23904,
+  "bundle_sha256": "71024f28f2c54fe1bc3029e8610acf5bd2534d08008f9daa1d014a999c6334c3",
+  "files": {
+    "run-01/result.json": {
+      "bytes": 8473,
+      "sha256": "1c2a5e50035d643c863c92d568c89416da3f96eee49cae80d729b8989fca0869"
+    },
+    "run-01/progress.json": {
+      "bytes": 137,
+      "sha256": "5265aa3bf9172323950fc630d7705fdcfad8e181aa1e83ea1f42fad27327505f"
+    },
+    "run-01/runner-identity.json": {
+      "bytes": 178,
+      "sha256": "876299b39b9deeb00aff8b82e68f24bbbe7c22c9c41f18974a724729b33f5589"
+    },
+    "run-01/runner.argv.nul": {
+      "bytes": 978,
+      "sha256": "9bf6c05e192546aea863a7576e9bea997cf8b604fca7fc8a39df73274f145b21"
+    },
+    "run-01/runner.log": {
+      "bytes": 25164,
+      "sha256": "3e44d4cc2a097f47e038ef91fcefb62b3cc0752bc08fc35d8eb4e32f000cbf38"
+    },
+    "run-01/runner.maps.initial": {
+      "bytes": 50170,
+      "sha256": "0bb5b59c8f1353044335ed3302d0e6fd90950494f8ee49213799ba213dc7864e"
+    },
+    "run-01/serial.log": {
+      "bytes": 18877,
+      "sha256": "1769bf52be2a74a03dafec4daab096f78d705914dc68ef6f970cf416e401d58e"
+    },
+    "run-01/started.json": {
+      "bytes": 6523,
+      "sha256": "1dff09fe65f2ebd775462d0513830a82a9b78a5409ec4a608f539120c2e15e69"
+    },
+    "capture/events.jsonl": {
+      "bytes": 325,
+      "sha256": "2ecd24385e1aa80e2557143e06b91266e0727d43915e4d55c24b4836effdd3df"
+    }
+  }
+}

@@ -1,0 +1,61 @@
+{
+  "schema": "p1-stock-graphics-unit-probes-v1",
+  "queries": [
+    {
+      "query": "cat /usr/lib/systemd/user/plasma-core.target",
+      "exit_code": 0,
+      "stdout": "unit-probes/00.stdout",
+      "stdout_sha256": "8b1d2fb665bc1cab0a2f26529dc0b365a1d39e292b92ba3fc1e9ac0284bb4a8e",
+      "stderr": "unit-probes/00.stderr",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    {
+      "query": "cat /usr/lib/systemd/user/plasma-kcminit.service",
+      "exit_code": 0,
+      "stdout": "unit-probes/01.stdout",
+      "stdout_sha256": "dae7fb8e6ff9d47fba0b150a151486bbc9d7332c5130161e9750f2cc470b4b77",
+      "stderr": "unit-probes/01.stderr",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    {
+      "query": "ls -p /etc/systemd/user/plasma-core.target.wants",
+      "exit_code": 0,
+      "stdout": "unit-probes/02.stdout",
+      "stdout_sha256": "96a4de7dfffabb1dae6b018c742df78a57dd49afa738a8a8dac23c5bfa3d1834",
+      "stderr": "unit-probes/02.stderr",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    {
+      "query": "ls -p /usr/lib/systemd/user/plasma-core.target.wants",
+      "exit_code": 0,
+      "stdout": "unit-probes/03.stdout",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr": "unit-probes/03.stderr",
+      "stderr_sha256": "04fc4538ae73767cd1fdb6d71dd268977f4dee798ebe4375739191a0a1e6f126"
+    },
+    {
+      "query": "cat /usr/lib/systemd/user/plasma-workspace.service",
+      "exit_code": 0,
+      "stdout": "unit-probes/04.stdout",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr": "unit-probes/04.stderr",
+      "stderr_sha256": "4307c297ec13a5664de23785f68b0f36b3412bc4d9a2a468df09d230e0a188d0"
+    },
+    {
+      "query": "cat /usr/share/dbus-1/services/org.kde.KWinWrapper.service",
+      "exit_code": 0,
+      "stdout": "unit-probes/05.stdout",
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr": "unit-probes/05.stderr",
+      "stderr_sha256": "820e7cbe2874678a6ccecfcdbe4c7f834e09277cd53d3be5d72d2a3f84569629"
+    }
+  ],
+  "source_identity": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  }
+}

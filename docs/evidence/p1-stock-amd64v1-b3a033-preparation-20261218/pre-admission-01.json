@@ -1,0 +1,10 @@
+{
+  "utc": "2026-12-18T21:16:59Z",
+  "cli_usage_exit": 2,
+  "mem_available_bytes": 3315703808,
+  "required_mem_available_bytes": 4294967296,
+  "disk_available_bytes": 30419693568,
+  "required_disk_available_bytes": 3221225472,
+  "admission_satisfied": false,
+  "whole_guest_started": false
+}

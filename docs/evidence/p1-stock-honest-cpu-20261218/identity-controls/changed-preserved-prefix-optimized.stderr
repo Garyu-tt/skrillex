@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/tmp/honest-identity-negative-bs1tx0w0/changed-preserved-prefix/verify.py", line 129, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/honest-identity-negative-bs1tx0w0/changed-preserved-prefix/verify.py", line 100, in verify
+    need(final.startswith(prefix), 'preserved stop prefix mismatch: '+stream)
+  File "/tmp/honest-identity-negative-bs1tx0w0/changed-preserved-prefix/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: preserved stop prefix mismatch: serial

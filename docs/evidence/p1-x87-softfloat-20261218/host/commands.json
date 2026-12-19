@@ -1,0 +1,248 @@
+[
+  {
+    "name": "platform",
+    "argv": [
+      "uname",
+      "-a"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.0016181770006369334,
+    "stdout_sha256": "b27eda1a98ed5ff28ee5aa9b1bd2b0207c58319181d2a7badbba20f56d2c26fd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "gcc",
+    "argv": [
+      "gcc",
+      "--version"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.0037192020026850514,
+    "stdout_sha256": "4dc9a4e32fd9e06d42fb307688c59d6d889f0ff90ce034cbefed21b0d451fd81",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "gxx",
+    "argv": [
+      "g++",
+      "--version"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.002254925999295665,
+    "stdout_sha256": "5f6798e87440f1e8b88bf6822c33bebe434f83374640a7f8ba967902ee1ea098",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "vendor-python-O",
+    "argv": [
+      "/opt/codex/runtimes/codex-primary-runtime/dependencies/python/bin/python3",
+      "-O",
+      "tools/verify_x87_softfloat_vendor.py"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.2647032400018361,
+    "stdout_sha256": "4241de2b723a7efce7586c0fe19ed432581b3e86f354f4bc6274096b573daf7f",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "native-oracle",
+    "argv": [
+      "make",
+      "-j4",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-native",
+      "check-x87-softfloat-oracle"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 1.6999476459968719,
+    "stdout_sha256": "55acc4c35c873222a9d221317490dfc54382d24d0fa1b788225a0aa9589dbc11",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "old-foundation-oracle",
+    "argv": [
+      "make",
+      "-j4",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-native",
+      "check-x86-softfloat-oracle"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.31509494000056293,
+    "stdout_sha256": "03d0894067c5127f5106e713c7972cb79012bf178fe1acbc436129f99f82e17a",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "native-vectors",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-native/x87-softfloat",
+      "--vectors"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.0016898959984246176,
+    "stdout_sha256": "557e8b1ec29afa98b32dc2a41591917243de0b6d758a3113c94b0c41334e611f",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "wrong-corpus",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-native/x87-softfloat",
+      "--expect=0000000000000000000000000000000000000000000000000000000000000000"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 1,
+    "expected_exit": 1,
+    "elapsed_seconds": 0.31491525700039347,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "176365bdb1e1c7db713e3fe4dbeab6deee76236cb02aca5cd3aa126641da829a"
+  },
+  {
+    "name": "sanitized-oracle",
+    "argv": [
+      "make",
+      "-j4",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-sanitized",
+      "CFLAGS=-std=c11 -O2 -fsanitize=address,undefined -fno-sanitize-recover=all",
+      "CXXFLAGS=-O2 -fsanitize=address,undefined -fno-sanitize-recover=all",
+      "LDFLAGS=-fsanitize=address,undefined",
+      "check-x87-softfloat-oracle"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {
+      "ASAN_OPTIONS": "detect_leaks=0"
+    },
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 3.203667134999705,
+    "stdout_sha256": "616c95dd84f3709ffbf6dedc9bd98978ff91d8a5bdafed6b4134ba804b8a3fc2",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "archive-members",
+    "argv": [
+      "ar",
+      "t",
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-native/libskrillex-x87-softfloat.a"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.0037936640001134947,
+    "stdout_sha256": "f826ea7987fa2c15592eec303f07b748b0c8c7040a0c04323e3fbec045b0fadd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "closure-link",
+    "argv": [
+      "ld",
+      "-r",
+      "--whole-archive",
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-native/libskrillex-x87-softfloat.a",
+      "--no-whole-archive",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-native/closure.o"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.00794142499944428,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "closure-undefined",
+    "argv": [
+      "nm",
+      "-u",
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-native/closure.o"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.0037133730002096854,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "closure-symbols",
+    "argv": [
+      "readelf",
+      "-Ws",
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-native/closure.o"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.0036562210007105023,
+    "stdout_sha256": "d97c02287da17fe2376ff546cd2ef6e195abc5b9c453dc0181d42e5c38068bcb",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "closure-sections",
+    "argv": [
+      "readelf",
+      "-SW",
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-native/closure.o"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.0016592790016147774,
+    "stdout_sha256": "3ae1c70d956c4ae3ae020ae43243cb30e05c845884992b231b9cf7c8b9d4f7f9",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "closure-size",
+    "argv": [
+      "size",
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-native/closure.o"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.0015161130031629,
+    "stdout_sha256": "40eff0deabce0cd092b47243cb473fad9282871ac31291443cceffacb3248510",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "closure-disassembly",
+    "argv": [
+      "objdump",
+      "-drwC",
+      "/workspace/scratch/2c4a84bc3181/x87-softfloat-validation/host-01/build-native/closure.o"
+    ],
+    "cwd": "/workspace/scratch/2c4a84bc3181/skrillex-x87-softfloat",
+    "environment": {},
+    "exit_code": 0,
+    "expected_exit": 0,
+    "elapsed_seconds": 0.0166532900002494,
+    "stdout_sha256": "b7ee1f2c5aa6f763aa1227588841cea48b5cb29284ce691dfeaa46969fcb54ac",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

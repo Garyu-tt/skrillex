@@ -1,0 +1,22 @@
+{
+  "base": "202587a4f64d4877f4130fce7e9eeb57e80f3e6d",
+  "commands": [
+    "make build/x64-rep-benchmark build/x64-stos-page build/x64-system-stack",
+    "build/x64-rep-benchmark",
+    "build/x64-stos-page",
+    "build/x64-system-stack",
+    "make BUILD_DIR=build-rep-ubsan CFLAGS=\"-O1 -g -fsanitize=undefined -fno-sanitize-recover=all\" LDFLAGS=\"-fsanitize=undefined\" build-rep-ubsan/x64-stos-page",
+    "build-rep-ubsan/x64-stos-page"
+  ],
+  "before_control": "202587a worktree with identical final test source and standalone x64_rep.mk; no production edits",
+  "calibration": "First sample >=25ms by doubling rounds, then 3 samples; shared host; cache-resident 4KiB working set. No target measurement.",
+  "architectural_digest": "26da12a66b80d914",
+  "sha256": {
+    "source/x64_run.c": "a399131c7dfefc960a0c7a013117e75cb88db03cbd90e2bde291d47a6b4f8170",
+    "source/x64_mmu.c": "a4de9928f8d27ed14d5ebc607eb8567f666e3b51adf19fc707f02cc5d0366727",
+    "source/x64_mmu_internal.h": "e1ed9a9bb18630aa05dbb3c773efbde0670770a7bc39567246cc0d766f486f76",
+    "tests/x64_rep_benchmark.c": "d4220f1016329e4273532b5ca1c53e5fe32b13a93baa40cc3d49fafba27606d3",
+    "tests/x64_stos_page_regression.c": "07bfcbb666d04a7bad6118027b17503ed1870bda009a6014d5c78be90e61ec27",
+    "tools/build/x64_rep.mk": "5bea0e4df60b775d60576550f8aedc1e633e86b428130bf8cbf9327584ff40e3"
+  }
+}

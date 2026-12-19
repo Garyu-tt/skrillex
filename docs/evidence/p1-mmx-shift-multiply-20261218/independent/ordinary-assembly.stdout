@@ -1,0 +1,183 @@
+
+/workspace/scratch/2c4a84bc3181/mmx-shift-independent-review-01/build/x64-mmx-shift-multiply:     file format elf64-x86-64
+
+
+Disassembly of section .init:
+
+Disassembly of section .plt:
+
+Disassembly of section .plt.got:
+
+Disassembly of section .text:
+
+000000000001d640 <hardware>:
+   1d640:	48 81 ec 28 04 00 00 	sub    $0x428,%rsp
+   1d647:	81 ef d1 00 00 00    	sub    $0xd1,%edi
+   1d64d:	48 89 74 24 08       	mov    %rsi,0x8(%rsp)
+   1d652:	48 89 14 24          	mov    %rdx,(%rsp)
+   1d656:	48 c7 44 24 18 00 00 00 00 	movq   $0x0,0x18(%rsp)
+   1d65f:	83 ff 24             	cmp    $0x24,%edi
+   1d662:	0f 87 31 4c fe ff    	ja     2299 <hardware.cold+0x1f>
+   1d668:	48 8d 15 f1 d2 05 00 	lea    0x5d2f1(%rip),%rdx        # 7a960 <_IO_stdin_used+0x9960>
+   1d66f:	48 63 04 ba          	movslq (%rdx,%rdi,4),%rax
+   1d673:	48 01 d0             	add    %rdx,%rax
+   1d676:	ff e0                	jmp    *%rax
+   1d678:	0f 1f 84 00 00 00 00 00 	nopl   0x0(%rax,%rax,1)
+   1d680:	9c                   	pushf
+   1d681:	5a                   	pop    %rdx
+   1d682:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   1d688:	0f 6f 44 24 08       	movq   0x8(%rsp),%mm0
+   1d68d:	0f 6f 0c 24          	movq   (%rsp),%mm1
+   1d691:	0f f5 c1             	pmaddwd %mm1,%mm0
+   1d694:	0f 7f 44 24 18       	movq   %mm0,0x18(%rsp)
+   1d699:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   1d6a2:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   1d6a8:	9c                   	pushf
+   1d6a9:	58                   	pop    %rax
+   1d6aa:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+   1d6b0:	48 39 c2             	cmp    %rax,%rdx
+   1d6b3:	0f 85 c1 4b fe ff    	jne    227a <hardware.cold>
+   1d6b9:	80 bc 24 24 02 00 00 ff 	cmpb   $0xff,0x224(%rsp)
+   1d6c1:	0f 85 b3 4b fe ff    	jne    227a <hardware.cold>
+   1d6c7:	f6 84 24 23 02 00 00 38 	testb  $0x38,0x223(%rsp)
+   1d6cf:	0f 85 a5 4b fe ff    	jne    227a <hardware.cold>
+   1d6d5:	0f b6 84 24 48 02 00 00 	movzbl 0x248(%rsp),%eax
+   1d6dd:	22 84 24 49 02 00 00 	and    0x249(%rsp),%al
+   1d6e4:	3c ff                	cmp    $0xff,%al
+   1d6e6:	0f 85 cc 4b fe ff    	jne    22b8 <hardware.cold+0x3e>
+   1d6ec:	48 8b 44 24 18       	mov    0x18(%rsp),%rax
+   1d6f1:	48 83 05 df ba 06 00 01 	addq   $0x1,0x6badf(%rip)        # 891d8 <native_cases>
+   1d6f9:	48 81 c4 28 04 00 00 	add    $0x428,%rsp
+   1d700:	c3                   	ret
+   1d701:	0f 1f 80 00 00 00 00 	nopl   0x0(%rax)
+   1d708:	9c                   	pushf
+   1d709:	5a                   	pop    %rdx
+   1d70a:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   1d710:	0f 6f 44 24 08       	movq   0x8(%rsp),%mm0
+   1d715:	0f 6f 0c 24          	movq   (%rsp),%mm1
+   1d719:	0f d1 c1             	psrlw  %mm1,%mm0
+   1d71c:	0f 7f 44 24 18       	movq   %mm0,0x18(%rsp)
+   1d721:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   1d72a:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   1d730:	9c                   	pushf
+   1d731:	58                   	pop    %rax
+   1d732:	e9 79 ff ff ff       	jmp    1d6b0 <hardware+0x70>
+   1d737:	66 0f 1f 84 00 00 00 00 00 	nopw   0x0(%rax,%rax,1)
+   1d740:	9c                   	pushf
+   1d741:	5a                   	pop    %rdx
+   1d742:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   1d748:	0f 6f 44 24 08       	movq   0x8(%rsp),%mm0
+   1d74d:	0f 6f 0c 24          	movq   (%rsp),%mm1
+   1d751:	0f d2 c1             	psrld  %mm1,%mm0
+   1d754:	0f 7f 44 24 18       	movq   %mm0,0x18(%rsp)
+   1d759:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   1d762:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   1d768:	9c                   	pushf
+   1d769:	58                   	pop    %rax
+   1d76a:	e9 41 ff ff ff       	jmp    1d6b0 <hardware+0x70>
+   1d76f:	90                   	nop
+   1d770:	9c                   	pushf
+   1d771:	5a                   	pop    %rdx
+   1d772:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   1d778:	0f 6f 44 24 08       	movq   0x8(%rsp),%mm0
+   1d77d:	0f 6f 0c 24          	movq   (%rsp),%mm1
+   1d781:	0f d3 c1             	psrlq  %mm1,%mm0
+   1d784:	0f 7f 44 24 18       	movq   %mm0,0x18(%rsp)
+   1d789:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   1d792:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   1d798:	9c                   	pushf
+   1d799:	58                   	pop    %rax
+   1d79a:	e9 11 ff ff ff       	jmp    1d6b0 <hardware+0x70>
+   1d79f:	90                   	nop
+   1d7a0:	9c                   	pushf
+   1d7a1:	5a                   	pop    %rdx
+   1d7a2:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   1d7a8:	0f 6f 44 24 08       	movq   0x8(%rsp),%mm0
+   1d7ad:	0f 6f 0c 24          	movq   (%rsp),%mm1
+   1d7b1:	0f d5 c1             	pmullw %mm1,%mm0
+   1d7b4:	0f 7f 44 24 18       	movq   %mm0,0x18(%rsp)
+   1d7b9:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   1d7c2:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   1d7c8:	9c                   	pushf
+   1d7c9:	58                   	pop    %rax
+   1d7ca:	e9 e1 fe ff ff       	jmp    1d6b0 <hardware+0x70>
+   1d7cf:	90                   	nop
+   1d7d0:	9c                   	pushf
+   1d7d1:	5a                   	pop    %rdx
+   1d7d2:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   1d7d8:	0f 6f 44 24 08       	movq   0x8(%rsp),%mm0
+   1d7dd:	0f 6f 0c 24          	movq   (%rsp),%mm1
+   1d7e1:	0f e1 c1             	psraw  %mm1,%mm0
+   1d7e4:	0f 7f 44 24 18       	movq   %mm0,0x18(%rsp)
+   1d7e9:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   1d7f2:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   1d7f8:	9c                   	pushf
+   1d7f9:	58                   	pop    %rax
+   1d7fa:	e9 b1 fe ff ff       	jmp    1d6b0 <hardware+0x70>
+   1d7ff:	90                   	nop
+   1d800:	9c                   	pushf
+   1d801:	5a                   	pop    %rdx
+   1d802:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   1d808:	0f 6f 44 24 08       	movq   0x8(%rsp),%mm0
+   1d80d:	0f 6f 0c 24          	movq   (%rsp),%mm1
+   1d811:	0f e2 c1             	psrad  %mm1,%mm0
+   1d814:	0f 7f 44 24 18       	movq   %mm0,0x18(%rsp)
+   1d819:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   1d822:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   1d828:	9c                   	pushf
+   1d829:	58                   	pop    %rax
+   1d82a:	e9 81 fe ff ff       	jmp    1d6b0 <hardware+0x70>
+   1d82f:	90                   	nop
+   1d830:	9c                   	pushf
+   1d831:	5a                   	pop    %rdx
+   1d832:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   1d838:	0f 6f 44 24 08       	movq   0x8(%rsp),%mm0
+   1d83d:	0f 6f 0c 24          	movq   (%rsp),%mm1
+   1d841:	0f e5 c1             	pmulhw %mm1,%mm0
+   1d844:	0f 7f 44 24 18       	movq   %mm0,0x18(%rsp)
+   1d849:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   1d852:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   1d858:	9c                   	pushf
+   1d859:	58                   	pop    %rax
+   1d85a:	e9 51 fe ff ff       	jmp    1d6b0 <hardware+0x70>
+   1d85f:	90                   	nop
+   1d860:	9c                   	pushf
+   1d861:	5a                   	pop    %rdx
+   1d862:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   1d868:	0f 6f 44 24 08       	movq   0x8(%rsp),%mm0
+   1d86d:	0f 6f 0c 24          	movq   (%rsp),%mm1
+   1d871:	0f f1 c1             	psllw  %mm1,%mm0
+   1d874:	0f 7f 44 24 18       	movq   %mm0,0x18(%rsp)
+   1d879:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   1d882:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   1d888:	9c                   	pushf
+   1d889:	58                   	pop    %rax
+   1d88a:	e9 21 fe ff ff       	jmp    1d6b0 <hardware+0x70>
+   1d88f:	90                   	nop
+   1d890:	9c                   	pushf
+   1d891:	5a                   	pop    %rdx
+   1d892:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   1d898:	0f 6f 44 24 08       	movq   0x8(%rsp),%mm0
+   1d89d:	0f 6f 0c 24          	movq   (%rsp),%mm1
+   1d8a1:	0f f2 c1             	pslld  %mm1,%mm0
+   1d8a4:	0f 7f 44 24 18       	movq   %mm0,0x18(%rsp)
+   1d8a9:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   1d8b2:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   1d8b8:	9c                   	pushf
+   1d8b9:	58                   	pop    %rax
+   1d8ba:	e9 f1 fd ff ff       	jmp    1d6b0 <hardware+0x70>
+   1d8bf:	90                   	nop
+   1d8c0:	9c                   	pushf
+   1d8c1:	5a                   	pop    %rdx
+   1d8c2:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   1d8c8:	0f 6f 44 24 08       	movq   0x8(%rsp),%mm0
+   1d8cd:	0f 6f 0c 24          	movq   (%rsp),%mm1
+   1d8d1:	0f f3 c1             	psllq  %mm1,%mm0
+   1d8d4:	0f 7f 44 24 18       	movq   %mm0,0x18(%rsp)
+   1d8d9:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   1d8e2:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   1d8e8:	9c                   	pushf
+   1d8e9:	58                   	pop    %rax
+   1d8ea:	e9 c1 fd ff ff       	jmp    1d6b0 <hardware+0x70>
+
+Disassembly of section .fini:

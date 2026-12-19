@@ -1,0 +1,11 @@
+{
+  "ld_sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+  "file_offset_start": "0x1e292",
+  "file_offset_end": "0x1e352",
+  "block_bytes": 192,
+  "block_sha256": "187c2058add1d7bbcac3cd226b4516803e9d6004c9c40ced9b315e0242c49a20",
+  "instruction_count": 29,
+  "shufpd_offset": "0x1e2d0",
+  "instruction_bytes": "660fc6ca01",
+  "state": "synthetic stack/auxv payloads; original instruction bytes"
+}

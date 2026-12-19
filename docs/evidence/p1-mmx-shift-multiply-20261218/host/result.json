@@ -1,0 +1,33 @@
+{
+  "schema": "mmx-shift-host-v1",
+  "pass": true,
+  "candidate_commit": "9a09d1d8d16ff7a30b3bb8964fd94b97899795e4",
+  "final_source": "../source-freeze.json",
+  "commands": "commands.json",
+  "final_profiles": [
+    "expanded-matrix",
+    "combined-matrix",
+    "combined-default"
+  ],
+  "sanitizer": "sanitize-run",
+  "sanitizer_environment": {
+    "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+    "UBSAN_OPTIONS": "halt_on_error=1"
+  },
+  "related": [
+    "related-sse",
+    "related-masked-sse",
+    "related-alu",
+    "related-compare"
+  ],
+  "historical_failures": [
+    {
+      "name": "initial-build",
+      "phase": "development before source freeze",
+      "reason": "unused static SHA-256 helper triggered -Werror",
+      "resolution": "Add an empty digest self-check used by both enabled and default test profiles; subsequent builds pass.",
+      "not_final_source": true
+    }
+  ],
+  "physical_execution": false
+}

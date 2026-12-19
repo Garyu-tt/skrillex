@@ -1,0 +1,36 @@
+[
+  {
+    "name": "initial-build",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/mmx-compare-validation/initial",
+      "/workspace/scratch/2c4a84bc3181/mmx-compare-validation/initial/x64-mmx-compare-pack",
+      "/workspace/scratch/2c4a84bc3181/mmx-compare-validation/initial/x64-mmx-compare-pack-default"
+    ],
+    "returncode": 0,
+    "seconds": 7.562961170000563,
+    "stdout_sha256": "684fe9efae76ccee047fd3e78900931bb78b5b415a6115f96018f4aad382deef",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "initial-x64-mmx-compare-pack",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-compare-validation/initial/x64-mmx-compare-pack"
+    ],
+    "returncode": 0,
+    "seconds": 0.1426866780002456,
+    "stdout_sha256": "243ab8d19bd526f1d2956dc2a757010de7f401806f9a93e54660f1457b6c5e82",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "initial-x64-mmx-compare-pack-default",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-compare-validation/initial/x64-mmx-compare-pack-default"
+    ],
+    "returncode": 0,
+    "seconds": 0.0017274029996769968,
+    "stdout_sha256": "834691ae8bff783373723e13fa7de57da125a55307c9a09f6d3937beb1a94a43",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

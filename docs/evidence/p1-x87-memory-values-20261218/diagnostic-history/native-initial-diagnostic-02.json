@@ -1,0 +1,10 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\n  \"code\": 0,\n  \"stdout\": \"[{\\\"argv\\\": [\\\"cc\\\", \\\"-O2\\\", \\\"-Wall\\\", \\\"-Wextra\\\", \\\"-Werror\\\", \\\"-Wpedantic\\\", \\\"-UNDEBUG\\\", \\\"/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-diagnostic-02/probe.c\\\", \\\"-o\\\", \\\"/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-diagnostic-02/probe\\\"], \\\"code\\\": 0, \\\"stdout\\\": \\\"\\\", \\\"stderr\\\": \\\"\\\"}, {\\\"argv\\\": [\\\"python3\\\", \\\"-c\\\", \\\"import resource,os;resource.setrlimit(resource.RLIMIT_CORE,(0,0));os.execv('/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-diagnostic-02/probe',['/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-diagnostic-02/probe'])\\\"], \\\"code\\\": 6, \\\"stdout\\\": \\\"native x87 oracle vendor=GenuineIntel signature=000806c1 cpuid7_ebx=f1bf27ab FDP_EXCPTN_ONLY=0 ZERO_FCS_FDS=1\\\\n\\\", \\\"stderr\\\": \\\"MEMORY width=10 store=1 full=0 unmasked=1 pending=0 signal=0 trap=0 error=0 CW=037e SW=4700 outputSW=c5c1\\\\nprobe: /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-memory-proshka-20261218-v1/native-diagnostic-02/probe.c:73: memory_fault: Assertion `caught && trap == (pending ? 16 : 14)' failed.\\\\n\\\"}]\\r\\n\",\n  \"stderr\": \"\"\n}"
+    }
+  ],
+  "structuredContent": null,
+  "isError": false
+}

@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/tmp/mmx-shift-evidence-negative-rbqe59cx/docs/evidence/p1-mmx-shift-multiply-20261218/verify.py", line 286, in <module>
+    main()
+  File "/tmp/mmx-shift-evidence-negative-rbqe59cx/docs/evidence/p1-mmx-shift-multiply-20261218/verify.py", line 135, in main
+    require(path.is_file() and not path.is_symlink() and sha(path) == digest,
+  File "/tmp/mmx-shift-evidence-negative-rbqe59cx/docs/evidence/p1-mmx-shift-multiply-20261218/verify.py", line 25, in require
+    raise ValueError("MMX shift/multiply evidence: " + message)
+ValueError: MMX shift/multiply evidence: current source: source/x64_mmx_alu.h

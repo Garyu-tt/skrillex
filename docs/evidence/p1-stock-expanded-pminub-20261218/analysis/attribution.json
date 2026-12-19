@@ -1,0 +1,162 @@
+{
+  "schema": "p1-expanded-stock-pminub-attribution-v1",
+  "source_commit": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+  "source_tree": "a3a37993b2203f63f440b75341591e6fed73adf5",
+  "binary_sha256": "189588fae7a70306c105f5ec7202c60f575c502c223721259de92b939c9bab85",
+  "original_result_sha256": "46d6396339a25750b74a8d40214cf1152e37bc981bff85db4330eefddc118c1c",
+  "expanded_result_sha256": "1c2a5e50035d643c863c92d568c89416da3f96eee49cae80d729b8989fca0869",
+  "original_plan_sha256": "172c7560aa9a2da4bd86dc4f5e5bf6bb56e5ca13e55baac0273059d57d29c934",
+  "expanded_plan_sha256": "ed369fbe699e61a3622130560ca3afe0b68cffe63ec4146d13f4ff7d878fc007",
+  "original_termination": "guest fatal PID1 ISA-level error; later externally terminated with identity-checked supervisor SIGTERM",
+  "expanded_termination": "natural unsupported guest instruction, exit3",
+  "expanded_stop": {
+    "utc": "2026-12-18T17:09:29Z",
+    "rip": "0x0000701e590d9c05",
+    "retired": 1258106569,
+    "calls": 157377,
+    "opcode": "66",
+    "reported_memory_address": "0x00007fff6e542000",
+    "memory_address_caveat": "Not attributed to PMINUB: frozen28-byte block independently reproduces the stale address of preceding MOVDQA before PMINUB is decoded."
+  },
+  "fingerprint": {
+    "length": 15,
+    "complete": true,
+    "sha256": "e33abc7b14b9563d7ed23210b836671c9bc572539cf11135bfe479d4e771dadb",
+    "window_hex": "660fda4050660fda4060660fda4070",
+    "scope": "45 original initrd executable ELF; 2203 complete PF_X windows with virtual page offset0xc05",
+    "unique_match": "usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+    "elf_sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+    "file_offset": "0x28c05",
+    "virtual_address": "0x28c05",
+    "inferred_load_bias": "0x0000701e590b1000",
+    "instruction": "PMINUB xmm0,m128 [rax+0x50]",
+    "opcode_bytes": "660fda4050"
+  },
+  "original_stock_block": {
+    "offset": "0x28c00",
+    "bytes": 28,
+    "sha256": "6d0e8db094323f382e346deee5aca207c016e5298f82889ce1909e84379343ea",
+    "instructions": 6
+  },
+  "kernel": {
+    "bytes": 15128968,
+    "sha256": "fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be"
+  },
+  "rootfs": {
+    "bytes": 3221225472,
+    "sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+    "source_unchanged": true,
+    "mutable_final": {
+      "bytes": 3221225472,
+      "sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202"
+    }
+  },
+  "initrd_preparation": {
+    "schema": "p1-stock-initramfs-expansion-v1",
+    "input_bytes": 19657493,
+    "input_sha256": "6877e6f862d7812c061b192add26ac849f6bd8ed00d15eececda9ba590d35863",
+    "output_bytes": 38792704,
+    "output_sha256": "fa8616079b7f71ac7bbe011c8a169395a29a215497d177f749bb4de404a05874",
+    "max_output_bytes": 134217728,
+    "zlib_runtime": "1.3.1",
+    "gzip_members": 1,
+    "inserted_inter_archive_zero_bytes": 0,
+    "cpio_archives": [
+      {
+        "bytes": 11561688,
+        "sha256": "24d915add059921e30adda2dc02b19e6e70ba4191cce352624a47a7da584dd5b",
+        "entries_including_trailer": 261
+      },
+      {
+        "bytes": 27230308,
+        "sha256": "42190090694fb8d816e596f17f462692f4f13f820630b318038dad915f2fb46f",
+        "entries_including_trailer": 267
+      }
+    ],
+    "archive_sequence_sha256": "d4a2dac8841a31c0d9a211b9e9d9dcff9968724cae249238ec4083788a47927b",
+    "members": [
+      {
+        "kind": "cpio",
+        "source_offset": 0,
+        "source_bytes": 11561688,
+        "output_offset": 0,
+        "output_bytes": 11561688
+      },
+      {
+        "kind": "gzip",
+        "source_offset": 11561984,
+        "source_bytes": 8095509,
+        "source_sha256": "9dbc3b58ea5d54acde964bf2c6281210c9c230cace0496fc7c3bcd68c288905f",
+        "output_offset": 11561984,
+        "output_bytes": 27230720,
+        "decoded_sha256": "043ec66b08d33ee9db3117829e119e5d1677da52b764b2ea3688775f4dd3baf2",
+        "archives": 1
+      }
+    ],
+    "all_cpio_archive_bytes_and_order_preserved": true,
+    "guest_files_extracted_or_repacked": false,
+    "physical_execution": false,
+    "requires_new_memory_admission": true,
+    "source_path": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/initrd.img-6.8.0-151-generic",
+    "source_identity": {
+      "st_dev": 2048,
+      "st_ino": 10297456,
+      "st_mode": 33152,
+      "st_size": 19657493,
+      "st_mtime_ns": 1797582485058908373,
+      "st_ctime_ns": 1797582485726907900
+    },
+    "source_unchanged_two_hash_passes": true,
+    "output_filename": "initrd.expanded.cpio",
+    "saved_output_verified": true
+  },
+  "argv_differences": [
+    {
+      "index": 6,
+      "original": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/runtime/bin/ld16-reference-software-capture",
+      "expanded": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-expanded-01/runtime/bin/ld16-reference-software-capture"
+    },
+    {
+      "index": 8,
+      "original": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/initrd.img-6.8.0-151-generic",
+      "expanded": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-expanded-01/inputs/initrd.expanded.cpio"
+    },
+    {
+      "index": 21,
+      "original": "--gpu-output=software-rgba:1280x720:120:/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/capture",
+      "expanded": "--gpu-output=software-rgba:1280x720:120:/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-expanded-01/capture"
+    },
+    {
+      "index": 24,
+      "original": "--disk-rw=/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/inputs/ubuntu-desktop.ext4",
+      "expanded": "--disk-rw=/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-expanded-01/inputs/ubuntu-desktop.ext4"
+    }
+  ],
+  "environment_differences": [
+    {
+      "key": "LD_LIBRARY_PATH",
+      "original": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/runtime/lib:/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/lib:/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu",
+      "expanded": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-expanded-01/runtime/lib:/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/lib:/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu"
+    }
+  ],
+  "limits": {
+    "seconds": 7200,
+    "instructions": 8000000000,
+    "max_calls": 1100000,
+    "ram_mib": 1536,
+    "as_bytes": 6442450944,
+    "core_bytes": 0,
+    "nice": 10
+  },
+  "host_random_seed": {
+    "value_disclosed": false,
+    "fresh_per_run": true,
+    "deterministic_replay_claimed": false
+  },
+  "retirement_or_elapsed_equivalence_claimed": false,
+  "guest_modifications": false,
+  "physical_execution": false,
+  "guest_gpu_frames": 0,
+  "virgl_commands": 0,
+  "kde_acceptance": false
+}

@@ -1,0 +1,38 @@
+{
+  "schema": "p1-original-kernel-symbol-binding-v1",
+  "kernel_source_file": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/vmlinuz-6.8.0-151-generic",
+  "kernel_bytes": 15128968,
+  "kernel_sha256": "fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be",
+  "rootfs_boot_kernel_byte_identical_to_run_input": true,
+  "System.map_bytes": 9161619,
+  "System.map_sha256": "7b739b3017a687a719ae89ad5d43974d97e5d99fedaf0ed85015faa66eb54b50",
+  "installed_package_md5_matches": {
+    "boot/System.map-6.8.0-151-generic": {
+      "package": "linux-modules-6.8.0-151-generic",
+      "expected_md5": "93c6823d418a03c230a643ceb511c0f0",
+      "actual_md5": "93c6823d418a03c230a643ceb511c0f0"
+    },
+    "boot/vmlinuz-6.8.0-151-generic": {
+      "package": "linux-image-6.8.0-151-generic",
+      "expected_md5": "c3b37959cf54550c3e1dc72ddf77e175",
+      "actual_md5": "c3b37959cf54550c3e1dc72ddf77e175"
+    }
+  },
+  "source_identity": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "source_expected_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "metadata_lookup_note": "Initial linux-image md5 lookup contained vmlinuz but not System.map, causing an analysis assertion. System.map is owned by linux-modules; both installed metadata checks now match. Raw initial lookup was preserved.",
+  "modules_query": {
+    "query": "cat /var/lib/dpkg/info/linux-modules-6.8.0-151-generic.md5sums",
+    "exit_code": 0,
+    "stdout_sha256": "2ff6e826335fddfff8dbb91ff2fc517dc992a52bd41d30f0ae2eaef1015c8d27",
+    "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+  },
+  "utc": "2026-12-18T16:26:53Z"
+}

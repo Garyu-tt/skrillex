@@ -1,0 +1,30 @@
+native replay total syncs=10
+loop PASS hits=8
+SMC ref=0 native=0 rax=10/10 hits=6
+self-modifying immediate PASS
+Fixed cache conflict/LRU trace PASS
+All 128 fixed slots: 128 cold fills, 256 cross-call hits PASS
+Session: 127 cross-call hits, code mutation miss, stale owner refused, new session cold PASS
+Fixed native cache: eight paging regression groups PASS
+Fixed native cache LOCK bit operations, DS, FS/GS and split faults PASS
+0F AE e8 profile gate, precise retirement, flags and registers PASS
+VERW/LTR/LLDT/STR decoder coexistence PASS
+VERW [RIP+disp32]: 9 GDT permission cases, flags and read-only descriptor PASS
+FXRnative replay total syncs=5776
+STOR64 + FXSAVE64: live x87/XMM state, split read, protection and malformed inputs PASS
+AMD64 x87 108-byte FNSAVE/FRSTOR: aligned and split guest RAM PASS (mode 1)
+Fixed native cache: shifts, GS, LFENCE, VERW, FXRSTOR64 and x87 PASS
+native replay total syncs=18
+Prefix: 2-byte hits, tail independence, A-bit reset, code mutation, PTE remap and NX PASS
+Prefix: warm executable PTE alias revalidates ADD-to-AND A-bit mutation PASS
+Prefix: consumed versus speculative cross-page NX/non-present faults PASS
+Prefix: MEMORY_BOUNDARY, UNSUPPORTED and INPUT_END keep complete-window revalidation PASS
+Prefix: reduced instruction budget and interrupt shadow match Reference PASS
+Fixed native cache prefix revalidation PASS
+native replay total syncs=5
+outer result=32 mmio=32 hits=61
+256 concurrent Native refusals + 256 Reference runs + lease reacquire PASS
+null, misaligned and 2 overflowing arena bases rejected before code execution
+valid run after all rejections PASS
+32 cached hits without sync, simulated PE mismatch forces sync, 4 invalid hit requests refused
+Fixed native cache regression suite PASS

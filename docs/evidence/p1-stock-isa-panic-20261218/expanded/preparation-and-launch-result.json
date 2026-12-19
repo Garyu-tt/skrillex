@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-expanded-01/launch_after_previous.py",
+    "--plan-sha256",
+    "ed369fbe699e61a3622130560ca3afe0b68cffe63ec4146d13f4ff7d878fc007"
+  ],
+  "exit_code": 0,
+  "seconds": 157.3122489801608,
+  "plan_sha256": "ed369fbe699e61a3622130560ca3afe0b68cffe63ec4146d13f4ff7d878fc007",
+  "initrd_container_transformed": true,
+  "original_gzip_control_untouched": true
+}

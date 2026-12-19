@@ -1,0 +1,4 @@
+FXRSTOR m512 (legacy) status=unsupported guest instruction retired=0 rip=00000000004a8045
+LDMXCSR m32 status=unsupported guest instruction retired=0 rip=00000000004a8045
+STMXCSR m32 status=unsupported guest instruction retired=0 rip=00000000004a8045
+Before: all three missing instructions preserve architectural state and data PASS

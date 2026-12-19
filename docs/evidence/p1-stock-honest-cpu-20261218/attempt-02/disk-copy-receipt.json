@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "cp",
+    "--reflink=auto",
+    "--sparse=always",
+    "--no-clobber",
+    "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/inputs/ubuntu-desktop.ext4"
+  ],
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": "",
+  "source_inode": 10297450,
+  "new_inode": 13180890,
+  "bytes": 3221225472,
+  "host_copy_fsynced": true,
+  "hash_check": "plan maker and supervisor independently verify exact pinned SHA before run"
+}

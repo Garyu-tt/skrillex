@@ -1,0 +1,8 @@
+{
+  "utc": "2026-12-18T16:52:33.266800+00:00",
+  "signal": "SIGTERM",
+  "target_pid": 1414228,
+  "target_starttime": "180264772",
+  "mechanism": "pidfd_send_signal to owned supervisor; supervisor performs child timeout-PG identity check",
+  "sealed_before_signal": true
+}

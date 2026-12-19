@@ -1,0 +1,12 @@
+full-x64-pf-continuation: Page-fault continuation reference: recovery and precise retry guards PASS
+full-x64-pf-continuation: Page-fault continuation native: recovery and precise retry guards PASS
+full-x64-system-fault: AMD64 system -> USIR -> guest LIDT, #PF recovery and IRETQ: PASS
+full-x64-system-fault: AMD64 system -> AArch64 -> guest LIDT, #PF recovery and IRETQ: PASS
+full-x64-system-fault: AMD64 system -> AArch64 -> #PF recovery after guest CR3 switch: PASS
+default-x64-system-privilege: AMD64 system -> AArch64 -> CPL3, RSP0 IRQ, #PF and IRETQ: PASS
+default-x64-system-privilege: AMD64 system -> AArch64 -> relocated outer IRET and preserved PF guards: PASS
+default-x64-system-privilege: AMD64 system -> AArch64 -> user SYSRETQ clears PF guard only on success: PASS
+default-x64-system-privilege: AMD64 system -> AArch64 -> transactional external IRQ and HLT wake: PASS
+default-x64-interrupt: AMD64 #PF error frame, saved RF and atomic entry: PASS
+default-x64-interrupt: AMD64 CPL3 IRQ/#PF stack switching and IRETQ: PASS
+PF continuation: exact source, coherent full-profile ARM builds and explicit native recovery controls PASS

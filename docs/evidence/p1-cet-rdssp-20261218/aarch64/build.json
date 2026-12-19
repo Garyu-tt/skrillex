@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "make",
+    "-j2",
+    "build/aarch64/x64-cet-disabled",
+    "CFLAGS=-O2 -mcpu=cortex-a57 -mno-outline-atomics"
+  ],
+  "exit_code": 0,
+  "seconds": 7.146067130999995
+}

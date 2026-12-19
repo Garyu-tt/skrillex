@@ -1,0 +1,26 @@
+[
+  {
+    "args": [
+      "cc",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-Wpedantic",
+      "-mno-red-zone",
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/native_oracle.c",
+      "-o",
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/native_oracle"
+    ],
+    "exit": 0,
+    "seconds": 0.22431516647338867
+  },
+  {
+    "args": [
+      "/workspace/scratch/36b210e80f6e/fx-controls-20261218/native_oracle"
+    ],
+    "exit": -6,
+    "seconds": 0.023753881454467773
+  }
+]

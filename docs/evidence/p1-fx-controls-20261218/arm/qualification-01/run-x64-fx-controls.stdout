@@ -1,0 +1,2 @@
+FX controls: legacy/wide restore, opaque x87/FTW/TOP, FCW/FSW, all REX, MXCSR, transactions and faults PASS (USIR)
+FX controls: identical state/control/transaction fixtures PASS (native AArch64)

@@ -1,0 +1,6 @@
+Supervisor put_user continuation: mode=0 relocated=0 status=6 retired=3 exceptions=1 active=1 frame=5000001fc8 rip=5000000014 cr2=5000009038
+Supervisor put_user continuation: mode=0 relocated=1 status=10 retired=2 exceptions=0 active=1 frame=5000001fc8 rip=500000000a cr2=5000009038
+Later supervisor put_user: mode=0 switched-stack=0 status=10 retired=1 exceptions=0 active=1 rip=500000001b cr2=5000009038
+Later supervisor put_user: mode=0 switched-stack=1 status=10 retired=3 exceptions=0 active=1 rip=5000000030 cr2=5000009038
+Existing malformed-entry atomicity and cross-call zero-retirement handler-fetch refusals: PASS
+Before-fix supervisor frame witness: normal second #PF delivered; copied-frame latch refusal reproduced

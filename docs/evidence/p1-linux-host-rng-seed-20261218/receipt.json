@@ -1,0 +1,109 @@
+{
+  "schema": 1,
+  "candidate_commit": "c7d25478d7c3c7859158d108078f99aeb56aab17",
+  "candidate_tree": "986c44aa92bd006ed13213eef4ac3e4282d7c022",
+  "parent_commit": "d664a40d456fafca979ea6f6ea6b8cac2b570455",
+  "compiler": {
+    "path": "/usr/bin/cc",
+    "version": "cc (Debian 14.2.0-19) 14.2.0",
+    "sha256": "a23ecab8ff08f09ad8c80602c2c5df7f49e09c25905cb8975902e101bf72635f"
+  },
+  "source_files": [
+    {
+      "path": "Makefile",
+      "bytes": 81977,
+      "sha256": "2e4219393fc74a4ff295b9d879cb91c839025235df8fa246d541581d17be4cec"
+    },
+    {
+      "path": "docs/linux-host-rng-seed.md",
+      "bytes": 7174,
+      "sha256": "8dd542cbd9b56072fe009c4d854e08c38cbd85000f828b3cd78d49e44d55102f"
+    },
+    {
+      "path": "tests/linux_kernel_zstd_cli.py",
+      "bytes": 7217,
+      "sha256": "ea4f4a7071b9c47ee0cbe970af7a87ee9f675539fad929868f27186b1bf663b3"
+    },
+    {
+      "path": "tests/linux_replay_rng_seed_cli.py",
+      "bytes": 4067,
+      "sha256": "52518b5eedba9e73d78981ee8fd1ecafe5afc827ad2a787c46058f5feeda0173"
+    },
+    {
+      "path": "tests/replay_rng_seed.c",
+      "bytes": 12090,
+      "sha256": "65157a2c7cf968f68478ef9b682c6c2c29cf257fa29f6b03ff909abee024a1fb"
+    },
+    {
+      "path": "tests/replay_rng_seed_fixture.c",
+      "bytes": 766,
+      "sha256": "d97fd6f7f80ccc4e984e0e1e90ffac49d84c94594383445314590319cbab82fe"
+    },
+    {
+      "path": "tools/linux/replay.c",
+      "bytes": 34939,
+      "sha256": "f263956dd90ee5582d4e75e26f654e6987451efd3cedd90f518f73b20a51af74"
+    },
+    {
+      "path": "tools/linux/replay_rng_seed.c",
+      "bytes": 9397,
+      "sha256": "23a421973503ae671b5cd748727b3633d44b5f1d91787e0a56f2bd1961abc70d"
+    },
+    {
+      "path": "tools/linux/replay_rng_seed.h",
+      "bytes": 2589,
+      "sha256": "1458641e3d69e70a7ca85479cc139b56fe1ac752edef3cecdf6deaf63425b53e"
+    }
+  ],
+  "binaries": [
+    {
+      "path": "build/replay-rng-seed",
+      "bytes": 35096,
+      "sha256": "379937cbeb781391f322abe735b6c3aa10a4f27d637b07f271199183d5ec1de1"
+    },
+    {
+      "path": "build/ld16-reference",
+      "bytes": 300136,
+      "sha256": "2ae3731b544152321f737e4c2cd7036a29737d83b44188105a3048474bdf909f"
+    },
+    {
+      "path": "build/ld16-reference-rng-seed-test",
+      "bytes": 300472,
+      "sha256": "8c9f612a932261a09e94be799326549c2ebdf7915e032a8f0d1a0c6d236f49e4"
+    },
+    {
+      "path": "build/ld16-reference-kernel-zstd",
+      "bytes": 305240,
+      "sha256": "d72d14756f67c63c497e0881b96ab99eef8ff42a04f479ccfde495eaad5e66b9"
+    },
+    {
+      "path": "build/ld16-host-measure",
+      "bytes": 295784,
+      "sha256": "0495d59389e6f86a725b87d3cc087ffa8920aee4da256e1e500050e280f4c321"
+    },
+    {
+      "path": "build/rng-sanitize/replay-rng-seed",
+      "bytes": 259592,
+      "sha256": "be13aaacab825a7f970749730e19b0af67d13231dd07bb25b17eed88296c7f1e"
+    }
+  ],
+  "confirmed": [
+    "unit positive / source fault injection / guest memory transaction and bounds PASS",
+    "real getrandom host control PASS without material or digest output",
+    "translated synthetic guest standard record and both memory layouts PASS",
+    "existing replay CLI and budget suite PASS",
+    "native Zstd/ELF synthetic entry with standard seed record in both layouts PASS",
+    "ASan and UBSan unit PASS; detect_leaks=0",
+    "independent scratch erasure mutation was rejected by the same test (-SIGABRT); core dumps disabled"
+  ],
+  "not_claimed": [
+    "whole original guest consumption",
+    "TLS or package download success",
+    "boot or TLS speed improvement",
+    "ARM64 or physical qualification of this candidate"
+  ],
+  "active_runs_modified": false,
+  "published": false,
+  "seed_or_seed_digest_preserved": false,
+  "prior_compile_corrections": "First compile exposed enum-compare static assertions, unit MMIO callback signature mismatch, and an overlength public test fixture; corrected before any passing candidate. Initial terminal diagnostics were not copied into this packet."
+}

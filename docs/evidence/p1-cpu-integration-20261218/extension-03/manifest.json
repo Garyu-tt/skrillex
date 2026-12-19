@@ -1,0 +1,41 @@
+{
+  "source_commit": "d23e3cb74a629ce729bf29cd77a2f1601e5f2e44",
+  "source_tree": "eca75524b5f6b08e736c54214880778d7fa68766",
+  "diagnostic_sse_softfloat_enabled": true,
+  "native_mmx_compare_pack_unpack_cases": 450816,
+  "native_mmx_memory_footprint_probes": 135,
+  "guest_mmx_controls": 16890,
+  "full_prior_sse_suite": "PASS USIR with new arithmetic backend enabled",
+  "exit_code": 0,
+  "physical_execution": false,
+  "files": {
+    "integration-mmx-compare-sse.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "integration-mmx-compare-sse.stdout": {
+      "bytes": 112,
+      "sha256": "f1d93dddb99d9ea3885111a3b8130786973b2399f11a860efb6a6ea85c83a7c2"
+    },
+    "integration-mmx-compare.build.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "integration-mmx-compare.build.stdout": {
+      "bytes": 1355,
+      "sha256": "c823ebb0a708336a33c61817d631ef37e29d4f78db3cbca18c0ca9fbb114b3d3"
+    },
+    "integration-mmx-compare.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "integration-mmx-compare.stdout": {
+      "bytes": 293,
+      "sha256": "243ab8d19bd526f1d2956dc2a757010de7f401806f9a93e54660f1457b6c5e82"
+    },
+    "preceding-sse-ci-jobs.json": {
+      "bytes": 7678,
+      "sha256": "dd831fd23ff5dc99089fd5d94741c1aefb685f7a31382c7daa0123047c58ee9a"
+    }
+  }
+}

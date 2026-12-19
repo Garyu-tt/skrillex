@@ -1,0 +1,19 @@
+{
+  "build_argv": [
+    "cc",
+    "-O2",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-std=gnu11",
+    "-fno-tree-vectorize",
+    "-fno-tree-slp-vectorize",
+    "/workspace/scratch/36b210e80f6e/shufpd-independent/native_shufpd_oracle.c",
+    "-o",
+    "/workspace/scratch/36b210e80f6e/shufpd-independent/native_shufpd_oracle"
+  ],
+  "build_exit": 0,
+  "build_seconds": 1.0833498200000804,
+  "source_sha256": "fd271d6305288285ff52025787299712c4ad373fbbd958e1b29e9cd87c5faf46",
+  "prior_harness_failure": "Generated C had an extra closing brace; compile-only failure; no tested project source changed."
+}

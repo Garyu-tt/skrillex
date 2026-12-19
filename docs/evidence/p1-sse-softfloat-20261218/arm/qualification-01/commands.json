@@ -1,0 +1,314 @@
+[
+  {
+    "name": "compiler-version",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "--version"
+    ],
+    "exit_code": 0,
+    "seconds": 0.009785631998965982,
+    "stdout_sha256": "0958916a79285b07a23628cc3097ec28bdb27f93c67704e33617e97c0f96f7e3",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "cxx-version",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-g++",
+      "--version"
+    ],
+    "exit_code": 0,
+    "seconds": 0.0086561990010523,
+    "stdout_sha256": "5a3948ec2a0c7989db8c6bcda4f11465d290647d0d43cee4b62eb6cecd1dd4c0",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "qemu-version",
+    "argv": [
+      "/usr/bin/qemu-aarch64",
+      "--version"
+    ],
+    "exit_code": 0,
+    "seconds": 0.007879894001234788,
+    "stdout_sha256": "eb8a1b271cf0c4deef0afccc0d261960c54f7174cbed13df6db75ca54c5d84dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "machine",
+    "argv": [
+      "uname",
+      "-a"
+    ],
+    "exit_code": 0,
+    "seconds": 0.011358853000274394,
+    "stdout_sha256": "29fd331025143420ef5c05c2232ae34c64c39106f8f7aeec81797acb40398243",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "cpu",
+    "argv": [
+      "lscpu"
+    ],
+    "exit_code": 0,
+    "seconds": 0.0165663140014658,
+    "stdout_sha256": "7ba54862c9c6b171ab098634546d86323623de3c2e8ed5a6a6a83f65ff75d3a2",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "native-amd64",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/build-native",
+      "check-x64-sse-softfloat"
+    ],
+    "exit_code": 0,
+    "seconds": 19.358885268999074,
+    "stdout_sha256": "53cc12cbd166db9dc7f25d187155ad87b8ef462a2c826f9be5273ea31d69651b",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "arm-all-profiles",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/build-arm",
+      "CFLAGS=-O2 -mcpu=cortex-a57 -mno-outline-atomics",
+      "CXXFLAGS=-O2 -mcpu=cortex-a57 -mno-outline-atomics",
+      "check-x64-sse-softfloat-aarch64"
+    ],
+    "exit_code": 0,
+    "seconds": 28.54431478400147,
+    "stdout_sha256": "e2ee4b8583cabc66f239ed2ef58dacbb71615c00016a38247fc4b6502a31525d",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "arm-related-sse-build",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/build-related",
+      "CPPFLAGS=-Iinclude -DSKR_DIAGNOSTIC_SSE_SOFTFLOAT",
+      "CFLAGS=-O2 -mcpu=cortex-a57 -mno-outline-atomics",
+      "LDFLAGS=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/build-arm/aarch64/libskrillex-softfloat.a",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/build-related/aarch64/x64-system-sse-move"
+    ],
+    "exit_code": 0,
+    "seconds": 11.168558133998886,
+    "stdout_sha256": "ae260bca3c9adcace19b38519560bdb1ad17e241935b8049baa08792803aa49e",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "arm-related-sse-run",
+    "argv": [
+      "/usr/bin/qemu-aarch64",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/build-related/aarch64/x64-system-sse-move"
+    ],
+    "exit_code": 0,
+    "seconds": 3.0954629440002464,
+    "stdout_sha256": "ad25bed6a678cccbf78bb6d3486907fb00fe3f57254fb3483c1c1e0408dbdc20",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "arm-fixed-runtime-build",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/build-arm",
+      "CFLAGS=-O2 -mcpu=cortex-a57 -mno-outline-atomics",
+      "CXXFLAGS=-O2 -mcpu=cortex-a57 -mno-outline-atomics",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/build-arm/aarch64/ld16-fixed-replay-softfloat"
+    ],
+    "exit_code": 0,
+    "seconds": 18.079916295000658,
+    "stdout_sha256": "6b019e234c5fb0550af8e93e16fa55e009cc08ef1a5b24e5c67d37e74254a9e8",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "default-object-baseline-x64_lift.c",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-mcpu=cortex-a57",
+      "-mno-outline-atomics",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/baseline/source/x64_lift.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/default-baseline-x64_lift.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 2.6096970889993827,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "default-object-candidate-x64_lift.c",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-mcpu=cortex-a57",
+      "-mno-outline-atomics",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/source/source/x64_lift.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/default-candidate-x64_lift.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 2.1143176759997004,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "default-object-baseline-x64_run.c",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-mcpu=cortex-a57",
+      "-mno-outline-atomics",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/baseline/source/x64_run.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/default-baseline-x64_run.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 1.2009290130008594,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "default-object-candidate-x64_run.c",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-mcpu=cortex-a57",
+      "-mno-outline-atomics",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/source/source/x64_run.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/default-candidate-x64_run.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 1.1581692449999537,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "previous-diagnostic-object-baseline-x64_lift.c",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-mcpu=cortex-a57",
+      "-mno-outline-atomics",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "-c",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/baseline/source/x64_lift.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/previous-diagnostic-baseline-x64_lift.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 2.273398516999805,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "previous-diagnostic-object-candidate-x64_lift.c",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-mcpu=cortex-a57",
+      "-mno-outline-atomics",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "-c",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/source/source/x64_lift.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/previous-diagnostic-candidate-x64_lift.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 2.829965325001467,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "previous-diagnostic-object-baseline-x64_run.c",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-mcpu=cortex-a57",
+      "-mno-outline-atomics",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "-c",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/baseline/source/x64_run.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/previous-diagnostic-baseline-x64_run.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 2.880096704000607,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "previous-diagnostic-object-candidate-x64_run.c",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "-Iinclude",
+      "-Isource",
+      "-O2",
+      "-mcpu=cortex-a57",
+      "-mno-outline-atomics",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "-c",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/source/source/x64_run.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-sse-softfloat-20261218-v1/qualification-01/previous-diagnostic-candidate-x64_run.c.o"
+    ],
+    "exit_code": 0,
+    "seconds": 2.4326899670013518,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

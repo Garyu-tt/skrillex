@@ -1,0 +1,31 @@
+{
+  "schema": "p1-stock-graphics-static-audit-v1",
+  "whole_guest_executed": false,
+  "mounts": [],
+  "image_writes": false,
+  "source_image": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4",
+  "source_before": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "source_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "optional_config_paths_absent": [],
+  "missing_seed_objects": [],
+  "unresolved_needed": [],
+  "passed_static_dependency_scan": true,
+  "source_after": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "source_final_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "source_unchanged": true,
+  "elapsed_seconds": 51.20822178199887
+}

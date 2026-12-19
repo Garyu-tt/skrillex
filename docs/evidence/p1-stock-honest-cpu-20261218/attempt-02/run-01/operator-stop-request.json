@@ -1,0 +1,20 @@
+{
+  "utc": "2026-12-18T18:21:42Z",
+  "reason": "Observed terminal original-kernel no-FPU requirement refusal; preserve result then stop owned hosted experiment",
+  "marker": "x86/fpu: Giving up, no FPU found and no math emulation present",
+  "signal_target": "owned supervisor",
+  "supervisor_pid": 1707151,
+  "supervisor_starttime": "181165611",
+  "runner_identity": {
+    "pid": 1707533,
+    "starttime": "181171201",
+    "exe": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/bin/ld16-reference-software-capture"
+  },
+  "serial_bytes": 8768,
+  "serial_sha256": "eea51a79317678ccdfa3953ca34b8268a8ed717bfd08e43fd1ad1c67fb9270a8",
+  "runner_prefix_bytes": 7825,
+  "runner_prefix_sha256": "7ffea9e1b46e16e7db5dc04dd08c05389bba77ff0e5e6bbea712d7b5657d1966",
+  "physical_execution": false,
+  "original_guest_modified": false,
+  "natural_runner_stop": false
+}

@@ -1,0 +1,5 @@
+{"case":"two-colliding-hot-blocks","ways":1,"distinct_pcs":2,"iterations":1024,"retired":4097,"native_blocks":2048,"hits":0,"emissions":2048,"sync_calls":2048,"sync_bytes":1040384,"largest_emission":552,"rax":1024}
+{"case":"three-block-set-pressure","ways":1,"distinct_pcs":3,"iterations":1024,"retired":6145,"native_blocks":3072,"hits":1023,"emissions":2049,"sync_calls":2049,"sync_bytes":950824,"largest_emission":552,"rax":2048}
+{"case":"two-distinct-direct-slots","ways":1,"distinct_pcs":2,"iterations":1024,"retired":4097,"native_blocks":2048,"hits":2046,"emissions":2,"sync_calls":2,"sync_bytes":1016,"largest_emission":552,"rax":1024}
+{"case":"full-128-block-working-set","ways":1,"distinct_pcs":128,"iterations":64,"retired":16385,"native_blocks":8192,"hits":8064,"emissions":128,"sync_calls":128,"sync_bytes":59480,"largest_emission":552,"rax":8128}
+Fixed cache native collision counts and reference parity: PASS

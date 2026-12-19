@@ -1,0 +1,22 @@
+{
+  "status": "PASS",
+  "commands": 22,
+  "default_objects_identical": [
+    {
+      "file": "x64_run.c",
+      "bytes": 37296,
+      "sha256": "b5a4606354525b8ac5a2e58c966cb88e13f2af47295f5e75c76da906a0720f39"
+    },
+    {
+      "file": "x64_lift.c",
+      "bytes": 74416,
+      "sha256": "1ee25fadca1e8adde60a3bbe0536ff8facf55254eb7d311179e83e1ddad72e52"
+    },
+    {
+      "file": "x64_cpuid.c",
+      "bytes": 1552,
+      "sha256": "8861cd8679bd25c8c2caa8594c90fd2d9443d78fe0ccd641f9c4efc7bd4665ba"
+    }
+  ],
+  "physical_execution": false
+}

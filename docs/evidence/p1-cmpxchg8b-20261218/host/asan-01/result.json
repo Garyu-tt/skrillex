@@ -1,0 +1,27 @@
+[
+  {
+    "name": "build",
+    "argv": [
+      "make",
+      "-j1",
+      "BUILD_DIR=build/cx8-controls/asan-01/bin",
+      "CFLAGS=-O1 -g -fsanitize=address,undefined -fno-omit-frame-pointer",
+      "LDFLAGS=-fsanitize=address,undefined",
+      "build/cx8-controls/asan-01/bin/x64-cmpxchg8b"
+    ],
+    "exit_code": 0,
+    "seconds": 10.762035403000482,
+    "stdout_sha256": "8eb754c41eec43e2355293bbac37c4729e0cd2fbff21f713d48447a3735e7556",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run",
+    "argv": [
+      "build/cx8-controls/asan-01/bin/x64-cmpxchg8b"
+    ],
+    "exit_code": 0,
+    "seconds": 0.03357205499924021,
+    "stdout_sha256": "91f8c0d74e493dbad1a834b811ca864aab99297520c10674d0cf610f6fddc044",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

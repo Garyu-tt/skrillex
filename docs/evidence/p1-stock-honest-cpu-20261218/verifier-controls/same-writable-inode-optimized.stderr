@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/tmp/honest-packet-negative-89m6i4y9/same-writable-inode/verify.py", line 107, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/honest-packet-negative-89m6i4y9/same-writable-inode/verify.py", line 72, in verify
+    need(results[0]['mutable_disk_before']['st_ino'] != results[1]['mutable_disk_before']['st_ino'], 'retry reused first disk')
+  File "/tmp/honest-packet-negative-89m6i4y9/same-writable-inode/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: retry reused first disk

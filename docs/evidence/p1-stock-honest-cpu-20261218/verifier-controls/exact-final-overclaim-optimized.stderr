@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/tmp/honest-packet-negative-89m6i4y9/exact-final-overclaim/verify.py", line 107, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/honest-packet-negative-89m6i4y9/exact-final-overclaim/verify.py", line 91, in verify
+    need(b'runtime-stats final=1' not in runner and observation['exact_final_retired_available'] is False, 'invented exact final count')
+  File "/tmp/honest-packet-negative-89m6i4y9/exact-final-overclaim/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: invented exact final count

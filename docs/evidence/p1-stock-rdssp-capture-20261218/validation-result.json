@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/run_stock_capture.py",
+    "--plan-sha256",
+    "172c7560aa9a2da4bd86dc4f5e5bf6bb56e5ca13e55baac0273059d57d29c934",
+    "--validate-only"
+  ],
+  "exit_code": 0,
+  "seconds": 37.34351194486953,
+  "whole_guest_started": false,
+  "plan_sha256": "172c7560aa9a2da4bd86dc4f5e5bf6bb56e5ca13e55baac0273059d57d29c934",
+  "run_directory_exists": false
+}

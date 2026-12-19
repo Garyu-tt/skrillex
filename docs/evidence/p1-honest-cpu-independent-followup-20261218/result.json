@@ -1,0 +1,53 @@
+{
+  "status": "PASS",
+  "reviewed_commit": "f1025f66d7fc35845abedf570684a7c9233c0317",
+  "manifest_sha256": "3b7891a50f56335eaa048b1b1430c2ef73813b738e5f49d3b03c143d35d3f155",
+  "commands": [
+    {
+      "name": "positive",
+      "argv": [
+        "python3",
+        "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py",
+        "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218"
+      ],
+      "returncode": 0,
+      "stdout": "{\"attempts\": 2, \"guest_frames\": 0, \"physical_execution\": false, \"sealed_files\": 203, \"status\": \"PASS\"}\n",
+      "stderr_tail": ""
+    },
+    {
+      "name": "positive-optimized",
+      "argv": [
+        "python3",
+        "-O",
+        "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py",
+        "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218"
+      ],
+      "returncode": 0,
+      "stdout": "{\"attempts\": 2, \"guest_frames\": 0, \"physical_execution\": false, \"sealed_files\": 203, \"status\": \"PASS\"}\n",
+      "stderr_tail": ""
+    },
+    {
+      "name": "old-pid-mutant",
+      "argv": [
+        "python3",
+        "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-wrong-stop-pid"
+      ],
+      "returncode": 1,
+      "stdout": "",
+      "stderr_tail": "ex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py\", line 87, in verify\n    need((sent['pid'], sent['starttime']) == supervisor == (launch['pid'], launch['starttime']), 'stop target identity mismatch')\n  File \"/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py\", line 13, in need\n    raise ValueError(message)\nValueError: stop target identity mismatch\n"
+    },
+    {
+      "name": "old-pid-mutant-optimized",
+      "argv": [
+        "python3",
+        "-O",
+        "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py",
+        "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-wrong-stop-pid"
+      ],
+      "returncode": 1,
+      "stdout": "",
+      "stderr_tail": "ex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py\", line 87, in verify\n    need((sent['pid'], sent['starttime']) == supervisor == (launch['pid'], launch['starttime']), 'stop target identity mismatch')\n  File \"/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py\", line 13, in need\n    raise ValueError(message)\nValueError: stop target identity mismatch\n"
+    }
+  ]
+}

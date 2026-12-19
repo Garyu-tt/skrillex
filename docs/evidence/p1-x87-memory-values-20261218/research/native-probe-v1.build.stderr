@@ -1,0 +1,20 @@
+docs/evidence/p1-x87-memory-values-20261218/research/native-probe-v1.c: In function ‘main’:
+docs/evidence/p1-x87-memory-values-20261218/research/native-probe-v1.c:25:65: error: ‘b’ may be used uninitialized [-Werror=maybe-uninitialized]
+   25 |     unsigned a,b,c,d;__get_cpuid(0,&a,&b,&c,&d);char vendor[13];memcpy(vendor,&b,4);memcpy(vendor+4,&d,4);memcpy(vendor+8,&c,4);vendor[12]=0;printf("vendor=%s\n",vendor);
+      |                                                                 ^~~~~~~~~~~~~~~~~~~
+docs/evidence/p1-x87-memory-values-20261218/research/native-probe-v1.c:25:16: note: ‘b’ was declared here
+   25 |     unsigned a,b,c,d;__get_cpuid(0,&a,&b,&c,&d);char vendor[13];memcpy(vendor,&b,4);memcpy(vendor+4,&d,4);memcpy(vendor+8,&c,4);vendor[12]=0;printf("vendor=%s\n",vendor);
+      |                ^
+docs/evidence/p1-x87-memory-values-20261218/research/native-probe-v1.c:25:107: error: ‘c’ may be used uninitialized [-Werror=maybe-uninitialized]
+   25 |     unsigned a,b,c,d;__get_cpuid(0,&a,&b,&c,&d);char vendor[13];memcpy(vendor,&b,4);memcpy(vendor+4,&d,4);memcpy(vendor+8,&c,4);vendor[12]=0;printf("vendor=%s\n",vendor);
+      |                                                                                                           ^~~~~~~~~~~~~~~~~~~~~
+docs/evidence/p1-x87-memory-values-20261218/research/native-probe-v1.c:25:18: note: ‘c’ was declared here
+   25 |     unsigned a,b,c,d;__get_cpuid(0,&a,&b,&c,&d);char vendor[13];memcpy(vendor,&b,4);memcpy(vendor+4,&d,4);memcpy(vendor+8,&c,4);vendor[12]=0;printf("vendor=%s\n",vendor);
+      |                  ^
+docs/evidence/p1-x87-memory-values-20261218/research/native-probe-v1.c:25:85: error: ‘d’ may be used uninitialized [-Werror=maybe-uninitialized]
+   25 |     unsigned a,b,c,d;__get_cpuid(0,&a,&b,&c,&d);char vendor[13];memcpy(vendor,&b,4);memcpy(vendor+4,&d,4);memcpy(vendor+8,&c,4);vendor[12]=0;printf("vendor=%s\n",vendor);
+      |                                                                                     ^~~~~~~~~~~~~~~~~~~~~
+docs/evidence/p1-x87-memory-values-20261218/research/native-probe-v1.c:25:20: note: ‘d’ was declared here
+   25 |     unsigned a,b,c,d;__get_cpuid(0,&a,&b,&c,&d);char vendor[13];memcpy(vendor,&b,4);memcpy(vendor+4,&d,4);memcpy(vendor+8,&c,4);vendor[12]=0;printf("vendor=%s\n",vendor);
+      |                    ^
+cc1: all warnings being treated as errors

@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py", line 129, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py", line 87, in verify
+    need((sent['pid'], sent['starttime']) == supervisor == (launch['pid'], launch['starttime']), 'stop target identity mismatch')
+  File "/workspace/scratch/36b210e80f6e/skrillex/docs/evidence/p1-stock-honest-cpu-20261218/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: stop target identity mismatch

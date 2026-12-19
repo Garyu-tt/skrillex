@@ -1,0 +1,225 @@
+{
+  "observed_utc": "2026-12-18T17:36:09.0256180Z",
+  "files": [
+    {
+      "path": "build-default.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "build-default.stdout",
+      "sha256": "425d0a31a4807b8d7057deb83f976890cc71698be7ec7e77cdc447c82ab5dbcf",
+      "bytes": 2286
+    },
+    {
+      "path": "build-fixed.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "build-fixed.stdout",
+      "sha256": "f539754cdb49b8e2c34bdb92b28ad7e5d1168360f60f206f4c41f4dd2b55d62b",
+      "bytes": 844
+    },
+    {
+      "path": "build-stock.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "build-stock.stdout",
+      "sha256": "02642292fc74c490c2f4e06698b7c39825f5458767c1f9d7dc75117368d6d4b9",
+      "bytes": 1536
+    },
+    {
+      "path": "checkout.stderr",
+      "sha256": "748f377abe5551d1bb1d0f89169fa5a34512b75ee3231aa77adf7659ecc8878e",
+      "bytes": 165
+    },
+    {
+      "path": "checkout.stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "clone.stderr",
+      "sha256": "56ec4d5d61dd55fb6ef241ef0f46a95ac7a7e5c15f125d87f4610086d6dbf9ce",
+      "bytes": 133
+    },
+    {
+      "path": "clone.stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "compiler.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "compiler.stdout",
+      "sha256": "0958916a79285b07a23628cc3097ec28bdb27f93c67704e33617e97c0f96f7e3",
+      "bytes": 257
+    },
+    {
+      "path": "default-driver.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "default-driver.stdout",
+      "sha256": "d56901b4524f96e1c0bf30a0bb202cf260b9b062a277d628f56f2ade8d7ffea5",
+      "bytes": 80
+    },
+    {
+      "path": "default-exodus-cmpxchg.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "default-exodus-cmpxchg.stdout",
+      "sha256": "554dae0364699c30b0256be9284d58670252f6a096174bb94245c2f1b6e26b51",
+      "bytes": 184
+    },
+    {
+      "path": "default-launch.json",
+      "sha256": "d05042b4fdb001963a578ea53c2e52032938fa8a8b2fc0067c2f09ca8395ec38",
+      "bytes": 520
+    },
+    {
+      "path": "default-x64-cmpxchg8b.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "default-x64-cmpxchg8b.stdout",
+      "sha256": "f7f94f50f6cdccd2886a1306d576dbb7edf9c79a2a0507c6e4df3ebd1ea7d97a",
+      "bytes": 462
+    },
+    {
+      "path": "default-x64-cpuid.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "default-x64-cpuid.stdout",
+      "sha256": "9b7f6376d291b6a8b075b46a9814accab902ee705d71a1fa5d0a37f69c2c3cde",
+      "bytes": 46
+    },
+    {
+      "path": "default-x64-system-cpuid.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "default-x64-system-cpuid.stdout",
+      "sha256": "760f2a1c49dcd233bd11ebbd7a276492e3b2a1f080aef89468fef696bf009cae",
+      "bytes": 415
+    },
+    {
+      "path": "fetch.stderr",
+      "sha256": "8c12b3d227df4eb6a49718d542ab66419fac761e52a2e36bb97ba8ed62f8b201",
+      "bytes": 167
+    },
+    {
+      "path": "fetch.stdout",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "fixed-cx8.stderr",
+      "sha256": "6fc26c138f90957cb2aceb3f232e0374b8a006e920b31d9c322f19c190d35ecc",
+      "bytes": 30
+    },
+    {
+      "path": "fixed-cx8.stdout",
+      "sha256": "f7f94f50f6cdccd2886a1306d576dbb7edf9c79a2a0507c6e4df3ebd1ea7d97a",
+      "bytes": 462
+    },
+    {
+      "path": "fixed.mk",
+      "sha256": "c80681566abe5330dba5697fab1a19d8e3917cd27054ffa18073cc8f6d53122d",
+      "bytes": 386
+    },
+    {
+      "path": "qualify_arm.py",
+      "sha256": "7eb03592fe06886e629763076ba840d343adc3a62cea33cf06d7a0b1bfcaae19",
+      "bytes": 5868
+    },
+    {
+      "path": "result.json",
+      "sha256": "ab686509e494bdbdce6a986652655f42033ce58f1fb4106ea4bb3e61a32b9a21",
+      "bytes": 69508
+    },
+    {
+      "path": "stock-default.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "stock-default.stdout",
+      "sha256": "162163f57afad77d1bf28ac7d30a12b254c6fd6067090b88ca41a180dcd2fb69",
+      "bytes": 568
+    },
+    {
+      "path": "stock-diagnostic.stderr",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "bytes": 0
+    },
+    {
+      "path": "stock-diagnostic.stdout",
+      "sha256": "6972b4ffb88bc858ca2c72a88e099de18492e89e6103a6a39a231fa12a3c96c0",
+      "bytes": 568
+    },
+    {
+      "path": "stock.mk",
+      "sha256": "45bbc305a892ac78e4b84aab99f368ef9669edaf87a1ad4a5cbe8357e1935360",
+      "bytes": 766
+    },
+    {
+      "path": "stock/x64_stock_isa_gate_regression.c",
+      "sha256": "8b0a074345184b3aec0ff76f984eb100e8f5ac4049ae9e575ebc3f5f2ceabeb8",
+      "bytes": 6653
+    },
+    {
+      "path": "stock/fixtures/p1_ubuntu_isa_gate.h",
+      "sha256": "db23bb0d06a447e387ae9f62c042ed248434fbcd8b8dd986e5ca80d8eb88fc42",
+      "bytes": 6883
+    },
+    {
+      "path": "default/aarch64/x64-cmpxchg8b",
+      "sha256": "dfbdd8e6255020a4666b7473ae5eb8309abbe8cce31efb71f49c6fc77a92b701",
+      "bytes": 1051376
+    },
+    {
+      "path": "default/aarch64/x64-cpuid",
+      "sha256": "7691346cfc1659291c9453af7390d673bc2b4a755aa2b19a277d8571d7d57976",
+      "bytes": 705704
+    },
+    {
+      "path": "default/aarch64/x64-system-cpuid",
+      "sha256": "fbdd7160d2da3d2f90bb3498deeaef6ba4f150a8d9914bc7ac13b68f199fcd44",
+      "bytes": 848552
+    },
+    {
+      "path": "default/aarch64/exodus-cmpxchg",
+      "sha256": "877ed83397cb5b55a1958c96ac42ea1f97f881d3469ebe12e9da5194aadec312",
+      "bytes": 1050472
+    },
+    {
+      "path": "fixed-cx8",
+      "sha256": "ad43eb002062b527f34069e627d7fdb36f4985ef522b3add94d06515e412a9c3",
+      "bytes": 850192
+    },
+    {
+      "path": "stock-default",
+      "sha256": "086475ebeb798c75896982a278ec3d4f547f039c3d560c48af684b649c468965",
+      "bytes": 849032
+    },
+    {
+      "path": "stock-diagnostic",
+      "sha256": "67ff3cf7e2e7a56df54d266056faec935f339aa52ec40716ee3ad76129946e07",
+      "bytes": 915192
+    }
+  ]
+}

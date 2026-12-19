@@ -1,0 +1,18 @@
+{
+  "schema": "p1-recovery-integrated-checks-v1",
+  "recovered_native_source": "a578f58150ab0d2fff54311e8d6b8ac68328def0",
+  "recovered_native_tree": "974931d498cceb6ca1e21275ff99f9cd7b9570e4",
+  "recovery_commit": "438e188c5f18d78c90974e969407e9027626b973",
+  "software_original_source": "fd4323a56081f04867533c02b8e7680a9f2edcf9",
+  "integration_commit": "2a2c97fd5854f83a3e1f9e07108b51e59dfde8c7",
+  "strict_build_exit": 0,
+  "first_execution_exit": 2,
+  "first_execution_reason": "missing private libvirglrenderer in LD_LIBRARY_PATH, no test execution in that attempt",
+  "corrected_checks_exit": 0,
+  "checks": [
+    "check-software-output",
+    "check-replay-stats",
+    "check-replay-rng-seed"
+  ],
+  "physical_execution": false
+}

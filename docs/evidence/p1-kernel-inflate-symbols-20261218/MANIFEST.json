@@ -1,0 +1,76 @@
+{
+  "files": {
+    "README.md": {
+      "bytes": 2405,
+      "sha256": "caa1c24e27eb9c4981918041ae245b95421a7fcb715e42d48256fff3b74915d5"
+    },
+    "binding-00.stderr": {
+      "bytes": 28,
+      "sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    "binding-00.stdout": {
+      "bytes": 564,
+      "sha256": "389c07fbe5981118f24db320c8d366ba6b4208a4732d9a4b67a6d9aa3c17328f"
+    },
+    "binding-01.stderr": {
+      "bytes": 28,
+      "sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    "binding-01.stdout": {
+      "bytes": 251,
+      "sha256": "b90537e81c962ece90e2a73b6ed47e0872a7624943d53ad5aac9a4b99c36627a"
+    },
+    "binding-dump.stderr": {
+      "bytes": 28,
+      "sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    "binding-dump.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "binding-modules.stderr": {
+      "bytes": 28,
+      "sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    "binding-modules.stdout": {
+      "bytes": 105346,
+      "sha256": "2ff6e826335fddfff8dbb91ff2fc517dc992a52bd41d30f0ae2eaef1015c8d27"
+    },
+    "binding.json": {
+      "bytes": 1811,
+      "sha256": "75580a87f7e306930a53588006036ab5950a4f4695358ecdcac7545ea7c8d213"
+    },
+    "dump.stderr": {
+      "bytes": 28,
+      "sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    "dump.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "lookup_kernel_symbols.py": {
+      "bytes": 1157,
+      "sha256": "c63ea995b2fbf9caf5342a1166a97d426092437f3c7052bdb15d25ae03e4912f"
+    },
+    "matches.json": {
+      "bytes": 1556,
+      "sha256": "e48d995ae38f1a13c318c8111d9b29f01af7d8a260b2509b89a76b3ce10452a6"
+    },
+    "receipt.json": {
+      "bytes": 1448,
+      "sha256": "1a8c4ce02631f312bb0f850ea4152a53a97c1bebec4ff481651e0c4a3dc885b5"
+    },
+    "selected-symbols.txt": {
+      "bytes": 1144,
+      "sha256": "418c5dce8f8b83aadfb5d5f4928ce5c8269e221f9224398f344ae0320f91c4ad"
+    },
+    "stat.stderr": {
+      "bytes": 28,
+      "sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    "stat.stdout": {
+      "bytes": 562,
+      "sha256": "7cea1cbbb582b5e2f9a7dc3d4be9188baf1a9d9c36fabf9ece52cbc7d5a0bae3"
+    }
+  }
+}

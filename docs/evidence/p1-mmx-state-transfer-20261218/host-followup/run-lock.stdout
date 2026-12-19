@@ -1,0 +1,1 @@
+MMX LOCK memory scoped refusal: 16 controls PASS (no #UD claim, no MMIO or state commit)

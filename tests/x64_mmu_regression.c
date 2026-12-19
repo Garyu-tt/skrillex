@@ -106,7 +106,8 @@ static void test_cr0_load_and_permissions(void) {
 
     assert(skr_x64_mmu_load_cr0(config, linux_startup) == SKR_X64_MMU_OK);
     assert(skr_x64_mmu_read_cr0(config) == linux_startup);
-    assert(config->write_protect && config->cr0_extra_flags == SKR_X64_CR0_EXTRA_FLAGS);
+    assert(config->write_protect &&
+           config->cr0_extra_flags == (SKR_X64_CR0_MP | SKR_X64_CR0_AM));
     expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 0, write_fault);
     expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 3, user_write_fault);
 
@@ -129,6 +130,15 @@ static void test_cr0_load_and_permissions(void) {
     assert(skr_x64_mmu_read_cr0(config) == (fixed | SKR_X64_CR0_MP));
     assert(skr_x64_mmu_load_cr0(config, fixed | SKR_X64_CR0_AM) == SKR_X64_MMU_OK);
     assert(skr_x64_mmu_read_cr0(config) == (fixed | SKR_X64_CR0_AM));
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    /* The probe admits EM/TS, but loading Linux's MP/AM image must not set them. */
+    const uint64_t fpu_controls[] = {SKR_X64_CR0_EM, SKR_X64_CR0_TS,
+                                    SKR_X64_CR0_EM | SKR_X64_CR0_TS};
+    for (size_t i = 0; i < sizeof fpu_controls / sizeof fpu_controls[0]; ++i) {
+        assert(skr_x64_mmu_load_cr0(config, fixed | fpu_controls[i]) == SKR_X64_MMU_OK);
+        assert(skr_x64_mmu_read_cr0(config) == (fixed | fpu_controls[i]));
+    }
+#endif
     assert(skr_x64_mmu_load_cr0(config, write_protected) == SKR_X64_MMU_OK);
     assert(skr_x64_mmu_read_cr0(config) == write_protected);
     expect_pf(&fixture, lower_address, SKR_X64_MMU_WRITE, 0, write_fault);
@@ -164,6 +174,16 @@ static void test_cr4_load_validation(void) {
     assert(skr_x64_mmu_load_cr4(config, extended) == SKR_X64_MMU_OK);
     assert(skr_x64_mmu_read_cr4(config) == extended);
 
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    const uint64_t xmm_controls[] = {SKR_X64_CR4_OSFXSR, SKR_X64_CR4_OSXMMEXCPT,
+                                    SKR_X64_CR4_OSFXSR | SKR_X64_CR4_OSXMMEXCPT};
+    for (size_t i = 0; i < sizeof xmm_controls / sizeof xmm_controls[0]; ++i) {
+        assert(skr_x64_mmu_load_cr4(config, extended | xmm_controls[i]) == SKR_X64_MMU_OK);
+        assert(skr_x64_mmu_read_cr4(config) == (extended | xmm_controls[i]));
+    }
+    assert(skr_x64_mmu_load_cr4(config, extended) == SKR_X64_MMU_OK);
+#endif
+
     const SkrX64MmuConfig before = *config;
     assert(skr_x64_mmu_load_cr4(config, 0) == SKR_X64_MMU_INVALID_CONFIG);
     assert(skr_x64_mmu_load_cr4(config, boot_mask) == SKR_X64_MMU_INVALID_CONFIG);
@@ -171,6 +191,9 @@ static void test_cr4_load_validation(void) {
     for (unsigned bit = 0; bit < 64; ++bit) {
         const uint64_t mask = UINT64_C(1) << bit;
         if (mask & (SKR_X64_CR4_PSE | SKR_X64_CR4_PGE)) continue;
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        if (mask & (SKR_X64_CR4_OSFXSR | SKR_X64_CR4_OSXMMEXCPT)) continue;
+#endif
         assert(skr_x64_mmu_load_cr4(config, extended ^ mask) == SKR_X64_MMU_INVALID_CONFIG);
         assert(skr_x64_mmu_read_cr4(config) == extended && config->cr4 == before.cr4);
         assert(config->cr3 == before.cr3 && config->physical_address_bits == before.physical_address_bits);

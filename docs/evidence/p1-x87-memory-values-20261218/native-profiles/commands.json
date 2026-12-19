@@ -1,0 +1,89 @@
+[
+  {
+    "name": "compile-O0",
+    "argv": [
+      "cc",
+      "-O0",
+      "-fstrict-aliasing",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-Wpedantic",
+      "-UNDEBUG",
+      "/workspace/scratch/2c4a84bc3181/skrillex-x87-memory/tests/x64_x87_memory_native_oracle.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/x87-memory-validation/native-profiles-01/oracleO0"
+    ],
+    "returncode": 0,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-O0",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/x87-memory-validation/native-profiles-01/oracleO0"
+    ],
+    "returncode": 0,
+    "stdout_sha256": "28c9d491dc65df8df3dd22e11b4ac3bd723e114b9eb03ae68b7d8f62e63d18de",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "compile-O2",
+    "argv": [
+      "cc",
+      "-O2",
+      "-fstrict-aliasing",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-Wpedantic",
+      "-UNDEBUG",
+      "/workspace/scratch/2c4a84bc3181/skrillex-x87-memory/tests/x64_x87_memory_native_oracle.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/x87-memory-validation/native-profiles-01/oracleO2"
+    ],
+    "returncode": 0,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-O2",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/x87-memory-validation/native-profiles-01/oracleO2"
+    ],
+    "returncode": 0,
+    "stdout_sha256": "28c9d491dc65df8df3dd22e11b4ac3bd723e114b9eb03ae68b7d8f62e63d18de",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "compile-O3",
+    "argv": [
+      "cc",
+      "-O3",
+      "-fstrict-aliasing",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-Wpedantic",
+      "-UNDEBUG",
+      "/workspace/scratch/2c4a84bc3181/skrillex-x87-memory/tests/x64_x87_memory_native_oracle.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/x87-memory-validation/native-profiles-01/oracleO3"
+    ],
+    "returncode": 0,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-O3",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/x87-memory-validation/native-profiles-01/oracleO3"
+    ],
+    "returncode": 0,
+    "stdout_sha256": "28c9d491dc65df8df3dd22e11b4ac3bd723e114b9eb03ae68b7d8f62e63d18de",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

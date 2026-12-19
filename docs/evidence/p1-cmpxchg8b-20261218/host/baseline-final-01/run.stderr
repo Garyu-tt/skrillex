@@ -1,0 +1,2 @@
+CMPXCHG8B form=0 seg=0 address32=0 lock=0 cpl=0 status=5
+baseline: /workspace/scratch/36b210e80f6e/skrillex-cx8/tests/x64_cmpxchg8b_regression.c:108: pair_matrix: Assertion `status == SKR_X64_RUN_BUDGET_EXHAUSTED' failed.

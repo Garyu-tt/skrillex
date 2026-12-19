@@ -1,0 +1,15 @@
+{
+  "read_only": true,
+  "path": "/srv/mirbi/memory/projects/p1-a6a743/stock-ubuntu-6.8.0-151/package-root/boot/vmlinuz-6.8.0-151-generic",
+  "image_sha256_from_previous_verified_inventory": "fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be",
+  "observed_header": {
+    "protocol": "0x20f",
+    "protected_offset": 20480,
+    "kernel_info_offset": 15093052,
+    "kernel_info_magic": "LToP",
+    "fixed_size": 16,
+    "total_size": 16,
+    "setup_type_max": "0x80000009"
+  },
+  "access": "read original header plus 16 bytes at protected_offset + kernel_info_offset; no execution or mutation"
+}

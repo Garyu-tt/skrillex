@@ -1,0 +1,498 @@
+{
+  "directory": "C:\\Users\\mIrbI\\Documents\\Exoboot-Skrillex-Continuation\\cab492c50379\\p0\\p1-mmx-shift-proshka-20261218-v1",
+  "metadata": {
+    "archive_sha256": "0f55bb428c11fc34ec086c9d32e96b3e7ca7e809f610a518aac55367f76714f3",
+    "archive_bytes": 83239,
+    "payload_b64_sha256": "d232ed7b00048d0bbaf12f2d380617584c6e9c9dc2928ea0fc11ec2a124418eb",
+    "payload_b64_bytes": 110988,
+    "driver_sha256": "3eed2836b21f7ca5002a7222f1124fcf93b500ab078e2aa31938e16b2bc5770e",
+    "driver_bytes": 4017,
+    "driver_b64_bytes": 5356
+  },
+  "receipts": [
+    {
+      "name": "payload-000.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-001.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-002.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-003.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-004.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-005.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-006.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-007.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-008.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-009.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-010.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-011.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-012.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-013.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-014.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-015.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-016.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-017.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-018.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-019.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-020.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-021.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-022.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-023.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-024.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-025.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-026.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-027.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-028.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-029.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-030.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-031.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-032.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-033.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-034.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-035.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-036.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-037.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-038.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-039.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-040.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-041.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-042.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-043.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-044.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-045.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-046.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-047.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-048.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-049.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-050.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-051.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-052.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-053.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-054.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2534
+    },
+    {
+      "name": "payload-055.b64",
+      "bytes": 988,
+      "exit_code": 0,
+      "stdout": "988\r\n",
+      "stderr": "",
+      "command_characters": 1522
+    },
+    {
+      "name": "driver-000.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2531
+    },
+    {
+      "name": "driver-001.b64",
+      "bytes": 2000,
+      "exit_code": 0,
+      "stdout": "2000\r\n",
+      "stderr": "",
+      "command_characters": 2531
+    },
+    {
+      "name": "driver-002.b64",
+      "bytes": 1356,
+      "exit_code": 0,
+      "stdout": "1356\r\n",
+      "stderr": "",
+      "command_characters": 1887
+    },
+    {
+      "assembly": "payload",
+      "code": 0,
+      "stdout": "110988\r\n",
+      "stderr": ""
+    },
+    {
+      "assembly": "driver",
+      "code": 0,
+      "stdout": "4017\r\n",
+      "stderr": ""
+    }
+  ]
+}

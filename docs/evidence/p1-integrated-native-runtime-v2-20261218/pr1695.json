@@ -1,0 +1,19 @@
+{
+  "pr": 1695,
+  "head": "5bfe6241395013cef658b09ba79cf152e814937d",
+  "base": "7e0dee3a94f15cc4a3f1eea6de68b2370e3e9ff5",
+  "files": [
+    {
+      "sha": "312f0617cf7748a1cb628bef3bafdb7656aac04e",
+      "filename": "tests/virtio_input_regression.c",
+      "status": "modified",
+      "additions": 45,
+      "deletions": 0,
+      "changes": 45,
+      "blob_url": "https://github.com/Garyu-tt/skrillex/blob/5bfe6241395013cef658b09ba79cf152e814937d/tests%2Fvirtio_input_regression.c",
+      "raw_url": "https://github.com/Garyu-tt/skrillex/raw/5bfe6241395013cef658b09ba79cf152e814937d/tests%2Fvirtio_input_regression.c",
+      "contents_url": "https://api.github.com/repos/Garyu-tt/skrillex/contents/tests%2Fvirtio_input_regression.c?ref=5bfe6241395013cef658b09ba79cf152e814937d",
+      "patch": "@@ -385,13 +385,58 @@ static void independent_queue_progress(void) {\n     assert(f.input.pending_count == 0 && f.feedback_calls == 3 && f.feedback_accepted == 2);\n     assert(skr_virtio_mmio_poll(&f.transport) == 0);\n }\n+/* Reset must discard an unfinished report and blocked feedback; reusing the\n+ * transport with freshly initialized rings must not replay either old event. */\n+static void reset_and_reconfigure(void) {\n+    Fixture f; init(&f); start(&f);\n+    const SkrVirtioInputEvent old[] = {{1, 30, 1}, {0, 0, 0}};\n+    const SkrVirtioInputEvent fresh[] = {{1, 31, 1}, {0, 0, 0}};\n+    const uint8_t stale_feedback[] = {0x11, 0, 2, 0, 1, 0, 0, 0};\n+    const uint8_t new_feedback[] = {0x11, 0, 3, 0, 0, 0, 0, 0};\n+    memcpy(f.ram + DATA1, stale_feedback, sizeof stale_feedback);\n+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);\n+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);\n+    offer(&f, 0, 1, 0); offer(&f, 1, 1, 0);\n+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;\n+    assert(skr_virtio_input_enqueue_report(&f.input, old, 2) == SKR_VIRTIO_INPUT_QUEUED);\n+    assert(skr_virtio_mmio_poll(&f.transport) == 1);\n+    assert(f.input.pending_count == 1 && f.feedback_calls == 1 && f.feedback_accepted == 0);\n+    assert(reg(&f, 0x060) == 1);\n+    set(&f, 0x070, 0);\n+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;\n+    assert(f.input.reset_generation == 1 && !f.input.pending_count && !reg(&f, 0x060));\n+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);\n+    /* Driver owns ring initialization; leave old payload bytes intact. */\n+    memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);\n+    start(&f);\n+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);\n+    descriptor(&f, 0, 0, RAM_BASE + DATA2, 8, 2, 0);\n+    offer(&f, 0, 1, 0);\n+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && used(&f, 0) == 0);\n+    assert(f.ram[DATA2] == 0xa5);\n+    assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);\n+    memcpy(f.ram + DATA1, new_feedback, sizeof new_feedback);\n+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);\n+    offer(&f, 1, 1, 0);\n+    assert(skr_virtio_mmio_poll(&f.transport) == 2);\n+    assert(used(&f, 0) == 1 && used(&f, 1) == 1);\n+    expect_event(f.ram + DATA2, 1, 31, 1);\n+    assert(f.feedback_calls == 2 && f.feedback_accepted == 1 && f.feedback.code == 3);\n+    offer(&f, 0, 2, 0);\n+    assert(skr_virtio_mmio_poll(&f.transport) == 1);\n+    expect_event(f.ram + DATA2, 0, 0, 0);\n+    assert(f.input.pending_count == 0 && f.input.events_delivered == 3 && f.input.status_events == 1);\n+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);\n+}\n+\n int main(void) {\n     discovery_and_config();\n     whole_reports_and_scatter();\n     fifo_backpressure_and_reset();\n     receive_failure_is_atomic();\n     feedback_retry_and_errors();\n     independent_queue_progress();\n+    reset_and_reconfigure();\n     puts(\"VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS\");\n     return 0;\n }"
+    }
+  ]
+}

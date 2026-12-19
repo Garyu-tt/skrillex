@@ -1,0 +1,27 @@
+[
+  {
+    "name": "build",
+    "argv": [
+      "make",
+      "-f",
+      "Makefile",
+      "-f",
+      "build/cx8-controls/stock-gate/build.mk",
+      "build/cx8-controls/stock-gate/stock-isa"
+    ],
+    "exit_code": 0,
+    "seconds": 4.730704794999838,
+    "stdout_sha256": "f78db7b73a4d83d6a3f8825d024d6f934ed258f5a317c7c0faebc6835316b853",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run",
+    "argv": [
+      "build/cx8-controls/stock-gate/stock-isa"
+    ],
+    "exit_code": 0,
+    "seconds": 0.002889131999836536,
+    "stdout_sha256": "f13e5b0762de2a38a47d8cffe0efe41929cae7b05519ef23e45058a3a80e02ce",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

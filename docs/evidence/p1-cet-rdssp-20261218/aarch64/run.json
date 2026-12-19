@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "/usr/bin/qemu-aarch64",
+    "-cpu",
+    "cortex-a57",
+    "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cet-rdssp-proshka-20261218-v1/source/build/aarch64/x64-cet-disabled"
+  ],
+  "exit_code": 0,
+  "seconds": 0.06764026400003331
+}

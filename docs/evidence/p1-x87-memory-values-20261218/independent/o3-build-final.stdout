@@ -1,0 +1,3 @@
+make: '/workspace/scratch/2c4a84bc3181/x87-memory-independent-review-01/build/x64-x87-memory' is up to date.
+make: '/workspace/scratch/2c4a84bc3181/x87-memory-independent-review-01/build/x64-x87-memory-default' is up to date.
+cc -Iinclude -O3 -g -fstrict-aliasing -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG tests/x64_x87_memory_native_oracle.c  -o "/workspace/scratch/2c4a84bc3181/x87-memory-independent-review-01/build/x64-x87-memory-native-oracle"

@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/tmp/honest-packet-negative-89m6i4y9/altered-old-summary/verify.py", line 107, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/honest-packet-negative-89m6i4y9/altered-old-summary/verify.py", line 45, in verify
+    need(observation['correction']['superseded_sha256'] == record((second/'final-observation.json').read_bytes())['sha256'], 'correction provenance')
+  File "/tmp/honest-packet-negative-89m6i4y9/altered-old-summary/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: correction provenance

@@ -1,0 +1,49 @@
+{
+  "utc": "2026-12-18T14:05:35.455739+00:00",
+  "baseline": "a578f58150ab0d2fff54311e8d6b8ac68328def0",
+  "source_sha256": {
+    "source/x64_lift.c": "c1b130785fcf7a38c3bc9ed992cb7f2e37d484937279fd73ee290a1dae7f730b",
+    "source/x64_lift_internal.h": "6519159271324017b0199e801908a1b076d0eafcf5c73b94425a54fd78b0b166",
+    "source/x64_run.c": "2413bc6ae121fe32d3b4bfe1649477f0b5f9bea42061a7522cbc89413a48e926",
+    "tests/x64_system_sse_move_regression.c": "42ba84a34f8350061e45f735889e92275af047e7c0fb003ed83c4aea88c76245"
+  },
+  "results": [
+    {
+      "label": "build",
+      "command": [
+        "make",
+        "-j2",
+        "build/aarch64/x64-system-sse-move",
+        "build/aarch64/x64-system-sse-move-default"
+      ],
+      "exit_code": 0,
+      "seconds": 11.23003733400003,
+      "stdout_sha256": "ade10747d4800f2ae604198fd5b5e5ef1d65dffe610853c4bd8526608678c441",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "label": "diagnostic",
+      "command": [
+        "qemu-aarch64",
+        "build/aarch64/x64-system-sse-move"
+      ],
+      "exit_code": 0,
+      "seconds": 2.4783184799999844,
+      "stdout_sha256": "ad25bed6a678cccbf78bb6d3486907fb00fe3f57254fb3483c1c1e0408dbdc20",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "d56a658ac52fb5230514bc6633b1595bcdda12e38dd33b7f530d935f664802bf"
+    },
+    {
+      "label": "default",
+      "command": [
+        "qemu-aarch64",
+        "build/aarch64/x64-system-sse-move-default"
+      ],
+      "exit_code": 0,
+      "seconds": 0.02526702599999453,
+      "stdout_sha256": "2dd7bba304f69ab758a847268286850777dd588a9538aa65d84279d5c2d50758",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "2189e3a7336daa8082af56b36703b0280e2e0643d1793fe1530af57a62592b1d"
+    }
+  ]
+}

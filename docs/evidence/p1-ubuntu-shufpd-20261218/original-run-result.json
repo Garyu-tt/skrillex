@@ -1,0 +1,123 @@
+{
+  "schema": "p1-stock-ubuntu-full-os-first-hosted-run-v1",
+  "plan_sha256": "0c210a2d64ce89b8cb7ef12e580dbe4151c05d29f3636795a90d86bdafe4bdca",
+  "source_commit": "082cee6e39620f35600506287057b1b79be8e5d4",
+  "source_tree": "364f953f1d0b2be7875b9ca1e2e1fd062a3ffb3c",
+  "binary_sha256": "0e156054a126b72f4a3bd0347dc7b18b7d73020b6273749512def3401a234948",
+  "command": [
+    "/usr/bin/timeout",
+    "-s",
+    "TERM",
+    "-k",
+    "5",
+    "7200",
+    "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/bin/ld16-reference-net-gpu-zstd",
+    "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/vmlinuz-6.8.0-151-generic",
+    "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/initrd.img-6.8.0-151-generic",
+    "1536",
+    "8000000000",
+    "reference",
+    "--extended-boot-budget",
+    "--profile16",
+    "--native-kernel-zstd",
+    "--rng-seed-host",
+    "--rtc-host",
+    "--net-user",
+    "--gpu-virgl=gl",
+    "--gpu-software-test",
+    "--max-calls=1100000",
+    "--progress=4000000",
+    "--disk-rw=/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4",
+    "--serial-stdin",
+    "--cmdline=console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 root=UUID=8f40a6a7-43c6-40df-8fe1-000000000002 ro rootwait systemd.unit=graphical.target nolapic noapic acpi=off hpet=disable"
+  ],
+  "environment": {
+    "LD_LIBRARY_PATH": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/lib:/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu",
+    "__EGL_VENDOR_LIBRARY_FILENAMES": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+    "LIBGL_DRIVERS_PATH": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/dri",
+    "LIBGL_ALWAYS_SOFTWARE": "1",
+    "GALLIUM_DRIVER": "llvmpipe",
+    "MESA_SHADER_CACHE_DISABLE": "true",
+    "LP_NUM_THREADS": "1"
+  },
+  "physical_execution": false,
+  "host_software_renderer": true,
+  "connected_scanouts": 0,
+  "full_kde_acceptance": false,
+  "guest_input_commands_sent": [],
+  "original_guest_kernel_and_userspace": true,
+  "source_disk_before": {
+    "st_dev": 2048,
+    "st_ino": 8068964,
+    "st_mode": 33152,
+    "st_nlink": 1,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797575020996721555,
+    "st_ctime_ns": 1797575020996721555
+  },
+  "mem_available_bytes_before": 11840638976,
+  "rlimit_as_bytes": 6442450944,
+  "rlimit_core_bytes": 0,
+  "nice_increment": 10,
+  "start_utc": "2026-12-18T08:34:06Z",
+  "start_uptime": "1776706.90 55099256.84",
+  "seed_value_logged": false,
+  "sensitive_fault_registers_suppressed": true,
+  "completion_policy": "Capture the first actual stop/fault or finite wall/instruction/call limit. If both systemd PID1 output and original serial root prompt appear, retain30s more then terminate only this owned process group. No guest commands are injected. Preserve original disk identity/hash and all serial/runner output. RNG host seed keeps sensitive register/operand dumps suppressed.",
+  "timeout_pid": 484802,
+  "timeout_starttime": "177670690",
+  "whole_guest_started": true,
+  "exit_code": 3,
+  "status": "FINISHED_NOT_P1_ACCEPTANCE",
+  "stop_reason": null,
+  "elapsed_seconds": 2310.693920966005,
+  "end_utc": "2026-12-18T09:12:36Z",
+  "end_uptime": "1779017.60 55168409.79",
+  "observed_markers": {},
+  "source_disk_after": {
+    "st_dev": 2048,
+    "st_ino": 8068964,
+    "st_mode": 33152,
+    "st_nlink": 1,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797575020996721555,
+    "st_ctime_ns": 1797575020996721555
+  },
+  "source_disk_final_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "source_disk_unchanged": true,
+  "mutable_disk_final": {
+    "bytes": 3221225472,
+    "sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202"
+  },
+  "artifacts": {
+    "runner-identity.json": {
+      "bytes": 161,
+      "sha256": "fb46b3bac8c10d7c97f308f2a54be05c3797af31f18516c15e4c637018f093af"
+    },
+    "runner.argv.nul": {
+      "bytes": 806,
+      "sha256": "fe12f1c26139df4101d0d0c5b7613f8a3f9d4ea9ce989d3bf1a16d761654537d"
+    },
+    "runner.log": {
+      "bytes": 33054,
+      "sha256": "a18601c41afca140506da03f6d6940d86ed5aaa74ca7234df2f624cb3ae06d9d"
+    },
+    "runner.maps.initial": {
+      "bytes": 3522,
+      "sha256": "37c59920ecde658dc52378c9b8eede42c43d5462fba84804383a07bd8a38ab0d"
+    },
+    "serial.log": {
+      "bytes": 16577,
+      "sha256": "7ddac776e09bf13358c5fba5ac1d9a8687e59ed08ea2928da347031d2a596819"
+    },
+    "started.json": {
+      "bytes": 3341,
+      "sha256": "077accdb5100f5bd1bdc5e016c05223d1fb9c605ba91cdc2ef3c3cff807c72ad"
+    }
+  },
+  "child_cpu_usage": {
+    "ru_utime": 2304.410853,
+    "ru_stime": 3.2586779999999997,
+    "ru_maxrss": 375752
+  }
+}

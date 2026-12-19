@@ -1,0 +1,29 @@
+{
+  "schema": "p1-mmx-alu-source-freeze-v1",
+  "base_commit": "45e46bd69d12dafd7dc7b9115c1d99784091ab31",
+  "base_tree": "a2ea67534a990e1bff5e39f238607bbbe426ef1e",
+  "donor_commit": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+  "donor_tree": "a3a37993b2203f63f440b75341591e6fed73adf5",
+  "baseline_patch_sha256": "c0578c47d6b79e566a72544daf2810ee6443691e9bf5b935ccbd344c9fe175a2",
+  "candidate_patch_sha256": "a3885238a9ee28cb0948812bc2293a8149a6a901db6b3464e723b3f9591ed404",
+  "baseline_files": {
+    "Makefile": "63b4b7a0794d0345ff6319927d93bd2c5e7a8a996c80226a0fc357495d025e2f",
+    "source/x64_lift.c": "516f9514d13ddff8913146228ae0d66c6ddbb7a9539411e87ebffcb30ddb5af3",
+    "source/x64_lift_internal.h": "baffafc7c54fd4d22a6cb2b0b465388b7f0cfe87cb614b26109ac6755c57eebd",
+    "source/x64_run.c": "c22ffab8607b95ecb9df73e2306c7b2affb15f2bc737e91e4a1224db81fc8106",
+    "source/x64_cpuid.c": "bae6d1b7b4a8575c122c996ad717fc03a887fe5569408a45c369f5a110ad5694",
+    "include/skrillex/x64_lift.h": "c988007c403668eb50a2e08df9325e2b69e29c5b5b0e80010013b8067b3ceedb",
+    "tests/x64_system_mmx_transfer_regression.c": "8ecf6342c60a1cf767241f0928b5f881a42d7dcf584a6e80e697e8b469fe9319"
+  },
+  "files": {
+    "Makefile": "5c6b2c800955d937ccebe66e0d9c9322ce8a3c9abb726f6821d3f6b1b2c0b73e",
+    "source/x64_lift.c": "901b25c6e1334da7c07da3a0d9ff7861a2cfd4aab99c7367f2dab986a15b83f8",
+    "source/x64_lift_internal.h": "fec6d339337e2eae4a704ce0052eaceecbf869d29b92ded1f4da09f0f35d510d",
+    "source/x64_run.c": "982407f12d5b837084504f2662d5000c84325058dbb5ac4c98a4c061a526663b",
+    "source/x64_mmx_alu.h": "bf2f1f46095482eb0591a40cca657bc7da51398e28a4e54761d49a2c985db564",
+    "tests/x64_mmx_alu_regression.c": "9f9abf11fb328998b073320ef48e82cda331ccd2b36de92245352e9c06d482a9",
+    "source/x64_cpuid.c": "bae6d1b7b4a8575c122c996ad717fc03a887fe5569408a45c369f5a110ad5694",
+    "include/skrillex/x64_lift.h": "c988007c403668eb50a2e08df9325e2b69e29c5b5b0e80010013b8067b3ceedb",
+    "tests/x64_system_mmx_transfer_regression.c": "8ecf6342c60a1cf767241f0928b5f881a42d7dcf584a6e80e697e8b469fe9319"
+  }
+}

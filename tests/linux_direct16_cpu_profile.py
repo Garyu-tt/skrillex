@@ -80,13 +80,20 @@ def check_irq0(mode, command, *, strobe):
 
 
 def check(mode, command):
-    # MOV EAX,1 / CPUID / MOV EAX,EDX / MOV EDX,0x3f8 / OUT DX,AL / HLT
-    code = bytes.fromhex("b8 01 00 00 00 0f a2 89 d0 ba f8 03 00 00 ee f4")
+    # Read all leaf-1 EDX bits through actual guest CPUID and serial OUT.
+    code = bytes.fromhex("b8 01 00 00 00 0f a2 89 d0 ba f8 03 00 00 "
+                         "ee c1 e8 08 ee c1 e8 08 ee c1 e8 08 ee f4")
     run = probe(mode, command, code, 100)
-    if len(run.stdout) != 1 or not (run.stdout[0] & 1):
-        raise SystemExit(f"{mode}: diagnostic CPUID.1:EDX.FPU missing or failed probe, "
+    if len(run.stdout) != 4:
+        raise SystemExit(f"{mode}: incomplete CPUID.1:EDX serial readback, "
                          f"COM1={run.stdout.hex()} rc={run.returncode} {run.stderr!r}")
-    print(f"{mode} diagnostic CPUID.1:EDX low byte {run.stdout.hex()}")
+    edx = int.from_bytes(run.stdout, "little")
+    # The qualified CX8 contract is present; partial FPU/MMX/FXSR/SSE/SSE2
+    # implementations must not be presented as complete CPU features.
+    if edx & 0x07800001 or not (edx & 0x100):
+        raise SystemExit(f"{mode}: unqualified feature advertisement or missing CX8: "
+                         f"CPUID.1:EDX={edx:08x}")
+    print(f"{mode} CPUID.1:EDX={edx:08x}; partial FPU/MMX/FXSR/SSE/SSE2 clear")
 
     # Position PIT0 programming within, across and just beyond an 8192-step
     # slice. Read mode 0 immediately and after IN, OUT and ten NOPs with IF clear.

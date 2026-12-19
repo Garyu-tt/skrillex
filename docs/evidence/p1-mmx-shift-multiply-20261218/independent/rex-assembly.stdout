@@ -1,0 +1,1646 @@
+
+/workspace/scratch/2c4a84bc3181/mmx-shift-independent-review-01/build/x64-mmx-shift-multiply:     file format elf64-x86-64
+
+
+Disassembly of section .init:
+
+Disassembly of section .plt:
+
+Disassembly of section .plt.got:
+
+Disassembly of section .text:
+
+000000000002c420 <native_immediate_rex>:
+   2c420:	41 57                	push   %r15
+   2c422:	31 f6                	xor    %esi,%esi
+   2c424:	41 bf d1 ff ff ff    	mov    $0xffffffd1,%r15d
+   2c42a:	49 b9 34 12 ff 7f ff ff 01 80 	movabs $0x8001ffff7fff1234,%r9
+   2c434:	41 56                	push   %r14
+   2c436:	4c 8d 1d e3 fb 04 00 	lea    0x4fbe3(%rip),%r11        # 7c020 <_IO_stdin_used+0xb020>
+   2c43d:	41 ba 01 00 00 00    	mov    $0x1,%r10d
+   2c443:	41 55                	push   %r13
+   2c445:	41 54                	push   %r12
+   2c447:	55                   	push   %rbp
+   2c448:	53                   	push   %rbx
+   2c449:	48 8d 1d 20 28 05 00 	lea    0x52820(%rip),%rbx        # 7ec70 <shifts>
+   2c450:	48 81 ec 28 04 00 00 	sub    $0x428,%rsp
+   2c457:	41 bd 40 00 00 00    	mov    $0x40,%r13d
+   2c45d:	41 89 f6             	mov    %esi,%r14d
+   2c460:	41 83 c7 2f          	add    $0x2f,%r15d
+   2c464:	4c 89 4c 24 18       	mov    %r9,0x18(%rsp)
+   2c469:	48 c7 44 24 10 00 00 00 00 	movq   $0x0,0x10(%rsp)
+   2c472:	41 80 ff 22          	cmp    $0x22,%r15b
+   2c476:	0f 87 24 80 fd ff    	ja     44a0 <native_immediate_rex.cold>
+   2c47c:	45 0f b6 ff          	movzbl %r15b,%r15d
+   2c480:	4b 63 04 bb          	movslq (%r11,%r15,4),%rax
+   2c484:	4c 01 d8             	add    %r11,%rax
+   2c487:	ff e0                	jmp    *%rax
+   2c489:	41 8d 45 bf          	lea    -0x41(%r13),%eax
+   2c48d:	83 f8 0e             	cmp    $0xe,%eax
+   2c490:	0f 87 19 19 00 00    	ja     2ddaf <native_immediate_rex+0x198f>
+   2c496:	48 8d 35 0f fc 04 00 	lea    0x4fc0f(%rip),%rsi        # 7c0ac <_IO_stdin_used+0xb0ac>
+   2c49d:	48 63 04 86          	movslq (%rsi,%rax,4),%rax
+   2c4a1:	48 01 f0             	add    %rsi,%rax
+   2c4a4:	ff e0                	jmp    *%rax
+   2c4a6:	41 8d 45 bf          	lea    -0x41(%r13),%eax
+   2c4aa:	83 f8 0e             	cmp    $0xe,%eax
+   2c4ad:	0f 87 72 18 00 00    	ja     2dd25 <native_immediate_rex+0x1905>
+   2c4b3:	48 8d 35 2e fc 04 00 	lea    0x4fc2e(%rip),%rsi        # 7c0e8 <_IO_stdin_used+0xb0e8>
+   2c4ba:	48 63 04 86          	movslq (%rsi,%rax,4),%rax
+   2c4be:	48 01 f0             	add    %rsi,%rax
+   2c4c1:	ff e0                	jmp    *%rax
+   2c4c3:	41 8d 45 bf          	lea    -0x41(%r13),%eax
+   2c4c7:	83 f8 0e             	cmp    $0xe,%eax
+   2c4ca:	0f 87 b1 18 00 00    	ja     2dd81 <native_immediate_rex+0x1961>
+   2c4d0:	48 8d 35 4d fc 04 00 	lea    0x4fc4d(%rip),%rsi        # 7c124 <_IO_stdin_used+0xb124>
+   2c4d7:	48 63 04 86          	movslq (%rsi,%rax,4),%rax
+   2c4db:	48 01 f0             	add    %rsi,%rax
+   2c4de:	ff e0                	jmp    *%rax
+   2c4e0:	41 8d 45 bf          	lea    -0x41(%r13),%eax
+   2c4e4:	83 f8 0e             	cmp    $0xe,%eax
+   2c4e7:	0f 87 66 18 00 00    	ja     2dd53 <native_immediate_rex+0x1933>
+   2c4ed:	48 8d 35 6c fc 04 00 	lea    0x4fc6c(%rip),%rsi        # 7c160 <_IO_stdin_used+0xb160>
+   2c4f4:	48 63 04 86          	movslq (%rsi,%rax,4),%rax
+   2c4f8:	48 01 f0             	add    %rsi,%rax
+   2c4fb:	ff e0                	jmp    *%rax
+   2c4fd:	41 8d 45 bf          	lea    -0x41(%r13),%eax
+   2c501:	83 f8 0e             	cmp    $0xe,%eax
+   2c504:	0f 87 d3 18 00 00    	ja     2dddd <native_immediate_rex+0x19bd>
+   2c50a:	48 8d 35 8b fc 04 00 	lea    0x4fc8b(%rip),%rsi        # 7c19c <_IO_stdin_used+0xb19c>
+   2c511:	48 63 04 86          	movslq (%rsi,%rax,4),%rax
+   2c515:	48 01 f0             	add    %rsi,%rax
+   2c518:	ff e0                	jmp    *%rax
+   2c51a:	41 8d 45 bf          	lea    -0x41(%r13),%eax
+   2c51e:	83 f8 0e             	cmp    $0xe,%eax
+   2c521:	0f 87 e4 18 00 00    	ja     2de0b <native_immediate_rex+0x19eb>
+   2c527:	48 8d 35 aa fc 04 00 	lea    0x4fcaa(%rip),%rsi        # 7c1d8 <_IO_stdin_used+0xb1d8>
+   2c52e:	48 63 04 86          	movslq (%rsi,%rax,4),%rax
+   2c532:	48 01 f0             	add    %rsi,%rax
+   2c535:	ff e0                	jmp    *%rax
+   2c537:	41 8d 45 bf          	lea    -0x41(%r13),%eax
+   2c53b:	83 f8 0e             	cmp    $0xe,%eax
+   2c53e:	0f 87 b3 17 00 00    	ja     2dcf7 <native_immediate_rex+0x18d7>
+   2c544:	48 8d 15 c9 fc 04 00 	lea    0x4fcc9(%rip),%rdx        # 7c214 <_IO_stdin_used+0xb214>
+   2c54b:	48 63 04 82          	movslq (%rdx,%rax,4),%rax
+   2c54f:	48 01 d0             	add    %rdx,%rax
+   2c552:	ff e0                	jmp    *%rax
+   2c554:	41 8d 45 bf          	lea    -0x41(%r13),%eax
+   2c558:	83 f8 0e             	cmp    $0xe,%eax
+   2c55b:	0f 87 d8 18 00 00    	ja     2de39 <native_immediate_rex+0x1a19>
+   2c561:	48 8d 15 e8 fc 04 00 	lea    0x4fce8(%rip),%rdx        # 7c250 <_IO_stdin_used+0xb250>
+   2c568:	48 63 04 82          	movslq (%rdx,%rax,4),%rax
+   2c56c:	48 01 d0             	add    %rdx,%rax
+   2c56f:	ff e0                	jmp    *%rax
+   2c571:	9c                   	pushf
+   2c572:	41 5c                	pop    %r12
+   2c574:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c57a:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c57f:	4e 0f 71 d0 01       	rex.WRX psrlw $0x1,%mm0
+   2c584:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c589:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c592:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c598:	9c                   	pushf
+   2c599:	5d                   	pop    %rbp
+   2c59a:	66 0f 1f 44 00 00    	nopw   0x0(%rax,%rax,1)
+   2c5a0:	0f b6 03             	movzbl (%rbx),%eax
+   2c5a3:	89 c2                	mov    %eax,%edx
+   2c5a5:	41 89 c7             	mov    %eax,%r15d
+   2c5a8:	83 e2 0f             	and    $0xf,%edx
+   2c5ab:	80 fa 05             	cmp    $0x5,%dl
+   2c5ae:	0f 84 03 01 00 00    	je     2c6b7 <native_immediate_rex+0x297>
+   2c5b4:	89 c2                	mov    %eax,%edx
+   2c5b6:	be 10 00 00 00       	mov    $0x10,%esi
+   2c5bb:	83 e2 03             	and    $0x3,%edx
+   2c5be:	80 fa 01             	cmp    $0x1,%dl
+   2c5c1:	74 10                	je     2c5d3 <native_immediate_rex+0x1b3>
+   2c5c3:	80 fa 02             	cmp    $0x2,%dl
+   2c5c6:	be 20 00 00 00       	mov    $0x20,%esi
+   2c5cb:	ba 40 00 00 00       	mov    $0x40,%edx
+   2c5d0:	0f 45 f2             	cmovne %edx,%esi
+   2c5d3:	3d f0 00 00 00       	cmp    $0xf0,%eax
+   2c5d8:	0f 87 58 16 00 00    	ja     2dc36 <native_immediate_rex+0x1816>
+   2c5de:	2d e1 00 00 00       	sub    $0xe1,%eax
+   2c5e3:	45 31 c0             	xor    %r8d,%r8d
+   2c5e6:	83 f8 01             	cmp    $0x1,%eax
+   2c5e9:	0f 86 8b 16 00 00    	jbe    2dc7a <native_immediate_rex+0x185a>
+   2c5ef:	31 c9                	xor    %ecx,%ecx
+   2c5f1:	66 66 2e 0f 1f 84 00 00 00 00 00 	data16 cs nopw 0x0(%rax,%rax,1)
+   2c5fc:	0f 1f 40 00          	nopl   0x0(%rax)
+   2c600:	89 c8                	mov    %ecx,%eax
+   2c602:	31 d2                	xor    %edx,%edx
+   2c604:	8d 79 01             	lea    0x1(%rcx),%edi
+   2c607:	f7 f6                	div    %esi
+   2c609:	83 c2 01             	add    $0x1,%edx
+   2c60c:	39 f2                	cmp    %esi,%edx
+   2c60e:	0f 83 f4 15 00 00    	jae    2dc08 <native_immediate_rex+0x17e8>
+   2c614:	83 ff 40             	cmp    $0x40,%edi
+   2c617:	0f 85 03 16 00 00    	jne    2dc20 <native_immediate_rex+0x1800>
+   2c61d:	4c 39 44 24 10       	cmp    %r8,0x10(%rsp)
+   2c622:	0f 85 f4 7e fd ff    	jne    451c <native_immediate_rex.cold+0x7c>
+   2c628:	49 39 ec             	cmp    %rbp,%r12
+   2c62b:	0f 85 cc 7e fd ff    	jne    44fd <native_immediate_rex.cold+0x5d>
+   2c631:	80 bc 24 24 02 00 00 ff 	cmpb   $0xff,0x224(%rsp)
+   2c639:	0f 85 be 7e fd ff    	jne    44fd <native_immediate_rex.cold+0x5d>
+   2c63f:	f6 84 24 23 02 00 00 38 	testb  $0x38,0x223(%rsp)
+   2c647:	0f 85 b0 7e fd ff    	jne    44fd <native_immediate_rex.cold+0x5d>
+   2c64d:	0f b6 84 24 48 02 00 00 	movzbl 0x248(%rsp),%eax
+   2c655:	22 84 24 49 02 00 00 	and    0x249(%rsp),%al
+   2c65c:	3c ff                	cmp    $0xff,%al
+   2c65e:	0f 85 7a 7e fd ff    	jne    44de <native_immediate_rex.cold+0x3e>
+   2c664:	41 8d 45 01          	lea    0x1(%r13),%eax
+   2c668:	41 83 fd 4f          	cmp    $0x4f,%r13d
+   2c66c:	0f 84 63 16 00 00    	je     2dcd5 <native_immediate_rex+0x18b5>
+   2c672:	41 89 c5             	mov    %eax,%r13d
+   2c675:	e9 e6 fd ff ff       	jmp    2c460 <native_immediate_rex+0x40>
+   2c67a:	9c                   	pushf
+   2c67b:	41 5c                	pop    %r12
+   2c67d:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c683:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c688:	4d 0f 71 d0 01       	rex.WRB psrlw $0x1,%mm0
+   2c68d:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c692:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c69b:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c6a1:	9c                   	pushf
+   2c6a2:	5d                   	pop    %rbp
+   2c6a3:	0f b6 03             	movzbl (%rbx),%eax
+   2c6a6:	89 c2                	mov    %eax,%edx
+   2c6a8:	41 89 c7             	mov    %eax,%r15d
+   2c6ab:	83 e2 0f             	and    $0xf,%edx
+   2c6ae:	80 fa 05             	cmp    $0x5,%dl
+   2c6b1:	0f 85 fd fe ff ff    	jne    2c5b4 <native_immediate_rex+0x194>
+   2c6b7:	83 e0 df             	and    $0xffffffdf,%eax
+   2c6ba:	41 b8 34 12 00 00    	mov    $0x1234,%r8d
+   2c6c0:	3c d5                	cmp    $0xd5,%al
+   2c6c2:	b8 00 00 00 00       	mov    $0x0,%eax
+   2c6c7:	4c 0f 45 c0          	cmovne %rax,%r8
+   2c6cb:	e9 4d ff ff ff       	jmp    2c61d <native_immediate_rex+0x1fd>
+   2c6d0:	9c                   	pushf
+   2c6d1:	41 5c                	pop    %r12
+   2c6d3:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c6d9:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c6de:	4a 0f 71 d0 01       	rex.WX psrlw $0x1,%mm0
+   2c6e3:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c6e8:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c6f1:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c6f7:	9c                   	pushf
+   2c6f8:	5d                   	pop    %rbp
+   2c6f9:	e9 a2 fe ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c6fe:	9c                   	pushf
+   2c6ff:	41 5c                	pop    %r12
+   2c701:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c707:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c70c:	49 0f 71 d0 01       	rex.WB psrlw $0x1,%mm0
+   2c711:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c716:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c71f:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c725:	9c                   	pushf
+   2c726:	5d                   	pop    %rbp
+   2c727:	e9 74 fe ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c72c:	9c                   	pushf
+   2c72d:	41 5c                	pop    %r12
+   2c72f:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c735:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c73a:	48 0f 71 d0 01       	rex.W psrlw $0x1,%mm0
+   2c73f:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c744:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c74d:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c753:	9c                   	pushf
+   2c754:	5d                   	pop    %rbp
+   2c755:	e9 46 fe ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c75a:	9c                   	pushf
+   2c75b:	41 5c                	pop    %r12
+   2c75d:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c763:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c768:	47 0f 71 d0 01       	rex.RXB psrlw $0x1,%mm0
+   2c76d:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c772:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c77b:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c781:	9c                   	pushf
+   2c782:	5d                   	pop    %rbp
+   2c783:	e9 18 fe ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c788:	9c                   	pushf
+   2c789:	41 5c                	pop    %r12
+   2c78b:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c791:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c796:	4a 0f 71 f0 01       	rex.WX psllw $0x1,%mm0
+   2c79b:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c7a0:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c7a9:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c7af:	9c                   	pushf
+   2c7b0:	5d                   	pop    %rbp
+   2c7b1:	e9 ea fd ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c7b6:	9c                   	pushf
+   2c7b7:	41 5c                	pop    %r12
+   2c7b9:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c7bf:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c7c4:	49 0f 71 f0 01       	rex.WB psllw $0x1,%mm0
+   2c7c9:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c7ce:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c7d7:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c7dd:	9c                   	pushf
+   2c7de:	5d                   	pop    %rbp
+   2c7df:	e9 bc fd ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c7e4:	9c                   	pushf
+   2c7e5:	41 5c                	pop    %r12
+   2c7e7:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c7ed:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c7f2:	48 0f 71 f0 01       	rex.W psllw $0x1,%mm0
+   2c7f7:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c7fc:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c805:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c80b:	9c                   	pushf
+   2c80c:	5d                   	pop    %rbp
+   2c80d:	e9 8e fd ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c812:	9c                   	pushf
+   2c813:	41 5c                	pop    %r12
+   2c815:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c81b:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c820:	47 0f 71 f0 01       	rex.RXB psllw $0x1,%mm0
+   2c825:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c82a:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c833:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c839:	9c                   	pushf
+   2c83a:	5d                   	pop    %rbp
+   2c83b:	e9 60 fd ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c840:	9c                   	pushf
+   2c841:	41 5c                	pop    %r12
+   2c843:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c849:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c84e:	46 0f 71 f0 01       	rex.RX psllw $0x1,%mm0
+   2c853:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c858:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c861:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c867:	9c                   	pushf
+   2c868:	5d                   	pop    %rbp
+   2c869:	e9 32 fd ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c86e:	9c                   	pushf
+   2c86f:	41 5c                	pop    %r12
+   2c871:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c877:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c87c:	45 0f 71 f0 01       	rex.RB psllw $0x1,%mm0
+   2c881:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c886:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c88f:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c895:	9c                   	pushf
+   2c896:	5d                   	pop    %rbp
+   2c897:	e9 04 fd ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c89c:	9c                   	pushf
+   2c89d:	41 5c                	pop    %r12
+   2c89f:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c8a5:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c8aa:	44 0f 71 f0 01       	rex.R psllw $0x1,%mm0
+   2c8af:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c8b4:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c8bd:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c8c3:	9c                   	pushf
+   2c8c4:	5d                   	pop    %rbp
+   2c8c5:	e9 d6 fc ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c8ca:	9c                   	pushf
+   2c8cb:	41 5c                	pop    %r12
+   2c8cd:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c8d3:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c8d8:	43 0f 71 f0 01       	rex.XB psllw $0x1,%mm0
+   2c8dd:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c8e2:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c8eb:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c8f1:	9c                   	pushf
+   2c8f2:	5d                   	pop    %rbp
+   2c8f3:	e9 a8 fc ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c8f8:	9c                   	pushf
+   2c8f9:	41 5c                	pop    %r12
+   2c8fb:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c901:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c906:	42 0f 71 f0 01       	rex.X psllw $0x1,%mm0
+   2c90b:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c910:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c919:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c91f:	9c                   	pushf
+   2c920:	5d                   	pop    %rbp
+   2c921:	e9 7a fc ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c926:	9c                   	pushf
+   2c927:	41 5c                	pop    %r12
+   2c929:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c92f:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c934:	41 0f 71 f0 01       	rex.B psllw $0x1,%mm0
+   2c939:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c93e:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c947:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c94d:	9c                   	pushf
+   2c94e:	5d                   	pop    %rbp
+   2c94f:	e9 4c fc ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c954:	9c                   	pushf
+   2c955:	41 5c                	pop    %r12
+   2c957:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c95d:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c962:	4f 0f 71 f0 01       	rex.WRXB psllw $0x1,%mm0
+   2c967:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c96c:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c975:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c97b:	9c                   	pushf
+   2c97c:	5d                   	pop    %rbp
+   2c97d:	e9 1e fc ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c982:	9c                   	pushf
+   2c983:	41 5c                	pop    %r12
+   2c985:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c98b:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c990:	4c 0f 73 f0 01       	rex.WR psllq $0x1,%mm0
+   2c995:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c99a:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c9a3:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c9a9:	9c                   	pushf
+   2c9aa:	5d                   	pop    %rbp
+   2c9ab:	e9 f0 fb ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c9b0:	9c                   	pushf
+   2c9b1:	41 5c                	pop    %r12
+   2c9b3:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c9b9:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c9be:	4b 0f 73 f0 01       	rex.WXB psllq $0x1,%mm0
+   2c9c3:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c9c8:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c9d1:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2c9d7:	9c                   	pushf
+   2c9d8:	5d                   	pop    %rbp
+   2c9d9:	e9 c2 fb ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2c9de:	9c                   	pushf
+   2c9df:	41 5c                	pop    %r12
+   2c9e1:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2c9e7:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2c9ec:	4a 0f 73 f0 01       	rex.WX psllq $0x1,%mm0
+   2c9f1:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2c9f6:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2c9ff:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2ca05:	9c                   	pushf
+   2ca06:	5d                   	pop    %rbp
+   2ca07:	e9 94 fb ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2ca0c:	9c                   	pushf
+   2ca0d:	41 5c                	pop    %r12
+   2ca0f:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2ca15:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2ca1a:	49 0f 73 f0 01       	rex.WB psllq $0x1,%mm0
+   2ca1f:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2ca24:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2ca2d:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2ca33:	9c                   	pushf
+   2ca34:	5d                   	pop    %rbp
+   2ca35:	e9 66 fb ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2ca3a:	9c                   	pushf
+   2ca3b:	41 5c                	pop    %r12
+   2ca3d:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2ca43:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2ca48:	4e 0f 71 f0 01       	rex.WRX psllw $0x1,%mm0
+   2ca4d:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2ca52:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2ca5b:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2ca61:	9c                   	pushf
+   2ca62:	5d                   	pop    %rbp
+   2ca63:	e9 38 fb ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2ca68:	9c                   	pushf
+   2ca69:	41 5c                	pop    %r12
+   2ca6b:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2ca71:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2ca76:	4d 0f 71 f0 01       	rex.WRB psllw $0x1,%mm0
+   2ca7b:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2ca80:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2ca89:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2ca8f:	9c                   	pushf
+   2ca90:	5d                   	pop    %rbp
+   2ca91:	e9 0a fb ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2ca96:	9c                   	pushf
+   2ca97:	41 5c                	pop    %r12
+   2ca99:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2ca9f:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2caa4:	4c 0f 71 f0 01       	rex.WR psllw $0x1,%mm0
+   2caa9:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2caae:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cab7:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cabd:	9c                   	pushf
+   2cabe:	5d                   	pop    %rbp
+   2cabf:	e9 dc fa ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cac4:	9c                   	pushf
+   2cac5:	41 5c                	pop    %r12
+   2cac7:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cacd:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cad2:	4b 0f 71 f0 01       	rex.WXB psllw $0x1,%mm0
+   2cad7:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cadc:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cae5:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2caeb:	9c                   	pushf
+   2caec:	5d                   	pop    %rbp
+   2caed:	e9 ae fa ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2caf2:	9c                   	pushf
+   2caf3:	41 5c                	pop    %r12
+   2caf5:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cafb:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cb00:	4e 0f 73 f0 01       	rex.WRX psllq $0x1,%mm0
+   2cb05:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cb0a:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cb13:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cb19:	9c                   	pushf
+   2cb1a:	5d                   	pop    %rbp
+   2cb1b:	e9 80 fa ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cb20:	9c                   	pushf
+   2cb21:	41 5c                	pop    %r12
+   2cb23:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cb29:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cb2e:	4d 0f 73 f0 01       	rex.WRB psllq $0x1,%mm0
+   2cb33:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cb38:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cb41:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cb47:	9c                   	pushf
+   2cb48:	5d                   	pop    %rbp
+   2cb49:	e9 52 fa ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cb4e:	9c                   	pushf
+   2cb4f:	41 5c                	pop    %r12
+   2cb51:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cb57:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cb5c:	4f 0f 73 f0 01       	rex.WRXB psllq $0x1,%mm0
+   2cb61:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cb66:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cb6f:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cb75:	9c                   	pushf
+   2cb76:	5d                   	pop    %rbp
+   2cb77:	e9 24 fa ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cb7c:	9c                   	pushf
+   2cb7d:	41 5c                	pop    %r12
+   2cb7f:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cb85:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cb8a:	48 0f 73 f0 01       	rex.W psllq $0x1,%mm0
+   2cb8f:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cb94:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cb9d:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cba3:	9c                   	pushf
+   2cba4:	5d                   	pop    %rbp
+   2cba5:	e9 f6 f9 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cbaa:	9c                   	pushf
+   2cbab:	41 5c                	pop    %r12
+   2cbad:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cbb3:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cbb8:	47 0f 73 f0 01       	rex.RXB psllq $0x1,%mm0
+   2cbbd:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cbc2:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cbcb:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cbd1:	9c                   	pushf
+   2cbd2:	5d                   	pop    %rbp
+   2cbd3:	e9 c8 f9 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cbd8:	9c                   	pushf
+   2cbd9:	41 5c                	pop    %r12
+   2cbdb:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cbe1:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cbe6:	46 0f 73 f0 01       	rex.RX psllq $0x1,%mm0
+   2cbeb:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cbf0:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cbf9:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cbff:	9c                   	pushf
+   2cc00:	5d                   	pop    %rbp
+   2cc01:	e9 9a f9 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cc06:	9c                   	pushf
+   2cc07:	41 5c                	pop    %r12
+   2cc09:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cc0f:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cc14:	45 0f 73 f0 01       	rex.RB psllq $0x1,%mm0
+   2cc19:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cc1e:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cc27:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cc2d:	9c                   	pushf
+   2cc2e:	5d                   	pop    %rbp
+   2cc2f:	e9 6c f9 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cc34:	9c                   	pushf
+   2cc35:	41 5c                	pop    %r12
+   2cc37:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cc3d:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cc42:	44 0f 73 f0 01       	rex.R psllq $0x1,%mm0
+   2cc47:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cc4c:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cc55:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cc5b:	9c                   	pushf
+   2cc5c:	5d                   	pop    %rbp
+   2cc5d:	e9 3e f9 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cc62:	9c                   	pushf
+   2cc63:	41 5c                	pop    %r12
+   2cc65:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cc6b:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cc70:	43 0f 73 f0 01       	rex.XB psllq $0x1,%mm0
+   2cc75:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cc7a:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cc83:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cc89:	9c                   	pushf
+   2cc8a:	5d                   	pop    %rbp
+   2cc8b:	e9 10 f9 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cc90:	9c                   	pushf
+   2cc91:	41 5c                	pop    %r12
+   2cc93:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cc99:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cc9e:	42 0f 73 f0 01       	rex.X psllq $0x1,%mm0
+   2cca3:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cca8:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2ccb1:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2ccb7:	9c                   	pushf
+   2ccb8:	5d                   	pop    %rbp
+   2ccb9:	e9 e2 f8 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2ccbe:	9c                   	pushf
+   2ccbf:	41 5c                	pop    %r12
+   2ccc1:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2ccc7:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cccc:	41 0f 73 f0 01       	rex.B psllq $0x1,%mm0
+   2ccd1:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2ccd6:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2ccdf:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cce5:	9c                   	pushf
+   2cce6:	5d                   	pop    %rbp
+   2cce7:	e9 b4 f8 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2ccec:	9c                   	pushf
+   2cced:	41 5c                	pop    %r12
+   2ccef:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2ccf5:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2ccfa:	4e 0f 72 f0 01       	rex.WRX pslld $0x1,%mm0
+   2ccff:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cd04:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cd0d:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cd13:	9c                   	pushf
+   2cd14:	5d                   	pop    %rbp
+   2cd15:	e9 86 f8 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cd1a:	9c                   	pushf
+   2cd1b:	41 5c                	pop    %r12
+   2cd1d:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cd23:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cd28:	4d 0f 72 f0 01       	rex.WRB pslld $0x1,%mm0
+   2cd2d:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cd32:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cd3b:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cd41:	9c                   	pushf
+   2cd42:	5d                   	pop    %rbp
+   2cd43:	e9 58 f8 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cd48:	9c                   	pushf
+   2cd49:	41 5c                	pop    %r12
+   2cd4b:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cd51:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cd56:	4c 0f 72 f0 01       	rex.WR pslld $0x1,%mm0
+   2cd5b:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cd60:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cd69:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cd6f:	9c                   	pushf
+   2cd70:	5d                   	pop    %rbp
+   2cd71:	e9 2a f8 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cd76:	9c                   	pushf
+   2cd77:	41 5c                	pop    %r12
+   2cd79:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cd7f:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cd84:	4b 0f 72 f0 01       	rex.WXB pslld $0x1,%mm0
+   2cd89:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cd8e:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cd97:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cd9d:	9c                   	pushf
+   2cd9e:	5d                   	pop    %rbp
+   2cd9f:	e9 fc f7 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cda4:	9c                   	pushf
+   2cda5:	41 5c                	pop    %r12
+   2cda7:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cdad:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cdb2:	4a 0f 72 f0 01       	rex.WX pslld $0x1,%mm0
+   2cdb7:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cdbc:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cdc5:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cdcb:	9c                   	pushf
+   2cdcc:	5d                   	pop    %rbp
+   2cdcd:	e9 ce f7 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cdd2:	9c                   	pushf
+   2cdd3:	41 5c                	pop    %r12
+   2cdd5:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cddb:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cde0:	49 0f 72 f0 01       	rex.WB pslld $0x1,%mm0
+   2cde5:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cdea:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cdf3:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cdf9:	9c                   	pushf
+   2cdfa:	5d                   	pop    %rbp
+   2cdfb:	e9 a0 f7 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2ce00:	9c                   	pushf
+   2ce01:	41 5c                	pop    %r12
+   2ce03:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2ce09:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2ce0e:	48 0f 72 f0 01       	rex.W pslld $0x1,%mm0
+   2ce13:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2ce18:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2ce21:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2ce27:	9c                   	pushf
+   2ce28:	5d                   	pop    %rbp
+   2ce29:	e9 72 f7 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2ce2e:	9c                   	pushf
+   2ce2f:	41 5c                	pop    %r12
+   2ce31:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2ce37:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2ce3c:	47 0f 72 f0 01       	rex.RXB pslld $0x1,%mm0
+   2ce41:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2ce46:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2ce4f:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2ce55:	9c                   	pushf
+   2ce56:	5d                   	pop    %rbp
+   2ce57:	e9 44 f7 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2ce5c:	9c                   	pushf
+   2ce5d:	41 5c                	pop    %r12
+   2ce5f:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2ce65:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2ce6a:	46 0f 72 f0 01       	rex.RX pslld $0x1,%mm0
+   2ce6f:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2ce74:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2ce7d:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2ce83:	9c                   	pushf
+   2ce84:	5d                   	pop    %rbp
+   2ce85:	e9 16 f7 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2ce8a:	9c                   	pushf
+   2ce8b:	41 5c                	pop    %r12
+   2ce8d:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2ce93:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2ce98:	45 0f 72 f0 01       	rex.RB pslld $0x1,%mm0
+   2ce9d:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cea2:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2ceab:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2ceb1:	9c                   	pushf
+   2ceb2:	5d                   	pop    %rbp
+   2ceb3:	e9 e8 f6 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2ceb8:	9c                   	pushf
+   2ceb9:	41 5c                	pop    %r12
+   2cebb:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cec1:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cec6:	44 0f 72 f0 01       	rex.R pslld $0x1,%mm0
+   2cecb:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2ced0:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2ced9:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cedf:	9c                   	pushf
+   2cee0:	5d                   	pop    %rbp
+   2cee1:	e9 ba f6 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cee6:	9c                   	pushf
+   2cee7:	41 5c                	pop    %r12
+   2cee9:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2ceef:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cef4:	43 0f 72 f0 01       	rex.XB pslld $0x1,%mm0
+   2cef9:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cefe:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cf07:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cf0d:	9c                   	pushf
+   2cf0e:	5d                   	pop    %rbp
+   2cf0f:	e9 8c f6 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cf14:	9c                   	pushf
+   2cf15:	41 5c                	pop    %r12
+   2cf17:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cf1d:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cf22:	42 0f 72 f0 01       	rex.X pslld $0x1,%mm0
+   2cf27:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cf2c:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cf35:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cf3b:	9c                   	pushf
+   2cf3c:	5d                   	pop    %rbp
+   2cf3d:	e9 5e f6 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cf42:	9c                   	pushf
+   2cf43:	41 5c                	pop    %r12
+   2cf45:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cf4b:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cf50:	41 0f 72 f0 01       	rex.B pslld $0x1,%mm0
+   2cf55:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cf5a:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cf63:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cf69:	9c                   	pushf
+   2cf6a:	5d                   	pop    %rbp
+   2cf6b:	e9 30 f6 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cf70:	9c                   	pushf
+   2cf71:	41 5c                	pop    %r12
+   2cf73:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cf79:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cf7e:	4f 0f 72 f0 01       	rex.WRXB pslld $0x1,%mm0
+   2cf83:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cf88:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cf91:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cf97:	9c                   	pushf
+   2cf98:	5d                   	pop    %rbp
+   2cf99:	e9 02 f6 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cf9e:	9c                   	pushf
+   2cf9f:	41 5c                	pop    %r12
+   2cfa1:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cfa7:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cfac:	4e 0f 72 e0 01       	rex.WRX psrad $0x1,%mm0
+   2cfb1:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cfb6:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cfbf:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cfc5:	9c                   	pushf
+   2cfc6:	5d                   	pop    %rbp
+   2cfc7:	e9 d4 f5 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cfcc:	9c                   	pushf
+   2cfcd:	41 5c                	pop    %r12
+   2cfcf:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2cfd5:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2cfda:	4d 0f 72 e0 01       	rex.WRB psrad $0x1,%mm0
+   2cfdf:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2cfe4:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2cfed:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2cff3:	9c                   	pushf
+   2cff4:	5d                   	pop    %rbp
+   2cff5:	e9 a6 f5 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2cffa:	9c                   	pushf
+   2cffb:	41 5c                	pop    %r12
+   2cffd:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d003:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d008:	4c 0f 72 e0 01       	rex.WR psrad $0x1,%mm0
+   2d00d:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d012:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d01b:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d021:	9c                   	pushf
+   2d022:	5d                   	pop    %rbp
+   2d023:	e9 78 f5 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d028:	9c                   	pushf
+   2d029:	41 5c                	pop    %r12
+   2d02b:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d031:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d036:	4b 0f 72 e0 01       	rex.WXB psrad $0x1,%mm0
+   2d03b:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d040:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d049:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d04f:	9c                   	pushf
+   2d050:	5d                   	pop    %rbp
+   2d051:	e9 4a f5 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d056:	9c                   	pushf
+   2d057:	41 5c                	pop    %r12
+   2d059:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d05f:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d064:	4a 0f 72 e0 01       	rex.WX psrad $0x1,%mm0
+   2d069:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d06e:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d077:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d07d:	9c                   	pushf
+   2d07e:	5d                   	pop    %rbp
+   2d07f:	e9 1c f5 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d084:	9c                   	pushf
+   2d085:	41 5c                	pop    %r12
+   2d087:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d08d:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d092:	49 0f 72 e0 01       	rex.WB psrad $0x1,%mm0
+   2d097:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d09c:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d0a5:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d0ab:	9c                   	pushf
+   2d0ac:	5d                   	pop    %rbp
+   2d0ad:	e9 ee f4 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d0b2:	9c                   	pushf
+   2d0b3:	41 5c                	pop    %r12
+   2d0b5:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d0bb:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d0c0:	48 0f 72 e0 01       	rex.W psrad $0x1,%mm0
+   2d0c5:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d0ca:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d0d3:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d0d9:	9c                   	pushf
+   2d0da:	5d                   	pop    %rbp
+   2d0db:	e9 c0 f4 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d0e0:	9c                   	pushf
+   2d0e1:	41 5c                	pop    %r12
+   2d0e3:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d0e9:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d0ee:	47 0f 72 e0 01       	rex.RXB psrad $0x1,%mm0
+   2d0f3:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d0f8:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d101:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d107:	9c                   	pushf
+   2d108:	5d                   	pop    %rbp
+   2d109:	e9 92 f4 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d10e:	9c                   	pushf
+   2d10f:	41 5c                	pop    %r12
+   2d111:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d117:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d11c:	46 0f 72 e0 01       	rex.RX psrad $0x1,%mm0
+   2d121:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d126:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d12f:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d135:	9c                   	pushf
+   2d136:	5d                   	pop    %rbp
+   2d137:	e9 64 f4 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d13c:	9c                   	pushf
+   2d13d:	41 5c                	pop    %r12
+   2d13f:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d145:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d14a:	45 0f 72 e0 01       	rex.RB psrad $0x1,%mm0
+   2d14f:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d154:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d15d:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d163:	9c                   	pushf
+   2d164:	5d                   	pop    %rbp
+   2d165:	e9 36 f4 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d16a:	9c                   	pushf
+   2d16b:	41 5c                	pop    %r12
+   2d16d:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d173:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d178:	44 0f 72 e0 01       	rex.R psrad $0x1,%mm0
+   2d17d:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d182:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d18b:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d191:	9c                   	pushf
+   2d192:	5d                   	pop    %rbp
+   2d193:	e9 08 f4 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d198:	9c                   	pushf
+   2d199:	41 5c                	pop    %r12
+   2d19b:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d1a1:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d1a6:	43 0f 72 e0 01       	rex.XB psrad $0x1,%mm0
+   2d1ab:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d1b0:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d1b9:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d1bf:	9c                   	pushf
+   2d1c0:	5d                   	pop    %rbp
+   2d1c1:	e9 da f3 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d1c6:	9c                   	pushf
+   2d1c7:	41 5c                	pop    %r12
+   2d1c9:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d1cf:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d1d4:	42 0f 72 e0 01       	rex.X psrad $0x1,%mm0
+   2d1d9:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d1de:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d1e7:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d1ed:	9c                   	pushf
+   2d1ee:	5d                   	pop    %rbp
+   2d1ef:	e9 ac f3 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d1f4:	9c                   	pushf
+   2d1f5:	41 5c                	pop    %r12
+   2d1f7:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d1fd:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d202:	41 0f 72 e0 01       	rex.B psrad $0x1,%mm0
+   2d207:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d20c:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d215:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d21b:	9c                   	pushf
+   2d21c:	5d                   	pop    %rbp
+   2d21d:	e9 7e f3 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d222:	9c                   	pushf
+   2d223:	41 5c                	pop    %r12
+   2d225:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d22b:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d230:	4f 0f 72 e0 01       	rex.WRXB psrad $0x1,%mm0
+   2d235:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d23a:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d243:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d249:	9c                   	pushf
+   2d24a:	5d                   	pop    %rbp
+   2d24b:	e9 50 f3 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d250:	9c                   	pushf
+   2d251:	41 5c                	pop    %r12
+   2d253:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d259:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d25e:	4e 0f 71 e0 01       	rex.WRX psraw $0x1,%mm0
+   2d263:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d268:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d271:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d277:	9c                   	pushf
+   2d278:	5d                   	pop    %rbp
+   2d279:	e9 22 f3 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d27e:	9c                   	pushf
+   2d27f:	41 5c                	pop    %r12
+   2d281:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d287:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d28c:	4d 0f 71 e0 01       	rex.WRB psraw $0x1,%mm0
+   2d291:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d296:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d29f:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d2a5:	9c                   	pushf
+   2d2a6:	5d                   	pop    %rbp
+   2d2a7:	e9 f4 f2 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d2ac:	9c                   	pushf
+   2d2ad:	41 5c                	pop    %r12
+   2d2af:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d2b5:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d2ba:	4f 0f 71 e0 01       	rex.WRXB psraw $0x1,%mm0
+   2d2bf:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d2c4:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d2cd:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d2d3:	9c                   	pushf
+   2d2d4:	5d                   	pop    %rbp
+   2d2d5:	e9 c6 f2 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d2da:	9c                   	pushf
+   2d2db:	41 5c                	pop    %r12
+   2d2dd:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d2e3:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d2e8:	44 0f 71 e0 01       	rex.R psraw $0x1,%mm0
+   2d2ed:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d2f2:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d2fb:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d301:	9c                   	pushf
+   2d302:	5d                   	pop    %rbp
+   2d303:	e9 98 f2 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d308:	9c                   	pushf
+   2d309:	41 5c                	pop    %r12
+   2d30b:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d311:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d316:	43 0f 71 e0 01       	rex.XB psraw $0x1,%mm0
+   2d31b:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d320:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d329:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d32f:	9c                   	pushf
+   2d330:	5d                   	pop    %rbp
+   2d331:	e9 6a f2 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d336:	9c                   	pushf
+   2d337:	41 5c                	pop    %r12
+   2d339:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d33f:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d344:	42 0f 71 e0 01       	rex.X psraw $0x1,%mm0
+   2d349:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d34e:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d357:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d35d:	9c                   	pushf
+   2d35e:	5d                   	pop    %rbp
+   2d35f:	e9 3c f2 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d364:	9c                   	pushf
+   2d365:	41 5c                	pop    %r12
+   2d367:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d36d:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d372:	41 0f 71 e0 01       	rex.B psraw $0x1,%mm0
+   2d377:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d37c:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d385:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d38b:	9c                   	pushf
+   2d38c:	5d                   	pop    %rbp
+   2d38d:	e9 0e f2 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d392:	9c                   	pushf
+   2d393:	41 5c                	pop    %r12
+   2d395:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d39b:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d3a0:	4c 0f 71 e0 01       	rex.WR psraw $0x1,%mm0
+   2d3a5:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d3aa:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d3b3:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d3b9:	9c                   	pushf
+   2d3ba:	5d                   	pop    %rbp
+   2d3bb:	e9 e0 f1 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d3c0:	9c                   	pushf
+   2d3c1:	41 5c                	pop    %r12
+   2d3c3:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d3c9:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d3ce:	4b 0f 71 e0 01       	rex.WXB psraw $0x1,%mm0
+   2d3d3:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d3d8:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d3e1:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d3e7:	9c                   	pushf
+   2d3e8:	5d                   	pop    %rbp
+   2d3e9:	e9 b2 f1 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d3ee:	9c                   	pushf
+   2d3ef:	41 5c                	pop    %r12
+   2d3f1:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d3f7:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d3fc:	4a 0f 71 e0 01       	rex.WX psraw $0x1,%mm0
+   2d401:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d406:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d40f:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d415:	9c                   	pushf
+   2d416:	5d                   	pop    %rbp
+   2d417:	e9 84 f1 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d41c:	9c                   	pushf
+   2d41d:	41 5c                	pop    %r12
+   2d41f:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d425:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d42a:	49 0f 71 e0 01       	rex.WB psraw $0x1,%mm0
+   2d42f:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d434:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d43d:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d443:	9c                   	pushf
+   2d444:	5d                   	pop    %rbp
+   2d445:	e9 56 f1 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d44a:	9c                   	pushf
+   2d44b:	41 5c                	pop    %r12
+   2d44d:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d453:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d458:	48 0f 71 e0 01       	rex.W psraw $0x1,%mm0
+   2d45d:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d462:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d46b:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d471:	9c                   	pushf
+   2d472:	5d                   	pop    %rbp
+   2d473:	e9 28 f1 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d478:	9c                   	pushf
+   2d479:	41 5c                	pop    %r12
+   2d47b:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d481:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d486:	47 0f 71 e0 01       	rex.RXB psraw $0x1,%mm0
+   2d48b:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d490:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d499:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d49f:	9c                   	pushf
+   2d4a0:	5d                   	pop    %rbp
+   2d4a1:	e9 fa f0 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d4a6:	9c                   	pushf
+   2d4a7:	41 5c                	pop    %r12
+   2d4a9:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d4af:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d4b4:	46 0f 71 e0 01       	rex.RX psraw $0x1,%mm0
+   2d4b9:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d4be:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d4c7:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d4cd:	9c                   	pushf
+   2d4ce:	5d                   	pop    %rbp
+   2d4cf:	e9 cc f0 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d4d4:	9c                   	pushf
+   2d4d5:	41 5c                	pop    %r12
+   2d4d7:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d4dd:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d4e2:	45 0f 71 e0 01       	rex.RB psraw $0x1,%mm0
+   2d4e7:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d4ec:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d4f5:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d4fb:	9c                   	pushf
+   2d4fc:	5d                   	pop    %rbp
+   2d4fd:	e9 9e f0 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d502:	9c                   	pushf
+   2d503:	41 5c                	pop    %r12
+   2d505:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d50b:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d510:	4e 0f 73 d0 01       	rex.WRX psrlq $0x1,%mm0
+   2d515:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d51a:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d523:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d529:	9c                   	pushf
+   2d52a:	5d                   	pop    %rbp
+   2d52b:	e9 70 f0 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d530:	9c                   	pushf
+   2d531:	41 5c                	pop    %r12
+   2d533:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d539:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d53e:	4d 0f 73 d0 01       	rex.WRB psrlq $0x1,%mm0
+   2d543:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d548:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d551:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d557:	9c                   	pushf
+   2d558:	5d                   	pop    %rbp
+   2d559:	e9 42 f0 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d55e:	9c                   	pushf
+   2d55f:	41 5c                	pop    %r12
+   2d561:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d567:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d56c:	4c 0f 73 d0 01       	rex.WR psrlq $0x1,%mm0
+   2d571:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d576:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d57f:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d585:	9c                   	pushf
+   2d586:	5d                   	pop    %rbp
+   2d587:	e9 14 f0 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d58c:	9c                   	pushf
+   2d58d:	41 5c                	pop    %r12
+   2d58f:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d595:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d59a:	4b 0f 73 d0 01       	rex.WXB psrlq $0x1,%mm0
+   2d59f:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d5a4:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d5ad:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d5b3:	9c                   	pushf
+   2d5b4:	5d                   	pop    %rbp
+   2d5b5:	e9 e6 ef ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d5ba:	9c                   	pushf
+   2d5bb:	41 5c                	pop    %r12
+   2d5bd:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d5c3:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d5c8:	4a 0f 73 d0 01       	rex.WX psrlq $0x1,%mm0
+   2d5cd:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d5d2:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d5db:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d5e1:	9c                   	pushf
+   2d5e2:	5d                   	pop    %rbp
+   2d5e3:	e9 b8 ef ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d5e8:	9c                   	pushf
+   2d5e9:	41 5c                	pop    %r12
+   2d5eb:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d5f1:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d5f6:	49 0f 73 d0 01       	rex.WB psrlq $0x1,%mm0
+   2d5fb:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d600:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d609:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d60f:	9c                   	pushf
+   2d610:	5d                   	pop    %rbp
+   2d611:	e9 8a ef ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d616:	9c                   	pushf
+   2d617:	41 5c                	pop    %r12
+   2d619:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d61f:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d624:	48 0f 73 d0 01       	rex.W psrlq $0x1,%mm0
+   2d629:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d62e:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d637:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d63d:	9c                   	pushf
+   2d63e:	5d                   	pop    %rbp
+   2d63f:	e9 5c ef ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d644:	9c                   	pushf
+   2d645:	41 5c                	pop    %r12
+   2d647:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d64d:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d652:	47 0f 73 d0 01       	rex.RXB psrlq $0x1,%mm0
+   2d657:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d65c:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d665:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d66b:	9c                   	pushf
+   2d66c:	5d                   	pop    %rbp
+   2d66d:	e9 2e ef ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d672:	9c                   	pushf
+   2d673:	41 5c                	pop    %r12
+   2d675:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d67b:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d680:	46 0f 73 d0 01       	rex.RX psrlq $0x1,%mm0
+   2d685:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d68a:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d693:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d699:	9c                   	pushf
+   2d69a:	5d                   	pop    %rbp
+   2d69b:	e9 00 ef ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d6a0:	9c                   	pushf
+   2d6a1:	41 5c                	pop    %r12
+   2d6a3:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d6a9:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d6ae:	45 0f 73 d0 01       	rex.RB psrlq $0x1,%mm0
+   2d6b3:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d6b8:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d6c1:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d6c7:	9c                   	pushf
+   2d6c8:	5d                   	pop    %rbp
+   2d6c9:	e9 d2 ee ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d6ce:	9c                   	pushf
+   2d6cf:	41 5c                	pop    %r12
+   2d6d1:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d6d7:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d6dc:	44 0f 73 d0 01       	rex.R psrlq $0x1,%mm0
+   2d6e1:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d6e6:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d6ef:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d6f5:	9c                   	pushf
+   2d6f6:	5d                   	pop    %rbp
+   2d6f7:	e9 a4 ee ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d6fc:	9c                   	pushf
+   2d6fd:	41 5c                	pop    %r12
+   2d6ff:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d705:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d70a:	43 0f 73 d0 01       	rex.XB psrlq $0x1,%mm0
+   2d70f:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d714:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d71d:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d723:	9c                   	pushf
+   2d724:	5d                   	pop    %rbp
+   2d725:	e9 76 ee ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d72a:	9c                   	pushf
+   2d72b:	41 5c                	pop    %r12
+   2d72d:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d733:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d738:	42 0f 73 d0 01       	rex.X psrlq $0x1,%mm0
+   2d73d:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d742:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d74b:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d751:	9c                   	pushf
+   2d752:	5d                   	pop    %rbp
+   2d753:	e9 48 ee ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d758:	9c                   	pushf
+   2d759:	41 5c                	pop    %r12
+   2d75b:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d761:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d766:	41 0f 73 d0 01       	rex.B psrlq $0x1,%mm0
+   2d76b:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d770:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d779:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d77f:	9c                   	pushf
+   2d780:	5d                   	pop    %rbp
+   2d781:	e9 1a ee ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d786:	9c                   	pushf
+   2d787:	41 5c                	pop    %r12
+   2d789:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d78f:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d794:	4f 0f 73 d0 01       	rex.WRXB psrlq $0x1,%mm0
+   2d799:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d79e:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d7a7:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d7ad:	9c                   	pushf
+   2d7ae:	5d                   	pop    %rbp
+   2d7af:	e9 ec ed ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d7b4:	9c                   	pushf
+   2d7b5:	41 5c                	pop    %r12
+   2d7b7:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d7bd:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d7c2:	4e 0f 72 d0 01       	rex.WRX psrld $0x1,%mm0
+   2d7c7:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d7cc:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d7d5:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d7db:	9c                   	pushf
+   2d7dc:	5d                   	pop    %rbp
+   2d7dd:	e9 be ed ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d7e2:	9c                   	pushf
+   2d7e3:	41 5c                	pop    %r12
+   2d7e5:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d7eb:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d7f0:	4d 0f 72 d0 01       	rex.WRB psrld $0x1,%mm0
+   2d7f5:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d7fa:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d803:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d809:	9c                   	pushf
+   2d80a:	5d                   	pop    %rbp
+   2d80b:	e9 90 ed ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d810:	9c                   	pushf
+   2d811:	41 5c                	pop    %r12
+   2d813:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d819:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d81e:	4c 0f 72 d0 01       	rex.WR psrld $0x1,%mm0
+   2d823:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d828:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d831:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d837:	9c                   	pushf
+   2d838:	5d                   	pop    %rbp
+   2d839:	e9 62 ed ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d83e:	9c                   	pushf
+   2d83f:	41 5c                	pop    %r12
+   2d841:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d847:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d84c:	4b 0f 72 d0 01       	rex.WXB psrld $0x1,%mm0
+   2d851:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d856:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d85f:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d865:	9c                   	pushf
+   2d866:	5d                   	pop    %rbp
+   2d867:	e9 34 ed ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d86c:	9c                   	pushf
+   2d86d:	41 5c                	pop    %r12
+   2d86f:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d875:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d87a:	4a 0f 72 d0 01       	rex.WX psrld $0x1,%mm0
+   2d87f:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d884:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d88d:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d893:	9c                   	pushf
+   2d894:	5d                   	pop    %rbp
+   2d895:	e9 06 ed ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d89a:	9c                   	pushf
+   2d89b:	41 5c                	pop    %r12
+   2d89d:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d8a3:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d8a8:	49 0f 72 d0 01       	rex.WB psrld $0x1,%mm0
+   2d8ad:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d8b2:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d8bb:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d8c1:	9c                   	pushf
+   2d8c2:	5d                   	pop    %rbp
+   2d8c3:	e9 d8 ec ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d8c8:	9c                   	pushf
+   2d8c9:	41 5c                	pop    %r12
+   2d8cb:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d8d1:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d8d6:	48 0f 72 d0 01       	rex.W psrld $0x1,%mm0
+   2d8db:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d8e0:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d8e9:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d8ef:	9c                   	pushf
+   2d8f0:	5d                   	pop    %rbp
+   2d8f1:	e9 aa ec ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d8f6:	9c                   	pushf
+   2d8f7:	41 5c                	pop    %r12
+   2d8f9:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d8ff:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d904:	47 0f 72 d0 01       	rex.RXB psrld $0x1,%mm0
+   2d909:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d90e:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d917:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d91d:	9c                   	pushf
+   2d91e:	5d                   	pop    %rbp
+   2d91f:	e9 7c ec ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d924:	9c                   	pushf
+   2d925:	41 5c                	pop    %r12
+   2d927:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d92d:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d932:	46 0f 72 d0 01       	rex.RX psrld $0x1,%mm0
+   2d937:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d93c:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d945:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d94b:	9c                   	pushf
+   2d94c:	5d                   	pop    %rbp
+   2d94d:	e9 4e ec ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d952:	9c                   	pushf
+   2d953:	41 5c                	pop    %r12
+   2d955:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d95b:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d960:	45 0f 72 d0 01       	rex.RB psrld $0x1,%mm0
+   2d965:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d96a:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d973:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d979:	9c                   	pushf
+   2d97a:	5d                   	pop    %rbp
+   2d97b:	e9 20 ec ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d980:	9c                   	pushf
+   2d981:	41 5c                	pop    %r12
+   2d983:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d989:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d98e:	44 0f 72 d0 01       	rex.R psrld $0x1,%mm0
+   2d993:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d998:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d9a1:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d9a7:	9c                   	pushf
+   2d9a8:	5d                   	pop    %rbp
+   2d9a9:	e9 f2 eb ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d9ae:	9c                   	pushf
+   2d9af:	41 5c                	pop    %r12
+   2d9b1:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d9b7:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d9bc:	43 0f 72 d0 01       	rex.XB psrld $0x1,%mm0
+   2d9c1:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d9c6:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d9cf:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2d9d5:	9c                   	pushf
+   2d9d6:	5d                   	pop    %rbp
+   2d9d7:	e9 c4 eb ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2d9dc:	9c                   	pushf
+   2d9dd:	41 5c                	pop    %r12
+   2d9df:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2d9e5:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2d9ea:	42 0f 72 d0 01       	rex.X psrld $0x1,%mm0
+   2d9ef:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2d9f4:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2d9fd:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2da03:	9c                   	pushf
+   2da04:	5d                   	pop    %rbp
+   2da05:	e9 96 eb ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2da0a:	9c                   	pushf
+   2da0b:	41 5c                	pop    %r12
+   2da0d:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2da13:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2da18:	41 0f 72 d0 01       	rex.B psrld $0x1,%mm0
+   2da1d:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2da22:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2da2b:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2da31:	9c                   	pushf
+   2da32:	5d                   	pop    %rbp
+   2da33:	e9 68 eb ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2da38:	9c                   	pushf
+   2da39:	41 5c                	pop    %r12
+   2da3b:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2da41:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2da46:	4f 0f 72 d0 01       	rex.WRXB psrld $0x1,%mm0
+   2da4b:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2da50:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2da59:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2da5f:	9c                   	pushf
+   2da60:	5d                   	pop    %rbp
+   2da61:	e9 3a eb ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2da66:	9c                   	pushf
+   2da67:	41 5c                	pop    %r12
+   2da69:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2da6f:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2da74:	46 0f 71 d0 01       	rex.RX psrlw $0x1,%mm0
+   2da79:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2da7e:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2da87:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2da8d:	9c                   	pushf
+   2da8e:	5d                   	pop    %rbp
+   2da8f:	e9 0c eb ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2da94:	9c                   	pushf
+   2da95:	41 5c                	pop    %r12
+   2da97:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2da9d:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2daa2:	45 0f 71 d0 01       	rex.RB psrlw $0x1,%mm0
+   2daa7:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2daac:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2dab5:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2dabb:	9c                   	pushf
+   2dabc:	5d                   	pop    %rbp
+   2dabd:	e9 de ea ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2dac2:	9c                   	pushf
+   2dac3:	41 5c                	pop    %r12
+   2dac5:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2dacb:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2dad0:	44 0f 71 d0 01       	rex.R psrlw $0x1,%mm0
+   2dad5:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2dada:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2dae3:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2dae9:	9c                   	pushf
+   2daea:	5d                   	pop    %rbp
+   2daeb:	e9 b0 ea ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2daf0:	9c                   	pushf
+   2daf1:	41 5c                	pop    %r12
+   2daf3:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2daf9:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2dafe:	43 0f 71 d0 01       	rex.XB psrlw $0x1,%mm0
+   2db03:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2db08:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2db11:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2db17:	9c                   	pushf
+   2db18:	5d                   	pop    %rbp
+   2db19:	e9 82 ea ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2db1e:	9c                   	pushf
+   2db1f:	41 5c                	pop    %r12
+   2db21:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2db27:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2db2c:	42 0f 71 d0 01       	rex.X psrlw $0x1,%mm0
+   2db31:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2db36:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2db3f:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2db45:	9c                   	pushf
+   2db46:	5d                   	pop    %rbp
+   2db47:	e9 54 ea ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2db4c:	9c                   	pushf
+   2db4d:	41 5c                	pop    %r12
+   2db4f:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2db55:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2db5a:	41 0f 71 d0 01       	rex.B psrlw $0x1,%mm0
+   2db5f:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2db64:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2db6d:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2db73:	9c                   	pushf
+   2db74:	5d                   	pop    %rbp
+   2db75:	e9 26 ea ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2db7a:	9c                   	pushf
+   2db7b:	41 5c                	pop    %r12
+   2db7d:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2db83:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2db88:	4f 0f 71 d0 01       	rex.WRXB psrlw $0x1,%mm0
+   2db8d:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2db92:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2db9b:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2dba1:	9c                   	pushf
+   2dba2:	5d                   	pop    %rbp
+   2dba3:	e9 f8 e9 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2dba8:	9c                   	pushf
+   2dba9:	41 5c                	pop    %r12
+   2dbab:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2dbb1:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2dbb6:	4c 0f 71 d0 01       	rex.WR psrlw $0x1,%mm0
+   2dbbb:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2dbc0:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2dbc9:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2dbcf:	9c                   	pushf
+   2dbd0:	5d                   	pop    %rbp
+   2dbd1:	e9 ca e9 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2dbd6:	9c                   	pushf
+   2dbd7:	41 5c                	pop    %r12
+   2dbd9:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2dbdf:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2dbe4:	4b 0f 71 d0 01       	rex.WXB psrlw $0x1,%mm0
+   2dbe9:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2dbee:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2dbf7:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2dbfd:	9c                   	pushf
+   2dbfe:	5d                   	pop    %rbp
+   2dbff:	e9 9c e9 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2dc04:	0f 1f 40 00          	nopl   0x0(%rax)
+   2dc08:	83 ff 40             	cmp    $0x40,%edi
+   2dc0b:	0f 84 0c ea ff ff    	je     2c61d <native_immediate_rex+0x1fd>
+   2dc11:	89 f9                	mov    %edi,%ecx
+   2dc13:	e9 e8 e9 ff ff       	jmp    2c600 <native_immediate_rex+0x1e0>
+   2dc18:	0f 1f 84 00 00 00 00 00 	nopl   0x0(%rax,%rax,1)
+   2dc20:	49 0f a3 f9          	bt     %rdi,%r9
+   2dc24:	73 eb                	jae    2dc11 <native_immediate_rex+0x17f1>
+   2dc26:	4c 89 d0             	mov    %r10,%rax
+   2dc29:	48 d3 e0             	shl    %cl,%rax
+   2dc2c:	89 f9                	mov    %edi,%ecx
+   2dc2e:	49 09 c0             	or     %rax,%r8
+   2dc31:	e9 ca e9 ff ff       	jmp    2c600 <native_immediate_rex+0x1e0>
+   2dc36:	45 31 c0             	xor    %r8d,%r8d
+   2dc39:	31 ff                	xor    %edi,%edi
+   2dc3b:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+   2dc40:	89 f8                	mov    %edi,%eax
+   2dc42:	31 d2                	xor    %edx,%edx
+   2dc44:	89 f9                	mov    %edi,%ecx
+   2dc46:	83 c7 01             	add    $0x1,%edi
+   2dc49:	f7 f6                	div    %esi
+   2dc4b:	85 d2                	test   %edx,%edx
+   2dc4d:	74 21                	je     2dc70 <native_immediate_rex+0x1850>
+   2dc4f:	8d 41 ff             	lea    -0x1(%rcx),%eax
+   2dc52:	49 0f a3 c1          	bt     %rax,%r9
+   2dc56:	73 18                	jae    2dc70 <native_immediate_rex+0x1850>
+   2dc58:	4c 89 d0             	mov    %r10,%rax
+   2dc5b:	48 d3 e0             	shl    %cl,%rax
+   2dc5e:	49 09 c0             	or     %rax,%r8
+   2dc61:	66 66 2e 0f 1f 84 00 00 00 00 00 	data16 cs nopw 0x0(%rax,%rax,1)
+   2dc6c:	0f 1f 40 00          	nopl   0x0(%rax)
+   2dc70:	83 ff 40             	cmp    $0x40,%edi
+   2dc73:	75 cb                	jne    2dc40 <native_immediate_rex+0x1820>
+   2dc75:	e9 a3 e9 ff ff       	jmp    2c61d <native_immediate_rex+0x1fd>
+   2dc7a:	44 88 7c 24 0f       	mov    %r15b,0xf(%rsp)
+   2dc7f:	31 ff                	xor    %edi,%edi
+   2dc81:	eb 0a                	jmp    2dc8d <native_immediate_rex+0x186d>
+   2dc83:	0f 1f 44 00 00       	nopl   0x0(%rax,%rax,1)
+   2dc88:	83 ff 40             	cmp    $0x40,%edi
+   2dc8b:	74 3d                	je     2dcca <native_immediate_rex+0x18aa>
+   2dc8d:	89 f8                	mov    %edi,%eax
+   2dc8f:	31 d2                	xor    %edx,%edx
+   2dc91:	89 f9                	mov    %edi,%ecx
+   2dc93:	83 c7 01             	add    $0x1,%edi
+   2dc96:	f7 f6                	div    %esi
+   2dc98:	41 89 ff             	mov    %edi,%r15d
+   2dc9b:	83 c2 01             	add    $0x1,%edx
+   2dc9e:	39 f2                	cmp    %esi,%edx
+   2dca0:	72 0e                	jb     2dcb0 <native_immediate_rex+0x1890>
+   2dca2:	83 c0 01             	add    $0x1,%eax
+   2dca5:	0f af c6             	imul   %esi,%eax
+   2dca8:	44 8d 78 ff          	lea    -0x1(%rax),%r15d
+   2dcac:	0f 1f 40 00          	nopl   0x0(%rax)
+   2dcb0:	41 83 ff 3f          	cmp    $0x3f,%r15d
+   2dcb4:	77 d2                	ja     2dc88 <native_immediate_rex+0x1868>
+   2dcb6:	4d 0f a3 f9          	bt     %r15,%r9
+   2dcba:	73 cc                	jae    2dc88 <native_immediate_rex+0x1868>
+   2dcbc:	4c 89 d0             	mov    %r10,%rax
+   2dcbf:	48 d3 e0             	shl    %cl,%rax
+   2dcc2:	49 09 c0             	or     %rax,%r8
+   2dcc5:	83 ff 40             	cmp    $0x40,%edi
+   2dcc8:	75 c3                	jne    2dc8d <native_immediate_rex+0x186d>
+   2dcca:	44 0f b6 7c 24 0f    	movzbl 0xf(%rsp),%r15d
+   2dcd0:	e9 48 e9 ff ff       	jmp    2c61d <native_immediate_rex+0x1fd>
+   2dcd5:	48 83 c3 01          	add    $0x1,%rbx
+   2dcd9:	48 8d 05 98 0f 05 00 	lea    0x50f98(%rip),%rax        # 7ec78 <operations>
+   2dce0:	43 8d 74 2e c1       	lea    -0x3f(%r14,%r13,1),%esi
+   2dce5:	48 39 c3             	cmp    %rax,%rbx
+   2dce8:	0f 84 79 01 00 00    	je     2de67 <native_immediate_rex+0x1a47>
+   2dcee:	44 0f b6 3b          	movzbl (%rbx),%r15d
+   2dcf2:	e9 60 e7 ff ff       	jmp    2c457 <native_immediate_rex+0x37>
+   2dcf7:	9c                   	pushf
+   2dcf8:	41 5c                	pop    %r12
+   2dcfa:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2dd00:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2dd05:	40 0f 72 d0 01       	rex psrld $0x1,%mm0
+   2dd0a:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2dd0f:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2dd18:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2dd1e:	9c                   	pushf
+   2dd1f:	5d                   	pop    %rbp
+   2dd20:	e9 7b e8 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2dd25:	9c                   	pushf
+   2dd26:	41 5c                	pop    %r12
+   2dd28:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2dd2e:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2dd33:	40 0f 72 f0 01       	rex pslld $0x1,%mm0
+   2dd38:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2dd3d:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2dd46:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2dd4c:	9c                   	pushf
+   2dd4d:	5d                   	pop    %rbp
+   2dd4e:	e9 4d e8 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2dd53:	9c                   	pushf
+   2dd54:	41 5c                	pop    %r12
+   2dd56:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2dd5c:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2dd61:	40 0f 72 e0 01       	rex psrad $0x1,%mm0
+   2dd66:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2dd6b:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2dd74:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2dd7a:	9c                   	pushf
+   2dd7b:	5d                   	pop    %rbp
+   2dd7c:	e9 1f e8 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2dd81:	9c                   	pushf
+   2dd82:	41 5c                	pop    %r12
+   2dd84:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2dd8a:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2dd8f:	40 0f 71 f0 01       	rex psllw $0x1,%mm0
+   2dd94:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2dd99:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2dda2:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2dda8:	9c                   	pushf
+   2dda9:	5d                   	pop    %rbp
+   2ddaa:	e9 f1 e7 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2ddaf:	9c                   	pushf
+   2ddb0:	41 5c                	pop    %r12
+   2ddb2:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2ddb8:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2ddbd:	40 0f 73 f0 01       	rex psllq $0x1,%mm0
+   2ddc2:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2ddc7:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2ddd0:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2ddd6:	9c                   	pushf
+   2ddd7:	5d                   	pop    %rbp
+   2ddd8:	e9 c3 e7 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2dddd:	9c                   	pushf
+   2ddde:	41 5c                	pop    %r12
+   2dde0:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2dde6:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2ddeb:	40 0f 71 e0 01       	rex psraw $0x1,%mm0
+   2ddf0:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2ddf5:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2ddfe:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2de04:	9c                   	pushf
+   2de05:	5d                   	pop    %rbp
+   2de06:	e9 95 e7 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2de0b:	9c                   	pushf
+   2de0c:	41 5c                	pop    %r12
+   2de0e:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2de14:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2de19:	40 0f 73 d0 01       	rex psrlq $0x1,%mm0
+   2de1e:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2de23:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2de2c:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2de32:	9c                   	pushf
+   2de33:	5d                   	pop    %rbp
+   2de34:	e9 67 e7 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2de39:	9c                   	pushf
+   2de3a:	41 5c                	pop    %r12
+   2de3c:	48 0f ae 44 24 20    	fxsave64 0x20(%rsp)
+   2de42:	0f 6f 44 24 18       	movq   0x18(%rsp),%mm0
+   2de47:	40 0f 71 d0 01       	rex psrlw $0x1,%mm0
+   2de4c:	0f 7f 44 24 10       	movq   %mm0,0x10(%rsp)
+   2de51:	48 0f ae 84 24 20 02 00 00 	fxsave64 0x220(%rsp)
+   2de5a:	48 0f ae 4c 24 20    	fxrstor64 0x20(%rsp)
+   2de60:	9c                   	pushf
+   2de61:	5d                   	pop    %rbp
+   2de62:	e9 39 e7 ff ff       	jmp    2c5a0 <native_immediate_rex+0x180>
+   2de67:	81 fe 80 00 00 00    	cmp    $0x80,%esi
+   2de6d:	0f 85 4c 66 fd ff    	jne    44bf <native_immediate_rex.cold+0x1f>
+   2de73:	48 81 c4 28 04 00 00 	add    $0x428,%rsp
+   2de7a:	48 8d 3d 7f 71 04 00 	lea    0x4717f(%rip),%rdi        # 75000 <_IO_stdin_used+0x4000>
+   2de81:	5b                   	pop    %rbx
+   2de82:	5d                   	pop    %rbp
+   2de83:	41 5c                	pop    %r12
+   2de85:	41 5d                	pop    %r13
+   2de87:	41 5e                	pop    %r14
+   2de89:	41 5f                	pop    %r15
+   2de8b:	e9 b0 41 fd ff       	jmp    2040 <puts@plt>
+
+Disassembly of section .fini:

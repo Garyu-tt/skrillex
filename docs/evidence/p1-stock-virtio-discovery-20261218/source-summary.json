@@ -1,0 +1,183 @@
+{
+  "schema": "stock-virtio-local-evidence-v1",
+  "configuration": {
+    "path": "/boot/config-6.8.0-151-generic",
+    "bytes": 287674,
+    "sha256": "2a95703373dff24b38861577b0cd79869e2fd7470ed532dca4ec34b37a7701b4",
+    "md5": "069d0b3dfd030ca434b50d80f06a7e05",
+    "inode": 17,
+    "mode": 420,
+    "local": "extracted/boot/config-6.8.0-151-generic",
+    "sha256_rechecked_from_saved_exact_text": true,
+    "package_md5_line": "069d0b3dfd030ca434b50d80f06a7e05  boot/config-6.8.0-151-generic",
+    "selected_lines": [
+      "CONFIG_BLK_DEV_INITRD=y",
+      "CONFIG_ACPI=y",
+      "CONFIG_MODULE_COMPRESS_ZSTD=y",
+      "CONFIG_MODULE_DECOMPRESS=y",
+      "CONFIG_VIRTIO_VSOCKETS=m",
+      "CONFIG_VIRTIO_VSOCKETS_COMMON=m",
+      "CONFIG_PCI=y",
+      "CONFIG_DEVTMPFS=y",
+      "CONFIG_DEVTMPFS_MOUNT=y",
+      "CONFIG_DEVTMPFS_SAFE=y",
+      "CONFIG_VIRTIO_BLK=y",
+      "CONFIG_VIRTIO_NET=y",
+      "CONFIG_INPUT_EVDEV=y",
+      "CONFIG_VT=y",
+      "CONFIG_VT_CONSOLE=y",
+      "CONFIG_VIRTIO_CONSOLE=y",
+      "CONFIG_DRM=y",
+      "CONFIG_DRM_KMS_HELPER=y",
+      "CONFIG_DRM_GEM_SHMEM_HELPER=y",
+      "CONFIG_DRM_VIRTIO_GPU=m",
+      "CONFIG_DRM_VIRTIO_GPU_KMS=y",
+      "CONFIG_VIRTIO_VFIO_PCI=m",
+      "CONFIG_VIRTIO_ANCHOR=y",
+      "CONFIG_VIRTIO=y",
+      "CONFIG_VIRTIO_PCI_LIB=y",
+      "CONFIG_VIRTIO_PCI_LIB_LEGACY=y",
+      "CONFIG_VIRTIO_MENU=y",
+      "CONFIG_VIRTIO_PCI=y",
+      "CONFIG_VIRTIO_PCI_ADMIN_LEGACY=y",
+      "CONFIG_VIRTIO_PCI_LEGACY=y",
+      "CONFIG_VIRTIO_VDPA=m",
+      "CONFIG_VIRTIO_PMEM=m",
+      "CONFIG_VIRTIO_BALLOON=y",
+      "CONFIG_VIRTIO_MEM=m",
+      "CONFIG_VIRTIO_INPUT=m",
+      "CONFIG_VIRTIO_MMIO=y",
+      "CONFIG_VIRTIO_MMIO_CMDLINE_DEVICES=y",
+      "CONFIG_VIRTIO_DMA_SHARED_BUFFER=m",
+      "CONFIG_VIRTIO_IOMMU=y",
+      "CONFIG_EXT4_FS=y",
+      "CONFIG_VIRTIO_FS=m"
+    ]
+  },
+  "kernel_binding": {
+    "schema": "p1-original-kernel-symbol-binding-v1",
+    "kernel_source_file": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/vmlinuz-6.8.0-151-generic",
+    "kernel_bytes": 15128968,
+    "kernel_sha256": "fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be",
+    "rootfs_boot_kernel_byte_identical_to_run_input": true,
+    "System.map_bytes": 9161619,
+    "System.map_sha256": "7b739b3017a687a719ae89ad5d43974d97e5d99fedaf0ed85015faa66eb54b50",
+    "installed_package_md5_matches": {
+      "boot/System.map-6.8.0-151-generic": {
+        "package": "linux-modules-6.8.0-151-generic",
+        "expected_md5": "93c6823d418a03c230a643ceb511c0f0",
+        "actual_md5": "93c6823d418a03c230a643ceb511c0f0"
+      },
+      "boot/vmlinuz-6.8.0-151-generic": {
+        "package": "linux-image-6.8.0-151-generic",
+        "expected_md5": "c3b37959cf54550c3e1dc72ddf77e175",
+        "actual_md5": "c3b37959cf54550c3e1dc72ddf77e175"
+      }
+    },
+    "source_identity": {
+      "st_dev": 2048,
+      "st_ino": 10297450,
+      "st_mode": 33152,
+      "st_size": 3221225472,
+      "st_mtime_ns": 1797582445422941793,
+      "st_ctime_ns": 1797582484286908925
+    },
+    "source_expected_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+    "metadata_lookup_note": "Initial linux-image md5 lookup contained vmlinuz but not System.map, causing an analysis assertion. System.map is owned by linux-modules; both installed metadata checks now match. Raw initial lookup was preserved.",
+    "modules_query": {
+      "query": "cat /var/lib/dpkg/info/linux-modules-6.8.0-151-generic.md5sums",
+      "exit_code": 0,
+      "stdout_sha256": "2ff6e826335fddfff8dbb91ff2fc517dc992a52bd41d30f0ae2eaef1015c8d27",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    "utc": "2026-12-18T16:26:53Z"
+  },
+  "rootfs_module_inventory": {
+    "kernel/drivers/gpu/drm/virtio/virtio-gpu.ko.zst": {
+      "inode": 1883,
+      "type": "regular",
+      "mode": 420,
+      "uid": 0,
+      "gid": 0,
+      "bytes": 48967
+    },
+    "kernel/drivers/virtio/virtio_dma_buf.ko.zst": {
+      "inode": 2319,
+      "type": "regular",
+      "mode": 420,
+      "uid": 0,
+      "gid": 0,
+      "bytes": 2506
+    },
+    "kernel/drivers/virtio/virtio_input.ko.zst": {
+      "inode": 2320,
+      "type": "regular",
+      "mode": 420,
+      "uid": 0,
+      "gid": 0,
+      "bytes": 7492
+    }
+  },
+  "rootfs_virtio_aliases": [
+    "alias virtio:d00000012v* virtio_input",
+    "alias virtio:d00000010v* virtio_gpu"
+  ],
+  "rootfs_module_dependencies": {
+    "/usr/lib/modules/6.8.0-151-generic/modules.dep": [
+      "kernel/drivers/virtio/virtio_input.ko.zst:",
+      "kernel/drivers/virtio/virtio_dma_buf.ko.zst:",
+      "kernel/drivers/gpu/drm/virtio/virtio-gpu.ko.zst: kernel/drivers/virtio/virtio_dma_buf.ko.zst"
+    ]
+  },
+  "retained_s32_serial": {
+    "path": "/workspace/scratch/2c4a84bc3181/exoboot-s32-evidence/docs/evidence/p1-s32-final-20261218/sample-32/serial.log",
+    "sha256": "f6f14ae521c644362528a0e7055b49505a694d737dd31e7f66e91129942f1ac3",
+    "selected_lines": [
+      "[    0.000000] Command line: virtio_mmio.device=512@0xf0000000:5 virtio_mmio.device=512@0xf0002000:7 virtio_mmio.device=512@0xf0003000:9 virtio_mmio.device=4K@0xf0004000:10 virtio_mmio.device=4K@0xf0005000:11 console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 root=UUID=8f40a6a7-43c6-40df-8fe1-000000000002 ro rootwait systemd.unit=graphical.target nolapic noapic acpi=off hpet=disable",
+      "[   29.837209] PCI: Fatal: No config space access function found",
+      "[   73.175565] virtio-mmio: Registering device virtio-mmio.0 at 0xf0000000-0xf00001ff, IRQ 5.",
+      "[   73.215158] virtio-mmio: Registering device virtio-mmio.1 at 0xf0002000-0xf00021ff, IRQ 7.",
+      "[   73.272093] virtio-mmio: Registering device virtio-mmio.2 at 0xf0003000-0xf00031ff, IRQ 9.",
+      "[   73.325272] virtio-mmio: Registering device virtio-mmio.3 at 0xf0004000-0xf0004fff, IRQ 10.",
+      "[   73.375537] virtio-mmio: Registering device virtio-mmio.4 at 0xf0005000-0xf0005fff, IRQ 11."
+    ],
+    "not_current_s33_live_proof": true
+  },
+  "source_git_blobs": {
+    "e044371": {
+      "tools/linux/replay.c": "611fa7f14d606bf58dd66241e21f401a96ea413f",
+      "tools/linux/replay_disk.h": "50da7767ced3923678907e8fabb3b21a9e72ee78",
+      "tools/linux/replay_gpu.h": "9989c32456a8fdf54f8a3f833da0b33f2165b9df",
+      "tools/linux/replay_input.h": "658c5214cce05f60470da5b245617da44d00d356",
+      "source/linux_direct16_boot.c": "a6d4a485adcda23e28e8389867752594b8f9aa8a",
+      "source/linux_bzimage.c": "24fd038eef7b2fb9893efb786ca60139d226c59f",
+      "source/virtio_mmio.c": "a809893eb136b5b4344476a5a0bc18f889fb6a47",
+      "source/virtio_gpu.c": "5a2f6054b256e254a939c2564418cd558bc767d5",
+      "source/virtio_input.c": "04117635113accef3eb108d5ad4e3d93e96d6dd6"
+    },
+    "23217fd": {
+      "tools/linux/replay.c": "611fa7f14d606bf58dd66241e21f401a96ea413f",
+      "tools/linux/replay_disk.h": "50da7767ced3923678907e8fabb3b21a9e72ee78",
+      "tools/linux/replay_gpu.h": "9989c32456a8fdf54f8a3f833da0b33f2165b9df",
+      "tools/linux/replay_input.h": "658c5214cce05f60470da5b245617da44d00d356",
+      "source/linux_direct16_boot.c": "a6d4a485adcda23e28e8389867752594b8f9aa8a",
+      "source/linux_bzimage.c": "24fd038eef7b2fb9893efb786ca60139d226c59f",
+      "source/virtio_mmio.c": "a809893eb136b5b4344476a5a0bc18f889fb6a47",
+      "source/virtio_gpu.c": "5a2f6054b256e254a939c2564418cd558bc767d5",
+      "source/virtio_input.c": "04117635113accef3eb108d5ad4e3d93e96d6dd6"
+    },
+    "6989c52": {
+      "tools/linux/replay.c": "611fa7f14d606bf58dd66241e21f401a96ea413f",
+      "tools/linux/replay_disk.h": "50da7767ced3923678907e8fabb3b21a9e72ee78",
+      "tools/linux/replay_gpu.h": "9989c32456a8fdf54f8a3f833da0b33f2165b9df",
+      "tools/linux/replay_input.h": "658c5214cce05f60470da5b245617da44d00d356",
+      "source/linux_direct16_boot.c": "a6d4a485adcda23e28e8389867752594b8f9aa8a",
+      "source/linux_bzimage.c": "24fd038eef7b2fb9893efb786ca60139d226c59f",
+      "source/virtio_mmio.c": "a809893eb136b5b4344476a5a0bc18f889fb6a47",
+      "source/virtio_gpu.c": "5a2f6054b256e254a939c2564418cd558bc767d5",
+      "source/virtio_input.c": "04117635113accef3eb108d5ad4e3d93e96d6dd6"
+    }
+  },
+  "transport_boot_paths_equal_native04_native05_current": true,
+  "scope": "read-only originals and preserved evidence; no runtime or hardware operation"
+}

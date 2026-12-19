@@ -1,0 +1,17 @@
+{
+  "source_commit": "fd4323a56081f04867533c02b8e7680a9f2edcf9",
+  "argv": [
+    "/workspace/scratch/a6a743c60dfe/skrillex-software-capture-p1/build/asan-software/replay-software-output",
+    "/workspace/scratch/a6a743c60dfe/software-capture-validation/asan-control-r2"
+  ],
+  "exit_code": 0,
+  "elapsed_seconds": 0.8718852379970485,
+  "binary_sha256": "1125d59f2627d4e58051f55b9d4ae6a12b6367b2f9ca28ab51ed3bbd86dc3e12",
+  "sanitizers": {
+    "address": true,
+    "undefined": true,
+    "leak_detection": false
+  },
+  "qualification": "Original LSan-enabled process completed assertions, then LSan failed because this host is under ptrace; original raw result retained. This continuation qualifies ASan/UBSan only, not leak freedom.",
+  "independent_sha256_oracle": true
+}

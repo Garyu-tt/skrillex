@@ -1,0 +1,46 @@
+{
+  "source_commit": "37c66b9c6fd4dbb337d325592789675758e9b64f",
+  "source_tree": "e39c1599cfdcc39d8d88baa26dfc7a2dbc14d30e",
+  "files": {
+    "include/skrillex/linux_direct16.h": "be1328ea06b33b6ed55ed05c2eebefa79a451bf03058fd69a04a81c5c3cd2215",
+    "source/linux_direct16_abi.c": "974553f5366cd2513c132d2fd360e27e8ca7a7446af1403200e9aaf93d28e1ea",
+    "source/linux_direct16_layout.c": "fef39c62b8e5e78c4a59196053c1c126a9f3afadedb9722ef3b643c53f0224dc",
+    "tools/linux/replay.c": "a765a55fb023972f2f2fb93afb7b46cfb5709e4fb32d110e8c28dc04274737bd",
+    "tools/linux/replay_profile16.c": "3582e0917d102533ba17ab1c6c70f07557b508d2f1d3351f40704892694f60c6",
+    "tools/linux/replay_system.c": "cadc69b8720937ca8efb78eaf14a5d7f430e855dea988c7faa073827dadfd203"
+  },
+  "steps": [
+    {
+      "argv": [
+        "cc",
+        "-Iinclude",
+        "-O2",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "/workspace/scratch/36b210e80f6e/profile1024-audit/abi-capacity.c",
+        "source/linux_direct16_abi.c",
+        "-o",
+        "/workspace/scratch/36b210e80f6e/profile1024-audit/abi-capacity"
+      ],
+      "cwd": "/workspace/scratch/36b210e80f6e/skrillex-profile1024",
+      "exit_code": 0,
+      "seconds": 0.39618569399999615,
+      "stdout": "",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "/workspace/scratch/36b210e80f6e/profile1024-audit/abi-capacity"
+      ],
+      "cwd": "/workspace/scratch/36b210e80f6e/skrillex-profile1024",
+      "exit_code": 0,
+      "seconds": 0.0010790050000650808,
+      "stdout": "banks=2 ram_mib=1024 encode=capacity mailbox_unchanged=1\nbanks=3 ram_mib=1536 encode=ok mailbox_unchanged=0\nABI=2 max_descriptors=16 installer_floor_mib=1536\n",
+      "stderr": ""
+    }
+  ],
+  "probe": "#define main legacy_abi_regression_main\n#include \"/workspace/scratch/36b210e80f6e/skrillex-profile1024/tests/linux_direct16_abi_regression.c\"\n#undef main\nint main(void) {\n    SkrLinuxDirect16RamDescriptor descriptors[3];\n    make_vector(descriptors);\n    uint8_t mailbox[SKR_LINUX_DIRECT16_MAILBOX_BYTES];\n    uint8_t before[sizeof mailbox];\n    for (size_t banks = 2; banks <= 3; ++banks) {\n        memset(mailbox, 0x5a, sizeof mailbox);\n        memcpy(before, mailbox, sizeof before);\n        SkrLinuxDirect16Inputs inputs = make_inputs(descriptors, banks);\n        SkrLinuxDirect16Status status = skr_linux_direct16_encode_inputs(\n            RUNTIME_BASE, &inputs, mailbox, sizeof mailbox);\n        printf(\"banks=%zu ram_mib=%zu encode=%s mailbox_unchanged=%d\\n\",\n            banks, banks * 512, skr_linux_direct16_status_name(status),\n            !memcmp(before, mailbox, sizeof mailbox));\n        if (banks == 2) {\n            assert(status == SKR_LINUX_DIRECT16_CAPACITY);\n            assert(!memcmp(before, mailbox, sizeof mailbox));\n        } else assert(status == SKR_LINUX_DIRECT16_OK);\n    }\n    printf(\"ABI=%u max_descriptors=%u installer_floor_mib=%llu\\n\",\n        SKR_LINUX_DIRECT16_ABI_VERSION, SKR_LINUX_DIRECT16_MAX_DESCRIPTORS,\n        (unsigned long long)(SKR_LINUX_DIRECT16_INSTALLER_BYTES >> 20));\n    return 0;\n}\n"
+}

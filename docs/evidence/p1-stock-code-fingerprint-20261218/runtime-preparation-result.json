@@ -1,0 +1,7 @@
+{
+  "exit_code": 0,
+  "stdout": "{\"supervisor_pid\": 1333387, \"plan_sha256\": \"8815ec61b76a067790dba0f51a350e093e266f013ee073a5c021d3c9fc557c3f\"}\n",
+  "stderr": "",
+  "seconds": 89.79180504195392,
+  "original_run_untouched": true
+}

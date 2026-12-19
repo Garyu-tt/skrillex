@@ -1,0 +1,10 @@
+{
+  "reviewer": "cx8_recovery",
+  "scope": "Public API and documented x87 integration boundaries",
+  "status": "PASS",
+  "findings": [],
+  "production_commit": "05d1562cb052a3b69899bf9264a35e9957112251",
+  "api_sha256": "3653d56afa78685abd66212b22df08f0067e02294d131d130a2c7c105924eb0b",
+  "clarification_applied": "Document memory conversion unmasked IE store/pop suppression explicitly, separate from OE/UE PE/C1 suppression.",
+  "source": "Team review message, 18 December 2026; no numerical suite rerun."
+}

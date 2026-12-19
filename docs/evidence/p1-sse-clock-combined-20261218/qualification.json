@@ -1,0 +1,83 @@
+{
+  "artifacts_sha256": {
+    "arm-qualify.sh": "11fe51780c6abb33bbf4b4dbac0fc563c087e20dfeb01880b1d2bb34ac347773",
+    "default-build.log": "3904e95e5b262d9ebea9baa85b114a20081558f5c5fe192a0a2d548295ef5760",
+    "default-linux-replay-budget.log": "292fac3c1294b2bbcbee60936f2f3fc3582085c4c2303447b0d165f859d06fe4",
+    "default-replay-service.log": "8254c34bd29904a315f62dd470c48839522034b982ea2fa0ba133f23949aad5b",
+    "default-x64-pit-hlt-wake.log": "4628a69341e5825874c4a85355ac4a0900a70abd0e8f94e499325c472ea295ed",
+    "default-x64-system-cpuid.log": "2689506d6b183540bb3a4bb90aceb066cffb2f7c9b130fa9acaf3c6d2d63011c",
+    "default/aarch64/linux-replay-budget": "ebb6a17416cba06855f2dec9863390e3d4eb76bb80c9b0b1bc58bf1253d819eb",
+    "default/aarch64/replay-service": "7eb1b4a48ba825d36aa71ca2e3a733458117ff4d0ddeee551bddd909fb8758cd",
+    "default/aarch64/x64-pit-hlt-wake": "c2bfffc9f68d187cb70669867fcc09a2ed0203d47e894e59aeb0c5ac9093f3ca",
+    "default/aarch64/x64-system-cpuid": "7762ec99134124d84691014d4680526b6d4c1e2b95eb00f24bd0b5ae5dfd2ff2",
+    "driver.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "full-build.log": "efe5a1b201d4f644fe6ccdfdd1da18efe429ff4b4559040235e97e196e3140ed",
+    "full-cli-native.log": "3163f63684f0cef52a4ab7f679f05c35a65c930effbf88c31311a92bf5c9b638",
+    "full-cli-reference.log": "9a60be58eae125151a9336854149e5ef93b23286b02abbad56ae9b9c05f3db4d",
+    "full-replay-host-clock.log": "d8f50ea941b0390950ee3b2caeb218ba838702cfb16436b1c0da210235b990fc",
+    "full-x64-sse-address.log": "8dd916ad57fb08e4d4d235ad8300d4af9bf0ae9c33620c38a4a83e34c8fff44b",
+    "full-x64-tsc-clock.log": "db2abde3e94214f1e4bda5780dbe2dde017dba115f55e965f9ba3674103b633c",
+    "full/aarch64/libskrillex-softfloat.a": "05d596ce35c22ba9f7d98feb802e6f8e11c29666e31598bd09341e8d259a4433",
+    "full/aarch64/libskrillex-x87-softfloat.a": "a88232293b49d520c67c84e78f583df80e2e7bbb437e61b50f169798e00bb4b1",
+    "full/aarch64/linux-replay": "180b68b9c7c6e114b673316e53b6c174f39b9f403f9faad46e3e2fb004b99056",
+    "full/aarch64/linux-replay-host-clock-test": "e32b62852e99fb8684d68cea9fe3cff544284281f3dbb933cb5f7239d6b7586a",
+    "full/aarch64/replay-host-clock": "573045b0ffe3b9767b02ec6f810829ee22eee3bfb126284fe8ad70b0887955dc",
+    "full/aarch64/x64-sse-address": "2724c79e5a01966a8ae22acd81ef6e3f7519422121d45e05dfcbcb7fe1c7fde4",
+    "full/aarch64/x64-tsc-clock": "42f880409eaf5b60588238e46478f39b87ea26d65a637de4f0b156bb65f7f913",
+    "libraries-build.log": "47df14ea41621212c60fab65303d3c69efc85d7a123a0f41f0dcdb77d180758f",
+    "linux-replay-host-clock-test-wrapper": "a56aeb1c87adc78c1d9124f9bf81e4fb6cc43d251fb0991a1c8a360f66cd8456",
+    "linux-replay-wrapper": "ddb999c4ae93eeeca4126c1b6441ac5d119def6af61ba61c5ec3461b8f529cfd",
+    "source-check.txt": "1aca970ec87c3d5c175267ac040ae3a5c9927ff06ff6e4c6ffff6dc2a4a564d1",
+    "vendor.log": "ac805f433e23f1e43e201da2e7da1697bf1d0dda2cf714ea67fd93431ea1d79c",
+    "verify-arm-v2.py": "1f22d35b7ac16ded4a1e6278d4535425bc1b07705f37f08b762166207256b069"
+  },
+  "build_exit": 0,
+  "limits": "QEMU Cortex-A57 user mode; no physical Switch, full guest boot, graphics, fixed cache, or performance qualification",
+  "profile_flags": [
+    "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+    "-DSKR_DIAGNOSTIC_X87_SOFTFLOAT",
+    "-DSKR_DIAGNOSTIC_SSE_SOFTFLOAT",
+    "-DSKR_DIAGNOSTIC_SSE_UNMASKED",
+    "-DSKR_DIAGNOSTIC_PROBE_AMD64_V1"
+  ],
+  "required_markers": {
+    "default-linux-replay-budget": [
+      "Linux replay 64-bit bounds and checked accounting: PASS"
+    ],
+    "default-replay-service": [
+      "Serialized host service: delayed IRQ resumes HLT, default unchanged, wait cap/error precise: PASS"
+    ],
+    "default-x64-pit-hlt-wake": [
+      "AArch64 WRMSR/TSC, pending IRQ0/4, blocked and periodic PIT wake: PASS"
+    ],
+    "default-x64-system-cpuid": [
+      "AMD64 system -> AArch64 -> guest CPUID feature branch and INVLPG: PASS"
+    ],
+    "full-cli-native": [
+      "Host monotonic CLI runner mode=native: PASS"
+    ],
+    "full-cli-reference": [
+      "Host monotonic CLI runner mode=reference: PASS"
+    ],
+    "full-replay-host-clock": [
+      "Host monotonic replay reference: 5 guest HLT/provider controls PASS",
+      "Host monotonic replay native: 5 guest HLT/provider controls PASS"
+    ],
+    "full-x64-sse-address": [
+      "SSE address faults: native=0 atomic=2800 recovery=120 priority=160 PASS"
+    ],
+    "full-x64-tsc-clock": [
+      "TSC clock reference: deterministic partition/wrap and precise provider controls PASS",
+      "TSC clock native: deterministic partition/wrap and precise provider controls PASS"
+    ]
+  },
+  "selected_files": 544,
+  "selected_manifest_sha256": "aa6ee6ec8f989299c42df4ef42e8dfdf90c06c856992870c1f70541529eb2131",
+  "source_commit": "b0079ba561b72b7127e65ee2b1e80f8c16a592b3",
+  "source_tree": "6a3c76c30eae898ac19d2a540c255bac6d540dc1",
+  "tool_sha256": {
+    "aarch64-linux-gnu-g++": "ceb85571c9e8f663044c52232059d1e0d32cbb0992e5d1651d0cfde2efc1e075",
+    "aarch64-linux-gnu-gcc": "50d0961827e521a7c06d7794d4b15282559a117d365a149aaca5726917ab1603",
+    "qemu-aarch64": "c5eef910ffe832bf1ac6ef52ea4b2fa050971e10b21027d307a50ce5f87dcd1f"
+  }
+}

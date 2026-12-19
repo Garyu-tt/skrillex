@@ -1,0 +1,272 @@
+55a97b05d000-55a97b061000 r--p 00000000 08:00 13049774                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/bin/ld16-reference-software-capture
+55a97b061000-55a97b0a8000 r-xp 00004000 08:00 13049774                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/bin/ld16-reference-software-capture
+55a97b0a8000-55a97b0b4000 r--p 0004b000 08:00 13049774                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/bin/ld16-reference-software-capture
+55a97b0b4000-55a97b0b5000 r--p 00057000 08:00 13049774                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/bin/ld16-reference-software-capture
+55a97b0b5000-55a97b0b6000 rw-p 00058000 08:00 13049774                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/bin/ld16-reference-software-capture
+55a9b7d33000-55a9b7f10000 rw-p 00000000 00:00 0                          [heap]
+7f1a7c000000-7f1a7c021000 rw-p 00000000 00:00 0 
+7f1a7c021000-7f1a80000000 ---p 00000000 00:00 0 
+7f1a84000000-7f1a84021000 rw-p 00000000 00:00 0 
+7f1a84021000-7f1a88000000 ---p 00000000 00:00 0 
+7f1a89fff000-7f1a8a000000 ---p 00000000 00:00 0 
+7f1a8a000000-7f1a8a800000 rw-p 00000000 00:00 0 
+7f1a8a800000-7f1a8a89c000 r--p 00000000 08:00 7529454                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz3.so.4
+7f1a8a89c000-7f1a8be86000 r-xp 0009c000 08:00 7529454                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz3.so.4
+7f1a8be86000-7f1a8c244000 r--p 01686000 08:00 7529454                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz3.so.4
+7f1a8c244000-7f1a8c277000 r--p 01a43000 08:00 7529454                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz3.so.4
+7f1a8c277000-7f1a8c278000 rw-p 01a76000 08:00 7529454                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz3.so.4
+7f1a8c278000-7f1a8c279000 rw-p 00000000 00:00 0 
+7f1a8c400000-7f1a939f9000 r-xp 00000000 08:00 7525441                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libLLVM.so.19.1
+7f1a939f9000-7f1a93f63000 r--p 075f8000 08:00 7525441                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libLLVM.so.19.1
+7f1a93f63000-7f1a93fab000 rw-p 07b62000 08:00 7525441                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libLLVM.so.19.1
+7f1a93fab000-7f1a9404a000 rw-p 00000000 00:00 0 
+7f1a94200000-7f1af4800000 rw-p 00000000 00:00 0 
+7f1af4847000-7f1af4848000 ---p 00000000 00:00 0 
+7f1af4848000-7f1af5048000 rw-p 00000000 00:00 0 
+7f1af5048000-7f1af5077000 r--p 00000000 08:11 15006                      /usr/lib/x86_64-linux-gnu/libxml2.so.2.9.14
+7f1af5077000-7f1af519e000 r-xp 0002f000 08:11 15006                      /usr/lib/x86_64-linux-gnu/libxml2.so.2.9.14
+7f1af519e000-7f1af51f5000 r--p 00156000 08:11 15006                      /usr/lib/x86_64-linux-gnu/libxml2.so.2.9.14
+7f1af51f5000-7f1af51fe000 r--p 001ad000 08:11 15006                      /usr/lib/x86_64-linux-gnu/libxml2.so.2.9.14
+7f1af51fe000-7f1af51ff000 rw-p 001b6000 08:11 15006                      /usr/lib/x86_64-linux-gnu/libxml2.so.2.9.14
+7f1af51ff000-7f1af5200000 rw-p 00000000 00:00 0 
+7f1af5200000-7f1af529d000 r--p 00000000 08:00 7527270                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33
+7f1af529d000-7f1af53c6000 r-xp 0009d000 08:00 7527270                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33
+7f1af53c6000-7f1af5454000 r--p 001c6000 08:00 7527270                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33
+7f1af5454000-7f1af545f000 r--p 00254000 08:00 7527270                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33
+7f1af545f000-7f1af5462000 rw-p 0025f000 08:00 7527270                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33
+7f1af5462000-7f1af5466000 rw-p 00000000 00:00 0 
+7f1af5478000-7f1af552d000 rw-p 00000000 00:00 0 
+7f1af552d000-7f1af552f000 r--p 00000000 08:11 2236                       /usr/lib/x86_64-linux-gnu/libmd.so.0.1.0
+7f1af552f000-7f1af5538000 r-xp 00002000 08:11 2236                       /usr/lib/x86_64-linux-gnu/libmd.so.0.1.0
+7f1af5538000-7f1af553a000 r--p 0000b000 08:11 2236                       /usr/lib/x86_64-linux-gnu/libmd.so.0.1.0
+7f1af553a000-7f1af553b000 r--p 0000d000 08:11 2236                       /usr/lib/x86_64-linux-gnu/libmd.so.0.1.0
+7f1af553b000-7f1af553c000 rw-p 0000e000 08:11 2236                       /usr/lib/x86_64-linux-gnu/libmd.so.0.1.0
+7f1af553c000-7f1af5540000 r--p 00000000 08:00 7525457                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/liblzma.so.5.8.1
+7f1af5540000-7f1af555f000 r-xp 00004000 08:00 7525457                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/liblzma.so.5.8.1
+7f1af555f000-7f1af556b000 r--p 00023000 08:00 7525457                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/liblzma.so.5.8.1
+7f1af556b000-7f1af556c000 r--p 0002f000 08:00 7525457                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/liblzma.so.5.8.1
+7f1af556c000-7f1af556d000 rw-p 00030000 08:00 7525457                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/liblzma.so.5.8.1
+7f1af556d000-7f1af5571000 r--p 00000000 08:11 1863                       /usr/lib/x86_64-linux-gnu/libbsd.so.0.12.2
+7f1af5571000-7f1af557d000 r-xp 00004000 08:11 1863                       /usr/lib/x86_64-linux-gnu/libbsd.so.0.12.2
+7f1af557d000-7f1af5580000 r--p 00010000 08:11 1863                       /usr/lib/x86_64-linux-gnu/libbsd.so.0.12.2
+7f1af5580000-7f1af5581000 r--p 00013000 08:11 1863                       /usr/lib/x86_64-linux-gnu/libbsd.so.0.12.2
+7f1af5581000-7f1af5582000 rw-p 00014000 08:11 1863                       /usr/lib/x86_64-linux-gnu/libbsd.so.0.12.2
+7f1af5582000-7f1af5583000 rw-p 00000000 00:00 0 
+7f1af5583000-7f1af5592000 r--p 00000000 08:00 7528056                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libtinfo.so.6.5
+7f1af5592000-7f1af55a6000 r-xp 0000f000 08:00 7528056                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libtinfo.so.6.5
+7f1af55a6000-7f1af55b4000 r--p 00023000 08:00 7528056                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libtinfo.so.6.5
+7f1af55b4000-7f1af55b8000 r--p 00031000 08:00 7528056                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libtinfo.so.6.5
+7f1af55b8000-7f1af55b9000 rw-p 00035000 08:00 7528056                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libtinfo.so.6.5
+7f1af55b9000-7f1af55bc000 r--p 00000000 08:00 7525535                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpciaccess.so.0.11.1
+7f1af55bc000-7f1af55c1000 r-xp 00003000 08:00 7525535                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpciaccess.so.0.11.1
+7f1af55c1000-7f1af55c3000 r--p 00008000 08:00 7525535                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpciaccess.so.0.11.1
+7f1af55c3000-7f1af55c4000 r--p 00009000 08:00 7525535                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpciaccess.so.0.11.1
+7f1af55c4000-7f1af55c5000 rw-p 0000a000 08:00 7525535                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpciaccess.so.0.11.1
+7f1af55c5000-7f1af55ce000 r--p 00000000 08:11 9836                       /usr/lib/x86_64-linux-gnu/libedit.so.2.0.75
+7f1af55ce000-7f1af55eb000 r-xp 00009000 08:11 9836                       /usr/lib/x86_64-linux-gnu/libedit.so.2.0.75
+7f1af55eb000-7f1af55f9000 r--p 00026000 08:11 9836                       /usr/lib/x86_64-linux-gnu/libedit.so.2.0.75
+7f1af55f9000-7f1af55fb000 r--p 00033000 08:11 9836                       /usr/lib/x86_64-linux-gnu/libedit.so.2.0.75
+7f1af55fb000-7f1af55fc000 rw-p 00035000 08:11 9836                       /usr/lib/x86_64-linux-gnu/libedit.so.2.0.75
+7f1af55fc000-7f1af5600000 rw-p 00000000 00:00 0 
+7f1af5600000-7f1af56e1000 r--p 00000000 08:00 7532143                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgallium-25.0.7-2+deb13u1.so
+7f1af56e1000-7f1af6e1c000 r-xp 000e1000 08:00 7532143                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgallium-25.0.7-2+deb13u1.so
+7f1af6e1c000-7f1af7d6e000 r--p 0181c000 08:00 7532143                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgallium-25.0.7-2+deb13u1.so
+7f1af7d6e000-7f1af7e7f000 r--p 0276e000 08:00 7532143                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgallium-25.0.7-2+deb13u1.so
+7f1af7e7f000-7f1af7e98000 rw-p 0287f000 08:00 7532143                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgallium-25.0.7-2+deb13u1.so
+7f1af7e98000-7f1af805a000 rw-p 00000000 00:00 0 
+7f1af8063000-7f1af8065000 r--p 00000000 08:00 7523868                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libffi.so.8.1.4
+7f1af8065000-7f1af806c000 r-xp 00002000 08:00 7523868                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libffi.so.8.1.4
+7f1af806c000-7f1af806e000 r--p 00009000 08:00 7523868                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libffi.so.8.1.4
+7f1af806e000-7f1af806f000 r--p 0000a000 08:00 7523868                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libffi.so.8.1.4
+7f1af806f000-7f1af8070000 rw-p 0000b000 08:00 7523868                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libffi.so.8.1.4
+7f1af8070000-7f1af8072000 r--p 00000000 08:00 7528732                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXdmcp.so.6.0.0
+7f1af8072000-7f1af8074000 r-xp 00002000 08:00 7528732                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXdmcp.so.6.0.0
+7f1af8074000-7f1af8076000 r--p 00004000 08:00 7528732                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXdmcp.so.6.0.0
+7f1af8076000-7f1af8077000 r--p 00005000 08:00 7528732                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXdmcp.so.6.0.0
+7f1af8077000-7f1af8078000 rw-p 00006000 08:00 7528732                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXdmcp.so.6.0.0
+7f1af8078000-7f1af8079000 r--p 00000000 08:00 7528565                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXau.so.6.0.0
+7f1af8079000-7f1af807a000 r-xp 00001000 08:00 7528565                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXau.so.6.0.0
+7f1af807a000-7f1af807b000 r--p 00002000 08:00 7528565                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXau.so.6.0.0
+7f1af807b000-7f1af807c000 r--p 00002000 08:00 7528565                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXau.so.6.0.0
+7f1af807c000-7f1af807d000 rw-p 00003000 08:00 7528565                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXau.so.6.0.0
+7f1af807d000-7f1af8080000 r--p 00000000 08:00 7523767                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_intel.so.1.124.0
+7f1af8080000-7f1af8096000 r-xp 00003000 08:00 7523767                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_intel.so.1.124.0
+7f1af8096000-7f1af80a0000 r--p 00019000 08:00 7523767                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_intel.so.1.124.0
+7f1af80a0000-7f1af80a1000 r--p 00023000 08:00 7523767                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_intel.so.1.124.0
+7f1af80a1000-7f1af80a2000 rw-p 00024000 08:00 7523767                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_intel.so.1.124.0
+7f1af80a2000-7f1af80a5000 r--p 00000000 08:00 7523687                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_amdgpu.so.1.124.0
+7f1af80a5000-7f1af80ab000 r-xp 00003000 08:00 7523687                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_amdgpu.so.1.124.0
+7f1af80ab000-7f1af80ad000 r--p 00009000 08:00 7523687                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_amdgpu.so.1.124.0
+7f1af80ad000-7f1af80ae000 r--p 0000a000 08:00 7523687                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_amdgpu.so.1.124.0
+7f1af80ae000-7f1af80af000 rw-p 0000b000 08:00 7523687                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_amdgpu.so.1.124.0
+7f1af80af000-7f1af80b2000 r--p 00000000 08:11 12738                      /usr/lib/x86_64-linux-gnu/libelf-0.192.so
+7f1af80b2000-7f1af80c6000 r-xp 00003000 08:11 12738                      /usr/lib/x86_64-linux-gnu/libelf-0.192.so
+7f1af80c6000-7f1af80cb000 r--p 00017000 08:11 12738                      /usr/lib/x86_64-linux-gnu/libelf-0.192.so
+7f1af80cb000-7f1af80cc000 r--p 0001b000 08:11 12738                      /usr/lib/x86_64-linux-gnu/libelf-0.192.so
+7f1af80cc000-7f1af80cd000 rw-p 0001c000 08:11 12738                      /usr/lib/x86_64-linux-gnu/libelf-0.192.so
+7f1af80d1000-7f1af80d2000 rw-p 00000000 00:00 0 
+7f1af80d2000-7f1af80d3000 rw-p 00000000 00:00 0 
+7f1af80d3000-7f1af80d4000 r--p 00000000 08:00 7529022                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxshmfence.so.1.0.0
+7f1af80d4000-7f1af80d5000 r-xp 00001000 08:00 7529022                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxshmfence.so.1.0.0
+7f1af80d5000-7f1af80d6000 r--p 00002000 08:00 7529022                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxshmfence.so.1.0.0
+7f1af80d6000-7f1af80d7000 r--p 00002000 08:00 7529022                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxshmfence.so.1.0.0
+7f1af80d7000-7f1af80d8000 rw-p 00003000 08:00 7529022                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxshmfence.so.1.0.0
+7f1af80d8000-7f1af80db000 r--p 00000000 08:00 7528613                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-sync.so.1.0.0
+7f1af80db000-7f1af80de000 r-xp 00003000 08:00 7528613                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-sync.so.1.0.0
+7f1af80de000-7f1af80df000 r--p 00006000 08:00 7528613                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-sync.so.1.0.0
+7f1af80df000-7f1af80e0000 r--p 00007000 08:00 7528613                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-sync.so.1.0.0
+7f1af80e0000-7f1af80e1000 rw-p 00008000 08:00 7528613                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-sync.so.1.0.0
+7f1af80e1000-7f1af80e4000 r--p 00000000 08:00 7526243                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libsensors.so.5.0.0
+7f1af80e4000-7f1af80ec000 r-xp 00003000 08:00 7526243                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libsensors.so.5.0.0
+7f1af80ec000-7f1af80f1000 r--p 0000b000 08:00 7526243                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libsensors.so.5.0.0
+7f1af80f1000-7f1af80f2000 r--p 00010000 08:00 7526243                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libsensors.so.5.0.0
+7f1af80f2000-7f1af80f3000 rw-p 00011000 08:00 7526243                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libsensors.so.5.0.0
+7f1af80f3000-7f1af80f6000 r--p 00000000 08:00 7533430                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz.so.1.3.1
+7f1af80f6000-7f1af810a000 r-xp 00003000 08:00 7533430                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz.so.1.3.1
+7f1af810a000-7f1af8111000 r--p 00017000 08:00 7533430                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz.so.1.3.1
+7f1af8111000-7f1af8112000 r--p 0001d000 08:00 7533430                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz.so.1.3.1
+7f1af8112000-7f1af8113000 rw-p 0001e000 08:00 7533430                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz.so.1.3.1
+7f1af8113000-7f1af8117000 r--p 00000000 08:00 7524160                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+7f1af8117000-7f1af813a000 r-xp 00004000 08:00 7524160                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+7f1af813a000-7f1af813e000 r--p 00027000 08:00 7524160                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+7f1af813e000-7f1af813f000 r--p 0002b000 08:00 7524160                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+7f1af813f000-7f1af8140000 rw-p 0002c000 08:00 7524160                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgcc_s.so.1
+7f1af8140000-7f1af8141000 r--p 00000000 08:00 7528585                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-present.so.0.0.0
+7f1af8141000-7f1af8142000 r-xp 00001000 08:00 7528585                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-present.so.0.0.0
+7f1af8142000-7f1af8143000 r--p 00002000 08:00 7528585                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-present.so.0.0.0
+7f1af8143000-7f1af8144000 r--p 00002000 08:00 7528585                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-present.so.0.0.0
+7f1af8144000-7f1af8145000 rw-p 00003000 08:00 7528585                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-present.so.0.0.0
+7f1af8145000-7f1af8147000 r--p 00000000 08:00 7528571                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-dri3.so.0.1.0
+7f1af8147000-7f1af8149000 r-xp 00002000 08:00 7528571                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-dri3.so.0.1.0
+7f1af8149000-7f1af814a000 r--p 00004000 08:00 7528571                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-dri3.so.0.1.0
+7f1af814a000-7f1af814b000 r--p 00004000 08:00 7528571                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-dri3.so.0.1.0
+7f1af814b000-7f1af814c000 rw-p 00005000 08:00 7528571                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-dri3.so.0.1.0
+7f1af814c000-7f1af8153000 r--p 00000000 08:00 7528249                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-server.so.0.23.1
+7f1af8153000-7f1af815c000 r-xp 00007000 08:00 7528249                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-server.so.0.23.1
+7f1af815c000-7f1af8161000 r--p 00010000 08:00 7528249                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-server.so.0.23.1
+7f1af8161000-7f1af8163000 r--p 00014000 08:00 7528249                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-server.so.0.23.1
+7f1af8163000-7f1af8164000 rw-p 00016000 08:00 7528249                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-server.so.0.23.1
+7f1af8164000-7f1af816a000 r--p 00000000 08:00 7528210                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.23.1
+7f1af816a000-7f1af8171000 r-xp 00006000 08:00 7528210                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.23.1
+7f1af8171000-7f1af8174000 r--p 0000d000 08:00 7528210                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.23.1
+7f1af8174000-7f1af8176000 r--p 00010000 08:00 7528210                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.23.1
+7f1af8176000-7f1af8177000 rw-p 00012000 08:00 7528210                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.23.1
+7f1af8177000-7f1af817c000 r--p 00000000 08:00 7523782                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm.so.2.124.0
+7f1af817c000-7f1af8188000 r-xp 00005000 08:00 7523782                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm.so.2.124.0
+7f1af8188000-7f1af818c000 r--p 00011000 08:00 7523782                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm.so.2.124.0
+7f1af818c000-7f1af818d000 r--p 00015000 08:00 7523782                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm.so.2.124.0
+7f1af818d000-7f1af818e000 rw-p 00016000 08:00 7523782                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm.so.2.124.0
+7f1af818e000-7f1af818f000 r--p 00000000 08:00 7528606                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-shm.so.0.0.0
+7f1af818f000-7f1af8190000 r-xp 00001000 08:00 7528606                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-shm.so.0.0.0
+7f1af8190000-7f1af8191000 r--p 00002000 08:00 7528606                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-shm.so.0.0.0
+7f1af8191000-7f1af8192000 r--p 00002000 08:00 7528606                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-shm.so.0.0.0
+7f1af8192000-7f1af8193000 rw-p 00003000 08:00 7528606                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-shm.so.0.0.0
+7f1af8193000-7f1af8196000 r--p 00000000 08:00 7528620                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-xfixes.so.0.0.0
+7f1af8196000-7f1af8199000 r-xp 00003000 08:00 7528620                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-xfixes.so.0.0.0
+7f1af8199000-7f1af819a000 r--p 00006000 08:00 7528620                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-xfixes.so.0.0.0
+7f1af819a000-7f1af819b000 r--p 00007000 08:00 7528620                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-xfixes.so.0.0.0
+7f1af819b000-7f1af819c000 rw-p 00008000 08:00 7528620                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-xfixes.so.0.0.0
+7f1af819c000-7f1af81a3000 r--p 00000000 08:00 7528592                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-randr.so.0.1.0
+7f1af81a3000-7f1af81a9000 r-xp 00007000 08:00 7528592                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-randr.so.0.1.0
+7f1af81a9000-7f1af81ac000 r--p 0000d000 08:00 7528592                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-randr.so.0.1.0
+7f1af81ac000-7f1af81ad000 r--p 00010000 08:00 7528592                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-randr.so.0.1.0
+7f1af81ad000-7f1af81ae000 rw-p 00011000 08:00 7528592                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-randr.so.0.1.0
+7f1af81ae000-7f1af81ba000 r--p 00000000 08:00 7528641                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb.so.1.1.0
+7f1af81ba000-7f1af81ce000 r-xp 0000c000 08:00 7528641                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb.so.1.1.0
+7f1af81ce000-7f1af81d7000 r--p 00020000 08:00 7528641                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb.so.1.1.0
+7f1af81d7000-7f1af81d8000 r--p 00028000 08:00 7528641                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb.so.1.1.0
+7f1af81d8000-7f1af81d9000 rw-p 00029000 08:00 7528641                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb.so.1.1.0
+7f1af81d9000-7f1af81da000 r--p 00000000 08:00 7528541                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libX11-xcb.so.1.0.0
+7f1af81da000-7f1af81db000 r-xp 00001000 08:00 7528541                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libX11-xcb.so.1.0.0
+7f1af81db000-7f1af81dc000 r--p 00002000 08:00 7528541                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libX11-xcb.so.1.0.0
+7f1af81dc000-7f1af81dd000 r--p 00002000 08:00 7528541                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libX11-xcb.so.1.0.0
+7f1af81dd000-7f1af81de000 rw-p 00003000 08:00 7528541                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libX11-xcb.so.1.0.0
+7f1af81de000-7f1af81e2000 r--p 00000000 08:00 7523821                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libexpat.so.1.13.0
+7f1af81e2000-7f1af8200000 r-xp 00004000 08:00 7523821                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libexpat.so.1.13.0
+7f1af8200000-7f1af8209000 r--p 00022000 08:00 7523821                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libexpat.so.1.13.0
+7f1af8209000-7f1af820b000 r--p 0002b000 08:00 7523821                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libexpat.so.1.13.0
+7f1af820b000-7f1af820c000 rw-p 0002d000 08:00 7523821                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libexpat.so.1.13.0
+7f1af820c000-7f1af821c000 r--p 00000000 08:00 7523799                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0.0.0
+7f1af821c000-7f1af8244000 r-xp 00010000 08:00 7523799                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0.0.0
+7f1af8244000-7f1af8259000 r--p 00038000 08:00 7523799                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0.0.0
+7f1af8259000-7f1af8266000 r--p 0004d000 08:00 7523799                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0.0.0
+7f1af8266000-7f1af8267000 rw-p 0005a000 08:00 7523799                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0.0.0
+7f1af8267000-7f1af8268000 rw-p 00000000 00:00 0 
+7f1af8268000-7f1af82a9000 r--p 00000000 08:00 7524928                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libGLdispatch.so.0.0.0
+7f1af82a9000-7f1af82e8000 r-xp 00041000 08:00 7524928                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libGLdispatch.so.0.0.0
+7f1af82e8000-7f1af82fc000 r--p 00080000 08:00 7524928                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libGLdispatch.so.0.0.0
+7f1af82fc000-7f1af8318000 r--p 00094000 08:00 7524928                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libGLdispatch.so.0.0.0
+7f1af8318000-7f1af8319000 rw-p 000b0000 08:00 7524928                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libGLdispatch.so.0.0.0
+7f1af8319000-7f1af8321000 rw-p 00000000 00:00 0 
+7f1af8321000-7f1af8324000 r--p 00000000 08:00 7523813                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL.so.1.1.0
+7f1af8324000-7f1af8330000 r-xp 00003000 08:00 7523813                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL.so.1.1.0
+7f1af8330000-7f1af8335000 r--p 0000f000 08:00 7523813                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL.so.1.1.0
+7f1af8335000-7f1af8336000 r--p 00014000 08:00 7523813                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL.so.1.1.0
+7f1af8336000-7f1af8337000 rw-p 00015000 08:00 7523813                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL.so.1.1.0
+7f1af8337000-7f1aff642000 rw-p 00000000 00:00 0 
+7f1aff642000-7f1aff645000 r--p 00000000 08:00 7525554                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.14.0
+7f1aff645000-7f1aff6c0000 r-xp 00003000 08:00 7525554                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.14.0
+7f1aff6c0000-7f1aff6ef000 r--p 0007e000 08:00 7525554                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.14.0
+7f1aff6ef000-7f1aff6f0000 r--p 000ac000 08:00 7525554                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.14.0
+7f1aff6f0000-7f1aff6f1000 rw-p 000ad000 08:00 7525554                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.14.0
+7f1aff6f1000-7f1aff6f3000 rw-p 00000000 00:00 0 
+7f1aff6f3000-7f1aff6f5000 r--p 00000000 08:00 7533454                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0
+7f1aff6f5000-7f1aff6f8000 r-xp 00002000 08:00 7533454                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0
+7f1aff6f8000-7f1aff6fa000 r--p 00005000 08:00 7533454                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0
+7f1aff6fa000-7f1aff6fb000 r--p 00006000 08:00 7533454                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0
+7f1aff6fb000-7f1aff6fc000 rw-p 00007000 08:00 7533454                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0
+7f1aff6fc000-7f1aff6fd000 rw-p 00000000 00:00 0 
+7f1aff6fd000-7f1aff70e000 r--p 00000000 08:00 7523437                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libm.so.6
+7f1aff70e000-7f1aff78b000 r-xp 00011000 08:00 7523437                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libm.so.6
+7f1aff78b000-7f1aff7eb000 r--p 0008e000 08:00 7523437                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libm.so.6
+7f1aff7eb000-7f1aff7ec000 r--p 000ed000 08:00 7523437                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libm.so.6
+7f1aff7ec000-7f1aff7ed000 rw-p 000ee000 08:00 7523437                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libm.so.6
+7f1aff7ed000-7f1aff80c000 r--p 00000000 08:00 7524626                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.8400.4
+7f1aff80c000-7f1aff8ad000 r-xp 0001f000 08:00 7524626                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.8400.4
+7f1aff8ad000-7f1aff943000 r--p 000c0000 08:00 7524626                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.8400.4
+7f1aff943000-7f1aff944000 r--p 00155000 08:00 7524626                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.8400.4
+7f1aff944000-7f1aff945000 rw-p 00156000 08:00 7524626                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.8400.4
+7f1aff945000-7f1aff946000 rw-p 00000000 00:00 0 
+7f1aff946000-7f1aff96e000 r--p 00000000 08:00 7523434                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libc.so.6
+7f1aff96e000-7f1affad1000 r-xp 00028000 08:00 7523434                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libc.so.6
+7f1affad1000-7f1affb27000 r--p 0018b000 08:00 7523434                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libc.so.6
+7f1affb27000-7f1affb2b000 r--p 001e0000 08:00 7523434                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libc.so.6
+7f1affb2b000-7f1affb2d000 rw-p 001e4000 08:00 7523434                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libc.so.6
+7f1affb2d000-7f1affb3a000 rw-p 00000000 00:00 0 
+7f1affb3a000-7f1affb3f000 r--p 00000000 08:00 13180886                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libzstd.so.1
+7f1affb3f000-7f1affbee000 r-xp 00005000 08:00 13180886                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libzstd.so.1
+7f1affbee000-7f1affc02000 r--p 000b4000 08:00 13180886                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libzstd.so.1
+7f1affc02000-7f1affc03000 r--p 000c8000 08:00 13180886                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libzstd.so.1
+7f1affc03000-7f1affc04000 rw-p 000c9000 08:00 13180886                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libzstd.so.1
+7f1affc04000-7f1affc06000 rw-p 00000000 00:00 0 
+7f1affc06000-7f1affc65000 r--p 00000000 08:11 15719                      /usr/lib/x86_64-linux-gnu/libepoxy.so.0.0.0
+7f1affc65000-7f1affcca000 r-xp 0005f000 08:11 15719                      /usr/lib/x86_64-linux-gnu/libepoxy.so.0.0.0
+7f1affcca000-7f1affd27000 r--p 000c4000 08:11 15719                      /usr/lib/x86_64-linux-gnu/libepoxy.so.0.0.0
+7f1affd27000-7f1affd2f000 r--p 00121000 08:11 15719                      /usr/lib/x86_64-linux-gnu/libepoxy.so.0.0.0
+7f1affd2f000-7f1affd36000 rw-p 00129000 08:11 15719                      /usr/lib/x86_64-linux-gnu/libepoxy.so.0.0.0
+7f1affd36000-7f1affd38000 r--p 00000000 08:00 7523968                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgbm.so.1.0.0
+7f1affd38000-7f1affd39000 r-xp 00002000 08:00 7523968                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgbm.so.1.0.0
+7f1affd39000-7f1affd3a000 r--p 00003000 08:00 7523968                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgbm.so.1.0.0
+7f1affd3a000-7f1affd3b000 r--p 00003000 08:00 7523968                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgbm.so.1.0.0
+7f1affd3b000-7f1affd3c000 rw-p 00004000 08:00 7523968                    /srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgbm.so.1.0.0
+7f1affd3c000-7f1affd4f000 r--p 00000000 08:00 13180884                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libvirglrenderer.so.1
+7f1affd4f000-7f1affda9000 r-xp 00013000 08:00 13180884                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libvirglrenderer.so.1
+7f1affda9000-7f1affdc6000 r--p 0006d000 08:00 13180884                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libvirglrenderer.so.1
+7f1affdc6000-7f1affdd3000 r--p 0008a000 08:00 13180884                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libvirglrenderer.so.1
+7f1affdd3000-7f1affdd7000 rw-p 00097000 08:00 13180884                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libvirglrenderer.so.1
+7f1affdd7000-7f1affdde000 rw-p 00000000 00:00 0 
+7f1affdde000-7f1affde2000 r--p 00000000 08:00 13180885                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libslirp.so.0
+7f1affde2000-7f1affdf9000 r-xp 00004000 08:00 13180885                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libslirp.so.0
+7f1affdf9000-7f1affdff000 r--p 0001b000 08:00 13180885                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libslirp.so.0
+7f1affdff000-7f1affe00000 r--p 00021000 08:00 13180885                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libslirp.so.0
+7f1affe00000-7f1affe02000 rw-p 00022000 08:00 13180885                   /srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-02/runtime/lib/libslirp.so.0
+7f1affe02000-7f1affe05000 rw-p 00000000 00:00 0 
+7f1affe05000-7f1affe09000 r--p 00000000 00:00 0                          [vvar]
+7f1affe09000-7f1affe0b000 r-xp 00000000 00:00 0                          [vdso]
+7f1affe0b000-7f1affe0c000 r--p 00000000 08:11 7888                       /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f1affe0c000-7f1affe34000 r-xp 00001000 08:11 7888                       /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f1affe34000-7f1affe3f000 r--p 00029000 08:11 7888                       /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f1affe3f000-7f1affe41000 r--p 00034000 08:11 7888                       /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f1affe41000-7f1affe42000 rw-p 00036000 08:11 7888                       /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2
+7f1affe42000-7f1affe43000 rw-p 00000000 00:00 0 
+7ffe43167000-7ffe43188000 rw-p 00000000 00:00 0                          [stack]

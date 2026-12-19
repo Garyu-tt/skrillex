@@ -1,0 +1,79 @@
+{
+  "sddm-config": {
+    "argv": [
+      "/usr/sbin/debugfs",
+      "-R",
+      "cat /etc/sddm.conf.d/10-p1-software-control.conf",
+      "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4"
+    ],
+    "exit_code": 0,
+    "stderr": "debugfs 1.47.2 (1-Jan-2025)\n",
+    "stdout": "[Autologin]\nUser=p1\nSession=plasmawayland.desktop\nRelogin=false\n"
+  },
+  "sddm-service": {
+    "argv": [
+      "/usr/sbin/debugfs",
+      "-R",
+      "cat /usr/lib/systemd/system/sddm.service",
+      "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4"
+    ],
+    "exit_code": 0,
+    "stderr": "debugfs 1.47.2 (1-Jan-2025)\n",
+    "stdout": "[Unit]\nDescription=Simple Desktop Display Manager\nDocumentation=man:sddm(1) man:sddm.conf(5)\n# Change this if you want to start sddm in a different tty\nConflicts=getty@tty1.service\nAfter=getty@tty1.service\n\n# If using tty1 and plymouth, sddm will fail till plymouth stops\n# consider using:\n## After=plymouth-quit.service\n# or to forcefully stop plymouth and start earlier:\n## Conflicts=plymouth-quit-wait.service\n## After=plymouth-start.service plymouth-quit-wait.service\n## OnFailure=plymouth-quit.service\n\n# Ordering\nConflicts=plymouth-quit-wait.service\nAfter=systemd-user-sessions.service plymouth-start.service plymouth-quit-wait.service plymouth-quit.service systemd-logind.service\nOnFailure=plymouth-quit.service\n\n# Wait for driver loading to be complete so that graphics work\n# (https://github.com/sddm/sddm/issues/1917)\nWants=systemd-udev-settle.service\nAfter=systemd-udev-settle.service\n\n[Service]\n# temporary safety check until all DMs are converted to correct\n# display-manager.service symlink handling\nExecStartPre=/bin/sh -c '[ \"$(cat /etc/X11/default-display-manager 2>/dev/null)\" = \"/usr/bin/sddm\" ]'\nExecStart=/usr/bin/sddm\nRestart=always\nRestartSec=1s\nEnvironmentFile=-/etc/default/locale\n\n[Install]\nAlias=display-manager.service\n"
+  },
+  "x11-session": {
+    "argv": [
+      "/usr/sbin/debugfs",
+      "-R",
+      "cat /usr/share/xsessions/plasma.desktop",
+      "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4"
+    ],
+    "exit_code": 0,
+    "stderr": "debugfs 1.47.2 (1-Jan-2025)\n",
+    "stdout": "[Desktop Entry]\nType=XSession\nExec=/usr/bin/startplasma-x11\nTryExec=/usr/bin/startplasma-x11\nDesktopNames=KDE\nName=Plasma (X11)\nName[ar]=\u0628\u0644\u0627\u0632\u0645\u0627 (\u0627\u0643\u063311)\nName[az]=Plasma (X11)\nName[be]=Plasma (X11)\nName[bg]=Plasma (X11)\nName[ca]=Plasma (X11)\nName[ca@valencia]=Plasma (X11)\nName[cs]=Plasma (X11)\nName[da]=Plasma (X11)\nName[de]=Plasma (X11)\nName[en_GB]=Plasma (X11)\nName[eo]=Plasma (X11)\nName[es]=Plasma (X11)\nName[eu]=Plasma (X11)\nName[fi]=Plasma (X11)\nName[fr]=Plasma (X11)\nName[gl]=Plasma (X11)\nName[hi]=\u092a\u094d\u0932\u093e\u091c\u093c\u094d\u092e\u093e (\u090f\u0915\u094d\u0938 \u0967\u0967)\nName[hu]=Plasma (X11)\nName[ia]=Plasma (X11)\nName[id]=Plasma (X11)\nName[is]=Plasma (X11)\nName[it]=Plasma (X11)\nName[ja]=Plasma (X11)\nName[ka]=Plasma (X11)\nName[ko]=Plasma(X11)\nName[lt]=Plasma (X11)\nName[ml]=\u0d2a\u0d4d\u0d32\u0d3e\u0d38\u0d4d\u0d2e (X11)\nName[nl]=Plasma (X11)\nName[nn]=Plasma (X11)\nName[pa]=\u0a2a\u0a32\u0a3e\u0a5b\u0a2e\u0a3e (X11)\nName[pl]=Plazma (X11)\nName[pt]=Plasma (X11)\nName[pt_BR]=Plasma (X11)\nName[ro]=Plasma (X11)\nName[ru]=Plasma (X11)\nName[sk]=Plasma (X11)\nName[sl]=Plasma (X11)\nName[sv]=Plasma (X11)\nName[ta]=\u0baa\u0bbf\u0bb3\u0bbe\u0bb8\u0bcd\u0bae\u0bbe (X11)\nName[tg]=\u041f\u043b\u0430\u0437\u043c\u0430 (X11)\nName[tr]=Plasma (X11)\nName[uk]=\u041f\u043b\u0430\u0437\u043c\u0430 (X11)\nName[vi]=Plasma (X11)\nName[x-test]=xxPlasma (X11)xx\nName[zh_CN]=Plasma (X11)\nName[zh_TW]=Plasma (X11)\nComment=Plasma by KDE\nComment[ar]=\u0628\u0644\u0627\u0632\u0645\u0627 \u0643\u0650\u064a\u062f\u0650\u064a\nComment[az]=KDE Plasma\nComment[be]=Plasma KDE\nComment[bg]=Plasma \u043e\u0442 KDE\nComment[bs]=Plazma od strane KDe\nComment[ca]=Plasma, creat per la comunitat KDE\nComment[ca@valencia]=Plasma, creat per la comunitat KDE\nComment[cs]=Plasma z KDE\nComment[da]=Plasma fra KDE\nComment[de]=Plasma von KDE\nComment[el]=Plasma \u03b1\u03c0\u03cc \u03c4\u03bf KDE\nComment[en_GB]=Plasma by KDE\nComment[eo]=Plasma de KDE\nComment[es]=Plasma, por KDE\nComment[et]=KDE Plasma\nComment[eu]=KDEren Plasma\nComment[fi]=Plasma KDE:lt\u00e4\nComment[fr]=Plasma, par KDE\nComment[gl]=Plasma, fornecido por KDE.\nComment[he]=\u05e4\u05dc\u05d6\u05de\u05d4 \u05d1\u05d0\u05de\u05e6\u05e2\u05d5\u05ea KDE\nComment[hi]=\u0915\u0947\u0921\u0940\u0907 \u0926\u094d\u0935\u093e\u0930\u093e \u092a\u094d\u0932\u093e\u091c\u093c\u094d\u092e\u093e\nComment[hsb]=Plasma wot KDE\nComment[hu]=Plasma a KDE-t\u0151l\nComment[ia]=Plasma per KDE\nComment[id]=Plasma oleh KDE\nComment[is]=Plasma fr\u00e1 KDE\nComment[it]=Plasma di KDE\nComment[ja]=Plasma by KDE\nComment[ka]=Plasma, KDE-\u10e1\u10d2\u10d0\u10dc\nComment[ko]=KDE Plasma\nComment[lt]=Plasma pagal KDE\nComment[ml]=\u0d15\u0d46\u0d21\u0d3f\u0d07\u0d2f\u0d41\u0d1f\u0d46 \u0d2a\u0d4d\u0d32\u0d3e\u0d38\u0d4d\u0d2e\nComment[nb]=Plasma av KDE\nComment[nds]=Plasma vun KDE\nComment[nl]=Plasma door KDE\nComment[nn]=Plasma fr\u00e5 KDE\nComment[pa]=KDE \u0a35\u0a32\u0a4b\u0a02 \u0a2a\u0a32\u0a3e\u0a5b\u0a2e\u0a3e\nComment[pl]=Plazma dzi\u0119ki KDE\nComment[pt]=Plasma do KDE\nComment[pt_BR]=Plasma do KDE\nComment[ro]=Plasma, de c\u0103tre KDE\nComment[ru]=KDE Plasma\nComment[sk]=Plasma od KDE\nComment[sl]=KDE Plasma\nComment[sr]=\u041f\u043b\u0430\u0437\u043c\u0430 \u043e\u0434 \u041a\u0414\u0415\u2011\u0430\nComment[sr@ijekavian]=\u041f\u043b\u0430\u0437\u043c\u0430 \u043e\u0434 \u041a\u0414\u0415\u2011\u0430\nComment[sr@ijekavianlatin]=Plasma od KDE\u2011a\nComment[sr@latin]=Plasma od KDE\u2011a\nComment[sv]=Plasma av KDE\nComment[ta]=\u0b95\u0bc7.\u0b9f\u0bc0.\u0baf\u0bc0. \u0bb5\u0bb4\u0b99\u0bcd\u0b95\u0bc1\u0bae\u0bcd \u0baa\u0bbf\u0bb3\u0bbe\u0bb8\u0bcd\u0bae\u0bbe\nComment[tg]=Plasma \u0430\u0437 \u04b7\u043e\u043d\u0438\u0431\u0438 KDE\nComment[tr]=KDE Plasma\nComment[uk]=\u041f\u043b\u0430\u0437\u043c\u0430 KDE\nComment[vi]=Plasma, do KDE\nComment[x-test]=xxPlasma by KDExx\nComment[zh_CN]=KDE Plasma\nComment[zh_TW]=Plasma by KDE\nX-KDE-PluginInfo-Version=5.27.12\n"
+  },
+  "wayland-session": {
+    "argv": [
+      "/usr/sbin/debugfs",
+      "-R",
+      "cat /usr/share/wayland-sessions/plasmawayland.desktop",
+      "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4"
+    ],
+    "exit_code": 0,
+    "stderr": "debugfs 1.47.2 (1-Jan-2025)\n",
+    "stdout": "[Desktop Entry]\nExec=/usr/lib/x86_64-linux-gnu/libexec/plasma-dbus-run-session-if-needed /usr/bin/startplasma-wayland\nTryExec=/usr/bin/startplasma-wayland\nDesktopNames=KDE\nName=Plasma (Wayland)\nName[ar]=\u0628\u0644\u0627\u0632\u0645\u0627 (\u0648\u064a\u0644\u0627\u0646\u062f)\nName[az]=Plasma (Wayland)\nName[be]=Plasma (Wayland)\nName[bg]=Plasma (Wayland)\nName[ca]=Plasma (Wayland)\nName[ca@valencia]=Plasma (Wayland)\nName[cs]=Plasma (Wayland)\nName[da]=Plasma (Wayland)\nName[de]=Plasma (Wayland)\nName[en_GB]=Plasma (Wayland)\nName[eo]=Plasma (Wayland)\nName[es]=Plasma (Wayland)\nName[et]=Plasma (Wayland)\nName[eu]=Plasma (Wayland)\nName[fi]=Plasma (Wayland)\nName[fr]=Plasma (Wayland)\nName[gl]=Plasma (Wayland)\nName[hi]=\u092a\u094d\u0932\u093e\u091c\u093c\u094d\u092e\u093e (\u0935\u0947\u0932\u0948\u0902\u0921)\nName[hsb]=Plasma (Wayland)\nName[hu]=Plasma (Wayland)\nName[ia]=Plasma (Wayland)\nName[id]=Plasma (Wayland)\nName[is]=Plasma (Wayland)\nName[it]=Plasma (Wayland)\nName[ja]=Plasma (Wayland)\nName[ka]=Plasma (Wayland)\nName[ko]=Plasma(Wayland)\nName[lt]=Plasma (Wayland)\nName[lv]=Plasma (Wayland)\nName[ml]=\u0d2a\u0d4d\u0d32\u0d3e\u0d38\u0d4d\u0d2e (\u0d35\u0d47\u0d32\u0d3e\u0d7b\u0d21\u0d4d)\nName[nl]=Plasma (Wayland)\nName[nn]=Plasma (Wayland)\nName[pa]=\u0a2a\u0a32\u0a3e\u0a1c\u0a3c\u0a2e\u0a3e (\u0a35\u0a47\u0a05\u0a32\u0a48\u0a02\u0a21)\nName[pl]=Plazma (Wayland)\nName[pt]=Plasma (Wayland)\nName[pt_BR]=Plasma (Wayland)\nName[ro]=Plasma (Wayland)\nName[ru]=Plasma (Wayland)\nName[sk]=Plasma (Wayland)\nName[sl]=Plasma (Wayland)\nName[sv]=Plasma (Wayland)\nName[ta]=\u0baa\u0bbf\u0bb3\u0bbe\u0bb8\u0bcd\u0bae\u0bbe (Wayland)\nName[tg]=\u041f\u043b\u0430\u0437\u043c\u0430 (\u0412\u044d\u0439\u043b\u0435\u043d\u0434)\nName[tr]=Plasma (Wayland)\nName[uk]=\u041f\u043b\u0430\u0437\u043c\u0430 (Wayland)\nName[vi]=Plasma (Wayland)\nName[x-test]=xxPlasma (Wayland)xx\nName[zh_CN]=Plasma (Wayland)\nName[zh_TW]=Plasma (Wayland)\nComment=Plasma by KDE\nComment[ar]=\u0628\u0644\u0627\u0632\u0645\u0627 \u0643\u0650\u064a\u062f\u0650\u064a\nComment[az]=KDE Plasma\nComment[be]=Plasma KDE\nComment[bg]=Plasma \u043e\u0442 KDE\nComment[bs]=Plazma od strane KDe\nComment[ca]=Plasma, creat per la comunitat KDE\nComment[ca@valencia]=Plasma, creat per la comunitat KDE\nComment[cs]=Plasma z KDE\nComment[da]=Plasma fra KDE\nComment[de]=Plasma von KDE\nComment[el]=Plasma \u03b1\u03c0\u03cc \u03c4\u03bf KDE\nComment[en_GB]=Plasma by KDE\nComment[eo]=Plasma de KDE\nComment[es]=Plasma, por KDE\nComment[et]=KDE Plasma\nComment[eu]=KDEren Plasma\nComment[fi]=Plasma KDE:lt\u00e4\nComment[fr]=Plasma, par KDE\nComment[gl]=Plasma, fornecido por KDE.\nComment[he]=\u05e4\u05dc\u05d6\u05de\u05d4 \u05d1\u05d0\u05de\u05e6\u05e2\u05d5\u05ea KDE\nComment[hi]=\u0915\u0947\u0921\u0940\u0907 \u0926\u094d\u0935\u093e\u0930\u093e \u092a\u094d\u0932\u093e\u091c\u093c\u094d\u092e\u093e\nComment[hsb]=Plasma wot KDE\nComment[hu]=Plasma a KDE-t\u0151l\nComment[ia]=Plasma per KDE\nComment[id]=Plasma oleh KDE\nComment[is]=Plasma fr\u00e1 KDE\nComment[it]=Plasma di KDE\nComment[ja]=Plasma by KDE\nComment[ka]=Plasma, KDE-\u10e1\u10d2\u10d0\u10dc\nComment[ko]=KDE Plasma\nComment[lt]=Plasma pagal KDE\nComment[ml]=\u0d15\u0d46\u0d21\u0d3f\u0d07\u0d2f\u0d41\u0d1f\u0d46 \u0d2a\u0d4d\u0d32\u0d3e\u0d38\u0d4d\u0d2e\nComment[nb]=Plasma av KDE\nComment[nds]=Plasma vun KDE\nComment[nl]=Plasma door KDE\nComment[nn]=Plasma fr\u00e5 KDE\nComment[pa]=KDE \u0a35\u0a32\u0a4b\u0a02 \u0a2a\u0a32\u0a3e\u0a5b\u0a2e\u0a3e\nComment[pl]=Plazma dzi\u0119ki KDE\nComment[pt]=Plasma do KDE\nComment[pt_BR]=Plasma do KDE\nComment[ro]=Plasma, de c\u0103tre KDE\nComment[ru]=KDE Plasma\nComment[sk]=Plasma od KDE\nComment[sl]=KDE Plasma\nComment[sr]=\u041f\u043b\u0430\u0437\u043c\u0430 \u043e\u0434 \u041a\u0414\u0415\u2011\u0430\nComment[sr@ijekavian]=\u041f\u043b\u0430\u0437\u043c\u0430 \u043e\u0434 \u041a\u0414\u0415\u2011\u0430\nComment[sr@ijekavianlatin]=Plasma od KDE\u2011a\nComment[sr@latin]=Plasma od KDE\u2011a\nComment[sv]=Plasma av KDE\nComment[ta]=\u0b95\u0bc7.\u0b9f\u0bc0.\u0baf\u0bc0. \u0bb5\u0bb4\u0b99\u0bcd\u0b95\u0bc1\u0bae\u0bcd \u0baa\u0bbf\u0bb3\u0bbe\u0bb8\u0bcd\u0bae\u0bbe\nComment[tg]=Plasma \u0430\u0437 \u04b7\u043e\u043d\u0438\u0431\u0438 KDE\nComment[tr]=KDE Plasma\nComment[uk]=\u041f\u043b\u0430\u0437\u043c\u0430 KDE\nComment[vi]=Plasma, do KDE\nComment[x-test]=xxPlasma by KDExx\nComment[zh_CN]=KDE Plasma\nComment[zh_TW]=Plasma by KDE\nX-KDE-PluginInfo-Version=5.27.12\n"
+  },
+  "kwin-x11": {
+    "argv": [
+      "/usr/sbin/debugfs",
+      "-R",
+      "stat /usr/bin/kwin_x11",
+      "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4"
+    ],
+    "exit_code": 0,
+    "stderr": "debugfs 1.47.2 (1-Jan-2025)\n/usr/bin/kwin_x11: File not found by ext2_lookup \n",
+    "stdout": ""
+  },
+  "startplasma-x11": {
+    "argv": [
+      "/usr/sbin/debugfs",
+      "-R",
+      "stat /usr/bin/startplasma-x11",
+      "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4"
+    ],
+    "exit_code": 0,
+    "stderr": "debugfs 1.47.2 (1-Jan-2025)\n",
+    "stdout": "Inode: 1334   Type: regular    Mode:  0755   Flags: 0x80000\nGeneration: 0    Version: 0x00000000:00000000\nUser:     0   Group:     0   Project:     0   Size: 199120\nFile ACL: 0\nLinks: 1   Blockcount: 392\nFragment:  Address: 0    Number: 0    Size: 0\n ctime: 0x6b24d0ca:00000000 -- Fri Dec 18 06:20:58 2026\n atime: 0x6b24c44b:00000000 -- Fri Dec 18 05:27:39 2026\n mtime: 0x6792303c:00000000 -- Thu Jan 23 12:04:12 2025\ncrtime: 0x6b24d0e4:00000000 -- Fri Dec 18 06:21:24 2026\nSize of extra inode fields: 32\nInode checksum: 0x2dd8534c\nEXTENTS:\n(0-48):34116-34164\n"
+  },
+  "wayland-dir": {
+    "argv": [
+      "/usr/sbin/debugfs",
+      "-R",
+      "ls -l /usr/share/wayland-sessions",
+      "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4"
+    ],
+    "exit_code": 0,
+    "stderr": "debugfs 1.47.2 (1-Jan-2025)\n",
+    "stdout": "  58512   40755 (2)      0      0    4096 18-Dec-2026 05:28 .\n  11945   40755 (2)      0      0    4096 18-Dec-2026 06:18 ..\n  58513  100644 (1)      0      0    3584 23-Jan-2025 12:04 plasmawayland.desktop\n\n"
+  }
+}

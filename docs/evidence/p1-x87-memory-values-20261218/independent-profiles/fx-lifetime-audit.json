@@ -1,0 +1,55 @@
+{
+  "memory_fault": [
+    "2688:\t48 0f ae 44 24 20    \tfxsave64 0x20(%rsp)",
+    "26d7:\t48 0f ae 8c 24 20 04 00 00 \tfxrstor64 0x420(%rsp)",
+    "26e2:\t48 0f ae 84 24 20 02 00 00 \tfxsave64 0x220(%rsp)",
+    "26eb:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)",
+    "2786:\t48 0f ae 8c 24 20 04 00 00 \tfxrstor64 0x420(%rsp)",
+    "2791:\t48 0f ae 84 24 20 02 00 00 \tfxsave64 0x220(%rsp)",
+    "279a:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)",
+    "2970:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)",
+    "2b10:\t48 0f ae 8c 24 20 04 00 00 \tfxrstor64 0x420(%rsp)",
+    "2b1b:\t48 0f ae 84 24 20 02 00 00 \tfxsave64 0x220(%rsp)",
+    "2b24:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)",
+    "2b30:\t48 0f ae 8c 24 20 04 00 00 \tfxrstor64 0x420(%rsp)",
+    "2b3b:\t48 0f ae 84 24 20 02 00 00 \tfxsave64 0x220(%rsp)",
+    "2b44:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)"
+  ],
+  "store_noncanonical.constprop.0": [
+    "2f6d:\t48 0f ae 44 24 20    \tfxsave64 0x20(%rsp)",
+    "2fab:\t48 0f ae 8c 24 20 04 00 00 \tfxrstor64 0x420(%rsp)",
+    "2fc5:\t48 0f ae 84 24 20 02 00 00 \tfxsave64 0x220(%rsp)",
+    "2fce:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)",
+    "32b8:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)"
+  ],
+  "store_noncanonical": [
+    "3313:\t48 0f ae 44 24 20    \tfxsave64 0x20(%rsp)",
+    "3351:\t48 0f ae 8c 24 20 04 00 00 \tfxrstor64 0x420(%rsp)",
+    "336b:\t48 0f ae 84 24 20 02 00 00 \tfxsave64 0x220(%rsp)",
+    "3374:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)",
+    "3570:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)"
+  ],
+  "memory_fault.constprop.0": [
+    "36e2:\t48 0f ae 44 24 10    \tfxsave64 0x10(%rsp)",
+    "3725:\t48 0f ae 8c 24 10 04 00 00 \tfxrstor64 0x410(%rsp)",
+    "3730:\t48 0f ae 84 24 10 02 00 00 \tfxsave64 0x210(%rsp)",
+    "3739:\t48 0f ae 4c 24 10    \tfxrstor64 0x10(%rsp)",
+    "3920:\t48 0f ae 4c 24 10    \tfxrstor64 0x10(%rsp)"
+  ],
+  "memory_fault.constprop.1": [
+    "3ad1:\t48 0f ae 44 24 20    \tfxsave64 0x20(%rsp)",
+    "3b20:\t48 0f ae 8c 24 20 04 00 00 \tfxrstor64 0x420(%rsp)",
+    "3b2b:\t48 0f ae 84 24 20 02 00 00 \tfxsave64 0x220(%rsp)",
+    "3b34:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)",
+    "3d46:\t48 0f ae 8c 24 20 04 00 00 \tfxrstor64 0x420(%rsp)",
+    "3d51:\t48 0f ae 84 24 20 02 00 00 \tfxsave64 0x220(%rsp)",
+    "3d5a:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)",
+    "3d68:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)",
+    "3e90:\t48 0f ae 8c 24 20 04 00 00 \tfxrstor64 0x420(%rsp)",
+    "3e9b:\t48 0f ae 84 24 20 02 00 00 \tfxsave64 0x220(%rsp)",
+    "3ea4:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)",
+    "3f00:\t48 0f ae 8c 24 20 04 00 00 \tfxrstor64 0x420(%rsp)",
+    "3f0b:\t48 0f ae 84 24 20 02 00 00 \tfxsave64 0x220(%rsp)",
+    "3f14:\t48 0f ae 4c 24 20    \tfxrstor64 0x20(%rsp)"
+  ]
+}

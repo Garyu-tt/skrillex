@@ -1,0 +1,63 @@
+{
+  "source_replay_sha256": "4e0e6b67603abd329077eef6e509dc6dab6038a146d0c334a44078cb1d95385b",
+  "ASAN_OPTIONS": "detect_leaks=0",
+  "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1",
+  "note": "LeakSanitizer cannot operate under the host ptrace environment; blocked receipt preserved separately. No leak-sanitizer claim.",
+  "steps": [
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "tests/linux_kernel_zstd_cli.py",
+        "build/ld16-reference",
+        "build-lifetime-asan/ld16-reference-kernel-zstd"
+      ],
+      "cwd": "/workspace/scratch/36b210e80f6e/skrillex-compressed-block",
+      "exit_code": 0,
+      "seconds": 1.2006207430003997,
+      "stdout": "Optional native Zstd/ELF CLI: exact entry, RSI, all loads, hashes, unchanged default and rejection PASS\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "tests/linux_replay_rng_seed_cli.py",
+        "build/ld16-reference",
+        "build-lifetime-asan/ld16-reference-rng-seed-test",
+        "build/ld16-host-measure"
+      ],
+      "cwd": "/workspace/scratch/36b210e80f6e/skrillex-compressed-block",
+      "exit_code": 0,
+      "seconds": 0.11394695000035426,
+      "stdout": "Opt-in, translated record, native source, redacted diagnostics and CLI refusal: PASS\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "tests/replay_compressed_disk.py",
+        "--replay",
+        "build-lifetime-asan/ld16-reference-kernel-zstd",
+        "build/replay-compressed-disk"
+      ],
+      "cwd": "/workspace/scratch/36b210e80f6e/skrillex-compressed-block",
+      "exit_code": 0,
+      "seconds": 0.13214819299992087,
+      "stdout": "AMD64 -> USIR -> indexed Zstd/COW virtio-blk, split ranges, RO, FLUSH, reopen and PIC: PASS\nCompressed disk CLI: explicit RO/COW/cap, unchanged inputs and atomic option refusal: PASS\n",
+      "stderr": ""
+    },
+    {
+      "argv": [
+        "build/replay-disk"
+      ],
+      "cwd": "/workspace/scratch/36b210e80f6e/skrillex-compressed-block",
+      "exit_code": 0,
+      "seconds": 0.0019739529998332728,
+      "stdout": "AMD64 -> USIR -> RAW virtio-blk OUT/FLUSH/reopen/IN, PIC, RO and bounds: PASS\n",
+      "stderr": ""
+    }
+  ],
+  "complete": true
+}

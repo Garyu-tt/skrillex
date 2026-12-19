@@ -1,0 +1,90 @@
+{
+  "schema": "p1-s34-crypto-progress-attribution-v1",
+  "root_reported_s34": {
+    "snapshot_utc": "2026-12-19T00:02:42Z",
+    "retired": 849144809,
+    "calls": 105433,
+    "elapsed_ns": 1576728076170,
+    "rip": "ffffffff817b696f",
+    "serial_last": "[74.624292] integrity: Machine keyring initialized",
+    "rss_kib": 193860,
+    "fault_reported": false
+  },
+  "symbol_source": {
+    "path": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-stock-ubuntu-desktop-a6a743-v1/ubuntu-desktop.ext4::/boot/System.map-6.8.0-151-generic",
+    "sha256": "7b739b3017a687a719ae89ad5d43974d97e5d99fedaf0ed85015faa66eb54b50",
+    "bytes": 9161619,
+    "image_stat_identity_unchanged": true,
+    "debugfs_exit": 0,
+    "kernel": "Ubuntu 6.8.0-151-generic",
+    "binding": "../p1-kernel-inflate-symbols-20261218/binding.json",
+    "load_bias": 0,
+    "method": "Read-only System.map stream from the already-preserved laptop original ext4; no ELF disassembly or VM access"
+  },
+  "matches": [
+    {
+      "rip": "0xffffffff817b696f",
+      "symbol_address": "0xffffffff817b68b0",
+      "offset": "0xbf",
+      "symbols": [
+        "crypto_sha3_final"
+      ],
+      "next_symbol": "0xffffffff817b6ad0"
+    },
+    {
+      "rip": "0xffffffff817b6959",
+      "symbol_address": "0xffffffff817b68b0",
+      "offset": "0xa9",
+      "symbols": [
+        "crypto_sha3_final"
+      ],
+      "next_symbol": "0xffffffff817b6ad0"
+    },
+    {
+      "rip": "0xffffffff817b658b",
+      "symbol_address": "0xffffffff817b6400",
+      "offset": "0x18b",
+      "symbols": [
+        "keccakf_round"
+      ],
+      "next_symbol": "0xffffffff817b6820"
+    },
+    {
+      "rip": "0xffffffff817c3bb7",
+      "symbol_address": "0xffffffff817c3ae0",
+      "offset": "0xd7",
+      "symbols": [
+        "jent_memaccess"
+      ],
+      "next_symbol": "0xffffffff817c3bf0"
+    }
+  ],
+  "closed_s33": {
+    "runner_path": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-s33-stage-bbd0941-01/s33-final-verified-handoff-02/sample-33/runner.log",
+    "runner_bytes": 2391071,
+    "runner_sha256": "28f42a8f81f6857e06ea642f3d4e8cbc16371ecc3681e153e5d66bc54acdb24b",
+    "matching_crypto_runtime_samples": 42,
+    "first_crypto_sample": "runtime-stats final=0 mode=native elapsed-ns=1291141238361 clock-valid=1 retired=745017356 calls=92723 rip=ffffffff817b64fc results=92723 native-blocks=354874000 cache-hits=184147427 counter-overflow=0 status=6 accounting-fault=0",
+    "last_crypto_sample": "runtime-stats final=0 mode=native elapsed-ns=1773407699584 clock-valid=1 retired=921276428 calls=114239 rip=ffffffff817b642a results=114239 native-blocks=447309562 cache-hits=203677075 counter-overflow=0 status=6 accounting-fault=0",
+    "serial_path": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-s33-stage-bbd0941-01/s33-final-verified-handoff-02/sample-33/serial.log",
+    "serial_bytes": 25726,
+    "serial_sha256": "ef2e5f150242674816e89f2a165ab5a2b42437d7528c20a276eb6cb49f9a348a",
+    "selected_serial": [
+      "[   74.619347] integrity: Platform Keyring initialized",
+      "[   74.626643] integrity: Machine keyring initialized",
+      "[  108.643968] Freeing initrd memory: 37884K",
+      "[  108.669486] Key type asymmetric registered",
+      "[  111.664758] virtio_blk virtio0: [vda] 6291456 512-byte logical blocks (3.22 GB/3.00 GiB)",
+      "[  228.088268] Run /init as init process"
+    ]
+  },
+  "interpretation": "Matches a previously completed S33 crypto/jitter-entropy phase; current samples introduce no new stall indication. Four RIPs do not prove a current bound or exact performance equivalence.",
+  "scope": {
+    "laptop_saved_artifacts_only": true,
+    "original_images_modified": false,
+    "switch_or_http_access": false,
+    "guest_execution": false,
+    "new_hardware_observation": false,
+    "full_logs_copied_to_git": false
+  }
+}

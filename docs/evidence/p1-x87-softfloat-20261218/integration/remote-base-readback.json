@@ -1,0 +1,38 @@
+{
+  "request_url": "https://api.github.com/repos/Garyu-tt/skrillex/git/commits/c4f4d7566c75efe04e89d223d6d6e4b00e42f142",
+  "response": {
+    "sha": "c4f4d7566c75efe04e89d223d6d6e4b00e42f142",
+    "node_id": "C_kwDOV9aNgdoAKGM0ZjRkNzU2NmM3NWVmZTA0ZTg5ZDIyM2Q2ZDZlNGIwMGU0MmYxNDI",
+    "url": "https://api.github.com/repos/Garyu-tt/skrillex/git/commits/c4f4d7566c75efe04e89d223d6d6e4b00e42f142",
+    "html_url": "https://github.com/Garyu-tt/skrillex/commit/c4f4d7566c75efe04e89d223d6d6e4b00e42f142",
+    "author": {
+      "name": "Garyu-tt",
+      "email": "felixmakarty@gmail.com",
+      "date": "2026-12-18T18:44:00Z"
+    },
+    "committer": {
+      "name": "Garyu-tt",
+      "email": "felixmakarty@gmail.com",
+      "date": "2026-12-18T18:44:00Z"
+    },
+    "tree": {
+      "sha": "ca391d47801a239f6c24eec607ce8d275717ef01",
+      "url": "https://api.github.com/repos/Garyu-tt/skrillex/git/trees/ca391d47801a239f6c24eec607ce8d275717ef01"
+    },
+    "message": "Integrate qualified MMX compare/pack/unpack and seal honest-CPU kernel refusal\n\nExact source/evidence tree of local 6519e6ee9bf1d41a45c1ee4e04c788b40985a167. Preserve both hosted attempts, external stop attribution, corrected zero-frame observation, original guest files and all physical S31 evidence. No new CPU feature advertisement.",
+    "parents": [
+      {
+        "sha": "c5ba2ad647c64edfbe8114bfe70572a6c08108bb",
+        "url": "https://api.github.com/repos/Garyu-tt/skrillex/git/commits/c5ba2ad647c64edfbe8114bfe70572a6c08108bb",
+        "html_url": "https://github.com/Garyu-tt/skrillex/commit/c5ba2ad647c64edfbe8114bfe70572a6c08108bb"
+      }
+    ],
+    "verification": {
+      "verified": false,
+      "reason": "unsigned",
+      "signature": null,
+      "payload": null,
+      "verified_at": null
+    }
+  }
+}

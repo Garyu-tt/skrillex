@@ -1,0 +1,141 @@
+{
+  "image_sha256": "6877e6f862d7812c061b192add26ac849f6bd8ed00d15eececda9ba590d35863",
+  "extract_exit": 0,
+  "stop_rip": "0x748ed995c2d0",
+  "elf_candidates": [
+    {
+      "path": "initrd/usr/lib/x86_64-linux-gnu/libkmod.so.2.4.1",
+      "bytes": 112792,
+      "sha256": "6108903e15200313fd0bb71bb7e17d8fb8d01a01fa7f3dd1649d4f0c6187c8d3",
+      "hits": [
+        {
+          "vaddr": "0xc2d0",
+          "file_offset": "0xc2d0",
+          "bytes": "66480f6ec04889c3660f6cc00f1100e9"
+        }
+      ]
+    },
+    {
+      "path": "initrd/usr/lib/x86_64-linux-gnu/libcrypto.so.3",
+      "bytes": 5309400,
+      "sha256": "2785b623b3867b92d9c996b65b475a2e7ea048fd62155b80db5fbc1ead88b05e",
+      "hits": [
+        {
+          "vaddr": "0x1142d0",
+          "file_offset": "0x1142d0",
+          "bytes": "66480f7ecd488b9424800000004c8b04"
+        },
+        {
+          "vaddr": "0x1182d0",
+          "file_offset": "0x1182d0",
+          "bytes": "66410f6f6c249066410f6f5424a06641"
+        },
+        {
+          "vaddr": "0x1ab2d0",
+          "file_offset": "0x1ab2d0",
+          "bytes": "6664b090ab4cd71af2aa0f55862311a7"
+        },
+        {
+          "vaddr": "0x2352d0",
+          "file_offset": "0x2352d0",
+          "bytes": "66662e0f1f8400000000000f1f440000"
+        },
+        {
+          "vaddr": "0x30b2d0",
+          "file_offset": "0x30b2d0",
+          "bytes": "660f6f65c0660f6f6db04c8920c74010"
+        }
+      ]
+    },
+    {
+      "path": "initrd/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "bytes": 2125328,
+      "sha256": "8db37cf3f2169f59a0f07ef1fea308c35656668c64c8ff294e1860f4121eb161",
+      "hits": [
+        {
+          "vaddr": "0x502d0",
+          "file_offset": "0x502d0",
+          "bytes": "660ffbd066410fd4ca660fd4d14839f8"
+        },
+        {
+          "vaddr": "0xbd2d0",
+          "file_offset": "0xbd2d0",
+          "bytes": "660f74c3660fd7d0f7c2feff00007510"
+        },
+        {
+          "vaddr": "0xc32d0",
+          "file_offset": "0xc32d0",
+          "bytes": "66440f64c666440f64ce66440fdfc766"
+        },
+        {
+          "vaddr": "0xc62d0",
+          "file_offset": "0xc62d0",
+          "bytes": "660f6fdc4983c2107f56660f6f0c0e66"
+        },
+        {
+          "vaddr": "0xc82d0",
+          "file_offset": "0xc82d0",
+          "bytes": "660f6f6830660f74e166440fd7c7660f"
+        }
+      ]
+    },
+    {
+      "path": "initrd/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.5",
+      "bytes": 755864,
+      "sha256": "0a2128bc10841fb29e76d08d945864dfb0b6a66da5df6df5d8299197439e54bb",
+      "hits": [
+        {
+          "vaddr": "0x932d0",
+          "file_offset": "0x932d0",
+          "bytes": "663930750b4983c3024883c0020f1f00"
+        }
+      ]
+    },
+    {
+      "path": "initrd/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "bytes": 236616,
+      "sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+      "hits": [
+        {
+          "vaddr": "0x1e2d0",
+          "file_offset": "0x1e2d0",
+          "bytes": "660fc6ca01488b85c0feffff488b9d30"
+        },
+        {
+          "vaddr": "0x282d0",
+          "file_offset": "0x282d0",
+          "bytes": "660f6f1f660fefc048c7c11000000041"
+        },
+        {
+          "vaddr": "0x2a2d0",
+          "file_offset": "0x2a2d0",
+          "bytes": "660f6fdce957ffffff0f1f8000000000"
+        }
+      ]
+    },
+    {
+      "path": "initrd/usr/lib/udev/scsi_id",
+      "bytes": 89320,
+      "sha256": "c57e041f18345ae23e91e2aeb62c43445be7ab228df65ed2a718fc21b0e8c651",
+      "hits": [
+        {
+          "vaddr": "0x62d0",
+          "file_offset": "0x62d0",
+          "bytes": "660ffecaf30f7e50b8660ffec2660ffe"
+        }
+      ]
+    },
+    {
+      "path": "initrd/usr/sbin/dhcpcd",
+      "bytes": 404888,
+      "sha256": "27275e58cddae1450788a81869c66163c687a21069d8761e1e910f4d213025b0",
+      "hits": [
+        {
+          "vaddr": "0x402d0",
+          "file_offset": "0x402d0",
+          "bytes": "660f7ecee887cbfcff83f8ff741a8b45"
+        }
+      ]
+    }
+  ]
+}

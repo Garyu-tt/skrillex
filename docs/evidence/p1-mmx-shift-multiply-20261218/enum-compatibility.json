@@ -1,0 +1,30 @@
+{
+  "pass": true,
+  "base_commit": "d23e3cb74a629ce729bf29cd77a2f1601e5f2e44",
+  "profiles": [
+    {
+      "defines": [],
+      "preserved_existing_values": 60,
+      "added": {}
+    },
+    {
+      "defines": [
+        "-DSKR_DIAGNOSTIC_TRACK_OS_XMM"
+      ],
+      "preserved_existing_values": 141,
+      "added": {
+        "SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE": 141
+      }
+    },
+    {
+      "defines": [
+        "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+        "-DSKR_DIAGNOSTIC_SSE_SOFTFLOAT"
+      ],
+      "preserved_existing_values": 144,
+      "added": {
+        "SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE": 144
+      }
+    }
+  ]
+}

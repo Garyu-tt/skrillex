@@ -1,0 +1,54 @@
+{
+  "/etc/environment": {
+    "resolved": "/etc/environment",
+    "text": "PATH=\"/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin:/usr/games:/usr/local/games:/snap/bin\"\n"
+  },
+  "/home/p1/.profile": {
+    "resolved": "/home/p1/.profile",
+    "text": "# ~/.profile: executed by the command interpreter for login shells.\n# This file is not read by bash(1), if ~/.bash_profile or ~/.bash_login\n# exists.\n# see /usr/share/doc/bash/examples/startup-files for examples.\n# the files are located in the bash-doc package.\n\n# the default umask is set in /etc/profile; for setting the umask\n# for ssh logins, install and configure the libpam-umask package.\n#umask 022\n\n# if running bash\nif [ -n \"$BASH_VERSION\" ]; then\n    # include .bashrc if it exists\n    if [ -f \"$HOME/.bashrc\" ]; then\n\t. \"$HOME/.bashrc\"\n    fi\nfi\n\n# set PATH so it includes user's private bin if it exists\nif [ -d \"$HOME/bin\" ] ; then\n    PATH=\"$HOME/bin:$PATH\"\nfi\n\n# set PATH so it includes user's private bin if it exists\nif [ -d \"$HOME/.local/bin\" ] ; then\n    PATH=\"$HOME/.local/bin:$PATH\"\nfi\n"
+  },
+  "/etc/sddm.conf.d/10-p1-software-control.conf": {
+    "resolved": "/etc/sddm.conf.d/10-p1-software-control.conf",
+    "text": "[Autologin]\nUser=p1\nSession=plasmawayland.desktop\nRelogin=false\n"
+  },
+  "/usr/share/sddm/scripts/wayland-session": {
+    "resolved": "/usr/share/sddm/scripts/wayland-session",
+    "text": "#!/bin/sh\n# wayland-session - run as user\n# Copyright (C) 2015-2016 Pier Luigi Fiorini <pierluigi.fiorini@gmail.com>\n\n# This file is extracted from kde-workspace (kdm/kfrontend/genkdmconf.c)\n# Copyright (C) 2001-2005 Oswald Buddenhagen <ossi@kde.org>\n\n# Note that the respective logout scripts are not sourced.\n\n# Backup the user shell setting into SDDM specific variable\nSDDM_USER_SHELL=$SHELL\n\ncase $SHELL in\n  */bash)\n    [ -z \"$BASH\" ] && exec $SHELL --login $0 \"$@\"\n    shopt -q login_shell || exec $SHELL --login $0 \"$@\"\n    set +o posix\n    ;;\n  */zsh)\n    [ -z \"$ZSH_NAME\" ] && exec $SHELL --login $0 \"$@\"\n    [[ -o login ]] || exec $SHELL --login $0 \"$@\"\n    emulate -R sh\n    ;;\n  */csh|*/tcsh)\n    # [t]cshrc is always sourced automatically.\n    # Note that sourcing csh.login after .cshrc is non-standard.\n    wlsess_tmp=`mktemp /tmp/wlsess-env-XXXXXX`\n    $SHELL -c \"if (-f /etc/csh.login) source /etc/csh.login; if (-f ~/.login) source ~/.login; /bin/sh -c 'export -p' >! $wlsess_tmp\"\n    . $wlsess_tmp\n    rm -f $wlsess_tmp\n    ;;\n  */fish)\n    [ -f /etc/profile ] && . /etc/profile\n    [ -f $HOME/.profile ] && . $HOME/.profile\n    xsess_tmp=`mktemp /tmp/xsess-env-XXXXXX`\n    $SHELL --login -c \"/bin/sh -c 'export -p' > $xsess_tmp\"\n    . $xsess_tmp\n    rm -f $xsess_tmp\n    ;;\n  *) # Plain sh, ksh, and anything we do not know.\n    [ -f /etc/profile ] && . /etc/profile\n    [ -f $HOME/.profile ] && . $HOME/.profile\n    ;;\nesac\n\n# Restore user shell setting that may have been clobbered by setting environment\nexport SHELL=$SDDM_USER_SHELL\n\nexec $@\n"
+  },
+  "/usr/lib/systemd/system/sddm.service": {
+    "resolved": "/usr/lib/systemd/system/sddm.service",
+    "text": "[Unit]\nDescription=Simple Desktop Display Manager\nDocumentation=man:sddm(1) man:sddm.conf(5)\n# Change this if you want to start sddm in a different tty\nConflicts=getty@tty1.service\nAfter=getty@tty1.service\n\n# If using tty1 and plymouth, sddm will fail till plymouth stops\n# consider using:\n## After=plymouth-quit.service\n# or to forcefully stop plymouth and start earlier:\n## Conflicts=plymouth-quit-wait.service\n## After=plymouth-start.service plymouth-quit-wait.service\n## OnFailure=plymouth-quit.service\n\n# Ordering\nConflicts=plymouth-quit-wait.service\nAfter=systemd-user-sessions.service plymouth-start.service plymouth-quit-wait.service plymouth-quit.service systemd-logind.service\nOnFailure=plymouth-quit.service\n\n# Wait for driver loading to be complete so that graphics work\n# (https://github.com/sddm/sddm/issues/1917)\nWants=systemd-udev-settle.service\nAfter=systemd-udev-settle.service\n\n[Service]\n# temporary safety check until all DMs are converted to correct\n# display-manager.service symlink handling\nExecStartPre=/bin/sh -c '[ \"$(cat /etc/X11/default-display-manager 2>/dev/null)\" = \"/usr/bin/sddm\" ]'\nExecStart=/usr/bin/sddm\nRestart=always\nRestartSec=1s\nEnvironmentFile=-/etc/default/locale\n\n[Install]\nAlias=display-manager.service\n"
+  },
+  "/usr/lib/systemd/user/plasma-kwin_wayland.service": {
+    "resolved": "/usr/lib/systemd/user/plasma-kwin_wayland.service",
+    "text": "[Unit]\nDescription=KDE Window Manager\nPartOf=graphical-session.target\n\n[Service]\nExecStart=/usr/bin/kwin_wayland_wrapper --xwayland\nBusName=org.kde.KWinWrapper\nSlice=session.slice\n"
+  },
+  "/usr/lib/systemd/user/plasma-workspace-wayland.target": {
+    "resolved": "/usr/lib/systemd/user/plasma-workspace-wayland.target",
+    "text": "[Unit]\nRequires=plasma-workspace.target\nRequires=plasma-kwin_wayland.service\nBindsTo=plasma-kwin_wayland.service\n"
+  },
+  "/usr/lib/systemd/user/plasma-workspace.target": {
+    "resolved": "/usr/lib/systemd/user/plasma-workspace.target",
+    "text": "[Unit]\nDescription=KDE Plasma Workspace\nRequires=plasma-core.target graphical-session.target\nWants=plasma-restoresession.service plasma-xembedsniproxy.service plasma-gmenudbusmenuproxy.service plasma-powerdevil.service plasma-ksplash-ready.service plasma-polkit-agent.service kde-baloo.service plasma-foreground-booster.service plasma-kwallet-pam.service xdg-desktop-autostart.target\nBindsTo=graphical-session.target\nBefore=graphical-session.target xdg-desktop-autostart.target plasma-ksplash-ready.service plasma-restoresession.service\nRefuseManualStart=yes\nStopWhenUnneeded=true\n"
+  },
+  "/usr/lib/systemd/user/plasma-plasmashell.service": {
+    "resolved": "/usr/lib/systemd/user/plasma-plasmashell.service",
+    "text": "[Unit]\nDescription=KDE Plasma Workspace\nAfter=plasma-ksmserver.service plasma-kcminit.service\nPartOf=graphical-session.target\nStartLimitIntervalSec=60s\nStartLimitBurst=3\n\n[Service]\nExecStart=/usr/bin/plasmashell --no-respawn\nRestart=on-failure\nType=dbus\nBusName=org.kde.plasmashell\nSlice=session.slice\nTimeoutSec=40sec\n\n[Install]\nWantedBy=plasma-core.target\n"
+  },
+  "/etc/pam.d/sddm-autologin": {
+    "resolved": "/etc/pam.d/sddm-autologin",
+    "text": "#%PAM-1.0\n\n# Block login if they are globally disabled\nauth    requisite       pam_nologin.so\nauth    required        pam_permit.so\n\n@include common-account\n\n# SELinux needs to be the first session rule.  This ensures that any\n# lingering context has been cleared.  Without this it is possible that a\n# module could execute code in the wrong domain.\nsession [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so close\n# Create a new session keyring.\nsession optional        pam_keyinit.so force revoke\nsession required        pam_limits.so\nsession required        pam_loginuid.so\n@include common-session\n# SELinux needs to intervene at login time to ensure that the process starts\n# in the proper default security context.  Only sessions which are intended\n# to run in the user's context should be run after this.\nsession [success=ok ignore=ignore module_unknown=ignore default=bad] pam_selinux.so open\n\n@include common-password\n\n# From the pam_env man page\n# Since setting of PAM environment variables can have side effects to other modules, this module should be the last one on the stack.\n\n# Load environment from /etc/environment\nsession required        pam_env.so\n\n# Load environment from /etc/default/locale\nsession required        pam_env.so envfile=/etc/default/locale\n"
+  },
+  "/usr/share/glvnd/egl_vendor.d/50_mesa.json": {
+    "resolved": "/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+    "text": "{\n    \"file_format_version\" : \"1.0.0\",\n    \"ICD\" : {\n        \"library_path\" : \"libEGL_mesa.so.0\"\n    }\n}\n"
+  },
+  "/etc/environment.d/90qtwebengine-dictionaries-path.conf": {
+    "resolved": "/etc/environment.d/90qtwebengine-dictionaries-path.conf",
+    "text": "QTWEBENGINE_DICTIONARIES_PATH=/usr/share/hunspell-bdic/\n"
+  },
+  "/etc/systemd/user/plasma-workspace.service": {
+    "resolved": "/usr/lib/systemd/user/plasma-kcminit.service",
+    "text": "[Unit]\nDescription=KDE Config Module Initialization\nPartOf=graphical-session.target\nAfter=plasma-kwin_wayland.service\n\n[Service]\nExecStart=/usr/bin/kcminit_startup\nRestart=no\nType=forking\nSlice=session.slice\n\n[Install]\nAlias=plasma-workspace.service\n"
+  }
+}

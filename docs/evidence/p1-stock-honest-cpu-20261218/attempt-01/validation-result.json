@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "/usr/bin/python3",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/run_stock_capture.py",
+    "--plan-sha256",
+    "cd69da8b31a31cddc19bf3423bf9036d97c057ad826c772b42fc4ad188e8e118",
+    "--validate-only"
+  ],
+  "exit_code": 0,
+  "seconds": 33.51799042802304,
+  "whole_guest_started": false,
+  "plan_sha256": "cd69da8b31a31cddc19bf3423bf9036d97c057ad826c772b42fc4ad188e8e118",
+  "run_directory_exists": false
+}

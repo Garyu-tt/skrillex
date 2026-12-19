@@ -1,0 +1,2 @@
+MMX ALU arithmetic corpus cases=89120 native=89120 sha256=6a4c7496a5e4a2853d36ec25a619710139e3ad4cc2068c4fdc1042dd0c4bc524
+MMX ALU guest reference PASS cases=19944; CPUID unchanged

@@ -1,0 +1,32 @@
+{
+  "pass": true,
+  "commands": 18,
+  "default_objects": [
+    {
+      "profile": "default",
+      "file": "x64_lift.c",
+      "bytes": 74416,
+      "sha256": "1ee25fadca1e8adde60a3bbe0536ff8facf55254eb7d311179e83e1ddad72e52"
+    },
+    {
+      "profile": "default",
+      "file": "x64_run.c",
+      "bytes": 37296,
+      "sha256": "b5a4606354525b8ac5a2e58c966cb88e13f2af47295f5e75c76da906a0720f39"
+    },
+    {
+      "profile": "previous-diagnostic",
+      "file": "x64_lift.c",
+      "bytes": 78672,
+      "sha256": "aa29094f66ac0a72d19d9fcecc9183013172fa56f1d620ca3c53a7692d3426c9"
+    },
+    {
+      "profile": "previous-diagnostic",
+      "file": "x64_run.c",
+      "bytes": 58640,
+      "sha256": "d9783947bcbc4919ba761c6d5396c70e8f28ec7ab4d2f519d5e6acba7766bc63"
+    }
+  ],
+  "physical_execution": false,
+  "arm_execution": "qemu-aarch64, reference and native execution modes"
+}

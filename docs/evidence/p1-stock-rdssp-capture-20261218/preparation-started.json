@@ -1,0 +1,10 @@
+{
+  "pid": 1376505,
+  "starttime": "180188832",
+  "argv": [
+    "/usr/bin/python3",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/prepare_runtime.py"
+  ],
+  "utc": "2026-12-18T15:33:47Z",
+  "whole_guest_started": false
+}

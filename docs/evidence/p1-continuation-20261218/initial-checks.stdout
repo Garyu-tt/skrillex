@@ -1,0 +1,11 @@
+python3 -B tests/linux_replay_software_output.py "build/replay-software-output" "build/ld16-reference-software-capture"
+"build/replay-stats"
+Replay statistics: real reference multi-slice raw sums, progress/final coherence, error/default and numeric bounds PASS
+python3 -B tests/linux_replay_stats_cli.py reference "build/linux-replay" --clock-fixture "build/linux-replay-stats-clock-test"
+Replay statistics CLI (reference): real yielded guest, unchanged default/progress, coherent final counters, seed redaction, bounded clock calls/failure PASS
+"build/replay-rng-seed"
+SETUP_RNG_SEED transaction, provider faults, bounds, aliases and scratch erase: PASS
+python3 -B tests/linux_replay_rng_seed_cli.py "build/ld16-reference" "build/ld16-reference-rng-seed-test" "build/ld16-host-measure"
+Opt-in, translated record, native source, redacted diagnostics and CLI refusal: PASS
+Software output actual textures: crop pixels, pack isolation, unchanged flags, bounded archive/latest, cursor/lifetime, fail-closed I/O and bounds PASS
+Software capture SHA256 oracle and translated CLI: default unchanged, actual sink selected, existing directory refused PASS

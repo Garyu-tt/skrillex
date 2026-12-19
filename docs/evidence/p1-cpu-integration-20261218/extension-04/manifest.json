@@ -1,0 +1,20 @@
+{
+  "qualified_remote": "c4f4d7566c75efe04e89d223d6d6e4b00e42f142",
+  "qualified_local": "6519e6ee9bf1d41a45c1ee4e04c788b40985a167",
+  "qualified_tree": "ca391d47801a239f6c24eec607ce8d275717ef01",
+  "physical_execution": false,
+  "files": {
+    "final-ci-jobs.json": {
+      "bytes": 7678,
+      "sha256": "6f3b99361ed95c5b65269a4e9f5895c7f810033539f4c1566087b2b4819f7e5b"
+    },
+    "job-155371998612.json": {
+      "bytes": 20788,
+      "sha256": "2b92d7b0d98cb76c4b5504e6301149c874b6846ae0e743d90bc89f79ad20725c"
+    },
+    "job-155371999297.json": {
+      "bytes": 18198,
+      "sha256": "0156b3e30d3f488db818d31787a89ff44f73d0ea7ab9a9a466133e7bf67f7cc9"
+    }
+  }
+}

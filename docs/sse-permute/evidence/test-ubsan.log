@@ -1,0 +1,2 @@
+SSE2 permute reference PASS cases=830 corpus=b34ccd78bf6540b5
+SSE2 permute native AMD64 PASS cases=768

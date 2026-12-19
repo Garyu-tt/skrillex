@@ -1,0 +1,261 @@
+[
+  {
+    "name": "component-evidence",
+    "argv": [
+      "python",
+      "-O",
+      "-B",
+      "docs/evidence/p1-mmx-shift-multiply-20261218/verify.py"
+    ],
+    "returncode": 0,
+    "seconds": 0.17305889400086016,
+    "stdout_sha256": "f03a48defffd9297f21db8c3625b217c6aa490d8796cd5dbf28d7c0e1bd0b2eb",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "build",
+    "argv": [
+      "make",
+      "-s",
+      "-j2",
+      "BUILD_DIR=/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-mmx-shift-multiply",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-mmx-shift-multiply-default",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-mmx-shift-multiply-sse",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-system-sse-move",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-x87-memory",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-mmx-alu",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-mmx-compare-pack"
+    ],
+    "returncode": 0,
+    "seconds": 31.912165227000514,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-mmx-shift-multiply",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-mmx-shift-multiply"
+    ],
+    "returncode": 0,
+    "seconds": 0.7883140379999531,
+    "stdout_sha256": "39d5069c1cb2fa443b120c4fa22871fffe09adbcef95a35a33072cc841f5eb2f",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-mmx-shift-multiply-default",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-mmx-shift-multiply-default"
+    ],
+    "returncode": 0,
+    "seconds": 0.004977614997187629,
+    "stdout_sha256": "2d351cf5623fa115d78e0e297142c02f23ae63d5b0b9454696e5b25673010256",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-mmx-shift-multiply-sse",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-mmx-shift-multiply-sse"
+    ],
+    "returncode": 0,
+    "seconds": 0.7953069389986922,
+    "stdout_sha256": "39d5069c1cb2fa443b120c4fa22871fffe09adbcef95a35a33072cc841f5eb2f",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-system-sse-move",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-system-sse-move"
+    ],
+    "returncode": 0,
+    "seconds": 0.08621061300073052,
+    "stdout_sha256": "f1d93dddb99d9ea3885111a3b8130786973b2399f11a860efb6a6ea85c83a7c2",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-x87-memory",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-x87-memory"
+    ],
+    "returncode": 0,
+    "seconds": 0.023091242997907102,
+    "stdout_sha256": "5db61a7674011d94b4c1b47fc00c0de1805b9f7aa52d5c2c5fc1b7b4edd5317c",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-mmx-alu",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-mmx-alu"
+    ],
+    "returncode": 0,
+    "seconds": 0.052836664999631466,
+    "stdout_sha256": "1901b99e059dd4abcea971673303304c87ad4834da32f7d00310940b6b55873e",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-mmx-compare-pack",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/build/x64-mmx-compare-pack"
+    ],
+    "returncode": 0,
+    "seconds": 0.1305879499996081,
+    "stdout_sha256": "243ab8d19bd526f1d2956dc2a757010de7f401806f9a93e54660f1457b6c5e82",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "enum-build-default-base",
+    "argv": [
+      "cc",
+      "-I/workspace/scratch/36b210e80f6e/skrillex/include",
+      "-I/workspace/scratch/36b210e80f6e/skrillex/source",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-default-base.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-default-base"
+    ],
+    "returncode": 0,
+    "seconds": 0.038131131001136964,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "enum-run-default-base",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-default-base"
+    ],
+    "returncode": 0,
+    "seconds": 0.001004604000627296,
+    "stdout_sha256": "ac9b4771fd9dda5bfa92b9437b059d629cb750fb0eee3fac3734088f429a6ea1",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "enum-build-default-candidate",
+    "argv": [
+      "cc",
+      "-I/workspace/scratch/36b210e80f6e/skrillex/include",
+      "-I/workspace/scratch/36b210e80f6e/skrillex/source",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-default-candidate.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-default-candidate"
+    ],
+    "returncode": 0,
+    "seconds": 0.03498487299657427,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "enum-run-default-candidate",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-default-candidate"
+    ],
+    "returncode": 0,
+    "seconds": 0.0010846440018212888,
+    "stdout_sha256": "ac9b4771fd9dda5bfa92b9437b059d629cb750fb0eee3fac3734088f429a6ea1",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "enum-build-track-base",
+    "argv": [
+      "cc",
+      "-I/workspace/scratch/36b210e80f6e/skrillex/include",
+      "-I/workspace/scratch/36b210e80f6e/skrillex/source",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-track-base.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-track-base"
+    ],
+    "returncode": 0,
+    "seconds": 0.03880243200183031,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "enum-run-track-base",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-track-base"
+    ],
+    "returncode": 0,
+    "seconds": 0.001059665999491699,
+    "stdout_sha256": "6c4347cfec41fc4ea750e2df3580008a8f8e5fd340a4b9553f31146bea1b59b7",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "enum-build-track-candidate",
+    "argv": [
+      "cc",
+      "-I/workspace/scratch/36b210e80f6e/skrillex/include",
+      "-I/workspace/scratch/36b210e80f6e/skrillex/source",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-track-candidate.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-track-candidate"
+    ],
+    "returncode": 0,
+    "seconds": 0.03917346500020358,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "enum-run-track-candidate",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-track-candidate"
+    ],
+    "returncode": 0,
+    "seconds": 0.0010993559990311041,
+    "stdout_sha256": "dc40b840ad189561a182ca6262571385cabb266e43c304e9923c578af7235d25",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "enum-build-track-sse-base",
+    "argv": [
+      "cc",
+      "-I/workspace/scratch/36b210e80f6e/skrillex/include",
+      "-I/workspace/scratch/36b210e80f6e/skrillex/source",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "-DSKR_DIAGNOSTIC_SSE_SOFTFLOAT",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-track-sse-base.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-track-sse-base"
+    ],
+    "returncode": 0,
+    "seconds": 0.03700485499939532,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "enum-run-track-sse-base",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-track-sse-base"
+    ],
+    "returncode": 0,
+    "seconds": 0.0012220899989188183,
+    "stdout_sha256": "2487c8ed64c377e5d445c54aa0b587a9b1c61a112731a1e8cff00f4f8e2f86d7",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "enum-build-track-sse-candidate",
+    "argv": [
+      "cc",
+      "-I/workspace/scratch/36b210e80f6e/skrillex/include",
+      "-I/workspace/scratch/36b210e80f6e/skrillex/source",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "-DSKR_DIAGNOSTIC_SSE_SOFTFLOAT",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-track-sse-candidate.c",
+      "-o",
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-track-sse-candidate"
+    ],
+    "returncode": 0,
+    "seconds": 0.04467843400198035,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "enum-run-track-sse-candidate",
+    "argv": [
+      "/workspace/scratch/2c4a84bc3181/mmx-shift-root-integration-01/enum-track-sse-candidate"
+    ],
+    "returncode": 0,
+    "seconds": 0.0011115740016975906,
+    "stdout_sha256": "54e420e68d878c8dc2791214cbd4f1af0a21819dc4dc486fbfad7e10a13f1fb3",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

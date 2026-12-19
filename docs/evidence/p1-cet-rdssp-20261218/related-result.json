@@ -1,0 +1,23 @@
+{
+  "argv": [
+    "make",
+    "-j2",
+    "build/x64-lift",
+    "build/x64-system-cpuid",
+    "CFLAGS=-O2 -g"
+  ],
+  "exit_code": 0,
+  "seconds": 5.846341647999907,
+  "tests": {
+    "x64-lift": {
+      "exit_code": 0,
+      "stdout": "x86-64 register, flags, isolated memory and high-PC dispatch: PASS\nAMD64 System Mode FS/GS memory overrides and SWAPGS decode: PASS\nAMD64 System Mode MOVS and REP decode, prefix limits and incomplete fetch: PASS\nAMD64 System Mode qword POP register decoding: PASS\nAMD64 immediate MOV to registers and memory, including RIP-relative: PASS\nAMD64 immediate byte MOV register lanes and preserved flags: PASS\nAMD64 word accumulator AND preserves upper bits and updates logical flags: PASS\nAMD64 word immediate OR preserves extended register upper bits: PASS\nAMD64 register BSWAP widths, banks, prefixes and preserved flags: PASS\nAMD64 System ROL/ROR CL register decoding, truncated and excluded forms: PASS\n",
+      "stderr": ""
+    },
+    "x64-system-cpuid": {
+      "exit_code": 0,
+      "stdout": "AMD64 PREFETCHT0 length and no guest memory access: PASS\nAMD64 BSWAP: 400 encodings x 8 values, 144 operand16 and 400 LOCK refusals: PASS\nAMD64 system -> USIR -> guest CPUID feature branch and INVLPG: PASS\n",
+      "stderr": ""
+    }
+  }
+}

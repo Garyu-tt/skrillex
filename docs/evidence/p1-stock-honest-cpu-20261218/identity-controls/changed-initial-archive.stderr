@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/tmp/honest-identity-negative-bs1tx0w0/changed-initial-archive/verify.py", line 129, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/honest-identity-negative-bs1tx0w0/changed-initial-archive/verify.py", line 122, in verify
+    need(member.isfile() and archive.extractfile(member).read() == (packet/member.name).read_bytes(), 'archive content '+member.name)
+  File "/tmp/honest-identity-negative-bs1tx0w0/changed-initial-archive/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: archive content export-manifest.json

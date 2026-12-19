@@ -1,0 +1,557 @@
+{
+  "schema": "skrillex-independent-compressed-block-review-v1",
+  "frozen_source": {
+    "tools/linux/replay_compressed_disk.c": "e28534ed107f3f9a451fcb6ac390b902b26ddfda4046c3e294cd1fbf536eb5ae",
+    "tools/linux/replay_compressed_disk.h": "a66a054662e46efe7e254d30c0ca9e730b2bfc5bf26c1b616c947a77b4176885",
+    "tools/linux/replay_disk_file.h": "e138470f8c6fabea22fe3dbe86d614501f6bba5fd0d917d29ac4875e6fb37f82",
+    "source/linux_direct_sha256.h": "c87d41c903e1661d074cf09866b9bacf0a4b27f9749e2ffe3c2a1d688117e4c7"
+  },
+  "test_sha256": "ab70ade2c07c6b2c19b58ff3250c235f4284232559799d21dcc0717920a0f2e7",
+  "wrappers_sha256": "dd85faecc16210346ad644cd14d44f47457aed4c6f6167a97a55ffadd6c6b5b5",
+  "binary_sha256": "58ae4bf804e0591e0b3df4aa5ed7db9c5182695f9b445c01afb1907b8e915aac",
+  "zstd_version": "1.5.7",
+  "cases": [
+    {
+      "name": "valid-zero-tail-cross-chunk-and-readonly",
+      "status": "PASS",
+      "details": {
+        "logical_bytes": 198144,
+        "memory_bytes": 294192,
+        "base_access": "O_RDONLY",
+        "read_bounds_preserve_suffix": true
+      },
+      "seconds": 0.002845075000095676
+    },
+    {
+      "name": "invalid-version",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0005579300000135845
+    },
+    {
+      "name": "invalid-header-size",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0005518409998330753
+    },
+    {
+      "name": "invalid-chunk-size",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0005375499999900057
+    },
+    {
+      "name": "invalid-flags",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.000602117000198632
+    },
+    {
+      "name": "invalid-zero-logical",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0007512020001740893
+    },
+    {
+      "name": "invalid-unsectorized",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.000549907999811694
+    },
+    {
+      "name": "invalid-logical-over-cap",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0005628680000882014
+    },
+    {
+      "name": "invalid-logical-max64",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0006216259998836904
+    },
+    {
+      "name": "invalid-count-overflow",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0005236790002527414
+    },
+    {
+      "name": "invalid-index-overflow",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0005279350002638239
+    },
+    {
+      "name": "invalid-payload-overflow",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0006451320000451233
+    },
+    {
+      "name": "invalid-file-size-mismatch",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0006524219998027547
+    },
+    {
+      "name": "invalid-index-offset-overflow",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0007875560004322324
+    },
+    {
+      "name": "invalid-index-gap",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0007772109997858934
+    },
+    {
+      "name": "invalid-compressed-size-over-cap",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0007826680002835928
+    },
+    {
+      "name": "invalid-decoded-size-mismatch",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0007686270000704098
+    },
+    {
+      "name": "invalid-zero-offset-nonzero",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0007905709999249666
+    },
+    {
+      "name": "invalid-last-decoded-size-mismatch",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0010036710000349558
+    },
+    {
+      "name": "invalid-header-hash",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0005874039998161606
+    },
+    {
+      "name": "invalid-index-hash",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0006543450003846374
+    },
+    {
+      "name": "invalid-zero-decoded-hash",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0009010369999487011
+    },
+    {
+      "name": "invalid-truncated-header",
+      "status": "PASS",
+      "details": null,
+      "seconds": 7.305999997697654e-05
+    },
+    {
+      "name": "invalid-truncated-payload",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0005468740000651451
+    },
+    {
+      "name": "invalid-extra-payload",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.0006520219999401888
+    },
+    {
+      "name": "frame-decoded-hash",
+      "status": "PASS",
+      "details": {
+        "frame_metadata": [
+          65536,
+          65536,
+          0,
+          0,
+          7
+        ],
+        "failed_read_suffix_untouched": true,
+        "cache_A_after_bad_B_exact": true
+      },
+      "seconds": 0.0028677379996224772
+    },
+    {
+      "name": "frame-concatenated",
+      "status": "PASS",
+      "details": {
+        "frame_metadata": [
+          65536,
+          65536,
+          0,
+          0,
+          7
+        ],
+        "failed_read_suffix_untouched": true,
+        "cache_A_after_bad_B_exact": true
+      },
+      "seconds": 0.0022422360002565256
+    },
+    {
+      "name": "frame-trailing-garbage",
+      "status": "PASS",
+      "details": {
+        "frame_metadata": [
+          65536,
+          65536,
+          0,
+          0,
+          7
+        ],
+        "failed_read_suffix_untouched": true,
+        "cache_A_after_bad_B_exact": true
+      },
+      "seconds": 0.002001224000196089
+    },
+    {
+      "name": "frame-dictionary-id",
+      "status": "PASS",
+      "details": {
+        "frame_metadata": [
+          65536,
+          65536,
+          42,
+          0,
+          8
+        ],
+        "failed_read_suffix_untouched": true,
+        "cache_A_after_bad_B_exact": true
+      },
+      "seconds": 0.002044819000275311
+    },
+    {
+      "name": "frame-oversized-window",
+      "status": "PASS",
+      "details": {
+        "frame_metadata": [
+          65536,
+          131072,
+          0,
+          0,
+          8
+        ],
+        "failed_read_suffix_untouched": true,
+        "cache_A_after_bad_B_exact": true
+      },
+      "seconds": 0.0018977880004058534
+    },
+    {
+      "name": "frame-unknown-size",
+      "status": "PASS",
+      "details": {
+        "frame_metadata": [
+          18446744073709551615,
+          65536,
+          0,
+          0,
+          6
+        ],
+        "failed_read_suffix_untouched": true,
+        "cache_A_after_bad_B_exact": true
+      },
+      "seconds": 0.001891637999960949
+    },
+    {
+      "name": "frame-wrong-content-size",
+      "status": "PASS",
+      "details": {
+        "frame_metadata": [
+          65535,
+          65535,
+          0,
+          0,
+          7
+        ],
+        "failed_read_suffix_untouched": true,
+        "cache_A_after_bad_B_exact": true
+      },
+      "seconds": 0.0018575369999780378
+    },
+    {
+      "name": "frame-skippable",
+      "status": "PASS",
+      "details": {
+        "frame_metadata": [
+          0,
+          0,
+          0,
+          1,
+          8
+        ],
+        "failed_read_suffix_untouched": true,
+        "cache_A_after_bad_B_exact": true
+      },
+      "seconds": 0.0015909859998828324
+    },
+    {
+      "name": "frame-truncated-block",
+      "status": "PASS",
+      "details": {
+        "frame_metadata": [
+          65536,
+          65536,
+          0,
+          0,
+          7
+        ],
+        "failed_read_suffix_untouched": true,
+        "cache_A_after_bad_B_exact": true
+      },
+      "seconds": 0.0032163630003196886
+    },
+    {
+      "name": "frame-invalid-magic",
+      "status": "PASS",
+      "details": {
+        "frame_metadata": null,
+        "failed_read_suffix_untouched": true,
+        "cache_A_after_bad_B_exact": true
+      },
+      "seconds": 0.0019381690003683616
+    },
+    {
+      "name": "cow-specific-base-header-binding",
+      "status": "PASS",
+      "details": {
+        "original_digest_equal": true,
+        "verified_header_differs": true
+      },
+      "seconds": 0.018409251000321092
+    },
+    {
+      "name": "cow-map-equal-identical",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.014575609000075929
+    },
+    {
+      "name": "cow-map-equal-conflicting-map",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.011803815999883227
+    },
+    {
+      "name": "cow-map-equal-conflicting-used",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.01132892899977378
+    },
+    {
+      "name": "cow-map-fallback-bad-newest",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.010878947000037442
+    },
+    {
+      "name": "cow-map-duplicate-slots",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.010716653000145016
+    },
+    {
+      "name": "cow-map-slot-above-used",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.013521805999971548
+    },
+    {
+      "name": "cow-map-sparse-slot-coverage",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.010977160000038566
+    },
+    {
+      "name": "cow-map-used-over-cap",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.01180985300015891
+    },
+    {
+      "name": "cow-map-nonzero-padding",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.012940485999934026
+    },
+    {
+      "name": "cow-map-zero-generation",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.012945662999754859
+    },
+    {
+      "name": "cow-map-bad-checksum",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.010466762000305607
+    },
+    {
+      "name": "cow-map-wrong-count",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.018365750000157277
+    },
+    {
+      "name": "cow-cap-preflight-no-visible-or-file-changes",
+      "status": "PASS",
+      "details": {
+        "total_file_cap": 1048576,
+        "actual_bytes": 995328,
+        "usable_slots": 15,
+        "rejected_cross_chunk_callback_changes": 0
+      },
+      "seconds": 0.022237961999962863
+    },
+    {
+      "name": "cow-alignment-gap-nonzero-refused",
+      "status": "PASS",
+      "details": {
+        "nonzero_offset": 8384,
+        "padding_end": 12288,
+        "malformed_metadata_refused": true
+      },
+      "seconds": 0.00967805300024338
+    },
+    {
+      "name": "cow-generation-wrap-refuses-map-publication",
+      "status": "PASS",
+      "details": {
+        "wrap_refused": true,
+        "old_committed_mapping_preserved": true,
+        "unflushed_new_mapping_not_claimed_durable": true
+      },
+      "seconds": 0.01684617299997626
+    },
+    {
+      "name": "maximum-8gib-geometry-bounded-memory-and-cow-metadata-cap",
+      "status": "PASS",
+      "details": {
+        "logical_bytes": 8589934592,
+        "container_bytes": 6291616,
+        "memory_bytes": 7638128,
+        "overlay_bytes": 2043904,
+        "cap_includes_metadata": true,
+        "full_zero_original_digest": "ebfb4ef19ae410f190327b5ebd312711263bc7579970e87d9c1e2d84e06b3c25"
+      },
+      "seconds": 5.785458227000163
+    },
+    {
+      "name": "io-new-slot-prefix-unpublished",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.01136544499968295
+    },
+    {
+      "name": "io-later-new-slot-committed-prefix",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.014486164000118151
+    },
+    {
+      "name": "io-existing-slot-prefix",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.011843194999983098
+    },
+    {
+      "name": "io-cow-read-prefix",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.008964300000116054
+    },
+    {
+      "name": "io-base-read-prefix-hidden",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.008783081999808928
+    },
+    {
+      "name": "io-eintr-and-short-prefix-retries",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.010161573000004864
+    },
+    {
+      "name": "io-data-sync-error",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.009514061999652768
+    },
+    {
+      "name": "io-map-write-prefix-error",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.01541025599999557
+    },
+    {
+      "name": "io-map-sync-error",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.016875338000318152
+    },
+    {
+      "name": "filesystem-opener-locks-aliases-pinned-path",
+      "status": "PASS",
+      "details": {
+        "final_symlink_fifo_device_proc_directory_rejected": true,
+        "base_hardlink_cow_rejected": true,
+        "pinned_inode_read_preserved": true
+      },
+      "seconds": 0.009085471000162215
+    },
+    {
+      "name": "external-base-truncate",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.012492446999658569
+    },
+    {
+      "name": "external-base-extend",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.008259338000243588
+    },
+    {
+      "name": "external-base-same-size-edit",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.010607042999708938
+    },
+    {
+      "name": "external-cow-truncate",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.007282201000180066
+    },
+    {
+      "name": "external-cow-extend",
+      "status": "PASS",
+      "details": null,
+      "seconds": 0.006960135999634076
+    },
+    {
+      "name": "cow-invalid-cap-and-existing-empty-no-side-effects",
+      "status": "PASS",
+      "details": {
+        "invalid_caps_create_files": false,
+        "existing_empty_not_initialized": true
+      },
+      "seconds": 0.0021878749998904823
+    }
+  ],
+  "passed": 68,
+  "failed": 0,
+  "production_files_modified": false,
+  "physical_execution": false,
+  "scope": "frozen standalone host backend; integration and ARM controls by author"
+}

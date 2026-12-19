@@ -1,0 +1,13 @@
+{"event":"open","software_control":true,"physical_output":false,"display":[64,64],"archive_first_frames":2,"latest_after_limit":true}
+{"event":"set-scanout","sequence":1,"monotonic_ns":46614343078759,"software_control":true,"physical_output":false,"scanout":0,"resource":1,"virgl_format":67,"virgl_flags":1,"resource_size":[64,64],"source":[8,4,32,24],"damage":[8,4,32,24],"bytes":3072,"sha256":"02ca940071923d6add0810d2e04ef95b1980c7df887aef4ee9ba8e8a92fdf944","encoding":"RGBA8","row_order":"unmodified-glReadPixels","cursor_composited":false,"archived":true}
+{"event":"present","sequence":2,"monotonic_ns":46614343324516,"software_control":true,"physical_output":false,"scanout":0,"resource":1,"virgl_format":67,"virgl_flags":0,"resource_size":[64,64],"source":[8,4,32,24],"damage":[9,8,2,3],"bytes":3072,"sha256":"f2bf33034c725c45ebdd61e4330997a806f9f5c56f358673a460c582f6693a64","encoding":"RGBA8","row_order":"unmodified-glReadPixels","cursor_composited":false,"archived":true}
+{"event":"present","sequence":3,"monotonic_ns":46614343505777,"software_control":true,"physical_output":false,"scanout":0,"resource":1,"virgl_format":67,"virgl_flags":0,"resource_size":[64,64],"source":[8,4,32,24],"damage":[9,8,2,3],"bytes":3072,"sha256":"bfd4f32c67a85981367e4a9e4d3ac9767004e450f91cadf07f1a468a2ed97221","encoding":"RGBA8","row_order":"unmodified-glReadPixels","cursor_composited":false,"archived":false}
+{"event":"cursor-image","sequence":1,"monotonic_ns":46614344213594,"software_control":true,"physical_output":false,"scanout":0,"resource":2,"virgl_format":67,"virgl_flags":0,"resource_size":[64,64],"source":[0,0,64,64],"damage":[0,0,64,64],"bytes":16384,"sha256":"e1f5159bad9e9e6bbbac28650a05aec916ecbd2882c5e3cd4cb481a97df286b6","encoding":"RGBA8","row_order":"unmodified-glReadPixels","cursor_composited":false,"archived":true}
+{"event":"cursor-state","resource":2,"update":true,"position_u32":[20,30],"hotspot":[2,3],"premultiplied_alpha":true}
+{"event":"cursor-state","resource":2,"update":false,"position_u32":[4294967295,0],"hotspot":[2,3],"premultiplied_alpha":true}
+{"event":"cursor-state","resource":0,"update":true,"position_u32":[4294967295,0],"hotspot":[2,3],"premultiplied_alpha":true}
+{"event":"release","resource":2}
+{"event":"scanout-disabled","scanout":0}
+{"event":"release","resource":1}
+{"event":"reset","all_resource_use_stopped":true}
+{"event":"close","frames":3,"cursor_images":1,"releases":2,"resets":1,"failed":false}

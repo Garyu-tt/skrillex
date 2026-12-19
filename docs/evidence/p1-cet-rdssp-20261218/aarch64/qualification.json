@@ -1,0 +1,34 @@
+{
+  "base": "669e8794244d4a866494cceac4586bd5105a9c0b",
+  "physical_execution": false,
+  "source_files": {
+    "Makefile": "18a79919aa1a26497418472cc6a5e668d32e762b0d37bb247da96e956141404a",
+    "source/x64_lift.c": "312f382f91d639443efef6c69a6fa3fb253ad496bd5109d3d3216cfcbc5d59c2",
+    "tests/x64_cet_disabled_regression.c": "5109e891dd045ae60d2381474d81a98de1be0338fc822022bda5498a39f7dbab"
+  },
+  "compiler_version": "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0\nCopyright (C) 2025 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+  "qemu_version": "qemu-aarch64 version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu4.3)\nCopyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers\n",
+  "build": {
+    "argv": [
+      "make",
+      "-j2",
+      "build/aarch64/x64-cet-disabled",
+      "CFLAGS=-O2 -mcpu=cortex-a57 -mno-outline-atomics"
+    ],
+    "exit_code": 0,
+    "seconds": 7.146067130999995
+  },
+  "run": {
+    "argv": [
+      "/usr/bin/qemu-aarch64",
+      "-cpu",
+      "cortex-a57",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-cet-rdssp-proshka-20261218-v1/source/build/aarch64/x64-cet-disabled"
+    ],
+    "exit_code": 0,
+    "seconds": 0.06764026400003331
+  },
+  "binary_sha256": "726d3e47c7dc5fa1b09052ba56d2436305fb0d8d22abbefe2039de841e901a94",
+  "source_unchanged": true,
+  "passed": true
+}

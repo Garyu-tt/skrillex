@@ -1,0 +1,4 @@
+﻿{
+    "time_utc":  "2026-12-18T18:48:56.2015249Z",
+    "command":  "wsl.exe -d Ubuntu -- python3 -B /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1/driver.py"
+}

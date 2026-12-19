@@ -1,0 +1,8 @@
+{
+  "status": "PASS",
+  "bytes": 65966,
+  "sha256": "ecec48dd0c85199a24fd2ff30bdc94f625c4632083d0fbb2def89801ca749a15",
+  "tar_bytes": 296960,
+  "tar_sha256": "b4a003ee6bf2c068a1aeb325d54a10825101fc50539927ec6f5140a2da4b5ac2",
+  "uncompressed_equal_to_local_reference": true
+}

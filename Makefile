@@ -26,7 +26,7 @@ SWITCH_LIBNX ?= $(DEVKITPRO)/libnx
 SWITCH_FLAGS = -D__SWITCH__ -DSKR_ENABLE_TRANSLATION -march=armv8-a+crc+crypto \
 	-mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -fdata-sections
 
-HEADERS = $(wildcard include/skrillex/*.h) source/x64_mmu_internal.h source/x64_lift_internal.h
+HEADERS = $(wildcard include/skrillex/*.h) source/x64_mmu_internal.h source/x64_lift_internal.h source/x64_mmx_alu.h source/x64_sse_integer.h source/x64_x87_values.h source/x64_x87_arithmetic.h source/x64_x87_register.h
 CORE = source/usir.c source/x86_lift.c
 OPTIMIZER = source/usir_opt.c
 EMITTER = source/aarch64_emit.c
@@ -102,23 +102,48 @@ EXODUS_TESTS = exodus-alu-matrix exodus-cmpxchg exodus-muldiv exodus-shift-matri
                exodus-double-shift exodus-exchange replay-disk x64-rtc
 HOST_TESTS += x64-carry $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
 AARCH64_TESTS += x64-carry $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
-HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service virtio-gpu
-AARCH64_TESTS += virtio-mmio-endpoint virtio-net virtio-gpu
+HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service replay-host-clock replay-stats virtio-gpu
+AARCH64_TESTS += virtio-mmio-endpoint virtio-net replay-stats virtio-gpu
 HOST_TESTS += linux-kernel-elf
 AARCH64_TESTS += linux-kernel-elf
+HOST_TESTS += linux-replay-code-fingerprint
+AARCH64_TESTS += linux-replay-code-fingerprint
+HOST_TESTS += x64-cet-disabled x64-stock-isa-gate x64-stock-isa-gate-diagnostic
+AARCH64_TESTS += x64-cet-disabled x64-stock-isa-gate x64-stock-isa-gate-diagnostic
+HOST_TESTS += x64-stock-cpu-init x64-stock-cpu-init-probe
+AARCH64_TESTS += x64-stock-cpu-init x64-stock-cpu-init-probe
+HOST_TESTS += x64-pminub x64-pminub-default
+AARCH64_TESTS += x64-pminub x64-pminub-default
+HOST_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default x64-mmx-alu x64-mmx-alu-default x64-mmx-compare-pack x64-mmx-compare-pack-default
+AARCH64_TESTS += x64-system-mmx-transfer x64-system-mmx-transfer-default x64-mmx-alu x64-mmx-alu-default x64-mmx-compare-pack x64-mmx-compare-pack-default
+HOST_TESTS += x64-mmx-shift-multiply x64-mmx-shift-multiply-default x64-mmx-shift-multiply-sse
+HOST_TESTS += x64-mmx-lock x64-mmx-lock-default
+AARCH64_TESTS += x64-mmx-lock x64-mmx-lock-default
+HOST_TESTS += x64-cmpxchg8b
+AARCH64_TESTS += x64-mmx-shift-multiply x64-mmx-shift-multiply-default x64-mmx-shift-multiply-sse
+AARCH64_TESTS += x64-cmpxchg8b
+HOST_TESTS += x64-fx-controls x64-fx-controls-default
+AARCH64_TESTS += x64-fx-controls x64-fx-controls-default
+HOST_TESTS += x64-x87-memory x64-x87-memory-default x64-x87-memory-native-oracle
+AARCH64_TESTS += x64-x87-memory x64-x87-memory-default
 VIRTIO_NET = source/virtio_net.c $(VIRTIO_MMIO)
 REPLAY_NET = tools/linux/replay_net.c tools/linux/replay_net.h $(VIRTIO_NET)
 REPLAY_GPU = tools/linux/replay_gpu.c tools/linux/replay_gpu.h tools/virgl/egl_device.c \
 	tools/virgl/egl_device.h tools/virgl/virtio_gpu_virgl.c tools/virgl/virtio_gpu_virgl.h \
 	tools/linux/replay_host_output.h $(VIRTIO_GPU)
+REPLAY_SOFTWARE_OUTPUT = tools/linux/replay_software_output.c tools/linux/replay_host_output.h source/linux_direct_sha256.h
 REPLAY_INPUT = tools/linux/replay_input.c tools/linux/replay_input.h $(EVDEV_INPUT)
 PKG_CONFIG ?= pkg-config
 SLIRP_CFLAGS ?= $(shell $(PKG_CONFIG) --cflags slirp)
 SLIRP_LIBS ?= $(shell $(PKG_CONFIG) --libs slirp)
 HOST_TESTS += virtio-input
 AARCH64_TESTS += virtio-input
-REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
-REPLAY_PLATFORM = tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h tools/linux/replay_input.h tools/linux/evdev_input.h $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
+REPLAY_COMPRESSED_BLOCK = tools/linux/replay_compressed_disk.c tools/linux/replay_compressed_disk.h \
+	tools/linux/replay_disk_file.h source/linux_direct_sha256.h
+REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(REPLAY_COMPRESSED_BLOCK) \
+	$(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
+REPLAY_RNG_SEED = tools/linux/replay_rng_seed.c tools/linux/replay_rng_seed.h $(LINUX_BZIMAGE) $(MACHINE)
+REPLAY_PLATFORM = tools/linux/replay_code_fingerprint.h source/linux_direct_sha256.h tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_host_clock.h tools/linux/replay_stats.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h tools/linux/replay_input.h tools/linux/evdev_input.h $(REPLAY_RNG_SEED) $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
 
 .PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
@@ -193,6 +218,9 @@ $(BUILD_DIR)/linux-replay-budget: tests/linux_replay_budget.c tools/linux/replay
 $(BUILD_DIR)/linux-replay-fault-report: tests/linux_replay_fault_report.c tools/linux/replay_fault_report.h $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -UNDEBUG $< $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/linux-replay-code-fingerprint: tests/linux_replay_code_fingerprint.c tools/linux/replay_code_fingerprint.h source/linux_direct_sha256.h $(X64_MMU) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/exodus-muldiv: tests/exodus_muldiv.c tests/x64_system_stack_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
 
@@ -208,11 +236,31 @@ $(BUILD_DIR)/exodus-exchange: tests/exodus_exchange.c $(SYSTEM_MATRIX) | $(BUILD
 $(BUILD_DIR)/exodus-cmpxchg: tests/exodus_cmpxchg.c $(SYSTEM_MATRIX) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/x64-cmpxchg8b: tests/x64_cmpxchg8b_regression.c $(SYSTEM_MATRIX) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
+
+# Explicit native AMD64 oracle, independent of the emulator and ARM targets.
+$(BUILD_DIR)/x64-cmpxchg8b-oracle: tests/x64_cmpxchg8b_oracle.c | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/exodus-alu-matrix: tests/exodus_alu_matrix.c $(SYSTEM_MATRIX) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/replay-disk: tests/replay_disk.c $(REPLAY_DISK) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/replay-compressed-disk: tests/replay_compressed_disk.c tests/replay_disk.c $(REPLAY_DISK) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(ZSTD_CFLAGS) $(CFLAGS) $(PEDANTIC) -DSKR_REPLAY_KERNEL_ZSTD -UNDEBUG $(filter-out tests/replay_disk.c,$(filter %.c,$^)) $(LDFLAGS) $(ZSTD_LIBS) -o "$@"
+
+.PHONY: check-replay-compressed-disk
+check-replay-compressed-disk: $(BUILD_DIR)/replay-compressed-disk $(BUILD_DIR)/ld16-reference-kernel-zstd
+	$(PYTHON) -B tests/replay_compressed_disk.py --replay "$(BUILD_DIR)/ld16-reference-kernel-zstd" "$(BUILD_DIR)/replay-compressed-disk"
+
+$(BUILD_DIR)/verify-compressed-disk: tools/linux/verify_compressed_disk.c $(REPLAY_COMPRESSED_BLOCK) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(ZSTD_CFLAGS) $(CFLAGS) $(PEDANTIC) -DSKR_REPLAY_KERNEL_ZSTD $(filter %.c,$^) $(LDFLAGS) $(ZSTD_LIBS) -o "$@"
+
+$(BUILD_DIR)/libcompressed-independent.so: tests/replay_compressed_disk_faults.c $(REPLAY_COMPRESSED_BLOCK) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(ZSTD_CFLAGS) $(CFLAGS) $(PEDANTIC) -fPIC -shared -DSKR_REPLAY_KERNEL_ZSTD $(filter %.c,$^) -Wl,--wrap=pread64 -Wl,--wrap=pwrite64 -Wl,--wrap=fdatasync $(LDFLAGS) $(ZSTD_LIBS) -o "$@"
 
 LD16_WINDOW_FLAGS = -DSKR_X64_SYSTEM_CANONICAL_PAIR
 $(BUILD_DIR)/linux-replay: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
@@ -221,6 +269,32 @@ $(BUILD_DIR)/linux-replay: tools/linux/replay.c tools/linux/replay_budget.h tool
 check-linux-replay: $(BUILD_DIR)/linux-replay $(BUILD_DIR)/linux-replay-budget
 	"$(BUILD_DIR)/linux-replay-budget"
 	$(PYTHON) -B tests/linux_replay_cli.py "$(BUILD_DIR)/linux-replay"
+
+$(BUILD_DIR)/replay-stats: tests/replay_stats.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/linux-replay-stats-clock-test: tools/linux/replay.c tests/replay_stats_clock_fixture.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_WINDOW_FLAGS) -Dclock_gettime=replay_stats_test_clock_gettime \
+		$(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+.PHONY: check-replay-stats
+check-replay-stats: $(BUILD_DIR)/replay-stats $(BUILD_DIR)/linux-replay $(BUILD_DIR)/linux-replay-stats-clock-test
+	"$(BUILD_DIR)/replay-stats"
+	$(PYTHON) -B tests/linux_replay_stats_cli.py reference "$(BUILD_DIR)/linux-replay" --clock-fixture "$(BUILD_DIR)/linux-replay-stats-clock-test"
+
+$(BUILD_DIR)/replay-rng-seed: tests/replay_rng_seed.c $(REPLAY_RNG_SEED) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/replay-rng-seed: tests/replay_rng_seed.c $(REPLAY_RNG_SEED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/ld16-reference-rng-seed-test: tools/linux/replay.c tests/replay_rng_seed_fixture.c $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -Dgetrandom=replay_rng_seed_test_getrandom $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+.PHONY: check-replay-rng-seed
+check-replay-rng-seed: $(BUILD_DIR)/replay-rng-seed $(BUILD_DIR)/ld16-reference-rng-seed-test $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-host-measure
+	"$(BUILD_DIR)/replay-rng-seed"
+	$(PYTHON) -B tests/linux_replay_rng_seed_cli.py "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/ld16-reference-rng-seed-test" "$(BUILD_DIR)/ld16-host-measure"
 
 check-linux-replay-inputs:
 	@test -d "$(LINUX_REPLAY_INPUTS_DIR)" || { \
@@ -238,11 +312,17 @@ $(BUILD_DIR)/linux-direct16-layout: tests/linux_direct16_layout_regression.c \
 		$(LINUX_DIRECT16_LAYOUT_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-LD16_DIAGNOSTIC_FLAGS = $(LD16_WINDOW_FLAGS) -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87
+# Track implemented state without advertising an incomplete x87 feature set.
+# Historical experiment recipes retain their explicit frozen override separately.
+LD16_DIAGNOSTIC_FLAGS = $(LD16_WINDOW_FLAGS) -DSKR_DIAGNOSTIC_TRACK_OS_XMM
 LD16_NATIVE_FLAGS = -Isource -Itools/linux -D_GNU_SOURCE -include tests/x64_native_fixed_cache_config.h \
 	$(LD16_DIAGNOSTIC_FLAGS) \
 	-mcpu=cortex-a57 -mno-outline-atomics -ffunction-sections -fdata-sections
 LD16_FIXED = tests/x64_native_fixed_cache_arena.c tests/x64_native_fixed_cache_config.h source/x64_native_fixed_cache.h
+
+$(BUILD_DIR)/aarch64/replay-stats: tests/replay_stats.c $(REPLAY_PLATFORM) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static -UNDEBUG \
+		$(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
 
 $(BUILD_DIR)/ld16-reference: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -280,6 +360,18 @@ check-replay-host-output: $(BUILD_DIR)/linux-replay $(BUILD_DIR)/ld16-reference-
 
 $(BUILD_DIR)/ld16-reference-net-gpu: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_NET) $(REPLAY_GPU) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_NET_USER -DSKR_REPLAY_GPU_VIRGL $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) $(VIRGL_LDLIBS) -o "$@"
+
+# Explicit software control with real texture capture. No default target or
+# physical output selection is changed; the caller supplies a NEW directory.
+$(BUILD_DIR)/ld16-reference-software-capture: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_NET) $(REPLAY_GPU) $(REPLAY_KERNEL_ZSTD) $(REPLAY_SOFTWARE_OUTPUT) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(VIRGL_CPPFLAGS) $(ZSTD_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_NET_USER -DSKR_REPLAY_GPU_VIRGL -DSKR_REPLAY_KERNEL_ZSTD -DSKR_REPLAY_HOST_OUTPUT $(filter %.c,$^) $(LDFLAGS) $(SLIRP_LIBS) $(VIRGL_LDLIBS) $(ZSTD_LIBS) -o "$@"
+
+$(BUILD_DIR)/replay-software-output: tests/replay_software_output.c tests/virtio_gpu_fixture.h $(REPLAY_SOFTWARE_OUTPUT) $(REPLAY_GPU) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(VIRGL_CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) $(VIRGL_LDLIBS) -o "$@"
+
+.PHONY: check-software-output
+check-software-output: $(BUILD_DIR)/replay-software-output $(BUILD_DIR)/ld16-reference-software-capture
+	$(PYTHON) -B tests/linux_replay_software_output.py "$(BUILD_DIR)/replay-software-output" "$(BUILD_DIR)/ld16-reference-software-capture"
 
 # Explicit native input paths only; all normal/S27 targets remain independent of libevdev.
 $(BUILD_DIR)/ld16-reference-input-evdev: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(X64_TEST) $(REPLAY_PLATFORM) $(REPLAY_INPUT) $(HEADERS) | $(BUILD_DIR)
@@ -333,6 +425,19 @@ $(BUILD_DIR)/replay-net-sigpipe: tests/replay_net_sigpipe.c tests/replay_net.c $
 $(BUILD_DIR)/replay-service: tests/replay_service.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/replay-host-clock: tests/replay_host_clock.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/linux-replay-host-clock-test: tools/linux/replay.c tests/replay_host_clock_fixture.c $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG \
+		-Dclock_gettime=replay_host_clock_test_gettime -Dnanosleep=replay_host_clock_test_nanosleep \
+		$(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+.PHONY: check-replay-host-clock
+check-replay-host-clock: $(BUILD_DIR)/replay-host-clock $(BUILD_DIR)/linux-replay $(BUILD_DIR)/linux-replay-host-clock-test
+	"$(BUILD_DIR)/replay-host-clock"
+	$(PYTHON) -B tests/linux_replay_host_clock_cli.py "$(BUILD_DIR)/linux-replay" "$(BUILD_DIR)/linux-replay-host-clock-test"
+
 .PHONY: check-net-user
 check-net-user: $(BUILD_DIR)/replay-net $(BUILD_DIR)/replay-net-sigpipe $(BUILD_DIR)/replay-service $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/ld16-reference-net-user
 	"$(BUILD_DIR)/replay-net"
@@ -373,7 +478,7 @@ $(BUILD_DIR)/aarch64/ld16-fixed-replay-net-gpu-input: tools/linux/replay.c tools
 
 LD16_SESSION = tests/ld16_native_session.c tools/exoboot/linux_direct16_session.c source/linux_direct_sha256.h \
 		tools/exoboot/linux_direct_cache_mmu.h \
-		tools/exoboot/linux_direct16_session.h tools/linux/replay_system.c tools/linux/replay_system.h \
+		tools/exoboot/linux_direct16_session.h tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_stats.h \
 		tools/linux/replay_clock.h tools/linux/replay_budget.h $(LINUX_DIRECT16_SOURCES) \
 		source/linux_direct16_report.c $(X64_LEGACY_IRQ) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG) \
 		$(X64_NATIVE_BORROWED_TEST) source/native_code.c $(LD16_FIXED) $(HEADERS)
@@ -647,14 +752,69 @@ $(BUILD_DIR)/x64-cpuid: tests/x64_cpuid_regression.c $(X64_CPUID) $(HEADERS) | $
 $(BUILD_DIR)/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+# Original unchanged Ubuntu loader ISA contract: default and current diagnostic CPUID.
+$(BUILD_DIR)/x64-stock-isa-gate: tests/x64_stock_isa_gate_regression.c tests/fixtures/p1_ubuntu_isa_gate.h tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_cpuid_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-stock-isa-gate-diagnostic: tests/x64_stock_isa_gate_regression.c tests/fixtures/p1_ubuntu_isa_gate.h tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(LD16_DIAGNOSTIC_FLAGS) $(filter-out tests/x64_system_cpuid_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-cet-disabled: tests/x64_cet_disabled_regression.c tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_cpuid_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/x64-system-apic-base: tests/x64_system_apic_base_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-pminub: tests/x64_pminub_regression.c tests/fixtures/p1_ubuntu_pminub.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-pminub-default: tests/x64_pminub_regression.c tests/fixtures/p1_ubuntu_pminub.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-system-sse-move: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-system-sse-move-default: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-alu: tests/x64_mmx_alu_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-alu-default: tests/x64_mmx_alu_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-compare-pack: tests/x64_mmx_compare_pack_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-lock: tests/x64_mmx_lock_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-memory: tests/x64_mmx_memory_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-memory-default: tests/x64_mmx_memory_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-compare-pack-default: tests/x64_mmx_compare_pack_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-x87-memory: tests/x64_x87_memory_regression.c tests/x64_x87_memory_controls.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-x87-memory-default: tests/x64_x87_memory_regression.c tests/x64_x87_memory_controls.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-x87-memory-native-oracle: tests/x64_x87_memory_native_oracle.c | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-lock-default: tests/x64_mmx_lock_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-mmx-transfer: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-system-mmx-transfer-default: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -839,6 +999,9 @@ $(BUILD_DIR)/aarch64/linux-replay-budget: tests/linux_replay_budget.c tools/linu
 $(BUILD_DIR)/aarch64/linux-replay-fault-report: tests/linux_replay_fault_report.c tools/linux/replay_fault_report.h $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -UNDEBUG -static $< $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/aarch64/linux-replay-code-fingerprint: tests/linux_replay_code_fingerprint.c tools/linux/replay_code_fingerprint.h source/linux_direct_sha256.h $(X64_MMU) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/aarch64/exodus-muldiv: tests/exodus_muldiv.c tests/x64_system_stack_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
 
@@ -852,6 +1015,9 @@ $(BUILD_DIR)/aarch64/exodus-exchange: tests/exodus_exchange.c $(SYSTEM_MATRIX) |
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/exodus-cmpxchg: tests/exodus_cmpxchg.c $(SYSTEM_MATRIX) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-cmpxchg8b: tests/x64_cmpxchg8b_regression.c $(SYSTEM_MATRIX) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static -UNDEBUG $< $(X64_TEST) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/exodus-alu-matrix: tests/exodus_alu_matrix.c $(SYSTEM_MATRIX) | $(BUILD_DIR)/aarch64
@@ -1040,14 +1206,65 @@ $(BUILD_DIR)/aarch64/x64-cpuid: tests/x64_cpuid_regression.c $(X64_CPUID) $(HEAD
 $(BUILD_DIR)/aarch64/x64-system-cpuid: tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/aarch64/x64-stock-isa-gate: tests/x64_stock_isa_gate_regression.c tests/fixtures/p1_ubuntu_isa_gate.h tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_cpuid_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-stock-isa-gate-diagnostic: tests/x64_stock_isa_gate_regression.c tests/fixtures/p1_ubuntu_isa_gate.h tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(LD16_DIAGNOSTIC_FLAGS) -static $(filter-out tests/x64_system_cpuid_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-cet-disabled: tests/x64_cet_disabled_regression.c tests/x64_system_cpuid_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_cpuid_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/aarch64/x64-system-apic-base: tests/x64_system_apic_base_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-pminub: tests/x64_pminub_regression.c tests/fixtures/p1_ubuntu_pminub.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-pminub-default: tests/x64_pminub_regression.c tests/fixtures/p1_ubuntu_pminub.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-sse-move: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-sse-move-default: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-alu: tests/x64_mmx_alu_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-alu-default: tests/x64_mmx_alu_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-compare-pack: tests/x64_mmx_compare_pack_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-lock: tests/x64_mmx_lock_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-memory: tests/x64_mmx_memory_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-memory-default: tests/x64_mmx_memory_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-compare-pack-default: tests/x64_mmx_compare_pack_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-x87-memory: tests/x64_x87_memory_regression.c tests/x64_x87_memory_controls.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-x87-memory-default: tests/x64_x87_memory_regression.c tests/x64_x87_memory_controls.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-lock-default: tests/x64_mmx_lock_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-mmx-transfer: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-system-mmx-transfer-default: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-system-mmu-controls: tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -1273,3 +1490,57 @@ $(BUILD_DIR)/skrillex-preos-p0-witness.o: $(BUILD_DIR)/skrillex-preos-amd64-clos
 	$(PREOS_CC) -nostdlib -r -no-pie -o "$@" $^
 
 -include $(PREOS_CORE_OBJECTS:.o=.d) $(BUILD_DIR)/preos/preos_memory.d $(BUILD_DIR)/preos/exoboot_p0_witness.d
+
+$(BUILD_DIR)/x64-fx-controls: tests/x64_fx_controls_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-fx-controls-default: tests/x64_fx_controls_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-fx-controls: tests/x64_fx_controls_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-fx-controls-default: tests/x64_fx_controls_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+# Optional floating-point foundation: preserves the default guest build target.
+include tools/build/x86_softfloat.mk
+
+# Explicit guest arithmetic builds; ordinary runtime profiles stay unchanged.
+include tools/build/x86_sse_softfloat.mk
+include tools/build/x86_sse_unmasked.mk
+include tools/build/x86_sse_approx.mk
+include tools/build/x86_sse_address.mk
+include tools/build/x86_sse_bits.mk
+
+# Optional ext80 backend; does not advertise an x87 guest profile.
+include tools/build/x87_softfloat.mk
+include tools/build/x87_environment.mk
+include tools/build/x86_sse_moves.mk
+include tools/build/x86_sse_integer.mk
+include tools/build/x86_sse_permute.mk
+include tools/build/x64_rep.mk
+# Original MMX shift/multiply and combined masked-SSE dispatch qualification.
+$(BUILD_DIR)/x64-mmx-shift-multiply: tests/x64_mmx_shift_multiply_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h tests/fixtures/mmx_imm8_cases.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-shift-multiply-default: tests/x64_mmx_shift_multiply_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h tests/fixtures/mmx_imm8_cases.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-mmx-shift-multiply-sse: tests/x64_mmx_shift_multiply_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h tests/fixtures/mmx_imm8_cases.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) $(BUILD_DIR)/libskrillex-softfloat.a | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_SSE_SOFTFLOAT $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(BUILD_DIR)/libskrillex-softfloat.a $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-shift-multiply: tests/x64_mmx_shift_multiply_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h tests/fixtures/mmx_imm8_cases.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-shift-multiply-default: tests/x64_mmx_shift_multiply_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h tests/fixtures/mmx_imm8_cases.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-mmx-shift-multiply-sse: tests/x64_mmx_shift_multiply_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h tests/fixtures/mmx_imm8_cases.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) $(BUILD_DIR)/aarch64/libskrillex-softfloat.a | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_SSE_SOFTFLOAT -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(BUILD_DIR)/aarch64/libskrillex-softfloat.a $(LDFLAGS) -o "$@"
+
+# Explicit x87 arithmetic dispatcher; CPUID and ordinary profiles are unchanged.
+include tools/build/x87_arithmetic.mk
+include tools/build/stock_cpu_init.mk
+include tools/build/clock_qualification.mk
+include tools/build/pf_continuation.mk

@@ -35,12 +35,16 @@ enum {
 #define GDT_VA (KERNEL_VA + 2 * PAGE_SIZE)
 #define BOOT_STACK_VA (KERNEL_VA + 3 * PAGE_SIZE)
 #define USER_STACK_VA (KERNEL_VA + 4 * PAGE_SIZE)
+#define IDT_VA (KERNEL_VA + 5 * PAGE_SIZE)
+#define TSS_VA (KERNEL_VA + 6 * PAGE_SIZE)
 #define TABLE_PA UINT64_C(0x110000000)
 #define KERNEL_PA UINT64_C(0x210000000)
 #define USER_PA UINT64_C(0x330000000)
 #define GDT_PA UINT64_C(0x420000000)
 #define BOOT_STACK_PA UINT64_C(0x530000000)
 #define USER_STACK_PA UINT64_C(0x640000000)
+#define IDT_PA UINT64_C(0x750000000)
+#define TSS_PA UINT64_C(0x860000000)
 
 #define MSR_EFER UINT32_C(0xc0000080)
 #define MSR_STAR UINT32_C(0xc0000081)
@@ -102,6 +106,8 @@ typedef struct Fixture {
     uint8_t gdt[PAGE_SIZE];
     uint8_t boot_stack[PAGE_SIZE];
     uint8_t user_stack[PAGE_SIZE];
+    uint8_t idt[PAGE_SIZE];
+    uint8_t tss[PAGE_SIZE];
 } Fixture;
 
 static void emit(Program *program, uint64_t value, unsigned width) {
@@ -251,6 +257,26 @@ static SkrX64SystemState initial_state(void) {
     };
 }
 
+static void verify_microcode_sequence(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    const uint8_t sequence[] = {
+        0xb9,0x8b,0,0,0, 0x31,0xc0, 0x31,0xd2, 0x0f,0x30,
+        0xb8,1,0,0,0, 0x0f,0xa2, 0xb9,0x8b,0,0,0, 0x0f,0x32
+    };
+    memcpy(fixture.kernel.code, sequence, sizeof sequence);
+    uint8_t stack[sizeof fixture.boot_stack];
+    memcpy(stack, fixture.boot_stack, sizeof stack);
+    SkrX64SystemState state = initial_state();
+    state.cr2 = UINT64_C(0x1234567890);
+    SkrX64RunResult result;
+    assert(run(&fixture, &state, 8, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 8 && state.rip == KERNEL_VA + sizeof sequence);
+    assert(state.registers[0] == 0 && state.registers[2] == 0 && state.registers[1] == 0x8b);
+    assert(state.cr2 == UINT64_C(0x1234567890) && !result.exception_entries);
+    assert(!memcmp(stack, fixture.boot_stack, sizeof stack));
+}
+
 static void verify_msrs(const SkrX64SystemState *state) {
     assert(state->syscall.sce && state->syscall.star == STAR_VALUE);
     assert(state->syscall.lstar == LSTAR_VALUE && state->syscall.fmask == FMASK_VALUE);
@@ -260,9 +286,11 @@ static void verify_unchanged(const SkrX64SystemState *before, const SkrX64System
     assert(after->rip == before->rip && after->rflags == before->rflags);
     assert(after->cs == before->cs && after->ss == before->ss);
     assert(after->defined_flags == before->defined_flags);
+    assert(after->cr2 == before->cr2);
     assert(!memcmp(before->registers, after->registers, sizeof before->registers));
     assert(after->syscall.sce == before->syscall.sce && after->syscall.star == before->syscall.star);
     assert(after->syscall.lstar == before->syscall.lstar && after->syscall.fmask == before->syscall.fmask);
+    assert(after->syscall.cstar == before->syscall.cstar);
 }
 
 static void verify_user_privileged(Fixture *fixture, SkrX64SystemState *state,
@@ -275,7 +303,9 @@ static void verify_user_privileged(Fixture *fixture, SkrX64SystemState *state,
         state->rip = USER_VA + offsets[index];
         SkrX64SystemState before = *state;
         SkrX64RunResult result;
-        assert(run(fixture, state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+        assert(run(fixture, state, 1, mode, &result) ==
+               (index < 2 ? SKR_X64_RUN_INTERRUPT_FAULT : SKR_X64_RUN_PRIVILEGE_FAULT));
+        if (index < 2) assert(result.interrupt_vector == 13);
         assert(!result.instructions && !result.syscall_entries && !result.syscall_returns);
         verify_unchanged(&before, state);
     }
@@ -360,7 +390,11 @@ static void verify_syscall_stop(Fixture *fixture, SkrX64SystemState *state,
                                  SkrX64SyscallStatus expected, SkrX64RunMode mode) {
     SkrX64SystemState before = *state;
     SkrX64RunResult result;
-    assert(run(fixture, state, 1, mode, &result) == SKR_X64_RUN_SYSCALL_FAULT);
+    const int msr = state->rip == KERNEL_VA + KERNEL_RDMSR ||
+                    state->rip == KERNEL_VA + KERNEL_WRMSR;
+    assert(run(fixture, state, 1, mode, &result) ==
+           (msr ? SKR_X64_RUN_INTERRUPT_FAULT : SKR_X64_RUN_SYSCALL_FAULT));
+    if (msr) assert(result.interrupt_vector == 13);
     assert(result.syscall_status == expected);
     assert(!result.instructions && !result.syscall_entries && !result.syscall_returns);
     verify_unchanged(&before, state);
@@ -408,6 +442,161 @@ static void verify_invalid_syscalls_and_msrs(SkrX64RunMode mode) {
     state.registers[2] = 1;
     verify_syscall_stop(&fixture, &state, SKR_X64_SYSCALL_INVALID_VALUE, mode);
     verify_msrs(&state);
+}
+
+enum { GP_SITE = 0x140, GP_HANDLER = 0x100, GP_TSS_SELECTOR = 88 };
+
+static SkrX64SystemState msr_probe(Fixture *fixture, unsigned cpl, int write,
+                                    uint32_t index, uint64_t value) {
+    SkrX64SystemState state = initial_state();
+    for (unsigned reg = 0; reg < 16; ++reg)
+        state.registers[reg] = UINT64_C(0xa5123456789abc00) + reg;
+    state.cs = cpl ? INITIAL_USER_CS : BOOT_CS;
+    state.ss = cpl ? INITIAL_USER_SS : BOOT_SS;
+    state.segments_loaded = 1;
+    state.registers[4] = cpl ? USER_STACK_VA + USER_STACK_OFFSET :
+                              BOOT_STACK_VA + BOOT_FRAME_OFFSET;
+    state.registers[0] = UINT64_C(0xfacecafe00000000) | (uint32_t)value;
+    state.registers[2] = UINT64_C(0x1234fedc00000000) | (value >> 32);
+    state.registers[1] = UINT64_C(0xbadc0ffe00000000) | index;
+    state.cr2 = UINT64_C(0x123456789abc);
+    state.rip = cpl ? USER_VA + USER_RDMSR : KERNEL_VA + GP_SITE;
+    uint8_t *code = cpl ? fixture->user + USER_RDMSR : fixture->kernel.code + GP_SITE;
+    code[0] = 0x0f; code[1] = write ? 0x30 : 0x32; code[2] = 0x90;
+    return state;
+}
+
+static void verify_msr_refusal(unsigned cpl, int write, uint32_t index,
+                               uint64_t value, SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64SystemState state = msr_probe(&fixture, cpl, write, index, value);
+    /* Warm only fetch A bits before taking the full RAM snapshot. A fault
+     * must not modify the operand registers, MSRs, CR2 or ordinary memory. */
+    uint8_t *code = cpl ? fixture.user + USER_RDMSR : fixture.kernel.code + GP_SITE;
+    code[0] = code[1] = 0x90;
+    SkrX64SystemState warm = state;
+    SkrX64RunResult result;
+    assert(run(&fixture, &warm, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    code[0] = 0x0f; code[1] = write ? 0x30 : 0x32;
+    const Fixture memory_before = fixture;
+    const SkrX64SystemState before = state;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(result.interrupt_vector == 13 && result.interrupt_status == SKR_X64_INTERRUPT_IDT_LIMIT);
+    assert(!result.instructions && !result.exception_entries && !result.interrupt_entries);
+    assert(!result.syscall_entries && !result.syscall_returns);
+    verify_unchanged(&before, &state);
+    assert(!memcmp(&fixture, &memory_before, sizeof fixture));
+}
+
+static void install_gp_handler(Fixture *fixture, SkrX64SystemState *state) {
+    const uint8_t handler[] = {
+        0x90,                         /* stop after entry to inspect the frame */
+        0x48,0x83,0x44,0x24,0x08,0x02, /* addq $2,8(%rsp): extable-like skip */
+        0x48,0x83,0xc4,0x08,           /* discard #GP error code */
+        0x48,0xcf                      /* iretq */
+    };
+    memcpy(fixture->kernel.code + GP_HANDLER, handler, sizeof handler);
+    assert(skr_machine_map_ram(&fixture->machine, IDT_PA, fixture->idt, PAGE_SIZE,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&fixture->machine, TSS_PA, fixture->tss, PAGE_SIZE,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    write64(&fixture->machine, leaf_address(IDT_VA), IDT_PA | PTE_PRESENT | PTE_WRITE | PTE_NX);
+    write64(&fixture->machine, leaf_address(TSS_VA), TSS_PA | PTE_PRESENT | PTE_WRITE | PTE_NX);
+    const uint64_t target = KERNEL_VA + GP_HANDLER;
+    const uint64_t gate = (target & 0xffff) | ((uint64_t)BOOT_CS << 16) |
+                          (UINT64_C(0x8e) << 40) | (((target >> 16) & 0xffff) << 48);
+    write64(&fixture->machine, IDT_PA + 13 * 16, gate);
+    write64(&fixture->machine, IDT_PA + 13 * 16 + 8, target >> 32);
+    state->idtr_base = IDT_VA;
+    state->idtr_limit = 13 * 16 + 15;
+    state->idtr_loaded = 1;
+    /* Cached busy TSS supplies RSP0 for the CPL3 fault. */
+    write64(&fixture->machine, TSS_PA + 4, BOOT_STACK_VA + 0xc0b);
+    const uint64_t tss_desc = UINT64_C(0x67) | ((TSS_VA & 0xffffff) << 16) |
+                              (UINT64_C(0x8b) << 40) | (((TSS_VA >> 24) & 0xff) << 56);
+    write64(&fixture->machine, GDT_PA + GP_TSS_SELECTOR, tss_desc);
+    write64(&fixture->machine, GDT_PA + GP_TSS_SELECTOR + 8, TSS_VA >> 32);
+    state->gdtr_base = GDT_VA;
+    state->gdtr_limit = GP_TSS_SELECTOR + 15;
+    state->gdtr_loaded = 1;
+    state->tr = (SkrX64TaskRegister){.base = TSS_VA, .limit = 0x67, .selector = GP_TSS_SELECTOR};
+}
+
+static void verify_msr_recovery(unsigned cpl, int write, uint32_t index,
+                                 uint64_t value, SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64SystemState state = msr_probe(&fixture, cpl, write, index, value);
+    state.rflags |= SKR_X64_INTERRUPT_RFLAGS_IF | UINT64_C(0x451);
+    install_gp_handler(&fixture, &state);
+    const SkrX64SystemState before = state;
+    uint8_t user_stack[PAGE_SIZE];
+    memcpy(user_stack, fixture.user_stack, sizeof user_stack);
+    SkrX64RunResult result;
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && result.exception_entries == 1 && !result.interrupt_entries);
+    assert(result.interrupt_vector == 13 && result.interrupt_status == SKR_X64_INTERRUPT_OK);
+    assert(state.rip == KERNEL_VA + GP_HANDLER + 1 && state.cs == BOOT_CS);
+    assert(state.ss == (cpl ? 0 : BOOT_SS) && state.cr2 == before.cr2);
+    const uint64_t stack_top = cpl ? BOOT_STACK_VA + 0xc0b : before.registers[4];
+    const uint64_t frame = (stack_top & ~UINT64_C(15)) - 48;
+    assert(state.registers[4] == frame);
+    const uint64_t expected[] = {0, before.rip, before.cs,
+        before.rflags | SKR_X64_INTERRUPT_RFLAGS_RF, before.registers[4], before.ss};
+    for (unsigned slot = 0; slot < 6; ++slot)
+        assert(read64(&fixture.machine, BOOT_STACK_PA + frame - BOOT_STACK_VA + slot * 8) == expected[slot]);
+    for (unsigned reg = 0; reg < 16; ++reg)
+        if (reg != 4) assert(state.registers[reg] == before.registers[reg]);
+    assert(run(&fixture, &state, 3, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 3 && result.interrupt_returns == 1 && !result.exception_entries);
+    assert(state.rip == before.rip + 2 && state.cs == before.cs && state.ss == before.ss);
+    assert(state.rflags == (before.rflags | SKR_X64_INTERRUPT_RFLAGS_RF));
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(state.cr2 == before.cr2 && !memcmp(user_stack, fixture.user_stack, sizeof user_stack));
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == before.rip + 3 && !result.exception_entries);
+    assert(state.rflags == before.rflags && state.cr2 == before.cr2);
+}
+
+static void verify_msr_fault_contract(SkrX64RunMode mode) {
+    /* These include the Intel feature-control and miscellaneous-feature
+     * rdmsrl_safe probes made by unmodified Linux 6.8. */
+    const uint32_t unknown[] = {0x3a, 0x140, 0xce, 0x2badca11};
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3)
+        for (unsigned write = 0; write <= 1; ++write)
+            for (size_t i = 0; i < sizeof unknown / sizeof unknown[0]; ++i)
+                verify_msr_refusal(cpl, write, unknown[i], UINT64_C(0x123456789abcdef0), mode);
+    for (unsigned bit = 0; bit < 64; ++bit)
+        verify_msr_refusal(0, 1, SKR_X64_MSR_BIOS_SIGN_ID, UINT64_C(1) << bit, mode);
+    for (unsigned write = 0; write <= 1; ++write) {
+        verify_msr_refusal(3, write, SKR_X64_MSR_BIOS_SIGN_ID, 0, mode);
+        verify_msr_refusal(3, write, SKR_X64_MSR_TSC, 0, mode);
+        verify_msr_recovery(0, write, unknown[write], 0, mode);
+        verify_msr_recovery(3, write, SKR_X64_MSR_BIOS_SIGN_ID, 0, mode);
+        verify_msr_recovery(3, write, SKR_X64_MSR_TSC, 0, mode);
+    }
+    verify_msr_recovery(0, 1, SKR_X64_MSR_BIOS_SIGN_ID, UINT64_C(1) << 63, mode);
+
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64SystemState state = msr_probe(&fixture, 0, 1, SKR_X64_MSR_BIOS_SIGN_ID, 0);
+    SkrX64RunResult result;
+    /* Only ECX and EDX:EAX participate; nonzero high GPR halves are ignored. */
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && !result.exception_entries);
+    state = msr_probe(&fixture, 0, 0, SKR_X64_MSR_BIOS_SIGN_ID, UINT64_MAX);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && !state.registers[0] && !state.registers[2]);
+
+    state = msr_probe(&fixture, 0, 0, 0x3a, 0);
+    install_gp_handler(&fixture, &state);
+    fixture.kernel.code[GP_HANDLER] = 0x0f;
+    fixture.kernel.code[GP_HANDLER + 1] = 0x32; /* bounded faulting handler */
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(!result.instructions && result.exception_entries == 1 && result.interrupt_vector == 13);
+    assert(state.rip == KERNEL_VA + GP_HANDLER && state.cr2 == UINT64_C(0x123456789abc));
+    puts("MSR #GP(0): 84 atomic refusals, 7 CPL0/CPL3 frame/IRET recoveries, widths and bounded nesting: PASS");
 }
 
 #ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
@@ -461,14 +650,18 @@ int main(void) {
     verify_paired_syscalls(SKR_X64_RUN_REFERENCE);
 #endif
     verify_round_trip(SKR_X64_RUN_REFERENCE);
+    verify_microcode_sequence(SKR_X64_RUN_REFERENCE);
     verify_invalid_syscalls_and_msrs(SKR_X64_RUN_REFERENCE);
+    verify_msr_fault_contract(SKR_X64_RUN_REFERENCE);
     puts("AMD64 system -> USIR -> guest WRMSR, SYSCALL and SYSRETQ: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
 #ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
         verify_paired_syscalls(SKR_X64_RUN_NATIVE);
 #endif
         verify_round_trip(SKR_X64_RUN_NATIVE);
+        verify_microcode_sequence(SKR_X64_RUN_NATIVE);
         verify_invalid_syscalls_and_msrs(SKR_X64_RUN_NATIVE);
+        verify_msr_fault_contract(SKR_X64_RUN_NATIVE);
         puts("AMD64 system -> AArch64 -> guest WRMSR, SYSCALL and SYSRETQ: PASS");
     }
     return 0;

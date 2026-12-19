@@ -1,0 +1,79 @@
+[
+  {
+    "name": "build",
+    "argv": [
+      "make",
+      "-j2",
+      "build/x64-cmpxchg8b",
+      "build/x64-cmpxchg8b-oracle",
+      "build/x64-cpuid",
+      "build/x64-system-cpuid",
+      "build/exodus-cmpxchg",
+      "build/x64-lift"
+    ],
+    "exit_code": 0,
+    "seconds": 11.678512676999162,
+    "stdout_sha256": "11e86ff9eb0644f4bcd9f6a9735c59747307481a2ce5d8772b882f80bf40e4f2",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-cmpxchg8b",
+    "argv": [
+      "build/x64-cmpxchg8b"
+    ],
+    "exit_code": 0,
+    "seconds": 0.0039982779999263585,
+    "stdout_sha256": "91f8c0d74e493dbad1a834b811ca864aab99297520c10674d0cf610f6fddc044",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-cmpxchg8b-oracle",
+    "argv": [
+      "build/x64-cmpxchg8b-oracle"
+    ],
+    "exit_code": 0,
+    "seconds": 0.004031368998766993,
+    "stdout_sha256": "57cd5e03a7098309fb8266bf7cb9bcf1befa7b50b25cb6a8c81cf776aa62135b",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-cpuid",
+    "argv": [
+      "build/x64-cpuid"
+    ],
+    "exit_code": 0,
+    "seconds": 0.0010326119991077576,
+    "stdout_sha256": "9b7f6376d291b6a8b075b46a9814accab902ee705d71a1fa5d0a37f69c2c3cde",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-system-cpuid",
+    "argv": [
+      "build/x64-system-cpuid"
+    ],
+    "exit_code": 0,
+    "seconds": 0.005745943999500014,
+    "stdout_sha256": "4f0829a383f2b07d9a05f3426bb47a674420d06d88cb90271bb74574116ae789",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "exodus-cmpxchg",
+    "argv": [
+      "build/exodus-cmpxchg"
+    ],
+    "exit_code": 0,
+    "seconds": 0.001811411000744556,
+    "stdout_sha256": "2b44950b2bd8e011ea078f1719a49d662c184b711a5c62db4409418fccf585b4",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "x64-lift",
+    "argv": [
+      "build/x64-lift"
+    ],
+    "exit_code": 0,
+    "seconds": 0.002167989001463866,
+    "stdout_sha256": "259e80dbe523f182846791fd71fadc0363f890a19b82857624be6b5241b18e2e",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

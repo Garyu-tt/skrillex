@@ -130,6 +130,14 @@ static void check_endpoint_validation(void) {
     assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
     e = endpoint(&f); e.offered_features = UINT64_C(1) << 41;
     assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
+    /* VirtIO 1.3 section 2.2 reserves every bit 42..49. Refuse before mapping. */
+    for (unsigned bit = 42; bit <= 49; ++bit) {
+        e = endpoint(&f); e.offered_features = UINT64_C(1) << bit;
+        assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
+        assert(!f.transport.machine);
+        uint64_t value = 0;
+        assert(skr_machine_read_le(&f.machine, MMIO, 4, &value) != SKR_MACHINE_OK);
+    }
     e = endpoint(&f); e.required_features = 1;
     assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
     e = endpoint(&f); e.queue_count = SKR_VIRTIO_MMIO_MAX_QUEUES + 1;

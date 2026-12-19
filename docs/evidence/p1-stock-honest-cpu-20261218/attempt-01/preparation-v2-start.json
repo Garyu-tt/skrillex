@@ -1,0 +1,11 @@
+{
+  "pid": 1699837,
+  "start_utc": "2026-12-18T18:06:33Z",
+  "whole_guest_started": false,
+  "scripts": {
+    "make_run_plan_v2.py": "176a2f77d686f9052f54bc264703d38cd10a4dcb67d6a1a1810459ee2e9c8b91",
+    "prepare_only_v2.py": "8e228a7d3535180970949c4fb3aa62092f613b7ac7645a22704ce3438aedf101",
+    "run_stock_capture_v2.py": "be13de7882964d365cf5955dab745a854aa6566804c78f1851bedfc2aebebdeb"
+  },
+  "previous_plan_preserved": true
+}

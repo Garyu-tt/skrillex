@@ -1,0 +1,1 @@
+System CMPXCHG without LOCK reference PASS (168 cases, 8/16/32/64, flat/FS/GS, write faults)

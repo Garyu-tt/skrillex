@@ -1,0 +1,65 @@
+{
+  "status": "PASS",
+  "commands": [
+    {
+      "name": "after",
+      "args": [
+        "/workspace/scratch/36b210e80f6e/pminub-20261218/build/x64-pminub"
+      ],
+      "exit": 0,
+      "seconds": 0.00883030891418457
+    },
+    {
+      "name": "default",
+      "args": [
+        "/workspace/scratch/36b210e80f6e/pminub-20261218/build/x64-pminub-default"
+      ],
+      "exit": 0,
+      "seconds": 0.0018625259399414062
+    },
+    {
+      "name": "native-build",
+      "args": [
+        "cc",
+        "-O2",
+        "-std=c11",
+        "-Wall",
+        "-Wextra",
+        "-Werror",
+        "-Wpedantic",
+        "-mno-red-zone",
+        "/workspace/scratch/36b210e80f6e/pminub-20261218/native_oracle.c",
+        "-o",
+        "/workspace/scratch/36b210e80f6e/pminub-20261218/native_oracle"
+      ],
+      "exit": 0,
+      "seconds": 0.10384750366210938
+    },
+    {
+      "name": "native",
+      "args": [
+        "/workspace/scratch/36b210e80f6e/pminub-20261218/native_oracle"
+      ],
+      "exit": 0,
+      "seconds": 0.004847049713134766
+    }
+  ],
+  "files": {
+    "/workspace/scratch/36b210e80f6e/pminub-20261218/build/x64-pminub": {
+      "bytes": 388032,
+      "sha256": "7d6868e161e082439841f6896f7830998eb76267ffd385c9427a602e53e9d7e7"
+    },
+    "/workspace/scratch/36b210e80f6e/pminub-20261218/build/x64-pminub-default": {
+      "bytes": 208240,
+      "sha256": "c4a42ba6d5bc04d0ddf0fee0fc1c11ed962902d1bd53a1b34238eedcc9be2469"
+    },
+    "/workspace/scratch/36b210e80f6e/pminub-20261218/native_oracle": {
+      "bytes": 16720,
+      "sha256": "8b8d95b9c92874a7b11cdcc4b49caa9a627b3097e6bee338a51d0a20f68e8503"
+    },
+    "/workspace/scratch/36b210e80f6e/pminub-20261218/native_oracle.c": {
+      "bytes": 3670,
+      "sha256": "b7c6e7a7809545125dcdae9ed110ed930b60447fcd18864f2bf66c587e621997"
+    }
+  }
+}

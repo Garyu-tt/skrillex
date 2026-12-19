@@ -1,0 +1,2 @@
+SSE2 integer reference PASS cases=1690 corpus=541f752ecdf2e3d6
+SSE2 integer native AMD64 PASS cases=1664

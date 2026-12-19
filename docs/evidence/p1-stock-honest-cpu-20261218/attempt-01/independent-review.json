@@ -1,0 +1,66 @@
+{
+  "schema": "honest-hosted-launch-independent-review-v1",
+  "scope": "exact locally extracted preflight; real files/hashes/flock; no VM or guest execution",
+  "scripts": {
+    "prepare_only_v2.py": "8e228a7d3535180970949c4fb3aa62092f613b7ac7645a22704ce3438aedf101",
+    "make_run_plan_v2.py": "176a2f77d686f9052f54bc264703d38cd10a4dcb67d6a1a1810459ee2e9c8b91",
+    "run_stock_capture_v2.py": "be13de7882964d365cf5955dab745a854aa6566804c78f1851bedfc2aebebdeb"
+  },
+  "block_sha256": "01bcb5c24fbe9ba6a80431e1e55e5a216190feceee3b6429277994a09441bb6b",
+  "cases": [
+    {
+      "case": "valid",
+      "passed": true,
+      "failure": null
+    },
+    {
+      "case": "bitflip-preserve-size-mtime",
+      "passed": true,
+      "failure": {
+        "exception": "AssertionError",
+        "errno": null,
+        "guard": "assert disk_before == plan['mutable_disk_identity']"
+      }
+    },
+    {
+      "case": "bitflip-digest-isolated",
+      "passed": true,
+      "failure": {
+        "exception": "AssertionError",
+        "errno": null,
+        "guard": "assert digest(disk) == initial_disk['sha256'] == plan['source_disk']['sha256']"
+      }
+    },
+    {
+      "case": "hardlink",
+      "passed": true,
+      "failure": {
+        "exception": "AssertionError",
+        "errno": null,
+        "guard": "assert stat.S_ISREG(disk_before['st_mode']) and disk_before['st_nlink'] == 1"
+      }
+    },
+    {
+      "case": "symlink",
+      "passed": true,
+      "failure": {
+        "exception": "OSError",
+        "errno": 40,
+        "guard": "disk_fd = os.open(disk, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)"
+      }
+    },
+    {
+      "case": "replaced-inode",
+      "passed": true,
+      "failure": {
+        "exception": "AssertionError",
+        "errno": null,
+        "guard": "assert disk_before == plan['mutable_disk_identity']"
+      }
+    }
+  ],
+  "passed": true,
+  "source_files_verified": 357,
+  "source_commit": "0d04fe6fe3e4d69ab48af848053f99de344b12d1",
+  "binary_sha256": "9d4d932d05628f80223b6d899ec57b930cfa451221db3deca654d7d479a9ba4d"
+}

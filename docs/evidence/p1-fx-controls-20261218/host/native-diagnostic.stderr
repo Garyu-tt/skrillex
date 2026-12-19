@@ -1,0 +1,2 @@
+selector difference cw=037a sw=b954 fcs=0000/1234 fds=0000/5678 input12full=a5a51234 input20full=a5a55678
+native_oracle: /workspace/scratch/36b210e80f6e/fx-controls-20261218/native_oracle.c:61: observe_restore: Assertion `get(out+12,2)==get(in+12,2) && get(out+20,2)==get(in+20,2)' failed.

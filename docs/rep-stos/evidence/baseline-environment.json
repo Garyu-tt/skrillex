@@ -1,0 +1,14 @@
+{
+  "base": "202587a4f64d4877f4130fce7e9eeb57e80f3e6d",
+  "host": "Linux-6.18.64-x86_64-with-glibc2.41",
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "command": "make build/x64-rep-benchmark && build/x64-rep-benchmark",
+  "mode": "SKR_X64_RUN_REFERENCE",
+  "working_set_bytes": 4096,
+  "bytes_per_guest_sample": 131072,
+  "samples": 3,
+  "semantics": "Only the final REP element retires; 1024 unfinished elements yield. Native numbers are an L1-sized repeated-buffer check, not DRAM throughput.",
+  "cpu": [
+    "model name\t: AMD EPYC 9V74 80-Core Processor"
+  ]
+}

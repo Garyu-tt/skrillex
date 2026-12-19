@@ -1,0 +1,34 @@
+{
+  "host_lsan": {
+    "name": "asan-ubsan-x64-x87-memory",
+    "exit": 1,
+    "reason": "LeakSanitizer cannot inspect ptraced environment; ASan/UBSan rerun explicitly detect_leaks=0 passed; original stdout/stderr retained"
+  },
+  "host_object_parity_harness": {
+    "reason": "First baseline compile used basename baseline-x64_run.c; ELF STT_FILE symbol differs from x64_run.c. Candidate and baseline rerun with identical input basenames are byte identical. Original compile logs retained; no production change."
+  },
+  "independent_gcc14": {
+    "reason": "O3 -Werror=clobbered rejected unqualified expected parameter across siglongjmp; fixed with volatile unsigned expected in bddad8c only, rerun PASS. Original error preserved in independent/o3-build.stderr."
+  },
+  "native_wsl_attempt_01": {
+    "exit": 1,
+    "stage": "native fault oracle before ARM",
+    "cause": "AMD memory-first/no-partial model incorrectly assumed universal; exact Intel profile established separately, production unchanged",
+    "retained": "arm-failed/"
+  },
+  "native_profile_followup": {
+    "commit": "03716e7b7da7cd1f09d86ee72dd53b25459febaf",
+    "production_changed": false,
+    "amd_cases": 188,
+    "intel_cases": 188,
+    "forced_guest_contract_on_intel": "FAIL retained, not an accepted alternate outcome"
+  },
+  "archive_compression": {
+    "local_python": "3.12.16",
+    "windows_python": "3.14.5",
+    "local_gzip_sha256": "360331c2d48991b807d65f906e89853b513daccac0098022a37b26eb20706572",
+    "windows_gzip_sha256": "ecec48dd0c85199a24fd2ff30bdc94f625c4632083d0fbb2def89801ca749a15",
+    "identical_uncompressed_tar_sha256": "b4a003ee6bf2c068a1aeb325d54a10825101fc50539927ec6f5140a2da4b5ac2",
+    "readback_verified_before_launch": true
+  }
+}

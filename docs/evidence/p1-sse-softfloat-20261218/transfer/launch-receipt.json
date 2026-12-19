@@ -1,0 +1,10 @@
+{
+  "content": [
+    {
+      "type": "text",
+      "text": "{\n  \"code\": 0,\n  \"stdout\": \"SSE_DRIVER_PID=\\n\",\n  \"stderr\": \"\"\n}"
+    }
+  ],
+  "structuredContent": null,
+  "isError": false
+}

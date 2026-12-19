@@ -1,0 +1,13 @@
+{
+  "schema": "x87-softfloat-transfer-v1",
+  "payload_sha256": "0d5c56e118b4394959dbb7b41672b8b5422072aaa597000287640b4f5a946c30",
+  "payload_bytes": 80049,
+  "base64_bytes": 106732,
+  "driver_sha256": "283fd6ba86705b32a42ee572524894acce01a7e2b4f8dfe056ae5994e779148e",
+  "source_freeze_sha256": "e7514c739d850e9edf778ce91b2aac941f51cbeb5506f021ccdbdb8bc62c8215",
+  "candidate_commit": "05d1562cb052a3b69899bf9264a35e9957112251",
+  "candidate_tree": "f0a2c6b472bae1d65d70511482a41974af159e9a",
+  "source_files": 90,
+  "windows_dir": "C:\\Users\\mIrbI\\Documents\\Exoboot-Skrillex-Continuation\\cab492c50379\\p0\\p1-x87-softfloat-foundation-20261218-v1",
+  "wsl_dir": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-x87-softfloat-foundation-20261218-v1"
+}

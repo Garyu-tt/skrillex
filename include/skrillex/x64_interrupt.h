@@ -139,6 +139,12 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_divide_error(const SkrMachine *mac
                                                            SkrX64InterruptState *state,
                                                            SkrX64InterruptResult *result);
 
+/* Deliver #GP(0), saving the faulting RIP and RF. CR2 is unaffected. */
+SkrX64InterruptStatus skr_x64_interrupt_enter_general_protection(
+    const SkrMachine *machine, const SkrX64MmuConfig *paging,
+    const SkrX64InterruptConfig *config, SkrX64InterruptState *state,
+    SkrX64InterruptResult *result);
+
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
 /* Deliver software breakpoint #BP with the following RIP and gate DPL check. */
 SkrX64InterruptStatus skr_x64_interrupt_enter_breakpoint(
@@ -146,14 +152,15 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_breakpoint(
     const SkrX64InterruptConfig *config, SkrX64InterruptState *state,
     SkrX64InterruptResult *result);
 
-/* Deliver synchronous #NM or x87 #MF, with no error code. */
+/* Deliver synchronous #NM/#MF without an error code, or x87 memory #SS/#GP
+ * with error code zero. All save the faulting RIP and RF. */
 SkrX64InterruptStatus skr_x64_interrupt_enter_x87_fault(
     const SkrMachine *machine, const SkrX64MmuConfig *paging,
     const SkrX64InterruptConfig *config, unsigned vector, SkrX64InterruptState *state,
     SkrX64InterruptResult *result);
 
-/* Deliver diagnostic SIMD #UD/#NM without an error code, or #GP with error
- * code zero. All three save the faulting RIP and RF. */
+/* Deliver diagnostic SIMD #UD/#NM/#XM without an error code, or #GP with error
+ * code zero. All save the faulting RIP and RF. */
 SkrX64InterruptStatus skr_x64_interrupt_enter_simd_fault(
     const SkrMachine *machine, const SkrX64MmuConfig *paging,
     const SkrX64InterruptConfig *config, unsigned vector, SkrX64InterruptState *state,

@@ -1,0 +1,22 @@
+[
+  {
+    "commit": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+    "delivery_sha256": "b63544bb9f007eeac8cace9ba17b9cd847d8f96f15f47b47c44a09c40a8806b8",
+    "iret_clear_sha256": "e9c21ec33770e006ca6194500fb34b2fc3790fedbf80cdb520e580a70f8dfde7"
+  },
+  {
+    "commit": "e0443718a45e66619fb86c4fc1d027e632b36043",
+    "delivery_sha256": "b63544bb9f007eeac8cace9ba17b9cd847d8f96f15f47b47c44a09c40a8806b8",
+    "iret_clear_sha256": "e9c21ec33770e006ca6194500fb34b2fc3790fedbf80cdb520e580a70f8dfde7"
+  },
+  {
+    "commit": "23217fd3ddec56cf58b12a68263635b5a029f91d",
+    "delivery_sha256": "b63544bb9f007eeac8cace9ba17b9cd847d8f96f15f47b47c44a09c40a8806b8",
+    "iret_clear_sha256": "e9c21ec33770e006ca6194500fb34b2fc3790fedbf80cdb520e580a70f8dfde7"
+  },
+  {
+    "commit": "759b8317eb3dcc845eb45fab706a96aee5e33773",
+    "delivery_sha256": "b63544bb9f007eeac8cace9ba17b9cd847d8f96f15f47b47c44a09c40a8806b8",
+    "iret_clear_sha256": "e9c21ec33770e006ca6194500fb34b2fc3790fedbf80cdb520e580a70f8dfde7"
+  }
+]

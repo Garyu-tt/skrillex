@@ -1,0 +1,180 @@
+{
+  "schema": "skrillex-s33-kernel-phase-comparison-v1",
+  "recorded_utc": "2026-12-18T21:37:20Z",
+  "scope": "Read-only analysis; no current runtime, physical, USB or serial operation",
+  "kernel": {
+    "path": "/srv/mirbi/memory/projects/p1-a6a743/stock-ubuntu-6.8.0-151/package-root/boot/vmlinuz-6.8.0-151-generic",
+    "bytes": 15128968,
+    "sha256": "fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be"
+  },
+  "elf": {
+    "path": "/srv/mirbi/memory/projects/p1-a6a743/stock-elf64-loader-01/vmlinux.original.elf",
+    "bytes": 66692624,
+    "sha256": "f883f62f6ac4bc06f4e295f74f16fccf10eece84c249aee772b4297a70ddf390",
+    "entry": "0x1000090",
+    "hash_rechecked_this_audit": true
+  },
+  "system_map": {
+    "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-graphics-audit-01/kernel-symbols-01/System.map-6.8.0-151-generic",
+    "bytes": 9161619,
+    "sha256": "7b739b3017a687a719ae89ad5d43974d97e5d99fedaf0ed85015faa66eb54b50",
+    "hash_rechecked_this_audit": true,
+    "binding_receipt": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-graphics-audit-01/kernel-symbols-01/binding.json",
+    "binding": "Prior original-rootfs kernel equals run input; installed linux-image vmlinuz and linux-modules System.map match package MD5 records."
+  },
+  "live_samples_from_root": [
+    {
+      "rip": "ffffffff821f1d9f",
+      "symbol": "insn_get_prefixes",
+      "offset": "0x3f",
+      "bytes": "4883ec10",
+      "instruction": "sub rsp,0x10",
+      "role": "Prologue"
+    },
+    {
+      "rip": "ffffffff821f1ff9",
+      "symbol": "insn_get_prefixes",
+      "offset": "0x299",
+      "bytes": "31c9",
+      "instruction": "xor ecx,ecx",
+      "role": "Success-return epilogue; preceding eax=0 and got-prefix flag=1"
+    },
+    {
+      "rip": "ffffffff8106a2fe",
+      "symbol": "__static_call_fixup",
+      "offset": "0x3e",
+      "bytes": "31d2",
+      "instruction": "xor edx,edx",
+      "role": "Return epilogue"
+    },
+    {
+      "rip": "ffffffff821f2c02",
+      "symbol": "insn_decode",
+      "offset": "0x62",
+      "bytes": "31d2",
+      "instruction": "xor edx,edx",
+      "role": "Return epilogue",
+      "observed_utc": "2026-12-18T21:34:58Z",
+      "retired": 248358901,
+      "elapsed_seconds": 398.45,
+      "native_blocks": 116387972,
+      "cache_hits": 65135963
+    }
+  ],
+  "disassembly_note": "Original ELF bytes, not a live memory dump; kernel may patch its text during alternatives. Only listed source-byte boundaries were decoded.",
+  "s32": {
+    "log_path": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-s32-stage-bbd0941-01/s32-final-verified-handoff-01/sample-32/runner.log",
+    "log_bytes": 915898,
+    "log_sha256_from_verified_archive": "6363c544cb9ef4871023e620287cb9c794593a1484b54da392cc89a5ff9bf396",
+    "runtime_stat_rows": 224,
+    "selected_samples": [
+      {
+        "elapsed-ns": 120902301516,
+        "retired": 120168355,
+        "calls": 14671,
+        "rip": "ffffffff810ba679",
+        "native-blocks": 55670704,
+        "cache-hits": 46519570,
+        "counter-overflow": 0,
+        "accounting-fault": 0
+      },
+      {
+        "elapsed-ns": 185661195138,
+        "retired": 160222129,
+        "calls": 19564,
+        "rip": "ffffffff81066972",
+        "native-blocks": 74120062,
+        "cache-hits": 57200455,
+        "counter-overflow": 0,
+        "accounting-fault": 0
+      },
+      {
+        "elapsed-ns": 230395780120,
+        "retired": 176245681,
+        "calls": 21520,
+        "rip": "ffffffff81066d26",
+        "native-blocks": 81876911,
+        "cache-hits": 58312540,
+        "counter-overflow": 0,
+        "accounting-fault": 0
+      },
+      {
+        "elapsed-ns": 286799570151,
+        "retired": 196275121,
+        "calls": 23965,
+        "rip": "ffffffff821f2bca",
+        "native-blocks": 91457663,
+        "cache-hits": 59583054,
+        "counter-overflow": 0,
+        "accounting-fault": 0
+      },
+      {
+        "elapsed-ns": 354432918042,
+        "retired": 220310449,
+        "calls": 26899,
+        "rip": "ffffffff821f25d9",
+        "native-blocks": 102986167,
+        "cache-hits": 61113377,
+        "counter-overflow": 0,
+        "accounting-fault": 0
+      },
+      {
+        "elapsed-ns": 433932190876,
+        "retired": 248351665,
+        "calls": 30322,
+        "rip": "ffffffff821f00a6",
+        "native-blocks": 116438294,
+        "cache-hits": 62899286,
+        "counter-overflow": 0,
+        "accounting-fault": 0
+      },
+      {
+        "elapsed-ns": 526578322247,
+        "retired": 280398769,
+        "calls": 34234,
+        "rip": "ffffffff821f2689",
+        "native-blocks": 132227504,
+        "cache-hits": 64962150,
+        "counter-overflow": 0,
+        "accounting-fault": 0
+      },
+      {
+        "elapsed-ns": 622204864138,
+        "retired": 320456378,
+        "calls": 39131,
+        "rip": "ffffffff812343da",
+        "native-blocks": 151714044,
+        "cache-hits": 71268363,
+        "counter-overflow": 0,
+        "accounting-fault": 0
+      },
+      {
+        "elapsed-ns": 684411364947,
+        "retired": 360515258,
+        "calls": 44021,
+        "rip": "ffffffff8123442f",
+        "native-blocks": 168361476,
+        "cache-hits": 80320009,
+        "counter-overflow": 0,
+        "accounting-fault": 0
+      }
+    ],
+    "serial_fxsave_guest_seconds": 13.580295,
+    "serial_next_message_guest_seconds": 27.931474,
+    "serial_next_message": "Freeing SMP alternatives memory:48K",
+    "serial_quiet_gap_guest_seconds": 14.351179000000002,
+    "phase_retired_per_second": 354265.77353985497,
+    "phase_hit_fraction": 0.1327130340819984,
+    "symbol_samples": {
+      "ffffffff81066972": "apply_retpolines+0xb2",
+      "ffffffff81066d26": "apply_returns+0x116",
+      "ffffffff821f25d9": "insn_get_sib+0x9",
+      "ffffffff821f00a6": "inat_get_opcode_attribute+0x6",
+      "ffffffff821f2689": "insn_get_displacement+0x9",
+      "ffffffff812343da": "kallsyms_expand_symbol.constprop.0+0x4a"
+    }
+  },
+  "elapsed_advantage_at_near_equal_retired_seconds": 35.482190876000004,
+  "conclusion": "Current observations fit the same large finite alternatives/return/static-call decoding pass seen in S32. No concrete spin/halt evidence. S33 is ahead at a near-equal retired count; this is not a controlled whole-workload speedup claim.",
+  "limits": "Sparse samples cannot prove every loop invariant. Aggregate block/hit counters do not identify compulsory misses, collisions or text revalidation separately. No optimization or active tracing performed."
+}

@@ -1,0 +1,2 @@
+SSE startup: physical S15-S26, Alpine and Ubuntu libc/loader blocks, XMM, controls and transactions PASS (USIR)
+SSE startup: physical S15-S26, Alpine and Ubuntu libc/loader blocks, XMM, controls and transactions PASS (native AArch64)

@@ -1,0 +1,26 @@
+[
+  {
+    "url": "https://raw.githubusercontent.com/bminor/glibc/glibc-2.39/sysdeps/x86/get-isa-level.h",
+    "file": "get-isa-level.h",
+    "bytes": 2689,
+    "sha256": "09d946a52d4368d04abb19c4764f472b63ccb6c585567b3acf6fd36d33061ffd"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/bminor/glibc/glibc-2.39/sysdeps/x86/dl-prop.h",
+    "file": "dl-prop.h",
+    "bytes": 7846,
+    "sha256": "c1c86a17e47adf274ba2d36348673dea533508c393feecaf57fc4fe5a86b1dfb"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/bminor/glibc/glibc-2.39/sysdeps/x86/cpu-features.c",
+    "file": "cpu-features.c",
+    "bytes": 36609,
+    "sha256": "81d5588378de96c949fb07651c5b146120abf0b6bc20dc8d4107af9cb992aac8"
+  },
+  {
+    "url": "https://raw.githubusercontent.com/bminor/glibc/glibc-2.39/sysdeps/x86/include/cpu-features.h",
+    "file": "include_cpu-features.h",
+    "bytes": 30292,
+    "sha256": "3029f1c6f22226af3859921fa911289dedcc2c072e1590f86146d94e64df08fe"
+  }
+]

@@ -1,0 +1,49 @@
+{
+  "schema": "fx-controls-independent-review-v1",
+  "source_inputs": {
+    "Makefile": "da2de8b79f14c3567c57148a878c4fe3604188ea3368f822b01a35a1c3f5bcdd",
+    "source/x64_lift.c": "deaf39e8cc9e19a8d39f5a76ffebd83e287758b7b8b972c42b75aac30b98f31b",
+    "source/x64_lift_internal.h": "12141b5bdb2c6eff5e6918609976131a42e29782571cdc6001cb5c46d1878441",
+    "source/x64_run.c": "313899e9bf73c0de2f67132616e04c309d77fd3014ede53c387fd995ea8413cf",
+    "tests/x64_fx_controls_regression.c": "d2835e8f712ce163a891283808bf73bf27a1d22a0745c43c4d1d8eedb4eb6def"
+  },
+  "commands": [
+    {
+      "name": "build",
+      "argv": [
+        "make",
+        "-j2",
+        "BUILD_DIR=/workspace/scratch/2c4a84bc3181/fx-independent-review-01/bin",
+        "CFLAGS=-O0 -g",
+        "/workspace/scratch/2c4a84bc3181/fx-independent-review-01/bin/x64-fx-controls",
+        "/workspace/scratch/2c4a84bc3181/fx-independent-review-01/bin/x64-fx-controls-default"
+      ],
+      "exit_code": 0,
+      "seconds": 2.0396526889999222,
+      "stdout_sha256": "9e095cfde0cbf2d737320a142bf3a5285b86b27d893deda16b3b2ce18d1e2b12",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "x64-fx-controls",
+      "argv": [
+        "/workspace/scratch/2c4a84bc3181/fx-independent-review-01/bin/x64-fx-controls"
+      ],
+      "exit_code": 0,
+      "seconds": 0.026037607000034768,
+      "stdout_sha256": "550142ef3b01997934f2553b49b616f98490e08e1ebfc06687ca56221c6199f6",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "name": "x64-fx-controls-default",
+      "argv": [
+        "/workspace/scratch/2c4a84bc3181/fx-independent-review-01/bin/x64-fx-controls-default"
+      ],
+      "exit_code": 0,
+      "seconds": 0.0058538650009722915,
+      "stdout_sha256": "302f27436298eb6ccd427ecaf42b5a685737b2da0bc531803b4a527302f1018d",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    }
+  ],
+  "source_unchanged": true,
+  "passed": true
+}

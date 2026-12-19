@@ -1,0 +1,62 @@
+{
+  "schema": "p1-stock-graphics-dependency-tail-v1",
+  "whole_guest_executed": false,
+  "mounts": [],
+  "image_writes": false,
+  "roots": [
+    "libOpenGL.so.0",
+    "libpam_misc.so.0"
+  ],
+  "main_result_sha256": "86c3f1e1f2028e8d125fddbfc25ae42f92f98634bd7463fec91582ba59c9c170",
+  "supplement_result_sha256": "f965b94432fbe9548a55bb3407086f47a4601a03a04f7edab4ea8ebc0490b722",
+  "source_before": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "source_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "objects": {
+    "/usr/lib/x86_64-linux-gnu/libOpenGL.so.0.0.0": {
+      "kind": "ELF64-LSB-x86-64",
+      "type": 3,
+      "needed": [
+        "libGLdispatch.so.0",
+        "libc.so.6"
+      ],
+      "rpath": null,
+      "runpath": null,
+      "soname": "libOpenGL.so.0",
+      "interpreter": null,
+      "selected_defined_exports": []
+    },
+    "/usr/lib/x86_64-linux-gnu/libpam_misc.so.0.82.1": {
+      "kind": "ELF64-LSB-x86-64",
+      "type": 3,
+      "needed": [
+        "libpam.so.0",
+        "libc.so.6"
+      ],
+      "rpath": null,
+      "runpath": null,
+      "soname": "libpam_misc.so.0",
+      "interpreter": null,
+      "selected_defined_exports": []
+    }
+  },
+  "unresolved_needed": [],
+  "passed": true,
+  "source_after": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "source_final_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "source_unchanged": true,
+  "elapsed_seconds": 38.644499053945765
+}

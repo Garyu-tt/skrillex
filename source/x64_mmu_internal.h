@@ -28,4 +28,12 @@ void skr_x64_mmu_apply_ad(const SkrX64MmuAdUpdates *updates);
 void skr_x64_mmu_overlay_ad(const SkrX64MmuAdUpdates *updates, const uint8_t *source,
                             uint8_t *copy, size_t size);
 
+/* A conservative RAM-alias certificate for a serialized operation. Includes
+ * every paging entry read, even when its A/D bits require no update. No side
+ * effects; zero also covers a failed walk or inaccessible table backing. */
+int skr_x64_mmu_tables_disjoint(const SkrMachine *machine,
+                                const SkrX64MmuConfig *config,
+                                uint64_t linear, SkrX64MmuAccess access,
+                                unsigned cpl, const uint8_t *ram, size_t size);
+
 #endif

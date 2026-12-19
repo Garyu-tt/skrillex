@@ -15,6 +15,7 @@ typedef struct ReplayBus {
     ReplayDevices *devices;
     const SkrX64RunResult *result;
     SkrLinuxReplayClock clock;
+    SkrLinuxReplayHostClock host_clock;
     uint64_t slice;
 } ReplayBus;
 
@@ -27,7 +28,12 @@ static SkrMachineStatus ports(void *opaque, uint16_t port, unsigned width,
     const uint64_t retired = bus->result->instructions;
     if (retired < bus->clock.elapsed || retired >= bus->slice)
         return SKR_MACHINE_DEVICE_FAULT;
-    skr_linux_replay_sync(&bus->clock, retired);
+    if (bus->host_clock.source) {
+        uint64_t sampled;
+        bus->clock.elapsed = retired;
+        if (!skr_linux_replay_host_tsc_read(&bus->host_clock, &sampled))
+            return SKR_MACHINE_DEVICE_FAULT;
+    } else skr_linux_replay_sync(&bus->clock, retired);
     SkrMachineStatus device = skr_x64_pic8259_port_io(&s->pic, port, width, write, value);
     if (device != SKR_MACHINE_UNMAPPED) return device;
     device = skr_x64_pit8254_port_io(&s->pit, port, width, write, value);
@@ -109,7 +115,8 @@ SkrX64MmuConfig replay_paging(int profile16) {
 int replay_execute(SkrMachine *machine, ReplayDevices *serial,
                    const ReplayConfig *config, ReplayExecution *out) {
     if (!machine || !serial || !config || !out || !config->budget ||
-        !config->max_calls || !serial->transmit) return 0;
+        !config->max_calls || !serial->transmit ||
+        (config->host_clock && (!config->host_clock->now_ns || !config->host_clock->wait_ns))) return 0;
     const int profile16 = config->profile16;
     const SkrX64InterruptSource interrupt_source = skr_x64_pic8259_source(&serial->pic);
     const SkrX64MmuConfig paging = replay_paging(profile16);
@@ -119,6 +126,9 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
     ReplayBus bus = {.devices = serial, .result = &result,
         .clock = {.pit = &serial->pit, .pic = &serial->pic,
                   .rtc = &serial->rtc, .uart = &serial->uart, .divided = profile16}};
+    bus.host_clock = (SkrLinuxReplayHostClock){.source = config->host_clock, .devices = &bus.clock};
+    const SkrX64TscClock tsc_clock = {.read = skr_linux_replay_host_tsc_read,
+        .write = skr_linux_replay_host_tsc_write, .context = &bus.host_clock};
     const SkrX64SystemConfig system = {
 #ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
         .canonical_pair = !!profile16,
@@ -126,7 +136,8 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
         .idt = {.cs = 16, .ss = 24, .gdtr_base = profile16 ? SKR_LINUX_DIRECT16_GDT : GDT,
                 .gdtr_limit = 31, .gdtr_loaded = 1},
         .lapic = &serial->lapic, .port_io = ports, .port_io_context = &bus,
-        .interrupt_source = &interrupt_source
+        .interrupt_source = &interrupt_source,
+        .tsc_clock = config->host_clock ? &tsc_clock : NULL
     };
     SkrX64SystemState state = {
         .registers = {[4] = profile16 ? SKR_LINUX_DIRECT16_STACK : STACK,
@@ -152,6 +163,7 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
     SkrLinuxReplayIdle idle = {0};
     unsigned transitions = 0;
     int accounting_fault = 0;
+    ReplayStatistics statistics = {0};
     for (; calls < max_calls && total < budget;) {
         const uint64_t old_rip = state.rip, old_count = state.registers[1];
         const uint64_t start = old_rip >> 63 ? UINT64_C(0xffff800000000000) : 0;
@@ -176,7 +188,12 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
         status = skr_x64_run_system(machine, &paging, &system, start,
                     (size_t)(UINT64_C(1) << 47), &state, (size_t)slice, config->mode, &result);
 #endif
-        if (!skr_linux_replay_commit_slice(&bus.clock, &total, budget, slice, &result)) {
+        if (config->statistics) replay_stats_accumulate(&statistics, &result);
+        const int accounted = config->host_clock ?
+            result.instructions >= bus.clock.elapsed && result.instructions <= slice &&
+                skr_linux_replay_account(&total, budget, result.instructions) :
+            skr_linux_replay_commit_slice(&bus.clock, &total, budget, slice, &result);
+        if (!accounted) {
             accounting_fault = 1;
             break;
         }
@@ -184,10 +201,23 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
                                           progress_interval)) {
             if (config->progress)
                 config->progress(config->context, total, calls, state.rip);
+            if (config->statistics) {
+                replay_stats_snapshot(&statistics, total, calls, state.rip, status, 0, 0);
+                config->statistics(config->statistics_context, &statistics);
+            }
             previous_progress = total;
         }
         if (status == SKR_X64_RUN_HALTED) {
             const int room = calls < max_calls && total < budget;
+            if (config->host_clock) {
+                if (!state.halted || state.interrupt_shadow ||
+                    !(state.rflags & SKR_X64_INTERRUPT_RFLAGS_IF)) break;
+                if (!room) { status = SKR_X64_RUN_BUDGET_EXHAUSTED; break; }
+                const int wake = skr_linux_replay_host_wait(&bus.host_clock, &state, &idle);
+                if (wake < 0) { status = SKR_X64_RUN_CLOCK_FAULT; break; }
+                if (wake) continue;
+                break;
+            }
             const int external_wait = config->service && state.halted &&
                 !state.interrupt_shadow && (state.rflags & SKR_X64_INTERRUPT_RFLAGS_IF);
             if (room && external_wait && !config->service(config->service_context, 1)) {
@@ -227,8 +257,15 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
     if (!skr_x64_fixed_session_end(&session)) ok = 0;
 #endif
+    if (config->statistics) {
+        replay_stats_snapshot(&statistics, total, calls, state.rip, status, 1,
+                              (unsigned)accounting_fault);
+        config->statistics(config->statistics_context, &statistics);
+    }
     *out = (ReplayExecution){.state = state, .result = result, .idle = idle,
         .status = status, .retired = total, .calls = calls,
-        .accounting_fault = accounting_fault};
+        .accounting_fault = accounting_fault, .statistics = statistics,
+        .clock_error = bus.host_clock.error, .host_clock_waits = bus.host_clock.waits,
+        .host_clock_wait_ns = bus.host_clock.wait_ns};
     return ok;
 }

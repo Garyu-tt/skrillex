@@ -1,0 +1,4 @@
+Pinned Bochs SoftFloat3e source: 42 byte-identical files PASS
+Pinned Bochs ext80 extension: 28 byte-identical files + 42 shared files PASS
+{"cpu_vendor":"AuthenticAMD","signature":"00a10f11"}
+{"arithmetic":366624,"compare":122208,"from_bits":253440,"to_bits":253440,"pc_rc_controls":12,"mask_combinations":64,"concurrent_calls":200000,"native_oracle":true,"corpus_sha256":"e18682f241b2e36c642366bdccbba9f3462fb6f43087c43f4ccdf31067db3b6b","status":"PASS"}

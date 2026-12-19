@@ -1,0 +1,7 @@
+docs/evidence/p1-x87-memory-values-20261218/research/native-load-probe.c: In function ‘one’:
+docs/evidence/p1-x87-memory-values-20261218/research/native-load-probe.c:21:5: warning: this ‘for’ clause does not guard... [-Wmisleading-indentation]
+   21 |     for(unsigned i=0;i<10;++i)printf("%02x",result.b[32+i]);printf(" fop=%04x\n",u16(result.b+6));
+      |     ^~~
+docs/evidence/p1-x87-memory-values-20261218/research/native-load-probe.c:21:61: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘for’
+   21 |     for(unsigned i=0;i<10;++i)printf("%02x",result.b[32+i]);printf(" fop=%04x\n",u16(result.b+6));
+      |                                                             ^~~~~~

@@ -1,0 +1,32 @@
+{
+  "status": "PASS",
+  "head": "2e8ac8a71db65d11322f678c3b2d0e849c480e74",
+  "tree": "fc41b175393253d3d6d74dc5c0ee7634b679e27d",
+  "commands": 21,
+  "cpuid_mmx_promoted": false,
+  "physical_execution": false,
+  "enum_profiles": [
+    {
+      "profile": "default",
+      "existing": 60,
+      "preserved": true,
+      "new": {}
+    },
+    {
+      "profile": "track",
+      "existing": 141,
+      "preserved": true,
+      "new": {
+        "SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE": 141
+      }
+    },
+    {
+      "profile": "track-sse",
+      "existing": 144,
+      "preserved": true,
+      "new": {
+        "SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE": 144
+      }
+    }
+  ]
+}

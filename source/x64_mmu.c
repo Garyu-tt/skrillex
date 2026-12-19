@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "x64_mmu_internal.h"
+#include <string.h>
 
 #define PAGE_PRESENT (UINT64_C(1) << 0)
 #define PAGE_WRITE   (UINT64_C(1) << 1)
@@ -87,10 +88,24 @@ static SkrMachineStatus read_table_entry(const SkrMachine *machine,
         machine, address, sizeof *entry, SKR_MACHINE_READ, &bytes);
     if (status != SKR_MACHINE_OK) return status;
 
-    uint64_t value = 0;
-    for (unsigned i = 0; i < sizeof *entry; ++i)
-        value |= (uint64_t)bytes[i] << (8 * i);
-    *entry = value;
+    /* Copy only the checked RAM span, without host alignment or aliasing
+     * assumptions. Fixed byte order lets the compiler fold this into a
+     * native load (and byte swap on a big-endian host), rather than a loop. */
+    uint8_t little_endian[sizeof *entry];
+#if defined(__GNUC__) || defined(__clang__)
+    /* Keep this fixed copy inline under the freestanding -fno-builtin profile. */
+    __builtin_memcpy(little_endian, bytes, sizeof little_endian);
+#else
+    memcpy(little_endian, bytes, sizeof little_endian);
+#endif
+    *entry = (uint64_t)little_endian[0] |
+             (uint64_t)little_endian[1] << 8 |
+             (uint64_t)little_endian[2] << 16 |
+             (uint64_t)little_endian[3] << 24 |
+             (uint64_t)little_endian[4] << 32 |
+             (uint64_t)little_endian[5] << 40 |
+             (uint64_t)little_endian[6] << 48 |
+             (uint64_t)little_endian[7] << 56;
     return SKR_MACHINE_OK;
 }
 
@@ -212,6 +227,26 @@ void skr_x64_mmu_apply_ad(const SkrX64MmuAdUpdates *updates) {
     /* A/D live in the first byte of every little-endian paging entry. */
     for (size_t i = 0; i < updates->count; ++i)
         *updates->entries[i].target |= updates->entries[i].mask;
+}
+
+int skr_x64_mmu_tables_disjoint(const SkrMachine *machine,
+                                const SkrX64MmuConfig *config,
+                                uint64_t linear, SkrX64MmuAccess access,
+                                unsigned cpl, const uint8_t *ram, size_t size) {
+    PageWalk walk = {0};
+    SkrX64MmuResult result;
+    if (!ram || !size || walk_pages(machine, config, linear, access, cpl,
+                                    &result, &walk) != SKR_X64_MMU_OK)
+        return 0;
+    for (unsigned i = 0; i < walk.count; ++i) {
+        const uint8_t *entry;
+        if (skr_machine_ram_span(machine, walk.entries[i].address, sizeof(uint64_t),
+                                  SKR_MACHINE_READ, &entry) != SKR_MACHINE_OK)
+            return 0;
+        const uintptr_t a = (uintptr_t)ram, b = (uintptr_t)entry;
+        if (a <= b ? b - a < size : a - b < sizeof(uint64_t)) return 0;
+    }
+    return 1;
 }
 
 void skr_x64_mmu_overlay_ad(const SkrX64MmuAdUpdates *updates, const uint8_t *source,

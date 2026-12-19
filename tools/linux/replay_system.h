@@ -2,6 +2,8 @@
 #ifndef SKR_LINUX_REPLAY_SYSTEM_H
 #define SKR_LINUX_REPLAY_SYSTEM_H
 #include "replay_clock.h"
+#include "replay_host_clock.h"
+#include "replay_stats.h"
 #include "skrillex/x64_pci_config.h"
 #include "skrillex/x64_uart16550.h"
 #include "skrillex/linux_direct16.h"
@@ -25,6 +27,9 @@ typedef struct ReplayExecution {
     SkrX64RunStatus status;
     uint64_t retired, calls;
     int accounting_fault;
+    ReplayStatistics statistics; /* Zero unless the optional callback is set. */
+    SkrLinuxReplayClockError clock_error;
+    uint64_t host_clock_waits, host_clock_wait_ns;
 } ReplayExecution;
 
 typedef struct ReplayConfig {
@@ -40,6 +45,12 @@ typedef struct ReplayConfig {
      * preserves deterministic replay behavior. No guest pointers are passed. */
     int (*service)(void *, int may_wait);
     void *service_context;
+    /* Optional aggregate observations at existing progress boundaries and once
+     * at the end. No timing measurements or per-block statistics callbacks. */
+    void (*statistics)(void *, const ReplayStatistics *);
+    void *statistics_context;
+    /* Explicit opt-in; NULL keeps deterministic time and HLT fast-forward. */
+    const SkrLinuxReplayHostTimeSource *host_clock;
 } ReplayConfig;
 
 int replay_devices_init(ReplayDevices *serial,

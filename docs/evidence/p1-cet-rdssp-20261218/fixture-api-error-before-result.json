@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "make",
+    "-j2",
+    "build/x64-cet-disabled",
+    "CFLAGS=-O2 -g"
+  ],
+  "exit_code": 2,
+  "seconds": 6.230529542999648
+}

@@ -1,0 +1,1 @@
+Before PMINUB: original28-byte ld.so block stops after MOVDQA; stale memory field reproduced (65 inputs) PASS

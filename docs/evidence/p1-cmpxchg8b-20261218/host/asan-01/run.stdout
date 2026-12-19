@@ -1,0 +1,2 @@
+AMD64 CMPXCHG8B reference: PASS (768 matrix, 140 split permission faults; PTE alias and zero MMIO callbacks)
+CMPXCHG8B prefix/definedness, CPL/WP, physical read permission, 4GiB operand boundary, NX split fetch and code alias: PASS

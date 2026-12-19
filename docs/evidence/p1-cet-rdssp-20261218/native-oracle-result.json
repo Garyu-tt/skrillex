@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "cc",
+    "-std=c17",
+    "-O2",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wpedantic",
+    "/workspace/scratch/36b210e80f6e/skrillex-cet-rdssp/docs/evidence/p1-cet-rdssp-20261218/native_rdssp_oracle.c",
+    "-o",
+    "/workspace/scratch/36b210e80f6e/skrillex-cet-rdssp/build/native-rdssp-oracle"
+  ],
+  "exit_code": 0,
+  "stdout": "",
+  "stderr": "",
+  "run_exit_code": 0,
+  "run_stdout": "{\"status\":\"PASS\",\"native_instruction_cases\":136,\"host_cpuid_7_ecx\":\"00405fc6\",\"host_cpuid_7_edx\":\"20000010\",\"cet_disabled_probe\":true,\"entire_r32_high_half_preserved\":true,\"rflags_preserved\":true,\"host_cet_configuration_changed\":false}\n",
+  "run_stderr": "",
+  "binary_sha256": "6922a3dd9bbc06170ba61de12fa950c4c2d709cfbef69d495f30851c147b8fe2"
+}

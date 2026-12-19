@@ -634,7 +634,8 @@ static void verify_noncanonical_bases(SkrX64RunMode mode) {
         state.registers[1] = indexes[index];
         SkrX64SystemState before = state;
         SkrX64RunResult result;
-        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_SYSCALL_FAULT);
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(result.interrupt_vector == 13 && state.cr2 == before.cr2);
         assert(result.syscall_status == SKR_X64_SYSCALL_INVALID_TARGET && !result.instructions);
         assert(state.rip == before.rip && state.rflags == before.rflags);
         assert(state.cs == KERNEL_CS && state.ss == KERNEL_SS);

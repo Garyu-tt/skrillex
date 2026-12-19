@@ -1,0 +1,90 @@
+{
+  "schema": 1,
+  "base": "759b8317eb3dcc845eb45fab706a96aee5e33773",
+  "machine": "x86_64",
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "sources": [
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/skrillex-final-fault-diagnostics/tools/linux/replay.c",
+      "bytes": 42497,
+      "sha256": "b1026451cef3546f45a7d3bed7e29b4248e14cf23f66d9891b2e69b2be320ed4"
+    },
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/skrillex-final-fault-diagnostics/tools/linux/replay_fault_report.h",
+      "bytes": 3933,
+      "sha256": "87e11152fea37bdbb253984ef5787bb59f8d015879c2de6dbbcbd12d0a22a3d7"
+    },
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/skrillex-final-fault-diagnostics/tools/linux/replay_code_fingerprint.h",
+      "bytes": 3086,
+      "sha256": "94a72b677bd59734e6292b3a0cdeb0ab20f600586ca1feabb06f9335df8aa412"
+    },
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/skrillex-final-fault-diagnostics/tests/linux_replay_fault_report.c",
+      "bytes": 6144,
+      "sha256": "b77dd669eb33610bf859181bee2ec5f37a083d99ce5131f38b0e648457a3a4e1"
+    },
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/skrillex-final-fault-diagnostics/tests/linux_replay_code_fingerprint.c",
+      "bytes": 9189,
+      "sha256": "f96a85a556def9ab83dd39f133b909b24ac674b2af5cd98c407d1c058ec4c92c"
+    },
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/skrillex-final-fault-diagnostics/tests/linux_replay_rng_seed_cli.py",
+      "bytes": 6820,
+      "sha256": "878e0872bf96f5e677c90f2cd35ff70feabc8c1b882f7fa7bd375b441537ae94"
+    }
+  ],
+  "logs": [
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/final-fault-validation/build-and-cli.log",
+      "bytes": 4922,
+      "sha256": "fc2bf83bcbe66b3ac41cdc27085895edde4e17a2fe0be1ccf89173b7a26d631a"
+    },
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/final-fault-validation/cli-final-fault-02.log",
+      "bytes": 103,
+      "sha256": "73639a8811130805f48dc7278ef43e08177e533967a36c0e45c88b0df2d0d99e"
+    },
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/final-fault-validation/full-profile-build.log",
+      "bytes": 957,
+      "sha256": "5558500bd323b61d21268733b718086cdcf3cbf94b23ea1ea9cbbd1c0272d915"
+    },
+    {
+      "path": "/workspace/scratch/2c4a84bc3181/final-fault-validation/full-profile-result.log",
+      "bytes": 180,
+      "sha256": "5fe9f6b414806f9286cbc1033e36c526a3b3b339f3bbdfe487736806fad357fa"
+    }
+  ],
+  "completed": [
+    "host diagnostic fault-report unit",
+    "host diagnostic executable-code unit",
+    "same two units with all five CPU macros",
+    "real CLI RNG/fault context in both RAM layouts"
+  ],
+  "not_run": [
+    "AArch64",
+    "physical Switch",
+    "stock OS boot"
+  ],
+  "five_cpu_macros": [
+    "SKR_DIAGNOSTIC_TRACK_OS_XMM",
+    "SKR_DIAGNOSTIC_X87_SOFTFLOAT",
+    "SKR_DIAGNOSTIC_SSE_SOFTFLOAT",
+    "SKR_DIAGNOSTIC_SSE_UNMASKED",
+    "SKR_DIAGNOSTIC_PROBE_AMD64_V1"
+  ],
+  "unit_markers": [
+    "Captured replay fault state, independent delivery record and status filtering: PASS",
+    "Code fingerprint: original ELF bytes, bounded executable window, no MMIO/A-D/state changes PASS"
+  ],
+  "cli_marker": "Opt-in, translated record, native source, redaction, bounded final-fault context and CLI refusal: PASS",
+  "limits": {
+    "code_bytes": 15,
+    "new_code_lines": 2,
+    "captured_state_lines": 6,
+    "per_step_output": false
+  },
+  "initial_test_correction": "1 GiB was not absent in both layouts; selected fixed64 TiB absent-PML4 address. First failed fixture output retained."
+}

@@ -1,0 +1,1 @@
+Native AMD64 operand boundary: 20 #GP/#PF and 20 exact-end reads PASS

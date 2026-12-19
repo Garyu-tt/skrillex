@@ -35,7 +35,8 @@ typedef enum SkrX64RunStatus {
     SKR_X64_RUN_PRIVILEGE_FAULT,
     SKR_X64_RUN_SYSCALL_FAULT,
     SKR_X64_RUN_DIVIDE_FAULT, /* Divide error recurred without retiring an instruction. */
-    SKR_X64_RUN_PORT_IO_FAULT
+    SKR_X64_RUN_PORT_IO_FAULT,
+    SKR_X64_RUN_CLOCK_FAULT /* External time provider failed; no guest exception. */
 } SkrX64RunStatus;
 
 typedef struct SkrX64RunResult {
@@ -150,6 +151,7 @@ typedef struct SkrX64SystemState {
     uint64_t cr2;
     uint64_t page_fault_return_rsp; /* Frame position after discarding the error code. */
     unsigned page_fault_active;
+    unsigned page_fault_no_progress; /* Host retry guard: no retirement since successful #PF entry. */
     uint64_t cr3;
     unsigned cr3_loaded; /* Zero seeds the register from the paging configuration. */
     uint64_t gdtr_base;
@@ -174,7 +176,9 @@ typedef struct SkrX64SystemState {
     uint64_t cr0_extra_flags; /* Active CR0 extra flags after mmu_controls_loaded. */
     SkrX64DebugState debug;
     SkrX64X87Environment x87;
-    uint64_t tsc; /* Deterministic virtual ticks: one per retired instruction, modulo 2^64. */
+    /* Default: one tick per retired instruction, modulo 2^64. With an external
+     * TSC provider this is the last successful provider sample instead. */
+    uint64_t tsc;
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     struct SkrX64DiagnosticFx {
         uint32_t ip_high, operand_high, mxcsr;
@@ -194,6 +198,19 @@ typedef void (*SkrX64RouteInterrupts)(void *context, SkrX64Lapic *lapic);
 typedef SkrMachineStatus (*SkrX64PortIo)(void *context, uint16_t port,
                                        unsigned width, unsigned write, uint32_t *value);
 
+/* Explicit opt-in clock. Both callbacks are required and serialized with CPU
+ * and device execution. Read may synchronize peripherals; write implements
+ * the guest IA32_TSC offset without changing peripheral elapsed time. Return
+ * zero on failure, leaving the requested value/offset uncommitted. The caller
+ * owns the provider across runner calls. No retired instructions are created.
+ * Reads occur at TSC accesses, call exit and at most 256 interrupt-poll loop
+ * boundaries apart. This is a work bound, not a host scheduling guarantee. */
+typedef struct SkrX64TscClock {
+    int (*read)(void *context, uint64_t *value);
+    int (*write)(void *context, uint64_t value);
+    void *context;
+} SkrX64TscClock;
+
 typedef struct SkrX64SystemConfig {
     SkrX64InterruptConfig idt; /* The runner supplies its own RFLAGS mask. */
     SkrX64Lapic *lapic;
@@ -204,6 +221,7 @@ typedef struct SkrX64SystemConfig {
     /* Optional sole delivery source. It may coexist with mapped LAPIC MMIO,
      * but overrides LAPIC polling and permits lapic to be NULL. */
     const SkrX64InterruptSource *interrupt_source;
+    const SkrX64TscClock *tsc_clock; /* NULL preserves deterministic time. */
 #ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
     /* Only for full 48-bit system spans. Allow execution in the other
      * canonical half under exactly the same fetch and paging checks. */

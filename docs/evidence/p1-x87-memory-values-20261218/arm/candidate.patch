@@ -1,0 +1,1243 @@
+diff --git a/Makefile b/Makefile
+index 1ace4b7..673c58f 100644
+--- a/Makefile
++++ b/Makefile
+@@ -26,7 +26,7 @@ SWITCH_LIBNX ?= $(DEVKITPRO)/libnx
+ SWITCH_FLAGS = -D__SWITCH__ -DSKR_ENABLE_TRANSLATION -march=armv8-a+crc+crypto \
+ 	-mtune=cortex-a57 -mtp=soft -fPIE -ffunction-sections -fdata-sections
+ 
+-HEADERS = $(wildcard include/skrillex/*.h) source/x64_mmu_internal.h source/x64_lift_internal.h
++HEADERS = $(wildcard include/skrillex/*.h) source/x64_mmu_internal.h source/x64_lift_internal.h source/x64_x87_values.h
+ CORE = source/usir.c source/x86_lift.c
+ OPTIMIZER = source/usir_opt.c
+ EMITTER = source/aarch64_emit.c
+@@ -118,6 +118,8 @@ HOST_TESTS += x64-cmpxchg8b
+ AARCH64_TESTS += x64-cmpxchg8b
+ HOST_TESTS += x64-fx-controls x64-fx-controls-default
+ AARCH64_TESTS += x64-fx-controls x64-fx-controls-default
++HOST_TESTS += x64-x87-memory x64-x87-memory-default x64-x87-memory-native-oracle
++AARCH64_TESTS += x64-x87-memory x64-x87-memory-default
+ VIRTIO_NET = source/virtio_net.c $(VIRTIO_MMIO)
+ REPLAY_NET = tools/linux/replay_net.c tools/linux/replay_net.h $(VIRTIO_NET)
+ REPLAY_GPU = tools/linux/replay_gpu.c tools/linux/replay_gpu.h tools/virgl/egl_device.c \
+@@ -754,6 +756,15 @@ $(BUILD_DIR)/x64-system-sse-move: tests/x64_system_sse_move_regression.c tests/f
+ $(BUILD_DIR)/x64-system-sse-move-default: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+ 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+ 
++$(BUILD_DIR)/x64-x87-memory: tests/x64_x87_memory_regression.c tests/x64_x87_memory_controls.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
++	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
++
++$(BUILD_DIR)/x64-x87-memory-default: tests/x64_x87_memory_regression.c tests/x64_x87_memory_controls.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
++	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
++
++$(BUILD_DIR)/x64-x87-memory-native-oracle: tests/x64_x87_memory_native_oracle.c | $(BUILD_DIR)
++	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $< $(LDFLAGS) -o "$@"
++
+ $(BUILD_DIR)/x64-system-mmx-transfer: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
+ 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+ 
+@@ -1174,6 +1185,12 @@ $(BUILD_DIR)/aarch64/x64-system-sse-move: tests/x64_system_sse_move_regression.c
+ $(BUILD_DIR)/aarch64/x64-system-sse-move-default: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+ 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+ 
++$(BUILD_DIR)/aarch64/x64-x87-memory: tests/x64_x87_memory_regression.c tests/x64_x87_memory_controls.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
++	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
++
++$(BUILD_DIR)/aarch64/x64-x87-memory-default: tests/x64_x87_memory_regression.c tests/x64_x87_memory_controls.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
++	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
++
+ $(BUILD_DIR)/aarch64/x64-system-mmx-transfer: tests/x64_system_mmx_transfer_regression.c tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+ 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+ 
+diff --git a/include/skrillex/x64_interrupt.h b/include/skrillex/x64_interrupt.h
+index dbe6335..1a44717 100644
+--- a/include/skrillex/x64_interrupt.h
++++ b/include/skrillex/x64_interrupt.h
+@@ -146,7 +146,8 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_breakpoint(
+     const SkrX64InterruptConfig *config, SkrX64InterruptState *state,
+     SkrX64InterruptResult *result);
+ 
+-/* Deliver synchronous #NM or x87 #MF, with no error code. */
++/* Deliver synchronous #NM/#MF without an error code, or x87 memory #SS/#GP
++ * with error code zero. All save the faulting RIP and RF. */
+ SkrX64InterruptStatus skr_x64_interrupt_enter_x87_fault(
+     const SkrMachine *machine, const SkrX64MmuConfig *paging,
+     const SkrX64InterruptConfig *config, unsigned vector, SkrX64InterruptState *state,
+diff --git a/source/x64_interrupt.c b/source/x64_interrupt.c
+index a93e3d8..eab2fe4 100644
+--- a/source/x64_interrupt.c
++++ b/source/x64_interrupt.c
+@@ -592,8 +592,11 @@ SkrX64InterruptStatus skr_x64_interrupt_enter_x87_fault(
+     const SkrMachine *machine, const SkrX64MmuConfig *paging,
+     const SkrX64InterruptConfig *config, unsigned vector, SkrX64InterruptState *state,
+     SkrX64InterruptResult *result) {
+-    if (vector != 7u && vector != 16u) return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
+-    return enter_interrupt(machine, paging, config, NULL, NULL, vector, ENTRY_FAULT, NULL, state, result);
++    if (vector != 7u && vector != 12u && vector != 13u && vector != 16u)
++        return SKR_X64_INTERRUPT_INVALID_ARGUMENT;
++    const uint32_t zero = 0;
++    return enter_interrupt(machine, paging, config, NULL, NULL, vector, ENTRY_FAULT,
++                           vector == 12u || vector == 13u ? &zero : NULL, state, result);
+ }
+ 
+ SkrX64InterruptStatus skr_x64_interrupt_enter_simd_fault(
+diff --git a/source/x64_lift.c b/source/x64_lift.c
+index 4a4294d..706e634 100644
+--- a/source/x64_lift.c
++++ b/source/x64_lift.c
+@@ -282,15 +282,29 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
+                 return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_FNSTSW_AX, .length = position};
+         }
+ #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
++        if (primary == 0xdb && (modrm >> 6) != 3u && !operand16 && !address32 &&
++            ((modrm & 0x38u) == 0x28u || (modrm & 0x38u) == 0x38u)) {
++            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
++                goto incomplete;
++            decoded.opcode = (modrm & 0x38u) == 0x28u ? SKR_X64_SYSTEM_FLD_REAL_MEMORY :
++                                                       SKR_X64_SYSTEM_FSTP_REAL_MEMORY;
++            decoded.width = 10;
++            decoded.source_segment = source_segment;
++            decoded.immediate = UINT64_C(0x300) | modrm;
++            decoded.length = position;
++            return decoded;
++        }
+         if ((primary == 0xd9 || primary == 0xdd) && (modrm >> 6) != 3u &&
+             ((modrm & 0x38u) == 0 || (modrm & 0x38u) == 0x10u || (modrm & 0x38u) == 0x18u) &&
+-            !operand16 && !address32 && source_segment == SKR_X64_ADDRESS_FLAT) {
++            !operand16 && !address32 &&
++            ((modrm & 0x38u) == 0 || source_segment == SKR_X64_ADDRESS_FLAT)) {
+             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+                 goto incomplete;
+             decoded.opcode = (modrm & 0x38u) == 0 ? SKR_X64_SYSTEM_FLD_REAL_MEMORY :
+                              (modrm & 0x38u) == 0x10u ? SKR_X64_SYSTEM_FST_REAL_MEMORY :
+                                                         SKR_X64_SYSTEM_FSTP_REAL_MEMORY;
+             decoded.width = primary == 0xd9 ? 4 : 8;
++            decoded.source_segment = source_segment;
+             decoded.immediate = ((primary & 7u) << 8) | modrm;
+             decoded.length = position;
+             return decoded;
+diff --git a/source/x64_run.c b/source/x64_run.c
+index e5a57bc..2861560 100644
+--- a/source/x64_run.c
++++ b/source/x64_run.c
+@@ -13,6 +13,7 @@
+ #include "x64_mmu_internal.h"
+ #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+ #include "skrillex/x87_fx64_image.h"
++#include "x64_x87_values.h"
+ #include <stdatomic.h>
+ #endif
+ 
+@@ -1155,6 +1156,14 @@ static int debug_move(SkrX64DebugState *debug, unsigned index, int write, uint64
+ }
+ 
+ #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
++static SkrX64SegmentRegister x87_memory_segment(const SkrX64SystemInstruction *instruction) {
++    if (instruction->source_segment == SKR_X64_ADDRESS_FS) return SKR_X64_SEG_FS;
++    if (instruction->source_segment == SKR_X64_ADDRESS_GS) return SKR_X64_SEG_GS;
++    const unsigned base = instruction->address.base_register;
++    /* R12/R13 share encoding fields with RSP/RBP, but default to DS. */
++    return base == 4u || base == 5u ? SKR_X64_SEG_SS : SKR_X64_SEG_DS;
++}
++
+ /* Normal addition with the x87 precision and rounding controls. */
+ static int x87_add_finite(uint8_t dst[10], const uint8_t src[10], uint16_t cw,
+                           uint16_t *status) {
+@@ -1875,102 +1884,132 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
+             cpu->fx.ip_high = cpu->fx.operand_high = 0;
+         } else if (opcode == SKR_X64_SYSTEM_FLD_REAL_MEMORY) {
+             SkrX64X87Environment *x87 = &cpu->x87;
++            if (x87->status & 0x80u)
++                return deliver_x87_fault(space, cpu, cache, result, 16u);
+             const unsigned top = (x87->status >> 11) & 7u;
+             const unsigned slot = (top + 7u) & 7u;
+-            if ((x87->status & 0x80u) || ((x87->tag >> (2u * slot)) & 3u) != 3u)
+-                return SKR_X64_RUN_UNSUPPORTED_GUEST;
+             const unsigned width = instruction->width;
+-            const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
++            const SkrX64SegmentRegister segment = x87_memory_segment(instruction);
++            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
++            if (segment == SKR_X64_SEG_FS) address += cpu->segment_bases.fs;
++            if (segment == SKR_X64_SEG_GS) address += cpu->segment_bases.gs;
+             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
+                                           .cpl = space->cpl};
+             DataStage stage = {0};
+             AccessFault fault = {0};
+             result->memory_address = address;
+             result->memory_width = (uint8_t)width;
++            if (!canonical_span(address, width))
++                return deliver_x87_fault(space, cpu, cache, result,
++                                         segment == SKR_X64_SEG_SS ? 12u : 13u);
+             if (!stage_data(&checked, address, width, DATA_READ, &stage, &fault))
+                 return report_access_fault(result, &fault, (uint8_t)width, SKR_X64_RUN_MEMORY_FAULT);
+             copy_staged_data(&stage, 1);
+-            uint64_t raw = 0;
+-            for (unsigned j = 0; j < width; ++j) raw |= (uint64_t)stage.bytes[j] << (j*8u);
+-            const unsigned frac_bits = width == 4 ? 23u : 52u;
+-            const unsigned max_exp = width == 4 ? 255u : 2047u;
+-            const unsigned exponent = (unsigned)(raw >> frac_bits) & max_exp;
+-            const uint64_t fraction = raw & ((UINT64_C(1) << frac_bits) - 1u);
+-            /* Subnormals and NaNs need guest exception behavior not yet modeled. */
+-            if ((!exponent && fraction) || (exponent == max_exp && fraction))
+-                return SKR_X64_RUN_UNSUPPORTED_GUEST;
+-            const unsigned sign = (unsigned)(raw >> (width*8u - 1u));
+-            uint64_t significand = 0;
+-            unsigned ext_exp = 0;
+-            unsigned tag = 1;
+-            if (exponent) {
+-                significand = (fraction | (UINT64_C(1) << frac_bits)) << (63u - frac_bits);
+-                if (exponent == max_exp) { ext_exp = 0x7fffu; tag = 2; }
+-                else { ext_exp = exponent + 16383u - (max_exp >> 1); tag = 0; }
++            /* Operand access precedes stack/value exceptions. A stack overflow
++             * suppresses denormal/SNaN classification of the fetched operand. */
++            const unsigned overflow = ((x87->tag >> (2u * slot)) & 3u) != 3u;
++            uint8_t payload[10];
++            unsigned raised;
++            if (overflow) {
++                skr_x87_indefinite(payload);
++                raised = 0x41u; /* IE | SF */
++            } else {
++                raised = skr_x87_expand_memory(payload, stage.bytes, width);
+             }
+-            ext_exp |= sign << 15;
+             skr_x64_mmu_apply_ad(&stage.updates);
+-            uint8_t *payload = x87->physical_registers[slot];
+-            for (unsigned j = 0; j < 8; ++j) payload[j] = (uint8_t)(significand >> (j*8u));
+-            payload[8] = (uint8_t)ext_exp;
+-            payload[9] = (uint8_t)(ext_exp >> 8);
+-            x87->tag = (uint16_t)((x87->tag & ~(3u << (2u * slot))) | (tag << (2u * slot)));
+-            x87->status = (uint16_t)((x87->status & ~0x3a00u) | (slot << 11));
++            x87->status = (uint16_t)((x87->status & ~0x0200u) | raised | (overflow ? 0x0200u : 0));
++            if (raised & ~x87->control & 0x3fu) x87->status |= 0x8080u;
++            /* Unmasked invalid suppresses the push; unmasked denormal still
++             * pushes the exact normalized value and leaves a pending #MF. */
++            if (!(raised & 1u) || (x87->control & 1u)) {
++                memcpy(x87->physical_registers[slot], payload, 10);
++                x87->tag = (uint16_t)((x87->tag & ~(3u << (2u * slot))) |
++                                     (skr_fx64_tag(payload) << (2u * slot)));
++                x87->status = (uint16_t)((x87->status & ~0x3800u) | (slot << 11));
++            }
+             x87->ip_offset = (uint32_t)arch.rip;
+             cpu->fx.ip_high = (uint32_t)(arch.rip >> 32);
+             x87->ip_selector_opcode = (uint32_t)(instruction->immediate << 16) | arch.cs;
+             x87->operand_offset = (uint32_t)address;
+             cpu->fx.operand_high = (uint32_t)(address >> 32);
+-            x87->operand_selector = cpu->data_selectors[SKR_X64_SEG_DS];
++            x87->operand_selector = segment == SKR_X64_SEG_SS ? arch.ss : cpu->data_selectors[segment];
+         } else if (opcode == SKR_X64_SYSTEM_FST_REAL_MEMORY || opcode == SKR_X64_SYSTEM_FSTP_REAL_MEMORY) {
+             SkrX64X87Environment *x87 = &cpu->x87;
+             const unsigned top = (x87->status >> 11) & 7u;
+-            if ((x87->status & 0x80u) || ((x87->tag >> (2u * top)) & 3u) == 3u)
+-                return SKR_X64_RUN_UNSUPPORTED_GUEST;
+             const unsigned width = instruction->width;
+-            const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
++            if (x87->status & 0x80u)
++                return width == 10 ? deliver_x87_fault(space, cpu, cache, result, 16u) :
++                                     SKR_X64_RUN_UNSUPPORTED_GUEST;
++            const unsigned empty = ((x87->tag >> (2u * top)) & 3u) == 3u;
++            if (width != 10 && empty) return SKR_X64_RUN_UNSUPPORTED_GUEST;
++            const SkrX64SegmentRegister segment = x87_memory_segment(instruction);
++            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
++            if (segment == SKR_X64_SEG_FS) address += cpu->segment_bases.fs;
++            if (segment == SKR_X64_SEG_GS) address += cpu->segment_bases.gs;
+             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
+                                           .cpl = space->cpl};
+             DataStage stage = {0};
+             AccessFault fault = {0};
+             result->memory_address = address;
+             result->memory_width = (uint8_t)width;
++            if (width == 10 && !canonical_span(address, width))
++                return deliver_x87_fault(space, cpu, cache, result,
++                                         segment == SKR_X64_SEG_SS ? 12u : 13u);
+             if (!stage_data(&checked, address, width, DATA_WRITE, &stage, &fault))
+                 return report_access_fault(result, &fault, (uint8_t)width, SKR_X64_RUN_MEMORY_FAULT);
+-            const uint8_t *payload = x87->physical_registers[top];
+-            uint64_t significand = 0;
+-            for (unsigned j = 0; j < 8; ++j) significand |= (uint64_t)payload[j] << (8u*j);
+-            const unsigned se = (unsigned)payload[8] | (unsigned)payload[9] << 8;
+-            const unsigned ext_exp = se & 0x7fffu;
+-            const unsigned frac_bits = width == 4 ? 23u : 52u;
+-            const unsigned exp_max = width == 4 ? 255u : 2047u;
+-            uint64_t raw = (uint64_t)(se >> 15) << (width*8u - 1u);
+-            if (ext_exp == 0x7fffu && significand == UINT64_C(0x8000000000000000)) {
+-                raw |= (uint64_t)exp_max << frac_bits;
+-            } else if (ext_exp || significand) {
+-                /* Exact normal stores only: no synthesis of rounding or exceptions. */
+-                const int e = (int)ext_exp - 16383 + (int)(exp_max >> 1);
+-                const unsigned shift = 63u - frac_bits;
+-                if (!ext_exp || ext_exp == 0x7fffu || !(significand >> 63) ||
+-                    e <= 0 || e >= (int)exp_max || (significand & ((UINT64_C(1) << shift) - 1u)))
+-                    return SKR_X64_RUN_UNSUPPORTED_GUEST;
+-                raw |= (uint64_t)(unsigned)e << frac_bits;
+-                raw |= (significand >> shift) & ((UINT64_C(1) << frac_bits) - 1u);
+-            }
+-            for (unsigned j = 0; j < width; ++j) stage.bytes[j] = (uint8_t)(raw >> (8u*j));
+-            write_staged_data(&stage);
+-            invalidate_all_blocks(cache, result);
+-            x87->status &= (uint16_t)~0x0200u;
+-            if (opcode == SKR_X64_SYSTEM_FSTP_REAL_MEMORY) {
+-                x87->tag |= (uint16_t)(3u << (top*2u));
+-                x87->status = (uint16_t)((x87->status & ~0x3800u) | (((top + 1u) & 7u) << 11));
++            if (width == 10) {
++                /* An unmasked empty-stack store changes exception metadata,
++                 * but neither memory nor TOP/tag/payload. A masked underflow
++                 * stores indefinite and pops; all nonempty payloads copy raw. */
++                x87->status &= (uint16_t)~0x0200u;
++                if (empty) x87->status |= 0x41u;
++                if (empty && !(x87->control & 1u)) {
++                    x87->status |= 0x8080u;
++                } else {
++                    if (empty) skr_x87_indefinite(stage.bytes);
++                    else memcpy(stage.bytes, x87->physical_registers[top], 10);
++                    write_staged_data(&stage);
++                    invalidate_all_blocks(cache, result);
++                    x87->tag |= (uint16_t)(3u << (2u * top));
++                    x87->status = (uint16_t)((x87->status & ~0x3800u) | (((top + 1u) & 7u) << 11));
++                }
++            } else {
++                const uint8_t *payload = x87->physical_registers[top];
++                uint64_t significand = 0;
++                for (unsigned j = 0; j < 8; ++j) significand |= (uint64_t)payload[j] << (8u*j);
++                const unsigned se = (unsigned)payload[8] | (unsigned)payload[9] << 8;
++                const unsigned ext_exp = se & 0x7fffu;
++                const unsigned frac_bits = width == 4 ? 23u : 52u;
++                const unsigned exp_max = width == 4 ? 255u : 2047u;
++                uint64_t raw = (uint64_t)(se >> 15) << (width*8u - 1u);
++                if (ext_exp == 0x7fffu && significand == UINT64_C(0x8000000000000000)) {
++                    raw |= (uint64_t)exp_max << frac_bits;
++                } else if (ext_exp || significand) {
++                    /* Exact normal stores only: no synthesis of rounding or exceptions. */
++                    const int e = (int)ext_exp - 16383 + (int)(exp_max >> 1);
++                    const unsigned shift = 63u - frac_bits;
++                    if (!ext_exp || ext_exp == 0x7fffu || !(significand >> 63) ||
++                        e <= 0 || e >= (int)exp_max || (significand & ((UINT64_C(1) << shift) - 1u)))
++                        return SKR_X64_RUN_UNSUPPORTED_GUEST;
++                    raw |= (uint64_t)(unsigned)e << frac_bits;
++                    raw |= (significand >> shift) & ((UINT64_C(1) << frac_bits) - 1u);
++                }
++                for (unsigned j = 0; j < width; ++j) stage.bytes[j] = (uint8_t)(raw >> (8u*j));
++                write_staged_data(&stage);
++                invalidate_all_blocks(cache, result);
++                x87->status &= (uint16_t)~0x0200u;
++                if (opcode == SKR_X64_SYSTEM_FSTP_REAL_MEMORY) {
++                    x87->tag |= (uint16_t)(3u << (top*2u));
++                    x87->status = (uint16_t)((x87->status & ~0x3800u) | (((top + 1u) & 7u) << 11));
++                }
+             }
+             x87->ip_offset = (uint32_t)arch.rip;
+             cpu->fx.ip_high = (uint32_t)(arch.rip >> 32);
+             x87->ip_selector_opcode = (uint32_t)(instruction->immediate << 16) | arch.cs;
+             x87->operand_offset = (uint32_t)address;
+             cpu->fx.operand_high = (uint32_t)(address >> 32);
+-            x87->operand_selector = cpu->data_selectors[SKR_X64_SEG_DS];
++            x87->operand_selector = width == 10 && segment == SKR_X64_SEG_SS ? arch.ss :
++                                   cpu->data_selectors[width == 10 ? segment : SKR_X64_SEG_DS];
+         } else if (opcode == SKR_X64_SYSTEM_FST_REGISTER || opcode == SKR_X64_SYSTEM_FSTP_REGISTER) {
+             SkrX64X87Environment *x87 = &cpu->x87;
+             const unsigned top = (x87->status >> 11) & 7u;
+diff --git a/source/x64_x87_values.h b/source/x64_x87_values.h
+new file mode 100644
+index 0000000..b9cf819
+--- /dev/null
++++ b/source/x64_x87_values.h
+@@ -0,0 +1,58 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#ifndef SKR_X64_X87_VALUES_H
++#define SKR_X64_X87_VALUES_H
++#include <stdint.h>
++#include <string.h>
++
++/* Exact memory-load conversion. All binary32/binary64 values fit the
++ * extended exponent/precision; PC and RC do not round these loads. The
++ * caller owns stack faults, masks, pending exceptions and state commit. */
++static inline unsigned skr_x87_expand_memory(uint8_t out[10], const uint8_t *in,
++                                              unsigned width) {
++    if (width == 10) {
++        /* FLD m80fp is an opaque transfer, including SNaNs, denormals and
++         * unsupported encodings. It does not raise invalid/denormal. */
++        memcpy(out, in, 10);
++        return 0;
++    }
++    uint64_t raw = 0;
++    for (unsigned i = 0; i < width; ++i) raw |= (uint64_t)in[i] << (8u * i);
++    const unsigned fraction_bits = width == 4 ? 23u : 52u;
++    const unsigned maximum = width == 4 ? 255u : 2047u;
++    const unsigned exponent = (unsigned)(raw >> fraction_bits) & maximum;
++    const uint64_t fraction = raw & ((UINT64_C(1) << fraction_bits) - 1);
++    const unsigned sign = (unsigned)(raw >> (8u * width - 1));
++    uint64_t significand = 0;
++    unsigned extended_exponent = 0, exceptions = 0;
++    if (exponent == maximum) {
++        significand = (UINT64_C(1) << 63) | (fraction << (63u - fraction_bits));
++        extended_exponent = 0x7fff;
++        if (fraction) {
++            if (!(fraction & (UINT64_C(1) << (fraction_bits - 1)))) exceptions = 1u;
++            significand |= UINT64_C(1) << 62; /* Quiet a masked SNaN, preserving payload/sign. */
++        }
++    } else if (exponent) {
++        significand = (fraction | (UINT64_C(1) << fraction_bits)) << (63u - fraction_bits);
++        extended_exponent = exponent + 16383u - (maximum >> 1);
++    } else if (fraction) {
++        significand = fraction << (63u - fraction_bits);
++        extended_exponent = 16384u - (maximum >> 1);
++        while (!(significand >> 63)) {
++            significand <<= 1;
++            --extended_exponent;
++        }
++        exceptions = 2u;
++    }
++    extended_exponent |= sign << 15;
++    for (unsigned i = 0; i < 8; ++i) out[i] = (uint8_t)(significand >> (8u * i));
++    out[8] = (uint8_t)extended_exponent;
++    out[9] = (uint8_t)(extended_exponent >> 8);
++    return exceptions;
++}
++
++static inline void skr_x87_indefinite(uint8_t out[10]) {
++    memset(out, 0, 7);
++    out[7] = 0xc0;
++    out[8] = out[9] = 0xff;
++}
++#endif
+diff --git a/tests/x64_x87_memory_controls.h b/tests/x64_x87_memory_controls.h
+new file mode 100644
+index 0000000..6cb86c0
+--- /dev/null
++++ b/tests/x64_x87_memory_controls.h
+@@ -0,0 +1,345 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++/* Guest transaction tests share only the memory/value fixture with the corpus. */
++static const uint8_t *family_code(unsigned family) {
++    return family == 0 ? code32 : family == 1 ? code64 : family == 2 ? code80 : store80;
++}
++static unsigned family_width(unsigned family) { return family == 0 ? 4 : family == 1 ? 8 : 10; }
++static Raw80 special_value(unsigned family) {
++    Raw80 raw = {{0}};
++    if (family == 0) put64(raw.bytes, 0x7f800001);
++    else if (family == 1) put64(raw.bytes, UINT64_C(0x7ff0000000000001));
++    else { put64(raw.bytes, UINT64_C(0x0123456789abcdef)); raw.bytes[8] = 0x34; raw.bytes[9] = 0x92; }
++    return raw;
++}
++static void fp_unchanged(const SkrX64SystemState *s, const SkrX64SystemState *before) {
++    assert(!memcmp(&s->x87, &before->x87, sizeof s->x87));
++    assert(!memcmp(&s->fx, &before->fx, sizeof s->fx));
++}
++enum { X87_IDT_OFFSET = 0x500 };
++static SkrX64SystemConfig x87_config(Fixture *f) {
++    install_fault_gates(f);
++    const uint64_t handler = CODE_VA + HANDLER_OFFSET;
++    const unsigned vectors[] = {7,12,13,14,16};
++    for (unsigned i = 0; i < sizeof vectors / sizeof vectors[0]; ++i) {
++        const unsigned vector = vectors[i];
++        put64(f->meta + X87_IDT_OFFSET + vector * 16, (handler & 0xffff) | ((uint64_t)KERNEL_CS << 16) |
++              (UINT64_C(0x8e) << 40) | ((handler & UINT64_C(0xffff0000)) << 32));
++        put64(f->meta + X87_IDT_OFFSET + vector * 16 + 8, handler >> 32);
++    }
++    SkrX64SystemConfig c = config(f, 1);
++    c.idt.idtr_base = META_VA + X87_IDT_OFFSET;
++    c.idt.limit = 17 * 16 - 1;
++    return c;
++}
++static SkrX64RunStatus run_with_gates(Fixture *f, SkrX64SystemState *s, const uint8_t *code,
++                                      size_t size, size_t budget, SkrX64RunMode mode, SkrX64RunResult *r) {
++    const SkrX64SystemConfig c = x87_config(f);
++    memcpy(f->code + s->rip - CODE_VA, code, size);
++    return skr_x64_run_system(&f->machine, &f->paging, &c, CODE_VA, sizeof f->code, s, budget, mode, r);
++}
++static void check_frame(const Fixture *f, const SkrX64SystemState *s,
++                         const SkrX64SystemState *before, const SkrX64RunResult *r,
++                         unsigned vector, uint64_t fault_rip, uint64_t error, size_t retired) {
++    const unsigned has_code = vector == 12 || vector == 13 || vector == 14;
++    assert(r->exception_entries == 1 && r->interrupt_vector == vector && r->instructions == retired);
++    assert(s->cs == KERNEL_CS && s->rip == CODE_VA + HANDLER_OFFSET + 1 && s->halted);
++    const size_t at = PAGE - 16 - (5 + has_code) * 8;
++    if (has_code) assert(get64(f->stack + at) == error);
++    const size_t frame = at + has_code * 8;
++    assert(get64(f->stack + frame) == fault_rip && get64(f->stack + frame + 8) == USER_CS);
++    assert(get64(f->stack + frame + 16) == (before->rflags | SKR_X64_INTERRUPT_RFLAGS_RF));
++    assert(get64(f->stack + frame + 24) == before->registers[4] && get64(f->stack + frame + 32) == USER_SS);
++    assert(f->stack[at - 1] == 0x5a && f->stack[frame + 40] == 0x5a);
++    for (unsigned i = 0; i < 16; ++i) if (i != 4) assert(s->registers[i] == before->registers[i]);
++    assert(!r->mmio_accesses && !f->mmio_calls);
++}
++static void memory_faults(SkrX64RunMode mode) {
++    for (unsigned family = 0; family < 4; ++family)
++    for (unsigned split = 1; split < family_width(family); ++split)
++    for (unsigned full = 0; full < 2; ++full)
++    for (unsigned unmasked = 0; unmasked < 2; ++unmasked)
++    for (unsigned failure = 0; failure < 6; ++failure) {
++        if ((failure == 2 || failure == 5) && family != 3) continue;
++        Fixture f; init(&f);
++        const Raw80 raw = special_value(family);
++        SkrX64SystemState s = value_state(5, full, 0x37f ^ unmasked, &raw, family == 3);
++        s.registers[2] = DATA_VA + PAGE - split;
++        memcpy(f.data + PAGE - split, raw.bytes, 10);
++        s.cr2 = UINT64_C(0xbadc0ffee);
++        const SkrX64SystemState before = s;
++        uint8_t memory[sizeof f.data]; memcpy(memory, f.data, sizeof memory);
++        if (failure == 0) pte(&f, DATA_VA + PAGE, 0);
++        if (failure == 1) pte(&f, DATA_VA + PAGE, leaf(&f, DATA_VA + PAGE) & ~PTE_U);
++        if (failure == 2) pte(&f, DATA_VA + PAGE, leaf(&f, DATA_VA + PAGE) & ~PTE_W);
++        if (failure == 3) pte(&f, DATA_VA + PAGE, UINT64_C(0x670000000) | PTE_P | PTE_U | PTE_W);
++        if (failure == 4) pte(&f, DATA_VA + PAGE, MMIO_PA | PTE_P | PTE_U | PTE_W);
++        if (failure == 5) {
++            assert(skr_machine_map_ram(&f.machine, UINT64_C(0x670000000), f.data + PAGE, PAGE,
++                                       SKR_MACHINE_READ) == SKR_MACHINE_OK);
++            pte(&f, DATA_VA + PAGE, UINT64_C(0x670000000) | PTE_P | PTE_U | PTE_W);
++        }
++        SkrX64RunResult r;
++        const SkrX64RunStatus status = run_with_gates(&f, &s, family_code(family), 2, 1, mode, &r);
++        if (failure < 3) {
++            const unsigned error = SKR_X64_MMU_PF_USER | (family == 3 ? SKR_X64_MMU_PF_WRITE : 0) |
++                                   (failure ? SKR_X64_MMU_PF_PRESENT : 0);
++            assert(status == SKR_X64_RUN_HALTED);
++            check_frame(&f, &s, &before, &r, 14, before.rip, error, 1);
++            assert(s.cr2 == DATA_VA + PAGE && r.mmu.page_fault_error == error);
++        } else {
++            assert(status == SKR_X64_RUN_MEMORY_FAULT && !r.instructions && !r.exception_entries);
++            assert(s.rip == before.rip && s.cr2 == before.cr2);
++            unchanged(&s, &before);
++        }
++        fp_unchanged(&s, &before);
++        assert(!memcmp(f.data, memory, sizeof memory) && !r.mmio_accesses && !f.mmio_calls);
++        assert(!(leaf(&f, DATA_VA) & (PTE_A | PTE_D)) && !(leaf(&f, DATA_VA + PAGE) & (PTE_A | PTE_D)));
++        assert(r.memory_address == DATA_VA + PAGE && r.memory_width == family_width(family));
++        ++control_cases;
++    }
++}
++static void priority_faults(SkrX64RunMode mode) {
++    for (unsigned family = 0; family < 4; ++family)
++    for (unsigned bits = 1; bits < 8; ++bits)
++    for (unsigned bad_address = 0; bad_address < 2; ++bad_address) {
++        Fixture f; init(&f); const Raw80 raw = special_value(family);
++        SkrX64SystemState s = value_state(3, family != 3, 0x37e, &raw, family == 3);
++        if (bits & 1u) f.paging.cr0_extra_flags |= SKR_X64_CR0_EM;
++        if (bits & 2u) f.paging.cr0_extra_flags |= SKR_X64_CR0_TS;
++        if (bits & 4u) s.x87.status |= 0x8081;
++        f.paging.cr4 &= ~SKR_X64_CR4_OSFXSR;
++        s.registers[2] = bad_address ? UINT64_C(0x800000000000) : DATA_VA;
++        s.cr2 = UINT64_C(0xbadc0ffee);
++        pte(&f, DATA_VA, MMIO_PA | PTE_P | PTE_U | PTE_W);
++        const SkrX64SystemState before = s;
++        SkrX64RunResult r;
++        assert(run_with_gates(&f, &s, family_code(family), 2, 1, mode, &r) == SKR_X64_RUN_HALTED);
++        check_frame(&f, &s, &before, &r, bits & 3u ? 7 : 16, before.rip, 0, 1);
++        fp_unchanged(&s, &before);
++        assert(s.cr2 == before.cr2 && !(leaf(&f, DATA_VA) & (PTE_A | PTE_D)));
++        ++control_cases;
++    }
++}
++/* Independent instruction encoder for base, SIB, RIP and segment cases. */
++static size_t address_code(unsigned family, unsigned form, uint8_t out[16],
++                             uint64_t address, SkrX64SystemState *s) {
++    size_t n = 0;
++    const unsigned group = family >= 2 ? family == 2 ? 0x28 : 0x38 : 0;
++    if (form == 9 || form == 12 || form == 13) out[n++] = 0x64;
++    if (form == 10) out[n++] = 0x65;
++    if (form == 1) out[n++] = 0x4c; /* W and R do not change x87 width/group. */
++    if (form == 2) out[n++] = 0x49;
++    if (form == 5 || form == 6) out[n++] = 0x41;
++    if (form == 7) out[n++] = 0x4f;
++    if (form == 11) out[n++] = 0x42;
++    out[n++] = family_code(family)[0];
++    if (form == 3 || form == 5) {
++        out[n++] = (uint8_t)(group | 4); out[n++] = 0x24;
++        s->registers[form == 3 ? 4 : 12] = address;
++    } else if (form == 4 || form == 6 || form == 10) {
++        out[n++] = (uint8_t)(group | 0x45); out[n++] = 0xf9;
++        s->registers[form == 6 ? 13 : 5] = address + 7;
++        if (form == 10) { s->segment_bases.gs = 0x2000; s->registers[5] -= 0x2000; }
++    } else if (form == 7) {
++        out[n++] = (uint8_t)(group | 0x44); out[n++] = 0xac; out[n++] = 7;
++        s->registers[12] = address - 19; s->registers[13] = 3;
++    } else if (form == 8 || form == 11) {
++        out[n++] = (uint8_t)(group | (form == 8 ? 5 : 4));
++        if (form == 11) { out[n++] = 0x95; s->registers[10] = 3; }
++        const uint32_t displacement = (uint32_t)(address - (form == 8 ? s->rip + n + 4 : 12));
++        for (unsigned i = 0; i < 4; ++i) out[n++] = (uint8_t)(displacement >> (8u * i));
++    } else {
++        out[n++] = (uint8_t)(group | 2);
++        s->registers[form == 2 ? 10 : 2] = address;
++        if (form == 9 || form == 12 || form == 13) {
++            s->segment_bases.fs = form == 12 ? UINT64_C(0xfffffffffffff000) : form == 13 ? UINT64_C(0x7fff00000000) : 0x1000;
++            s->registers[2] -= s->segment_bases.fs;
++        }
++    }
++    return n;
++}
++static void addresses(SkrX64RunMode mode) {
++    for (unsigned family = 0; family < 4; ++family)
++    for (unsigned form = 0; form < 14; ++form) {
++        Fixture f; init(&f); const Raw80 raw = special_value(family);
++        SkrX64SystemState s = value_state(6, family == 3, 0x37f, &raw, family == 3);
++        s.ds = 0x43; s.fs = 0x53; s.gs = 0x63;
++        const uint64_t address = DATA_VA + 0x101 + (form == 13 ? UINT64_C(0x7fff00000000) : 0);
++        if (form == 13) {
++            for (unsigned level = 0; level < 3; ++level)
++                put64(f.tables + table_offset(level, address),
++                      (TABLE_PA + (level + 1) * PAGE) | PTE_P | PTE_U | PTE_W);
++            pte(&f, address, DATA_PA | PTE_P | PTE_U | PTE_W);
++        }
++        uint8_t code[16]; const size_t size = address_code(family, form, code, address, &s);
++        Raw80 memory = raw; if (family == 3) memset(&memory, 0xa5, sizeof memory);
++        memcpy(f.data + 0x101, memory.bytes, 10);
++        const SkrX64SystemState before = s; SkrX64RunResult r;
++        assert(run(&f, &s, code, size, 0, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED);
++        assert(r.instructions == 1 && s.rip == before.rip + size && !r.mmio_accesses && !f.mmio_calls);
++        assert(!memcmp(s.registers, before.registers, sizeof s.registers) && s.rflags == before.rflags);
++        assert(s.x87.operand_offset == (uint32_t)address && s.fx.operand_high == (uint32_t)(address >> 32));
++        const unsigned selector = form == 3 || form == 4 ? USER_SS : form == 10 ? before.gs :
++                                  form == 9 || form == 12 || form == 13 ? before.fs : before.ds;
++        assert(s.x87.operand_selector == selector);
++        const SkrX64SystemInstruction decoded = skr_x64_decode_system(code, size, before.rip);
++        assert(decoded.length == size && decoded.width == family_width(family));
++        assert(s.x87.ip_selector_opcode == (decoded.immediate << 16 | USER_CS));
++#if defined(__x86_64__)
++        native_compare(&before, &s, memory, f.data + 0x101, family_width(family), family == 3);
++#endif
++        ++control_cases;
++    }
++    for (unsigned family = 0; family < 4; ++family)
++    for (unsigned form = 0; form < 11; ++form) {
++        Fixture f; init(&f); const Raw80 raw = special_value(family);
++        SkrX64SystemState s = value_state(1, family != 3, 0x37e, &raw, family == 3);
++        s.cr2 = UINT64_C(0xbadc0ffee);
++        const uint64_t address = UINT64_C(0x800000000000) - (form == 0 ? 1 : 0);
++        if (form == 8) continue; /* RIP-relative disp32 cannot reach this boundary. */
++        uint8_t code[16]; const size_t size = address_code(family, form, code, address, &s);
++        const SkrX64SystemState before = s; SkrX64RunResult r;
++        assert(run_with_gates(&f, &s, code, size, 1, mode, &r) == SKR_X64_RUN_HALTED);
++        check_frame(&f, &s, &before, &r, form == 3 || form == 4 ? 12 : 13, before.rip, 0, 1);
++        fp_unchanged(&s, &before);
++        assert(s.cr2 == before.cr2 && !s.page_fault_active);
++        assert(!(leaf(&f, DATA_VA) & (PTE_A | PTE_D)) && !(leaf(&f, DATA_VA + PAGE) & (PTE_A | PTE_D)));
++        ++control_cases;
++    }
++}
++static void deferred_faults(SkrX64RunMode mode) {
++    for (unsigned kind = 0; kind < 6; ++kind)
++    for (unsigned next_wait = 0; next_wait < 2; ++next_wait) {
++        const unsigned family = kind < 2 ? kind : kind < 4 ? kind - 2 : kind == 4 ? 2 : 3;
++        Fixture f; init(&f); Raw80 raw = special_value(family);
++        if (kind == 2 || kind == 3) { memset(&raw, 0, sizeof raw); raw.bytes[0] = 1; }
++        SkrX64SystemState s = value_state(4, kind == 4, kind == 2 || kind == 3 ? 0x37d : 0x37e, &raw, family == 3);
++        s.registers[2] = DATA_VA + 0x101;
++        s.registers[1] = DATA_VA + PAGE;
++        pte(&f, DATA_VA + PAGE, MMIO_PA | PTE_P | PTE_U | PTE_W);
++        memcpy(f.data + 0x101, raw.bytes, 10);
++        const SkrX64SystemState before = s;
++        uint8_t code[4]; memcpy(code, family_code(family), 2);
++        code[2] = next_wait ? 0x9b : 0xdb; code[3] = 0x29;
++        SkrX64RunResult r;
++        assert(run_with_gates(&f, &s, code, next_wait ? 3 : 4, 3, mode, &r) == SKR_X64_RUN_HALTED);
++        check_frame(&f, &s, &before, &r, 16, before.rip + 2, 0, 2);
++        assert((s.x87.status & 0x8080u) == 0x8080u);
++        const unsigned expected_top = kind == 2 || kind == 3 ? 3 : 4;
++        assert(((s.x87.status >> 11) & 7u) == expected_top);
++        assert(s.x87.ip_offset == before.rip && s.x87.operand_offset == before.registers[2]);
++        assert(!(leaf(&f, DATA_VA + PAGE) & (PTE_A | PTE_D)));
++        if (kind != 2 && kind != 3) {
++            assert(s.x87.tag == before.x87.tag && !memcmp(s.x87.physical_registers,
++                   before.x87.physical_registers, sizeof s.x87.physical_registers));
++        }
++        ++control_cases;
++    }
++}
++static void decoder_boundaries(void) {
++    const uint8_t prefixes[] = {0x66,0x67,0xf0,0xf2,0xf3};
++    for (unsigned family = 0; family < 4; ++family) {
++        for (unsigned p = 0; p < sizeof prefixes; ++p) {
++            uint8_t code[3] = {prefixes[p], family_code(family)[0], family_code(family)[1]};
++            assert(skr_x64_decode_system(code, 3, 0).opcode == SKR_X64_SYSTEM_NONE);
++            ++control_cases;
++        }
++        SkrX64SystemState s = initial();
++        for (unsigned form = 0; form < 14; ++form) {
++            uint8_t code[16]; const size_t size = address_code(family, form, code, DATA_VA, &s);
++            for (size_t truncated = 0; truncated < size; ++truncated) {
++                const SkrX64SystemInstruction d = skr_x64_decode_system(code, truncated, 0);
++                assert(d.opcode == SKR_X64_SYSTEM_NONE);
++                ++control_cases;
++            }
++        }
++    }
++}
++static void aliases(SkrX64RunMode mode) {
++    /* A load from its own leaf PTE observes the transaction's pending A bit. */
++    for (unsigned operation = 0; operation < 4; ++operation) {
++        Fixture f; init(&f); const Raw80 raw = special_value(3);
++        SkrX64SystemState s = value_state(2, operation == 1, operation == 3 ? 0x37e : 0x37f, &raw, operation != 0);
++        const size_t slot = table_offset(3, DATA_VA);
++        pte(&f, DATA_VA, (TABLE_PA + 3 * PAGE) | PTE_P | PTE_U | PTE_W);
++        s.registers[2] = DATA_VA + slot % PAGE;
++        uint8_t expected[10]; memcpy(expected, f.tables + slot, 10);
++        if (operation == 0) expected[0] |= (uint8_t)PTE_A;
++        if (operation == 1) memcpy(expected, raw.bytes, 10);
++        if (operation == 2) { memset(expected, 0, 7); expected[7] = 0xc0; expected[8] = expected[9] = 0xff; }
++        const SkrX64SystemState before = s; SkrX64RunResult r;
++        assert(run(&f, &s, operation ? store80 : code80, 2, 0, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED);
++        assert(r.instructions == 1 && s.rip == before.rip + 2 && !r.mmio_accesses && !f.mmio_calls);
++        assert(!memcmp(f.tables + slot, expected, 10));
++        if (!operation) assert(!memcmp(s.x87.physical_registers[1], expected, 10));
++        if (operation == 3) {
++            assert((s.x87.status & 0x8081) == 0x8081 && s.x87.tag == before.x87.tag);
++            assert(((s.x87.status >> 11) & 7u) == 2);
++        }
++        ++control_cases;
++    }
++    /* Prime the old target translation, replace it through FSTP m80, and
++     * revisit it in the same run. The second MOV must use the new bytes. */
++    Fixture f; init(&f);
++    const uint64_t writable_code = UINT64_C(0x670000000);
++    assert(skr_machine_map_ram(&f.machine, writable_code, f.code, sizeof f.code,
++           SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
++    pte(&f, CODE_VA, writable_code | PTE_P | PTE_U | PTE_W);
++    const Raw80 replacement = {{0xb8,2,0,0,0,0xeb,0x39,0x90,0x90,0x90}};
++    SkrX64SystemState s = value_state(6, 1, 0x37f, &replacement, 1);
++    const size_t entry = WITNESS_PC - CODE_VA;
++    f.code[entry] = 0xeb; f.code[entry + 1] = 0x1e;
++    const uint8_t old[] = {0xb8,1,0,0,0,0xeb,9};
++    memcpy(f.code + entry + 0x20, old, sizeof old);
++    memcpy(f.code + entry + 0x30, store80, 2);
++    f.code[entry + 0x32] = 0xeb; f.code[entry + 0x33] = 0xec;
++    f.code[entry + 0x60] = 0x0f; f.code[entry + 0x61] = 0x0b;
++    s.registers[2] = WITNESS_PC + 0x20;
++    const SkrX64SystemConfig c = config(&f, 0); SkrX64RunResult r;
++    assert(skr_x64_run_system(&f.machine, &f.paging, &c, CODE_VA, sizeof f.code, &s, 32, mode, &r) == SKR_X64_RUN_UNSUPPORTED_GUEST);
++    assert(s.rip == WITNESS_PC + 0x60 && s.registers[0] == 2 && r.instructions == 7);
++    assert(r.invalidated_blocks && !memcmp(f.code + entry + 0x20, replacement.bytes, 10));
++    assert(((s.x87.status >> 11) & 7u) == 7 && (s.x87.tag & (3u << 12)) == (3u << 12));
++    ++control_cases;
++}
++static void instruction_fetch(SkrX64RunMode mode) {
++    for (unsigned family = 0; family < 4; ++family)
++    for (unsigned form = 0; form < 2; ++form)
++    for (unsigned split = 1; split < (form ? 5u : 2u); ++split)
++    for (unsigned nx = 0; nx < 2; ++nx)
++    for (unsigned pending = 0; pending < 3; ++pending) {
++        Fixture f; init(&f); const Raw80 raw = special_value(family);
++        SkrX64SystemState s = value_state(3, family == 3, 0x37f, &raw, family == 3);
++        s.rip = CODE_VA + PAGE - split;
++        if (pending == 1) f.paging.cr0_extra_flags |= SKR_X64_CR0_EM | SKR_X64_CR0_TS;
++        if (pending == 2) { s.x87.control &= (uint16_t)~1u; s.x87.status |= 0x8081; }
++        uint8_t code[16]; const size_t size = address_code(family, form ? 7 : 0, code, DATA_VA, &s);
++        pte(&f, CODE_VA + PAGE, nx ? leaf(&f, CODE_VA + PAGE) | PTE_NX : 0);
++        const SkrX64SystemState before = s; SkrX64RunResult r;
++        assert(run(&f, &s, code, size, 0, mode, &r) == SKR_X64_RUN_INTERRUPT_FAULT);
++        assert(!r.instructions && !r.exception_entries && s.rip == before.rip && s.cr2 == CODE_VA + PAGE);
++        assert(r.mmu.page_fault_error == (SKR_X64_MMU_PF_USER | SKR_X64_MMU_PF_INSTRUCTION |
++                                         (nx ? SKR_X64_MMU_PF_PRESENT : 0)));
++        unchanged(&s, &before); fp_unchanged(&s, &before);
++        assert(!(leaf(&f, CODE_VA) & PTE_A) && !(leaf(&f, DATA_VA) & (PTE_A | PTE_D)));
++        ++control_cases;
++    }
++    for (unsigned family = 0; family < 4; ++family) {
++        Fixture f; init(&f); const Raw80 raw = special_value(family);
++        SkrX64SystemState s = value_state(3, family == 3, 0x37f, &raw, family == 3);
++        s.registers[2] = DATA_VA + 1;
++        s.rflags |= UINT64_C(1) << 18;
++        f.paging.cr0_extra_flags |= SKR_X64_CR0_AM;
++        const SkrX64SystemState before = s; SkrX64RunResult r;
++        assert(run(&f, &s, family_code(family), 2, 0, mode, &r) == SKR_X64_RUN_INVALID_ARGUMENT);
++        assert(!r.instructions && s.rip == before.rip); unchanged(&s, &before);
++        ++control_cases;
++    }
++}
++static void controls(SkrX64RunMode mode) {
++    const unsigned long first = control_cases;
++    memory_faults(mode); priority_faults(mode); addresses(mode); deferred_faults(mode);
++    decoder_boundaries(); aliases(mode); instruction_fetch(mode);
++    printf("x87 memory transaction/control %s PASS cases=%lu\n",
++           mode == SKR_X64_RUN_NATIVE ? "native" : "reference", control_cases - first);
++}
+diff --git a/tests/x64_x87_memory_native_oracle.c b/tests/x64_x87_memory_native_oracle.c
+new file mode 100644
+index 0000000..7a2c2c3
+--- /dev/null
++++ b/tests/x64_x87_memory_native_oracle.c
+@@ -0,0 +1,283 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#define _GNU_SOURCE
++#include <assert.h>
++#include <stdint.h>
++#include <stdio.h>
++#include <string.h>
++#if defined(__x86_64__) && defined(__linux__)
++#include <cpuid.h>
++#include <setjmp.h>
++#include <signal.h>
++#include <sys/mman.h>
++#include <ucontext.h>
++#include <unistd.h>
++
++typedef struct { uint8_t bytes[10]; } Memory80;
++typedef struct { _Alignas(16) uint8_t bytes[512]; } FxImage;
++static sigjmp_buf recovery;
++static volatile sig_atomic_t caught, trap;
++static unsigned long fault_error;
++static FxImage interrupted;
++static unsigned cases, suppressed, partial_stores;
++static unsigned intel_memory_profile;
++
++/* These are two measured implementation profiles, not vendor-wide promises.
++ * The recorded AMD 00a10f11 CPU checks the full destination before a new stack
++ * exception and performs no partial FSTP store. Intel 000806c1 suppresses the
++ * access for an unmasked empty source and may write the first eight bytes before
++ * faulting on the last two. The guest deliberately uses the first contract.
++ * SDM Vol. 3A permits multiple accesses for x87 operands larger than a quadword;
++ * it does not require the partial write. Keep exact expectations for each native
++ * profile instead of accepting arbitrary outcomes. */
++
++static void fault_handler(int signal, siginfo_t *information, void *context) {
++    (void)information;
++    const ucontext_t *u = context;
++    caught = signal;
++    trap = (sig_atomic_t)u->uc_mcontext.gregs[REG_TRAPNO];
++    fault_error = (unsigned long)u->uc_mcontext.gregs[REG_ERR];
++    const uint8_t *fp = (const uint8_t *)u->uc_mcontext.fpregs;
++    for (unsigned i = 0; i < sizeof interrupted.bytes; ++i) interrupted.bytes[i] = fp[i];
++    siglongjmp(recovery, 1);
++}
++static void put(uint8_t *p, uint64_t value, unsigned size) {
++    for (unsigned i = 0; i < size; ++i) p[i] = (uint8_t)(value >> (8u * i));
++}
++static FxImage state(unsigned full, unsigned unmasked, unsigned pending) {
++    FxImage f = {{0}};
++    put(f.bytes, 0x37fu ^ unmasked, 2);
++    put(f.bytes + 2, 0x4700u | (pending ? 0x8081u : 0), 2);
++    f.bytes[4] = full ? 255 : 0;
++    put(f.bytes + 24, 0x1f80, 4);
++    for (unsigned i = 0; i < 8; ++i) {
++        put(f.bytes + 32 + 16 * i, UINT64_C(0x8000000000000000) + i, 8);
++        put(f.bytes + 40 + 16 * i, 0x3fff, 2);
++    }
++    return f;
++}
++static void unchanged(const FxImage *before) {
++    assert(!memcmp(interrupted.bytes, before->bytes, 5));
++    for (unsigned i = 0; i < 8; ++i)
++        assert(!memcmp(interrupted.bytes + 32 + 16 * i, before->bytes + 32 + 16 * i, 10));
++}
++static void empty_store(const FxImage *before, const FxImage *after) {
++    assert(!memcmp(after->bytes, before->bytes, 2));
++    const unsigned before_sw = before->bytes[2] | ((unsigned)before->bytes[3] << 8);
++    const unsigned after_sw = after->bytes[2] | ((unsigned)after->bytes[3] << 8);
++    /* C0/C2/C3 are undefined for FSTP. C1 is cleared; TOP/payloads do not move. */
++    assert((after_sw & 0xbaffu) == (((before_sw & ~0x200u) | 0x80c1u) & 0xbaffu));
++    assert(after->bytes[4] == before->bytes[4]);
++    for (unsigned i = 0; i < 8; ++i)
++        assert(!memcmp(after->bytes + 32 + 16 * i, before->bytes + 32 + 16 * i, 10));
++    ++suppressed;
++}
++static void memory_bytes(const uint8_t *base, size_t length, const uint8_t *destination,
++                         unsigned split, unsigned store, unsigned full,
++                         unsigned unmasked, unsigned pending) {
++    const unsigned prefix = intel_memory_profile && store && split >= 8 &&
++                            !pending && (full || !unmasked) ? 8u : 0u;
++    const FxImage input = state(full, unmasked, pending);
++    for (size_t i = 0; i < length; ++i) {
++        uint8_t expected = 0xa5;
++        if (prefix && base + i >= destination && base + i < destination + prefix) {
++            const size_t offset = (size_t)(base + i - destination);
++            expected = full ? input.bytes[32 + offset] : (offset == 7 ? 0xc0 : 0);
++        }
++        assert(base[i] == expected);
++    }
++    partial_stores += prefix != 0;
++}
++static void memory_fault(uint8_t *memory, unsigned width, unsigned store,
++                         unsigned full, unsigned unmasked, unsigned pending) {
++    FxImage saved, output;
++    const FxImage input = state(full, unmasked, pending);
++    __asm__ volatile("fxsave64 %0" : "=m"(saved) : : "memory");
++    caught = trap = 0; fault_error = 0;
++    if (!sigsetjmp(recovery, 1)) {
++#define EXECUTE(instruction) __asm__ volatile( \
++        "fxrstor64 %[input]; " instruction " %[memory]; fxsave64 %[output]; fxrstor64 %[saved]" \
++        : [memory]"+m"(*(Memory80 *)memory), [output]"=m"(output) \
++        : [input]"m"(input), [saved]"m"(saved) : "memory")
++        if (store) { EXECUTE("fstpt"); }
++        else if (width == 10) { EXECUTE("fldt"); }
++        else if (width == 8) { EXECUTE("fldl"); }
++        else { EXECUTE("flds"); }
++#undef EXECUTE
++    } else {
++        __asm__ volatile("fxrstor64 %0" : : "m"(saved) : "memory");
++    }
++    if (intel_memory_profile && store && !full && unmasked && !pending) {
++        assert(!caught && !trap && !fault_error);
++        empty_store(&input, &output);
++    } else {
++        if (!caught || trap != (pending ? 16 : 14))
++            fprintf(stderr, "memory width=%u store=%u full=%u unmasked=%u pending=%u signal=%d trap=%d error=%lu\n",
++                    width, store, full, unmasked, pending, caught, trap, fault_error);
++        assert(caught && trap == (pending ? 16 : 14));
++        if (!pending) assert((fault_error & 6u) == (store ? 6u : 4u));
++        unchanged(&input);
++    }
++    ++cases;
++}
++
++/* A fault is mandatory. The signal trampoline runs on an alternate stack,
++ * and siglongjmp restores all host callee-saved registers and RSP. */
++#define BASE_FUNCTION(name, reg, prefix) \
++    extern void name(uint64_t); \
++    __asm__(".text\n.global " #name "\n" #name ":\nmov %rdi,%" reg "\n" \
++            "fldt " prefix "(%" reg ")\nret\n")
++BASE_FUNCTION(x87_fault_rdx, "rdx", "");
++BASE_FUNCTION(x87_fault_rbp, "rbp", "");
++BASE_FUNCTION(x87_fault_rsp, "rsp", "");
++BASE_FUNCTION(x87_fault_r12, "r12", "");
++BASE_FUNCTION(x87_fault_r13, "r13", "");
++BASE_FUNCTION(x87_fault_fs_rbp, "rbp", "%fs:");
++#undef BASE_FUNCTION
++
++/* Unlike the load probes, an Intel empty-store probe may return. Preserve the
++ * original base register, including RSP, before returning to the C caller. */
++#define STORE_BASE(name, reg, prefix) \
++    extern void name(uint64_t); \
++    __asm__(".text\n.global " #name "\n" #name ":\nmov %" reg ",%r11\nmov %rdi,%" reg "\n" \
++            "fstpt " prefix "(%" reg ")\nmov %r11,%" reg "\nret\n")
++STORE_BASE(x87_store_rdx, "rdx", "");
++STORE_BASE(x87_store_rbp, "rbp", "");
++STORE_BASE(x87_store_rsp, "rsp", "");
++STORE_BASE(x87_store_r12, "r12", "");
++STORE_BASE(x87_store_r13, "r13", "");
++STORE_BASE(x87_store_fs_rbp, "rbp", "%fs:");
++#undef STORE_BASE
++
++static void store_noncanonical(void (*operation)(uint64_t), volatile unsigned expected,
++                               unsigned full, unsigned unmasked, unsigned pending) {
++    FxImage saved, output;
++    const FxImage input = state(full, unmasked, pending);
++    __asm__ volatile("fxsave64 %0" : "=m"(saved) : : "memory");
++    caught = trap = 0; fault_error = 0;
++    if (!sigsetjmp(recovery, 1)) {
++        __asm__ volatile("fxrstor64 %0" : : "m"(input) : "memory");
++        operation(UINT64_C(0x0100000000000000));
++        __asm__ volatile("fxsave64 %0; fxrstor64 %1" : "=m"(output) : "m"(saved) : "memory");
++    } else {
++        __asm__ volatile("fxrstor64 %0" : : "m"(saved) : "memory");
++    }
++    if (intel_memory_profile && !full && unmasked && !pending) {
++        assert(!caught && !trap && !fault_error);
++        empty_store(&input, &output);
++    } else {
++        assert(caught && (unsigned)trap == (pending ? 16u : expected) && !fault_error);
++        unchanged(&input);
++    }
++    ++cases;
++}
++
++static void noncanonical(void (*operation)(uint64_t), volatile unsigned expected, unsigned pending) {
++    FxImage saved;
++    const FxImage input = state(0, pending, pending);
++    __asm__ volatile("fxsave64 %0" : "=m"(saved) : : "memory");
++    caught = trap = 0; fault_error = 0;
++    if (!sigsetjmp(recovery, 1)) {
++        __asm__ volatile("fxrstor64 %0" : : "m"(input) : "memory");
++        operation(UINT64_C(0x0100000000000000)); /* Noncanonical with 48 or 57 VA bits. */
++        __asm__ volatile("fxrstor64 %0" : : "m"(saved) : "memory");
++    } else {
++        __asm__ volatile("fxrstor64 %0" : : "m"(saved) : "memory");
++    }
++    if (!caught || (unsigned)trap != (pending ? 16u : expected))
++        fprintf(stderr, "noncanonical expected=%u pending=%u signal=%d trap=%d error=%lu\n",
++                expected, pending, caught, trap, fault_error);
++    assert(caught && (unsigned)trap == (pending ? 16u : expected) && !fault_error);
++    unchanged(&input);
++    ++cases;
++}
++int main(int argc, char **argv) {
++    setvbuf(stdout, NULL, _IONBF, 0);
++    unsigned eax = 0, ebx = 0, ecx = 0, edx = 0;
++    assert(__get_cpuid(0, &eax, &ebx, &ecx, &edx));
++    char vendor[13];
++    memcpy(vendor, &ebx, 4); memcpy(vendor + 4, &edx, 4); memcpy(vendor + 8, &ecx, 4); vendor[12] = 0;
++    assert(__get_cpuid(1, &eax, &ebx, &ecx, &edx));
++    const unsigned signature = eax;
++    assert(__get_cpuid_count(7, 0, &eax, &ebx, &ecx, &edx));
++    printf("native x87 oracle vendor=%s signature=%08x cpuid7_ebx=%08x FDP_EXCPTN_ONLY=%u ZERO_FCS_FDS=%u\n",
++           vendor, signature, ebx, (ebx >> 6) & 1u, (ebx >> 13) & 1u);
++    if (argc == 2 && !strcmp(argv[1], "--guest-contract")) {
++        intel_memory_profile = 0;
++    } else if (argc == 1 && !strcmp(vendor, "GenuineIntel")) {
++        intel_memory_profile = 1;
++    } else if (argc != 1 || strcmp(vendor, "AuthenticAMD")) {
++        fputs("unsupported native fault profile; use --guest-contract to check the exact guest model\n", stderr);
++        return 2;
++    }
++    printf("native fault profile=%s; a profile result describes this CPU only\n",
++           intel_memory_profile ? "intel-empty-first-split-store" : "guest-memory-first-transactional");
++    const size_t page = (size_t)sysconf(_SC_PAGESIZE);
++    assert(page >= 4096);
++    uint8_t *memory = mmap(NULL, 2 * page, PROT_READ | PROT_WRITE,
++                           MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    assert(memory != MAP_FAILED);
++    void *signal_memory = mmap(NULL, 4 * (size_t)SIGSTKSZ, PROT_READ | PROT_WRITE,
++                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
++    assert(signal_memory != MAP_FAILED);
++    const stack_t alternate = {.ss_sp = signal_memory, .ss_size = 4 * (size_t)SIGSTKSZ};
++    assert(!sigaltstack(&alternate, NULL));
++    struct sigaction action = {0};
++    action.sa_sigaction = fault_handler; action.sa_flags = SA_SIGINFO | SA_ONSTACK;
++    sigemptyset(&action.sa_mask);
++    assert(!sigaction(SIGSEGV, &action, NULL) && !sigaction(SIGBUS, &action, NULL) &&
++           !sigaction(SIGFPE, &action, NULL));
++    const unsigned widths[] = {4, 8, 10, 10};
++    for (unsigned family = 0; family < 4; ++family)
++        for (unsigned split = 1; split < widths[family]; ++split)
++            for (unsigned full = 0; full < 2; ++full)
++                for (unsigned unmasked = 0; unmasked < 2; ++unmasked) {
++                    memset(memory, 0xa5, page);
++                    assert(!mprotect(memory + page, page, PROT_NONE));
++                    memory_fault(memory + page - split, widths[family], family == 3, full, unmasked, 0);
++                    memory_bytes(memory, page, memory + page - split, split,
++                                 family == 3, full, unmasked, 0);
++                }
++    /* A read-only second page is a distinct present write-protection fault. */
++    assert(!mprotect(memory + page, page, PROT_READ | PROT_WRITE));
++    memset(memory, 0xa5, 2 * page);
++    assert(!mprotect(memory + page, page, PROT_READ));
++    for (unsigned split = 1; split < 10; ++split)
++        for (unsigned full = 0; full < 2; ++full)
++            for (unsigned unmasked = 0; unmasked < 2; ++unmasked) {
++                memset(memory, 0xa5, page);
++                memory_fault(memory + page - split, 10, 1, full, unmasked, 0);
++                memory_bytes(memory, 2 * page, memory + page - split, split, 1, full, unmasked, 0);
++            }
++    assert(!mprotect(memory + page, page, PROT_NONE));
++    for (unsigned family = 0; family < 4; ++family) {
++        memset(memory, 0xa5, page);
++        memory_fault(memory + page - 1, widths[family], family == 3, 0, 1, 1);
++        memory_bytes(memory, page, memory + page - 1, 1, family == 3, 0, 1, 1);
++    }
++    void (*const operations[])(uint64_t) = {x87_fault_rdx, x87_fault_rbp, x87_fault_rsp,
++        x87_fault_r12, x87_fault_r13, x87_fault_fs_rbp};
++    const unsigned vectors[] = {13, 12, 12, 13, 13, 13};
++    for (unsigned i = 0; i < 6; ++i)
++        for (unsigned pending = 0; pending < 2; ++pending)
++            noncanonical(operations[i], vectors[i], pending);
++    void (*const stores[])(uint64_t) = {x87_store_rdx, x87_store_rbp, x87_store_rsp,
++        x87_store_r12, x87_store_r13, x87_store_fs_rbp};
++    for (unsigned i = 0; i < 6; ++i) {
++        store_noncanonical(stores[i], vectors[i], 0, 0, 0);
++        store_noncanonical(stores[i], vectors[i], 0, 1, 0);
++        store_noncanonical(stores[i], vectors[i], 1, 1, 0);
++        store_noncanonical(stores[i], vectors[i], 0, 1, 1);
++    }
++    assert(cases == 188 && suppressed == (intel_memory_profile ? 24u : 0u) &&
++           partial_stores == (intel_memory_profile ? 12u : 0u));
++    printf("native x87 fault profile PASS cases=%u suppressed=%u partial_stores=%u guest_contract=%s; pending #MF precedes operands; RSP/RBP=#SS, R12/R13=#GP\n",
++           cases, suppressed, partial_stores, intel_memory_profile ? "separate" : "matched");
++    assert(!munmap(memory, 2 * page));
++    const stack_t disabled = {.ss_flags = SS_DISABLE};
++    assert(!sigaltstack(&disabled, NULL));
++    assert(!munmap(signal_memory, 4 * (size_t)SIGSTKSZ));
++    return 0;
++}
++#else
++int main(void) { puts("native x87 fault oracle requires Linux AMD64"); return 0; }
++#endif
+diff --git a/tests/x64_x87_memory_regression.c b/tests/x64_x87_memory_regression.c
+new file mode 100644
+index 0000000..2354816
+--- /dev/null
++++ b/tests/x64_x87_memory_regression.c
+@@ -0,0 +1,196 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++#define main preserved_sse_fixture_main
++#include "x64_system_sse_move_regression.c"
++#undef main
++
++#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
++#include "skrillex/x87_fx64_image.h"
++#include "../source/linux_direct_sha256.h"
++
++typedef struct { uint8_t bytes[10]; } Raw80;
++static unsigned long guest_cases, oracle_cases, control_cases;
++static const uint8_t code32[] = {0xd9,0x02}, code64[] = {0xdd,0x02};
++static const uint8_t code80[] = {0xdb,0x2a}, store80[] = {0xdb,0x3a};
++
++static SkrX64SystemState value_state(unsigned top, unsigned full, unsigned cw,
++                                     const Raw80 *value, int store) {
++    SkrX64SystemState s = initial();
++    s.x87.control = (uint16_t)cw;
++    s.x87.status = (uint16_t)(0x4720u | (top << 11));
++    s.x87.tag = full ? 0 : 0xffff;
++    s.ds = 0x23;
++    for (unsigned i = 0; i < 8; ++i) {
++        put64(s.x87.physical_registers[i], UINT64_C(0x8000000000000000) + i);
++        s.x87.physical_registers[i][8] = 0xff;
++        s.x87.physical_registers[i][9] = 0x3f;
++    }
++    if (store) {
++        memcpy(s.x87.physical_registers[top], value->bytes, 10);
++        if (full) s.x87.tag |= (uint16_t)(skr_fx64_tag(value->bytes) << (2u * top));
++    }
++    return s;
++}
++
++#if defined(__x86_64__)
++typedef struct { _Alignas(16) uint8_t bytes[512]; } NativeFx;
++typedef struct { uint8_t bytes[28]; } NativeEnv;
++static void native_compare(const SkrX64SystemState *before, const SkrX64SystemState *after,
++                             Raw80 memory, const uint8_t *actual, unsigned width, int store) {
++    NativeFx saved, input = {{0}}, output;
++    NativeEnv environment;
++    put64(input.bytes, (uint64_t)before->x87.control | ((uint64_t)before->x87.status << 16));
++    put64(input.bytes + 24, before->fx.mxcsr);
++    const unsigned top = (before->x87.status >> 11) & 7u;
++    for (unsigned i = 0; i < 8; ++i) {
++        if (((before->x87.tag >> (2u * i)) & 3u) != 3u) input.bytes[4] |= (uint8_t)(1u << i);
++        memcpy(input.bytes + 32 + 16 * i, before->x87.physical_registers[(top + i) & 7u], 10);
++    }
++    memcpy(input.bytes + 160, before->fx.xmm, sizeof before->fx.xmm);
++#define HARDWARE(instruction) __asm__ volatile( \
++    "fxsave64 %[saved]; fxrstor64 %[input]; " instruction " %[memory]; " \
++    "fxsave64 %[output]; fnstenv %[environment]; fxrstor64 %[saved]" \
++    : [saved]"=m"(saved), [output]"=m"(output), [environment]"=m"(environment), [memory]"+m"(memory) \
++    : [input]"m"(input) : "memory")
++    if (store) { HARDWARE("fstpt"); }
++    else if (width == 10) { HARDWARE("fldt"); }
++    else if (width == 8) { HARDWARE("fldl"); }
++    else { HARDWARE("flds"); }
++#undef HARDWARE
++    const unsigned status = (unsigned)skr_x87_legacy_read_le(output.bytes + 2, 2);
++    const unsigned tag = (unsigned)skr_x87_legacy_read_le(environment.bytes + 8, 2);
++    if (((status ^ after->x87.status) & 0xbaffu) || tag != after->x87.tag) {
++        fprintf(stderr, "native mismatch width=%u store=%d cw=%04x before-sw=%04x before-tag=%04x: hardware sw=%04x tag=%04x guest sw=%04x tag=%04x\n",
++                width, store, before->x87.control, before->x87.status, before->x87.tag,
++                status, tag, after->x87.status, after->x87.tag);
++        assert(0);
++    }
++    const unsigned next_top = (status >> 11) & 7u;
++    for (unsigned i = 0; i < 8; ++i)
++        assert(!memcmp(output.bytes + 32 + 16 * i,
++                       after->x87.physical_registers[(next_top + i) & 7u], 10));
++    assert(!memcmp(memory.bytes, actual, 10));
++    assert(!memcmp(output.bytes + 160, before->fx.xmm, sizeof before->fx.xmm));
++    assert(skr_x87_legacy_read_le(output.bytes + 24, 4) == before->fx.mxcsr);
++    ++oracle_cases;
++}
++#endif
++
++static void hash_u16(Sha256 *hash, unsigned value) {
++    uint8_t bytes[2] = {(uint8_t)value, (uint8_t)(value >> 8)};
++    sha256_update(hash, bytes, 2);
++}
++
++static void value_case(Sha256 *hash, const Raw80 *value, unsigned width, int store,
++                         unsigned top, unsigned full, unsigned cw, SkrX64RunMode mode) {
++    Fixture f; init(&f);
++    f.paging.cr4 &= ~SKR_X64_CR4_OSFXSR;
++    SkrX64SystemState s = value_state(top, full, cw, value, store);
++    s.registers[2] = DATA_VA + PAGE - 5;
++    Raw80 memory;
++    if (store) memset(&memory, 0xa5, sizeof memory); else memory = *value;
++    memcpy(f.data + PAGE - 5, memory.bytes, 10);
++    const SkrX64SystemState before = s;
++    const uint8_t *code = store ? store80 : width == 10 ? code80 : width == 8 ? code64 : code32;
++    SkrX64RunResult r;
++    assert(run(&f, &s, code, 2, 0, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED);
++    assert(r.instructions == 1 && s.rip == before.rip + 2);
++    assert(!memcmp(s.registers, before.registers, sizeof s.registers));
++    assert(s.rflags == before.rflags && s.defined_flags == before.defined_flags);
++    assert(s.x87.control == before.x87.control && s.x87.initialized == 1);
++    assert(s.fx.mxcsr == before.fx.mxcsr && !memcmp(s.fx.xmm, before.fx.xmm, sizeof s.fx.xmm));
++    assert(s.x87.ip_offset == before.rip && s.fx.ip_high == 0);
++    assert(s.x87.ip_selector_opcode == (((uint32_t)(code[0] & 7u) << 24) |
++                                       ((uint32_t)code[1] << 16) | USER_CS));
++    assert(s.x87.operand_offset == before.registers[2] && !s.fx.operand_high && s.x87.operand_selector == 0x23);
++    assert(!r.mmio_accesses && !f.mmio_calls);
++    const uint8_t *actual = f.data + PAGE - 5;
++#if defined(__x86_64__)
++    native_compare(&before, &s, memory, actual, width, store);
++#endif
++    const int write = store && (full || (cw & 1u));
++    const uint64_t ad = store ? write ? PTE_A | PTE_D : 0 : PTE_A;
++    assert((leaf(&f, DATA_VA) & (PTE_A | PTE_D)) == ad);
++    if (width > 5) assert((leaf(&f, DATA_VA + PAGE) & (PTE_A | PTE_D)) == ad);
++    hash_u16(hash, width | ((unsigned)store << 8));
++    hash_u16(hash, before.x87.control); hash_u16(hash, before.x87.status); hash_u16(hash, before.x87.tag);
++    sha256_update(hash, value->bytes, 10);
++    hash_u16(hash, s.x87.status & 0xbaffu); hash_u16(hash, s.x87.tag);
++    sha256_update(hash, &s.x87.physical_registers[0][0], sizeof s.x87.physical_registers);
++    sha256_update(hash, actual, 10);
++    ++guest_cases;
++}
++
++static void corpus(SkrX64RunMode mode) {
++    static const uint32_t v32[] = {0,0x80000000,0x3f800000,0xbf800000,1,0x80000001,
++        0x7fffff,0x807fffff,0x800000,0x7f7fffff,0x7f800000,0xff800000,0x7fc12345,0xffc54321,0x7f800001,0xff812345};
++    static const uint64_t v64[] = {0,UINT64_C(0x8000000000000000),UINT64_C(0x3ff0000000000000),UINT64_C(0xbff0000000000000),
++        1,UINT64_C(0x8000000000000001),UINT64_C(0xfffffffffffff),UINT64_C(0x800fffffffffffff),
++        UINT64_C(0x10000000000000),UINT64_C(0x7fefffffffffffff),UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),
++        UINT64_C(0x7ff8123456789abc),UINT64_C(0xfff8abcdef123456),UINT64_C(0x7ff0000000000001),UINT64_C(0xfff0123456789abc)};
++    static const struct { uint64_t significand; unsigned exponent; } v80[] = {
++        {0,0},{0,0x8000},{UINT64_C(0x8000000000000000),0x3fff},{UINT64_C(0x8000000000000000),0xbfff},
++        {1,0},{UINT64_MAX>>1,0},{UINT64_C(0x8000000000000000),1},{UINT64_MAX,0x7ffe},
++        {UINT64_C(0x8000000000000000),0x7fff},{UINT64_C(0x8000000000000000),0xffff},
++        {UINT64_C(0xc123456789abcdef),0x7fff},{UINT64_C(0x8000000000000001),0xffff},
++        {UINT64_C(0x8000000000000001),0},{UINT64_C(0x0123456789abcdef),0x1234},{0,0x7fff},{1,0x7fff}};
++    Sha256 hash; sha256_init(&hash);
++    unsigned long first = guest_cases;
++    uint64_t random = UINT64_C(0x79bcfd01234568ae);
++    for (unsigned family = 0; family < 4; ++family) {
++        const unsigned width = family == 0 ? 4 : family == 1 ? 8 : 10;
++        for (unsigned item = 0; item < 32; ++item) {
++            Raw80 value = {{0}};
++            if (item < 16) {
++                if (width == 4) put64(value.bytes, v32[item]);
++                else if (width == 8) put64(value.bytes, v64[item]);
++                else { put64(value.bytes, v80[item].significand); value.bytes[8] = (uint8_t)v80[item].exponent; value.bytes[9] = (uint8_t)(v80[item].exponent >> 8); }
++            } else {
++                random ^= random << 13; random ^= random >> 7; random ^= random << 17;
++                put64(value.bytes, width == 4 ? (uint32_t)random : random);
++                if (width == 10) { value.bytes[8] = (uint8_t)(random >> 15); value.bytes[9] = (uint8_t)(random >> 43); }
++            }
++            for (unsigned top = 0; top < 8; ++top)
++                for (unsigned full = 0; full < 2; ++full)
++                    for (unsigned masks = 0; masks < 4; ++masks)
++                        value_case(&hash, &value, width, family == 3, top, full, 0x37f ^ masks, mode);
++            if (item < 16) for (unsigned pc = 0; pc < 4; ++pc) if (pc != 1)
++                for (unsigned rc = 0; rc < 4; ++rc)
++                    value_case(&hash, &value, width, family == 3, (pc + rc) & 7u,
++                               family == 3, (0x7fu | (pc << 8) | (rc << 10)), mode);
++        }
++    }
++    uint32_t digest[8]; sha256_finish(&hash, digest);
++    static const uint32_t expected[8] = {0xba72b977,0x64968f66,0x63214140,0xef032824,
++        0x1e9bca25,0x6c73fc8d,0x3f80c62d,0xc1785d56};
++    assert(!memcmp(digest, expected, sizeof expected));
++    printf("x87 memory value corpus %s PASS cases=%lu native-oracle=%lu sha256=",
++           mode == SKR_X64_RUN_NATIVE ? "native" : "reference", guest_cases - first, oracle_cases);
++    for (unsigned i = 0; i < 8; ++i) printf("%08" PRIx32, digest[i]);
++    puts("");
++}
++
++#include "x64_x87_memory_controls.h"
++
++int main(void) {
++    uint32_t empty_hash[8]; sha256((const uint8_t *)"", 0, empty_hash);
++    assert(empty_hash[0] == 0xe3b0c442 && empty_hash[7] == 0x7852b855);
++    corpus(SKR_X64_RUN_REFERENCE);
++    controls(SKR_X64_RUN_REFERENCE);
++    if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
++        corpus(SKR_X64_RUN_NATIVE); controls(SKR_X64_RUN_NATIVE);
++    }
++    SkrX64MmuConfig paging = {.physical_address_bits = 48};
++    assert(!(skr_x64_cpuid(&paging,1,0).edx & 1u));
++    return 0;
++}
++#else
++int main(void) {
++    const uint8_t forms[][2] = {{0xd9,0x02},{0xdd,0x02},{0xdb,0x2a},{0xdb,0x3a}};
++    for (unsigned i = 0; i < sizeof forms / sizeof forms[0]; ++i)
++        assert(skr_x64_decode_system(forms[i],2,0).opcode == SKR_X64_SYSTEM_NONE);
++    SkrX64MmuConfig paging = {.physical_address_bits = 48};
++    assert(!(skr_x64_cpuid(&paging,1,0).edx & 1u));
++    puts("x87 memory value diagnostic default-disabled PASS; CPUID.FPU absent");
++    return 0;
++}
++#endif

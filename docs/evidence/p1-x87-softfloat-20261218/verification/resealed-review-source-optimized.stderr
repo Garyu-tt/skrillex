@@ -1,0 +1,8 @@
+Traceback (most recent call last):
+  File "/tmp/ext80-evidence-negative-h3fhu8jg/tools/verify_x87_softfloat_evidence.py", line 298, in <module>
+    main()
+  File "/tmp/ext80-evidence-negative-h3fhu8jg/tools/verify_x87_softfloat_evidence.py", line 209, in main
+    require(all(freeze["files"].get(name) == digest for name, digest in before.items()), "independent source subset")
+  File "/tmp/ext80-evidence-negative-h3fhu8jg/tools/verify_x87_softfloat_evidence.py", line 27, in require
+    raise ValueError(f"ext80 evidence: {detail}")
+ValueError: ext80 evidence: independent source subset

@@ -1,0 +1,28 @@
+{
+  "schema": "p1-pminub-independent-review-v1",
+  "verdict": "PASS within diagnostic legacy-XMM scope",
+  "source_commit": "11c50ef473c336055ffe8b6e4a7be67854021330",
+  "base": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+  "reviewer": "exoboot_recovery",
+  "files": {
+    "source/x64_lift.c": "83cf42665b5da89c0ac363253c64adb904f03ea7622fe10412eff55c8ccc40bf",
+    "source/x64_lift_internal.h": "68c587a1da5074ef0792f83bf0c0d3ae78622360bf9e1cba5e98660118b34d55",
+    "source/x64_run.c": "21f1e03b90f434395efddd68b216246a6befc612cd78d0de7dc876619e639fda",
+    "tests/x64_pminub_regression.c": "742a43cc5e6fabe4b648933382f4c966ec5c1c12ce35df26fb9554603b9a4f59",
+    "tests/fixtures/p1_ubuntu_pminub.h": "91b7791c89b30c2b7341180b52e155d46b55abb25b745d90d156f914d43ebdea"
+  },
+  "independently_run_new_tests": false,
+  "findings": [
+    "66 selects the new XMM form; repeat/segment/address32 boundaries precede the hunk and remain closed. REX.W ignored, R/B extend correct register or address fields.",
+    "Existing enum values preserved, new ops explicitly join SIMD control gate rather than widening through adjacent MMX enum values.",
+    "Unsigned uint8 lane minimum is correct. Register self-alias is safe because no cross-lane dependency exists.",
+    "m128 width/alignment/UD-before-NM gates reuse existing staging; destination changes only after successful full RAM access. No new MMIO effects or CPUID bits.",
+    "Tests cover complete unsigned byte-pair domain, all register aliases, W variants, original 28-byte block before/after, actual fault frames and refusal boundaries.",
+    "Expanded-initrd natural PMINUB stop is distinguished from original init ISA panic/external signal. Stale memory diagnostic is reproduced instead of misattributed to current unsupported operand."
+  ],
+  "limitations": [
+    "Review is source/receipt inspection, no new execution or physical acceptance.",
+    "This adds one instruction family; no complete SSE2 baseline claim.",
+    "FS/GS, address32, LOCK, VEX/EVEX, MMX forms remain unsupported as documented."
+  ]
+}

@@ -1,0 +1,8 @@
+fld80 full=0 unmask=0 signal=11 error=4 sw=4700 first5=a5a5a5a5a5
+fst80 full=0 unmask=0 signal=11 error=6 sw=4700 first5=a5a5a5a5a5
+fld80 full=0 unmask=1 signal=11 error=4 sw=4700 first5=a5a5a5a5a5
+fst80 full=0 unmask=1 signal=11 error=6 sw=4700 first5=a5a5a5a5a5
+fld80 full=1 unmask=0 signal=11 error=4 sw=4700 first5=a5a5a5a5a5
+fst80 full=1 unmask=0 signal=11 error=6 sw=4700 first5=a5a5a5a5a5
+fld80 full=1 unmask=1 signal=11 error=4 sw=4700 first5=a5a5a5a5a5
+fst80 full=1 unmask=1 signal=11 error=6 sw=4700 first5=a5a5a5a5a5

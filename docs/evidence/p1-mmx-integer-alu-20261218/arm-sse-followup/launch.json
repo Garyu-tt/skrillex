@@ -1,0 +1,8 @@
+﻿{
+    "archive_sha256":  "d718cf80c93d4d8355c44608c2b2f469e9fa191c90830a33fdb0b7119fe713f1",
+    "driver_sha256":  "283fc5078794dc79912b94009bd5fd92e96418ba25ed717ce7fd9377a324f71e",
+    "process_id":  26856,
+    "command":  "wsl.exe -d Ubuntu -- python3 /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-alu-sse-proshka-20261218-v1/driver.py",
+    "return_value":  0,
+    "time_utc":  "2026-12-18T17:57:33.4564924Z"
+}

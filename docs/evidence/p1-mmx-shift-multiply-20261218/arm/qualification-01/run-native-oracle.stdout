@@ -1,0 +1,4 @@
+MMX native memory footprint PASS: 308 probes (297 tail, 11 head); full m64 including zero count
+MMX native immediate REX PASS: 128 probes
+MMX shift/multiply arithmetic corpus cases=1912320 native=1912320 immediate-native=557056 sha256=e87570f9a20413dc83383692d58e9d04bcef1dc9f3ec8e71be2a1b49f6d60b11
+MMX shift/multiply guest reference PASS cases=49042; CPUID unchanged

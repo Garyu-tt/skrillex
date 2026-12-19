@@ -1,0 +1,32 @@
+{
+  "argv": [
+    "make",
+    "-j2",
+    "build/replay-software-output",
+    "build/ld16-reference-software-capture",
+    "CC=/usr/bin/cc",
+    "CFLAGS=-O2",
+    "VIRGL_CPPFLAGS=-I/workspace/scratch/a6a743c60dfe/virgl-probe/native-deps/usr/include -I/workspace/scratch/a6a743c60dfe/egl-probe-validation/include -I/workspace/scratch/a6a743c60dfe/virgl-probe/virglrenderer-ca50e008863837e094747a69974dde3ae148aeaa-ca50e008863837e094747a69974dde3ae148aeaa/src -I/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src",
+    "VIRGL_LDLIBS=/workspace/scratch/a6a743c60dfe/virgl-probe/build-native/src/libvirglrenderer.so.1 -l:libepoxy.so.0",
+    "SLIRP_CFLAGS=-I/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/include/slirp",
+    "SLIRP_LIBS=/workspace/scratch/a6a743c60dfe/skrillex-net-user-p1/build/net-user-deps/lib/libslirp.so.0",
+    "ZSTD_CFLAGS=-I/usr/include",
+    "ZSTD_LIBS=-l:libzstd.so.1"
+  ],
+  "source_files": {
+    "Makefile": "977deda8ca8d67b782cd79667b94884358af3e9272c0fe70f4737fe492e108cd",
+    "tools/linux/replay_software_output.c": "d8f8042a7994bfd037afe2a2967c4875bf6c15db42b4def9de5fd988ddd56d6d",
+    "tests/replay_software_output.c": "4b57eba7eb4892af3057b64537e6e883e96f53e6ae5cd5e159eed389f3e9f7d8",
+    "tests/linux_replay_software_output.py": "83cad9a2267e3652a1f3e84d8a71d3d343adcb17e6ff6c03a83d0ad4bbf1036c"
+  },
+  "exit_code": 0,
+  "elapsed_seconds": 8.596418371002073,
+  "replay-software-output": {
+    "bytes": 110280,
+    "sha256": "8bd196844ade56e71c8c34112b8605d3f8cb65989bbc871213b45e6ee4df2d3a"
+  },
+  "ld16-reference-software-capture": {
+    "bytes": 374696,
+    "sha256": "d7fc414c5fcd18f052fcfec272cbccf82005c787a1ca6301d83b34be3d6467cb"
+  }
+}

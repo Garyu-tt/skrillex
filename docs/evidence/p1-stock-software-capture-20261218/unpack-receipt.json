@@ -1,0 +1,21 @@
+{
+  "package_sha256": "266e4129877e05f94cb89a2afd757c35f870c53ab0f4de4b109c9d3642345722",
+  "source_commit": "5f00a9f37cb681d0f84579ee10dc63b781b581ca",
+  "source_tree": "55071e66b19cc20862d7679a598f5ea9e33395b0",
+  "source_files_verified": 336,
+  "libraries": {
+    "libvirglrenderer.so.1": {
+      "source": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/lib/libvirglrenderer.so.1",
+      "sha256": "4f04de4a5ea194d99ad1f2031ad0088931cc29fc3be991e0890757fe0edd5ac3"
+    },
+    "libslirp.so.0": {
+      "source": "/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu/libslirp.so.0",
+      "sha256": "12ee83fb069a5be30b9e450f69a5e07eec4861f2e9b574c46a4052f086c341f3"
+    },
+    "libzstd.so.1": {
+      "source": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libzstd.so.1",
+      "sha256": "2b6086dc619ad12d716a5a6a6cec162b7ff9a71bd772b1d07b51751c503afefd"
+    }
+  },
+  "binary_sha256": "5a79402dfea08ba561b81f4fd14e3d40cf22b478ad8a9cc970bfd7a26ba00da3"
+}

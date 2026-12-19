@@ -1,5 +1,8 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Bounded direct long-mode bzImage entry, optionally with a virtio-blk image. */
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
 #define _FILE_OFFSET_BITS 64
 #include "skrillex/linux_bzimage.h"
 #include "skrillex/x64_run.h"
@@ -9,6 +12,7 @@
 #include "replay_budget.h"
 #include "replay_system.h"
 #include "replay_fault_report.h"
+#include "replay_code_fingerprint.h"
 #include "replay_disk.h"
 #include "replay_net.h"
 #include "replay_gpu.h"
@@ -20,6 +24,7 @@
 #include "replay_host_output.h"
 #endif
 #include "replay_profile16.h"
+#include "replay_rng_seed.h"
 #ifdef SKR_REPLAY_KERNEL_ZSTD
 #include "replay_kernel_zstd.h"
 #endif
@@ -91,6 +96,66 @@ static void show_progress(void *context, uint64_t total, uint64_t calls, uint64_
                     " rip=%016" PRIx64 "\n", total, calls, rip);
 }
 
+typedef struct ReplayHostStatistics {
+    struct timespec start;
+    const char *mode;
+    int clock_valid;
+} ReplayHostStatistics;
+
+static void start_statistics(ReplayHostStatistics *host) {
+    host->clock_valid = !clock_gettime(CLOCK_MONOTONIC, &host->start) &&
+        host->start.tv_sec >= 0 && host->start.tv_nsec >= 0 &&
+        host->start.tv_nsec < 1000000000L;
+}
+
+static void show_statistics(void *context, const ReplayStatistics *stats) {
+    ReplayHostStatistics *host = context;
+    struct timespec now;
+    uint64_t elapsed = 0;
+    if (host->clock_valid &&
+        (clock_gettime(CLOCK_MONOTONIC, &now) || now.tv_sec < 0 ||
+         now.tv_nsec < 0 || now.tv_nsec >= 1000000000L ||
+         !replay_stats_elapsed((uint64_t)host->start.tv_sec,
+            (uint32_t)host->start.tv_nsec, (uint64_t)now.tv_sec,
+            (uint32_t)now.tv_nsec, &elapsed))) host->clock_valid = 0;
+    fprintf(stderr, "runtime-stats final=%u mode=%s elapsed-ns=%" PRIu64
+        " clock-valid=%d retired=%" PRIu64 " calls=%" PRIu64 " rip=%016" PRIx64
+        " results=%" PRIu64 " native-blocks=%" PRIu64 " cache-hits=%" PRIu64
+        " counter-overflow=%u status=%u accounting-fault=%u\n",
+        stats->final, host->mode, elapsed, host->clock_valid, stats->retired,
+        stats->calls, stats->rip, stats->results, stats->native_blocks,
+        stats->cache_hits, stats->overflow, (unsigned)stats->status,
+        stats->accounting_fault);
+}
+
+/* Guest time uses a separate, explicitly selected provider. Runtime statistics
+ * and --rtc-host alone never change deterministic guest timing. */
+static int host_monotonic_now(void *context, uint64_t *value) {
+    (void)context;
+    struct timespec now;
+    if (clock_gettime(CLOCK_MONOTONIC, &now)) {
+        perror("Cannot sample host monotonic clock"); return 0;
+    }
+    if (now.tv_sec < 0 || now.tv_nsec < 0 || now.tv_nsec >= 1000000000L) {
+        fputs("Invalid host monotonic timestamp\n", stderr); return 0;
+    }
+    const uint64_t seconds = (uint64_t)now.tv_sec, fraction = (uint64_t)now.tv_nsec;
+    if (seconds > UINT64_MAX / SKR_REPLAY_NS_PER_SECOND ||
+        seconds * SKR_REPLAY_NS_PER_SECOND > UINT64_MAX - fraction) {
+        fputs("Host monotonic timestamp overflows uint64 nanoseconds\n", stderr); return 0;
+    }
+    *value = seconds * SKR_REPLAY_NS_PER_SECOND + fraction;
+    return 1;
+}
+static int host_monotonic_wait(void *context, uint64_t requested) {
+    (void)context;
+    if (!requested || requested > SKR_REPLAY_HOST_IDLE_MAX_NS) return 0;
+    const struct timespec delay = {.tv_sec = 0, .tv_nsec = (long)requested};
+    if (!nanosleep(&delay, NULL) || errno == EINTR) return 1;
+    perror("Cannot wait on host monotonic clock");
+    return 0;
+}
+
 /* Opt-in stdin. Leave a pending byte in the host until the guest has
  * consumed RBR. Neither EOF nor an idle host console stalls guest time. */
 static int receive_input(SkrX64Uart16550 *uart, void *opaque) {
@@ -108,7 +173,7 @@ static int receive_input(SkrX64Uart16550 *uart, void *opaque) {
     return skr_x64_uart16550_receive(uart, byte);
 }
 
-/* A host clock is an explicit opt-in; deterministic/default replay keeps its
+/* Host calendar seeding is an explicit opt-in; default replay keeps its
  * original calendar. Program the standard CMOS interface before guest entry. */
 static int seed_host_rtc(SkrX64Rtc *rtc) {
     time_t now = time(NULL);
@@ -169,6 +234,10 @@ static int host_service(void *context, int may_wait) {
 #endif
 
 int main(int argc, char **argv) {
+#ifdef SKR_DIAGNOSTIC_PROBE_AMD64_V1
+    fputs("SKRILLEX_EXPERIMENTAL_AMD64_V1: unqualified CPUID probe; "
+          "uncovered instructions may stop execution; not a release profile\n", stderr);
+#endif
 #ifdef SKR_LD16_HOST_MEASURE
     /* Dedicated hosted reference measurement. The call ceiling and
      * maximum slice size set an independent, finite upper bound. */
@@ -195,20 +264,23 @@ int main(int argc, char **argv) {
     const char *input_paths[REPLAY_INPUT_MAX_DEVICES] = {0};
 #endif
     unsigned input_count = 0;
-    const char *disk_path = NULL, *media_path = NULL;
+    const char *disk_path = NULL, *media_path = NULL, *cow_path = NULL;
+    uint64_t cow_limit = 0;
+    int disk_zstd = 0;
     ReplayProfile16 profile = {0};
 #ifdef SKR_REPLAY_KERNEL_ZSTD
     ReplayKernelZstd native_image = {0};
 #endif
     const char *custom = NULL;
     int writable = 0, serial_input = 0, profile16 = 0, net_user = 0, rtc_host = 0;
-    int native_kernel = 0;
+    int native_kernel = 0, rng_seed_host = 0, runtime_stats = 0, code_fingerprint = 0;
+    int clock_host = 0;
     int gpu_api = 0, gpu_software_test = 0, seen_gpu_device = 0;
     const char *output_options = NULL;
     unsigned gpu_device = 0;
-    const int maximum_argc = 16
+    const int maximum_argc = 20
 #ifdef SKR_REPLAY_KERNEL_ZSTD
-        + 1
+        + 3
 #endif
 #ifdef SKR_REPLAY_GPU_VIRGL
         + 3
@@ -250,6 +322,18 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--rtc-host")) {
             if (rtc_host) invalid_option = 1;
             rtc_host = 1;
+        } else if (!strcmp(argv[i], "--clock-host-monotonic")) {
+            if (clock_host) invalid_option = 1;
+            clock_host = 1;
+        } else if (!strcmp(argv[i], "--rng-seed-host")) {
+            if (rng_seed_host) invalid_option = 1;
+            rng_seed_host = 1;
+        } else if (!strcmp(argv[i], "--runtime-stats")) {
+            if (runtime_stats) invalid_option = 1;
+            runtime_stats = 1;
+        } else if (!strcmp(argv[i], "--code-fingerprint")) {
+            if (code_fingerprint) invalid_option = 1;
+            code_fingerprint = 1;
         } else if (!strcmp(argv[i], "--net-user")) {
 #ifdef SKR_REPLAY_NET_USER
             if (net_user) invalid_option = 1;
@@ -305,6 +389,28 @@ int main(int argc, char **argv) {
         } else if (!strncmp(argv[i], "--media-ro=", 11)) {
             if (media_path || !argv[i][11]) invalid_option = 1;
             media_path = argv[i] + 11;
+        } else if (!strncmp(argv[i], "--disk-zstd=", 12)) {
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+            if (disk_path || !argv[i][12]) invalid_option = 1;
+            else { disk_path = argv[i] + 12; disk_zstd = 1; }
+#else
+            invalid_option = 1;
+#endif
+        } else if (!strncmp(argv[i], "--disk-cow=", 11)) {
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+            if (cow_path || !argv[i][11]) invalid_option = 1;
+            else cow_path = argv[i] + 11;
+#else
+            invalid_option = 1;
+#endif
+        } else if (!strncmp(argv[i], "--disk-cow-limit-mib=", 21)) {
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+            if (cow_limit || !number(argv[i] + 21, &value) || !value ||
+                value > REPLAY_COW_MAX_BYTES / MIB) invalid_option = 1;
+            else cow_limit = value * MIB;
+#else
+            invalid_option = 1;
+#endif
         } else if (!strncmp(argv[i], "--disk-ro=", 10) || !strncmp(argv[i], "--disk-rw=", 10)) {
             if (disk_path || !argv[i][10]) invalid_option = 1;
             disk_path = argv[i] + 10;
@@ -338,6 +444,8 @@ int main(int argc, char **argv) {
                                     SKR_LINUX_REPLAY_MAX_CALLS))) invalid_option = 1;
     if (!gpu_api && (gpu_software_test || seen_gpu_device || output_options)) invalid_option = 1;
     if (output_options && gpu_device) invalid_option = 1;
+    if ((!disk_zstd && (cow_path || cow_limit)) || (!!cow_path != !!cow_limit)) invalid_option = 1;
+    if (disk_zstd) writable = cow_path != NULL;
 #ifndef SKR_REPLAY_GPU_VIRGL
     (void)gpu_device;
 #endif
@@ -346,14 +454,14 @@ int main(int argc, char **argv) {
 #ifdef SKR_LD16_HOST_MEASURE
     if (!invalid_option && (!profile16 || strcmp(argv[5], "reference") ||
         serial_input || custom || disk_path || media_path || net_user || rtc_host || gpu_api ||
-        extended_boot_budget || input_count || native_kernel))
+        extended_boot_budget || input_count || native_kernel || rng_seed_host || code_fingerprint || clock_host))
         invalid_option = 1;
 #endif
     if (invalid_option) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
-                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] "
-                        "[--extended-boot-budget]"
+                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--clock-host-monotonic] "
+                        "[--extended-boot-budget] [--rng-seed-host] [--runtime-stats] [--code-fingerprint]"
 #ifdef SKR_REPLAY_NET_USER
                         " [--net-user]"
 #endif
@@ -367,7 +475,8 @@ int main(int argc, char **argv) {
                         " [--input-evdev PATH] [--input-evdev PATH]"
 #endif
 #ifdef SKR_REPLAY_KERNEL_ZSTD
-                        " [--native-kernel-zstd]"
+                        " [--native-kernel-zstd] [--disk-zstd=BASE]"
+                        " [--disk-cow=FILE --disk-cow-limit-mib=N]"
 #endif
                         "\n", argv[0]);
         return 2;
@@ -397,7 +506,7 @@ int main(int argc, char **argv) {
         goto done;
     }
     SkrMachine machine = {0};
-    uint64_t load;
+    uint64_t load, initrd_at = 0;
     char cmdline[PAGE];
     /* Describe independent MMIO windows before any bootloader
      * delimiter in a supplied command line. Keep the legacy default intact. */
@@ -441,6 +550,7 @@ int main(int argc, char **argv) {
             goto done;
         }
         load = SKR_LINUX_DIRECT16_KERNEL_BASE;
+        initrd_at = profile.layout.initrd_address;
         fprintf(stderr, "profile=16 ram-mib=%" PRIu64 " kernel=%zu initrd=%zu\n",
                 mib, kernel_size, initrd_size);
     } else {
@@ -453,7 +563,6 @@ int main(int argc, char **argv) {
             fprintf(stderr, "Kernel initialization extent exceeds guest RAM\n");
             goto done;
         }
-        uint64_t initrd_at = 0;
         if (initrd_size) {
             const uint64_t max_end = (uint64_t)get32(kernel + 0x22c) + 1;
             const uint64_t limit = max_end < ram_size ? max_end : ram_size;
@@ -517,8 +626,16 @@ int main(int argc, char **argv) {
                 media.block.size, REPLAY_MEDIA_CMDLINE);
     }
     if (disk_path) {
-        if (!replay_disk_attach(&disk, &machine, &serial.pic, disk_path, writable)) {
-            perror("Cannot attach dedicated RAW image");
+        int attached;
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+        if (disk_zstd)
+            attached = replay_disk_attach_compressed(&disk, &machine, &serial.pic,
+                                                     disk_path, cow_path, cow_limit);
+        else
+#endif
+            attached = replay_disk_attach(&disk, &machine, &serial.pic, disk_path, writable);
+        if (!attached) {
+            perror("Cannot attach dedicated block image");
             goto done;
         }
         if (writable && (!distinct_input(disk.fd, argv[1]) ||
@@ -529,6 +646,19 @@ int main(int argc, char **argv) {
         }
         fprintf(stderr, "virtio-blk mode=%s bytes=%" PRIu64 "%s\n",
                 writable ? "rw" : "ro", disk.block.size, REPLAY_DISK_CMDLINE);
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+        if (disk_zstd) {
+            ReplayCompressedDiskInfo packed;
+            replay_compressed_disk_info(disk.compressed, &packed);
+            fprintf(stderr, "virtio-blk backend=zstd compressed-bytes=%" PRIu64
+                    " overlay-file-bytes=%" PRIu64 " overlay-cap=%" PRIu64
+                    " metadata-workspace-bytes=%zu original-sha256=",
+                    packed.compressed_bytes, packed.overlay_bytes, packed.overlay_limit,
+                    packed.memory_bytes);
+            for (unsigned i = 0; i < 32; ++i) fprintf(stderr, "%02x", packed.original_sha256[i]);
+            fputc('\n', stderr);
+        }
+#endif
     }
 #ifdef SKR_REPLAY_NET_USER
     if (net_user) {
@@ -590,6 +720,10 @@ int main(int argc, char **argv) {
     services.input_count = input_count;
 #endif
 #endif
+    ReplayHostStatistics statistics = {.mode = argv[5]};
+    const SkrLinuxReplayHostTimeSource time_source = {
+        .now_ns = host_monotonic_now, .wait_ns = host_monotonic_wait
+    };
     const ReplayConfig config = {
 #ifdef SKR_REPLAY_KERNEL_ZSTD
         .entry = native_kernel ? native_image.plan.entry :
@@ -601,11 +735,51 @@ int main(int argc, char **argv) {
         .mode = !strcmp(argv[5], "native") ? SKR_X64_RUN_NATIVE : SKR_X64_RUN_REFERENCE,
         .profile16 = profile16, .receive = receive_input, .context = &serial_input,
         .progress = show_progress,
+        .statistics = runtime_stats ? show_statistics : NULL,
+        .statistics_context = &statistics,
+        .host_clock = clock_host ? &time_source : NULL,
 #if defined(SKR_REPLAY_NET_USER) || defined(SKR_REPLAY_GPU_VIRGL) || defined(SKR_REPLAY_INPUT_EVDEV)
         .service = services.network || services.gpu || services.input_count ? host_service : NULL,
         .service_context = &services
 #endif
     };
+    if (rng_seed_host) {
+        /* Reserve an independent setup_data node after the command page.
+         * This shared low-memory window is mapped by both existing layouts;
+         * kernel initialization and initrd remain separate occupied ranges. */
+        _Static_assert((unsigned)BOOT == SKR_LINUX_DIRECT16_BOOT_PARAMS &&
+                       (unsigned)COMMAND == SKR_LINUX_DIRECT16_COMMAND_LINE &&
+                       (unsigned)REPLAY_RNG_SEED_ADDRESS >= SKR_LINUX_DIRECT16_LOW_BOOT_END,
+                       "host seed must not overlap the existing low boot layout");
+        const ReplayRngSeedRange occupied[] = {
+            {0, SKR_LINUX_DIRECT16_LOW_BOOT_END},
+            {load, info.init_size}, {initrd_at, initrd_size}
+        };
+        const ReplayRngSeedLayout seed_layout = {
+            BOOT, REPLAY_RNG_SEED_ADDRESS, occupied, initrd_size ? 3u : 2u
+        };
+        uint8_t seed[REPLAY_RNG_SEED_BYTES] = {0};
+        if (!replay_rng_seed_install(&machine, kernel, kernel_size, &seed_layout,
+                                     seed, replay_rng_seed_host, NULL)) {
+            perror("Cannot supply host entropy through Linux SETUP_RNG_SEED");
+            goto done;
+        }
+        fputs("rng-seed-host setup-type=9 bytes=32 source=getrandom "
+              "guest-consumption=unverified sensitive-diagnostics=omitted\n", stderr);
+    }
+    /* Both layouts own copies of the input payloads in guest RAM. The entry
+     * was copied into config and RNG setup was the last original-header reader.
+     * Release host staging before guest execution and later GPU allocations. */
+    free(kernel); kernel = NULL;
+    free(initrd); initrd = NULL;
+#ifdef SKR_REPLAY_KERNEL_ZSTD
+    replay_kernel_zstd_close(&native_image);
+#endif
+    if (runtime_stats) start_statistics(&statistics);
+    if (clock_host)
+        fprintf(stderr, "clock-host-monotonic tsc-hz=%u device-hz=%u idle-wait-max-ns=%u\n",
+                SKR_X64_RTC_HZ * (profile16 ? SKR_LD16_CYCLES_PER_TICK : 1u),
+                SKR_X64_RTC_HZ, SKR_REPLAY_HOST_IDLE_MAX_NS);
     ReplayExecution execution;
     if (!replay_execute(&machine, &serial, &config, &execution)) {
         fprintf(stderr, "Runner setup, COM1 input or host event service failed\n");
@@ -617,13 +791,27 @@ int main(int argc, char **argv) {
     const uint64_t total = execution.retired, calls = execution.calls;
     const int accounting_fault = execution.accounting_fault;
     const SkrX64RunStatus status = execution.status;
+    if (clock_host)
+        fprintf(stderr, "clock-host-monotonic error=%s waits=%" PRIu64 " requested-wait-ns=%" PRIu64 "\n",
+                skr_linux_replay_clock_error_name(execution.clock_error),
+                execution.host_clock_waits, execution.host_clock_wait_ns);
     fprintf(stderr, "stop=%s rip=%016" PRIx64 " retired=%" PRIu64
-                    " opcode=%x memory=%016" PRIx64 " port=%04x calls=%" PRIu64 " rcx=%016" PRIx64 "\n",
+                    " opcode=%x memory=%016" PRIx64 " port=%04x calls=%" PRIu64,
             accounting_fault ? "runner accounting fault" :
             skr_x64_run_status_name(status), state.rip, total, result.stop_opcode,
-            result.memory_address, (unsigned)result.port_io_port, calls, state.registers[1]);
-    if (!accounting_fault) {
+            result.memory_address, (unsigned)result.port_io_port, calls);
+    if (!rng_seed_host) fprintf(stderr, " rcx=%016" PRIx64, state.registers[1]);
+    fputc('\n', stderr);
+    if (!accounting_fault && code_fingerprint) {
+        const SkrX64MmuConfig initial_paging = replay_paging(profile16);
+        replay_report_code_fingerprint(stderr, status, &machine, &initial_paging, &state);
+    }
+    /* Explicit final-fault context remains useful with host entropy enabled.
+     * It captures control/stack state only; the general register/operand dump
+     * below keeps its existing entropy gate. No per-step logging is added. */
+    if (!accounting_fault && (!rng_seed_host || code_fingerprint))
         replay_report_fault(stderr, status, &state, &result);
+    if (!accounting_fault && !rng_seed_host) {
         /* Final architectural registers distinguish reachable libc branches
            without another physical boot solely to recover an argument. */
         static const char *const names[16] = {
@@ -650,7 +838,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "runner-call limit reached\n");
     /* Read diagnostic bytes through the final guest page tables, without
        setting A/D bits or invoking MMIO. Never guess bytes from the file. */
-    if (!accounting_fault && status == SKR_X64_RUN_UNSUPPORTED_GUEST) {
+    if (!accounting_fault && !rng_seed_host && status == SKR_X64_RUN_UNSUPPORTED_GUEST) {
         fprintf(stderr, "guest-flags rflags=%016" PRIx64
                         " defined=%016" PRIx64 "\n",
                 state.rflags, state.defined_flags);

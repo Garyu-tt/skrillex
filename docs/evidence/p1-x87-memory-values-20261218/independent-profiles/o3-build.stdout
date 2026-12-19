@@ -1,0 +1,2 @@
+mkdir -p "/workspace/scratch/2c4a84bc3181/x87-memory-independent-review-02/build"
+cc -Iinclude -std=c11 -O3 -fstrict-aliasing -std=c11 -Wall -Wextra -Werror -Wpedantic -UNDEBUG tests/x64_x87_memory_native_oracle.c  -o "/workspace/scratch/2c4a84bc3181/x87-memory-independent-review-02/build/x64-x87-memory-native-oracle"

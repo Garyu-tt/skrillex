@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-natural-stop/verify.py", line 107, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-natural-stop/verify.py", line 78, in verify
+    need(results[1]['exit_code'] == -15 and results[1]['stop_reason'] == 'supervisor-signal', 'external stop misclassified')
+  File "/workspace/scratch/2c4a84bc3181/honest-cpu-independent-review-01/copy-natural-stop/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: external stop misclassified

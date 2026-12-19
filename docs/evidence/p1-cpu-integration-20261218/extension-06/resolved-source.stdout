@@ -1,0 +1,5 @@
+[p1/continuation-20261218-proshka 782036e] x64: add diagnostic MMX shifts and signed word multiplication
+ Date: Fri Dec 18 20:43:39 2026 +0200
+ 9 files changed, 931 insertions(+), 4 deletions(-)
+ create mode 100644 tests/fixtures/mmx_imm8_cases.h
+ create mode 100644 tests/x64_mmx_shift_multiply_regression.c

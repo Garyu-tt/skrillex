@@ -1,0 +1,601 @@
+{
+  "schema": "p1-stock-ubuntu-full-os-software-capture-plan-v1",
+  "code_fingerprint_enabled": true,
+  "code_fingerprint_window": 15,
+  "source_commit": "0d04fe6fe3e4d69ab48af848053f99de344b12d1",
+  "source_tree": "fd962c8df55d96fb0e8c19f2b8a4a079c260b5f7",
+  "binary_sha256": "9d4d932d05628f80223b6d899ec57b930cfa451221db3deca654d7d479a9ba4d",
+  "source_archive_sha256": "29a4a92a023244476f811c57d879ef193307a14bdcb61ea84ad55cbf86b8a661",
+  "supervisor_sha256": "172c86af9da1e454887c2a6741fb13b5526f6b636203d8a59885e773ffcec961",
+  "preparation_recipe_sha256": "6b22155d8a238949667d8a8b5b476404e0bd9a6882ed0847952c279e1888e3d1",
+  "argv": [
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/bin/ld16-reference-software-capture",
+    "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/vmlinuz-6.8.0-151-generic",
+    "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/inputs/initrd.expanded.cpio",
+    "1536",
+    "8000000000",
+    "reference",
+    "--extended-boot-budget",
+    "--profile16",
+    "--native-kernel-zstd",
+    "--rng-seed-host",
+    "--code-fingerprint",
+    "--rtc-host",
+    "--net-user",
+    "--gpu-virgl=gl",
+    "--gpu-software-test",
+    "--gpu-output=software-rgba:1280x720:120:/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/capture",
+    "--max-calls=1100000",
+    "--progress=4000000",
+    "--disk-rw=/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/inputs/ubuntu-desktop.ext4",
+    "--serial-stdin",
+    "--cmdline=console=ttyS0,115200 earlyprintk=serial,ttyS0,115200 nokaslr maxcpus=1 root=UUID=8f40a6a7-43c6-40df-8fe1-000000000002 ro rootwait systemd.unit=graphical.target nolapic noapic acpi=off hpet=disable"
+  ],
+  "environment": {
+    "LD_LIBRARY_PATH": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/lib:/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/lib:/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu:/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu",
+    "__EGL_VENDOR_LIBRARY_FILENAMES": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+    "LIBGL_DRIVERS_PATH": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/dri",
+    "LIBGL_ALWAYS_SOFTWARE": "1",
+    "GALLIUM_DRIVER": "llvmpipe",
+    "MESA_SHADER_CACHE_DISABLE": "true",
+    "LP_NUM_THREADS": "1"
+  },
+  "wall_bound_seconds": 7200,
+  "termination_grace_seconds": 5,
+  "retired_bound": 8000000000,
+  "call_bound": 1100000,
+  "ram_mib": 1536,
+  "rlimit_as_bytes": 6442450944,
+  "rlimit_core_bytes": 0,
+  "nice_increment": 10,
+  "mutable_disk": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/inputs/ubuntu-desktop.ext4",
+  "mutable_disk_initial": {
+    "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/inputs/ubuntu-desktop.ext4",
+    "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/inputs/ubuntu-desktop.ext4",
+    "bytes": 3221225472,
+    "sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202"
+  },
+  "source_disk": {
+    "path": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4",
+    "sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+    "bytes": 3221225472,
+    "identity": {
+      "st_dev": 2048,
+      "st_ino": 10297450,
+      "st_mode": 33152,
+      "st_nlink": 1,
+      "st_size": 3221225472,
+      "st_mtime_ns": 1797582445422941793,
+      "st_ctime_ns": 1797582484286908925
+    }
+  },
+  "pinned_files": [
+    {
+      "path": "/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu/libslirp.so.0",
+      "resolved": "/srv/mirbi/memory/homes/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu/libslirp.so.0.4.0",
+      "bytes": 149336,
+      "sha256": "12ee83fb069a5be30b9e450f69a5e07eec4861f2e9b574c46a4052f086c341f3"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libbsd.so.0",
+      "resolved": "/usr/lib/x86_64-linux-gnu/libbsd.so.0.12.2",
+      "bytes": 84904,
+      "sha256": "167e3fa2b6320ce61534a48002e6d0921f61d61eae88a669c117e23ed3de9f37"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libedit.so.2",
+      "resolved": "/usr/lib/x86_64-linux-gnu/libedit.so.2.0.75",
+      "bytes": 220752,
+      "sha256": "4cde661dc336a1a835e605532086c629f6279a312374c91795215b8489ad4bcf"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libelf.so.1",
+      "resolved": "/usr/lib/x86_64-linux-gnu/libelf-0.192.so",
+      "bytes": 117352,
+      "sha256": "9750ae785e2718a570c42b3f757eb263a3ba8abf057945e84f749f6ae5a896c5"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libepoxy.so.0",
+      "resolved": "/usr/lib/x86_64-linux-gnu/libepoxy.so.0.0.0",
+      "bytes": 1246808,
+      "sha256": "508c6214d08b997e0509e74b568f1e66f574951105cb11e59d12ed74a4239f13"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libmd.so.0",
+      "resolved": "/usr/lib/x86_64-linux-gnu/libmd.so.0.1.0",
+      "bytes": 59472,
+      "sha256": "1c8c51474c0eb67dabd9f1605097eb58195cdabef64427ae17cfcd2053c37479"
+    },
+    {
+      "path": "/lib/x86_64-linux-gnu/libxml2.so.2",
+      "resolved": "/usr/lib/x86_64-linux-gnu/libxml2.so.2.9.14",
+      "bytes": 1799256,
+      "sha256": "8f2643af68a9eba917929046806dabd1848867068d0eee0f6799288a8e886963"
+    },
+    {
+      "path": "/lib64/ld-linux-x86-64.so.2",
+      "resolved": "/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "bytes": 225672,
+      "sha256": "b2df024c2ba0a5885e975534a53531a4af5294a1427deb5518ceea2280e8fdd5"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/dri/swrast_dri.so",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/dri/libdril_dri.so",
+      "bytes": 108712,
+      "sha256": "0d8044a389ab67ef838b1bf13a6b6ce34547a45540a8a994b46f7fdd5e7292d0"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL.so.1.1.0",
+      "bytes": 88544,
+      "sha256": "f4b60a4618fbf760f395f64dfd53320446ba1011151a80e411742b3232b194e6"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0.0.0",
+      "bytes": 374456,
+      "sha256": "af1229604d80d73422ff3767f572849dce074a0ecdba8254e93a06a88cfec2e6"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libGLdispatch.so.0",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libGLdispatch.so.0.0.0",
+      "bytes": 723248,
+      "sha256": "890baeef03fd73560a2fde85ebe9fb49ca3e90686923c5ee22101b28ec8ee7aa"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libLLVM.so.19.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libLLVM.so.19.1",
+      "bytes": 129673080,
+      "sha256": "3523f50f635d2a1ea47518a392451f2854b92823ceaf1345fb806099dd1a3b8a"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libX11-xcb.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libX11-xcb.so.1.0.0",
+      "bytes": 13944,
+      "sha256": "c73c2e98ad556a412dd6eef44b857dbd3cc02f191db8af30968084565f60f311"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXau.so.6",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXau.so.6.0.0",
+      "bytes": 14472,
+      "sha256": "4275ec5b14bec21770c44447b3a52977e211c7ba08745008f3a1783878e091bb"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXdmcp.so.6",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libXdmcp.so.6.0.0",
+      "bytes": 26728,
+      "sha256": "761409b24c818719f8c8a2a64a61c8ac6a3067f3d8882485dca64a98d7500040"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libatomic.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libatomic.so.1.2.0",
+      "bytes": 30848,
+      "sha256": "9558489f171274c220104894258f483055853ed8a23d4ff754c850ce55765aa2"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "bytes": 1995216,
+      "sha256": "c66a84daaeb6dc9e981282f22685037ba36914860f749c45dff6ab4273f4ffde"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm.so.2",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm.so.2.124.0",
+      "bytes": 92880,
+      "sha256": "eb7a0ac1a08aa514ed9615c137d72b4b5b84dc252aa2da30b6ae712ec6378e00"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_amdgpu.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_amdgpu.so.1.124.0",
+      "bytes": 47560,
+      "sha256": "d3e622a93c82b44a33eab334bbb9d4b283f262b678dfd6fa1fbb458a5ba079eb"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_intel.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libdrm_intel.so.1.124.0",
+      "bytes": 151344,
+      "sha256": "b00cda27eb75459c505dadcb345c8f1137378446b237a5e85ff330d200db109d"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libexpat.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libexpat.so.1.13.0",
+      "bytes": 186528,
+      "sha256": "36e7e50d21edcabed383bfddc594bb261c1c7cce456afdf23c5f53e849cda67c"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libffi.so.8",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libffi.so.8.1.4",
+      "bytes": 47576,
+      "sha256": "922024ec5a23f7de1095b1cff2f6cbfb377b5d58cd51fd0ec2e8fe35427653e2"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgallium-25.0.7-2+deb13u1.so",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgallium-25.0.7-2+deb13u1.so",
+      "bytes": 42565904,
+      "sha256": "5597543f11c2ef62bc95b0237a8a81339aed87e225d82ae2c6570f8973b1cee5"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgbm.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgbm.so.1.0.0",
+      "bytes": 18736,
+      "sha256": "ab1e16db65ef9809ee3bc2925c611dcb15e2d78a510c310f0193716c16ea6c2e"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgcc_s.so.1",
+      "bytes": 182856,
+      "sha256": "30c61ab012a4241bed033725a09b61f5fdd3bb7df95ee852d0b096520524c7af"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libglib-2.0.so.0.8400.4",
+      "bytes": 1404320,
+      "sha256": "980ab64e995225de1543779e3bafafac9d705904d42ca3b5eb76e7a336cc5e1d"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/liblzma.so.5",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/liblzma.so.5.8.1",
+      "bytes": 198832,
+      "sha256": "7ca392e92ebb94b6f8ee094cbd5243185e4452377b94acc657f7ba8c8f9dda2c"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libm.so.6",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libm.so.6",
+      "bytes": 977112,
+      "sha256": "6d567d53e895273ca14a1f9dc164fc6c8d39aed2f60aa46a733c2784228915f3"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpciaccess.so.0",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpciaccess.so.0.11.1",
+      "bytes": 43464,
+      "sha256": "133484229a28880812f38fa95c8763805a76ae444199e36a119e2f975c32f45b"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libpcre2-8.so.0.14.0",
+      "bytes": 711216,
+      "sha256": "92e9b4167f9bbc237ca8f5526d82ee99ec9f8dbd0270ef1dd0ab24e2217f48e3"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libsensors.so.5",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libsensors.so.5.0.0",
+      "bytes": 71640,
+      "sha256": "bc0d631e86716b83841db1e78c960a8c364f1536f9e678d355a2b5defee7b643"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libstdc++.so.6",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libstdc++.so.6.0.33",
+      "bytes": 2497768,
+      "sha256": "972bb2a18b71140dab0240f8a1f68ab3fb1d56bcd4c4f824a91b70888faf5a00"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libtinfo.so.6",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libtinfo.so.6.5",
+      "bytes": 220464,
+      "sha256": "4013e7651ac68f547d8333517def25b2366c97eec7de7f06e105dbf3444ffebf"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-client.so.0",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-client.so.0.23.1",
+      "bytes": 77192,
+      "sha256": "6932364e0e0c77f55b889c344abaeec0c8e0330f8cb9a017e048380937f73e10"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-server.so.0",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libwayland-server.so.0.23.1",
+      "bytes": 93800,
+      "sha256": "621758790dc004cdea3027400815c09a368c6133ddd6e73bdc17d598d08e57ba"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-dri3.so.0",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-dri3.so.0.1.0",
+      "bytes": 22600,
+      "sha256": "ff8c8ca1388a0f73121c9d182b0241c687725df0f8ad8385d1c408f79b0a8810"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-present.so.0",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-present.so.0.0.0",
+      "bytes": 14376,
+      "sha256": "953d04c2349c117dfffaf305906aa7f7c7fad967d1d671850db453a10e9f3154"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-randr.so.0",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-randr.so.0.1.0",
+      "bytes": 71960,
+      "sha256": "aa6d39eabd9e5505bfa49e74124878cdc4d3354c816a86277c93952ffc9a1bf7"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-shm.so.0",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-shm.so.0.0.0",
+      "bytes": 14392,
+      "sha256": "4a57cf736337398b8dda5fd842da9d8d040ff484ee7b418836f499f875623e9c"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-sync.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-sync.so.1.0.0",
+      "bytes": 34936,
+      "sha256": "fbb0fe758e9b21d509ebe4270a6c7cba47ce41f069a1d5e3d6744e4d6db3bd9f"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-xfixes.so.0",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb-xfixes.so.0.0.0",
+      "bytes": 34856,
+      "sha256": "6858d9cad712d1bb676e44cd9763d355ab18c0234ee8ecb6d9e2cf3cfda5069f"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxcb.so.1.1.0",
+      "bytes": 170936,
+      "sha256": "a1cde2cec9b7b8b38e4cca450c55c63651efb80a2458d76964b56b763043f533"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxshmfence.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libxshmfence.so.1.0.0",
+      "bytes": 14352,
+      "sha256": "c97efbccf3efdc35e030a5751ea16153abfc108d23afc6e4dae35dc77ca70b15"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz.so.1.3.1",
+      "bytes": 125376,
+      "sha256": "6c13931760210e8b391b63a337dfe4071346c4ad6e3827694edb7b6989bb16dd"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz3.so.4",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libz3.so.4",
+      "bytes": 27751664,
+      "sha256": "7accc397d4ac387468b09489bdaff9d82bfac4ca6a7e339b8fbb2167edf9c1c0"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libzstd.so.1",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libzstd.so.1.5.7",
+      "bytes": 825336,
+      "sha256": "2b6086dc619ad12d716a5a6a6cec162b7ff9a71bd772b1d07b51751c503afefd"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+      "resolved": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/share/glvnd/egl_vendor.d/50_mesa.json",
+      "bytes": 105,
+      "sha256": "cd3881df4227c13ca7f9cfe6c78820f21d5f7a00a41b299214f6f827e63be369"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/lib/libvirglrenderer.so.1",
+      "resolved": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/lib/libvirglrenderer.so.1",
+      "bytes": 693224,
+      "sha256": "4f04de4a5ea194d99ad1f2031ad0088931cc29fc3be991e0890757fe0edd5ac3"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4",
+      "bytes": 3221225472,
+      "sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/vmlinuz-6.8.0-151-generic",
+      "bytes": 15128968,
+      "sha256": "fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/initrd.img-6.8.0-151-generic",
+      "bytes": 19657493,
+      "sha256": "6877e6f862d7812c061b192add26ac849f6bd8ed00d15eececda9ba590d35863"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/bin/ld16-reference-software-capture",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/bin/ld16-reference-software-capture",
+      "bytes": 392416,
+      "sha256": "9d4d932d05628f80223b6d899ec57b930cfa451221db3deca654d7d479a9ba4d"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/bin/replay-software-output",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/bin/replay-software-output",
+      "bytes": 110280,
+      "sha256": "8bd196844ade56e71c8c34112b8605d3f8cb65989bbc871213b45e6ee4df2d3a"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/source.tar.gz",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/source.tar.gz",
+      "bytes": 964832,
+      "sha256": "29a4a92a023244476f811c57d879ef193307a14bdcb61ea84ad55cbf86b8a661"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/source-manifest.json",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/source-manifest.json",
+      "bytes": 54533,
+      "sha256": "4ccba4687cbad1a5ce0528162795bb2e1b74f714adefe86af1aa6ad5227fec91"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/build.py",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/build.py",
+      "bytes": 3572,
+      "sha256": "dae2ee869017c4f04dc7cc62f69e66961b47fb0063ac0a43ada620150d24637c"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/build-result.json",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/build-result.json",
+      "bytes": 2657,
+      "sha256": "38be3eebe5f9bec3d2607525cfba6b36a25ed93ed5af37d41ca6b5dd9ff5b887"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/isa-gate.stdout",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/isa-gate.stdout",
+      "bytes": 284,
+      "sha256": "f13e5b0762de2a38a47d8cffe0efe41929cae7b05519ef23e45058a3a80e02ce"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/isa-gate.stderr",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/isa-gate.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/lib/libvirglrenderer.so.1",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/lib/libvirglrenderer.so.1",
+      "bytes": 693224,
+      "sha256": "4f04de4a5ea194d99ad1f2031ad0088931cc29fc3be991e0890757fe0edd5ac3"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/lib/libslirp.so.0",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/lib/libslirp.so.0",
+      "bytes": 149336,
+      "sha256": "12ee83fb069a5be30b9e450f69a5e07eec4861f2e9b574c46a4052f086c341f3"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/lib/libzstd.so.1",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/runtime/lib/libzstd.so.1",
+      "bytes": 825336,
+      "sha256": "2b6086dc619ad12d716a5a6a6cec162b7ff9a71bd772b1d07b51751c503afefd"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/inputs/initrd.expanded.cpio",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/inputs/initrd.expanded.cpio",
+      "bytes": 38792704,
+      "sha256": "fa8616079b7f71ac7bbe011c8a169395a29a215497d177f749bb4de404a05874"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/inputs/initrd-expansion-manifest.json",
+      "resolved": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/inputs/initrd-expansion-manifest.json",
+      "bytes": 1990,
+      "sha256": "fddd6172ed347e5d5553ac553ae06298b6c4d7cb9e19e028574b1dc914d16fe4"
+    }
+  ],
+  "dependency_closure": [
+    {
+      "path": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/bin/ld16-reference-net-gpu-zstd",
+      "exit_code": 0,
+      "stdout_sha256": "d5c5737341b0ce4bbe159f2bad7afab2e3868bbc5418543400f4218987699bba"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/runtime/lib/libvirglrenderer.so.1",
+      "exit_code": 0,
+      "stdout_sha256": "c19850ce2989256f76a6f43d8f0c1cf6f26b505f8ca24d9b5b7e9914f038256f"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL.so.1",
+      "exit_code": 0,
+      "stdout_sha256": "82238f57247cbd778234605d621108d8cd7e70e3c564bd63b6633672e4908ad2"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libEGL_mesa.so.0",
+      "exit_code": 0,
+      "stdout_sha256": "904281087d4a4434f4ab2d16a1f13b3306159d8366dfb4c1fcd9254d476d049d"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libgallium-25.0.7-2+deb13u1.so",
+      "exit_code": 0,
+      "stdout_sha256": "7bb5f5fe7d4a889acb1d6b3f13e7bf981688729e4fd3d12b3987fca5ee50c288"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/dri/swrast_dri.so",
+      "exit_code": 0,
+      "stdout_sha256": "8b61de33f7f10f654ea617bec5b6974acbaa94995c4544efdf50f4a5a15ee955"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libLLVM.so.19.1",
+      "exit_code": 0,
+      "stdout_sha256": "db1041193ecb4739aa40e0b29cf743961997f517b1ebe9b7dbba8eb66d373440"
+    },
+    {
+      "path": "/home/mirbi/projects/noosphere-novm-r02/runtime/usr/lib/x86_64-linux-gnu/libslirp.so.0",
+      "exit_code": 0,
+      "stdout_sha256": "be1cc854876d62d46bd9d9a80d4b8b587ed7a5a07daaab4a4b11e252aa1eaaea"
+    },
+    {
+      "path": "/srv/mirbi/memory/projects/exoboot-visual-20261217-3eb8805d/exodus-build/host-deps/usr/lib/x86_64-linux-gnu/libzstd.so.1",
+      "exit_code": 0,
+      "stdout_sha256": "edd747e98146f3325555e2cd253953db729f66e94e521068456ef6a2ca41b809"
+    }
+  ],
+  "capture": {
+    "path": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-baseline-honest-01/capture",
+    "width": 1280,
+    "height": 720,
+    "archive_first": 120,
+    "requested_scanouts": 1
+  },
+  "whole_guest_started": false,
+  "physical_execution": false,
+  "guest_files_modified": false,
+  "partial_x87_advertisement": false,
+  "cpuid_leaf1_edx": "0000a170",
+  "cpuid_policy": "No partial FPU/MMX/FXSR/SSE/SSE2 advertisement; keep the unmodified stock gate.",
+  "initrd_container_transformed": true,
+  "original_initrd_container_used": false,
+  "initrd_preparation": {
+    "schema": "p1-stock-initramfs-expansion-v1",
+    "input_bytes": 19657493,
+    "input_sha256": "6877e6f862d7812c061b192add26ac849f6bd8ed00d15eececda9ba590d35863",
+    "output_bytes": 38792704,
+    "output_sha256": "fa8616079b7f71ac7bbe011c8a169395a29a215497d177f749bb4de404a05874",
+    "max_output_bytes": 134217728,
+    "zlib_runtime": "1.3.1",
+    "gzip_members": 1,
+    "inserted_inter_archive_zero_bytes": 0,
+    "cpio_archives": [
+      {
+        "bytes": 11561688,
+        "sha256": "24d915add059921e30adda2dc02b19e6e70ba4191cce352624a47a7da584dd5b",
+        "entries_including_trailer": 261
+      },
+      {
+        "bytes": 27230308,
+        "sha256": "42190090694fb8d816e596f17f462692f4f13f820630b318038dad915f2fb46f",
+        "entries_including_trailer": 267
+      }
+    ],
+    "archive_sequence_sha256": "d4a2dac8841a31c0d9a211b9e9d9dcff9968724cae249238ec4083788a47927b",
+    "members": [
+      {
+        "kind": "cpio",
+        "source_offset": 0,
+        "source_bytes": 11561688,
+        "output_offset": 0,
+        "output_bytes": 11561688
+      },
+      {
+        "kind": "gzip",
+        "source_offset": 11561984,
+        "source_bytes": 8095509,
+        "source_sha256": "9dbc3b58ea5d54acde964bf2c6281210c9c230cace0496fc7c3bcd68c288905f",
+        "output_offset": 11561984,
+        "output_bytes": 27230720,
+        "decoded_sha256": "043ec66b08d33ee9db3117829e119e5d1677da52b764b2ea3688775f4dd3baf2",
+        "archives": 1
+      }
+    ],
+    "all_cpio_archive_bytes_and_order_preserved": true,
+    "guest_files_extracted_or_repacked": false,
+    "physical_execution": false,
+    "requires_new_memory_admission": true,
+    "source_path": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/initrd.img-6.8.0-151-generic",
+    "source_identity": {
+      "st_dev": 2048,
+      "st_ino": 10297456,
+      "st_mode": 33152,
+      "st_size": 19657493,
+      "st_mtime_ns": 1797582485058908373,
+      "st_ctime_ns": 1797582485726907900
+    },
+    "source_unchanged_two_hash_passes": true,
+    "output_filename": "initrd.expanded.cpio",
+    "saved_output_verified": true
+  },
+  "preceding_original_gzip_control": {
+    "directory": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/run-01",
+    "plan_sha256": "172c7560aa9a2da4bd86dc4f5e5bf6bb56e5ca13e55baac0273059d57d29c934",
+    "runner_identity": {
+      "pid": 1414534,
+      "starttime": "180268327",
+      "exe": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-rdssp-01/runtime/bin/ld16-reference-software-capture"
+    },
+    "original_initrd_sha256": "6877e6f862d7812c061b192add26ac849f6bd8ed00d15eececda9ba590d35863",
+    "may_continue_concurrently": false,
+    "status": "FINISHED_NOT_P1_ACCEPTANCE"
+  },
+  "previous_run": {
+    "directory": "/srv/mirbi/memory/projects/p1-proshka-20261218/stock-desktop-expanded-01/run-01",
+    "source_commit": "f393c2468a791dbaf3c8d740eebcc2539623e246",
+    "plan_sha256": "ed369fbe699e61a3622130560ca3afe0b68cffe63ec4146d13f4ff7d878fc007"
+  },
+  "scope": "Original Ubuntu kernel and rootfs with exact original CPIO archives in a host-expanded initrd boot buffer; initrd container bytes differ; fresh mutable disk and one software scanout.",
+  "completion_policy": "Continue after shell or systemd. Stop only on actual runner stop/fault, 8e9 instruction budget, 1.1m call budget, 7200-second wall bound, 256MiB per-log bound, a confirmed guest kernel panic or terminal CPU requirement refusal, or explicit owner signal. No guest commands are injected. Preserve frame progression and all logs. No automatic KDE acceptance."
+}

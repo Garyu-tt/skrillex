@@ -1,0 +1,1 @@
+no-erase: tests/replay_rng_seed.c:86: erased: Assertion `!scratch_box[i]' failed.

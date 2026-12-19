@@ -1,0 +1,35 @@
+[
+  {
+    "argv": [
+      "make",
+      "-j2",
+      "check-replay-rng-seed"
+    ],
+    "exit_code": 0,
+    "wall_seconds": 0.6163648509973427,
+    "stdout": "rng-final-00.stdout",
+    "stderr": "rng-final-00.stderr"
+  },
+  {
+    "argv": [
+      "make",
+      "BUILD_DIR=build/rng-sanitize",
+      "CFLAGS=-O1 -g -fno-omit-frame-pointer -fsanitize=address,undefined",
+      "LDFLAGS=-fsanitize=address,undefined",
+      "build/rng-sanitize/replay-rng-seed"
+    ],
+    "exit_code": 0,
+    "wall_seconds": 0.5808691349957371,
+    "stdout": "rng-final-01.stdout",
+    "stderr": "rng-final-01.stderr"
+  },
+  {
+    "argv": [
+      "build/rng-sanitize/replay-rng-seed"
+    ],
+    "exit_code": 0,
+    "wall_seconds": 0.015858676997595467,
+    "stdout": "rng-final-02.stdout",
+    "stderr": "rng-final-02.stderr"
+  }
+]

@@ -1,0 +1,77 @@
+{
+  "schema": "independent-review-artifacts-v1",
+  "files": {
+    "REVIEW.md": {
+      "size": 2710,
+      "sha256": "f0b7100c05c3badd9fa63c7a1ddaa0e5f73d50bd053b1fa95bcb93d0f9e1c0e1"
+    },
+    "assembly.stderr": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "assembly.stdout": {
+      "size": 153039,
+      "sha256": "e327b7369b92688325a86a218b788ca70b94f141d431f6cfea9fa68ec324acc7"
+    },
+    "commands.json": {
+      "size": 2542,
+      "sha256": "bb50312ea6b1935036b595288169ad9f8b72d3756a339403c9d12c7554210bda"
+    },
+    "compiler.stderr": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "compiler.stdout": {
+      "size": 232,
+      "sha256": "4dc9a4e32fd9e06d42fb307688c59d6d889f0ff90ce034cbefed21b0d451fd81"
+    },
+    "delta.diff": {
+      "size": 10474,
+      "sha256": "1c9915a87e10dd6001a5f89865b4432c9bf07da5aa7eb91614f5b181a3f5d5af"
+    },
+    "fx-lifetime-audit.json": {
+      "size": 2803,
+      "sha256": "bccfdead5feb9664f95ab1802448675e34da968567712120cda924bf6314de07"
+    },
+    "guest-contract.stderr": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "guest-contract.stdout": {
+      "size": 356,
+      "sha256": "28c9d491dc65df8df3dd22e11b4ac3bd723e114b9eb03ae68b7d8f62e63d18de"
+    },
+    "native-profile.stderr": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "native-profile.stdout": {
+      "size": 356,
+      "sha256": "28c9d491dc65df8df3dd22e11b4ac3bd723e114b9eb03ae68b7d8f62e63d18de"
+    },
+    "o3-build.stderr": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "o3-build.stdout": {
+      "size": 320,
+      "sha256": "c25dd82fc50a70491f38bc633a8fe0482bcd3d44de89741dc6caa7b31f52ab66"
+    },
+    "review.json": {
+      "size": 651,
+      "sha256": "7b4ec9a85bcb024d1c57de3ffd22da6cfe71e17edb087d574e8d8a8d314661d6"
+    },
+    "source-sha256.json": {
+      "size": 113,
+      "sha256": "84fd2e74494e932d5d15b0a17db6aeb90dceae0fe5b04509aa1d69902f7ac5dc"
+    },
+    "symbols.stderr": {
+      "size": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "symbols.stdout": {
+      "size": 3356,
+      "sha256": "ef68443a74f501db52d2fe4f8a3fcc290db11798adc459525e2884b6193dd837"
+    }
+  }
+}

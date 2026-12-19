@@ -1,0 +1,10 @@
+Traceback (most recent call last):
+  File "/tmp/ext80-evidence-negative-8nvhbgp9/tools/verify_x87_softfloat_evidence.py", line 298, in <module>
+    main()
+  File "/tmp/ext80-evidence-negative-8nvhbgp9/tools/verify_x87_softfloat_evidence.py", line 189, in main
+    seals(EVIDENCE, manifest["files"], ["manifest.json"])
+  File "/tmp/ext80-evidence-negative-8nvhbgp9/tools/verify_x87_softfloat_evidence.py", line 69, in seals
+    require(type(size) is int and path.stat().st_size == size, f"artifact size {name}")
+  File "/tmp/ext80-evidence-negative-8nvhbgp9/tools/verify_x87_softfloat_evidence.py", line 27, in require
+    raise ValueError(f"ext80 evidence: {detail}")
+ValueError: ext80 evidence: artifact size host/native-oracle.stdout

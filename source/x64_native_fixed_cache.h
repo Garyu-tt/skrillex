@@ -47,6 +47,36 @@ static inline size_t skr_x64_fixed_cache_index(uint64_t pc)
 {
     return ((pc >> 1) ^ (pc >> 7)) % SKR_X64_FIXED_CACHE_SLOTS;
 }
+/* Only self-contained endings are identified by their consumed bytes. A
+ * MEMORY_BOUNDARY or UNSUPPORTED ending was selected by looking at the next
+ * instruction; INPUT_END also depends on the available executable span.
+ * Those entries must use the ordinary complete-window check. */
+static inline size_t skr_x64_fixed_cache_prefix_size(
+    const SkrX64FixedCacheEntry *entry, uint64_t pc, size_t available,
+    size_t limit, int system)
+{
+    if (!entry->code_size || entry->pc != pc || entry->system != system ||
+        !entry->lift.bytes_consumed ||
+        entry->lift.bytes_consumed > entry->available ||
+        entry->available > sizeof entry->bytes ||
+        entry->lift.bytes_consumed > available ||
+        !entry->lift.instruction_count || entry->lift.instruction_count > limit ||
+        !(entry->limit == limit ||
+          (entry->lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT &&
+           entry->lift.instruction_count < limit &&
+           entry->lift.instruction_count < entry->limit)))
+        return 0;
+    switch (entry->lift.end) {
+    case SKR_X64_LIFT_DIRECT_BRANCH:
+    case SKR_X64_LIFT_CONDITIONAL_BRANCH:
+    case SKR_X64_LIFT_RETURN:
+    case SKR_X64_LIFT_MEMORY_INSTRUCTION:
+    case SKR_X64_LIFT_INSTRUCTION_LIMIT:
+        return entry->lift.bytes_consumed;
+    default:
+        return 0;
+    }
+}
 static inline int skr_x64_fixed_cache_match(const SkrX64FixedCacheEntry *entry,
     uint64_t pc, const uint8_t *bytes, size_t available, size_t limit, int system)
 {

@@ -19,10 +19,20 @@ static void check_basic(const SkrX64MmuConfig *paging) {
         for (unsigned byte = 0; byte < 4; ++byte)
             bytes[4 * word + byte] = (uint8_t)(words[word] >> (8 * byte));
     }
+#ifdef SKR_DIAGNOSTIC_PROBE_AMD64_V1
+    assert(vendor.eax == 7 && memcmp(bytes, "GenuineIntel", sizeof bytes) == 0);
+    const uint32_t feature_edx = UINT32_C(0x0780a171);
+#else
     assert(vendor.eax == 7 && memcmp(bytes, "SkrillexCPU!", sizeof bytes) == 0);
+#if defined(SKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87) && defined(SKR_DIAGNOSTIC_TRACK_OS_XMM)
+    const uint32_t feature_edx = UINT32_C(0xa171);
+#else
+    const uint32_t feature_edx = UINT32_C(0xa170);
+#endif
+#endif
     check_result(skr_x64_cpuid(paging, 0, UINT32_MAX), vendor);
 
-    const SkrX64CpuidResult version = {.eax = UINT32_C(0x600), .edx = UINT32_C(0xa070)};
+    const SkrX64CpuidResult version = {.eax = UINT32_C(0x600), .edx = feature_edx};
     check_result(skr_x64_cpuid(paging, 1, 0), version);
     check_result(skr_x64_cpuid(paging, 1, UINT32_MAX), version);
 

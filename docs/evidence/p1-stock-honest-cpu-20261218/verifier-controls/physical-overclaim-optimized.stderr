@@ -1,0 +1,9 @@
+Traceback (most recent call last):
+  File "/tmp/honest-packet-negative-89m6i4y9/physical-overclaim/verify.py", line 107, in <module>
+    print(json.dumps(verify(parser.parse_args().directory), sort_keys=True))
+                     ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/tmp/honest-packet-negative-89m6i4y9/physical-overclaim/verify.py", line 60, in verify
+    need(result['physical_execution'] is False and result['full_kde_acceptance'] is False, 'acceptance overclaim')
+  File "/tmp/honest-packet-negative-89m6i4y9/physical-overclaim/verify.py", line 13, in need
+    raise ValueError(message)
+ValueError: acceptance overclaim

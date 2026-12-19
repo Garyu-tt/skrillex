@@ -1,0 +1,30 @@
+{
+  "scope": "Static original ELF page-offset candidates only; not live fault attribution",
+  "rip": "000076d1dcaf0053",
+  "opcode": "f3",
+  "window_bytes": 15,
+  "files": [
+    {
+      "file": "/srv/mirbi/memory/projects/p1-proshka-20261218/ubuntu-fault-01/initrd/usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2",
+      "file_sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+      "candidates": [
+        {
+          "va": "0x26053",
+          "offset": "0x26053",
+          "window": "f3480f1ec84889475831c0c390f30f",
+          "sha256": "6b142b614537986bd4f20fe9315d35d817164d36a554d806c9cfb9cd31d4b358"
+        }
+      ]
+    },
+    {
+      "file": "/srv/mirbi/memory/projects/p1-proshka-20261218/ubuntu-fault-01/initrd/usr/lib/x86_64-linux-gnu/libc.so.6",
+      "file_sha256": "8db37cf3f2169f59a0f07ef1fea308c35656668c64c8ff294e1860f4121eb161",
+      "candidates": []
+    },
+    {
+      "file": "/srv/mirbi/memory/projects/p1-proshka-20261218/ubuntu-fault-01/initrd/usr/bin/busybox",
+      "file_sha256": "836e212c2f9cbcc71abaa15fb6d5f6db8cab23fe25b2f58051c80c6bdee35cd5",
+      "candidates": []
+    }
+  ]
+}

@@ -1,0 +1,26 @@
+Local AMD64 and reference-guest qualification; no physical or AArch64 run.
+
+check-v1.log
+SSE address actual AMD64: 700 canonical-priority/segment controls PASS
+SSE address faults: native=700 atomic=1400 recovery=60 priority=80 PASS
+SSE address actual AMD64: 700 canonical-priority/segment controls PASS
+SSE address faults: native=700 atomic=1400 recovery=60 priority=80 PASS
+SSE address default decoder refusals: PASS
+
+ubsan.log
+SSE address actual AMD64: 700 canonical-priority/segment controls PASS
+SSE address faults: native=700 atomic=1400 recovery=60 priority=80 PASS
+
+regressions.log
+Pinned Bochs SoftFloat3e source: 42 byte-identical files PASS
+Legacy RCP/RSQRT: hardware=10808 API=29580 guest=11832 faults=36 PASS
+Relative-error maxima native=0.000279260042589 backend=8.94069631663e-08; architectural bound=0.0003662109375
+Legacy RCP/RSQRT: hardware=10808 API=29580 guest=11832 faults=36 PASS
+Relative-error maxima native=0.000279260042589 backend=8.94069631663e-08; architectural bound=0.0003662109375
+Legacy RCP/RSQRT default profile refusals: PASS
+Legacy RCP/RSQRT default profile refusals: PASS
+Pinned Bochs SoftFloat3e source: 42 byte-identical files PASS
+Pinned Bochs ext80 extension: 30 byte-identical files + 42 shared files PASS
+Pinned SSE extension: 15 byte-identical files PASS
+SSE scalar conversions reference: 17920 native/guest cases PASS corpus=4d65b6ad46f850dcbbc14db2b78e380a1fc5c23aa83f2fa83544f8c95ea3be60
+SSE conversions extended-register/RSP/alias and precise-fault controls: 168 PASS

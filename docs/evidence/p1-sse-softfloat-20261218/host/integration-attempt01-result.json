@@ -1,0 +1,31 @@
+{
+  "pass": true,
+  "object_parity": [
+    {
+      "profile": "default",
+      "file": "x64_lift.c",
+      "bytes": 93392,
+      "sha256": "3355ea3190ed15c3f0458065adc74f099c2d85b5e55027533c3c72eb5f22118e"
+    },
+    {
+      "profile": "default",
+      "file": "x64_run.c",
+      "bytes": 42352,
+      "sha256": "1627add63c3c5dd60850d2aea20687459c36a73a7fae1a7fe9d537306a167308"
+    },
+    {
+      "profile": "previous-diagnostic",
+      "file": "x64_lift.c",
+      "bytes": 101120,
+      "sha256": "c16ef041666435e7d6ce7369a6aac8ff273753bf50f90316fca14646213a6783"
+    },
+    {
+      "profile": "previous-diagnostic",
+      "file": "x64_run.c",
+      "bytes": 69440,
+      "sha256": "9fbdfa36b7aa0bd5439e0013dcc5c84bb8e12e5448724c5f7bd538cec87d2de4"
+    }
+  ],
+  "physical_execution": false,
+  "metadata_limit": "lscpu cannot access sandbox /sys/devices/system/cpu/possible; raw failure retained"
+}

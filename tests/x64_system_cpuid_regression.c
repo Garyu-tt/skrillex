@@ -20,6 +20,7 @@ enum {
     TSC_SEQUENCE = 96,
     TSC_READ_MSR = 104,
     TSC_WRITE_MSR = 108,
+    TSC_LOOP = 112,
     BSWAP_PROBE = 144,
     KERNEL_CS = 8,
     KERNEL_SS = 16,
@@ -51,6 +52,7 @@ enum {
 #define CPUID_TSC (UINT32_C(1) << 4)
 #define CPUID_MSR (UINT32_C(1) << 5)
 #define CPUID_PAE (UINT32_C(1) << 6)
+#define CPUID_CX8 (UINT32_C(1) << 8)
 #define CPUID_PGE (UINT32_C(1) << 13)
 #define CPUID_CMOV (UINT32_C(1) << 15)
 #define CPUID_SYSCALL (UINT32_C(1) << 11)
@@ -81,6 +83,7 @@ static const uint8_t guest_code[] = {
     [TSC_SEQUENCE] = 0x0f, 0x31, 0x90, 0x0f, 0x31, 0xcc,
     [TSC_READ_MSR] = 0x0f, 0x32, 0xcc,
     [TSC_WRITE_MSR] = 0x0f, 0x30, 0xcc,
+    [TSC_LOOP] = 0x90, 0xeb, 0xfd,      /* nop; loop without a TSC access */
     [BSWAP_PROBE + 7] = 0xcc
 };
 
@@ -142,18 +145,24 @@ static void init_fixture(Fixture *fixture) {
     write64(machine, GDT_PA + USER_SS_INDEX, STACK_DESCRIPTOR | DESC_DPL3);
 }
 
-static SkrX64RunStatus run(Fixture *fixture, const SkrX64MmuConfig *paging,
+static SkrX64RunStatus run_clock(Fixture *fixture, const SkrX64MmuConfig *paging,
                            SkrX64SystemState *state, size_t budget, SkrX64RunMode mode,
-                           SkrX64RunResult *result) {
+                           SkrX64RunResult *result, const SkrX64TscClock *clock) {
     const SkrX64SystemConfig config = {
         .idt = {
             .cs = KERNEL_CS, .ss = KERNEL_SS,
             .gdtr_base = GDT_VA, .gdtr_limit = GDT_LIMIT, .gdtr_loaded = 1
         },
-        .lapic = &fixture->lapic
+        .lapic = &fixture->lapic, .tsc_clock = clock
     };
     return skr_x64_run_system(&fixture->machine, paging, &config, CODE_VA,
                               sizeof guest_code, state, budget, mode, result);
+}
+
+static SkrX64RunStatus run(Fixture *fixture, const SkrX64MmuConfig *paging,
+                           SkrX64SystemState *state, size_t budget, SkrX64RunMode mode,
+                           SkrX64RunResult *result) {
+    return run_clock(fixture, paging, state, budget, mode, result, NULL);
 }
 
 static SkrX64SystemState initial_state(unsigned cpl, size_t offset) {
@@ -209,8 +218,17 @@ static void verify_leaf(Fixture *fixture, const SkrX64MmuConfig *paging, unsigne
 
 static void verify_cpuid_leaves(Fixture *fixture, unsigned cpl, SkrX64RunMode mode) {
     const Query queries[] = {
+#ifdef SKR_DIAGNOSTIC_PROBE_AMD64_V1
+        {0, UINT32_MAX, 7, UINT32_C(0x756e6547), UINT32_C(0x6c65746e), UINT32_C(0x49656e69)},
+        {1, 17, UINT32_C(0x600), 0, 0, UINT32_C(0x0780a171)},
+#else
         {0, UINT32_MAX, 7, UINT32_C(0x69726b53), UINT32_C(0x21555043), UINT32_C(0x78656c6c)},
-        {1, 17, UINT32_C(0x600), 0, 0, CPUID_TSC | CPUID_MSR | CPUID_PAE | CPUID_PGE | CPUID_CMOV},
+#if defined(SKR_DIAGNOSTIC_ADVERTISE_PARTIAL_X87) && defined(SKR_DIAGNOSTIC_TRACK_OS_XMM)
+        {1, 17, UINT32_C(0x600), 0, 0, UINT32_C(0xa171)},
+#else
+        {1, 17, UINT32_C(0x600), 0, 0, CPUID_TSC | CPUID_MSR | CPUID_PAE | CPUID_CX8 | CPUID_PGE | CPUID_CMOV},
+#endif
+#endif
         {.leaf = 2},
         {.leaf = 7},
         {.leaf = 7, .subleaf = UINT32_MAX},
@@ -240,17 +258,27 @@ static void verify_cpuid_leaves(Fixture *fixture, unsigned cpl, SkrX64RunMode mo
 }
 
 static void verify_feature_branch(Fixture *fixture, unsigned cpl, SkrX64RunMode mode) {
-    const uint32_t features[] = {CPUID_MSR, UINT32_C(1) << 26}; /* MSR and absent SSE2. */
+    const uint32_t features[] = {CPUID_MSR, UINT32_C(1) << 26}; /* MSR and profile-dependent SSE2. */
+#ifdef SKR_DIAGNOSTIC_PROBE_AMD64_V1
+    const uint64_t expected[] = {PRESENT_MARK, PRESENT_MARK};
+    const uint64_t masked[] = {CPUID_MSR, UINT32_C(1) << 26};
+#else
     const uint64_t expected[] = {PRESENT_MARK, MISSING_MARK};
+    const uint64_t masked[] = {CPUID_MSR, 0};
+#endif
     for (size_t choice = 0; choice < sizeof features / sizeof features[0]; ++choice) {
         SkrX64SystemState state = initial_state(cpl, BRANCH_OFFSET);
         state.registers[0] = HIGH_REGISTER | 1;
         state.registers[6] = HIGH_REGISTER | features[choice];
         SkrX64RunResult result;
-        assert(run(fixture, &full_paging, &state, 8, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
-        assert(state.rip == CODE_VA + BRANCH_END && result.stop_opcode == 0xcc);
+        /* Stop before INT3, whose architectural delivery is enabled by the
+         * diagnostic CPU. The feature branch itself is the observation. */
+        const size_t budget = masked[choice] ? 4 : 5;
+        assert(run(fixture, &full_paging, &state, budget, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(state.rip == CODE_VA + BRANCH_END && result.instructions == budget);
+        assert(!result.exception_entries && !result.interrupt_entries);
         assert(state.registers[8] == expected[choice]);
-        assert(state.registers[2] == (choice ? 0u : CPUID_MSR));
+        assert(state.registers[2] == masked[choice]);
         if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
     }
 }
@@ -359,7 +387,8 @@ static void verify_tsc(Fixture *fixture, SkrX64RunMode mode) {
         const uint64_t written = UINT64_C(0x12345678fffffffe);
         SkrX64RunResult result;
         if (cpl) {
-            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(result.interrupt_vector == 13);
             assert(!result.instructions && !state.tsc);
         } else {
             assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
@@ -367,7 +396,8 @@ static void verify_tsc(Fixture *fixture, SkrX64RunMode mode) {
         }
         state.rip = CODE_VA + TSC_READ_MSR;
         if (cpl) {
-            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(result.interrupt_vector == 13);
             assert(!result.instructions && !state.tsc);
         } else {
             assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
@@ -375,6 +405,82 @@ static void verify_tsc(Fixture *fixture, SkrX64RunMode mode) {
             assert(state.tsc == written + 2);
         }
     }
+}
+
+typedef struct TestClock {
+    uint64_t ticks, offset;
+    unsigned reads, writes, fail_read, fail_write;
+} TestClock;
+
+static int clock_read(void *context, uint64_t *value) {
+    TestClock *clock = context;
+    if (++clock->reads == clock->fail_read) return 0;
+    *value = clock->ticks + clock->offset;
+    return 1;
+}
+
+static int clock_write(void *context, uint64_t value) {
+    TestClock *clock = context;
+    ++clock->writes;
+    if (clock->fail_write) return 0;
+    clock->offset = value - clock->ticks;
+    return 1;
+}
+
+static void verify_external_tsc(Fixture *fixture, SkrX64RunMode mode) {
+    TestClock clock = {.ticks = UINT64_C(0x1234567800000003)};
+    SkrX64TscClock provider = {.read = clock_read, .write = clock_write, .context = &clock};
+    SkrX64RunResult result;
+    for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+        SkrX64SystemState state = initial_state(cpl, TSC_SEQUENCE);
+        assert(run_clock(fixture, &full_paging, &state, 1, mode, &result, &provider) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.tsc == clock.ticks);
+        assert(state.registers[0] == (uint32_t)clock.ticks && state.registers[2] == clock.ticks >> 32);
+        clock.ticks += 10;
+        assert(run_clock(fixture, &full_paging, &state, 2, mode, &result, &provider) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 2 && state.tsc == clock.ticks);
+        assert(state.registers[0] == (uint32_t)clock.ticks && state.registers[2] == clock.ticks >> 32);
+    }
+    SkrX64SystemState state = initial_state(0, TSC_WRITE_MSR);
+    state.registers[1] = SKR_X64_MSR_TSC;
+    state.registers[0] = UINT32_MAX - 2u;
+    state.registers[2] = UINT32_MAX;
+    assert(run_clock(fixture, &full_paging, &state, 1, mode, &result, &provider) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.tsc == UINT64_MAX - 2 && clock.writes == 1);
+    clock.ticks += 4;
+    state.rip = CODE_VA + TSC_READ_MSR;
+    assert(run_clock(fixture, &full_paging, &state, 1, mode, &result, &provider) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.tsc == 1 && state.registers[0] == 1 && !state.registers[2]);
+
+    /* Host failures are precise stops, never guest #GP or invented retirement. */
+    clock.reads = 0; clock.fail_read = 1;
+    state = initial_state(0, TSC_SEQUENCE); state.tsc = 77;
+    const SkrX64SystemState before = state;
+    assert(run_clock(fixture, &full_paging, &state, 1, mode, &result, &provider) == SKR_X64_RUN_CLOCK_FAULT);
+    assert(!result.instructions && !result.exception_entries && state.rip == before.rip && state.tsc == 77);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(clock.reads == 1);
+
+    clock.fail_read = 0; clock.fail_write = 1;
+    const uint64_t offset = clock.offset;
+    state = initial_state(0, TSC_WRITE_MSR); state.registers[1] = SKR_X64_MSR_TSC;
+    assert(run_clock(fixture, &full_paging, &state, 1, mode, &result, &provider) == SKR_X64_RUN_CLOCK_FAULT);
+    assert(!result.instructions && !result.exception_entries && clock.offset == offset);
+
+    clock.fail_write = 0; clock.reads = 0; clock.fail_read = 2;
+    state = initial_state(0, TSC_LOOP);
+    assert(run_clock(fixture, &full_paging, &state, 4096, mode, &result, &provider) == SKR_X64_RUN_CLOCK_FAULT);
+    assert(result.instructions && result.instructions < 4096 && !result.exception_entries && clock.reads == 2);
+
+    provider.write = NULL;
+    state = initial_state(0, TSC_SEQUENCE);
+    assert(run_clock(fixture, &full_paging, &state, 1, mode, &result, &provider) == SKR_X64_RUN_INVALID_ARGUMENT);
+    assert(!result.instructions);
+    puts("Optional TSC clock: reads, offset/wrap, periodic sync and precise provider failures: PASS");
 }
 
 /* Compare the guest-visible outcome to the corresponding unprefixed
@@ -393,8 +499,9 @@ static void verify_implicit_prefixes(Fixture *fixture, SkrX64RunMode mode) {
             SkrX64SystemState baseline = initial;
             SkrX64RunResult reference;
             SkrX64RunStatus status = run(fixture, &full_paging, &baseline, 1, mode, &reference);
-            assert(status == ((cpl && op >= 2) ? SKR_X64_RUN_PRIVILEGE_FAULT :
+            assert(status == ((cpl && op >= 2) ? SKR_X64_RUN_INTERRUPT_FAULT :
                                                    SKR_X64_RUN_BUDGET_EXHAUSTED));
+            if (cpl && op >= 2) assert(reference.interrupt_vector == 13);
             for (unsigned ov = 0; ov <= 1; ++ov) {
                 for (unsigned rex = 0x3f; rex <= 0x4f; ++rex) {
                     size_t n = 0;
@@ -405,6 +512,7 @@ static void verify_implicit_prefixes(Fixture *fixture, SkrX64RunMode mode) {
                     SkrX64SystemState state = initial;
                     SkrX64RunResult actual;
                     assert(run(fixture, &full_paging, &state, 1, mode, &actual) == status);
+                    if (cpl && op >= 2) assert(actual.interrupt_vector == 13);
                     assert(actual.instructions == reference.instructions);
                     assert(state.rip == baseline.rip + (reference.instructions ? n : 0));
                     assert(state.tsc == baseline.tsc);
@@ -618,6 +726,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_feature_branch(&fixture, 3, mode);
     verify_invlpg(&fixture, mode);
     verify_tsc(&fixture, mode);
+    verify_external_tsc(&fixture, mode);
     verify_public_and_encoding_boundaries(&fixture, mode);
     verify_implicit_prefixes(&fixture, mode);
     verify_prefetcht0(&fixture, mode);

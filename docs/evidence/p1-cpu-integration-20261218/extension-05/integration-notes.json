@@ -1,0 +1,16 @@
+{
+  "status": "PASS",
+  "source_commit": "70cb5965c95a6f33d4edbbf56d109192071c1206",
+  "source_tree": "8cd68076bf17fe7a88c078f08379fe80d17ad92e",
+  "commands": 23,
+  "historical_memory_evidence_seals": 323,
+  "historical_ext80_evidence_seals": 201,
+  "root_memory_cases": 8960,
+  "root_memory_control_cases": 1049,
+  "root_native_fault_profile_cases": 188,
+  "root_ext80_native_cases": 995712,
+  "combined_masked_sse_x87_memory": "PASS",
+  "cpuid_fpu_promoted": false,
+  "physical_execution": false,
+  "retained_operator_error": "Initial ext80 verifier command used a nonexistent path and returned 2; corrected tool path passed. No source was changed to recover."
+}

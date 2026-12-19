@@ -1,0 +1,2 @@
+SSE refusal case 160 status=guest memory fault bytes=660fda00
+x64-system-sse-move: tests/x64_system_sse_move_regression.c:2683: verify_refusals: Assertion `status == SKR_X64_RUN_UNSUPPORTED_GUEST' failed.

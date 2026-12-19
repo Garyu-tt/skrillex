@@ -1,0 +1,37 @@
+{
+  "source_commit": "5f00a9f37cb681d0f84579ee10dc63b781b581ca",
+  "binary_sha256": "955624ca4a93edd38c63cdcff7008742d7316cbebfdad42745eaac15e1078a7e",
+  "results": [
+    {
+      "label": "before-default",
+      "argv": [
+        "build/fingerprint-evidence/before-runner",
+        "build/fingerprint-evidence/kernel",
+        "build/fingerprint-evidence/initrd",
+        "32",
+        "100",
+        "reference",
+        "--rng-seed-host"
+      ],
+      "exit_code": 3,
+      "stdout_sha256": "1118e7a202e0e5bd7142408030e6ae7ddeff9a98e2409f8ce52d5dd1b5f682bb",
+      "stderr_sha256": "f3c777f6b9a13f679ec46f55712a6165a5278fadcbfb492f103ac9e9d25c8fce"
+    },
+    {
+      "label": "before-option",
+      "argv": [
+        "build/fingerprint-evidence/before-runner",
+        "build/fingerprint-evidence/kernel",
+        "build/fingerprint-evidence/initrd",
+        "32",
+        "100",
+        "reference",
+        "--rng-seed-host",
+        "--code-fingerprint"
+      ],
+      "exit_code": 2,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "4221f73b1defd814253cd59fdfb9bf106bfb5b0cf31606e85e34aa300774d285"
+    }
+  ]
+}

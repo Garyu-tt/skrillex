@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "make",
+    "-j2",
+    "BUILD_DIR=build/cet-sanitized",
+    "build/cet-sanitized/x64-cet-disabled",
+    "CFLAGS=-O1 -g -DSKR_DIAGNOSTIC_TRACK_OS_XMM -fsanitize=address,undefined -fno-omit-frame-pointer",
+    "LDFLAGS=-fsanitize=address,undefined"
+  ],
+  "exit_code": 0,
+  "seconds": 8.871362939999926,
+  "run_exit_code": 0,
+  "binary_sha256": "15e40425506fe0d16317ef5ea71828a7a0204d8ee941eea404d0a8f701581bb5",
+  "environment": {
+    "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+    "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+  }
+}

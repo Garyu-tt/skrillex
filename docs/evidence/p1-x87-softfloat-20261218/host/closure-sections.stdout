@@ -1,0 +1,21 @@
+There are 12 section headers, starting at offset 0x93b0:
+
+Section Headers:
+  [Nr] Name              Type            Address          Off    Size   ES Flg Lk Inf Al
+  [ 0]                   NULL            0000000000000000 000000 000000 00      0   0  0
+  [ 1] .text             PROGBITS        0000000000000000 000040 005be7 00  AX  0   0 64
+  [ 2] .rela.text        RELA            0000000000000000 008380 000f48 18   I  9   1  8
+  [ 3] .rodata           PROGBITS        0000000000000000 005c28 0001a0 00   A  0   0 32
+  [ 4] .rela.rodata      RELA            0000000000000000 0092c8 000090 18   I  9   3  8
+  [ 5] .note.GNU-stack   PROGBITS        00000000000001a0 005dc8 000000 00      0   0  1
+  [ 6] .data             PROGBITS        0000000000000000 005dc8 000000 00  WA  0   0  1
+  [ 7] .bss              NOBITS          0000000000000000 005dc8 000000 00  WA  0   0  1
+  [ 8] .comment          PROGBITS        0000000000000000 005dc8 0007a0 01  MS  0   0  1
+  [ 9] .symtab           SYMTAB          0000000000000000 006568 000d68 18     10  68  8
+  [10] .strtab           STRTAB          0000000000000000 0072d0 0010ac 00      0   0  1
+  [11] .shstrtab         STRTAB          0000000000000000 009358 000057 00      0   0  1
+Key to Flags:
+  W (write), A (alloc), X (execute), M (merge), S (strings), I (info),
+  L (link order), O (extra OS processing required), G (group), T (TLS),
+  C (compressed), x (unknown), o (OS specific), E (exclude),
+  D (mbind), l (large), p (processor specific)

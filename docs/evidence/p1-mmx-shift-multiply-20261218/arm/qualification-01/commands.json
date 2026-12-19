@@ -1,0 +1,289 @@
+[
+  {
+    "name": "host-compiler-version",
+    "argv": [
+      "cc",
+      "--version"
+    ],
+    "returncode": 0,
+    "seconds": 0.009420729000339634,
+    "stdout_sha256": "f6ab9d76ae8dcab3e133254944fbc77f41e0ba766287e289345c1ab77df09c45",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "arm-compiler-version",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "--version"
+    ],
+    "returncode": 0,
+    "seconds": 0.01064448800025275,
+    "stdout_sha256": "0958916a79285b07a23628cc3097ec28bdb27f93c67704e33617e97c0f96f7e3",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "arm-cxx-version",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-g++",
+      "--version"
+    ],
+    "returncode": 0,
+    "seconds": 0.00901122100003704,
+    "stdout_sha256": "5a3948ec2a0c7989db8c6bcda4f11465d290647d0d43cee4b62eb6cecd1dd4c0",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "qemu-version",
+    "argv": [
+      "/usr/bin/qemu-aarch64",
+      "--version"
+    ],
+    "returncode": 0,
+    "seconds": 0.015429144999870914,
+    "stdout_sha256": "eb8a1b271cf0c4deef0afccc0d261960c54f7174cbed13df6db75ca54c5d84dd",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "vendor-verification",
+    "argv": [
+      "/usr/bin/python3",
+      "-O",
+      "tools/verify_softfloat_vendor.py"
+    ],
+    "returncode": 0,
+    "seconds": 0.7045340510012466,
+    "stdout_sha256": "f8b349aa9dc7340df9ce384d558e80e5e609409eaf1743bbfacf628f70ac1951",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "build-native-oracle",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/host-build",
+      "CFLAGS=-O2",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/host-build/x64-mmx-shift-multiply"
+    ],
+    "returncode": 0,
+    "seconds": 14.935237820000111,
+    "stdout_sha256": "c8959471bf0e7ab42d695b5f037bb74acbbabc1bd52d94066654e99f8574d92a",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-native-oracle",
+    "argv": [
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/host-build/x64-mmx-shift-multiply"
+    ],
+    "returncode": 0,
+    "seconds": 0.6563470040000539,
+    "stdout_sha256": "39d5069c1cb2fa443b120c4fa22871fffe09adbcef95a35a33072cc841f5eb2f",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "build-arm-targets",
+    "argv": [
+      "make",
+      "-j2",
+      "BUILD_DIR=/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build",
+      "CROSS_CC=/usr/bin/aarch64-linux-gnu-gcc",
+      "CROSS_CXX=/usr/bin/aarch64-linux-gnu-g++",
+      "CFLAGS=-O2 -mcpu=cortex-a57 -mno-outline-atomics",
+      "CXXFLAGS=-O2 -mcpu=cortex-a57 -mno-outline-atomics",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-mmx-shift-multiply",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-mmx-shift-multiply-default",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-mmx-shift-multiply-sse",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-system-sse-move",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-sse-softfloat",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-mmx-alu",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-mmx-compare-pack"
+    ],
+    "returncode": 0,
+    "seconds": 64.98535829899993,
+    "stdout_sha256": "e486ba5725d8ad8043349b86aebbc2a68eaa4f740c6b3ed9d9fd702d5f9ca549",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-x64-mmx-shift-multiply",
+    "argv": [
+      "/usr/bin/qemu-aarch64",
+      "-cpu",
+      "cortex-a57",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-mmx-shift-multiply"
+    ],
+    "returncode": 0,
+    "seconds": 5.458954077999806,
+    "stdout_sha256": "3120551ff0492bad37958ca1faadd6383a4b394e6fb61e5aaf3b4fe7c314ddcc",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-x64-mmx-shift-multiply-default",
+    "argv": [
+      "/usr/bin/qemu-aarch64",
+      "-cpu",
+      "cortex-a57",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-mmx-shift-multiply-default"
+    ],
+    "returncode": 0,
+    "seconds": 0.029580230999272317,
+    "stdout_sha256": "2d351cf5623fa115d78e0e297142c02f23ae63d5b0b9454696e5b25673010256",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-x64-mmx-shift-multiply-sse",
+    "argv": [
+      "/usr/bin/qemu-aarch64",
+      "-cpu",
+      "cortex-a57",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-mmx-shift-multiply-sse"
+    ],
+    "returncode": 0,
+    "seconds": 4.624737395999546,
+    "stdout_sha256": "3120551ff0492bad37958ca1faadd6383a4b394e6fb61e5aaf3b4fe7c314ddcc",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-x64-system-sse-move",
+    "argv": [
+      "/usr/bin/qemu-aarch64",
+      "-cpu",
+      "cortex-a57",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-system-sse-move"
+    ],
+    "returncode": 0,
+    "seconds": 3.8403999239999393,
+    "stdout_sha256": "ad25bed6a678cccbf78bb6d3486907fb00fe3f57254fb3483c1c1e0408dbdc20",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-x64-sse-softfloat",
+    "argv": [
+      "/usr/bin/qemu-aarch64",
+      "-cpu",
+      "cortex-a57",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-sse-softfloat",
+      "7f2c6d44b4a39dfc422668fd6d3a5034223ffd7cce45df6cc8c84fb220b2230e"
+    ],
+    "returncode": 0,
+    "seconds": 4.586791931000334,
+    "stdout_sha256": "c307030e0a88eb895e3736d799c8c21afeef9fb4119166cffe7d2fb71ac9e630",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-x64-mmx-alu",
+    "argv": [
+      "/usr/bin/qemu-aarch64",
+      "-cpu",
+      "cortex-a57",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-mmx-alu"
+    ],
+    "returncode": 0,
+    "seconds": 1.2762773289996403,
+    "stdout_sha256": "e1102e4b2e28f205c9712822d292299df4531d38f4661aaf7aa89858cd9fad6a",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "run-x64-mmx-compare-pack",
+    "argv": [
+      "/usr/bin/qemu-aarch64",
+      "-cpu",
+      "cortex-a57",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/arm-build/aarch64/x64-mmx-compare-pack"
+    ],
+    "returncode": 0,
+    "seconds": 1.2971348649989523,
+    "stdout_sha256": "002d586622a93059c0be39e24a92a49c3ea7f1c77fc834ab48a913e8103c017b",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "object-baseline-x64_run.c",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/baseline/include",
+      "-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/baseline/source",
+      "-O2",
+      "-mcpu=cortex-a57",
+      "-mno-outline-atomics",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/baseline/source/x64_run.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/baseline-x64_run.c.o"
+    ],
+    "returncode": 0,
+    "seconds": 1.1173984209999617,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "object-candidate-x64_run.c",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/source/include",
+      "-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/source/source",
+      "-O2",
+      "-mcpu=cortex-a57",
+      "-mno-outline-atomics",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/source/source/x64_run.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/candidate-x64_run.c.o"
+    ],
+    "returncode": 0,
+    "seconds": 1.1704213849989173,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "object-baseline-x64_lift.c",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/baseline/include",
+      "-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/baseline/source",
+      "-O2",
+      "-mcpu=cortex-a57",
+      "-mno-outline-atomics",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/baseline/source/x64_lift.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/baseline-x64_lift.c.o"
+    ],
+    "returncode": 0,
+    "seconds": 2.2310864700011734,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "object-candidate-x64_lift.c",
+    "argv": [
+      "/usr/bin/aarch64-linux-gnu-gcc",
+      "-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/source/include",
+      "-I/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/source/source",
+      "-O2",
+      "-mcpu=cortex-a57",
+      "-mno-outline-atomics",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-c",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/source/source/x64_lift.c",
+      "-o",
+      "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-mmx-shift-proshka-20261218-v1/qualification-01/candidate-x64_lift.c.o"
+    ],
+    "returncode": 0,
+    "seconds": 1.7225826389985741,
+    "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  }
+]

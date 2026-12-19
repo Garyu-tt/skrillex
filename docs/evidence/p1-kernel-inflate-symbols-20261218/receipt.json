@@ -1,0 +1,37 @@
+{
+  "utc": "2026-12-18T16:25:16Z",
+  "source_image": "/srv/mirbi/memory/projects/p1-a6a743/stock-desktop-hosted-01/inputs/ubuntu-desktop.ext4",
+  "source_expected_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "source_identity": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "source_identity_after": {
+    "st_dev": 2048,
+    "st_ino": 10297450,
+    "st_mode": 33152,
+    "st_size": 3221225472,
+    "st_mtime_ns": 1797582445422941793,
+    "st_ctime_ns": 1797582484286908925
+  },
+  "records": [
+    {
+      "query": "stat /boot/System.map-6.8.0-151-generic",
+      "exit_code": 0,
+      "stdout_sha256": "7cea1cbbb582b5e2f9a7dc3d4be9188baf1a9d9c36fabf9ece52cbc7d5a0bae3",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8"
+    },
+    {
+      "query": "dump /boot/System.map-6.8.0-151-generic /srv/mirbi/memory/projects/p1-proshka-20261218/stock-graphics-audit-01/kernel-symbols-01/System.map-6.8.0-151-generic",
+      "exit_code": 0,
+      "stdout_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stderr_sha256": "d1f395f3b25e168ae41957e6d34052c014f7ea951493daefffd1b986039396c8",
+      "map_bytes": 9161619,
+      "map_sha256": "7b739b3017a687a719ae89ad5d43974d97e5d99fedaf0ed85015faa66eb54b50"
+    }
+  ]
+}

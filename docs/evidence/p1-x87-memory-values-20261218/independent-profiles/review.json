@@ -1,0 +1,20 @@
+{
+  "schema": "independent-x87-native-profile-review-v1",
+  "reviewer": "softfloat_recovery",
+  "status": "PASS",
+  "candidate_commit": "03716e7b7da7cd1f09d86ee72dd53b25459febaf",
+  "source_sha256": {
+    "tests/x64_x87_memory_native_oracle.c": "ff706fe9741016139f6948645c498c36d68c5d899da181efcde2dc72ceb160a6"
+  },
+  "production_unchanged": true,
+  "native_cpu": "AuthenticAMD 00a10f11",
+  "native_cases": 188,
+  "native_modes": [
+    "default",
+    "--guest-contract"
+  ],
+  "intel_path_review": "source and contract only; no repeated Intel execution",
+  "command_receipts": "commands.json",
+  "source_modified": false,
+  "blocking_findings": []
+}

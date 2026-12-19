@@ -1,0 +1,534 @@
+{
+  "files": [
+    {
+      "path": "asan-build.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "asan-build.stdout",
+      "bytes": 976,
+      "sha256": "db40e692d1b3ce6ab7505d66a193ed513d5e990aec306794741d8cdcb5d177a9"
+    },
+    {
+      "path": "asan-control/bounds-failure/events.jsonl",
+      "bytes": 269,
+      "sha256": "38e91811406ee12587c7dcf7cf710a3a612235c159c6af34e39e34872dc3a4a1"
+    },
+    {
+      "path": "asan-control/normal/cursor-0000000001.json",
+      "bytes": 462,
+      "sha256": "0b30ba3a9085f2dfef597d1b7090c9414570c967ea17462922091717888309ba"
+    },
+    {
+      "path": "asan-control/normal/cursor-0000000001.rgba",
+      "bytes": 16384,
+      "sha256": "e1f5159bad9e9e6bbbac28650a05aec916ecbd2882c5e3cd4cb481a97df286b6"
+    },
+    {
+      "path": "asan-control/normal/cursor-latest.json",
+      "bytes": 462,
+      "sha256": "0b30ba3a9085f2dfef597d1b7090c9414570c967ea17462922091717888309ba"
+    },
+    {
+      "path": "asan-control/normal/cursor-latest.rgba",
+      "bytes": 16384,
+      "sha256": "e1f5159bad9e9e6bbbac28650a05aec916ecbd2882c5e3cd4cb481a97df286b6"
+    },
+    {
+      "path": "asan-control/normal/events.jsonl",
+      "bytes": 2578,
+      "sha256": "6058a9e1c3bf66a2002bfa3490692f4ac401dab23e479567d01a9f687f8a4a76"
+    },
+    {
+      "path": "asan-control/normal/scanout-0000000001.json",
+      "bytes": 461,
+      "sha256": "d6059119c1ce431669732696cccf2101a2ac26b7b2b7dcedee0dc6dfca26f6e4"
+    },
+    {
+      "path": "asan-control/normal/scanout-0000000001.rgba",
+      "bytes": 3072,
+      "sha256": "820eb86d2831ac385777933451c6e07bb01c13caeffe973a0c5fac869cd80dd9"
+    },
+    {
+      "path": "asan-control/normal/scanout-0000000002.json",
+      "bytes": 454,
+      "sha256": "36e58dc52213c781bbe82d800c6a9466e3f3aa98ba5cd5fd64d6c3ccb50b1f6b"
+    },
+    {
+      "path": "asan-control/normal/scanout-0000000002.rgba",
+      "bytes": 3072,
+      "sha256": "f2bf33034c725c45ebdd61e4330997a806f9f5c56f358673a460c582f6693a64"
+    },
+    {
+      "path": "asan-control/normal/scanout-latest.json",
+      "bytes": 455,
+      "sha256": "8f030214d6fcf5dd7123070dd5a0b32fad4e4c7ae7e7494df59703b4c6bbbb6b"
+    },
+    {
+      "path": "asan-control/normal/scanout-latest.rgba",
+      "bytes": 3072,
+      "sha256": "bfd4f32c67a85981367e4a9e4d3ac9767004e450f91cadf07f1a468a2ed97221"
+    },
+    {
+      "path": "asan-control/virtio/events.jsonl",
+      "bytes": 1348,
+      "sha256": "992dc5aac09781da74e89a89a73ffa630fa2b17b5016a0243fdd5c944faf3817"
+    },
+    {
+      "path": "asan-control/virtio/scanout-0000000001.json",
+      "bytes": 461,
+      "sha256": "40f39d041c16292cb6632839245d39f2bffcc5bd81296b6483ec97e738a663e8"
+    },
+    {
+      "path": "asan-control/virtio/scanout-0000000001.rgba",
+      "bytes": 3072,
+      "sha256": "20beeb2b16bf823b5e1abb29d71c9d88d837c03233f6e22faf3792d67742acd7"
+    },
+    {
+      "path": "asan-control/virtio/scanout-0000000002.json",
+      "bytes": 460,
+      "sha256": "fb5cd91d61969a04eaeb3c9866af66888acc0155e7854ed95d56fdac5c6e1f34"
+    },
+    {
+      "path": "asan-control/virtio/scanout-0000000002.rgba",
+      "bytes": 3072,
+      "sha256": "77fe94515aaf366796a0fa3eda23164ad65f2a76c1e5b59f02e483abbd58bb5d"
+    },
+    {
+      "path": "asan-control/virtio/scanout-latest.json",
+      "bytes": 460,
+      "sha256": "fb5cd91d61969a04eaeb3c9866af66888acc0155e7854ed95d56fdac5c6e1f34"
+    },
+    {
+      "path": "asan-control/virtio/scanout-latest.rgba",
+      "bytes": 3072,
+      "sha256": "77fe94515aaf366796a0fa3eda23164ad65f2a76c1e5b59f02e483abbd58bb5d"
+    },
+    {
+      "path": "asan-control/write-failure/events.jsonl",
+      "bytes": 269,
+      "sha256": "8f5a0d207757f72cc7077482a47ca80e040908a2b9a0cb4bfd84e9455557d7fb"
+    },
+    {
+      "path": "asan-control/write-failure/scanout-latest.rgba.partial",
+      "bytes": 8,
+      "sha256": "1daf82f62247f3a1d148c2d88b1828c9efa2d5f087d7059e98650aafe7afdea3"
+    },
+    {
+      "path": "asan-control-r2/bounds-failure/events.jsonl",
+      "bytes": 269,
+      "sha256": "38e91811406ee12587c7dcf7cf710a3a612235c159c6af34e39e34872dc3a4a1"
+    },
+    {
+      "path": "asan-control-r2/normal/cursor-0000000001.json",
+      "bytes": 462,
+      "sha256": "f4403c0df52d3bc52d428ed79067a164d0f8a1052c78703f005c4eb535a3eaaf"
+    },
+    {
+      "path": "asan-control-r2/normal/cursor-0000000001.rgba",
+      "bytes": 16384,
+      "sha256": "e1f5159bad9e9e6bbbac28650a05aec916ecbd2882c5e3cd4cb481a97df286b6"
+    },
+    {
+      "path": "asan-control-r2/normal/cursor-latest.json",
+      "bytes": 462,
+      "sha256": "f4403c0df52d3bc52d428ed79067a164d0f8a1052c78703f005c4eb535a3eaaf"
+    },
+    {
+      "path": "asan-control-r2/normal/cursor-latest.rgba",
+      "bytes": 16384,
+      "sha256": "e1f5159bad9e9e6bbbac28650a05aec916ecbd2882c5e3cd4cb481a97df286b6"
+    },
+    {
+      "path": "asan-control-r2/normal/events.jsonl",
+      "bytes": 2578,
+      "sha256": "bd2d284a2195fa4d6c4b244b72653f008129d94ee256ae6897bb4cdd6d3678f6"
+    },
+    {
+      "path": "asan-control-r2/normal/scanout-0000000001.json",
+      "bytes": 461,
+      "sha256": "a0a4c4798e9b3faacede87fcc40cca3f0cc6e4962351cb168708a25826486806"
+    },
+    {
+      "path": "asan-control-r2/normal/scanout-0000000001.rgba",
+      "bytes": 3072,
+      "sha256": "820eb86d2831ac385777933451c6e07bb01c13caeffe973a0c5fac869cd80dd9"
+    },
+    {
+      "path": "asan-control-r2/normal/scanout-0000000002.json",
+      "bytes": 454,
+      "sha256": "b5f2bf1964e080f0bab8518ee2de21d7874f19b465305c4cf81caaeff04df38a"
+    },
+    {
+      "path": "asan-control-r2/normal/scanout-0000000002.rgba",
+      "bytes": 3072,
+      "sha256": "f2bf33034c725c45ebdd61e4330997a806f9f5c56f358673a460c582f6693a64"
+    },
+    {
+      "path": "asan-control-r2/normal/scanout-latest.json",
+      "bytes": 455,
+      "sha256": "f230a8af0964f4e00e2e1e35237596f1fbf8f51d317d05adc460f403e41e22d0"
+    },
+    {
+      "path": "asan-control-r2/normal/scanout-latest.rgba",
+      "bytes": 3072,
+      "sha256": "bfd4f32c67a85981367e4a9e4d3ac9767004e450f91cadf07f1a468a2ed97221"
+    },
+    {
+      "path": "asan-control-r2/virtio/events.jsonl",
+      "bytes": 1348,
+      "sha256": "5963d9f38c9493b3a2be6692969c41620b75c51d7996c11d01a07ec09f0293fb"
+    },
+    {
+      "path": "asan-control-r2/virtio/scanout-0000000001.json",
+      "bytes": 461,
+      "sha256": "439d4bfe5e9240e477a2ca7c898eec8d88bf6a3413cc73cfac70774d37ddbf19"
+    },
+    {
+      "path": "asan-control-r2/virtio/scanout-0000000001.rgba",
+      "bytes": 3072,
+      "sha256": "20beeb2b16bf823b5e1abb29d71c9d88d837c03233f6e22faf3792d67742acd7"
+    },
+    {
+      "path": "asan-control-r2/virtio/scanout-0000000002.json",
+      "bytes": 460,
+      "sha256": "acf60e6d493f58202f03443da9a86295ec2c6ace144ded4bd778abce53b309f5"
+    },
+    {
+      "path": "asan-control-r2/virtio/scanout-0000000002.rgba",
+      "bytes": 3072,
+      "sha256": "77fe94515aaf366796a0fa3eda23164ad65f2a76c1e5b59f02e483abbd58bb5d"
+    },
+    {
+      "path": "asan-control-r2/virtio/scanout-latest.json",
+      "bytes": 460,
+      "sha256": "acf60e6d493f58202f03443da9a86295ec2c6ace144ded4bd778abce53b309f5"
+    },
+    {
+      "path": "asan-control-r2/virtio/scanout-latest.rgba",
+      "bytes": 3072,
+      "sha256": "77fe94515aaf366796a0fa3eda23164ad65f2a76c1e5b59f02e483abbd58bb5d"
+    },
+    {
+      "path": "asan-control-r2/write-failure/events.jsonl",
+      "bytes": 269,
+      "sha256": "8f5a0d207757f72cc7077482a47ca80e040908a2b9a0cb4bfd84e9455557d7fb"
+    },
+    {
+      "path": "asan-control-r2/write-failure/scanout-latest.rgba.partial",
+      "bytes": 8,
+      "sha256": "1daf82f62247f3a1d148c2d88b1828c9efa2d5f087d7059e98650aafe7afdea3"
+    },
+    {
+      "path": "asan-control-r2.stderr",
+      "bytes": 9843,
+      "sha256": "37a2c9a0fb4744441d9abde94abbe955321d45f4c942aa1e06f5a96272901ae3"
+    },
+    {
+      "path": "asan-control-r2.stdout",
+      "bytes": 152,
+      "sha256": "bffe59b8b080d9380da3e88c6cbbc59edfc8ca56567fe14a59ae09e4a707bd30"
+    },
+    {
+      "path": "asan-control.stderr",
+      "bytes": 10065,
+      "sha256": "4a5fe5cf22c92ae30788e15dc2592592d6bc909fcfe14da0641e4628550b375d"
+    },
+    {
+      "path": "asan-control.stdout",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "asan-r2-result.json",
+      "bytes": 773,
+      "sha256": "2b4ecff0ef1512ccc5f857d05cb40a53f7cce165fe79bfe071d7c893762653f6"
+    },
+    {
+      "path": "asan-result.json",
+      "bytes": 1502,
+      "sha256": "a361c42a88d1db06ce9980cd0bd3d7b135aff984d4e81aba450c9d3501fc0ae9"
+    },
+    {
+      "path": "build-first-result.json",
+      "bytes": 1904,
+      "sha256": "2afb9a39e77a6d2078db56108319a8c843b4695e475a5159e7378c82d1c3c89a"
+    },
+    {
+      "path": "build-first.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "build-first.stdout",
+      "bytes": 2790,
+      "sha256": "5c68e66f3e17cae3b69385695a70727326c997836acf4ea4f2c5687dd24d3726"
+    },
+    {
+      "path": "build-r2-result.json",
+      "bytes": 1712,
+      "sha256": "682b7d77f87486ed194fe770a5560283e2d7ed358cfbb60c8aadbd4d94bc3758"
+    },
+    {
+      "path": "build-r2.stderr",
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "path": "build-r2.stdout",
+      "bytes": 2773,
+      "sha256": "a8d3ba6461fc4f95f1a45b6d11b51631488911371dfb6e4e79a3489a00a9b29f"
+    },
+    {
+      "path": "control-01/bounds-failure/events.jsonl",
+      "bytes": 269,
+      "sha256": "38e91811406ee12587c7dcf7cf710a3a612235c159c6af34e39e34872dc3a4a1"
+    },
+    {
+      "path": "control-01/cli-capture/events.jsonl",
+      "bytes": 270,
+      "sha256": "cf15d70b1a4b55b88809e5850561655a3d59b6eed38ecd9724b66f61330edbcb"
+    },
+    {
+      "path": "control-01/initrd",
+      "bytes": 1,
+      "sha256": "a83dd0ccbffe39d071cc317ddf6e97f5c6b1c87af91919271f9fa140b0508c6c"
+    },
+    {
+      "path": "control-01/normal/cursor-0000000001.json",
+      "bytes": 430,
+      "sha256": "4f965fff4393f03f4dd81a779bd5f17b09a30623a94daad928d83bdbf62aa969"
+    },
+    {
+      "path": "control-01/normal/cursor-0000000001.rgba",
+      "bytes": 16384,
+      "sha256": "e1f5159bad9e9e6bbbac28650a05aec916ecbd2882c5e3cd4cb481a97df286b6"
+    },
+    {
+      "path": "control-01/normal/cursor-latest.json",
+      "bytes": 430,
+      "sha256": "4f965fff4393f03f4dd81a779bd5f17b09a30623a94daad928d83bdbf62aa969"
+    },
+    {
+      "path": "control-01/normal/cursor-latest.rgba",
+      "bytes": 16384,
+      "sha256": "e1f5159bad9e9e6bbbac28650a05aec916ecbd2882c5e3cd4cb481a97df286b6"
+    },
+    {
+      "path": "control-01/normal/events.jsonl",
+      "bytes": 2449,
+      "sha256": "461ffe98dc9e43d1ed1dabbf7bebb7950c62a70fb0f8233135f3aab71b2ae6e1"
+    },
+    {
+      "path": "control-01/normal/scanout-0000000001.json",
+      "bytes": 428,
+      "sha256": "cdd00dc921e773433e42ced8d79a3b7d7cc03d6315728be08a1ce737de60ab8b"
+    },
+    {
+      "path": "control-01/normal/scanout-0000000001.rgba",
+      "bytes": 3072,
+      "sha256": "02ca940071923d6add0810d2e04ef95b1980c7df887aef4ee9ba8e8a92fdf944"
+    },
+    {
+      "path": "control-01/normal/scanout-0000000002.json",
+      "bytes": 422,
+      "sha256": "4cc1234dd7370aca9cbfd7e5a48b42bb3ed3ad30ba1c29b1668864b7d1d28cf2"
+    },
+    {
+      "path": "control-01/normal/scanout-0000000002.rgba",
+      "bytes": 3072,
+      "sha256": "f2bf33034c725c45ebdd61e4330997a806f9f5c56f358673a460c582f6693a64"
+    },
+    {
+      "path": "control-01/normal/scanout-latest.json",
+      "bytes": 423,
+      "sha256": "92bce321cb037a475c49220795fd664cbe12100d1204dd1068ca55750ec20a59"
+    },
+    {
+      "path": "control-01/normal/scanout-latest.rgba",
+      "bytes": 3072,
+      "sha256": "bfd4f32c67a85981367e4a9e4d3ac9767004e450f91cadf07f1a468a2ed97221"
+    },
+    {
+      "path": "control-01/synthetic",
+      "bytes": 4096,
+      "sha256": "da28d93b795a1e4607e132ce3f124c17766d19348d93d254043b9dabc3f0e7cb"
+    },
+    {
+      "path": "control-01/without-software-flag/events.jsonl",
+      "bytes": 220,
+      "sha256": "94a1b47fa7d6aab538be10cdae859e8e855e389d9cf566d379e87fe0e4c577d0"
+    },
+    {
+      "path": "control-01/write-failure/events.jsonl",
+      "bytes": 269,
+      "sha256": "8f5a0d207757f72cc7077482a47ca80e040908a2b9a0cb4bfd84e9455557d7fb"
+    },
+    {
+      "path": "control-01/write-failure/scanout-latest.rgba.partial",
+      "bytes": 8,
+      "sha256": "1daf82f62247f3a1d148c2d88b1828c9efa2d5f087d7059e98650aafe7afdea3"
+    },
+    {
+      "path": "control-01-result.json",
+      "bytes": 769,
+      "sha256": "050fa5021f4140abab0c84fd5485f1dc6156575725ac2311381b642865b03a97"
+    },
+    {
+      "path": "control-01.stderr",
+      "bytes": 10593,
+      "sha256": "a9ace6235cb9a162b88c0cfba25ce33f610017534c1531abf0540a16b96d3e4f"
+    },
+    {
+      "path": "control-01.stdout",
+      "bytes": 276,
+      "sha256": "beb4f31a3a1689103b8b99f3c49f363c8b63f9b6ac45868dac87dc5ac13f8b91"
+    },
+    {
+      "path": "control-02/bounds-failure/events.jsonl",
+      "bytes": 269,
+      "sha256": "38e91811406ee12587c7dcf7cf710a3a612235c159c6af34e39e34872dc3a4a1"
+    },
+    {
+      "path": "control-02/cli-capture/events.jsonl",
+      "bytes": 270,
+      "sha256": "cf15d70b1a4b55b88809e5850561655a3d59b6eed38ecd9724b66f61330edbcb"
+    },
+    {
+      "path": "control-02/initrd",
+      "bytes": 1,
+      "sha256": "a83dd0ccbffe39d071cc317ddf6e97f5c6b1c87af91919271f9fa140b0508c6c"
+    },
+    {
+      "path": "control-02/normal/cursor-0000000001.json",
+      "bytes": 462,
+      "sha256": "178333d184600bebb5ec89d8944bc996fcab0434b5afbf6e3c21e68e5348366a"
+    },
+    {
+      "path": "control-02/normal/cursor-0000000001.rgba",
+      "bytes": 16384,
+      "sha256": "e1f5159bad9e9e6bbbac28650a05aec916ecbd2882c5e3cd4cb481a97df286b6"
+    },
+    {
+      "path": "control-02/normal/cursor-latest.json",
+      "bytes": 462,
+      "sha256": "178333d184600bebb5ec89d8944bc996fcab0434b5afbf6e3c21e68e5348366a"
+    },
+    {
+      "path": "control-02/normal/cursor-latest.rgba",
+      "bytes": 16384,
+      "sha256": "e1f5159bad9e9e6bbbac28650a05aec916ecbd2882c5e3cd4cb481a97df286b6"
+    },
+    {
+      "path": "control-02/normal/events.jsonl",
+      "bytes": 2578,
+      "sha256": "38d66fd3d827ffa1b6c117c2b8e94df189ae32dda007bcd7055b89abd5ac22bc"
+    },
+    {
+      "path": "control-02/normal/scanout-0000000001.json",
+      "bytes": 461,
+      "sha256": "ffb0b8687a6f8aa5479d0af6f012a9076e856ad51664bd850c2a8e91060beee2"
+    },
+    {
+      "path": "control-02/normal/scanout-0000000001.rgba",
+      "bytes": 3072,
+      "sha256": "820eb86d2831ac385777933451c6e07bb01c13caeffe973a0c5fac869cd80dd9"
+    },
+    {
+      "path": "control-02/normal/scanout-0000000002.json",
+      "bytes": 454,
+      "sha256": "71e0998b5360fe47ebf8edac38f3c45f4e902eba4df1cff3c8382285fca8e569"
+    },
+    {
+      "path": "control-02/normal/scanout-0000000002.rgba",
+      "bytes": 3072,
+      "sha256": "f2bf33034c725c45ebdd61e4330997a806f9f5c56f358673a460c582f6693a64"
+    },
+    {
+      "path": "control-02/normal/scanout-latest.json",
+      "bytes": 455,
+      "sha256": "48df3af33586091c86f6029a1e8633145dc0aee550491624dd15e1a95ed2657b"
+    },
+    {
+      "path": "control-02/normal/scanout-latest.rgba",
+      "bytes": 3072,
+      "sha256": "bfd4f32c67a85981367e4a9e4d3ac9767004e450f91cadf07f1a468a2ed97221"
+    },
+    {
+      "path": "control-02/synthetic",
+      "bytes": 4096,
+      "sha256": "da28d93b795a1e4607e132ce3f124c17766d19348d93d254043b9dabc3f0e7cb"
+    },
+    {
+      "path": "control-02/virtio/events.jsonl",
+      "bytes": 1348,
+      "sha256": "1af98fcec8c7902b9508dc7510d598d68e380d3a6fcd928554f809d89aab65f4"
+    },
+    {
+      "path": "control-02/virtio/scanout-0000000001.json",
+      "bytes": 461,
+      "sha256": "8218fbad4f0804ae0631eb8c1d8b6625704794f7fb7a8c3e9fb9ae186b25c14d"
+    },
+    {
+      "path": "control-02/virtio/scanout-0000000001.rgba",
+      "bytes": 3072,
+      "sha256": "20beeb2b16bf823b5e1abb29d71c9d88d837c03233f6e22faf3792d67742acd7"
+    },
+    {
+      "path": "control-02/virtio/scanout-0000000002.json",
+      "bytes": 460,
+      "sha256": "e9b37fc9a24e5ca93a7e394ab36ca0340b90076373c1aa76b88f2c171fa5f1d9"
+    },
+    {
+      "path": "control-02/virtio/scanout-0000000002.rgba",
+      "bytes": 3072,
+      "sha256": "77fe94515aaf366796a0fa3eda23164ad65f2a76c1e5b59f02e483abbd58bb5d"
+    },
+    {
+      "path": "control-02/virtio/scanout-latest.json",
+      "bytes": 460,
+      "sha256": "e9b37fc9a24e5ca93a7e394ab36ca0340b90076373c1aa76b88f2c171fa5f1d9"
+    },
+    {
+      "path": "control-02/virtio/scanout-latest.rgba",
+      "bytes": 3072,
+      "sha256": "77fe94515aaf366796a0fa3eda23164ad65f2a76c1e5b59f02e483abbd58bb5d"
+    },
+    {
+      "path": "control-02/without-software-flag/events.jsonl",
+      "bytes": 220,
+      "sha256": "94a1b47fa7d6aab538be10cdae859e8e855e389d9cf566d379e87fe0e4c577d0"
+    },
+    {
+      "path": "control-02/write-failure/events.jsonl",
+      "bytes": 269,
+      "sha256": "8f5a0d207757f72cc7077482a47ca80e040908a2b9a0cb4bfd84e9455557d7fb"
+    },
+    {
+      "path": "control-02/write-failure/scanout-latest.rgba.partial",
+      "bytes": 8,
+      "sha256": "1daf82f62247f3a1d148c2d88b1828c9efa2d5f087d7059e98650aafe7afdea3"
+    },
+    {
+      "path": "control-02-result.json",
+      "bytes": 677,
+      "sha256": "28768e0f76dbef50e643f0d6239e730467cffbe4254e361b91221ff8fa217a10"
+    },
+    {
+      "path": "control-02.stderr",
+      "bytes": 14433,
+      "sha256": "108b69f249e0c46b02d60ce0e222ca37327a3ceb4e8c54a05507426be922f351"
+    },
+    {
+      "path": "control-02.stdout",
+      "bytes": 276,
+      "sha256": "beb4f31a3a1689103b8b99f3c49f363c8b63f9b6ac45868dac87dc5ac13f8b91"
+    },
+    {
+      "path": "exact-source.json",
+      "bytes": 977,
+      "sha256": "12d86a6658c164c59a8c1d7ebe0249feaa985f9d3bf5efe0a677467c1efc1b9f"
+    }
+  ]
+}

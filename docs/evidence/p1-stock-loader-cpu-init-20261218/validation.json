@@ -1,0 +1,14 @@
+{
+  "cpu_fix_commit": "542bfa2",
+  "cpu_source_sha256": "9835412f271a2653180c58ea172305579ac48278620c4f6620c117b2cec7ed69",
+  "test_source_sha256": "9020613d2e4993b06dd6ebf7daac79c9e31659444815d989106909f1e14a00ee",
+  "fixture_header_sha256": "20837cd1eabcb76b72b34fef1e4a5c83a4abdd29660e5cfcffd0f605138e0c47",
+  "execution": "host reference only; native unavailable",
+  "receipt_files": {
+    "admission-before.log": "5ec37fba0a57abb7b5706179760c2485be0f745eb69d809a3138ff0aeca72b3a",
+    "admission-result.json": "9cb717dd1a05136b9b93b00da0f7dc46a9f9eaca8160ab5b3ddcb824dc639e21",
+    "final-test-result.json": "655eea8213e990abf30f684f227a09ba65c0932b81fc80d49e3b72e5bfa382c6",
+    "x64-stock-cpu-init.final.log": "d6858701f4ce20aff995eafad3c34963e1137acba6d83b5e17aad0f8ced453d6",
+    "x64-stock-cpu-init-probe.final.log": "26a74499b14b8c266f47360a454d5846f857dcd4c73e2e71be8af98c07446945"
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "reviewed_local_commit": "f1025f66d7fc35845abedf570684a7c9233c0317",
+  "packet_manifest_sha256": "3b7891a50f56335eaa048b1b1430c2ef73813b738e5f49d3b03c143d35d3f155",
+  "files": {
+    "old-pid-mutant-optimized.stderr": {
+      "bytes": 743,
+      "sha256": "2485f5c736d0a1ebe49e492594e075087147a3a84c9879297ba93abc46e38129"
+    },
+    "old-pid-mutant-optimized.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "old-pid-mutant.stderr": {
+      "bytes": 743,
+      "sha256": "2485f5c736d0a1ebe49e492594e075087147a3a84c9879297ba93abc46e38129"
+    },
+    "old-pid-mutant.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "positive-optimized.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "positive-optimized.stdout": {
+      "bytes": 103,
+      "sha256": "bbf1226cb4a4bac190c8d2e86c7651e81a29b3c0250887f451b5ef62fcbe1ffd"
+    },
+    "positive.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "positive.stdout": {
+      "bytes": 103,
+      "sha256": "bbf1226cb4a4bac190c8d2e86c7651e81a29b3c0250887f451b5ef62fcbe1ffd"
+    },
+    "result.json": {
+      "bytes": 2703,
+      "sha256": "f75f642bcff706ba99430bd049843f6bbbee1e942543f56b0f8ee43ddd64a3c7"
+    }
+  }
+}

@@ -1,0 +1,41 @@
+native-kernel-zstd library=1.5.7 bzimage-bytes=15128968 bzimage-sha256=fc6f2a37b8dafff46ac1ff66361503b1f6eeab0e2df680447299235b7d6453be
+native-kernel-zstd payload-offset=21196 payload-bytes=14891027 payload-sha256=2796fd00258cb50d4c5c29dcec6d74f5a856fa76e81be9bbfef51d182e3fc350 frame-bytes=14891023 trailer-bytes=4
+native-kernel-zstd elf-bytes=66692624 elf-sha256=f883f62f6ac4bc06f4e295f74f16fccf10eece84c249aee772b4297a70ddf390 fixed-base=0000000001000000 entry=0000000001000090 loads=4
+profile=16 ram-mib=1536 kernel=15128968 initrd=19657493
+native-kernel-zstd load=0 file-offset=2097152 physical=0000000001000000 file-bytes=37885304 memory-bytes=37885304 flags=5
+native-kernel-zstd load=1 file-offset=41943040 physical=0000000003600000 file-bytes=4689920 memory-bytes=4689920 flags=6
+native-kernel-zstd load=2 file-offset=48234496 physical=0000000003a79000 file-bytes=229376 memory-bytes=229376 flags=6
+native-kernel-zstd load=3 file-offset=48959488 physical=0000000003ab1000 file-bytes=16052224 memory-bytes=16052224 flags=7
+rtc-host utc=2026-12-18T14:13:58Z unix=1797603238
+net-user libslirp=4.8.0 mac=02:53:4b:52:00:02 subnet=10.0.2.0/24 dhcp=10.0.2.15 dns=10.0.2.3 virtio_mmio.device=512@0xf0002000:7
+{"host_gpu":"egl_client_extensions","value":"EGL_EXT_device_base EGL_EXT_device_enumeration EGL_EXT_device_query EGL_EXT_platform_base EGL_KHR_client_get_all_proc_addresses EGL_EXT_client_extensions EGL_KHR_debug EGL_EXT_platform_device EGL_EXT_explicit_device EGL_EXT_platform_wayland EGL_KHR_platform_wayland EGL_EXT_platform_x11 EGL_KHR_platform_x11 EGL_EXT_platform_xcb EGL_MESA_platform_gbm EGL_KHR_platform_gbm EGL_MESA_platform_surfaceless"}
+{"host_gpu":"egl_devices","count":1,"selected":0}
+{"host_gpu":"egl_device_extensions","value":"EGL_MESA_device_software EGL_EXT_device_drm_render_node"}
+{"host_gpu":"egl_version","major":1,"minor":5}
+{"host_gpu":"egl_vendor","value":"Mesa Project"}
+{"host_gpu":"egl_display_extensions","value":"EGL_ANDROID_blob_cache EGL_EXT_config_select_group EGL_EXT_create_context_robustness EGL_EXT_image_dma_buf_import EGL_EXT_image_dma_buf_import_modifiers EGL_EXT_query_reset_notification_strategy EGL_EXT_surface_compression EGL_KHR_cl_event2 EGL_KHR_config_attribs EGL_KHR_context_flush_control EGL_KHR_create_context EGL_KHR_create_context_no_error EGL_KHR_fence_sync EGL_KHR_get_all_proc_addresses EGL_KHR_gl_colorspace EGL_KHR_gl_renderbuffer_image EGL_KHR_gl_texture_2D_image EGL_KHR_gl_texture_3D_image EGL_KHR_gl_texture_cubemap_image EGL_KHR_image_base EGL_KHR_no_config_context EGL_KHR_reusable_sync EGL_KHR_surfaceless_context EGL_EXT_pixel_format_float EGL_KHR_wait_sync EGL_MESA_configless_context EGL_MESA_gl_interop EGL_MESA_image_dma_buf_export EGL_MESA_query_driver EGL_MESA_x11_native_visual_id "}
+{"host_gpu":"anchor_attempt","major":4,"minor":6,"egl_error":12297}
+{"host_gpu":"gl_vendor","value":"Mesa"}
+{"host_gpu":"gl_renderer","value":"llvmpipe (LLVM 19.1.7, 256 bits)"}
+{"host_gpu":"gl_version","value":"4.5 (Core Profile) Mesa 25.0.7-2+deb13u1"}
+{"host_gpu":"glsl_version","value":"4.50"}
+software-output opened width=1280 height=720 archive-first=120 physical-output=0
+{"host_gpu":"borrowed_egl_version","value":"1.5"}
+{"host_gpu":"borrowed_egl_device_extensions","value":"EGL_MESA_device_software EGL_EXT_device_drm_render_node"}
+{"host_gpu":"egl_vendor","value":"Mesa Project"}
+{"host_gpu":"egl_display_extensions","value":"EGL_ANDROID_blob_cache EGL_EXT_config_select_group EGL_EXT_create_context_robustness EGL_EXT_image_dma_buf_import EGL_EXT_image_dma_buf_import_modifiers EGL_EXT_query_reset_notification_strategy EGL_EXT_surface_compression EGL_KHR_cl_event2 EGL_KHR_config_attribs EGL_KHR_context_flush_control EGL_KHR_create_context EGL_KHR_create_context_no_error EGL_KHR_fence_sync EGL_KHR_get_all_proc_addresses EGL_KHR_gl_colorspace EGL_KHR_gl_renderbuffer_image EGL_KHR_gl_texture_2D_image EGL_KHR_gl_texture_3D_image EGL_KHR_gl_texture_cubemap_image EGL_KHR_image_base EGL_KHR_no_config_context EGL_KHR_reusable_sync EGL_KHR_surfaceless_context EGL_EXT_pixel_format_float EGL_KHR_wait_sync EGL_MESA_configless_context EGL_MESA_gl_interop EGL_MESA_image_dma_buf_export EGL_MESA_query_driver EGL_MESA_x11_native_visual_id "}
+{"host_gpu":"anchor_attempt","major":4,"minor":6,"egl_error":12297}
+{"host_gpu":"gl_vendor","value":"Mesa"}
+{"host_gpu":"gl_renderer","value":"llvmpipe (LLVM 19.1.7, 256 bits)"}
+{"host_gpu":"gl_version","value":"4.5 (Core Profile) Mesa 25.0.7-2+deb13u1"}
+{"host_gpu":"glsl_version","value":"4.50"}
+{"host_gpu":"context_create","major":4,"minor":6,"shared":false,"compat":false,"success":false,"egl_error":12297}
+{"host_gpu":"context_create","major":4,"minor":5,"shared":false,"compat":false,"success":true,"egl_error":12288}
+{"host_gpu":"context_create","major":4,"minor":5,"shared":false,"compat":false,"success":true,"egl_error":12288}
+gpu-virgl api=gl egl-device=0 software-test=1 software-renderer=1 borrowed-display=1 connected-scanouts=1 capsets=2 virtio_mmio.device=512@0xf0003000:9
+rng-seed-host setup-type=9 bytes=32 source=getrandom guest-consumption=unverified sensitive-diagnostics=omitted
+stop=guest instruction budget exhausted rip=0000000001000093 retired=1 opcode=0 memory=0000000000000000 port=0000 calls=1
+{"host_gpu":"context_create","major":4,"minor":5,"shared":false,"compat":false,"success":true,"egl_error":12288}
+gpu-virgl close-ok=1 contexts-created=3 contexts-destroyed=3 fences=0 commands=0 rejected=0 backend-failures=0 fence-waits=0 polls=1 copied-from-guest=0 copied-to-guest=0
+software-output close-ok=1 frames=0 cursor-images=0
+net-user tx-packets=0 tx-bytes=0 rx-packets=0 rx-bytes=0 rx-dropped=0 host-dropped=0 polls=1 guest-errors=0

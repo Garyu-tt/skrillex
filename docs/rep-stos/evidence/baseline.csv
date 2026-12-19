@@ -1,0 +1,13 @@
+guest,rep-stosb,bytes=131072,median_s=0.036958,mib_per_s=3.382186,calls=128,retired=32,min_s=0.032551,max_s=0.037060
+native,rep-stosb,bytes=268435456,seconds=0.002506,mib_per_s=102163.716
+guest,rep-stosq,bytes=131072,median_s=0.004274,mib_per_s=29.245478,calls=32,retired=32,min_s=0.004028,max_s=0.004444
+native,rep-stosq,bytes=268435456,seconds=0.002589,mib_per_s=98891.068
+guest,rep-movsb,bytes=131072,median_s=0.041169,mib_per_s=3.036255,calls=128,retired=32,min_s=0.039623,max_s=0.044569
+native,rep-movsb,bytes=268435456,seconds=0.002848,mib_per_s=89884.548
+guest,rep-movsq,bytes=131072,median_s=0.005639,mib_per_s=22.167251,calls=32,retired=32,min_s=0.005448,max_s=0.007191
+native,rep-movsq,bytes=268435456,seconds=0.003125,mib_per_s=81908.572
+guest,scalar-stosb,bytes=131072,median_s=0.095637,mib_per_s=1.307026,calls=32,retired=524288,min_s=0.092183,max_s=0.099949
+guest,scalar-stosq,bytes=131072,median_s=0.010954,mib_per_s=11.411845,calls=32,retired=65536,min_s=0.010532,max_s=0.011385
+guest,scalar-movsb,bytes=131072,median_s=0.141949,mib_per_s=0.880595,calls=32,retired=786432,min_s=0.140195,max_s=0.179030
+guest,scalar-movsq,bytes=131072,median_s=0.018701,mib_per_s=6.684097,calls=32,retired=98304,min_s=0.018064,max_s=0.020274
+REP benchmark correctness: PASS (hosted reference; repeated 4 KiB working set)

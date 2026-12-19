@@ -1,0 +1,26 @@
+full-x64-sse-address: SSE address faults: native=0 atomic=2800 recovery=120 priority=160 PASS
+full-x64-tsc-clock: Optional TSC clock: reads, offset/wrap, periodic sync and precise provider failures: PASS
+full-x64-tsc-clock: TSC clock reference: deterministic partition/wrap and precise provider controls PASS
+full-x64-tsc-clock: Optional TSC clock: reads, offset/wrap, periodic sync and precise provider failures: PASS
+full-x64-tsc-clock: TSC clock native: deterministic partition/wrap and precise provider controls PASS
+full-replay-host-clock: Host monotonic replay reference: 5 guest HLT/provider controls PASS
+full-replay-host-clock: Host monotonic replay native: 5 guest HLT/provider controls PASS
+full-replay-host-clock: Host monotonic replay: coherent clocks, TSC offset, bounded HLT, exact retirement, explicit failures: PASS
+full-cli-reference: Host monotonic CLI: opt-in/default, real guest I/O, bounded HLT, EINTR, timestamp/wait failures: PASS
+full-cli-reference: Host monotonic CLI runner mode=reference: PASS
+full-cli-native: Host monotonic CLI: opt-in/default, real guest I/O, bounded HLT, EINTR, timestamp/wait failures: PASS
+full-cli-native: Host monotonic CLI runner mode=native: PASS
+default-x64-system-cpuid: Optional TSC clock: reads, offset/wrap, periodic sync and precise provider failures: PASS
+default-x64-system-cpuid: AMD64 PREFETCHT0 length and no guest memory access: PASS
+default-x64-system-cpuid: AMD64 BSWAP: 400 encodings x 8 values, 144 operand16 and 400 LOCK refusals: PASS
+default-x64-system-cpuid: AMD64 system -> USIR -> guest CPUID feature branch and INVLPG: PASS
+default-x64-system-cpuid: Optional TSC clock: reads, offset/wrap, periodic sync and precise provider failures: PASS
+default-x64-system-cpuid: AMD64 PREFETCHT0 length and no guest memory access: PASS
+default-x64-system-cpuid: AMD64 BSWAP: 400 encodings x 8 values, 144 operand16 and 400 LOCK refusals: PASS
+default-x64-system-cpuid: AMD64 system -> AArch64 -> guest CPUID feature branch and INVLPG: PASS
+default-x64-pit-hlt-wake: AMD64 PIT0/PIC IRQ0 deterministic HLT wake: PASS
+default-x64-pit-hlt-wake: Reference WRMSR/TSC, pending IRQ0/4, blocked and periodic PIT wake: PASS
+default-x64-pit-hlt-wake: AArch64 WRMSR/TSC, pending IRQ0/4, blocked and periodic PIT wake: PASS
+default-linux-replay-budget: Linux replay 64-bit bounds and checked accounting: PASS
+default-replay-service: Serialized host service: delayed IRQ resumes HLT, default unchanged, wait cap/error precise: PASS
+Combined source, fresh five-flag/static builds, both numeric libraries and explicit native gates: PASS

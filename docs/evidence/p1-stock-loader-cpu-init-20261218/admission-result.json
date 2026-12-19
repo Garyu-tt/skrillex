@@ -1,0 +1,15 @@
+[
+  {
+    "case": "old-unknown-vendor",
+    "exit_code": -6,
+    "expected_pass": false,
+    "binary_sha256": "16d0c2bed20cbc5bfad8a2c1e4509c8c05cf1ea289a4ce63eb5693ea3f81a8c9"
+  },
+  {
+    "case": "root-proposed-Intel-vendor",
+    "exit_code": 0,
+    "expected_pass": true,
+    "cpuid_source_sha256": "9835412f271a2653180c58ea172305579ac48278620c4f6620c117b2cec7ed69",
+    "binary_sha256": "b9c5d602b7536167ceba1ff7e1f1859879333a45704a62999fdcac6f3d3d3b43"
+  }
+]

@@ -1,0 +1,16 @@
+{
+  "archive_sha256": "ecec48dd0c85199a24fd2ff30bdc94f625c4632083d0fbb2def89801ca749a15",
+  "archive_bytes": 65966,
+  "payload_bytes": 87956,
+  "driver_sha256": "23915377d0b14cba3505514248ad8a00073d10091758613ce445cfe09a08db64",
+  "candidate_commit": "03716e7b7da7cd1f09d86ee72dd53b25459febaf",
+  "candidate_tree": "7a701d91b96a30741f41e0be73abd98c33fd4482",
+  "baseline_files": 271,
+  "candidate_files": 275,
+  "manifest_sha256": "a8a15dad93bac72426713d891e6ab6ed21ea44e3c19e1baec6632217bce74b76",
+  "fragment_sha256": "d00842b693645d3eb782ef5b8f18e91983c965a0d8afae9f8b6accb88cae38c8",
+  "candidate_patch_sha256": "23510fd026acf171253c3a66b8e1ce5bc50844951897f36b94a0e1bad3da2b6c",
+  "source_freeze_sha256": "943602c2b8409480dc482b21614743d224d2d92b028a96bff256ff0e497bd528",
+  "local_reference_archive_sha256": "360331c2d48991b807d65f906e89853b513daccac0098022a37b26eb20706572",
+  "uncompressed_tar_sha256": "b4a003ee6bf2c068a1aeb325d54a10825101fc50539927ec6f5140a2da4b5ac2"
+}

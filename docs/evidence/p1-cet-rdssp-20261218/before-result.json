@@ -1,0 +1,13 @@
+{
+  "argv": [
+    "make",
+    "-j2",
+    "build/x64-cet-disabled",
+    "CFLAGS=-O2 -g"
+  ],
+  "exit_code": 0,
+  "seconds": 5.689257257999998,
+  "production_changes": false,
+  "binary_sha256": "2f1a3095708be7d165ed388da9cde35138511b133b2fb225d204349791a0ff2c",
+  "witness_exit_code": 3
+}

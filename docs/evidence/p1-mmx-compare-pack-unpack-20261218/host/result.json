@@ -1,0 +1,7 @@
+{
+  "pass": true,
+  "commands": 8,
+  "sanitizer_environment": {
+    "ASAN_OPTIONS": "detect_leaks=0"
+  }
+}

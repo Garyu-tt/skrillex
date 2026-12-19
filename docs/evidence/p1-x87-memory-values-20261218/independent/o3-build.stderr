@@ -1,0 +1,7 @@
+tests/x64_x87_memory_native_oracle.c: In function ‘noncanonical’:
+tests/x64_x87_memory_native_oracle.c:92:64: error: argument ‘expected’ might be clobbered by ‘longjmp’ or ‘vfork’ [-Werror=clobbered]
+   92 | static void noncanonical(void (*operation)(uint64_t), unsigned expected, unsigned pending) {
+      |                                                       ~~~~~~~~~^~~~~~~~
+cc1: all warnings being treated as errors
+make: *** [Makefile:766: /workspace/scratch/2c4a84bc3181/x87-memory-independent-review-01/build/x64-x87-memory-native-oracle] Error 1
+make: *** Waiting for unfinished jobs....

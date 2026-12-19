@@ -1,0 +1,69 @@
+{
+  "sample": "sample-0105",
+  "utc": "2026-12-18T16:53:10Z",
+  "sha256": "7f2426459937acdb9f8bc7aae5464aa65ec85c0ebe212057b02882e7cb204224",
+  "runs": {
+    "original": {
+      "same_process_identity": false,
+      "progress_tail": [
+        "progress retired=2968326284 calls=365170 rip=ffffffff821efcdf",
+        "progress retired=2972332172 calls=365659 rip=ffffffff821efcd8",
+        "progress retired=2976338060 calls=366148 rip=ffffffff821efcb7",
+        "progress retired=2980343948 calls=366637 rip=ffffffff821efcda",
+        "progress retired=2984349836 calls=367126 rip=ffffffff821efcdf",
+        "progress retired=2988355724 calls=367615 rip=ffffffff821efcdd",
+        "progress retired=2992361612 calls=368104 rip=ffffffff821efce2",
+        "progress retired=2996367500 calls=368593 rip=ffffffff821efcec",
+        "progress retired=3000373388 calls=369082 rip=ffffffff821efce2",
+        "progress retired=3004379276 calls=369571 rip=ffffffff821efcec",
+        "progress retired=3008385164 calls=370060 rip=ffffffff821efcdf",
+        "progress retired=3012391052 calls=370549 rip=ffffffff821efcce",
+        "progress retired=3016396940 calls=371038 rip=ffffffff821efce9",
+        "progress retired=3020402828 calls=371527 rip=ffffffff821efcc5",
+        "progress retired=3024408716 calls=372016 rip=ffffffff821efcdf",
+        "progress retired=3028414604 calls=372505 rip=ffffffff821efce6"
+      ],
+      "stop_lines": [],
+      "warnings": [
+        "[   28.475583] NMI watchdog: Perf NMI watchdog permanently disabled",
+        "[  244.481454] watchdog: BUG: soft lockup - CPU#0 stuck for 26s! [swapper/0:1]",
+        "[  292.481393] watchdog: BUG: soft lockup - CPU#0 stuck for 25s! [swapper/0:1]",
+        "[  299.323201] Kernel panic - not syncing: Attempted to kill init! exitcode=0x00007f00",
+        "[  299.401186] ---[ end Kernel panic - not syncing: Attempted to kill init! exitcode=0x00007f00 ]---"
+      ],
+      "init_markers": [
+        "[  265.285309] x86/mm: Checked W+X mappings: passed, no W+X pages found.",
+        "[  299.157454] x86/mm: Checked W+X mappings: passed, no W+X pages found.",
+        "[  299.168508] Run /init as init process"
+      ],
+      "final_result_present": true
+    },
+    "expanded": {
+      "same_process_identity": true,
+      "progress_tail": [
+        "progress retired=548790038 calls=67002 rip=ffffffff812ccf05",
+        "progress retired=552795926 calls=67491 rip=ffffffff821df71e",
+        "progress retired=556799756 calls=67981 rip=ffffffff812cce70",
+        "progress retired=560805644 calls=68470 rip=ffffffff81fcbc47",
+        "progress retired=564811532 calls=68959 rip=ffffffff8113d1bc",
+        "progress retired=568817420 calls=69448 rip=ffffffff812cce4b",
+        "progress retired=572823308 calls=69937 rip=ffffffff812ccf47",
+        "progress retired=576829196 calls=70426 rip=ffffffff812ccf47",
+        "progress retired=580835084 calls=70915 rip=ffffffff812ccf1c",
+        "progress retired=584840972 calls=71404 rip=ffffffff812cd32a",
+        "progress retired=588846860 calls=71893 rip=ffffffff812d1a1f",
+        "progress retired=592852748 calls=72382 rip=ffffffff812d1a64",
+        "progress retired=596858636 calls=72871 rip=ffffffff812cf494",
+        "progress retired=600864524 calls=73360 rip=ffffffff81192ec9",
+        "progress retired=604870412 calls=73849 rip=ffffffff815ddba0",
+        "progress retired=608876300 calls=74338 rip=ffffffff8188cd1e"
+      ],
+      "stop_lines": [],
+      "warnings": [
+        "[   28.528974] NMI watchdog: Perf NMI watchdog permanently disabled"
+      ],
+      "init_markers": [],
+      "final_result_present": false
+    }
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "source_elf_sha256": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+  "offset": "0x26020",
+  "bytes": 96,
+  "sha256": "68d13202080b22667b435482d1141cae63c62738c4ed09dceafcd8718af96f38",
+  "ld_instruction_offset": "0x26053",
+  "original_instruction_bytes": "f3480f1ec8",
+  "window_sha256": "6b142b614537986bd4f20fe9315d35d817164d36a554d806c9cfb9cd31d4b358",
+  "disassembly_argv": [
+    "objdump",
+    "-D",
+    "-b",
+    "binary",
+    "-mi386:x86-64",
+    "--adjust-vma=0x26020",
+    "--start-address=0x26021",
+    "/workspace/scratch/36b210e80f6e/skrillex-cet-rdssp/docs/evidence/p1-cet-rdssp-20261218/original-ld-neighborhood.bin"
+  ],
+  "live_attribution": false,
+  "window_starts_inside_instruction": true,
+  "aligned_disassembly_start": "0x26021"
+}

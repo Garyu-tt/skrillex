@@ -56,6 +56,7 @@ typedef struct SkrX64MemoryAccess {
     uint8_t load_sign_extend;
     uint8_t is_bit_string; /* Word/dword/qword RAM operand with a signed bit offset in data_register. */
     uint8_t is_ram_only; /* This operand cannot be dispatched to an MMIO device. */
+    uint8_t address32; /* Truncate the effective offset before adding FS/GS. */
     uint64_t store_value; /* Immediate operand at the destination width. */
 } SkrX64MemoryAccess;
 
