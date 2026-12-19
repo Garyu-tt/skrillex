@@ -288,6 +288,31 @@ static void discovery_utf8_boundaries(void) {
     }
 }
 
+/* Only the declared byte range is visible, including when a prior
+ * selection had a longer identity. Inactive bytes may contain arbitrary data. */
+static void discovery_identity_tail(void) {
+    Fixture f; init(&f);
+    for (unsigned size = 0; size <= SKR_VIRTIO_INPUT_DATA_BYTES; ++size) {
+        SkrVirtioInputInfo info = f.input.info;
+        memset(info.name, 0xff, sizeof info.name);
+        memset(info.serial, 0x80, sizeof info.serial);
+        memset(info.name, 'N', size);
+        memset(info.serial, 'S', SKR_VIRTIO_INPUT_DATA_BYTES - size);
+        info.name_size = (uint8_t)size;
+        info.serial_size = (uint8_t)(SKR_VIRTIO_INPUT_DATA_BYTES - size);
+        assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}));
+        assert(skr_virtio_input_init(&f.input, &f.input.info, (SkrVirtioInputIo){0}));
+        for (unsigned which = 0; which < 2; ++which) {
+            const unsigned length = which ? info.serial_size : info.name_size;
+            assert(select_config(&f, which ? 2 : 1, 0) == length);
+            for (unsigned i = 0; i < SKR_VIRTIO_INPUT_DATA_BYTES; ++i) {
+                const unsigned expected = i < length ? (which ? 'S' : 'N') : 0;
+                assert(read_value(&f, MMIO_BASE + 0x108 + i, 1) == expected);
+            }
+        }
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -727,6 +752,7 @@ int main(void) {
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
+    discovery_identity_tail();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
