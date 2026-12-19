@@ -21,7 +21,48 @@ def require(condition, message):
         raise SystemExit(message)
 
 
+# This is a sealed, fixed historical packet, not a generic manifest reader.
+# A shortened or duplicated inventory must not silently reduce qualification.
+REQUIRED_EVIDENCE = {
+    f"raw/v{version}/{name}"
+    for version in (1, 2)
+    for name in ("qualification.json", "controls.stdout", "controls.stderr",
+                 "stock-expand.stdout", "stock-expand.stderr",
+                 "stock-output-01/manifest.json")
+} | {
+    "raw/v1/independent-gzip.json",
+    "raw/v1/tools/linux/prepare_stock_initramfs.py",
+    "raw/v2/source-pins.json",
+    "independent/fifo-negative.json", "independent/fifo-corrected.json",
+    "independent/REVIEW.md", "independent/review.json",
+}
+REQUIRED_SOURCES = {"tools/linux/prepare_stock_initramfs.py",
+                    "tests/test_stock_initramfs.py"}
+
+
+def require_inventory(entries, expected, label):
+    require(type(entries) is list, label + ": expected list")
+    seen = set()
+    for entry in entries:
+        require(type(entry) is dict and set(entry) == {"path", "bytes", "sha256"},
+                label + ": invalid entry")
+        path = entry["path"]
+        require(type(path) is str and path in expected and path not in seen,
+                label + ": unexpected or duplicate path")
+        require(type(entry["bytes"]) is int and entry["bytes"] >= 0,
+                label + ": invalid byte count")
+        sha = entry["sha256"]
+        require(type(sha) is str and len(sha) == 64
+                and all(c in "0123456789abcdef" for c in sha),
+                label + ": invalid SHA-256")
+        seen.add(path)
+    require(seen == expected, label + ": incomplete inventory")
+
+
 manifest = read("MANIFEST.json")
+require(type(manifest) is dict and manifest.get("schema") ==
+        "p1-initramfs-expansion-export-v1", "unexpected manifest schema")
+require_inventory(manifest["files"], REQUIRED_EVIDENCE, "evidence")
 for entry in manifest["files"]:
     path = ROOT / entry["path"]
     require(path.resolve().is_relative_to(ROOT), "evidence check: path.resolve().is_relative_to(ROOT)")
@@ -51,7 +92,9 @@ for version, count in ((1, 7), (2, 8)):
     outputs.append(output)
 require(outputs[0]["cpio_archives"] == outputs[1]["cpio_archives"], "evidence check: outputs[0][\"cpio_archives\"] == outputs[1][\"cpio_archives\"]")
 
-for entry in read("raw/v2/source-pins.json"):
+source_pins = read("raw/v2/source-pins.json")
+require_inventory(source_pins, REQUIRED_SOURCES, "source pins")
+for entry in source_pins:
     path = REPO / entry["path"]
     require(path.stat().st_size == entry["bytes"] and digest(path) == entry["sha256"], "evidence check: path.stat().st_size == entry[\"bytes\"] and digest(path) == entry[\"sha256\"]")
 

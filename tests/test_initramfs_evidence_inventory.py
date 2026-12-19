@@ -1,0 +1,77 @@
+from pathlib import Path
+import hashlib
+import json
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+REPO = Path(__file__).resolve().parents[1]
+PACKET = Path("docs/evidence/p1-host-initramfs-expansion-20261218")
+SOURCES = ("tools/linux/prepare_stock_initramfs.py",
+           "tests/test_stock_initramfs.py")
+
+
+class EvidenceInventory(unittest.TestCase):
+    def fixture(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        shutil.copytree(REPO / PACKET, root / PACKET)
+        for rel in SOURCES:
+            dest = root / rel
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(REPO / rel, dest)
+        return root
+
+    def verify(self, root, optimized):
+        args = [sys.executable] + (["-O"] if optimized else [])
+        args.append(str(root / PACKET / "verify_saved_evidence.py"))
+        return subprocess.run(args, capture_output=True, text=True, timeout=15)
+
+    def test_valid_packet(self):
+        for optimized in (False, True):
+            with self.subTest(optimized=optimized):
+                result = self.verify(self.fixture(), optimized)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(json.loads(result.stdout)["sealed_artifacts"], 19)
+
+    def test_inventory_refusals(self):
+        for optimized in (False, True):
+            for fault in ("empty", "duplicate", "omitted", "schema",
+                          "bool-size", "float-size", "source-omitted"):
+                with self.subTest(optimized=optimized, fault=fault):
+                    root = self.fixture()
+                    packet = root / PACKET
+                    path = packet / "MANIFEST.json"
+                    manifest = json.loads(path.read_text())
+                    if fault == "empty":
+                        manifest["files"] = []
+                    elif fault == "duplicate":
+                        manifest["files"].append(manifest["files"][0])
+                    elif fault == "omitted":
+                        manifest["files"] = [
+                            e for e in manifest["files"]
+                            if e["path"] != "independent/review.json"]
+                    elif fault == "schema":
+                        manifest["schema"] = "unrelated"
+                    elif fault == "bool-size":
+                        next(e for e in manifest["files"] if e["bytes"] == 0)["bytes"] = False
+                    elif fault == "float-size":
+                        manifest["files"][0]["bytes"] = float(manifest["files"][0]["bytes"])
+                    elif fault == "source-omitted":
+                        pins = packet / "raw/v2/source-pins.json"
+                        pins.write_text(json.dumps(json.loads(pins.read_text())[:1]))
+                        entry = next(e for e in manifest["files"]
+                                     if e["path"] == "raw/v2/source-pins.json")
+                        entry["bytes"] = pins.stat().st_size
+                        entry["sha256"] = hashlib.sha256(pins.read_bytes()).hexdigest()
+                    path.write_text(json.dumps(manifest))
+                    result = self.verify(root, optimized)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertNotIn('"passed": true', result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()
