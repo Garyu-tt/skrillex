@@ -585,7 +585,43 @@ static void check_invalid_backend_reinit(void) {
     assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.writes == 2 && io.flushes == 2);
 }
 
+/* A rejected attempt to replace a live callback-backed device with an
+ * invalid memory image must preserve its backend and writeback policy. */
+static void check_invalid_image_reinit(void) {
+    Fixture fixture;
+    setup(&fixture);
+    FlushFault io = {.fixture=&fixture};
+    SkrVirtioBlockIo backend = {.context=&io,.read=flush_fault_read,
+        .write=flush_fault_write,.flush=flush_fault_flush};
+    assert(skr_virtio_block_init_io(&fixture.block, backend, sizeof fixture.image));
+    assert(!skr_virtio_block_init(&fixture.block, NULL, sizeof fixture.image));
+    assert(!skr_virtio_block_init(&fixture.block, fixture.image, 0));
+    assert(!skr_virtio_block_init(&fixture.block, fixture.image, sizeof fixture.image-1));
+    assert(skr_virtio_block_capacity(&fixture.block) == 3);
+    assert(skr_virtio_block_features(&fixture.block) == SKR_VIRTIO_BLOCK_F_FLUSH);
+    header(&fixture, 1, 1);
+    descriptor(&fixture, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+    descriptor(&fixture, 3, DATA_A, 1, WRITE, 0);
+    int irq = 0;
+    assert(skr_virtio_split_service(&fixture.queue,skr_virtio_block_request_writeback,
+                &fixture.block,&irq) == SKR_VIRTIO_SPLIT_OK && irq);
+    assert(io.writes == 1 && io.flushes == 0 && fixture.data_a[0] == 0);
+    assert(!memcmp(fixture.image+SECTOR,fixture.write_source,SECTOR));
+    header(&fixture, 4, 0);
+    descriptor(&fixture, 2, DATA_A, 1, WRITE, 0);
+    put(fixture.avail+6,2,0);
+    put(fixture.avail+2,2,2);
+    assert(skr_virtio_split_service(&fixture.queue,skr_virtio_block_request_writeback,
+                &fixture.block,&irq) == SKR_VIRTIO_SPLIT_OK && irq);
+    assert(io.writes == 1 && io.flushes == 1 && fixture.data_a[0] == 0);
+    assert(get(fixture.used+2,2) == 2 && get(fixture.used+16,4) == 1);
+    assert(skr_virtio_split_service(&fixture.queue,skr_virtio_block_request_writeback,
+                &fixture.block,&irq) == SKR_VIRTIO_SPLIT_EMPTY && !irq);
+    assert(io.writes == 1 && io.flushes == 1);
+}
+
 int main(void) {
+    check_invalid_image_reinit();
     check_invalid_backend_reinit();
     check_flush_failure_recovery();
     check_short_scatter_write();
