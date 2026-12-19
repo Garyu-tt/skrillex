@@ -274,8 +274,15 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
             os.fsync(stream.fileno())
         saved = destination / "initrd.expanded.cpio"
         with saved.open("rb") as stream:
+            saved_identity = identity(os.fstat(stream.fileno()))
             stored_hash = hashlib.file_digest(stream, "sha256").hexdigest()
-        if stored_hash != report["output_sha256"] or saved.stat().st_size != len(expanded):
+            if identity(os.fstat(stream.fileno())) != saved_identity:
+                raise OSError("saved output identity changed during readback")
+        def verify_saved_identity():
+            if identity(saved.stat(follow_symlinks=False)) != saved_identity:
+                raise OSError("saved output identity changed before receipt")
+        verify_saved_identity()
+        if stored_hash != report["output_sha256"] or saved_identity["st_size"] != len(expanded):
             raise OSError("saved output differs from validated boot buffer")
         report["saved_output_verified"] = True
         pending = destination / ".manifest.pending"
@@ -289,6 +296,28 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
                 os.fsync(stream.fileno())
             # Output write/readback and receipt fsync may be slow. Refuse a
             # changed source as close as possible to receipt publication.
+            verify_source_identity()
+            verify_saved_identity()
+            # Same-size writes can share filesystem timestamp granularity.
+            # Rehash after the receipt is durable, with a bounded read.
+            check_fd = os.open(saved, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | os.O_NONBLOCK)
+            try:
+                if identity(os.fstat(check_fd)) != saved_identity:
+                    raise OSError("saved output identity changed before receipt")
+                final_digest = hashlib.sha256()
+                final_size = 0
+                while chunk := os.read(check_fd, 1024 * 1024):
+                    final_size += len(chunk)
+                    if final_size > len(expanded):
+                        raise OSError("saved output size changed before receipt")
+                    final_digest.update(chunk)
+                if final_size != len(expanded) or final_digest.hexdigest() != report["output_sha256"]:
+                    raise OSError("saved output content changed before receipt")
+                if identity(os.fstat(check_fd)) != saved_identity:
+                    raise OSError("saved output identity changed during final readback")
+            finally:
+                os.close(check_fd)
+            verify_saved_identity()
             verify_source_identity()
             os.replace(pending, destination / "manifest.json")
         finally:
