@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -107,8 +108,26 @@ for version, count in ((1, 7), (2, 8)):
             path = ROOT / prefix / (command["name"] + "." + stream)
             require(exact_int(command[stream + "_bytes"], path.stat().st_size), "evidence check: path.stat().st_size == command[stream + \"_bytes\"]")
             require(digest(path) == command[stream + "_sha256"], "evidence check: digest(path) == command[stream + \"_sha256\"]")
-    controls = (ROOT / prefix / "controls.stderr").read_text()
-    require(f"Ran {count} tests" in controls and controls.rstrip().endswith("OK"), "evidence check: f\"Ran {count} tests\" in controls and controls.rstrip().endswith(\"OK\")")
+    controls = (ROOT / prefix / "controls.stderr").read_text().splitlines()
+    expected_tests = [
+        "test_bad_gzip_crc_length_truncation_and_trailing_data",
+        "test_concatenated_gzip_and_trailer_boundaries",
+        "test_cpio_metadata_and_extent_validation",
+        "test_exact_cap_and_decompression_bomb_bound",
+        "test_exact_single_and_mixed_archives",
+        "test_immutable_source_and_exclusive_output",
+        "test_padding_is_added_only_between_archive_spans",
+    ]
+    if version == 2:
+        expected_tests.insert(5, "test_fifo_refused_without_waiting_for_a_writer")
+    expected_rows = [f"{name} (__main__.ExpansionTests.{name}) ... ok"
+                     for name in expected_tests]
+    require(controls[:count] == expected_rows and len(controls) == count + 5
+            and controls[count:count + 2] == ["", "-" * 70]
+            and re.fullmatch(rf"Ran {count} tests in [0-9]+[.][0-9]+s",
+                             controls[count + 2]) is not None
+            and controls[count + 3:] == ["", "OK"],
+            prefix + ": control test report does not match expected passing tests")
     output = read(prefix + "/stock-output-01/manifest.json")
     require(output["source_unchanged_two_hash_passes"] is True and output["saved_output_verified"] is True, "evidence check: output[\"source_unchanged_two_hash_passes\"] and output[\"saved_output_verified\"]")
     require(output["all_cpio_archive_bytes_and_order_preserved"] is True, "evidence check: output[\"all_cpio_archive_bytes_and_order_preserved\"]")
