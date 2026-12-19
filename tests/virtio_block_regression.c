@@ -464,7 +464,81 @@ static void check_short_scatter_write(void) {
     }
 }
 
+
+typedef struct FlushFault {
+    Fixture *fixture;
+    unsigned writes, flushes;
+    int fail;
+} FlushFault;
+
+static size_t flush_fault_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    FlushFault *io = context;
+    assert(offset <= sizeof io->fixture->image && size <= sizeof io->fixture->image-offset);
+    memcpy(bytes, io->fixture->image+offset, size);
+    return size;
+}
+
+static size_t flush_fault_write(void *context, uint64_t offset, const uint8_t *bytes, size_t size) {
+    FlushFault *io = context;
+    assert(offset == SECTOR && size == SECTOR);
+    ++io->writes;
+    memcpy(io->fixture->image+offset, bytes, size);
+    return size;
+}
+
+static int flush_fault_flush(void *context) {
+    FlushFault *io = context;
+    ++io->flushes;
+    return !io->fail;
+}
+
+static void check_flush_failure_recovery(void) {
+    Fixture fixture;
+    setup(&fixture);
+    FlushFault io = {.fixture=&fixture,.fail=1};
+    SkrVirtioBlockIo backend = {.context=&io,.read=flush_fault_read,
+        .write=flush_fault_write,.flush=flush_fault_flush};
+    assert(skr_virtio_block_init_io(&fixture.block, backend, sizeof fixture.image));
+    uint8_t before[sizeof fixture.image];
+    memcpy(before, fixture.image, sizeof before);
+    header(&fixture, 1, 1);
+    descriptor(&fixture, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+    descriptor(&fixture, 3, DATA_A, 1, WRITE, 0);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(io.writes == 1 && io.flushes == 1 && fixture.data_a[0] == 1);
+    assert(get(fixture.used+2,2) == 1 && get(fixture.used+8,4) == 1);
+    assert(!memcmp(fixture.image+SECTOR,fixture.write_source,SECTOR));
+    assert(!memcmp(fixture.image,before,SECTOR));
+    assert(!memcmp(fixture.image+2*SECTOR,before+2*SECTOR,SECTOR));
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.writes == 1 && io.flushes == 1);
+
+    /* Switch to the writeback request handler: malformed FLUSH must not
+     * reach storage, a valid failed FLUSH is completed once, and a new
+     * explicit retry may succeed without rewriting the previous sector. */
+    descriptor(&fixture, 2, DATA_A, 1, WRITE, 0);
+    int irq = 0;
+    for (unsigned index=2; index<=4; ++index) {
+        header(&fixture, 4, index == 2 ? 1 : 0);
+        put(fixture.avail+4+2*(index-1),2,0);
+        put(fixture.avail+2,2,index);
+        if (index == 4) io.fail=0;
+        assert(skr_virtio_split_service(&fixture.queue,skr_virtio_block_request_writeback,
+                    &fixture.block,&irq) == SKR_VIRTIO_SPLIT_OK && irq);
+        assert(fixture.data_a[0] == (index == 4 ? 0 : 1));
+        assert(io.writes == 1 && io.flushes == index-1);
+        assert(get(fixture.used+2,2) == index);
+        assert(get(fixture.used+8+8*(index-1),4) == 1);
+        assert(skr_virtio_split_service(&fixture.queue,skr_virtio_block_request_writeback,
+                    &fixture.block,&irq) == SKR_VIRTIO_SPLIT_EMPTY && !irq);
+        assert(io.writes == 1 && io.flushes == index-1);
+    }
+    assert(!memcmp(fixture.image+SECTOR,fixture.write_source,SECTOR));
+    assert(!memcmp(fixture.image,before,SECTOR));
+    assert(!memcmp(fixture.image+2*SECTOR,before+2*SECTOR,SECTOR));
+}
+
 int main(void) {
+    check_flush_failure_recovery();
     check_short_scatter_write();
     check_scatter_write_boundary();
     check_u64_capacity();
