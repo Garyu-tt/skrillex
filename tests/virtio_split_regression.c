@@ -700,6 +700,12 @@ static void check_init_mapping_fault_atomicity(void) {
                                    sizes[role] - 1,
                                    role == 2 ? SKR_MACHINE_WRITE : SKR_MACHINE_READ) ==
                SKR_MACHINE_OK);
+        /* Keep an offered request pending throughout all rejected layouts. */
+        offer(&fixture, 0);
+        uint8_t available_before[sizeof fixture.available];
+        uint8_t descriptors_before[sizeof fixture.descriptors];
+        memcpy(available_before, fixture.available, sizeof available_before);
+        memcpy(descriptors_before, fixture.descriptors, sizeof descriptors_before);
         const uint64_t faults[] = {ALIAS_ADDRESS, SPLIT_ADDRESS, DEVICE_ADDRESS,
                                    SPLIT_ADDRESS + 0x1000};
         for (unsigned i = 0; i < sizeof faults / sizeof faults[0]; ++i) {
@@ -715,9 +721,10 @@ static void check_init_mapping_fault_atomicity(void) {
                    fixture.queue.layout.size == SIZE && fixture.queue.completed == 1);
             assert(!memcmp(backing, before, sizeof backing));
             assert(!memcmp(fixture.used, used_before, sizeof used_before));
-            assert(!fixture.mmio_calls);
+            assert(!memcmp(available_before, fixture.available, sizeof available_before));
+            assert(!memcmp(descriptors_before, fixture.descriptors, sizeof descriptors_before));
+            assert(calls == 1 && !fixture.mmio_calls);
         }
-        offer(&fixture, 0);
         assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
                SKR_VIRTIO_SPLIT_OK);
         assert(calls == 2 && irq && fixture.queue.completed == 2);
