@@ -1018,14 +1018,16 @@ static int is_string_opcode(SkrX64SystemOpcode opcode) {
            opcode == SKR_X64_SYSTEM_COMPARE_STRING || opcode == SKR_X64_SYSTEM_SCAN_STRING;
 }
 
-/* No callback or interrupt can interleave these writes. A successful window
- * stays inside one base page and is discarded before the next outer loop.
+/* No callback or interrupt can interleave these writes. Each operand stays
+ * inside one base page; no pointer survives the next outer loop. MOVS also
+ * requires disjoint host backing, preserving element order for all aliases.
  * Unsafe windows fall back without publishing A/D bits or touching data. */
-static size_t execute_stos_page(const AddressSpace *space,
+static size_t execute_string_page(const AddressSpace *space,
                                 const SkrX64SystemInstruction *instruction,
                                 const SystemCpu *cpu, SkrBlockCache *cache,
                                 SkrX64RunResult *result, size_t limit) {
-    if (instruction->opcode != SKR_X64_SYSTEM_STORE_STRING || !instruction->repeat ||
+    const int copy = instruction->opcode == SKR_X64_SYSTEM_MOVE_STRING;
+    if ((!copy && instruction->opcode != SKR_X64_SYSTEM_STORE_STRING) || !instruction->repeat ||
         cpu->interrupt_enabled || !space->system || space->system->route_interrupts)
         return 0;
 #ifdef SKR_LINUX_DIRECT_PROGRESS
@@ -1039,21 +1041,46 @@ static size_t execute_stos_page(const AddressSpace *space,
     const int backward = (result->machine.flags &
                           (UINT64_C(1) << USIR_FLAG_DIRECTION)) != 0;
     size_t count = backward ? offset / width + 1 : (4096 - offset) / width;
+    uint64_t source_address = registers[6];
+    if (copy) {
+        if (instruction->source_segment == SKR_X64_ADDRESS_FS)
+            source_address += cpu->segment_bases.fs;
+        else if (instruction->source_segment == SKR_X64_ADDRESS_GS)
+            source_address += cpu->segment_bases.gs;
+        const size_t source_offset = (size_t)(source_address & 4095);
+        if (width > 4096 - source_offset) return 0;
+        const size_t source_count = backward ? source_offset / width + 1 :
+                                               (4096 - source_offset) / width;
+        if (count > source_count) count = source_count;
+    }
     if (count > limit) count = limit;
     if (count > registers[1]) count = (size_t)registers[1];
     if (count < 2) return 0;
     const size_t bytes = count * width;
     const uint64_t low = backward ? address - (count - 1) * width : address;
+    const uint64_t source_low = backward ? source_address - (count - 1) * width : source_address;
     AddressSpace ram = *space;
     ram.allow_mmio = 0;
-    DataStage destination = {0};
     AccessFault fault = {0};
+    const uint8_t *input = NULL;
+    if (copy) {
+        DataStage source = {0};
+        if (!stage_data(&ram, source_low, bytes, DATA_READ, &source, &fault) ||
+            source.part_count != 1 || source.updates.count)
+            return 0;
+        input = source.parts[0].source;
+    }
+    DataStage destination = {0};
     if (!stage_data(&ram, low, bytes, DATA_WRITE, &destination, &fault) ||
         destination.part_count != 1 || destination.updates.count)
         return 0;
-    /* A/D updates can themselves alias executable bytes. Requiring them to
-     * be already set lets the original element path publish the first update. */
+    /* A/D updates can alias code or source data. The original element path
+     * publishes any first update, in its original read-before-write order. */
     uint8_t *target = destination.parts[0].destination;
+    if (copy) {
+        const uintptr_t dst = (uintptr_t)target, src = (uintptr_t)input;
+        if (dst <= src ? src - dst < bytes : dst - src < bytes) return 0;
+    }
     const uint64_t pc = result->guest_pc;
     if (instruction->length > 4096 - (pc & 4095)) return 0;
     uint64_t physical;
@@ -1070,20 +1097,27 @@ static size_t execute_stos_page(const AddressSpace *space,
         (!skr_x64_mmu_tables_disjoint(space->machine, space->paging, low,
                                       SKR_X64_MMU_WRITE, space->cpl, target, bytes) ||
          !skr_x64_mmu_tables_disjoint(space->machine, space->paging, pc,
-                                      SKR_X64_MMU_EXECUTE, space->cpl, target, bytes)))
+                                      SKR_X64_MMU_EXECUTE, space->cpl, target, bytes) ||
+         (copy && !skr_x64_mmu_tables_disjoint(space->machine, space->paging, source_low,
+                                      SKR_X64_MMU_READ, space->cpl, target, bytes))))
         return 0;
 
-    uint8_t pattern[8];
-    for (size_t byte = 0; byte < width; ++byte)
-        pattern[byte] = (uint8_t)(registers[0] >> (8 * byte));
-    if (width == 1) memset(target, pattern[0], bytes);
-    else {
-        memcpy(target, pattern, width);
-        for (size_t filled = width; filled < bytes;) {
-            const size_t remaining = bytes - filled;
-            const size_t next = remaining < filled ? remaining : filled;
-            memcpy(target + filled, target, next);
-            filled += next;
+    if (copy) {
+        memcpy(target, input, bytes);
+        registers[6] += backward ? UINT64_C(0) - bytes : bytes;
+    } else {
+        uint8_t pattern[8];
+        for (size_t byte = 0; byte < width; ++byte)
+            pattern[byte] = (uint8_t)(registers[0] >> (8 * byte));
+        if (width == 1) memset(target, pattern[0], bytes);
+        else {
+            memcpy(target, pattern, width);
+            for (size_t filled = width; filled < bytes;) {
+                const size_t remaining = bytes - filled;
+                const size_t next = remaining < filled ? remaining : filled;
+                memcpy(target + filled, target, next);
+                filled += next;
+            }
         }
     }
     registers[7] += backward ? UINT64_C(0) - bytes : bytes;
@@ -1107,7 +1141,7 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
         return SKR_X64_RUN_EXECUTION_FAILED;
     }
 
-    const size_t completed = execute_stos_page(space, instruction, cpu, cache, result, limit);
+    const size_t completed = execute_string_page(space, instruction, cpu, cache, result, limit);
     if (completed) {
         *again = registers[1] != 0;
         *unfinished = completed - !*again;
