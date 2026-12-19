@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Check the byte-preserved SSE extension and its original shared source pin."""
 import hashlib
-import json
 from pathlib import Path, PurePosixPath
 import subprocess
 import sys
+
+from verify_softfloat_vendor import load_manifest
 
 
 def require(condition, detail):
@@ -15,7 +16,7 @@ def require(condition, detail):
 def main():
     repository = Path(__file__).resolve().parents[1]
     root = repository / "third_party/bochs-softfloat3e"
-    manifest = json.loads((root / "sse-manifest.json").read_bytes())
+    manifest = load_manifest(root / "sse-manifest.json")
     pin = "0fa85971024ed751d9660a3c9fdc56df07e6984b"
     require(manifest["upstream"] == "https://github.com/bochs-emu/Bochs", "repository")
     require(manifest["commit"] == pin and manifest["errors"] == [], "pin/errors")

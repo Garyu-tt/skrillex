@@ -12,9 +12,25 @@ def require(condition: bool, detail: object) -> None:
         raise ValueError(f"SoftFloat source verification failed: {detail}")
 
 
+def load_manifest(path: Path):
+    # JSON's default last-key-wins and NaN extensions are ambiguous evidence.
+    def unique(pairs):
+        result = {}
+        for key, value in pairs:
+            require(key not in result, f"duplicate manifest key {key}")
+            result[key] = value
+        return result
+
+    def invalid_constant(value):
+        raise ValueError(f"invalid manifest constant {value}")
+
+    return json.loads(path.read_bytes(), object_pairs_hook=unique,
+                      parse_constant=invalid_constant)
+
+
 def main() -> None:
     root = Path(__file__).resolve().parents[1] / "third_party/bochs-softfloat3e"
-    manifest = json.loads((root / "manifest.json").read_bytes())
+    manifest = load_manifest(root / "manifest.json")
     commit = "0fa85971024ed751d9660a3c9fdc56df07e6984b"
     require(manifest["commit"] == commit and manifest["errors"] == [], "commit/errors")
     require(manifest["upstream"] == "https://github.com/bochs-emu/Bochs", "repository")
