@@ -625,7 +625,50 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* A cycle after a writable segment must not reach the device or disturb
+ * an earlier completed chain. Repair the link and service exactly once. */
+static void check_late_writable_cycle(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int irq = 0;
+    descriptor(&fixture, 0, OUTPUT_ADDRESS, 1, WRITE, 0);
+    offer(&fixture, 0);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && fixture.output[0] == 0xa1);
+    memcpy(fixture.input, "xy", 2);
+    descriptor(&fixture, 0, INPUT_ADDRESS, 2, NEXT, 1);
+    descriptor(&fixture, 1, OUTPUT_ADDRESS + 1, 1, WRITE | NEXT, 2);
+    descriptor(&fixture, 2, OUTPUT_ADDRESS + 2, 1, WRITE | NEXT, 1);
+    offer(&fixture, 0);
+    uint8_t used_before[sizeof fixture.used], output_before[sizeof fixture.output];
+    memcpy(used_before, fixture.used, sizeof used_before);
+    memcpy(output_before, fixture.output, sizeof output_before);
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        irq = 1;
+        assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(calls == 1 && !irq && fixture.queue.completed == 1 && !fixture.mmio_calls);
+        assert(!memcmp(used_before, fixture.used, sizeof used_before));
+        assert(!memcmp(output_before, fixture.output, sizeof output_before));
+    }
+    descriptor(&fixture, 2, OUTPUT_ADDRESS + 2, 1, WRITE, 0);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && irq && fixture.queue.completed == 2);
+    assert(fixture.output[0] == 0xa1 && fixture.output[1] == 'x' &&
+           fixture.output[2] == 'y' && fixture.output[3] == 0x5a);
+    assert(!memcmp(used_before + 4, fixture.used + 4, 8));
+    assert(get(fixture.used + 2, 2) == 2 && get(fixture.used + 12, 4) == 0 &&
+           get(fixture.used + 16, 4) == 2);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_late_writable_cycle();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
