@@ -434,6 +434,34 @@ static void callback_boundaries(void) {
     }
 }
 
+/* RCX=0 must skip data address translation entirely, including noncanonical
+ * addresses and absent leaf mappings, irrespective of DF or operand width.
+ * Keep the historical differential receipt digest unchanged. */
+static void zero_count_inaccessible_operands(void) {
+    for (unsigned width = 1; width <= 8; width *= 2)
+    for (unsigned backward = 0; backward < 2; ++backward)
+    for (unsigned noncanonical = 0; noncanonical < 2; ++noncanonical) {
+        CopyFixture fixture;
+        init_copy(&fixture);
+        write64(&fixture.base.machine, leaf_address(SOURCE_VA), 0);
+        write64(&fixture.base.machine, leaf_address(DESTINATION_VA), 0);
+        const uint64_t src = noncanonical ? UINT64_C(0x0000800000000000) : SOURCE_VA;
+        const uint64_t dst = noncanonical ? UINT64_C(0x0000800000001000) : DESTINATION_VA;
+        SkrX64SystemState state = movs_state(width, backward, src, dst, 0);
+        const uint64_t rip = state.rip, flags = state.rflags, cr2 = state.cr2;
+        SkrX64RunResult result;
+        SkrX64RunStatus status = run(&fixture.base, &state, 1, execution_mode, &result);
+        assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED && result.instructions == 1);
+        assert(state.rip == rip + (width == 1 || width == 4 ? 2 : 3));
+        assert(!state.registers[1] && state.registers[6] == src && state.registers[7] == dst);
+        assert(state.rflags == flags && state.cr2 == cr2 && !result.exception_entries);
+        assert(!read_le(&fixture.base.machine, leaf_address(SOURCE_VA), 8));
+        assert(!read_le(&fixture.base.machine, leaf_address(DESTINATION_VA), 8));
+        for (size_t i = 0; i < COPY_BYTES; ++i) assert(fixture.destination[i] == 0xa5);
+    }
+    printf("MOVS zero count inaccessible operands: mode=%u cases=16 PASS\n", execution_mode);
+}
+
 static void suite(SkrX64RunMode mode) {
     execution_mode = mode;
     digest = UINT64_C(14695981039346656037); controls = native_controls = 0;
@@ -445,6 +473,7 @@ static void suite(SkrX64RunMode mode) {
     code_and_table_aliases();
     ad_alias_reads();
     callback_boundaries();
+    zero_count_inaccessible_operands();
     printf("MOVS page semantics: mode=%u checkpoints=%u native=%u digest=%016llx PASS\n",
         mode, controls, native_controls, (unsigned long long)digest);
 }
