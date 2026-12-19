@@ -750,7 +750,46 @@ static void partial_status_batch_retry(void) {
     }
 }
 
+/* Failed identity replacement while both queues are active must preserve
+ * pending events, the installed feedback callback, and guest ring state. */
+static void live_invalid_reinit(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent report[] = {{1, 30, -7}, {0, 0, 0}};
+    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    memcpy(f.ram + DATA1, wire, sizeof wire);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+    offer(&f, 0, 1, 0); offer(&f, 1, 1, 0);
+    const SkrVirtioInput before = f.input;
+    uint8_t ram_before[sizeof f.ram]; memcpy(ram_before, f.ram, sizeof ram_before);
+    const unsigned irq_before = f.irq_count;
+    for (unsigned scenario = 0; scenario < 5; ++scenario) {
+        SkrVirtioInputInfo info = f.input.info;
+        if (scenario == 0) info.name_size = 129;
+        if (scenario == 1) info.serial[0] = 0;
+        if (scenario == 2) info.properties.size = 129;
+        if (scenario == 3) info.events[SKR_VIRTIO_INPUT_EVENT_TYPES - 1].size = 129;
+        assert(!skr_virtio_input_init(&f.input, scenario == 4 ? NULL : &info,
+                                      (SkrVirtioInputIo){0}));
+        assert(!memcmp(&before, &f.input, sizeof before));
+        assert(!memcmp(ram_before, f.ram, sizeof ram_before));
+        assert(f.irq_count == irq_before && !f.feedback_calls);
+    }
+    assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    assert(used(&f, 0) == 1 && used(&f, 1) == 1);
+    expect_event(f.ram + DATA0, 1, 30, -7);
+    assert(f.feedback_calls == 1 && f.feedback_accepted == 1);
+    assert(f.feedback.type == 0x11 && f.feedback.code == 2 && f.feedback.value == 1);
+    offer(&f, 0, 2, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA0, 0, 0, 0);
+    assert(used(&f, 0) == 2 && !f.input.pending_count);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
+}
+
 int main(void) {
+    live_invalid_reinit();
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
