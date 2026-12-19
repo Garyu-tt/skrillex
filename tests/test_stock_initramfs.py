@@ -96,6 +96,20 @@ class ExpansionTests(unittest.TestCase):
                 with self.assertRaises(TOOL.FormatError):
                     TOOL.expand_bytes(packed(bad))
 
+    def test_crc_byte_sum_wraps_at_32_bits(self):
+        # Independent constant: 0x01010102 * 255 = 0x1000000fe.
+        # The crc-format checksum is the low 32 bits, not a CRC32.
+        payload = b"\xff" * 0x01010102
+        valid = record("wrapped", payload, crc=True) + TRAILER
+        self.assertEqual(valid[102:110], b"000000fe")
+        source = packed(valid)
+        expanded, receipt = TOOL.expand_bytes(source, len(valid))
+        self.assertEqual(expanded, valid)
+        self.assertEqual(receipt["output_sha256"], hashlib.sha256(valid).hexdigest())
+        bad = b"".join((valid[:102], b"000000ff", valid[110:]))
+        with self.assertRaisesRegex(TOOL.FormatError, "byte sum mismatch"):
+            TOOL.expand_bytes(packed(bad), len(valid))
+
     def test_exact_cap_and_decompression_bomb_bound(self):
         source = packed(self.main)
         self.assertEqual(TOOL.expand_bytes(source, len(self.main))[0], self.main)
