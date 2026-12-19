@@ -8,6 +8,8 @@ import json
 import os
 from pathlib import Path
 import stat
+import struct
+import zlib
 import subprocess
 import sys
 import tempfile
@@ -537,6 +539,50 @@ class ExpansionTests(unittest.TestCase):
             self.assertEqual(json.loads((retry / "manifest.json").read_text()), receipt)
             self.assertEqual((retry / "initrd.expanded.cpio").read_bytes(), self.main)
 
+
+
+    def test_cpio_filename_extent_boundary_in_raw_and_gzip_members(self):
+        # The on-wire namesize counts the NUL, not just the path bytes.
+        valid = record("a" * 4095, b"payload", crc=True) + TRAILER
+        invalid = record("a" * 4096, b"payload", crc=True) + TRAILER
+        for encode in (lambda data: data, packed):
+            with self.subTest(encoded=encode is packed):
+                original = self.early + encode(valid)
+                expected = self.early + valid
+                expanded, receipt = TOOL.expand_bytes(original, len(expected))
+                self.assertEqual(expanded, expected)
+                self.assertEqual(receipt["cpio_archives"][1]["sha256"],
+                                 hashlib.sha256(valid).hexdigest())
+                with self.assertRaises(TOOL.FormatError):
+                    TOOL.expand_bytes(original, len(expected) - 1)
+                with self.assertRaisesRegex(TOOL.FormatError, "filename extent"):
+                    TOOL.expand_bytes(self.early + encode(invalid))
+
+    def test_gzip_optional_header_across_input_chunk_boundary(self):
+        # RFC 1952 optional fields: an extra field and long filename cross
+        # the decoder input window, with a header CRC and a second member.
+        extra = b"XY" * 32765
+        header = (b"\x1f\x8b\x08\x1e" + b"\0" * 6 +
+                  struct.pack("<H", len(extra)) + extra +
+                  b"stock-initramfs.img\0comment\0")
+        crc = struct.pack("<H", zlib.crc32(header) & 0xffff)
+        first = header + crc + packed(self.main)[10:]
+        second = packed(self.early)
+        expected = self.main + self.early
+        result, receipt = TOOL.expand_bytes(first + second, len(expected))
+        self.assertEqual(result, expected)
+        self.assertEqual(receipt["gzip_members"], 2)
+        self.assertEqual([m["source_offset"] for m in receipt["members"]], [0, len(first)])
+        self.assertEqual([m["source_bytes"] for m in receipt["members"]], [len(first), len(second)])
+        self.assertEqual(receipt["members"][0]["source_sha256"], hashlib.sha256(first).hexdigest())
+        bad = bytearray(first)
+        bad[len(header)] ^= 1
+        for damaged in (bytes(bad) + second, first[:65536], first[:-1]):
+            with self.subTest(length=len(damaged)):
+                with self.assertRaises(TOOL.FormatError):
+                    TOOL.expand_bytes(damaged, len(expected))
+        with self.assertRaises(TOOL.FormatError):
+            TOOL.expand_bytes(first + second, len(expected) - 1)
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
