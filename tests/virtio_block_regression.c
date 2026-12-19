@@ -391,7 +391,81 @@ static void check_scatter_write_boundary(void) {
     assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.writes == 2 && io.flushes == 1);
 }
 
+typedef struct ShortWrite {
+    Fixture *fixture;
+    unsigned calls, fail_at, flushes;
+    uint64_t offsets[4];
+    size_t lengths[4];
+} ShortWrite;
+
+static size_t short_write_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    ShortWrite *io = context;
+    assert(offset <= sizeof io->fixture->image && size <= sizeof io->fixture->image - offset);
+    memcpy(bytes, io->fixture->image + offset, size);
+    return size;
+}
+
+static size_t short_write(void *context, uint64_t offset, const uint8_t *bytes, size_t size) {
+    ShortWrite *io = context;
+    assert(io->calls < 4 && offset <= sizeof io->fixture->image &&
+           size <= sizeof io->fixture->image - offset);
+    io->offsets[io->calls] = offset;
+    io->lengths[io->calls++] = size;
+    size_t count = io->calls == io->fail_at ? 7 : size;
+    assert(count <= size);
+    memcpy(io->fixture->image + offset, bytes, count);
+    return count;
+}
+
+static int short_write_flush(void *context) {
+    ShortWrite *io = context;
+    ++io->flushes;
+    return 1;
+}
+
+/* A backend short write may persist a prefix. It must not be reported
+ * as success, flushed, or silently replayed by the queue. */
+static void check_short_scatter_write(void) {
+    for (unsigned fail_at = 1; fail_at <= 2; ++fail_at) {
+        Fixture fixture;
+        setup(&fixture);
+        ShortWrite io = {.fixture = &fixture, .fail_at = fail_at};
+        SkrVirtioBlockIo backend = {.context = &io, .read = short_write_read,
+            .write = short_write, .flush = short_write_flush};
+        assert(skr_virtio_block_init_io(&fixture.block, backend, sizeof fixture.image));
+        uint8_t before[sizeof fixture.image];
+        memcpy(before, fixture.image, sizeof before);
+        for (size_t i = 0; i < SECTOR; ++i) fixture.write_source[i] = (uint8_t)(before[SECTOR+i] ^ 0xff);
+        header(&fixture, 1, 1);
+        descriptor(&fixture, 2, WRITE_SOURCE, 17, NEXT, 3);
+        descriptor(&fixture, 3, WRITE_SOURCE + 17, SECTOR - 17, NEXT, 4);
+        descriptor(&fixture, 4, DATA_A, 1, WRITE, 0);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+        assert(io.calls == fail_at && io.flushes == 0);
+        assert(io.offsets[0] == SECTOR && io.lengths[0] == 17);
+        if (fail_at == 2) assert(io.offsets[1] == SECTOR+17 && io.lengths[1] == SECTOR-17);
+        size_t prefix = fail_at == 1 ? 7 : 24;
+        assert(!memcmp(fixture.image, before, SECTOR));
+        assert(!memcmp(fixture.image+SECTOR, fixture.write_source, prefix));
+        assert(!memcmp(fixture.image+SECTOR+prefix, before+SECTOR+prefix, sizeof before-SECTOR-prefix));
+        assert(fixture.data_a[0] == 1 && get(fixture.used+2,2) == 1 && get(fixture.used+8,4) == 1);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == fail_at);
+        /* A new guest request can repair the sector explicitly. */
+        put(fixture.avail+6,2,0);
+        put(fixture.avail+2,2,2);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+        assert(io.calls == fail_at+2 && io.flushes == 1);
+        assert(io.offsets[fail_at] == SECTOR && io.lengths[fail_at] == 17);
+        assert(io.offsets[fail_at+1] == SECTOR+17 && io.lengths[fail_at+1] == SECTOR-17);
+        assert(!memcmp(fixture.image+SECTOR, fixture.write_source, SECTOR));
+        assert(!memcmp(fixture.image, before, SECTOR) && !memcmp(fixture.image+2*SECTOR, before+2*SECTOR, SECTOR));
+        assert(fixture.data_a[0] == 0 && get(fixture.used+2,2) == 2 && get(fixture.used+16,4) == 1);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == fail_at+2 && io.flushes == 1);
+    }
+}
+
 int main(void) {
+    check_short_scatter_write();
     check_scatter_write_boundary();
     check_u64_capacity();
     check_short_scatter_read();
