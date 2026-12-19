@@ -1128,7 +1128,41 @@ static void check_wrapped_pending_overrun(void) {
     assert(calls == SIZE && !irq && !f.mmio_calls);
 }
 
+/* Invalid API arguments must clear the caller's stale IRQ indication
+ * without touching a valid pending queue, which remains serviceable. */
+static void check_invalid_service_arguments(void) {
+    Fixture f;
+    setup(&f);
+    descriptor(&f, 0, INPUT_ADDRESS, 0, 0, 0);
+    offer(&f, 0);
+    uint8_t saved[sizeof f.used];
+    memcpy(saved, f.used, sizeof saved);
+    unsigned calls = 0;
+    int irq = 1;
+    assert(skr_virtio_split_service(NULL, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_INVALID_ARGUMENT);
+    assert(!irq && !calls);
+    irq = 1;
+    assert(skr_virtio_split_service(&f.queue, NULL, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_INVALID_ARGUMENT);
+    assert(!irq && !calls);
+    SkrVirtioSplit detached = f.queue;
+    detached.machine = NULL;
+    irq = 1;
+    assert(skr_virtio_split_service(&detached, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_INVALID_ARGUMENT);
+    assert(!irq && !calls);
+    assert(!memcmp(saved, f.used, sizeof saved) && !f.queue.completed);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(irq && calls == 1 && f.queue.completed == 1);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(!irq && calls == 1 && !f.mmio_calls);
+}
+
 int main(void) {
+    check_invalid_service_arguments();
     check_wrapped_pending_overrun();
     check_ring_address_limit();
     check_payload_address_limit();
