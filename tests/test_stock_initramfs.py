@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 PATH = Path(__file__).resolve().parents[1] / "tools/linux/prepare_stock_initramfs.py"
 SPEC = importlib.util.spec_from_file_location("stock_initramfs", PATH)
@@ -128,6 +129,33 @@ class ExpansionTests(unittest.TestCase):
                 with self.assertRaises(TOOL.FormatError):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
+
+    def test_manifest_sync_failure_does_not_publish_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "stock.img"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            original_sync = os.fsync
+            calls = []
+
+            def fail_manifest_sync(fd):
+                calls.append(fd)
+                if len(calls) == 2:
+                    raise OSError("synthetic manifest sync failure")
+                return original_sync(fd)
+
+            out = base / "failed"
+            with mock.patch.object(TOOL.os, "fsync", side_effect=fail_manifest_sync):
+                with self.assertRaisesRegex(OSError, "manifest sync"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(len(calls), 2)
+            self.assertFalse((out / "manifest.json").exists())
+            self.assertEqual(source.read_bytes(), original)
+            retry = base / "retry"
+            report = TOOL.prepare(source, retry, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(json.loads((retry / "manifest.json").read_text()), report)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
