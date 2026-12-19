@@ -1310,7 +1310,46 @@ static void check_zero_capacity_retry_at_wrap(void) {
     }
 }
 
+/* Unsupported indirect descriptor after a valid writable prefix must
+ * not dispatch a partial chain or consume a wrapped available entry. */
+static void check_late_indirect_at_wrap(void) {
+    Fixture f;
+    setup(&f);
+    unsigned calls = 0;
+    int irq = 1;
+    f.queue.completed = UINT16_MAX;
+    put(f.used + 2, 2, UINT16_MAX);
+    put(f.available + 2, 2, UINT16_MAX);
+    descriptor(&f, 0, UINT64_MAX, 0, WRITE | NEXT, 1);
+    descriptor(&f, 1, UINT64_MAX, 0, WRITE | INDIRECT, 0);
+    offer(&f, 0);
+    uint8_t before[sizeof f.used], output[sizeof f.output];
+    memcpy(before, f.used, sizeof before);
+    memcpy(output, f.output, sizeof output);
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, empty_pair_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_UNSUPPORTED);
+        assert(!calls && !irq && f.queue.completed == UINT16_MAX);
+        assert(!memcmp(before, f.used, sizeof before));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(!f.mmio_calls);
+    }
+    descriptor(&f, 1, UINT64_MAX, 0, WRITE, 0);
+    assert(skr_virtio_split_service(&f.queue, empty_pair_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && f.queue.completed == 0);
+    put(before + 2, 2, 0);
+    put(before + 4 + 3 * 8, 4, 0);
+    put(before + 8 + 3 * 8, 4, 0);
+    assert(!memcmp(before, f.used, sizeof before));
+    assert(skr_virtio_split_service(&f.queue, empty_pair_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq && !f.mmio_calls);
+}
+
 int main(void) {
+    check_late_indirect_at_wrap();
     check_zero_capacity_retry_at_wrap();
     check_reserved_avail_flags_at_wrap();
     check_init_permission_atomicity();
