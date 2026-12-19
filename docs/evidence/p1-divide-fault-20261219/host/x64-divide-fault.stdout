@@ -1,0 +1,2 @@
+Native AMD64 DIV/IDIV oracle: cases=80 faults=56 vector=0 error=0 preserved operands PASS
+DIV/IDIV #DE mode=0 cases=552: CPL0/CPL3 TSS IRET, precise frame, unchanged operands, PF priority PASS

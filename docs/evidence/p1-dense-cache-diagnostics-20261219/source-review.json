@@ -1,0 +1,50 @@
+{
+  "schema": "dense-observer-independent-source-review-v1",
+  "reviewer_agent": "/root/recover_native09_build",
+  "verdict": "PASS",
+  "scope": "read-only production source and host-01 receipt review; no edits/build/remote/physical",
+  "production_files": [
+    {
+      "path": "include/skrillex/x64_fixed_cache_stats.h",
+      "bytes": 2358,
+      "sha256": "cba679d2fe996bd080aa48b634d01fdf67270268e10fa2d339c07582e9edb07a"
+    },
+    {
+      "path": "include/skrillex/x64_run.h",
+      "bytes": 17318,
+      "sha256": "f16be046732886b62ae1cf7fc536e6d76882db0613544a2a753c77ac1ed2a6f0"
+    },
+    {
+      "path": "source/x64_native_fixed_cache.h",
+      "bytes": 8039,
+      "sha256": "5d45f529a69e4f1274748669975cdf240d17b1202085dff4f1b53c73ff75e464"
+    },
+    {
+      "path": "source/x64_native_fixed_cache_dense.h",
+      "bytes": 4959,
+      "sha256": "cdda204c08bcf7d3022eb9559825abd4dfe055697f174f35360d6801f579c5a1"
+    },
+    {
+      "path": "source/x64_run.c",
+      "bytes": 240030,
+      "sha256": "b56aeeed4eb8dcfd325974e6ed12fda512ef9d4c5e2efc9088832b5e0e567b8b"
+    },
+    {
+      "path": "tools/linux/replay.c",
+      "bytes": 43010,
+      "sha256": "d51eb7a2cece38e3e8746d1463226c6492c6b4a7d5a0897a8b12a634bfcc1bdc"
+    },
+    {
+      "path": "tools/linux/replay_stats.h",
+      "bytes": 2772,
+      "sha256": "0402ae1b065167de6309f09b5456da7dcae6e5d3d7439bd8f5e0946a8055da1b"
+    }
+  ],
+  "findings": [
+    "Metadata-only selected-slot miss and prefix classification; actual fetch and memcmp evaluation count preserved.",
+    "Logical block emissions and actual emitter calls/retry are separate.",
+    "Overflow executions require execution.executed, include later IR faults and do not claim publication or retirement.",
+    "Macro-off ABI fields absent; saved host object byte identity confirmed."
+  ],
+  "qualification_note": "CLI originally used its ordinary hosted CFLAGS. Root requested consistency; final driver now applies target/freestanding flags from the main fixtures. Final ARM gate remains pending."
+}

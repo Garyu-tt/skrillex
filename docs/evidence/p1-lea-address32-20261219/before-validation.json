@@ -1,0 +1,20 @@
+{
+  "base_commit": "b304d1e774c1c68144f74b5a873c45eee559697a",
+  "source_sha256": "6378b1cd8b6794242d20a36c4e1c22a92275addd6c6dcee2fcbd3455fbb14d5b",
+  "compile_command": [
+    "gcc",
+    "-O2",
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Iinclude",
+    "docs/evidence/p1-lea-address32-20261219/before_witness.c",
+    "source/x64_lift.c",
+    "source/usir.c",
+    "-o",
+    "/workspace/scratch/643a1bdca0ea/lea67-before-witness"
+  ],
+  "exit_code": 0,
+  "witness_sha256": "7107af069f38364fb6e7f39b25cf56be32144abac4e4e9a45b29851372e0c08a"
+}

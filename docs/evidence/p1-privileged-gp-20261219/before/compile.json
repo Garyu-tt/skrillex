@@ -1,0 +1,10 @@
+{
+  "argv": [
+    "make",
+    "-j2",
+    "BUILD_DIR=build-privileged-before",
+    "build-privileged-before/x64-privileged-gp",
+    "build-privileged-before/x64-privileged-gp-default"
+  ],
+  "exit_code": 0
+}

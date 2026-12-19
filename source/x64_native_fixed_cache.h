@@ -11,7 +11,12 @@
  * The caller holds an exclusive lease over the fixed executable arena.
  * Sync and guest MMU/permission checks remain the runner's responsibility. */
 enum {
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+    SKR_X64_FIXED_CACHE_SLOTS = 1536,
+    SKR_X64_FIXED_CACHE_SLOT_BYTES = 4096,
+#else
     SKR_X64_FIXED_CACHE_SLOTS = 128,
+#endif
     SKR_X64_FIXED_CACHE_WINDOW = SKR_X64_MAX_BLOCK_INSTRUCTIONS * 15
 };
 typedef struct SkrX64FixedCacheLease { unsigned busy; } SkrX64FixedCacheLease;
@@ -88,6 +93,46 @@ static inline int skr_x64_fixed_cache_match(const SkrX64FixedCacheEntry *entry,
           entry->lift.instruction_count < entry->limit)) &&
         entry->system == system && !memcmp(entry->bytes, bytes, available);
 }
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+/* Classify only after the real lookup has failed. No extra code read, memcmp,
+ * page walk, or replacement decision is needed. Priority follows match's
+ * metadata checks; all metadata matching on a known miss means bytes differ. */
+static inline void skr_x64_fixed_cache_count_miss(SkrX64FixedCacheStats *stats,
+    const SkrX64FixedCacheEntry *entry, uint64_t pc, size_t available,
+    size_t limit, int system)
+{
+    uint64_t *reason;
+    if (!entry->code_size) reason = &stats->miss_empty;
+    else if (entry->pc != pc) reason = &stats->miss_pc;
+    else if (entry->available != available || available > sizeof entry->bytes)
+        reason = &stats->miss_span;
+    else if (!(entry->limit == limit ||
+          (entry->lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT &&
+           entry->lift.instruction_count < limit &&
+           entry->lift.instruction_count < entry->limit)))
+        reason = &stats->miss_budget;
+    else if (entry->system != system) reason = &stats->miss_system;
+    else reason = &stats->miss_bytes;
+    skr_x64_fixed_stats_add(reason, 1, &stats->overflow);
+}
+
+/* Called only when prefix_size returned zero. Distinguish an ineligible
+ * metadata key from a valid key whose ending needs the following bytes/span. */
+static inline void skr_x64_fixed_cache_count_prefix_skip(SkrX64FixedCacheStats *stats,
+    const SkrX64FixedCacheEntry *entry, uint64_t pc, size_t available,
+    size_t limit, int system)
+{
+    const int key_ok = entry->code_size && entry->pc == pc && entry->system == system &&
+        entry->lift.bytes_consumed && entry->lift.bytes_consumed <= entry->available &&
+        entry->available <= sizeof entry->bytes && entry->lift.bytes_consumed <= available &&
+        entry->lift.instruction_count && entry->lift.instruction_count <= limit &&
+        (entry->limit == limit ||
+         (entry->lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT &&
+          entry->lift.instruction_count < limit && entry->lift.instruction_count < entry->limit));
+    skr_x64_fixed_stats_add(key_ok ? &stats->prefix_skip_tail : &stats->prefix_skip_key,
+                            1, &stats->overflow);
+}
+#endif
 #ifdef SKR_X64_FIXED_CACHE_2WAY
 enum { SKR_X64_FIXED_CACHE_SETS = SKR_X64_FIXED_CACHE_SLOTS / 2 };
 _Static_assert(SKR_X64_FIXED_CACHE_SLOTS % 2 == 0, "two-way geometry");
@@ -122,6 +167,10 @@ static inline void skr_x64_fixed_cache_publish(SkrX64FixedCacheEntry *entry,
 {
     entry->code_size = 0;
     if (!available || available > sizeof entry->bytes || !code_size) return;
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+    /* The shared overflow region is deliberately never a cache entry. */
+    if (code_size > SKR_X64_FIXED_CACHE_SLOT_BYTES) return;
+#endif
     entry->pc = pc;
     entry->available = available;
     entry->limit = limit;

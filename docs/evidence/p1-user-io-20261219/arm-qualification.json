@@ -1,0 +1,284 @@
+{
+  "qualification": "Independent bounded AArch64 I/O qualification; no physical Switch test",
+  "source_candidate": "c8922ce2e2adadd9c93ea6cbebea66f9bc0ad47b",
+  "candidate_tree": "759424d65ca869edf15cd32e64e8bff79da6ed2d",
+  "source_sha256": "a5f7fae2c0d2f426196173e3cac032cb987cd46d6b45d2d74989a85c48ccbac2",
+  "test_sha256": "a743f1a97d8a8cb0dce3597daaaf4f9b60ad193a1e143e878c9ffa32641dac6b",
+  "build_input_subtrees": {
+    "Makefile": "050ce585802a566ccffe06cc009ec1bf279db456",
+    "source": "413f5abf9d60d8af9c79a2389f8984b7a3d93053",
+    "include": "eb24871877122b4e6f55b9a0ead40c2acb930daf",
+    "third_party": "557209238a3258ef69f0ffc4e06211fe917044c8",
+    "tools": "ae2c46555044920fe904cd098f8a70b763455cb8",
+    "tests": "f90c33a8825a56d8328d3b5fddb743c31028f0f9"
+  },
+  "source_materialization": "Sparse checkout from native07 073ebcd plus pinned indexed patch; six build-input subtrees exactly equal the candidate. Unselected documentation is not claimed to have candidate tree identity.",
+  "owner": {
+    "pid": 35082,
+    "proc_start": "3769617",
+    "boot": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+    "utc": "2026-12-19T01:36:34Z",
+    "mem_available_kib": 7040152,
+    "candidate": "c8922ce2e2adadd9c93ea6cbebea66f9bc0ad47b",
+    "driver_sha256": "f25a1dc17434af6fb3e07b206384ccb4a041b6ad610b1f61183f4f2793f27d6d"
+  },
+  "finished_utc": "2026-12-19T01:37:48Z",
+  "process_exited": true,
+  "result": {
+    "commands": 14,
+    "exit_code": 0,
+    "raw_stream_hashes_verified": 28,
+    "actual_compile_commands_verified": 4,
+    "source_manifest_files": 567,
+    "build_input_files_independently_compared": 561,
+    "source_unchanged": true,
+    "fresh_libraries": 2,
+    "static_aarch64_binaries": 4
+  },
+  "tests": [
+    {
+      "name": "full5 x64-user-io",
+      "reference_cases": 228,
+      "native_cases": 228,
+      "exit_code": 0
+    },
+    {
+      "name": "default x64-user-io-default",
+      "reference_cases": 228,
+      "native_cases": 228,
+      "exit_code": 0
+    },
+    {
+      "name": "full5 x64-system-port-io",
+      "reference": "PASS",
+      "native": "PASS",
+      "exit_code": 0
+    },
+    {
+      "name": "default x64-system-port-io",
+      "reference": "PASS",
+      "native": "PASS",
+      "exit_code": 0
+    }
+  ],
+  "cpu_flags": [
+    "SKR_DIAGNOSTIC_TRACK_OS_XMM",
+    "SKR_DIAGNOSTIC_X87_SOFTFLOAT",
+    "SKR_DIAGNOSTIC_SSE_SOFTFLOAT",
+    "SKR_DIAGNOSTIC_SSE_UNMASKED",
+    "SKR_DIAGNOSTIC_PROBE_AMD64_V1"
+  ],
+  "artifacts": {
+    "full/aarch64/x64-user-io": {
+      "bytes": 993712,
+      "sha256": "c394455895f912ea56c7ea15f611a0e87c5011183b6d266365a94fb64bda3448",
+      "elf": "static ELF64 LE ET_EXEC AArch64, no PT_INTERP/PT_DYNAMIC"
+    },
+    "full/aarch64/x64-system-port-io": {
+      "bytes": 926760,
+      "sha256": "838d139c3a5641be261e5f5f03335498a6ff9047463efd72fedd06d62bd41809",
+      "elf": "static ELF64 LE ET_EXEC AArch64, no PT_INTERP/PT_DYNAMIC"
+    },
+    "default/aarch64/x64-user-io-default": {
+      "bytes": 915856,
+      "sha256": "170368ac9ac91389cd7c831b588ac78c1d0bb1d40135b568e25de513ca81f4d9",
+      "elf": "static ELF64 LE ET_EXEC AArch64, no PT_INTERP/PT_DYNAMIC"
+    },
+    "default/aarch64/x64-system-port-io": {
+      "bytes": 848912,
+      "sha256": "02e4e8700f50ff4c29c55ceaa1f65cba7f8c2fc9098f5733f103c3dcd2040bf6",
+      "elf": "static ELF64 LE ET_EXEC AArch64, no PT_INTERP/PT_DYNAMIC"
+    },
+    "full/aarch64/libskrillex-x87-softfloat.a": {
+      "bytes": 141484,
+      "sha256": "a88232293b49d520c67c84e78f583df80e2e7bbb437e61b50f169798e00bb4b1"
+    },
+    "full/aarch64/libskrillex-softfloat.a": {
+      "bytes": 85230,
+      "sha256": "05d596ce35c22ba9f7d98feb802e6f8e11c29666e31598bd09341e8d259a4433"
+    }
+  },
+  "raw_remote_archive": {
+    "bytes": 51919,
+    "sha256": "1ffe20ca768cea467bb77fad3d18d99360e66529252d0e3c44932a0c331c035f"
+  },
+  "archive": {
+    "path": "qualification-records-02-arm.tar.gz",
+    "bytes": 55966,
+    "sha256": "45f9c3f537a6c413117ddbf479064c384b59e83c9976d894d40695029b345d46",
+    "regular_members": 41
+  },
+  "members": {
+    "records/commands.json": {
+      "bytes": 9737,
+      "sha256": "82b70dabc2ef3f7c2686b9b9213437e3cf7aea4a6775830d563b82dbcde8055d"
+    },
+    "records/console.log": {
+      "bytes": 241,
+      "sha256": "2e210de253f711717a717e551649660a709a3d5560990962534f3fa3e529c515"
+    },
+    "records/gate.py": {
+      "bytes": 5768,
+      "sha256": "f25a1dc17434af6fb3e07b206384ccb4a041b6ad610b1f61183f4f2793f27d6d"
+    },
+    "records/launcher-owner.json": {
+      "bytes": 306,
+      "sha256": "96c1c0022b158ce2d48551dd08255fd53a661049ee9342e630da10323d8d0fa8"
+    },
+    "records/logs/apply.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/apply.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/checkout.stderr": {
+      "bytes": 84,
+      "sha256": "e2e627ee69ae5fba939d6c3868785b339e04ff9c5b8ed6e21f34e98c86e7e8fe"
+    },
+    "records/logs/checkout.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/clone.stderr": {
+      "bytes": 119,
+      "sha256": "487ac72f3e804cbbdea8e514fb8fde163396ad9e910d8dbaddc96081e36d61f4"
+    },
+    "records/logs/clone.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/compile-default.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/compile-default.stdout": {
+      "bytes": 1294,
+      "sha256": "1c7998eb1edd61c41a830ae8b4eab89c44bdc285d70b4f080c30c416d2640105"
+    },
+    "records/logs/compile-full.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/compile-full.stdout": {
+      "bytes": 2027,
+      "sha256": "13774db096e9e21908391f48adf9593664dc85161b92bc21620b59851330d47c"
+    },
+    "records/logs/compiler.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/compiler.stdout": {
+      "bytes": 257,
+      "sha256": "0958916a79285b07a23628cc3097ec28bdb27f93c67704e33617e97c0f96f7e3"
+    },
+    "records/logs/emulator.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/emulator.stdout": {
+      "bytes": 132,
+      "sha256": "eb8a1b271cf0c4deef0afccc0d261960c54f7174cbed13df6db75ca54c5d84dd"
+    },
+    "records/logs/libraries.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/libraries.stdout": {
+      "bytes": 65036,
+      "sha256": "766781492d5de289037cf0e8aadda30481f51e1421fa3f8ed6da1627fb07344d"
+    },
+    "records/logs/run-default-x64-system-port-io.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/run-default-x64-system-port-io.stdout": {
+      "bytes": 139,
+      "sha256": "62193a69f77b5c42a7233f39653d57f5c8c8c0e9431a251e0419d42fe9c93d6c"
+    },
+    "records/logs/run-default-x64-user-io-default.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/run-default-x64-user-io-default.stdout": {
+      "bytes": 248,
+      "sha256": "8031dd8d85bc731b4f9bc9ffae3ed081cd3d8e987d503db5dd72d11c80ce5fb3"
+    },
+    "records/logs/run-full-x64-system-port-io.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/run-full-x64-system-port-io.stdout": {
+      "bytes": 139,
+      "sha256": "62193a69f77b5c42a7233f39653d57f5c8c8c0e9431a251e0419d42fe9c93d6c"
+    },
+    "records/logs/run-full-x64-user-io.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/run-full-x64-user-io.stdout": {
+      "bytes": 268,
+      "sha256": "a69bd3e69eb019588848120000ab2a129f4bda19852bf5d0742dd9ef36e82102"
+    },
+    "records/logs/sparse-init.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/sparse-init.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/sparse-set.stderr": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/logs/sparse-set.stdout": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "records/pins.json": {
+      "bytes": 1256,
+      "sha256": "a3409b182ee052ffa8ad67b803549b01a2e438c10197b8952d65fc6752eca277"
+    },
+    "records/result.json": {
+      "bytes": 3050,
+      "sha256": "35577c5b073cf3cbf6d1b9f04e57215cd5f6e48388c2dc688438d264caa12e1e"
+    },
+    "records/source-identity.json": {
+      "bytes": 63831,
+      "sha256": "198d69ddfffeb28cb71a93c36a16f2f4c554871c8bc45b20134e7ab4d414c62c"
+    },
+    "records/source.patch": {
+      "bytes": 59733,
+      "sha256": "48929d04d9112affb143497c2b94b95bfeb5e53cb754df5155b025dcfd39aa4b"
+    },
+    "records/started.json": {
+      "bytes": 1490,
+      "sha256": "0fef41646966b65d2572562d84d420e19b6088ec10594440685073046b115191"
+    },
+    "audit.py": {
+      "bytes": 4498,
+      "sha256": "4d6950c1756391fddf8b541e8b2ce5b659c9f349f0ce156c800b7738d3875173"
+    },
+    "local-audit.json": {
+      "bytes": 7563,
+      "sha256": "0444d37e0c059dc24b4528e79a6439d9fc853fbcc0018c08cc1722bff9389bdf"
+    },
+    "remote-artifact-audit.json": {
+      "bytes": 1895,
+      "sha256": "4357aa001c7d27cf4fa83e9eaed9e736445c4d19a698b1e99223ad925423f2db"
+    },
+    "review.json": {
+      "bytes": 2188,
+      "sha256": "b75db1ee8efe5d16a025195de8a791cb976c422621748c9683f17d909f9087f1"
+    }
+  },
+  "host_native_io_oracle_executed_here": false,
+  "physical_operations": false,
+  "caveats": [
+    "Generated AArch64 executed under QEMU Cortex-A57, not on Nintendo Switch.",
+    "Host native I/O oracle was previously qualified on the Debian engineering host and was not rerun in this lane.",
+    "Absent-map-only diagnostic scope; present permission maps remain unsupported. Cold implicit TSS reads may set architectural Accessed bits before later missing-gate refusal."
+  ]
+}

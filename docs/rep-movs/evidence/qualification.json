@@ -1,0 +1,63 @@
+{
+  "schema": "skrillex-rep-movs-page-qualification-v1",
+  "base_commit": "ac1dd1c592bb4586727509f2f79e8b28d7e1bdc7",
+  "base_remote": "e54aca180464a89d424a7fbc60101d88360feb44",
+  "base_tree": "957c402c2a6c078a231cbe098126615c3d65257e",
+  "source_sha256": {
+    "source/x64_run.c": "b7764b7c8889efce110c3a72651b016f08f438b71a7e94b648ef379d9b984579",
+    "tests/x64_movs_page_regression.c": "57fe1e4a7009a803fdaab594c085db073ac8be24c550aa3433ca4a9b103af9e3",
+    "tools/build/x64_rep.mk": "7999f0c6416d1229ff50a7919ce12655f80428afb4ad0456cbb1fbd1d6d90065",
+    "tests/x64_rep_benchmark.c": "d4220f1016329e4273532b5ca1c53e5fe32b13a93baa40cc3d49fafba27606d3"
+  },
+  "scalar_runner_source_sha256": "23a48b0c827ad82a5e600e9f681378833e5452ed1df35b5342cf574f5e827af3",
+  "result": {
+    "digest": "ab80888ce08fb07c",
+    "guest_checkpoints": 1082,
+    "native_amd64_cases": 804,
+    "original_scalar": true,
+    "optimized": true,
+    "asan_ubsan": true,
+    "leak_detection": false,
+    "aarch64_executed_in_this_lane": false,
+    "physical_switch_changed": false
+  },
+  "host": {
+    "machine": "x86_64",
+    "compiler": "cc (Debian 14.2.0-19) 14.2.0"
+  },
+  "binaries_sha256": {
+    "movs-baseline-04/x64-movs-page": "9b359a4fa2c91078d023d4d3ad27caebfd7548ffc2459c03796ae30d01b1e305",
+    "movs-final/x64-movs-page": "fad51017819c400751dd2cc2c36b2ca7c47c07bedf6169b71316f5c85ea0963c",
+    "movs-final/x64-stos-page": "85ffe71c791c568e86a208c67362bc8d7ff34556016c8c456e72e43d00f1ad2b",
+    "movs-final/x64-rep-benchmark": "3307736f3f4f9261018cee082a50fb294921dc2661f2f40227201a1fb95b621f",
+    "movs-final-sanitize/x64-movs-page": "e8c72eb1c42074b569cbd08179a84afff0514df8701345c021ebee6b9660c33c"
+  },
+  "negative_controls": {
+    "scope": "Three guard removals in the first production candidate, before source-stage scope optimization",
+    "results": "mutants.json",
+    "mutant_source_sha256": {
+      "missing-source-dependency": "fdd9eb39b4b427c9bd4659d3a8ceffe3860cc7e8c41d8c0e2aba26543643fb0e",
+      "missing-source-ad": "f517213b42bf75c8be9fef67bebb7f0d4458e062faff5d29eb4c86a7b4dfb554",
+      "missing-overlap": "1a71977ca7c84dc687c87e7b6ef34de90b9f51c8d9a231d527eb0e2b8882df9e"
+    }
+  },
+  "evidence_sha256": {
+    "baseline-build-04.log": "fe35a66243f47fa80bb9af8dfe4a7262a149817ba636acbb9b839d2ee33d26ab",
+    "baseline-run-04.log": "51ddb367ccdd387352753aba07f89d3912d69dbcee47a42e9256c3363034b081",
+    "final-build.log": "6c5e6196f3e866ea8904bb1a30b0f5a2af6ae287e498318b7630e92b89e2031c",
+    "final-movs.log": "51ddb367ccdd387352753aba07f89d3912d69dbcee47a42e9256c3363034b081",
+    "final-stos.log": "4eaad796cc31a938a412699a92bd19625db1498d41c103338bc9aa50e7ab97cf",
+    "optimized-stack.log": "62c4f1ee0ac239553e4c666e3efc23ab692b95706eeeba376c60b33416beac5b",
+    "final-sanitize-build.log": "0cb0751868a6296a9ab4048f3302f925d85840a6d872fab5450613e06bddfdbb",
+    "final-sanitize.log": "51ddb367ccdd387352753aba07f89d3912d69dbcee47a42e9256c3363034b081",
+    "paired-01-baseline.log": "3250d2d84f4f1dc07f4183b59b10b471b6632d2523f973273f7fc337de784b49",
+    "paired-02-optimized.log": "c0565ab803a265f82ac2ea5c63d0a5a8e307b272b74e65d87992ccf32b9960f2",
+    "paired-03-optimized.log": "f742139a93badd46b5610fffab46ee2db57d16ebf945973eb0563f16ac0e14fb",
+    "paired-04-baseline.log": "c6e833c810e78cfe3a6153b19f00d1d8208897b06773738d25204df3ed2570d4",
+    "final-benchmark.log": "a63a51b5bae41c4abd24323ab891611009d950b6016300b8496619e0c5a0c0b0",
+    "mutants.json": "9f2dcc977c69caa3d65ad580b206e1cb7f3b8b3fa8b23bf838727cae01060582",
+    "missing-source-dependency-run.log": "fe081077aaab715fad9fd7ea00b9b118eb3b5aa864d1f800178e1c04de51eecf",
+    "missing-source-ad-run.log": "44dd8eb26c07380ceca57edfaab3117c155c6d869b77d27dd420ecef6f2f8ad2",
+    "missing-overlap-run.log": "ecd5066f3de41bfe55affcf9f900cc9811e55dd129de0de3d8c8130101910160"
+  }
+}

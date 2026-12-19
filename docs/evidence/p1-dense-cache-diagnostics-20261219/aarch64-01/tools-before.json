@@ -1,0 +1,44 @@
+{
+  "/usr/bin/aarch64-linux-gnu-gcc-15": {
+    "target": "/usr/bin/aarch64-linux-gnu-gcc-15",
+    "bytes": 2137240,
+    "sha256": "50d0961827e521a7c06d7794d4b15282559a117d365a149aaca5726917ab1603",
+    "native09_pin_matched": true
+  },
+  "/usr/bin/aarch64-linux-gnu-g++": {
+    "target": "/usr/bin/aarch64-linux-gnu-g++-15",
+    "bytes": 2141336,
+    "sha256": "ceb85571c9e8f663044c52232059d1e0d32cbb0992e5d1651d0cfde2efc1e075",
+    "native09_pin_matched": true
+  },
+  "/usr/bin/aarch64-linux-gnu-ar": {
+    "target": "/usr/bin/aarch64-linux-gnu-ar",
+    "bytes": 72264,
+    "sha256": "9b3aa619c43da5fbd1edc55d63ce66e61e30630a6121ee7c8fda6f6c27e34494",
+    "native09_pin_matched": true
+  },
+  "/usr/bin/qemu-aarch64": {
+    "target": "/usr/bin/qemu-aarch64",
+    "bytes": 7108312,
+    "sha256": "c5eef910ffe832bf1ac6ef52ea4b2fa050971e10b21027d307a50ce5f87dcd1f",
+    "native09_pin_matched": true
+  },
+  "/usr/bin/make": {
+    "target": "/usr/bin/make",
+    "bytes": 295120,
+    "sha256": "27c9f6d806aee15882b01c2c61848f7aa75caa14bc7b6f608ba422f9e46a7d49",
+    "native09_pin_matched": true
+  },
+  "/usr/bin/git": {
+    "target": "/usr/bin/git",
+    "bytes": 4551864,
+    "sha256": "d568b97d259381d6dc350a67339e62f1043b8136a08783e1a956e0b80907aac7",
+    "native09_pin_matched": false
+  },
+  "/usr/bin/python3": {
+    "target": "/usr/bin/python3.14",
+    "bytes": 7477160,
+    "sha256": "52e0a13e60a981d8c4b6478be2ba5176f69da07948a056bf49cf6f077e30cb41",
+    "native09_pin_matched": false
+  }
+}

@@ -1,0 +1,12 @@
+CPL3 native AMD64 MOV CR/INVLPG/RDMSR/WRMSR: 10 vector 13, error 0 faults PASS
+MOV rbx,CR0: status=13 retired=0 exceptions=0 vector=0 expected=default-refusal PASS
+MOV rbx,CR2: status=13 retired=0 exceptions=0 vector=0 expected=default-refusal PASS
+MOV rbx,CR3: status=13 retired=0 exceptions=0 vector=0 expected=default-refusal PASS
+MOV rbx,CR4: status=13 retired=0 exceptions=0 vector=0 expected=default-refusal PASS
+MOV CR0,rbx: status=13 retired=0 exceptions=0 vector=0 expected=default-refusal PASS
+MOV CR3,rbx: status=13 retired=0 exceptions=0 vector=0 expected=default-refusal PASS
+MOV CR4,rbx: status=13 retired=0 exceptions=0 vector=0 expected=default-refusal PASS
+INVLPG [rbx]: status=13 retired=0 exceptions=0 vector=0 expected=default-refusal PASS
+RDMSR: status=6 retired=1 exceptions=1 vector=13 expected=guest-GP PASS
+WRMSR: status=6 retired=1 exceptions=1 vector=13 expected=guest-GP PASS
+Privileged fault witness: 0/10 mismatches

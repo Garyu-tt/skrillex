@@ -1,0 +1,28 @@
+{
+  "path": "C:\\Users\\mIrbI\\Documents\\Exoboot-Skrillex-Continuation\\cab492c50379\\p0\\p1-native09-dense-observer-2645-01\\default-objects-01.tar.gz",
+  "bytes": 201146,
+  "sha256": "4097de0b5c6d9bcebf5c2b885d0732e912e0c47c9c44bcdf31a96079ae3b65e6",
+  "members": 9,
+  "pairs": {
+    "ordinary-runner": {
+      "byte_identical": true,
+      "bytes": 84800,
+      "sha256": "3b35f6938981f69b3678a73cc339457bdcebd8082de17040dd69d3392e3e2305"
+    },
+    "dense-runner": {
+      "byte_identical": true,
+      "bytes": 98880,
+      "sha256": "deebb78bbc07be5f44cf857cb320380d0a50872ad17aa067ad6c91d6cbba17e1"
+    },
+    "replay-system": {
+      "byte_identical": true,
+      "bytes": 13120,
+      "sha256": "d77d4635f114a3f84d9694ed83aac13ea2caa9b9fa2d9afe0d38057f04a5c6b7"
+    },
+    "replay-output": {
+      "byte_identical": true,
+      "bytes": 35080,
+      "sha256": "d796da02f832c3c9243605a6c9e483982f554466893363a874341e8f831cd244"
+    }
+  }
+}

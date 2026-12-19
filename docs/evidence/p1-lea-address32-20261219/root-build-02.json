@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "make",
+    "-j2",
+    "BUILD_DIR=build-lea-address",
+    "build-lea-address/x64-lea-address",
+    "build-lea-address/x64-lea-address-full"
+  ],
+  "exit_code": 0,
+  "elapsed_seconds": 11.304497036999692,
+  "source_sha256": "278cca6e7fb1b5fcb93db05ec47a5e272cf7300442301f97ddc930240b21cd81",
+  "test_sha256": "c81a78bda461bf7f6b77e5f9694d9de54141fc9964004f0ac1f106010b7b4fae",
+  "stdout_sha256": "dc24a188773e77d401ef356aca2e355e159246b81d959f06a4fdc9d0bb4e2041",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+}

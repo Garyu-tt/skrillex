@@ -1,0 +1,26 @@
+{
+  "build-evidence-01.tar.gz": {
+    "bytes": 46424,
+    "sha256": "4210fedd407c004d83ba52880a5e892721c57d99df6f60ecb637eaf5056f85a2"
+  },
+  "evidence-prelaunch.tar.gz": {
+    "bytes": 10478,
+    "sha256": "eab6fbc3b7c55d1c9e56944673143ba013144185747252c1e9035ee963940f6b"
+  },
+  "evidence-running-01.tar.gz": {
+    "bytes": 37282,
+    "sha256": "920042c61c42b6061fbf6ca1eae9e431bb05645806fcc8138252bb6dbe70a2a1"
+  },
+  "hosted-control-01.tar.gz": {
+    "bytes": 9889,
+    "sha256": "c952b51bb8f66dfc8fc534eea5015faeb37e7d4fdaef79684712efd94224ec44"
+  },
+  "hosted-control-02.tar.gz": {
+    "bytes": 6241,
+    "sha256": "b013d56e3724e04b55b266b86ef4a08ddedcc7c23304f5628badb0df36b544c2"
+  },
+  "hosted-control-03.tar.gz": {
+    "bytes": 6328,
+    "sha256": "727b581f38fb41176b05463e7783e44cd99dc6e74d52a0ba14c67642f636128c"
+  }
+}

@@ -1,0 +1,1041 @@
+{
+  "schema": "native09-dense-observer-completion-v1",
+  "verified": true,
+  "exit_code": 0,
+  "error": null,
+  "end_utc": "2026-12-19T14:42:17.944918+00:00",
+  "elapsed_seconds": 165.57808171700162,
+  "stages": [
+    {
+      "name": "baseline-before-head",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-runtime-probe-643a-09/source",
+        "rev-parse",
+        "HEAD",
+        "HEAD^{tree}"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:39:32.545613+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 59652,
+        "startticks": 8467379,
+        "pgid": 59652,
+        "sid": 59652,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:39:32.688899+00:00",
+      "elapsed_seconds": 0.13224083700333722,
+      "error": null,
+      "stdout": {
+        "bytes": 82,
+        "sha256": "4300c06d84930f4f5b063876fc061867c9819dede5b8bd0bff236872b1fd9464"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "baseline-before-status",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-runtime-probe-643a-09/source",
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=no"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:39:32.699886+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 59653,
+        "startticks": 8467394,
+        "pgid": 59653,
+        "sid": 59653,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:39:34.548981+00:00",
+      "elapsed_seconds": 1.8424266880028881,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "baseline-before-untracked",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-runtime-probe-643a-09/source",
+        "ls-files",
+        "--others",
+        "--exclude-standard"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:39:34.561336+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 59662,
+        "startticks": 8467580,
+        "pgid": 59662,
+        "sid": 59662,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:39:35.411361+00:00",
+      "elapsed_seconds": 0.8439094549976289,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "clone",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "clone",
+        "--no-hardlinks",
+        "--no-checkout",
+        "--dissociate",
+        "--",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-runtime-probe-643a-09/source",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:39:35.429608+00:00",
+      "timeout_seconds": 300,
+      "signals": [],
+      "owner": {
+        "pid": 59666,
+        "startticks": 8467666,
+        "pgid": 59666,
+        "sid": 59666,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:39:37.462916+00:00",
+      "elapsed_seconds": 2.027504523997777,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 146,
+        "sha256": "1a6a533e105cd813b63357b24c9990262f8e06d1eb14b89fafbbe11b8faba0af"
+      }
+    },
+    {
+      "name": "checkout",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "checkout",
+        "--detach",
+        "df4adc4b074d9fbe96ec29cff298e11bec175c58"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:39:37.472687+00:00",
+      "timeout_seconds": 120,
+      "signals": [],
+      "owner": {
+        "pid": 59685,
+        "startticks": 8467871,
+        "pgid": 59685,
+        "sid": 59685,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:40:10.843100+00:00",
+      "elapsed_seconds": 33.36540512400097,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 82,
+        "sha256": "cb0d1d3b4d9fdf17bf6354106ee8247ea1b55d0f15e6563d53870230a18d45ab"
+      }
+    },
+    {
+      "name": "checkout-head",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "rev-parse",
+        "HEAD",
+        "HEAD^{tree}"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:40:10.860974+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 59694,
+        "startticks": 8471210,
+        "pgid": 59694,
+        "sid": 59694,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:40:10.991072+00:00",
+      "elapsed_seconds": 0.12126543300109915,
+      "error": null,
+      "stdout": {
+        "bytes": 82,
+        "sha256": "4300c06d84930f4f5b063876fc061867c9819dede5b8bd0bff236872b1fd9464"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "checkout-clean",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=all"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:40:11.010713+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 59695,
+        "startticks": 8471225,
+        "pgid": 59695,
+        "sid": 59695,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:40:16.033896+00:00",
+      "elapsed_seconds": 5.0125144889898365,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "patch-check",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "apply",
+        "--check",
+        "--index",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/native09-dense-observer.patch"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:40:16.057642+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 59708,
+        "startticks": 8471730,
+        "pgid": 59708,
+        "sid": 59708,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:40:16.298366+00:00",
+      "elapsed_seconds": 0.23349040999892168,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "patch-apply",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "apply",
+        "--index",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/native09-dense-observer.patch"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:40:16.313468+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 59712,
+        "startticks": 8471755,
+        "pgid": 59712,
+        "sid": 59712,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:40:17.558426+00:00",
+      "elapsed_seconds": 1.237408229993889,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "candidate-before-tree",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "write-tree"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:40:17.573466+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 59716,
+        "startticks": 8471882,
+        "pgid": 59716,
+        "sid": 59716,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:40:17.813892+00:00",
+      "elapsed_seconds": 0.22791251899616327,
+      "error": null,
+      "stdout": {
+        "bytes": 41,
+        "sha256": "a75e156ac57187b73786e27c4d16af73376ff6d78bf5a9dd83fa4e5c066af4e7"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "candidate-before-worktree",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "diff",
+        "--exit-code",
+        "--no-ext-diff"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:40:17.841275+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 59717,
+        "startticks": 8471909,
+        "pgid": 59717,
+        "sid": 59717,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:40:21.494304+00:00",
+      "elapsed_seconds": 3.6393678829917917,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "candidate-before-untracked",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "ls-files",
+        "--others",
+        "--exclude-standard"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:40:21.511214+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 59726,
+        "startticks": 8472275,
+        "pgid": 59726,
+        "sid": 59726,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:40:22.550540+00:00",
+      "elapsed_seconds": 1.030456973996479,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "candidate-before-ignored",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:40:22.562826+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 59730,
+        "startticks": 8472380,
+        "pgid": 59730,
+        "sid": 59730,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:40:23.501443+00:00",
+      "elapsed_seconds": 0.9311978369951248,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "qualification",
+      "argv": [
+        "/usr/bin/python3",
+        "-E",
+        "-s",
+        "-B",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source/tests/check_x64_dense_cache_diagnostics.py",
+        "--source",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "--baseline",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-runtime-probe-643a-09/source",
+        "--output",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/arm-01",
+        "--mode",
+        "aarch64",
+        "--cc",
+        "/usr/bin/aarch64-linux-gnu-gcc-15",
+        "--qemu",
+        "/usr/bin/qemu-aarch64"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:40:23.530706+00:00",
+      "timeout_seconds": 1400,
+      "signals": [],
+      "owner": {
+        "pid": 59734,
+        "startticks": 8472477,
+        "pgid": 59734,
+        "sid": 59734,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:42:08.620621+00:00",
+      "elapsed_seconds": 105.08224721199076,
+      "error": null,
+      "stdout": {
+        "bytes": 633,
+        "sha256": "43f581ee6ee0c9817b973ee0f2852a2632bc0f210980f147c9069ab92b6f1179"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "candidate-after-tree",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "write-tree"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:42:08.837245+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 60399,
+        "startticks": 8483008,
+        "pgid": 60399,
+        "sid": 60399,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:42:08.968334+00:00",
+      "elapsed_seconds": 0.11937687499448657,
+      "error": null,
+      "stdout": {
+        "bytes": 41,
+        "sha256": "a75e156ac57187b73786e27c4d16af73376ff6d78bf5a9dd83fa4e5c066af4e7"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "candidate-after-worktree",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "diff",
+        "--exit-code",
+        "--no-ext-diff"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:42:08.983567+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 60400,
+        "startticks": 8483022,
+        "pgid": 60400,
+        "sid": 60400,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:42:11.555812+00:00",
+      "elapsed_seconds": 2.566259105995414,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "candidate-after-untracked",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "ls-files",
+        "--others",
+        "--exclude-standard"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:42:11.569188+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 60409,
+        "startticks": 8483281,
+        "pgid": 60409,
+        "sid": 60409,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:42:12.705102+00:00",
+      "elapsed_seconds": 1.128384619994904,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "candidate-after-ignored",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01/source",
+        "ls-files",
+        "--others",
+        "--ignored",
+        "--exclude-standard"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:42:12.720614+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 60414,
+        "startticks": 8483396,
+        "pgid": 60414,
+        "sid": 60414,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:42:13.654983+00:00",
+      "elapsed_seconds": 0.9246518849977292,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "baseline-after-head",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-runtime-probe-643a-09/source",
+        "rev-parse",
+        "HEAD",
+        "HEAD^{tree}"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:42:13.699727+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 60418,
+        "startticks": 8483494,
+        "pgid": 60418,
+        "sid": 60418,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:42:13.830052+00:00",
+      "elapsed_seconds": 0.12274675400112756,
+      "error": null,
+      "stdout": {
+        "bytes": 82,
+        "sha256": "4300c06d84930f4f5b063876fc061867c9819dede5b8bd0bff236872b1fd9464"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "baseline-after-status",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-runtime-probe-643a-09/source",
+        "status",
+        "--porcelain=v1",
+        "--untracked-files=no"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:42:13.842770+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 60419,
+        "startticks": 8483508,
+        "pgid": 60419,
+        "sid": 60419,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:42:16.719601+00:00",
+      "elapsed_seconds": 2.8684305810020305,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "name": "baseline-after-untracked",
+      "argv": [
+        "/usr/bin/git",
+        "-c",
+        "protocol.allow=never",
+        "-c",
+        "protocol.file.allow=always",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "-c",
+        "gc.auto=0",
+        "-c",
+        "maintenance.auto=false",
+        "-c",
+        "core.autocrlf=false",
+        "-C",
+        "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-runtime-probe-643a-09/source",
+        "ls-files",
+        "--others",
+        "--exclude-standard"
+      ],
+      "cwd": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-native09-dense-observer-2645-01/attempt-01",
+      "boot_id": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+      "start_utc": "2026-12-19T14:42:16.734946+00:00",
+      "timeout_seconds": 60,
+      "signals": [],
+      "owner": {
+        "pid": 60428,
+        "startticks": 8483797,
+        "pgid": 60428,
+        "sid": 60428,
+        "state": "R",
+        "nice": 19
+      },
+      "live_after": [],
+      "exit_code": 0,
+      "end_utc": "2026-12-19T14:42:17.876446+00:00",
+      "elapsed_seconds": 1.133782828997937,
+      "error": null,
+      "stdout": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      },
+      "stderr": {
+        "bytes": 0,
+        "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  ],
+  "automatic_restart": false,
+  "physical_execution": false
+}

@@ -8,6 +8,9 @@
 #include "skrillex/x64_lapic.h"
 #include "skrillex/x64_mmu.h"
 #include "skrillex/x64_syscall.h"
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+#include "skrillex/x64_fixed_cache_stats.h"
+#endif
 
 #ifdef __cplusplus
 extern "C" {
@@ -69,6 +72,9 @@ typedef struct SkrX64RunResult {
     SkrMachineStatus port_io_status; /* Status of the last attempted port transaction. */
     uint16_t port_io_port;
     uint8_t port_io_width;
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+    SkrX64FixedCacheStats fixed_cache;
+#endif
 } SkrX64RunResult;
 
 #ifdef SKR_LINUX_DIRECT_PROGRESS
@@ -325,7 +331,14 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * With an active GDT, a CPL0 IRETQ can restore a CPL3 frame. User instructions
  * and operands use user page permissions. IRQ and #PF can return to CPL0
  * through TSS.RSP0 or IST. Recognized privileged instructions at CPL3 stop
- * before retirement. System PUSH and near CALL write checked qwords to the
+ * before retirement. RDMSR/WRMSR deliver #GP(0); the diagnostic TRACK_OS_XMM
+ * profile also delivers #GP(0) for CLI/STI/HLT in its fixed IOPL=0 mode,
+ * and for the recognized MOV CR0/2/3/4 and INVLPG forms before any operand
+ * effect. The ordinary profile retains its explicit refusal of those forms.
+ * Diagnostic CPL3 scalar IN/OUT deliver #GP(0) when a checked TSS I/O-map
+ * base is at or beyond the cached inclusive TSS limit. A present bitmap
+ * remains unsupported; no CPL3 port transaction is performed.
+ * System PUSH and near CALL write checked qwords to the
  * guest stack, including calls through a register or a checked RAM pointer.
  * POP and C3 RET read checked qwords in both supported rings.
  * The 48 CB far return consumes two qwords and loads a same-ring CPL0
