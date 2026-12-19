@@ -23,13 +23,19 @@ jobs:
           cat /tmp/factory-intake.json
           python3 - <<'PY'
           import json
-          r=json.load(open('/tmp/factory-intake.json'))
-          assert r['admitted']==0
-          assert r['matches']==['amd64.group2.immediate-register']
-          assert r['coverage']['qualified_names']==1016
-          assert r['helper_index']['indexed']==1131
-          assert r['helper_match']['revision']=='R112'
-          assert not r['helper_match']['runtime_admitted']
-          assert r['artifact_matches']
-          assert all(not a['runtime_admitted'] for a in r['artifact_matches'])
+          with open('/tmp/factory-intake.json', encoding='utf-8') as stream:
+              r = json.load(stream)
+          checks = (
+              ('admitted', type(r['admitted']) is int and r['admitted'] == 0),
+              ('matches', r['matches'] == ['amd64.group2.immediate-register']),
+              ('qualified_names', r['coverage']['qualified_names'] == 1016),
+              ('indexed', r['helper_index']['indexed'] == 1131),
+              ('revision', r['helper_match']['revision'] == 'R112'),
+              ('helper admission', r['helper_match']['runtime_admitted'] is False),
+              ('artifact matches', bool(r['artifact_matches'])),
+              ('artifact admission', all(a['runtime_admitted'] is False for a in r['artifact_matches'])),
+          )
+          for name, ok in checks:
+              if not ok:
+                  raise SystemExit('Factory intake check failed: ' + name)
           PY
