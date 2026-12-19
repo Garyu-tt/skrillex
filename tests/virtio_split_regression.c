@@ -579,7 +579,9 @@ static void check_read_alias_and_empty_boundary(void) {
 static void check_init_alias_atomicity(void) {
     const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
     const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
-    for (unsigned first = 0; first < 3; ++first) {
+    for (unsigned trial = 0; trial < 6; ++trial) {
+        const unsigned first = trial % 3;
+        const int same_start = trial >= 3;
         for (unsigned second = 0; second < 3; ++second) {
             if (first == second)
                 continue;
@@ -604,7 +606,7 @@ static void check_init_alias_atomicity(void) {
             assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, backing,
                                        sizes[first], permissions[first]) == SKR_MACHINE_OK);
             assert(skr_machine_map_ram(&fixture.machine, SPLIT_ADDRESS,
-                                       backing + sizes[first] - 1,
+                                       backing + (same_start ? 0 : sizes[first] - 1),
                                        sizes[second], permissions[second]) == SKR_MACHINE_OK);
             SkrVirtioSplitLayout layout = fixture.queue.layout;
             uint64_t *addresses[] = {&layout.descriptors, &layout.available, &layout.used};
