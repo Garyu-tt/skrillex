@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 PATH = Path(__file__).resolve().parents[1] / "tools/linux/prepare_stock_initramfs.py"
 SPEC = importlib.util.spec_from_file_location("stock_initramfs", PATH)
@@ -128,6 +129,44 @@ class ExpansionTests(unittest.TestCase):
                 with self.assertRaises(TOOL.FormatError):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
+
+
+    def test_payload_fsync_failure_has_no_completion_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            failed = base / "failed"
+            with patch.object(TOOL.os, "fsync", side_effect=OSError("payload sync failed")) as sync:
+                with self.assertRaisesRegex(OSError, "payload sync failed"):
+                    TOOL.prepare(source, failed, pin, len(original), TOOL.DEFAULT_BYTES)
+                sync.assert_called_once()
+            self.assertFalse((failed / "manifest.json").exists())
+            self.assertEqual(source.read_bytes(), original)
+            retry = base / "retry"
+            receipt = TOOL.prepare(source, retry, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertTrue(receipt["saved_output_verified"])
+            self.assertEqual((retry / "initrd.expanded.cpio").read_bytes(), self.main)
+            self.assertEqual(json.loads((retry / "manifest.json").read_text()), receipt)
+
+    def test_payload_readback_corruption_has_no_completion_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "failed"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            real_sync = TOOL.os.fsync
+            def corrupt_after_sync(fd):
+                real_sync(fd)
+                with (out / "initrd.expanded.cpio").open("r+b") as payload:
+                    payload.write(b"X")  # same size, different content
+            with patch.object(TOOL.os, "fsync", side_effect=corrupt_after_sync):
+                with self.assertRaisesRegex(OSError, "saved output differs"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertFalse((out / "manifest.json").exists())
+            self.assertEqual((out / "initrd.expanded.cpio").stat().st_size, len(self.main))
+            self.assertEqual(source.read_bytes(), original)
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
