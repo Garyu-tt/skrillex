@@ -129,6 +129,34 @@ class ExpansionTests(unittest.TestCase):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
 
+    def test_manifest_sync_failure_does_not_publish_receipt(self):
+        from unittest.mock import patch
+
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "stock.img"
+            out = base / "prepared"
+            source.write_bytes(packed(self.main))
+            original = source.read_bytes()
+            sync = os.fsync
+            calls = []
+
+            def fail_receipt_sync(fd):
+                calls.append(fd)
+                if len(calls) == 2:
+                    raise OSError("fixture: receipt sync refused")
+                sync(fd)
+
+            with patch.object(TOOL.os, "fsync", side_effect=fail_receipt_sync):
+                with self.assertRaisesRegex(OSError, "receipt sync refused"):
+                    TOOL.prepare(source, out, TOOL.sha256(original),
+                                 TOOL.DEFAULT_BYTES, TOOL.DEFAULT_BYTES)
+            self.assertEqual(len(calls), 2)
+            self.assertFalse((out / "manifest.json").exists())
+            self.assertFalse((out / ".manifest.json.pending").exists())
+            self.assertEqual(source.read_bytes(), original)
+            self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
         with tempfile.TemporaryDirectory() as tmp:
