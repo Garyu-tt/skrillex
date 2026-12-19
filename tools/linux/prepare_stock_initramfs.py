@@ -238,12 +238,23 @@ def verify_saved_output(path, expected_hash, expected_size, expected_identity=No
     # pathname must not turn verification into a blocking FIFO read.
     try:
         fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | os.O_NONBLOCK)
-        with os.fdopen(fd, "rb") as stream:
+        with os.fdopen(fd, "rb", buffering=0) as stream:
             before = os.fstat(stream.fileno())
             actual = identity(before)
             if (not stat.S_ISREG(before.st_mode) or before.st_size != expected_size
-                    or (expected_identity is not None and actual != expected_identity)
-                    or hashlib.file_digest(stream, "sha256").hexdigest() != expected_hash
+                    or (expected_identity is not None and actual != expected_identity)):
+                raise OSError("saved output differs from validated boot buffer")
+            # A concurrent append must not turn a bounded boot buffer into an
+            # unbounded read. Read at most the declared size plus one byte.
+            digest = hashlib.sha256()
+            remaining = expected_size
+            while remaining:
+                chunk = stream.read(min(1024 * 1024, remaining))
+                if not chunk:
+                    raise OSError("saved output differs from validated boot buffer")
+                digest.update(chunk)
+                remaining -= len(chunk)
+            if (stream.read(1) or digest.hexdigest() != expected_hash
                     or identity(os.fstat(stream.fileno())) != actual
                     or identity(path.stat(follow_symlinks=False)) != actual):
                 raise OSError("saved output differs from validated boot buffer")

@@ -416,6 +416,55 @@ class ExpansionTests(unittest.TestCase):
             self.assertFalse(out.exists())
 
 
+    def test_readback_rejects_growth_with_bounded_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            payload = Path(tmp) / "payload"
+            original = b"abcd"
+            payload.write_bytes(original)
+            real_fstat, real_fdopen = TOOL.os.fstat, TOOL.os.fdopen
+            observed = []
+            grew = False
+
+            def grow_after_stat(fd):
+                nonlocal grew
+                info = real_fstat(fd)
+                if not grew:
+                    grew = True
+                    with payload.open("ab") as writer:
+                        writer.write(b"x" * (2 * 1024 * 1024))
+                return info
+
+            class CountingReader:
+                def __init__(self, stream):
+                    self.stream = stream
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    self.stream.close()
+                def fileno(self):
+                    return self.stream.fileno()
+                def readable(self):
+                    return True
+                def readinto(self, buffer):
+                    count = self.stream.readinto(buffer)
+                    observed.append(count)
+                    return count
+                def read(self, size=-1):
+                    data = self.stream.read(size)
+                    observed.append(len(data))
+                    return data
+
+            def counted_open(fd, *args, **kwargs):
+                return CountingReader(real_fdopen(fd, *args, **kwargs))
+
+            with patch.object(TOOL.os, "fstat", side_effect=grow_after_stat), \
+                    patch.object(TOOL.os, "fdopen", side_effect=counted_open):
+                with self.assertRaisesRegex(OSError, "saved output differs"):
+                    TOOL.verify_saved_output(payload, hashlib.sha256(original).hexdigest(),
+                                             len(original))
+            self.assertTrue(grew)
+            self.assertLessEqual(sum(observed), len(original) + 1)
+
     def test_receipt_rename_failure_cleans_pending_and_preserves_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp); source = base / "stock.img"; out = base / "failed"
