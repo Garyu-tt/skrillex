@@ -116,6 +116,14 @@ for version, count in ((1, 7), (2, 8)):
     require(output["archive_sequence_sha256"] ==
             "d4a2dac8841a31c0d9a211b9e9d9dcff9968724cae249238ec4083788a47927b",
             "wrong CPIO archive sequence digest")
+    stdout = read(prefix + "/stock-expand.stdout")
+    require(isinstance(stdout, dict) and set(stdout) == {
+        "input_sha256", "output_sha256", "input_bytes", "output_bytes",
+        "gzip_members", "saved_output_verified"
+    }, "stdout receipt inventory mismatch")
+    for name, value in stdout.items():
+        require(type(value) is type(output[name]) and value == output[name],
+                "stdout receipt contradicts output manifest: " + name)
     outputs.append(output)
 require(outputs[0]["cpio_archives"] == outputs[1]["cpio_archives"], "evidence check: outputs[0][\"cpio_archives\"] == outputs[1][\"cpio_archives\"]")
 
