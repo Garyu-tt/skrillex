@@ -1,0 +1,47 @@
+import hashlib
+import json
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parent
+REPO = ROOT.parents[2]
+
+class ExactIntegerReceipts(unittest.TestCase):
+    def test_numeric_lookalikes_rejected(self):
+        for name, key, value in (
+            ("raw/v2/qualification.json", "returncode", False),
+            ("raw/v2/qualification.json", "returncode", 0.0),
+            ("independent/fifo-corrected.json", "exit_code", 2.0),
+            ("raw/v2/stock-output-01/manifest.json", "gzip_members", True),
+        ):
+            with self.subTest(name=name, key=key, value=value), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp)
+                packet = repo / ROOT.relative_to(REPO)
+                shutil.copytree(ROOT, packet)
+                for entry in json.loads((ROOT / "raw/v2/source-pins.json").read_bytes()):
+                    path = Path(entry["path"])
+                    dest = repo / path
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(REPO / path, dest)
+                target = packet / name
+                receipt = json.loads(target.read_bytes())
+                row = receipt[0] if isinstance(receipt, list) else receipt
+                row[key] = value
+                data = json.dumps(receipt).encode()
+                target.write_bytes(data)
+                manifest_path = packet / "MANIFEST.json"
+                manifest = json.loads(manifest_path.read_bytes())
+                entry = next(x for x in manifest["files"] if x["path"] == name)
+                entry.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+                manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                for flags in ([], ["-O"]):
+                    result = subprocess.run([sys.executable, *flags, str(packet / "verify_saved_evidence.py")], capture_output=True, timeout=20)
+                    self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+                    self.assertIn(b"integer", result.stderr)
+
+if __name__ == "__main__":
+    unittest.main()
