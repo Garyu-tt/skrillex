@@ -206,7 +206,60 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* A broken backend that reports more bytes than requested must not inflate
+ * the used prefix or turn an ambiguous read into success. */
+typedef struct OverreportIo {
+    Fixture *fixture;
+    unsigned calls;
+    unsigned fail_call;
+} OverreportIo;
+
+static size_t overreport_read(void *context, uint64_t offset, uint8_t *bytes,
+                              size_t size) {
+    OverreportIo *io = context;
+    assert(offset <= sizeof io->fixture->image);
+    assert(size <= sizeof io->fixture->image - offset);
+    if (++io->calls == io->fail_call) return size + 1;
+    memcpy(bytes, io->fixture->image + offset, size);
+    return size;
+}
+
+static void check_backend_overreport(void) {
+    for (unsigned fail_call = 1; fail_call <= 2; ++fail_call) {
+        Fixture fixture;
+        setup(&fixture);
+        OverreportIo io = {&fixture, 0, fail_call};
+        assert(skr_virtio_block_init_io(&fixture.block,
+                   (SkrVirtioBlockIo){.context = &io, .read = overreport_read},
+                   sizeof fixture.image));
+        header(&fixture, 0, 1);
+        descriptor(&fixture, 2, DATA_A, sizeof fixture.data_a, WRITE | NEXT, 3);
+        descriptor(&fixture, 3, DATA_B, sizeof fixture.data_b, WRITE, 0);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+        assert(io.calls == fail_call && fixture.queue.completed == 1);
+        assert(get(fixture.used + 8, 4) ==
+               (fail_call == 2 ? sizeof fixture.data_a : 0));
+        for (size_t i = 0; i < sizeof fixture.data_a; ++i)
+            assert(fixture.data_a[i] == (fail_call == 2 ? fixture.image[SECTOR+i] : 0x7d));
+        for (size_t i = 0; i + 1 < sizeof fixture.data_b; ++i)
+            assert(fixture.data_b[i] == 0x7d);
+        assert(fixture.data_b[sizeof fixture.data_b - 1] == 1);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == fail_call);
+        put(fixture.avail + 6, 2, 0);
+        put(fixture.avail + 2, 2, 2);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+        assert(io.calls == fail_call + 2 && fixture.queue.completed == 2);
+        assert(get(fixture.used + 16, 4) == 2 * SECTOR + 1);
+        assert(!memcmp(fixture.data_a, fixture.image + SECTOR, sizeof fixture.data_a));
+        assert(!memcmp(fixture.data_b, fixture.image + SECTOR + sizeof fixture.data_a,
+                       sizeof fixture.data_b - 1));
+        assert(fixture.data_b[sizeof fixture.data_b - 1] == 0);
+        assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == fail_call + 2);
+    }
+}
+
 int main(void) {
+    check_backend_overreport();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
