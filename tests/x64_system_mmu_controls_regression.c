@@ -421,7 +421,16 @@ static void verify_user_cannot_bypass_write_protect(SkrX64RunMode mode) {
         state.rip = entries[index];
         const SkrX64SystemState old = state;
         SkrX64RunResult result;
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        /* This fixture deliberately has no #GP gate. Privileged MOV CR
+         * now attempts guest delivery, which must fail without a write. */
+        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(result.interrupt_vector == 13 &&
+               result.interrupt_status == SKR_X64_INTERRUPT_INVALID_GATE);
+        assert(!result.exception_entries);
+#else
         assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+#endif
         assert(!result.instructions && state.rip == old.rip && state.rflags == old.rflags);
         assert(!state.write_protect && !memcmp(old.registers, state.registers, sizeof state.registers));
     }
@@ -3679,7 +3688,14 @@ static void verify_cr4_dispatch(SkrX64RunMode mode) {
     for (size_t sample = 0; sample < sizeof privileged / sizeof privileged[0]; ++sample) {
         state = initial_state(3, CODE_VA + privileged[sample]);
         const SkrX64SystemState before = state;
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(result.interrupt_vector == 13 &&
+               result.interrupt_status == SKR_X64_INTERRUPT_INVALID_GATE);
+        assert(!result.exception_entries);
+#else
         assert(run(&fixture, &seeded, &state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+#endif
         assert(!result.instructions && state.rip == before.rip && state.cr4 == seeded.cr4);
         assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
         assert(!memcmp(state.registers, before.registers, sizeof state.registers));

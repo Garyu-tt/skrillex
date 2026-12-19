@@ -326,8 +326,9 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * and operands use user page permissions. IRQ and #PF can return to CPL0
  * through TSS.RSP0 or IST. Recognized privileged instructions at CPL3 stop
  * before retirement. RDMSR/WRMSR deliver #GP(0); the diagnostic TRACK_OS_XMM
- * profile also delivers #GP(0) for CLI/STI/HLT in its fixed IOPL=0 mode.
- * The ordinary profile retains its explicit CLI/STI/HLT refusal.
+ * profile also delivers #GP(0) for CLI/STI/HLT in its fixed IOPL=0 mode,
+ * and for the recognized MOV CR0/2/3/4 and INVLPG forms before any operand
+ * effect. The ordinary profile retains its explicit refusal of those forms.
  * System PUSH and near CALL write checked qwords to the
  * guest stack, including calls through a register or a checked RAM pointer.
  * POP and C3 RET read checked qwords in both supported rings.

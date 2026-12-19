@@ -1550,6 +1550,18 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     if (space->cpl == 3) {
         switch (opcode) {
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        case SKR_X64_SYSTEM_READ_CR0:
+        case SKR_X64_SYSTEM_READ_CR2:
+        case SKR_X64_SYSTEM_READ_CR3:
+        case SKR_X64_SYSTEM_READ_CR4:
+        case SKR_X64_SYSTEM_WRITE_CR0:
+        case SKR_X64_SYSTEM_WRITE_CR3:
+        case SKR_X64_SYSTEM_WRITE_CR4:
+        case SKR_X64_SYSTEM_INVLPG:
+            /* Check privilege before reading/writing a control register or
+             * evaluating INVLPG's address. Instruction fetch has completed;
+             * the faulting instruction itself must not retire. */
+            return deliver_general_protection(space, cpu, cache, result);
         case SKR_X64_SYSTEM_CLI:
         case SKR_X64_SYSTEM_STI:
         case SKR_X64_SYSTEM_HLT:
