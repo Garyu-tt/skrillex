@@ -146,6 +146,22 @@ def pack(source, output, *, level=6, expected=None):
                             identity(os.fstat(out.fileno())) != identity(packed_identity) or
                             identity(output.lstat()) != identity(packed_identity)):
                         raise ValueError("output identity changed before receipt")
+                    # Metadata can retain its timestamp on a coarse filesystem.
+                    # Re-read the original through the pinned descriptor, bounded
+                    # to the original size, before certifying the source hash.
+                    original.seek(0)
+                    confirmed = hashlib.sha256()
+                    remaining = before.st_size
+                    while remaining:
+                        block = original.read(min(1024 * 1024, remaining))
+                        if not block:
+                            raise ValueError("original identity changed before receipt")
+                        confirmed.update(block)
+                        remaining -= len(block)
+                    if (original.read(1) or confirmed.hexdigest() != original_hash or
+                            identity(os.fstat(fd)) != identity(before) or
+                            identity(source.lstat()) != identity(before)):
+                        raise ValueError("original identity changed before receipt")
             finally:
                 lib.ZSTD_freeCCtx(context)
     finally:
@@ -163,6 +179,8 @@ def pack(source, output, *, level=6, expected=None):
                    guest_modified=False, physical_execution=False)
     if identity(output.lstat()) != identity(packed_identity):
         raise ValueError("output identity changed before receipt")
+    if identity(source.lstat()) != identity(before):
+        raise ValueError("original identity changed before receipt")
     with pathlib.Path(str(output) + ".json").open("x") as record:
         json.dump(receipt, record, indent=2)
         record.write("\n")
