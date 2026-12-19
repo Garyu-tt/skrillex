@@ -979,7 +979,58 @@ static void input_ring_overrun_at_rollover(void) {
     }
 }
 
+/* Exactly a full ring is legal, including when both indices wrap.
+ * Publish distinct events and check used slots in guest publication order. */
+static void input_full_ring_at_rollover(void) {
+    Fixture f; init(&f); start(&f);
+    const uint16_t initial = UINT16_MAX - 3;
+    for (unsigned q = 0; q < 2; ++q) {
+        f.transport.queues[q].queue.completed = initial;
+        write_value(&f, RAM_BASE + used_offset(q) + 2, 2, initial);
+        write_value(&f, RAM_BASE + avail_offset(q) + 2, 2, initial);
+    }
+    for (unsigned i = 0; i < 4; ++i) {
+        const SkrVirtioInputEvent report[] = {{1, 30, (int32_t)i}, {0, 0, 0}};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    }
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+    for (unsigned i = 0; i < 8; ++i) {
+        unsigned head = 7 - i;
+        uint16_t next = (uint16_t)(initial + i + 1);
+        uint64_t rx = RAM_BASE + DATA0 + 16 * i;
+        uint64_t tx = RAM_BASE + DATA1 + 16 * i;
+        const uint8_t wire[] = {0x11, 0, 2, 0, (uint8_t)i, 0, 0, 0};
+        memcpy(f.ram + DATA1 + 16 * i, wire, sizeof wire);
+        descriptor(&f, 0, head, rx, 8, 2, 0);
+        descriptor(&f, 1, head, tx, 8, 0, 0);
+        offer(&f, 0, next, (uint16_t)head);
+        offer(&f, 1, next, (uint16_t)head);
+    }
+    assert(skr_virtio_mmio_poll(&f.transport) == 16);
+    assert(used(&f, 0) == 4 && used(&f, 1) == 4);
+    for (unsigned i = 0; i < 8; ++i) {
+        unsigned slot = (initial + i) & 7;
+        assert(read_value(&f, RAM_BASE + RX_USED + 4 + slot * 8, 4) == 7 - i);
+        assert(read_value(&f, RAM_BASE + RX_USED + 8 + slot * 8, 4) == 8);
+        assert(read_value(&f, RAM_BASE + TX_USED + 4 + slot * 8, 4) == 7 - i);
+        assert(read_value(&f, RAM_BASE + TX_USED + 8 + slot * 8, 4) == 0);
+        expect_event(f.ram + DATA0 + 16 * i, i % 2 ? 0 : 1,
+                     i % 2 ? 0 : 30, i % 2 ? 0 : (int32_t)(i / 2));
+        expect_event(f.ram + DATA1 + 16 * i, 0x11, 2, (int32_t)i);
+        for (unsigned j = 8; j < 16; ++j) {
+            assert(f.ram[DATA0 + 16 * i + j] == 0xa5);
+            assert(f.ram[DATA1 + 16 * i + j] == 0xa5);
+        }
+    }
+    assert(f.input.events_delivered == 8 && !f.input.pending_count);
+    assert(f.feedback_calls == 8 && f.feedback_accepted == 8 && f.input.status_events == 8);
+    assert(f.feedback.value == 7);
+    assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 8);
+}
+
 int main(void) {
+    input_full_ring_at_rollover();
     input_ring_overrun_at_rollover();
     input_ring_index_rollover();
     empty_segments_preserve_wire_bytes();
