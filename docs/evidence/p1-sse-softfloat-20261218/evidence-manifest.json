@@ -1,6 +1,6 @@
 {
   "schema": "sse-softfloat-evidence-v1",
-  "verifier_sha256": "b5bd3a8d81ecce0e9557d0776849eaca67e1f8fa0d1679f2e1b7d4b131ba616f",
+  "verifier_sha256": "d33a207bb3126cf5aa71b1b97ad9663f5641ef2d208f381a2a8fbbba4f9f5c2a",
   "artifacts": {
     "arm/driver-result.json": {
       "bytes": 985,

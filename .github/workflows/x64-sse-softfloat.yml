@@ -12,6 +12,7 @@ on:
       - 'third_party/bochs-softfloat3e/**'
       - 'tools/build/x86_*softfloat.mk'
       - 'tools/verify_*softfloat*.py'
+      - 'tests/test_sse_evidence_paths.py'
       - 'tests/x64_sse_softfloat_regression.c'
       - 'tests/x64_system_sse_move_regression.c'
       - 'tests/fixtures/x64_sse_softfloat_sha256.txt'
@@ -43,6 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = "$EXPECTED_ARCH"
+          python3 tests/test_sse_evidence_paths.py
           python3 tools/verify_sse_softfloat_evidence.py
           make -j2 CFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \
             CXXFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \

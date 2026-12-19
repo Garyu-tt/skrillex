@@ -27,7 +27,12 @@ def sha(data):
 
 def relative(name):
     path = PurePosixPath(name)
-    require(not path.is_absolute() and '..' not in path.parts and str(path) == name,
+    # The same inventory must name the same relative files on POSIX and Windows.
+    # Reject drive/ADS syntax, backslash separators, and Win32 trailing aliases.
+    require(bool(path.parts) and not path.is_absolute() and '..' not in path.parts
+            and str(path) == name and '\\' not in name and ':' not in name
+            and all(ord(ch) >= 32 and ord(ch) != 127 for ch in name)
+            and all(not part.endswith(('.', ' ')) for part in path.parts),
             'unsafe evidence path: ' + name)
     return path
 
