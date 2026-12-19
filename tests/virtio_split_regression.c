@@ -1290,6 +1290,19 @@ static void check_zero_capacity_retry_at_wrap(void) {
                SKR_VIRTIO_SPLIT_RETRY);
         assert(!irq && f.queue.completed == UINT16_MAX &&
                !memcmp(before, f.used, sizeof before));
+        /* Explicit device failure and an unknown callback disposition
+         * cannot publish a used entry, even at rollover. */
+        const SkrVirtioSplitDisposition failures[] = {
+            SKR_VIRTIO_SPLIT_DEVICE_FAILED, (SkrVirtioSplitDisposition)99
+        };
+        for (size_t i = 0; i < sizeof failures / sizeof failures[0]; ++i) {
+            state.disposition = failures[i];
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, zero_capacity_request, &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+            assert(state.calls == 3 + i && !irq && f.queue.completed == UINT16_MAX);
+            assert(!memcmp(before, f.used, sizeof before) && !f.mmio_calls);
+        }
         state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
         state.reported = 1;
         irq = 1;
@@ -1300,13 +1313,13 @@ static void check_zero_capacity_retry_at_wrap(void) {
         state.reported = 0;
         assert(skr_virtio_split_service(&f.queue, zero_capacity_request, &state, &irq) ==
                SKR_VIRTIO_SPLIT_OK);
-        assert(state.calls == 4 && irq == !suppress && f.queue.completed == 0);
+        assert(state.calls == 6 && irq == !suppress && f.queue.completed == 0);
         assert(get(f.used + 2, 2) == 0 && get(f.used + 4 + 3 * 8, 4) == 1);
         assert(get(f.used + 8 + 3 * 8, 4) == 0);
         assert(!memcmp(f.used + 4, before + 4, 3 * 8));
         assert(skr_virtio_split_service(&f.queue, zero_capacity_request, &state, &irq) ==
                SKR_VIRTIO_SPLIT_EMPTY);
-        assert(!irq && state.calls == 4 && !f.mmio_calls);
+        assert(!irq && state.calls == 6 && !f.mmio_calls);
     }
 }
 
