@@ -90,6 +90,30 @@ for entry in manifest["files"]:
     require(path.stat().st_size == entry["bytes"], "evidence check: path.stat().st_size == entry[\"bytes\"]")
     require(digest(path) == entry["sha256"], "artifact digest: " + entry["path"])
 
+# Fixed historical packet: agreeing receipts are not sufficient if both
+# omit, reorder, or misdescribe the original archives.
+EXPECTED_ARCHIVES = (
+    (11561688, "24d915add059921e30adda2dc02b19e6e70ba4191cce352624a47a7da584dd5b", 261),
+    (27230308, "42190090694fb8d816e596f17f462692f4f13f820630b318038dad915f2fb46f", 267),
+)
+EXPECTED_SEQUENCE = "d4a2dac8841a31c0d9a211b9e9d9dcff9968724cae249238ec4083788a47927b"
+
+
+def require_archive_receipt(output):
+    records = output.get("cpio_archives")
+    require(type(records) is list and len(records) == len(EXPECTED_ARCHIVES),
+            "archive receipt: expected exactly two CPIO archives")
+    for record, (size, sha, count) in zip(records, EXPECTED_ARCHIVES):
+        require(type(record) is dict and set(record) ==
+                {"bytes", "sha256", "entries_including_trailer"},
+                "archive receipt: invalid fields")
+        require(exact_int(record["bytes"], size) and record["sha256"] == sha
+                and exact_int(record["entries_including_trailer"], count),
+                "archive receipt: unexpected archive identity or order")
+    require(output.get("archive_sequence_sha256") == EXPECTED_SEQUENCE,
+            "archive receipt: unexpected sequence digest")
+
+
 outputs = []
 for version, count in ((1, 7), (2, 8)):
     prefix = f"raw/v{version}"
@@ -119,6 +143,7 @@ for version, count in ((1, 7), (2, 8)):
     require(exact_int(output["inserted_inter_archive_zero_bytes"], 0) and exact_int(output["gzip_members"], 1), "evidence check: output[\"inserted_inter_archive_zero_bytes\"] == 0 and output[\"gzip_members\"] == 1")
     require(output["physical_execution"] is False and output["guest_files_extracted_or_repacked"] is False, "evidence check: not output[\"physical_execution\"] and not output[\"guest_files_extracted_or_repacked\"]")
     require(output["requires_new_memory_admission"] is True, "evidence check: output[\"requires_new_memory_admission\"]")
+    require_archive_receipt(output)
     outputs.append(output)
 require(outputs[0]["cpio_archives"] == outputs[1]["cpio_archives"], "evidence check: outputs[0][\"cpio_archives\"] == outputs[1][\"cpio_archives\"]")
 
