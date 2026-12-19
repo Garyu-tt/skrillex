@@ -92,11 +92,14 @@
 #endif
 #endif
 
+#if defined(SKR_X64_FIXED_CACHE_4WAY) && !defined(SKR_X64_FIXED_CACHE_DENSE)
+#error four-way comparison requires the hosted dense cache
+#endif
 #if defined(SKR_X64_FIXED_CACHE_DENSE) && \
     (!defined(SKR_X64_NATIVE_FIXED_CACHE) || \
-     !defined(SKR_X64_FIXED_CACHE_2WAY) || \
+     (!defined(SKR_X64_FIXED_CACHE_2WAY) && !defined(SKR_X64_FIXED_CACHE_4WAY)) || \
      !defined(SKR_NATIVE_CODE_BARE_METAL_TEST))
-#error dense fixed cache requires the hosted-test fixed two-way profile
+#error dense fixed cache requires a hosted-test fixed associative profile
 #endif
 
 enum {
@@ -3827,9 +3830,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         SkrX64FixedCacheEntry *prefix_entry = NULL;
         if (space->paging && mode == SKR_X64_RUN_NATIVE) {
             size_t first = skr_x64_fixed_cache_index(pc);
-#ifdef SKR_X64_FIXED_CACHE_2WAY
-            first = (first % SKR_X64_FIXED_CACHE_SETS) * 2;
-            const unsigned ways = 2;
+#if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
+            const unsigned ways = SKR_X64_FIXED_CACHE_WAYS;
+            first = (first % SKR_X64_FIXED_CACHE_SETS) * ways;
 #else
             const unsigned ways = 1;
 #endif
@@ -3926,7 +3929,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         SkrX64FixedCacheEntry *be = prefix_entry;
         int borrowed_hit = prefix_entry != NULL;
         if (!prefix_entry) {
-#ifdef SKR_X64_FIXED_CACHE_2WAY
+#if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
             if (mode == SKR_X64_RUN_NATIVE && !system_opcode)
                 be = skr_x64_fixed_cache_select(borrowed, borrowed_victim,
                     pc, guest_bytes, available, limit, space->system != NULL,
@@ -4161,7 +4164,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     skr_x64_fixed_cache_publish(be, pc, guest_bytes, available,
                         limit, space->system != NULL, &lift, emission.code_size);
                     be->published_pe = pe;
-#ifdef SKR_X64_FIXED_CACHE_2WAY
+#if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
                     if (be->code_size)
                         skr_x64_fixed_cache_touch(borrowed, borrowed_victim, be);
 #endif
@@ -4171,7 +4174,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     slot, be->code_size, be->published_pe, &next, &execution);
                 if (result->native_status == SKR_NATIVE_CODE_OK)
                     ++result->cache_hits;
-#ifdef SKR_X64_FIXED_CACHE_2WAY
+#if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
                 if (result->native_status == SKR_NATIVE_CODE_OK && execution.executed)
                     skr_x64_fixed_cache_touch(borrowed, borrowed_victim, be);
 #endif

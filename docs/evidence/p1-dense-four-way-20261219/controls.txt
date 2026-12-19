@@ -1,0 +1,86 @@
+gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+qemu-aarch64 version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu4.3)
+GNU objdump (GNU Binutils for Ubuntu) 2.46
+Python 3.14.4
+Dense ways=2 sets=768 permutation/touch controls=4 PASS
+metadata-only aligned16 ways=2 accesses=8192 misses=6400 warm_misses=5376 PASS
+metadata-only page4K_same_offset ways=2 accesses=8192 misses=8192 warm_misses=7168 PASS
+metadata-only page4K_varied_offset ways=2 accesses=8192 misses=4286 warm_misses=3262 PASS
+metadata-only region4G_alias ways=2 accesses=8192 misses=8192 warm_misses=7168 PASS
+metadata-only stride2M ways=2 accesses=8192 misses=8192 warm_misses=7168 PASS
+metadata-only capacity3072 ways=2 accesses=24576 misses=22784 warm_misses=19712 PASS
+metadata-only repeated-sparse-rips ways=2 accesses=5672 misses=1184 warm_misses=602 PASS
+metadata-only first-1024-static-xorg ways=2 accesses=8192 misses=3838 warm_misses=2814 PASS
+Fixed cache dense layout: 8041216 bytes total, 1536 x 4096, 65536 overflow, disjoint bounds: PASS
+{"host_model":"dense","blocks":6144,"hits":5760,"emitter_calls":384,"resident":384,"elapsed_ns":448000}
+Dense ways=2 sets=768 permutation/touch controls=4 PASS
+{"case":"three-hot","ways":2,"distinct_pcs":3,"iterations":64,"retired":385,"native_blocks":192,"hits":0,"emissions":192,"sync_calls":192,"sync_bytes":94720,"largest_emission":552,"rax":128}
+{"case":"four-hot","ways":2,"distinct_pcs":4,"iterations":64,"retired":513,"native_blocks":256,"hits":0,"emissions":256,"sync_calls":256,"sync_bytes":124416,"largest_emission":552,"rax":192}
+{"case":"five-hot","ways":2,"distinct_pcs":5,"iterations":64,"retired":641,"native_blocks":320,"hits":0,"emissions":320,"sync_calls":320,"sync_bytes":154112,"largest_emission":552,"rax":256}
+{"case":"merged-two-plus-three","ways":2,"distinct_pcs":5,"iterations":64,"retired":641,"native_blocks":320,"hits":126,"emissions":194,"sync_calls":194,"sync_bytes":95648,"largest_emission":552,"rax":256}
+qemu-aarch64 ways=2 ways PASS
+{"native_all_slots":"dense","slots":1536,"hits":3072,"emitter_calls":1536,"syncs":1536}
+{"case":"384-block-capacity-dense","ways":2,"distinct_pcs":384,"iterations":64,"retired":49153,"native_blocks":24576,"hits":24192,"emissions":384,"sync_calls":384,"sync_bytes":178264,"largest_emission":552,"rax":24512}
+{"native_overflow":"dense","retired":113,"blocks":8,"hits":0,"emitter_calls":16,"syncs":8,"code_bytes":5448}
+qemu-aarch64 ways=2 density PASS
+dense-boundary bytes=4096 emitter_calls=1 byte-parity=PASS
+dense-boundary bytes=4112 emitter_calls=2 byte-parity=PASS
+dense-refusal bytes=74072 emitter_calls=1 unchanged-arena=PASS
+qemu-aarch64 ways=2 diagnostics PASS
+qemu-aarch64 ways=2 regression PASS
+qemu-aarch64 ways=2 prefix PASS
+256 concurrent Native refusals + 256 Reference runs + lease reacquire PASS
+qemu-aarch64 ways=2 concurrent PASS
+32 cached hits without sync, simulated PE mismatch forces sync, 4 invalid hit requests refused
+qemu-aarch64 ways=2 bounds PASS
+Dense ways=4 sets=384 permutation/touch controls=96 PASS
+metadata-only aligned16 ways=4 accesses=8192 misses=1024 warm_misses=0 PASS
+metadata-only page4K_same_offset ways=4 accesses=8192 misses=8192 warm_misses=7168 PASS
+metadata-only page4K_varied_offset ways=4 accesses=8192 misses=3138 warm_misses=2114 PASS
+metadata-only region4G_alias ways=4 accesses=8192 misses=8192 warm_misses=7168 PASS
+metadata-only stride2M ways=4 accesses=8192 misses=8192 warm_misses=7168 PASS
+metadata-only capacity3072 ways=4 accesses=24576 misses=24576 warm_misses=21504 PASS
+metadata-only repeated-sparse-rips ways=4 accesses=5672 misses=659 warm_misses=77 PASS
+metadata-only first-1024-static-xorg ways=4 accesses=8192 misses=2711 warm_misses=1687 PASS
+Fixed cache dense layout: 8040832 bytes total, 1536 x 4096, 65536 overflow, disjoint bounds: PASS
+{"host_model":"dense","blocks":6144,"hits":5760,"emitter_calls":384,"resident":384,"elapsed_ns":764604}
+Dense ways=4 sets=384 permutation/touch controls=96 PASS
+{"case":"three-hot","ways":4,"distinct_pcs":3,"iterations":64,"retired":385,"native_blocks":192,"hits":189,"emissions":3,"sync_calls":3,"sync_bytes":1480,"largest_emission":552,"rax":128}
+{"case":"four-hot","ways":4,"distinct_pcs":4,"iterations":64,"retired":513,"native_blocks":256,"hits":252,"emissions":4,"sync_calls":4,"sync_bytes":1944,"largest_emission":552,"rax":192}
+{"case":"five-hot","ways":4,"distinct_pcs":5,"iterations":64,"retired":641,"native_blocks":320,"hits":0,"emissions":320,"sync_calls":320,"sync_bytes":154112,"largest_emission":552,"rax":256}
+{"case":"merged-two-plus-three","ways":4,"distinct_pcs":5,"iterations":64,"retired":641,"native_blocks":320,"hits":0,"emissions":320,"sync_calls":320,"sync_bytes":154112,"largest_emission":552,"rax":256}
+qemu-aarch64 ways=4 ways PASS
+{"native_all_slots":"dense","slots":1536,"hits":3072,"emitter_calls":1536,"syncs":1536}
+{"case":"384-block-capacity-dense","ways":4,"distinct_pcs":384,"iterations":64,"retired":49153,"native_blocks":24576,"hits":24192,"emissions":384,"sync_calls":384,"sync_bytes":178264,"largest_emission":552,"rax":24512}
+{"native_overflow":"dense","retired":113,"blocks":8,"hits":0,"emitter_calls":16,"syncs":8,"code_bytes":5448}
+qemu-aarch64 ways=4 density PASS
+dense-boundary bytes=4096 emitter_calls=1 byte-parity=PASS
+dense-boundary bytes=4112 emitter_calls=2 byte-parity=PASS
+dense-refusal bytes=74072 emitter_calls=1 unchanged-arena=PASS
+case=four-version-prefix status=6 retired=1 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=four-version-prefix status=6 retired=1 native=1 reused=0 execute_bytes=965 parity=PASS
+case=four-version-prefix status=6 retired=1 native=1 reused=0 execute_bytes=970 parity=PASS
+case=four-version-prefix status=6 retired=1 native=1 reused=0 execute_bytes=975 parity=PASS
+case=four-version-prefix status=6 retired=1 native=1 reused=1 execute_bytes=20 parity=PASS
+case=four-version-prefix status=6 retired=1 native=1 reused=1 execute_bytes=5 parity=PASS
+case=four-version-prefix status=6 retired=1 native=1 reused=0 execute_bytes=980 parity=PASS
+case=four-version-prefix status=6 retired=1 native=1 reused=1 execute_bytes=20 parity=PASS
+case=four-version-prefix status=6 retired=1 native=1 reused=0 execute_bytes=980 parity=PASS
+case=four-version-full status=12 retired=2 native=1 reused=0 execute_bytes=2880 parity=PASS
+case=four-version-full status=12 retired=2 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=four-version-full status=12 retired=2 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=four-version-full status=12 retired=2 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=four-version-full status=12 retired=2 native=1 reused=1 execute_bytes=1920 parity=PASS
+case=four-version-full status=12 retired=2 native=1 reused=1 execute_bytes=1920 parity=PASS
+case=four-version-full status=12 retired=2 native=1 reused=0 execute_bytes=1920 parity=PASS
+case=four-version-full status=12 retired=2 native=1 reused=1 execute_bytes=1920 parity=PASS
+case=four-version-full status=12 retired=2 native=1 reused=0 execute_bytes=1920 parity=PASS
+qemu-aarch64 ways=4 diagnostics PASS
+qemu-aarch64 ways=4 regression PASS
+qemu-aarch64 ways=4 prefix PASS
+256 concurrent Native refusals + 256 Reference runs + lease reacquire PASS
+qemu-aarch64 ways=4 concurrent PASS
+32 cached hits without sync, simulated PE mismatch forces sync, 4 invalid hit requests refused
+qemu-aarch64 ways=4 bounds PASS
+qemu-aarch64 ways=4 diagnostics-off PASS

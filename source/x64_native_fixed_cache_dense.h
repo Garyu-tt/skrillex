@@ -10,9 +10,9 @@
  * and per-block mmap/mprotect backends are outside this storage contract. */
 #if !defined(SKR_X64_FIXED_CACHE_DENSE) || \
     !defined(SKR_X64_NATIVE_FIXED_CACHE) || \
-    !defined(SKR_X64_FIXED_CACHE_2WAY) || \
+    (!defined(SKR_X64_FIXED_CACHE_2WAY) && !defined(SKR_X64_FIXED_CACHE_4WAY)) || \
     !defined(SKR_NATIVE_CODE_BARE_METAL_TEST)
-#error dense fixed cache requires the hosted-test fixed two-way profile
+#error dense fixed cache requires a hosted-test fixed associative profile
 #endif
 
 enum {

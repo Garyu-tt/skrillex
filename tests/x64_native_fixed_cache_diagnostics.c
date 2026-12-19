@@ -104,7 +104,7 @@ static void cold_warm_changed(void)
     assert(observe(&pair, initial, 1, 2 * PAGE, "changed-prefix") == SKR_X64_RUN_BUDGET_EXHAUSTED);
     COUNT(&pair.result, prefix_changed, 1); COUNT(&pair.result, misses, 1);
     COUNT(&pair.result, emit_success, 1);
-#ifndef SKR_X64_FIXED_CACHE_2WAY
+#if !defined(SKR_X64_FIXED_CACHE_2WAY) && !defined(SKR_X64_FIXED_CACHE_4WAY)
     COUNT(&pair.result, miss_bytes, 1);
 #else
     COUNT(&pair.result, miss_empty, 1); /* old PC/version may remain in other way */
@@ -116,21 +116,27 @@ static void cold_warm_changed(void)
 static void colliding_pcs(void)
 {
     Pair pair; init_pair(&pair);
-    size_t offsets[3] = {0};
+#ifdef SKR_X64_FIXED_CACHE_4WAY
+    enum { count = 5, sets = SKR_X64_FIXED_CACHE_SETS };
+#else
+    enum { count = 3, sets = SKR_X64_FIXED_CACHE_SLOTS };
+#endif
+    size_t offsets[count] = {0};
     unsigned found = 1;
-    for (size_t offset = 32; offset < 2 * PAGE - 960 && found < 3; offset += 2)
-        if (skr_x64_fixed_cache_index(CODE_VA + offset) == skr_x64_fixed_cache_index(CODE_VA))
+    for (size_t offset = 32; offset < 2 * PAGE - 960 && found < count; offset += 2)
+        if (skr_x64_fixed_cache_index(CODE_VA + offset) % sets ==
+            skr_x64_fixed_cache_index(CODE_VA) % sets)
             offsets[found++] = offset;
-    assert(found == 3);
-    for (unsigned i = 0; i < 3; ++i) {
+    assert(found == count);
+    for (unsigned i = 0; i < count; ++i) {
         const uint8_t load[] = {0x8b, 0x03};
         put_code(&pair, (unsigned)(offsets[i] / PAGE), offsets[i] % PAGE, load, sizeof load);
         assert(observe(&pair, initial_state(CODE_VA + offsets[i]), 1, 2 * PAGE,
             i ? "colliding-pc" : "collision-cold") == SKR_X64_RUN_BUDGET_EXHAUSTED);
         COUNT(&pair.result, lookups, 1); COUNT(&pair.result, misses, 1);
         COUNT(&pair.result, emit_success, 1);
-#ifdef SKR_X64_FIXED_CACHE_2WAY
-        if (i < 2) { COUNT(&pair.result, miss_empty, 1); }
+#if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
+        if (i < SKR_X64_FIXED_CACHE_WAYS) { COUNT(&pair.result, miss_empty, 1); }
         else { COUNT(&pair.result, miss_pc, 1); }
 #else
         if (!i) { COUNT(&pair.result, miss_empty, 1); }
@@ -161,11 +167,39 @@ static void tail_dependent_and_budget(void)
     assert(observe(&pair, initial, 3, 2 * PAGE, "budget-cold") == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(observe(&pair, initial, 2, 2 * PAGE, "budget-reduced") == SKR_X64_RUN_BUDGET_EXHAUSTED);
     COUNT(&pair.result, misses, 1); COUNT(&pair.result, prefix_probes, 0);
-#ifndef SKR_X64_FIXED_CACHE_2WAY
+#if !defined(SKR_X64_FIXED_CACHE_2WAY) && !defined(SKR_X64_FIXED_CACHE_4WAY)
     COUNT(&pair.result, miss_budget, 1);
 #endif
     assert(skr_x64_fixed_session_end(&pair.session));
 }
+
+#if defined(SKR_X64_FIXED_CACHE_4WAY) && defined(__aarch64__)
+/* All four slots can hold different versions at one PC. Exercise both
+ * lookup paths and touch the first slot just before replacing the LRU. */
+static void four_versions(void)
+{
+    const uint8_t values[] = {1, 2, 3, 4, 4, 1, 5, 4, 2};
+    const unsigned hits[] = {0, 0, 0, 0, 1, 1, 0, 1, 0};
+    for (unsigned full = 0; full < 2; ++full) {
+        Pair pair; init_pair(&pair);
+        for (size_t i = 0; i < sizeof values; ++i) {
+            const uint8_t code[] = {0xb8, values[i], 0, 0, 0, 0xf4};
+            put_code(&pair, 0, 0, code, sizeof code);
+            assert(observe(&pair, initial_state(CODE_VA), 1 + full, 2 * PAGE,
+                full ? "four-version-full" : "four-version-prefix") ==
+                (full ? SKR_X64_RUN_HALTED : SKR_X64_RUN_BUDGET_EXHAUSTED));
+            assert(pair.state.registers[0] == values[i] && pair.result.cache_hits == hits[i]);
+            COUNT(&pair.result, hit_full, full && hits[i]);
+            COUNT(&pair.result, hit_prefix, !full && hits[i]);
+            if (!full && i == 4) {
+                COUNT(&pair.result, prefix_probes, 4);
+                COUNT(&pair.result, prefix_changed, 3);
+            }
+        }
+        assert(skr_x64_fixed_session_end(&pair.session));
+    }
+}
+#endif
 
 static void warm_alias_retry(void)
 {
@@ -406,6 +440,9 @@ int main(void)
 #ifdef __aarch64__
     cold_warm_changed();
     colliding_pcs();
+#ifdef SKR_X64_FIXED_CACHE_4WAY
+    four_versions();
+#endif
     tail_dependent_and_budget();
     warm_alias_retry();
     rejected_fetch_and_data();
