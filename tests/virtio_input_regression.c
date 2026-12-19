@@ -833,7 +833,7 @@ static void reset_after_receive_fault_with_feedback(void) {
 /* A complete event prefix does not license a malformed trailing segment.
  * Validate the entire chain before copying input or calling feedback. */
 static void trailing_invalid_segment_is_atomic(void) {
-    for (unsigned scenario = 0; scenario < 6; ++scenario) {
+    for (unsigned scenario = 0; scenario < 12; ++scenario) {
         unsigned queue = scenario % 2;
         Fixture f; init(&f); start(&f);
         const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
@@ -846,9 +846,18 @@ static void trailing_invalid_segment_is_atomic(void) {
         } else if (scenario < 4) {
             /* A same-direction span straddling the end of guest RAM. */
             descriptor(&f, queue, 1, RAM_BASE + sizeof f.ram - 1, 2, queue ? 0 : 2, 0);
-        } else {
+        } else if (scenario < 6) {
             /* Even unused bytes may not alias either queue's ring. */
             descriptor(&f, queue, 1, RAM_BASE + desc_offset(1 - queue), 1, queue ? 0 : 2, 0);
+        } else if (scenario < 8) {
+            /* A cycle after a complete event must not commit the prefix. */
+            descriptor(&f, queue, 1, RAM_BASE + DATA1, 1, queue ? 1 : 3, 0);
+        } else if (scenario < 10) {
+            /* NEXT refers past the eight-entry table. */
+            descriptor(&f, queue, 1, RAM_BASE + DATA1, 1, queue ? 1 : 3, 8);
+        } else {
+            /* INDIRECT was not negotiated. */
+            descriptor(&f, queue, 1, RAM_BASE + DATA1, 16, 4, 0);
         }
         offer(&f, queue, 1, 0);
         const SkrVirtioInput before = f.input;
