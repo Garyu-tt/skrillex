@@ -96,6 +96,24 @@ class ExpansionTests(unittest.TestCase):
         with self.assertRaises(TOOL.FormatError):
             TOOL.expand_bytes(source, len(expected) - 1)
 
+    def test_gzip_optional_header_crosses_input_chunk(self):
+        # FEXTRA can span the 64 KiB decoder input window, even for tiny CPIO.
+        import struct
+        raw = packed(self.main)
+        header = bytearray(raw[:10]); header[3] |= 4
+        extra = bytes(65535)
+        member = bytes(header) + struct.pack("<H", len(extra)) + extra + raw[10:]
+        second = packed(self.early)
+        result, receipt = TOOL.expand_bytes(member + second, len(self.main + self.early))
+        self.assertEqual(result, self.main + self.early)
+        for info, offset, compressed in zip(receipt["members"], (0, len(member)), (member, second)):
+            self.assertEqual(info["source_offset"], offset)
+            self.assertEqual(info["source_bytes"], len(compressed))
+            self.assertEqual(info["source_sha256"], hashlib.sha256(compressed).hexdigest())
+        for truncated in (member[:65536], member[:-1]):
+            with self.assertRaises(TOOL.FormatError):
+                TOOL.expand_bytes(truncated)
+
     def test_padding_is_added_only_between_archive_spans(self):
         source = b"\0" + packed(self.main) + b"\0" * 3 + packed(self.early)
         expected = b"\0" * 4 + self.main + b"\0" * 4 + self.early
