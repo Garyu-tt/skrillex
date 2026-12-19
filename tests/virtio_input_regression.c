@@ -325,6 +325,45 @@ static void discovery_config_access_widths(void) {
     }
 }
 
+/* Only selector bytes are writable, even with a live pending report. */
+static void config_write_atomicity(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    offer(&f, 0, 1, 0);
+    unsigned rejected = 0;
+    for (unsigned width = 1; width <= 8; width *= 2) {
+        for (unsigned offset = 0; offset + width <= SKR_VIRTIO_INPUT_CONFIG_BYTES; ++offset) {
+            assert(select_config(&f, 0x11, 1) == 128);
+            SkrVirtioInput expected = f.input;
+            const uint64_t value = UINT64_C(0x8877665544330302);
+            const int valid = (width == 1 && offset < 2) || (width == 2 && offset == 0);
+            SkrMachineStatus result = skr_machine_write_le(&f.machine,
+                MMIO_BASE + 0x100 + offset, width, value);
+            if (valid) {
+                assert(result == SKR_MACHINE_OK);
+                if (offset == 0) expected.select = 2;
+                if (offset == 1) expected.subsel = 2;
+                if (width == 2) expected.subsel = 3;
+            } else {
+                assert(result == SKR_MACHINE_DEVICE_FAULT);
+                ++rejected;
+            }
+            assert(!memcmp(&expected, &f.input, sizeof expected));
+            assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 0 && used(&f, 0) == 0);
+        }
+    }
+    assert(rejected == 4 * SKR_VIRTIO_INPUT_CONFIG_BYTES - 14);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA0, 1, 30, 1);
+    offer(&f, 0, 2, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA0, 0, 0, 0);
+    assert(f.input.pending_count == 0 && f.input.events_delivered == 2 && used(&f, 0) == 2);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -765,6 +804,7 @@ int main(void) {
     discovery_utf8();
     discovery_utf8_boundaries();
     discovery_config_access_widths();
+    config_write_atomicity();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
