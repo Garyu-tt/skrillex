@@ -50,6 +50,21 @@ class SmokeInitramfsTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0)
                     self.assertEqual(archive.read_bytes(), b"previous artifact")
 
+    def test_nontraversable_parent_preserves_existing_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            archive = root / "archive.gz"
+            not_directory = root / "ordinary-file"
+            not_directory.write_bytes(b"not a directory")
+            for component in (root / "missing", not_directory):
+                with self.subTest(component=component):
+                    archive.write_bytes(b"previous artifact")
+                    elf = component / ".." / "init"
+                    self.assertFalse(elf.parent.is_dir())
+                    self.assertNotEqual(self.run_tool(archive, elf).returncode, 0)
+                    self.assertEqual(archive.read_bytes(), b"previous artifact")
+                    self.assertFalse((root / "init").exists())
+
     def test_deterministic_archive_contains_exact_elf(self):
         with tempfile.TemporaryDirectory() as tmp:
             archive, elf = Path(tmp) / "archive.gz", Path(tmp) / "init"

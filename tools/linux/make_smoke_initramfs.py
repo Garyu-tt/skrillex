@@ -67,7 +67,9 @@ def main():
             continue
         if destination.exists() and not destination.is_file():
             parser.error(f"not a regular output file: {destination}")
-        if not destination.resolve().parent.is_dir():
+        # resolve() can erase an absent or non-directory component followed
+        # by "..". Validate the path actually passed to write_bytes as well.
+        if not destination.parent.is_dir() or not destination.resolve().parent.is_dir():
             parser.error(f"output parent is not a directory: {destination}")
     init = make_init()
     args.output.write_bytes(make_initramfs(init))
