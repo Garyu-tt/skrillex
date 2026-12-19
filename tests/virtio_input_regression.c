@@ -1053,7 +1053,55 @@ static void input_full_ring_at_rollover(unsigned retry) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 8 + 2 * retry);
 }
 
+/* A full offered RX ring can wait with no host events. Refill the FIFO
+ * incrementally across rollover without consuming unfilled descriptors. */
+static void full_rx_ring_waits_for_host_events(void) {
+    Fixture f; init(&f); start(&f);
+    const uint16_t initial = UINT16_MAX - 1;
+    f.transport.queues[0].queue.completed = initial;
+    write_value(&f, RAM_BASE + RX_USED + 2, 2, initial);
+    write_value(&f, RAM_BASE + RX_AVAIL + 2, 2, initial);
+    for (unsigned i = 0; i < 8; ++i) {
+        descriptor(&f, 0, 7 - i, RAM_BASE + DATA0 + 16 * i, 8, 2, 0);
+        offer(&f, 0, (uint16_t)(initial + i + 1), (uint16_t)(7 - i));
+    }
+    uint8_t before[sizeof f.ram];
+    memcpy(before, f.ram, sizeof before);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(used(&f, 0) == initial && !reg(&f, 0x060));
+    assert(!memcmp(before, f.ram, sizeof before));
+    for (unsigned batch = 0; batch < 4; ++batch) {
+        const SkrVirtioInputEvent report[] = {{1, 30, (int32_t)batch + 1}, {0, 0, 0}};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        assert(used(&f, 0) == (uint16_t)(initial + 2 * (batch + 1)));
+        assert(f.input.events_delivered == 2 * (batch + 1) && !f.input.pending_count);
+        assert(reg(&f, 0x060) == 1);
+        set(&f, 0x064, 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && !reg(&f, 0x060));
+        for (unsigned i = 0; i < 8; ++i) {
+            if (i < 2 * (batch + 1)) {
+                const unsigned slot = (initial + i) & 7;
+                assert(read_value(&f, RAM_BASE + RX_USED + 4 + 8 * slot, 4) == 7 - i);
+                assert(read_value(&f, RAM_BASE + RX_USED + 8 + 8 * slot, 4) == 8);
+                expect_event(f.ram + DATA0 + 16 * i, i % 2 ? 0 : 1,
+                             i % 2 ? 0 : 30, i % 2 ? 0 : (int32_t)(i / 2 + 1));
+            } else {
+                const unsigned slot = (initial + i) & 7;
+                assert(!memcmp(f.ram + RX_USED + 4 + 8 * slot,
+                               before + RX_USED + 4 + 8 * slot, 8));
+                assert(!memcmp(f.ram + DATA0 + 16 * i,
+                               before + DATA0 + 16 * i, 8));
+            }
+            assert(!memcmp(f.ram + DATA0 + 16 * i + 8,
+                           before + DATA0 + 16 * i + 8, 8));
+        }
+    }
+    assert(!used(&f, 1) && !f.feedback_calls);
+}
+
 int main(void) {
+    full_rx_ring_waits_for_host_events();
     input_full_ring_at_rollover(0);
     input_full_ring_at_rollover(1);
     input_ring_overrun_at_rollover();
