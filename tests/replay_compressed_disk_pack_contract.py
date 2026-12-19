@@ -77,5 +77,36 @@ class PackContract(unittest.TestCase):
             self.assertEqual(receipt["sha256"], hashlib.sha256(out.read_bytes()).hexdigest())
 
 
+    def test_source_replacement_after_output_sync_is_not_certified(self):
+        for replacement in ("file", "symlink", "in_place"):
+            with self.subTest(replacement=replacement), tempfile.TemporaryDirectory() as directory:
+                raw = Path(directory) / "original.raw"
+                out = Path(directory) / "packed.skrz"
+                displaced = Path(directory) / "displaced.raw"
+                other = Path(directory) / "other"
+                raw.write_bytes(b"A" * 512)
+                other.write_bytes(b"B" * 512)
+                real_sync = packer.os.fsync
+
+                def replace_after_sync(fd):
+                    real_sync(fd)
+                    if replacement == "in_place":
+                        raw.write_bytes(b"B" * 512)
+                        return
+                    raw.rename(displaced)
+                    if replacement == "file":
+                        raw.write_bytes(other.read_bytes())
+                    else:
+                        raw.symlink_to(other)
+
+                with patch.object(packer.os, "fsync", side_effect=replace_after_sync):
+                    with self.assertRaisesRegex(ValueError, "original identity"):
+                        packer.pack(raw, out)
+                self.assertFalse(Path(str(out) + ".json").exists())
+                self.assertEqual(other.read_bytes(), b"B" * 512)
+                if replacement != "in_place":
+                    self.assertEqual(displaced.read_bytes(), b"A" * 512)
+
+
 if __name__ == "__main__":
     unittest.main()
