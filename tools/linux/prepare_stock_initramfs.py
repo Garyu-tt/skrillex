@@ -156,14 +156,24 @@ def expand_bytes(data, max_output_bytes=DEFAULT_BYTES):
         cursor = pos
         limit = max_output_bytes - len(output)
         try:
-            while cursor < len(data) and not decoder.eof:
-                end = min(cursor + 64 * 1024, len(data))
-                decoded.extend(decoder.decompress(memoryview(data)[cursor:end],
-                                                  limit - len(decoded) + 1))
-                cursor = end
+            tail = b""
+            while not decoder.eof:
+                if tail:
+                    block = tail
+                elif cursor < len(data):
+                    end = min(cursor + 64 * 1024, len(data))
+                    block = memoryview(data)[cursor:end]
+                    cursor = end
+                else:
+                    block = b""
+                # Bound each temporary decompressed allocation even for a highly
+                # compressible member. Drain unconsumed input before advancing.
+                chunk = decoder.decompress(block, min(64 * 1024, limit - len(decoded) + 1))
+                decoded.extend(chunk)
                 if len(decoded) > limit:
                     raise FormatError("expanded initramfs exceeds output limit")
-                if decoder.unconsumed_tail:
+                tail = decoder.unconsumed_tail
+                if not decoder.eof and not chunk and (not block or len(tail) == len(block)):
                     raise FormatError("truncated gzip stream or output limit reached")
         except zlib.error as exc:
             raise FormatError("gzip header/stream/CRC/size validation failed: " + str(exc)) from exc

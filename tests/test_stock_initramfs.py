@@ -96,6 +96,34 @@ class ExpansionTests(unittest.TestCase):
         with self.assertRaises(TOOL.FormatError):
             TOOL.expand_bytes(source, len(expected) - 1)
 
+    def test_gzip_decoder_output_is_bounded_for_high_ratio_member(self):
+        raw = record("zeros", bytes(3 * 1024 * 1024)) + TRAILER
+        source = packed(raw) + packed(self.early)
+        expected = raw + self.early
+        original = TOOL.zlib.decompressobj
+        output_sizes = []
+
+        class ObservedDecoder:
+            def __init__(self, *args):
+                self.inner = original(*args)
+
+            def decompress(self, data, max_length):
+                result = self.inner.decompress(data, max_length)
+                output_sizes.append(len(result))
+                return result
+
+            def __getattr__(self, name):
+                return getattr(self.inner, name)
+
+        with patch.object(TOOL.zlib, "decompressobj", ObservedDecoder):
+            result, receipt = TOOL.expand_bytes(source, len(expected))
+        self.assertEqual(result, expected)
+        self.assertEqual(receipt["gzip_members"], 2)
+        self.assertEqual(sum(output_sizes), len(expected))
+        self.assertLessEqual(max(output_sizes), 64 * 1024)
+        with self.assertRaises(TOOL.FormatError):
+            TOOL.expand_bytes(source, len(expected) - 1)
+
     def test_padding_is_added_only_between_archive_spans(self):
         source = b"\0" + packed(self.main) + b"\0" * 3 + packed(self.early)
         expected = b"\0" * 4 + self.main + b"\0" * 4 + self.early
