@@ -465,6 +465,29 @@ class ExpansionTests(unittest.TestCase):
             self.assertTrue(grew)
             self.assertLessEqual(sum(observed), len(original) + 1)
 
+    def test_receipt_corrupted_during_sync_refuses_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "failed"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            real_sync = os.fsync
+            calls = []
+            def corrupt_receipt(fd):
+                real_sync(fd)
+                calls.append(fd)
+                if len(calls) == 2:
+                    with (out / ".manifest.pending").open("r+b") as receipt:
+                        receipt.write(b"X")
+            with patch.object(TOOL.os, "fsync", side_effect=corrupt_receipt):
+                with self.assertRaisesRegex(OSError, "saved output differs"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertFalse((out / "manifest.json").exists())
+            self.assertFalse((out / ".manifest.pending").exists())
+            self.assertEqual(source.read_bytes(), original)
+            result = TOOL.prepare(source, base / "retry", pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(json.loads((base / "retry" / "manifest.json").read_text()), result)
+
     def test_receipt_rename_failure_cleans_pending_and_preserves_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp); source = base / "stock.img"; out = base / "failed"

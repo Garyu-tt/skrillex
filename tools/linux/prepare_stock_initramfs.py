@@ -309,15 +309,18 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
         # A reader must never see a completion receipt before its write and
         # sync succeed. Publish atomically inside the fresh private directory.
         try:
-            with pending.open("x", encoding="utf-8", newline="\n") as stream:
-                json.dump(report, stream, indent=2)
-                stream.write("\n")
+            receipt_bytes = (json.dumps(report, indent=2) + "\n").encode("utf-8")
+            with pending.open("xb") as stream:
+                stream.write(receipt_bytes)
                 stream.flush()
                 os.fsync(stream.fileno())
             # The payload and receipt writes may take time. Recheck the open
             # file and its pathname immediately before publishing completion.
             verify_saved_output(saved, stored_hash, len(expanded), stored_identity)
             verify_source_identity(source, fd, identity(after))
+            # The completion receipt itself must match the serialized
+            # validated report, not just have been flushed successfully.
+            verify_saved_output(pending, sha256(receipt_bytes), len(receipt_bytes))
             os.replace(pending, destination / "manifest.json")
         finally:
             pending.unlink(missing_ok=True)
