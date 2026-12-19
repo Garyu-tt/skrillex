@@ -1163,7 +1163,60 @@ static void check_wrapped_zero_length_order(void) {
     }
 }
 
+/* A late DMA mapping fault must not consume the pending head across rollover. */
+static void check_wrapped_dma_fault_repair(void) {
+    const uint64_t faults[] = {DEVICE_ADDRESS, INPUT_ADDRESS,
+                              OUTPUT_ADDRESS + 15, UINT64_MAX};
+    for (size_t i = 0; i < sizeof faults / sizeof faults[0]; ++i) {
+        Fixture f;
+        setup(&f);
+        memcpy(f.input + 2, "bus", 3);
+        f.queue.completed = UINT16_MAX;
+        put(f.used + 2, 2, UINT16_MAX);
+        put(f.available + 2, 2, UINT16_MAX);
+        descriptor(&f, 0, UINT64_MAX, 0, 0, 0);
+        descriptor(&f, 1, INPUT_ADDRESS + 2, 3, NEXT, 2);
+        descriptor(&f, 2, OUTPUT_ADDRESS + 1, 1, WRITE | NEXT, 3);
+        descriptor(&f, 3, faults[i], 2, WRITE, 0);
+        offer(&f, 0);
+        offer(&f, 1);
+        unsigned calls = 0;
+        int irq = 0;
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && irq && f.queue.completed == 0);
+        uint8_t used[sizeof f.used], output[sizeof f.output];
+        memcpy(used, f.used, sizeof used);
+        memcpy(output, f.output, sizeof output);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 0};
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+            assert(!state.calls && !irq && f.queue.completed == 0);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+            assert(!f.mmio_calls);
+        }
+        descriptor(&f, 3, OUTPUT_ADDRESS + 6, 2, WRITE, 0);
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        put(used + 2, 2, 1);
+        put(used + 4, 4, 1);
+        put(used + 8, 4, 3);
+        output[1] = 'b';
+        memcpy(output + 6, "us", 2);
+        assert(state.calls == 1 && irq && f.queue.completed == 1);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 1 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_wrapped_dma_fault_repair();
     check_wrapped_zero_length_order();
     check_wrapped_descriptor_flags_repair();
     check_wrapped_invalid_head_repair();
