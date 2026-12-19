@@ -20,9 +20,9 @@ SPEC.loader.exec_module(TOOL)
 
 
 def record(name, data=b"", *, ino=1, mode=stat.S_IFREG | 0o644,
-           links=1, crc=False, uid=123, gid=456, mtime=9876):
+           links=1, crc=False, uid=123, gid=456, mtime=9876, name_padding=0):
     # Independent newc fixture writer: fields in the documented on-wire order.
-    name = name.encode() + b"\0"
+    name = name.encode() + b"\0" * (1 + name_padding)
     values = (ino, mode, uid, gid, links, mtime, len(data), 8, 1, 0, 0,
               len(name), sum(data) & 0xFFFFFFFF if crc else 0)
     blob = (b"070702" if crc else b"070701") + b"".join(f"{v:08x}".encode() for v in values) + name
@@ -95,6 +95,31 @@ class ExpansionTests(unittest.TestCase):
             with self.subTest(prefix=bad[:16], size=len(bad)):
                 with self.assertRaises(TOOL.FormatError):
                     TOOL.expand_bytes(packed(bad))
+
+    def test_padded_names_and_unsigned_crc_preserved(self):
+        # namesize may include extra NUL bytes; the archive must remain exact.
+        payload = bytes((0, 127, 128, 255, 255))
+        for extra in (1, 2, 3, 7):
+            with self.subTest(extra=extra):
+                entry = record("f", payload, crc=True, name_padding=extra)
+                raw = entry + TRAILER
+                for source in (raw, packed(raw)):
+                    actual, receipt = TOOL.expand_bytes(source, len(raw))
+                    self.assertEqual(actual, raw)
+                    self.assertEqual(receipt["cpio_archives"][0]["sha256"],
+                                     hashlib.sha256(raw).hexdigest())
+                    self.assertEqual(receipt["cpio_archives"][0]["entries_including_trailer"], 2)
+                    with self.assertRaises(TOOL.FormatError):
+                        TOOL.expand_bytes(source, len(raw) - 1)
+                damaged = bytearray(raw)
+                damaged[112] = 0x41  # Nonzero byte after the first name terminator.
+                for source in (bytes(damaged), packed(bytes(damaged))):
+                    with self.assertRaises(TOOL.FormatError):
+                        TOOL.expand_bytes(source)
+                damaged_crc = bytearray(raw)
+                damaged_crc[109] = ord("0") if damaged_crc[109] != ord("0") else ord("1")
+                with self.assertRaises(TOOL.FormatError):
+                    TOOL.expand_bytes(packed(bytes(damaged_crc)))
 
     def test_exact_cap_and_decompression_bomb_bound(self):
         source = packed(self.main)
