@@ -321,7 +321,7 @@ static SkrVirtioSplitDisposition maximum_chain_request(
     return SKR_VIRTIO_SPLIT_COMPLETE;
 }
 
-static void check_maximum_direct_chain(void) {
+static void check_maximum_direct_chain(uint16_t initial) {
     enum { N = SKR_VIRTIO_SPLIT_MAX_SIZE };
     SkrMachine machine = {0};
     SkrVirtioSplit queue;
@@ -340,22 +340,36 @@ static void check_maximum_direct_chain(void) {
         put(d + 12, 2, NEXT);
         put(d + 14, 2, (i + 1) % N);
     }
-    put(avail + 2, 2, 1);
+    queue.completed = initial;
+    const uint16_t next = (uint16_t)(initial + 1u);
+    const unsigned slot = initial & (N - 1u);
+    put(used + 2, 2, initial);
+    put(avail + 2, 2, next);
+    uint8_t before[sizeof used];
+    memcpy(before, used, sizeof before);
     unsigned calls = 0;
     int irq = 1;
     assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
            SKR_VIRTIO_SPLIT_MALFORMED);
-    assert(!calls && !irq && !queue.completed && get(used, 4) == 0 &&
-           used[4] == 0x7d && output == 0x5a);
+    assert(!calls && !irq && queue.completed == initial &&
+           !memcmp(before, used, sizeof before) && output == 0x5a);
+    put(desc + (N - 1) * 16 + 14, 2, N);
+    irq = 1;
+    assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && queue.completed == initial &&
+           !memcmp(before, used, sizeof before) && output == 0x5a);
     uint8_t *last = desc + (N - 1) * 16;
     put(last, 8, OUTPUT_ADDRESS);
     put(last + 8, 4, 1);
     put(last + 12, 2, WRITE);
     assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
            SKR_VIRTIO_SPLIT_OK);
-    assert(calls == 1 && irq && queue.completed == 1 && get(used + 2, 2) == 1 &&
-           get(used + 4, 4) == 0 && get(used + 8, 4) == 1 &&
-           used[12] == 0x7d && output == 0xa5);
+    put(before + 2, 2, next);
+    put(before + 4 + slot * 8, 4, 0);
+    put(before + 8 + slot * 8, 4, 1);
+    assert(calls == 1 && irq && queue.completed == next &&
+           !memcmp(before, used, sizeof before) && output == 0xa5);
     assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
            SKR_VIRTIO_SPLIT_EMPTY);
     assert(calls == 1 && !irq);
@@ -1058,7 +1072,8 @@ int main(void) {
     check_late_alias_after_write();
     check_late_segment_fault_after_write();
     check_wrapped_batch_fault_repair();
-    check_maximum_direct_chain();
+    check_maximum_direct_chain(0);
+    check_maximum_direct_chain(UINT16_MAX);
     check_normal_and_backpressure();
     check_layout();
     check_malformed_chain();
