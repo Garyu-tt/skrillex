@@ -11,7 +11,7 @@
 
 typedef struct Endpoint {
     uint32_t events;
-    unsigned completed[2], resets;
+    unsigned completed[2], resets, config_reads, config_writes;
     int blocked;
 } Endpoint;
 
@@ -34,7 +34,8 @@ static void set_irq(void *context, unsigned level) {
 }
 
 static int config_read(void *context, uint64_t offset, uint8_t *bytes, size_t width) {
-    const Endpoint *e = context;
+    Endpoint *e = context;
+    ++e->config_reads;
     uint8_t config[8] = {0};
     for (unsigned index = 0; index < 4; ++index) config[index] = (uint8_t)(e->events >> (8u * index));
     if (offset >= sizeof config || width > sizeof config - offset) return 0;
@@ -44,6 +45,7 @@ static int config_read(void *context, uint64_t offset, uint8_t *bytes, size_t wi
 
 static int config_write(void *context, uint64_t offset, const uint8_t *bytes, size_t width) {
     Endpoint *e = context;
+    ++e->config_writes;
     if (offset != 4 || width != 4) return 0;
     uint32_t value = (uint32_t)bytes[0] | (uint32_t)bytes[1] << 8 |
                      (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
@@ -195,7 +197,43 @@ static void check_peer_ring_aliases(void) {
     assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
 }
 
+/* An odd-sized configuration window must not dispatch aligned accesses
+ * that straddle its end, or misaligned accesses within it. */
+static void check_config_access_boundaries(void) {
+    Fixture f; prepare(&f);
+    SkrVirtioMmioEndpoint e = endpoint(&f);
+    e.config_bytes = 7;
+    assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_OK);
+    skr_virtio_mmio_connect_irq(&f.transport, set_irq, &f);
+    negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    publish(&f, 0, RAM + 0x800);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x060) == 2 && reg(&f, 0x0fc) == 1);
+    assert(read_value(&f, MMIO + 0x106, 1) == 0 && f.endpoint.config_reads == 1);
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    unsigned edges = f.irq_count;
+    const unsigned cases[][2] = {{0x104, 4}, {0x106, 2}, {0x107, 1},
+                                  {0x101, 2}, {0x102, 4}};
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        uint64_t value = UINT64_C(0x123456789abcdef0);
+        assert(skr_machine_read_le(&f.machine, MMIO + cases[i][0],
+                                  cases[i][1], &value) == SKR_MACHINE_DEVICE_FAULT);
+        assert(value == UINT64_C(0x123456789abcdef0));
+        assert(skr_machine_write_le(&f.machine, MMIO + cases[i][0],
+                                   cases[i][1], 1) == SKR_MACHINE_DEVICE_FAULT);
+        assert(f.endpoint.config_reads == 1 && !f.endpoint.config_writes);
+        assert(f.endpoint.events == 3 && !f.endpoint.completed[0] && !f.endpoint.completed[1]);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(reg(&f, 0x060) == 2 && reg(&f, 0x0fc) == 1 && f.irq_count == edges);
+    }
+    assert(read_value(&f, MMIO + 0x100, 4) == 3 && f.endpoint.config_reads == 2);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1 && f.endpoint.completed[0] == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && !f.endpoint.completed[1]);
+    assert(reg(&f, 0x060) == 3 && f.irq_count == edges);
+}
+
 int main(void) {
+    check_config_access_boundaries();
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
     check_peer_ring_aliases();
