@@ -96,6 +96,23 @@ class ExpansionTests(unittest.TestCase):
                 with self.assertRaises(TOOL.FormatError):
                     TOOL.expand_bytes(packed(bad))
 
+    def test_cpio_filename_extent_boundary_in_raw_and_gzip_members(self):
+        # The on-wire namesize counts the NUL, not just the path bytes.
+        valid = record("a" * 4095, b"payload", crc=True) + TRAILER
+        invalid = record("a" * 4096, b"payload", crc=True) + TRAILER
+        for encode in (lambda data: data, packed):
+            with self.subTest(encoded=encode is packed):
+                original = self.early + encode(valid)
+                expected = self.early + valid
+                expanded, receipt = TOOL.expand_bytes(original, len(expected))
+                self.assertEqual(expanded, expected)
+                self.assertEqual(receipt["cpio_archives"][1]["sha256"],
+                                 hashlib.sha256(valid).hexdigest())
+                with self.assertRaises(TOOL.FormatError):
+                    TOOL.expand_bytes(original, len(expected) - 1)
+                with self.assertRaisesRegex(TOOL.FormatError, "filename extent"):
+                    TOOL.expand_bytes(self.early + encode(invalid))
+
     def test_exact_cap_and_decompression_bomb_bound(self):
         source = packed(self.main)
         self.assertEqual(TOOL.expand_bytes(source, len(self.main))[0], self.main)
