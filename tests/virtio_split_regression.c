@@ -574,7 +574,57 @@ static void check_read_alias_and_empty_boundary(void) {
     assert(calls == 1 && !irq && !fixture.mmio_calls);
 }
 
+/* A zero-length writable segment has no backing, even at an MMIO or
+ * queue-metadata address. It contributes no used-length capacity. */
+static SkrVirtioSplitDisposition empty_writable_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    HandlerState *state = context;
+    ++state->calls;
+    assert(count == 1 && segments[0].device_writable && !segments[0].length &&
+           !segments[0].readable && !segments[0].writable);
+    *used_length = state->reported;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_empty_writable_capacity(void) {
+    const uint64_t addresses[] = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS,
+                                  DEVICE_ADDRESS, UINT64_MAX};
+    for (size_t i = 0; i < sizeof addresses / sizeof addresses[0]; ++i) {
+        for (unsigned suppress = 0; suppress <= 1; ++suppress) {
+            Fixture fixture;
+            setup(&fixture);
+            put(fixture.available, 2, suppress);
+            descriptor(&fixture, 0, addresses[i], 0, WRITE, 0);
+            offer(&fixture, 0);
+            uint8_t before[sizeof fixture.used], output[sizeof fixture.output];
+            memcpy(before, fixture.used, sizeof before);
+            memcpy(output, fixture.output, sizeof output);
+            HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 1};
+            int irq = 1;
+            assert(skr_virtio_split_service(&fixture.queue, empty_writable_request,
+                                          &state, &irq) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+            assert(state.calls == 1 && !irq && !fixture.queue.completed && !fixture.mmio_calls);
+            assert(!memcmp(before, fixture.used, sizeof before));
+            assert(!memcmp(output, fixture.output, sizeof output));
+            state.reported = 0;
+            assert(skr_virtio_split_service(&fixture.queue, empty_writable_request,
+                                          &state, &irq) == SKR_VIRTIO_SPLIT_OK);
+            put(before + 2, 2, 1);
+            put(before + 4, 4, 0);
+            put(before + 8, 4, 0);
+            assert(!memcmp(before, fixture.used, sizeof before));
+            assert(!memcmp(output, fixture.output, sizeof output));
+            assert(state.calls == 2 && irq == !suppress && fixture.queue.completed == 1);
+            assert(skr_virtio_split_service(&fixture.queue, empty_writable_request,
+                                          &state, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+            assert(state.calls == 2 && !irq && !fixture.mmio_calls);
+        }
+    }
+}
+
 int main(void) {
+    check_empty_writable_capacity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
     check_late_segment_fault_after_write();
