@@ -126,5 +126,10 @@ def unique_object(pairs):
     return result
 
 
+def reject_constant(value):
+    raise ValueError(f"invalid catalog JSON constant: {value}")
+
+
 if __name__ == "__main__":
-    verify(json.loads(Path(sys.argv[1]).read_bytes(), object_pairs_hook=unique_object)["forms"])
+    verify(json.loads(Path(sys.argv[1]).read_bytes(), object_pairs_hook=unique_object,
+                      parse_constant=reject_constant)["forms"])

@@ -34,3 +34,21 @@ class MoffsJsonCliTests(unittest.TestCase):
             catalog.write_text(clean, encoding="utf-8")
             result = subprocess.run(command, capture_output=True, text=True, check=True)
             self.assertIn("40 assembler comparisons across 4 MOV moffs forms", result.stdout)
+
+    def test_nonstandard_json_constants_rejected_even_in_unused_metadata(self):
+        clean = json.dumps({"forms": forms()}, separators=(",", ":"))
+        with tempfile.TemporaryDirectory() as temp:
+            catalog = Path(temp) / "catalog.json"
+            command = [sys.executable, str(Path(__file__).with_name("check_moffs_bytes.py")), str(catalog)]
+            for value in ("NaN", "Infinity", "-Infinity"):
+                for data in ('{"extra":' + value + ',' + clean[1:],
+                             clean.replace('"id":', '"extra":' + value + ',"id":', 1)):
+                    with self.subTest(value=value, data=data[:80]):
+                        catalog.write_text(data, encoding="utf-8")
+                        result = subprocess.run(command, capture_output=True, text=True, timeout=30)
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertIn("invalid catalog JSON constant", result.stderr)
+                        self.assertNotIn("assembler comparisons", result.stdout)
+            catalog.write_text('{"extra":"NaN",' + clean[1:], encoding="utf-8")
+            result = subprocess.run(command, capture_output=True, text=True, check=True, timeout=30)
+            self.assertIn("40 assembler comparisons", result.stdout)
