@@ -516,5 +516,40 @@ class ExpansionTests(unittest.TestCase):
             self.assertEqual((retry / "initrd.expanded.cpio").read_bytes(), self.main)
 
 
+
+    def test_source_reread_stops_after_pinned_size_plus_one(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "failed"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            real_seek, real_read = TOOL.os.lseek, TOOL.os.read
+            rereading = False
+            observed = []
+            def grow_at_rewind(fd, offset, whence):
+                nonlocal rereading
+                result = real_seek(fd, offset, whence)
+                if not rereading and offset == 0 and whence == os.SEEK_SET:
+                    rereading = True
+                    with source.open("ab") as writer:
+                        writer.write(b"x" * (2 * 1024 * 1024))
+                return result
+            def counted_read(fd, size):
+                result = real_read(fd, size)
+                if rereading:
+                    observed.append(len(result))
+                return result
+            with patch.object(TOOL.os, "lseek", side_effect=grow_at_rewind), \
+                    patch.object(TOOL.os, "read", side_effect=counted_read):
+                with self.assertRaises(TOOL.FormatError):
+                    TOOL.prepare(source, out, pin, TOOL.DEFAULT_BYTES, TOOL.DEFAULT_BYTES)
+            self.assertTrue(rereading)
+            self.assertEqual(sum(observed), len(original) + 1)
+            self.assertFalse(out.exists())
+            source.write_bytes(original)
+            receipt = TOOL.prepare(source, out, pin, TOOL.DEFAULT_BYTES, TOOL.DEFAULT_BYTES)
+            self.assertEqual(json.loads((out / "manifest.json").read_text()), receipt)
+            self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

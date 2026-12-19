@@ -280,12 +280,17 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
         expanded, report = expand_bytes(data, max_output_bytes)
         os.lseek(fd, 0, os.SEEK_SET)
         after_digest = hashlib.sha256()
-        reread = 0
-        while chunk := os.read(fd, 1024 * 1024):
-            reread += len(chunk)
-            if reread > max_input_bytes:
-                raise FormatError("input grew during verification")
+        # The first hash pins the exact input bytes, not the configured
+        # maximum. Probe at most one byte past that size on the second pass.
+        remaining = len(data)
+        while remaining:
+            chunk = os.read(fd, min(1024 * 1024, remaining))
+            if not chunk:
+                raise FormatError("input identity/content changed during preparation")
+            remaining -= len(chunk)
             after_digest.update(chunk)
+        if os.read(fd, 1):
+            raise FormatError("input grew during verification")
         after = os.fstat(fd)
         if identity(before) != identity(after) or after_digest.hexdigest() != expected_sha256:
             raise FormatError("input identity/content changed during preparation")
