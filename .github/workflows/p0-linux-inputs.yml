@@ -12,6 +12,8 @@ on:
       - 'tests/test_ram_host_initramfs.py'
       - 'tests/test_ram_host_console_initramfs.py'
       - 'tests/test_stock_initramfs.py'
+      - 'tests/test_stock_initramfs_evidence.py'
+      - 'docs/evidence/p1-host-initramfs-expansion-20261218/**'
   push:
     branches: [main]
     paths:
@@ -24,6 +26,8 @@ on:
       - 'tests/test_ram_host_initramfs.py'
       - 'tests/test_ram_host_console_initramfs.py'
       - 'tests/test_stock_initramfs.py'
+      - 'tests/test_stock_initramfs_evidence.py'
+      - 'docs/evidence/p1-host-initramfs-expansion-20261218/**'
   workflow_dispatch:
 
 permissions:
@@ -39,3 +43,9 @@ jobs:
           persist-credentials: false
       - name: Check deterministic archives and malformed-input refusal
         run: python3 -B -m unittest discover -s tests -p 'test_*_initramfs.py' -v
+      - name: Verify sealed stock-initramfs evidence and regression controls
+        run: |
+          python3 -B docs/evidence/p1-host-initramfs-expansion-20261218/verify_saved_evidence.py
+          python3 -B -O docs/evidence/p1-host-initramfs-expansion-20261218/verify_saved_evidence.py
+          python3 -B -m unittest discover -s tests -p 'test_stock_initramfs_evidence.py' -v
+          python3 -B -m unittest discover -s docs/evidence/p1-host-initramfs-expansion-20261218 -p 'test_*.py' -v
