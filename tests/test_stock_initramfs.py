@@ -197,6 +197,41 @@ class ExpansionTests(unittest.TestCase):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
 
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"),
+                         "requires POSIX FIFO support")
+    def test_replaced_saved_payload_fifo_is_refused_without_waiting(self):
+        import signal
+        for replace_at in (1, 2):
+            with self.subTest(replace_at=replace_at), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp); source = base / "stock.img"; out = base / "prepared"
+                original = packed(self.main)
+                source.write_bytes(original)
+                pin = hashlib.sha256(original).hexdigest()
+                real_sync = os.fsync
+                calls = 0
+                def swap_payload(fd):
+                    nonlocal calls
+                    real_sync(fd)
+                    calls += 1
+                    if calls == replace_at:
+                        saved = out / "initrd.expanded.cpio"
+                        saved.rename(out / "previous.cpio")
+                        os.mkfifo(saved)
+                def timed_out(signum, frame):
+                    raise TimeoutError("blocked opening replaced FIFO")
+                handler = signal.signal(signal.SIGALRM, timed_out)
+                try:
+                    signal.alarm(2)
+                    with patch.object(TOOL.os, "fsync", side_effect=swap_payload):
+                        with self.assertRaisesRegex(OSError, "saved output"):
+                            TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                finally:
+                    signal.alarm(0)
+                    signal.signal(signal.SIGALRM, handler)
+                self.assertFalse((out / "manifest.json").exists())
+                self.assertFalse((out / ".manifest.pending").exists())
+                self.assertEqual(source.read_bytes(), original)
+
     @unittest.skipUnless(hasattr(os, "O_NONBLOCK"), "Preparation requires POSIX")
     def test_failed_receipt_sync_does_not_publish_final_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
