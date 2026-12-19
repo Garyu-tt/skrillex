@@ -1253,7 +1253,65 @@ static void check_reserved_avail_flags_at_wrap(void) {
     }
 }
 
+/* Device retry or impossible used length at rollover cannot consume
+ * the pending head or overwrite an already committed used element. */
+static SkrVirtioSplitDisposition zero_capacity_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    HandlerState *state = context;
+    ++state->calls;
+    assert(count == 1 && !segments[0].length);
+    *used_length = state->reported;
+    return state->disposition;
+}
+
+static void check_zero_capacity_retry_at_wrap(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f;
+        setup(&f);
+        f.queue.completed = UINT16_MAX - 1;
+        put(f.used + 2, 2, UINT16_MAX - 1);
+        put(f.available + 2, 2, UINT16_MAX - 1);
+        put(f.available, 2, suppress);
+        descriptor(&f, 0, UINT64_MAX, 0, 0, 0);
+        descriptor(&f, 1, UINT64_MAX, 0, WRITE, 0);
+        offer(&f, 0);
+        offer(&f, 1);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 0};
+        int irq = 1;
+        assert(skr_virtio_split_service(&f.queue, zero_capacity_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 1 && irq == !suppress);
+        uint8_t before[sizeof f.used];
+        memcpy(before, f.used, sizeof before);
+        state.disposition = SKR_VIRTIO_SPLIT_BLOCKED;
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, zero_capacity_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_RETRY);
+        assert(!irq && f.queue.completed == UINT16_MAX &&
+               !memcmp(before, f.used, sizeof before));
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+        state.reported = 1;
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, zero_capacity_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+        assert(!irq && f.queue.completed == UINT16_MAX &&
+               !memcmp(before, f.used, sizeof before));
+        state.reported = 0;
+        assert(skr_virtio_split_service(&f.queue, zero_capacity_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 4 && irq == !suppress && f.queue.completed == 0);
+        assert(get(f.used + 2, 2) == 0 && get(f.used + 4 + 3 * 8, 4) == 1);
+        assert(get(f.used + 8 + 3 * 8, 4) == 0);
+        assert(!memcmp(f.used + 4, before + 4, 3 * 8));
+        assert(skr_virtio_split_service(&f.queue, zero_capacity_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(!irq && state.calls == 4 && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_zero_capacity_retry_at_wrap();
     check_reserved_avail_flags_at_wrap();
     check_init_permission_atomicity();
     check_invalid_service_arguments();
