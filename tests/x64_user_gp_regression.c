@@ -157,6 +157,40 @@ static void verify_fetch_priority(uint8_t opcode, SkrX64RunMode mode) {
 }
 
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+static void verify_unmapped_kernel_stack(uint8_t opcode, SkrX64RunMode mode) {
+    Fixture f;
+    init_fixture(&f);
+    f.user[USER_CLI_OFFSET] = opcode;
+    install_gate(&f.machine, 13u, KERNEL_CODE_VA + PF_HANDLER_OFFSET);
+    const uint64_t leaf = leaf_address(KERNEL_STACK_VA);
+    const uint64_t mapping = read64(&f.machine, leaf);
+    write64(&f.machine, leaf, 0);
+    SkrX64SystemState s = user_state(1);
+    const SkrX64SystemState before = s;
+    uint8_t stack_before[PAGE_SIZE], user_before[PAGE_SIZE], gdt_before[PAGE_SIZE];
+    memcpy(stack_before, f.kernel_stack, sizeof stack_before);
+    memcpy(user_before, f.user_stack, sizeof user_before);
+    memcpy(gdt_before, f.gdt, sizeof gdt_before);
+    SkrX64RunResult r;
+    assert(run(&f, &s, 1, mode, &r) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(r.interrupt_vector == 13 && r.interrupt_status == SKR_X64_INTERRUPT_PAGE_FAULT);
+    assert(!r.instructions && !r.exception_entries && !r.interrupt_returns && !r.mmio_accesses);
+    assert(s.rip == before.rip && s.rflags == before.rflags && s.cr2 == before.cr2);
+    assert(s.cs == before.cs && s.ss == before.ss && !s.halted && !s.interrupt_shadow);
+    assert(!memcmp(s.registers, before.registers, sizeof s.registers));
+    assert(!memcmp(stack_before, f.kernel_stack, sizeof stack_before));
+    assert(!memcmp(user_before, f.user_stack, sizeof user_before));
+    assert(!memcmp(gdt_before, f.gdt, sizeof gdt_before));
+    assert(read64(&f.machine, leaf) == 0);
+    write64(&f.machine, leaf, mapping);
+    assert(run(&f, &s, 1, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(r.instructions == 1 && r.exception_entries == 1 && r.interrupt_vector == 13);
+    assert(s.rip == KERNEL_CODE_VA + PF_HANDLER_OFFSET + 4 && s.cr2 == PRESERVED_CR2);
+    assert(s.registers[4] == KERNEL_STACK_VA + PF_FRAME_OFFSET);
+    assert(read64(&f.machine, KERNEL_STACK_PA + PF_FRAME_OFFSET) == 0);
+    assert(read64(&f.machine, KERNEL_STACK_PA + PF_FRAME_OFFSET + 8) == before.rip);
+}
+
 static void verify_nested_msr_guard(uint8_t opcode, SkrX64RunMode mode) {
     Fixture f;
     init_fixture(&f);
@@ -189,6 +223,7 @@ static void verify_user_gp(SkrX64RunMode mode) {
         verify_fetch_priority(opcodes[i], mode);
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
         verify_nested_msr_guard(opcodes[i], mode);
+        verify_unmapped_kernel_stack(opcodes[i], mode);
 #endif
     }
 }
