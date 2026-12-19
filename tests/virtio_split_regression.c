@@ -574,7 +574,36 @@ static void check_read_alias_and_empty_boundary(void) {
     assert(calls == 1 && !irq && !fixture.mmio_calls);
 }
 
+/* Empty descriptors must not resolve their nominal address, regardless
+ * of access direction, even at the top of the GPA space. */
+static void check_zero_length_nominal_addresses(void) {
+    const uint64_t addresses[] = {UINT64_MAX, DEVICE_ADDRESS, DESC_ADDRESS,
+                                  USED_ADDRESS, UINT64_C(0)};
+    for (size_t i = 0; i < sizeof addresses / sizeof addresses[0]; ++i) {
+        for (unsigned write = 0; write < 2; ++write) {
+            Fixture fixture;
+            setup(&fixture);
+            unsigned calls = 0;
+            int irq = 0;
+            descriptor(&fixture, 0, addresses[i], 0, write ? WRITE : 0, 0);
+            offer(&fixture, 0);
+            uint8_t output_before[sizeof fixture.output];
+            memcpy(output_before, fixture.output, sizeof output_before);
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(calls == 1 && irq && fixture.queue.completed == 1);
+            assert(!fixture.mmio_calls && !memcmp(output_before, fixture.output, sizeof output_before));
+            assert(get(fixture.used + 2, 2) == 1 && get(fixture.used + 4, 4) == 0 &&
+                   get(fixture.used + 8, 4) == 0 && fixture.used[12] == 0x7d);
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_EMPTY);
+            assert(calls == 1 && !irq && !fixture.mmio_calls);
+        }
+    }
+}
+
 int main(void) {
+    check_zero_length_nominal_addresses();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
     check_late_segment_fault_after_write();
