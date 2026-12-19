@@ -95,7 +95,10 @@ def validate_support(
     catalog_source = _require_dict(catalog.get("source"), "catalog.source")
     support_source = _require_dict(support.get("catalog_source"), "support.catalog_source")
     for key in ("name", "revision"):
-        if support_source.get(key) != catalog_source.get(key):
+        identity = catalog_source.get(key)
+        if not isinstance(identity, str) or not identity.strip():
+            raise XedFormatError(f"catalog.source.{key} must be non-empty text")
+        if support_source.get(key) != identity:
             raise XedFormatError(f"support catalog_source.{key} does not match catalog")
     raw_forms = catalog.get("forms")
     if not isinstance(raw_forms, list):
