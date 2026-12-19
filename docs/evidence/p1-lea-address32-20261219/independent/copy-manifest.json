@@ -1,0 +1,37 @@
+{
+  "REVIEW.md": {
+    "bytes": 3943,
+    "sha256": "1cf267ed70cbf1b6ee343aa9c219a222ddb761394a950028109cb4c903884267"
+  },
+  "full-profile.json": {
+    "bytes": 2033,
+    "sha256": "553c625ff20b2bb9eccd25f3b33f8f1d99a602dabb2fbc930412c2910c516f5c"
+  },
+  "full-build.stdout": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "full-build.stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "full.stdout": {
+    "bytes": 153,
+    "sha256": "aef0c4111d9fd64199160522bee658023a1f0f77fa0ddf55e57f903483a3ab56"
+  },
+  "full.stderr": {
+    "bytes": 0,
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  "x64_lea_prefix_independent.c": {
+    "bytes": 8173,
+    "sha256": "bb786cafb9827d2f53fa69384c7d90829f21aea0a1ab8c908ff0272d96405904"
+  },
+  "reviewed_author_files": {
+    "source/x64_lift.c": "278cca6e7fb1b5fcb93db05ec47a5e272cf7300442301f97ddc930240b21cd81",
+    "tests/x64_lea_address_regression.c": "41249ccd313d2a41307dbc3b2c05cf116c5d9cdd0ec945d3a9babe153ad0e3bf",
+    "Makefile": "a7ea97c10e6a77fc3f01afc7314d2156aa43ee074b7771d12517b21bb894c7ea",
+    "tools/build/lea_address.mk": "3b1e94f56a36b630f5c9d7fc6ea079661da2f1edeaa2dc2f60a06e38b24d9f5d",
+    ".github/workflows/x64-cpu-integration.yml": "6c5a6b61b3e1a46a0863fd05ac305047d210266b4b949c9bea9e3520fb416eb5"
+  }
+}

@@ -1,0 +1,2 @@
+LEA system mode=0 width=16 addr32=0 status=invalid argument
+x64-lea-address: tests/x64_lea_address_regression.c:178: lea_check: Assertion `run_status == SKR_X64_RUN_BUDGET_EXHAUSTED && r.instructions == 1' failed.

@@ -2332,10 +2332,56 @@ opcode:
     return DECODE_SUPPORTED;
 }
 
+/* LEA consumes an address encoding but never accesses memory or adds a
+ * segment base. Keep its complete prefix handling scoped to this opcode. */
+static DecodeStatus decode_lea(const uint8_t *code, size_t size, uint64_t pc,
+                                DecodedInstruction *out) {
+    size_t position = 0;
+    unsigned rex = 0, operand16 = 0, address32 = 0, locked = 0;
+    const size_t bounded = size < X64_MAX_INSTRUCTION_BYTES ? size : X64_MAX_INSTRUCTION_BYTES;
+    while (position < bounded) {
+        const unsigned byte = code[position];
+        if ((byte & 0xf0u) == 0x40u) {
+            rex = byte;
+        } else {
+            switch (byte) {
+            case 0x66: operand16 = 1; break;
+            case 0x67: address32 = 1; break;
+            case 0xf0: locked = 1; break;
+            case 0x26: case 0x2e: case 0x36: case 0x3e: case 0x64: case 0x65:
+            case 0xf2: case 0xf3: break;
+            default: goto opcode;
+            }
+            /* A legacy prefix after REX makes that earlier REX ineffective. */
+            rex = 0;
+        }
+        ++position;
+    }
+opcode:
+    if (position + 2 > X64_MAX_INSTRUCTION_BYTES) return DECODE_UNSUPPORTED;
+    if (position == bounded) return DECODE_INCOMPLETE;
+    if (code[position++] != 0x8d) return DECODE_UNSUPPORTED;
+    if (position == bounded) return DECODE_INCOMPLETE;
+    const unsigned modrm = code[position++];
+    if (locked || (modrm >> 6) == 3u) return DECODE_UNSUPPORTED;
+    DecodedInstruction instruction = {.kind = X64_LEA,
+        .width = rex & 8u ? 64 : operand16 ? 16 : 32,
+        .destination = ((modrm >> 3) & 7u) | ((rex & 4u) << 1)};
+    if (!decode_memory_address(code, bounded, &position, modrm, rex, pc, 0,
+                               &instruction.memory_access))
+        return bounded == X64_MAX_INSTRUCTION_BYTES ? DECODE_UNSUPPORTED : DECODE_INCOMPLETE;
+    instruction.length = position;
+    instruction.memory_access.address32 = (uint8_t)address32;
+    *out = instruction;
+    return DECODE_SUPPORTED;
+}
+
 static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t pc,
                             int system_mode, DecodedInstruction *out) {
     const DecodeStatus status = decode_regular(code, size, pc, system_mode, out);
     if (status != DECODE_UNSUPPORTED || !system_mode) return status;
+    const DecodeStatus lea = decode_lea(code, size, pc, out);
+    if (lea != DECODE_UNSUPPORTED) return lea;
     return decode_compare_exchange_pair(code, size, pc, out);
 }
 
@@ -2405,12 +2451,12 @@ static UsirValue emit_effective_address(UsirProgram *program,
                                         const SkrX64MemoryAccess *access, unsigned width) {
     UsirValue sum = 0;
     if (access->base_register != SKR_X64_NO_ADDRESS_REGISTER) {
-        sum = read_register(program, width, access->base_register);
+        sum = read_move_register(program, width, access->base_register, 0);
         if (!sum) return 0;
     }
     if (access->index_register != SKR_X64_NO_ADDRESS_REGISTER) {
         UsirValue index = access->base_register == access->index_register
-                              ? sum : read_register(program, width, access->index_register);
+                              ? sum : read_move_register(program, width, access->index_register, 0);
         if (!index) return 0;
         for (unsigned shift = 0; shift < access->scale_shift; ++shift) {
             index = binary(program, USIR_OP_IADD, width, index, index);
@@ -3209,10 +3255,18 @@ static int lift_register_effect(UsirProgram *program,
                                                         instruction->source, 0));
     case X64_SETCC:
         return lift_setcc(program, instruction);
-    case X64_LEA:
-        return set_register(program, instruction->destination,
-                            emit_effective_address(program, &instruction->memory_access,
-                                                   instruction->width));
+    case X64_LEA: {
+        /* EA32 wraps before a 64-bit destination is zero-extended. A word
+         * destination needs only the low 16 bits of the sum and preserves
+         * every other destination bit. LEA never dereferences that sum. */
+        const unsigned width = instruction->memory_access.address32 && instruction->width == 64
+                                   ? 32 : instruction->width;
+        UsirValue address = emit_effective_address(program, &instruction->memory_access, width);
+        if (address && width != instruction->width)
+            address = usir_emit_value(program, USIR_OP_ZERO_EXTEND,
+                usir_type_integer(instruction->width), &address, 1, 0, 0);
+        return write_move_register(program, instruction->width, instruction->destination, 0, address);
+    }
     case X64_ALU_REGISTER:
     case X64_ALU_IMMEDIATE:
     case X64_NEGATE:

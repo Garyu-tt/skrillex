@@ -126,6 +126,8 @@ HOST_TESTS += x64-fx-controls x64-fx-controls-default
 AARCH64_TESTS += x64-fx-controls x64-fx-controls-default
 HOST_TESTS += x64-x87-memory x64-x87-memory-default x64-x87-memory-native-oracle
 AARCH64_TESTS += x64-x87-memory x64-x87-memory-default
+HOST_TESTS += x64-lea-address
+AARCH64_TESTS += x64-lea-address
 VIRTIO_NET = source/virtio_net.c $(VIRTIO_MMIO)
 REPLAY_NET = tools/linux/replay_net.c tools/linux/replay_net.h $(VIRTIO_NET)
 REPLAY_GPU = tools/linux/replay_gpu.c tools/linux/replay_gpu.h tools/virgl/egl_device.c \
@@ -1549,3 +1551,4 @@ include tools/build/privileged_gp.mk
 include tools/build/cache_density.mk
 include tools/build/divide_fault.mk
 include tools/build/user_io.mk
+include tools/build/lea_address.mk

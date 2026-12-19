@@ -1,0 +1,47 @@
+{
+  "schema": "lea67-independent-review-v1",
+  "source_files": {
+    "source/x64_lift.c": "278cca6e7fb1b5fcb93db05ec47a5e272cf7300442301f97ddc930240b21cd81",
+    "source/x64_lift_internal.h": "5c6073b6ef8500b91d651b882fa0b39648b446a6224d620c7f45523c61bcf289",
+    "source/usir.c": "f88857f897c7597916a6f78d934d034156271776d91768b367cd0180131cf307",
+    "include/skrillex/usir.h": "951836de1dc57ec33fd344d1aa1b53b228279ef897a61deca150d5d24b853ddd",
+    "include/skrillex/x64_lift.h": "c988007c403668eb50a2e08df9325e2b69e29c5b5b0e80010013b8067b3ceedb",
+    "tests/x64_lea_prefix_independent.c": "bb786cafb9827d2f53fa69384c7d90829f21aea0a1ab8c908ff0272d96405904"
+  },
+  "started_utc": "2026-12-19T12:27:07.500412+00:00",
+  "compile": {
+    "argv": [
+      "gcc",
+      "-O2",
+      "-std=c11",
+      "-Wall",
+      "-Wextra",
+      "-Werror",
+      "-UNDEBUG",
+      "-Iinclude",
+      "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+      "-DSKR_DIAGNOSTIC_X87_SOFTFLOAT",
+      "-DSKR_DIAGNOSTIC_SSE_SOFTFLOAT",
+      "-DSKR_DIAGNOSTIC_SSE_UNMASKED",
+      "-DSKR_DIAGNOSTIC_PROBE_AMD64_V1",
+      "tests/x64_lea_prefix_independent.c",
+      "source/x64_lift.c",
+      "source/usir.c",
+      "-o",
+      "docs/evidence/p1-lea-address32-20261219/independent-review/lea-prefix-full"
+    ],
+    "exit_status": 0
+  },
+  "execution_domain": "local Linux AMD64 native instruction oracle and Skrillex USIR reference; no AArch64 QEMU or physical Switch execution",
+  "run": {
+    "argv": [
+      "/workspace/scratch/643a1bdca0ea/skrillex-lea67-independent-review/docs/evidence/p1-lea-address32-20261219/independent-review/lea-prefix-full"
+    ],
+    "exit_status": 0,
+    "stdout": "{\"native_amd64_comparisons\":1204,\"truncated_encodings\":1882,\"invalid_forms\":4,\"application_scope\":\"preserved\",\"memory_operations\":0,\"flags\":\"preserved\"}\n",
+    "stderr": "",
+    "binary_sha256": "b5399166d6e291e4a7426ac8dc2360c143794f7a4017a014816b3d116a52ae8e"
+  },
+  "completed_utc": "2026-12-19T12:27:09.914924+00:00",
+  "source_files_unchanged": true
+}
