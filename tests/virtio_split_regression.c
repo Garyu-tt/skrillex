@@ -734,7 +734,53 @@ static void check_init_mapping_fault_atomicity(void) {
     }
 }
 
+/* Reject malformed layout parameters without consuming an offered request. */
+static void check_pending_invalid_layout(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int irq = 0;
+    descriptor(&fixture, 0, INPUT_ADDRESS, 0, 0, 0);
+    offer(&fixture, 0);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    offer(&fixture, 0);
+    uint8_t desc[sizeof fixture.descriptors], avail[sizeof fixture.available];
+    uint8_t used[sizeof fixture.used];
+    memcpy(desc, fixture.descriptors, sizeof desc);
+    memcpy(avail, fixture.available, sizeof avail);
+    memcpy(used, fixture.used, sizeof used);
+    const SkrVirtioSplitLayout invalid[] = {
+        {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, 0},
+        {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, 3},
+        {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, 512},
+        {DESC_ADDRESS + 1, AVAIL_ADDRESS, USED_ADDRESS, SIZE},
+        {DESC_ADDRESS, AVAIL_ADDRESS + 1, USED_ADDRESS, SIZE},
+        {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS + 2, SIZE}
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, invalid[i]) ==
+               SKR_VIRTIO_SPLIT_INVALID_LAYOUT);
+        assert(fixture.queue.machine == &fixture.machine &&
+               fixture.queue.layout.descriptors == DESC_ADDRESS &&
+               fixture.queue.layout.available == AVAIL_ADDRESS &&
+               fixture.queue.layout.used == USED_ADDRESS &&
+               fixture.queue.layout.size == SIZE && fixture.queue.completed == 1);
+        assert(!memcmp(desc, fixture.descriptors, sizeof desc));
+        assert(!memcmp(avail, fixture.available, sizeof avail));
+        assert(!memcmp(used, fixture.used, sizeof used));
+        assert(calls == 1 && !fixture.mmio_calls);
+    }
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && irq && fixture.queue.completed == 2);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_pending_invalid_layout();
     check_init_mapping_fault_atomicity();
     check_init_adjacent_spans();
     check_init_alias_atomicity();
