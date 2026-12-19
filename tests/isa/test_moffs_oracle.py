@@ -369,3 +369,42 @@ class MoffsOracleTests(unittest.TestCase):
                     self.assertEqual(len(directories), 1)
                     self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_symlink_output_is_not_fresh_regular_artifact(self):
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        for fail_at in (1, 2):
+            with self.subTest(fail_at=fail_at), tempfile.TemporaryDirectory() as outside:
+                target = Path(outside) / "existing"
+                # The first raw comparison is A0 with a 16-bit address.
+                original = bytes.fromhex("a037a1")
+                target.write_bytes(original)
+                probe = Path(outside) / "probe"
+                try:
+                    probe.symlink_to(target)
+                except (OSError, NotImplementedError):
+                    self.skipTest("symlink creation is unavailable")
+                probe.unlink()
+                commands, directories = [], set()
+
+                def run(args, **kwargs):
+                    commands.append(args[0])
+                    output = Path(args[-2] if args[0] == "as" else args[-1])
+                    directories.add(output.parent)
+                    if len(commands) == fail_at:
+                        output.symlink_to(target)
+                    elif len(commands) == 1:
+                        output.write_bytes(b"object")
+                    else:
+                        raise AssertionError("must stop before further tool calls")
+                    return subprocess.CompletedProcess(args, 0)
+
+                tool = "as" if fail_at == 1 else "objcopy"
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaisesRegex(ValueError, f"{tool} produced no fresh output"):
+                        verify(forms())
+                self.assertEqual(commands, ["as", "objcopy"][:fail_at])
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+                self.assertEqual(target.read_bytes(), original)
