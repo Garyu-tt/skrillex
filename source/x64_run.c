@@ -92,6 +92,13 @@
 #endif
 #endif
 
+#if defined(SKR_X64_FIXED_CACHE_DENSE) && \
+    (!defined(SKR_X64_NATIVE_FIXED_CACHE) || \
+     !defined(SKR_X64_FIXED_CACHE_2WAY) || \
+     !defined(SKR_NATIVE_CODE_BARE_METAL_TEST))
+#error dense fixed cache requires the hosted-test fixed two-way profile
+#endif
+
 enum {
     X64_DECODE_WINDOW = SKR_X64_MAX_BLOCK_INSTRUCTIONS * 15,
     X64_CACHE_ENTRIES = SKR_X64_CACHE_ENTRIES,
@@ -115,15 +122,24 @@ _Static_assert((size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES) >= X64_CODE_CAPACITY,
 #endif
 #include "x64_native_fixed_cache.h"
 #include "native_code_fixed_internal.h"
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+#include "x64_native_fixed_cache_dense.h"
+#else
 _Static_assert(SKR_NATIVE_CODE_BARE_METAL_BYTES >=
     SKR_X64_FIXED_CACHE_SLOTS * X64_CODE_CAPACITY, "fixed cache arena too small");
 _Static_assert(SKR_X64_FIXED_CACHE_SLOTS == 128, "fixed cache geometry mismatch");
+#endif
 _Static_assert((int)X64_DECODE_WINDOW == (int)SKR_X64_FIXED_CACHE_WINDOW,
     "fixed cache decode window mismatch");
 static SkrX64FixedCacheLease borrowed_arena_busy;
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+/* Kept privately so a caller-modified session.arena cannot redirect reset. */
+static uintptr_t borrowed_storage_base;
+#else
 static SkrX64FixedCacheEntry borrowed_slots[SKR_X64_FIXED_CACHE_SLOTS];
 #ifdef SKR_X64_FIXED_CACHE_2WAY
 static uint8_t borrowed_victim[SKR_X64_FIXED_CACHE_SETS];
+#endif
 #endif
 static SkrX64FixedCacheSession *borrowed_owner;
 
@@ -137,7 +153,12 @@ int skr_x64_fixed_session_begin(SkrX64FixedCacheSession *session)
         skr_x64_fixed_cache_release(&borrowed_arena_busy);
         return 0;
     }
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+    borrowed_storage_base = arena;
+    skr_x64_dense_reset((uint8_t *)arena);
+#else
     memset(borrowed_slots, 0, sizeof borrowed_slots);
+#endif
     session->arena = arena;
     session->call.busy = 0;
     __atomic_store_n(&borrowed_owner, session, __ATOMIC_RELEASE);
@@ -153,7 +174,12 @@ int skr_x64_fixed_session_end(SkrX64FixedCacheSession *session)
         skr_x64_fixed_cache_release(&session->call);
         return 0;
     }
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+    skr_x64_dense_reset((uint8_t *)borrowed_storage_base);
+    borrowed_storage_base = 0;
+#else
     memset(borrowed_slots, 0, sizeof borrowed_slots);
+#endif
     __atomic_store_n(&borrowed_owner, NULL, __ATOMIC_RELEASE);
     session->arena = 0;
     skr_x64_fixed_cache_release(&session->call);
@@ -3548,7 +3574,12 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
     SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+    SkrX64FixedCacheEntry *borrowed = NULL;
+    uint8_t *borrowed_victim = NULL;
+#else
     SkrX64FixedCacheEntry *borrowed = borrowed_slots;
+#endif
     int borrowed_lease = 0, session_call = 0;
 #endif
 #if defined(SKR_X64_REFERENCE_ONLY) || defined(SKR_X64_NATIVE_BORROWED)
@@ -3591,7 +3622,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 goto done;
             }
             borrowed_lease = 1;
+#ifndef SKR_X64_FIXED_CACHE_DENSE
             memset(borrowed_slots, 0, sizeof borrowed_slots);
+#endif
         }
 #endif
         const uintptr_t arena =
@@ -3600,6 +3633,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             (arena & (SKR_X64_NATIVE_EMITTER_ARENA_ALIGNMENT - 1u)) != 0 ||
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
             arena > UINTPTR_MAX - (size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES) ||
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+            (space->fixed_session && arena != borrowed_storage_base) ||
+#endif
             (space->fixed_session && arena != space->fixed_session->arena)) {
 #else
             arena > UINTPTR_MAX - X64_CODE_CAPACITY) {
@@ -3609,6 +3645,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             goto done;
         }
         scratch = (uint8_t *)arena;
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+        borrowed = skr_x64_dense_entries(scratch);
+        borrowed_victim = skr_x64_dense_victims(scratch);
+        if (borrowed_lease) skr_x64_dense_reset(scratch);
+#endif
 #else
         scratch = malloc(X64_CODE_CAPACITY);
         if (!scratch || !cache_ready) {
@@ -3975,11 +4016,21 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
             SkrAarch64EmitResult emission;
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+            uint8_t *slot = scratch +
+                (size_t)(be - borrowed) * SKR_X64_FIXED_CACHE_SLOT_BYTES;
+#else
             uint8_t *slot = scratch + (size_t)(be - borrowed) * X64_CODE_CAPACITY;
+#endif
             if (!borrowed_hit) {
                 be->code_size = 0;
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+                if (skr_x64_dense_emit(&program, scratch, (size_t)(be - borrowed),
+                                       &slot, &emission) != SKR_AARCH64_EMIT_OK) {
+#else
                 if (skr_aarch64_emit_machine(&program, slot, X64_CODE_CAPACITY,
                                              &emission) != SKR_AARCH64_EMIT_OK) {
+#endif
                     status = SKR_X64_RUN_TRANSLATION_FAILED;
                     goto finish;
                 }
@@ -3987,6 +4038,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 result->native_status = skr_native_code_execute_machine(
                     slot, emission.code_size, &next, &execution);
                 if (result->native_status == SKR_NATIVE_CODE_OK &&
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+                    emission.code_size <= SKR_X64_FIXED_CACHE_SLOT_BYTES &&
+#endif
                     execution.executed && pe == skr_native_code_fixed_pe()) {
                     skr_x64_fixed_cache_publish(be, pc, guest_bytes, available,
                         limit, space->system != NULL, &lift, emission.code_size);

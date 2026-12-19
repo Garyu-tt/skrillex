@@ -11,7 +11,12 @@
  * The caller holds an exclusive lease over the fixed executable arena.
  * Sync and guest MMU/permission checks remain the runner's responsibility. */
 enum {
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+    SKR_X64_FIXED_CACHE_SLOTS = 1536,
+    SKR_X64_FIXED_CACHE_SLOT_BYTES = 4096,
+#else
     SKR_X64_FIXED_CACHE_SLOTS = 128,
+#endif
     SKR_X64_FIXED_CACHE_WINDOW = SKR_X64_MAX_BLOCK_INSTRUCTIONS * 15
 };
 typedef struct SkrX64FixedCacheLease { unsigned busy; } SkrX64FixedCacheLease;
@@ -122,6 +127,10 @@ static inline void skr_x64_fixed_cache_publish(SkrX64FixedCacheEntry *entry,
 {
     entry->code_size = 0;
     if (!available || available > sizeof entry->bytes || !code_size) return;
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+    /* The shared overflow region is deliberately never a cache entry. */
+    if (code_size > SKR_X64_FIXED_CACHE_SLOT_BYTES) return;
+#endif
     entry->pc = pc;
     entry->available = available;
     entry->limit = limit;
