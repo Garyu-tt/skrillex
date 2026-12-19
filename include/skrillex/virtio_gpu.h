@@ -114,6 +114,17 @@ typedef struct SkrVirtioGpu {
 
 SkrVirtioGpuLimits skr_virtio_gpu_default_limits(void);
 
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+/* Serialized host snapshot. Lifetime totals survive transport reset. Only
+ * completed SUBMIT_3D requests count. A nonempty command stream can contain
+ * no draws. No process, output, or physical GPU attribution is implied. */
+typedef struct SkrVirtioGpuSubmitStats {
+    uint64_t completed, nonempty, payload_bytes, resets;
+    unsigned overflow;
+} SkrVirtioGpuSubmitStats;
+int skr_virtio_gpu_submit_stats(const SkrVirtioGpu *, SkrVirtioGpuSubmitStats *);
+#endif
+
 /* Initialize once, then map skr_virtio_gpu_endpoint with the SAME machine and
  * transport. All caller-owned objects and guest RAM outlive the mapping. The
  * zero-initialized device and host state must be disjoint from guest RAM.

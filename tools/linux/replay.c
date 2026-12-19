@@ -100,6 +100,9 @@ typedef struct ReplayHostStatistics {
     struct timespec start;
     const char *mode;
     int clock_valid;
+#if defined(SKR_DIAGNOSTIC_GPU_SUBMITS) && defined(SKR_REPLAY_GPU_VIRGL)
+    const SkrVirtioGpu *gpu;
+#endif
 } ReplayHostStatistics;
 
 static void start_statistics(ReplayHostStatistics *host) {
@@ -134,6 +137,15 @@ static void show_statistics(void *context, const ReplayStatistics *stats) {
     SKR_X64_FIXED_STATS_FIELDS(SHOW_FIXED_STAT)
 #undef SHOW_FIXED_STAT
     fprintf(stderr, " overflow=%u\n", stats->fixed_cache.overflow);
+#endif
+#if defined(SKR_DIAGNOSTIC_GPU_SUBMITS) && defined(SKR_REPLAY_GPU_VIRGL)
+    SkrVirtioGpuSubmitStats submits;
+    if (skr_virtio_gpu_submit_stats(host->gpu, &submits))
+        fprintf(stderr, "gpu-submit-stats version=1 final=%u retired=%" PRIu64 " calls=%" PRIu64
+                " completed=%" PRIu64 " nonempty=%" PRIu64 " payload-bytes=%" PRIu64
+                " resets=%" PRIu64 " overflow=%u\n",
+                stats->final, stats->retired, stats->calls, submits.completed,
+                submits.nonempty, submits.payload_bytes, submits.resets, submits.overflow);
 #endif
 }
 
@@ -730,6 +742,9 @@ int main(int argc, char **argv) {
 #endif
 #endif
     ReplayHostStatistics statistics = {.mode = argv[5]};
+#if defined(SKR_DIAGNOSTIC_GPU_SUBMITS) && defined(SKR_REPLAY_GPU_VIRGL)
+    if (services.gpu) statistics.gpu = &services.gpu->device;
+#endif
     const SkrLinuxReplayHostTimeSource time_source = {
         .now_ns = host_monotonic_now, .wait_ns = host_monotonic_wait
     };

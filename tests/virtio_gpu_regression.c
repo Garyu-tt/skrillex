@@ -223,7 +223,69 @@ static void display_cursor_and_descriptor_rejection(void) {
     assert(f->ram[GPU_RESPONSE] == 0xa5);
     teardown(f); puts("virtio-gpu: config events, stock output-only cursor queue, descriptor rejection PASS");
 }
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+static SkrVirtioGpuResult probe_submit(void *p, uint32_t ctx, const uint32_t *words, size_t n) {
+    Mock *m = p;
+    assert(ctx == 1 && n <= 3);
+    ++m->submits;
+    return n && words[0] ? SKR_VIRTIO_GPU_ERROR : SKR_VIRTIO_GPU_OK;
+}
+static SkrVirtioGpuSubmitStats counts(const GpuFixture *f, uint64_t completed,
+                                     uint64_t nonempty, uint64_t bytes) {
+    SkrVirtioGpuSubmitStats s;
+    assert(skr_virtio_gpu_submit_stats(&f->gpu, &s));
+    assert(!s.overflow && s.completed == completed && s.nonempty == nonempty &&
+           s.payload_bytes == bytes);
+    return s;
+}
+static void submit_statistics(void) {
+    Mock m = {0}, other = {0};
+    GpuFixture *f = setup(&m), *separate = setup(&other);
+    f->gpu.backend.submit = probe_submit;
+    uint64_t resets = counts(f, 0, 0, 0).resets;
+    uint8_t p[44];
+    gpu_header(p, sizeof(p), 0x207, 1);
+    assert(gpu_send(f, p, 32, 24) == 0x1204); /* unknown context */
+    gpu_create_context(f, 1);
+    gpu_put(p + 24, 4, 3);
+    assert(gpu_send(f, p, 35, 24) == 0x1205); /* not word aligned */
+    gpu_put(p + 24, 4, 12);
+    assert(gpu_send(f, p, 36, 24) == 0x1205); /* truncated payload */
+    assert(!m.submits);
+    counts(f, 0, 0, 0);
+    assert(gpu_send(f, p, 44, 24) == 0x1100);
+    gpu_put(p + 24, 4, 0);
+    assert(gpu_send(f, p, 32, 24) == 0x1100); /* successful empty submit */
+    gpu_put(p + 24, 4, 4);
+    gpu_put(p + 4, 4, 1);
+    assert(gpu_send(f, p, 36, 24) == 0x1100); /* fenced */
+    counts(f, 3, 2, 16);
+    m.timeout = 1;
+    assert(gpu_send(f, p, 36, 24) == 0x1200); /* submitted, finish timeout */
+    assert(gpu_send(f, p, 36, 24) == 0x1200 && m.submits == 4); /* quarantine */
+    counts(f, 3, 2, 16);
+    gpu_negotiate(f, 0);
+    assert(gpu_send(f, p, 36, 24) == 0x1200); /* feature disabled */
+    gpu_negotiate(f, 1);
+    gpu_create_context(f, 1);
+    assert(counts(f, 3, 2, 16).resets == resets + 2);
+    assert(gpu_send(f, p, 36, 24) == 0x1100);
+    p[32] = 1;
+    assert(gpu_send(f, p, 36, 24) == 0x1200 && m.submits == 6); /* backend rejected */
+    counts(f, 4, 3, 20);
+    counts(separate, 0, 0, 0);
+    SkrVirtioGpuSubmitStats s;
+    assert(!skr_virtio_gpu_submit_stats(NULL, &s) && !skr_virtio_gpu_submit_stats(&f->gpu, NULL));
+    skr_virtio_gpu_cleanup(&f->gpu);
+    assert(!skr_virtio_gpu_submit_stats(&f->gpu, &s));
+    free(f); teardown(separate);
+    puts("virtio-gpu: successful SUBMIT_3D counts, bytes, reset, isolation and failure exclusion PASS");
+}
+#endif
 int main(void) {
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+    submit_statistics();
+#endif
     negotiation_and_caps(); backing_and_lifetime(); malformed_backing();
     timeout_once(); partial_backend_failure(); display_cursor_and_descriptor_rejection();
     puts("virtio-gpu regression: PASS (contract double; no physical/guest rendering claim)");

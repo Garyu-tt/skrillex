@@ -32,6 +32,9 @@ typedef struct GpuState {
     Resource *resources;
     uint32_t *contexts;
     size_t backing_size, estimated_size;
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+    SkrVirtioGpuSubmitStats submits;
+#endif
 } GpuState;
 typedef struct Request {
     const SkrVirtioSplitSegment *segments;
@@ -203,10 +206,27 @@ static void free_backing(SkrVirtioGpu *d, Resource *res) {
     res->entries = NULL; res->shadow = NULL;
     res->entry_count = 0; res->backing_size = 0;
 }
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+static void add_submit_stat(uint64_t *field, uint64_t n, unsigned *overflow) {
+    if (n > UINT64_MAX - *field) {
+        *field = UINT64_MAX;
+        *overflow = 1;
+    } else *field += n;
+}
+int skr_virtio_gpu_submit_stats(const SkrVirtioGpu *d, SkrVirtioGpuSubmitStats *out) {
+    if (!d || !d->state || !out) return 0;
+    const GpuState *state = d->state;
+    *out = state->submits;
+    return 1;
+}
+#endif
 static void reset(void *context) {
     SkrVirtioGpu *d = context;
     GpuState *state = d->state;
     d->backend.reset(d->backend.context);
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+    add_submit_stat(&state->submits.resets, 1, &state->submits.overflow);
+#endif
     for (uint32_t i = 0; i < d->limits.resources; ++i) {
         free_backing(d, &state->resources[i]);
         state->resources[i] = (Resource){0};
@@ -496,6 +516,14 @@ static uint32_t control(SkrVirtioGpu *d, Request *r, uint64_t features,
             for (uint32_t i = 0; i < size / 4; ++i) words[i] = (uint32_t)get(p + 32 + 4u * i, 4);
             uint32_t error = begin(d, r);
             if (!error) error = end(d, d->backend.submit(cookie, ctx, words, size / 4), ctx);
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+            if (error == OK_NODATA) {
+                SkrVirtioGpuSubmitStats *s = &state->submits;
+                add_submit_stat(&s->completed, 1, &s->overflow);
+                add_submit_stat(&s->nonempty, size != 0, &s->overflow);
+                add_submit_stat(&s->payload_bytes, size, &s->overflow);
+            }
+#endif
             free(words); return error;
         }
         if (r->read_size != 32) return ERR_PARAMETER;
