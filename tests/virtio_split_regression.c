@@ -1015,7 +1015,58 @@ static void check_late_payload_address_limit(void) {
     assert(calls == 1 && !irq && !f.mmio_calls);
 }
 
+
+/* Reject corrupted available-ring metadata after a completed request, then
+ * consume the same pending entry once, honoring interrupt suppression. */
+static void check_available_header_repair(void) {
+    Fixture f;
+    setup(&f);
+    descriptor(&f, 0, INPUT_ADDRESS, 0, 0, 0);
+    descriptor(&f, 3, INPUT_ADDRESS, 0, 0, 0);
+    unsigned calls = 0;
+    int irq = 0;
+    offer(&f, 0);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && f.queue.completed == 1);
+    offer(&f, 3);
+    uint8_t before[sizeof f.used], output[sizeof f.output];
+    memcpy(before, f.used, sizeof before);
+    memcpy(output, f.output, sizeof output);
+    const struct { uint16_t flags, index, head; } invalid[] = {
+        {2, 2, 3}, {3, 2, 3}, {0, 1 + SIZE + 1, 3},
+        {0, 0, 3}, {0, 2, SIZE}, {1, 2, UINT16_MAX}
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        put(f.available, 2, invalid[i].flags);
+        put(f.available + 2, 2, invalid[i].index);
+        put(f.available + 6, 2, invalid[i].head);
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(calls == 1 && !irq && f.queue.completed == 1 && !f.mmio_calls);
+        assert(!memcmp(before, f.used, sizeof before));
+        assert(!memcmp(output, f.output, sizeof output));
+    }
+    put(f.available, 2, 1);
+    put(f.available + 2, 2, 2);
+    put(f.available + 6, 2, 3);
+    irq = 1;
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    put(before + 2, 2, 2);
+    put(before + 12, 4, 3);
+    put(before + 16, 4, 0);
+    assert(!memcmp(before, f.used, sizeof before));
+    assert(!memcmp(output, f.output, sizeof output));
+    assert(calls == 2 && !irq && f.queue.completed == 2 && !f.mmio_calls);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq);
+}
+
 int main(void) {
+    check_available_header_repair();
     check_late_payload_address_limit();
     check_payload_address_limit();
     check_ring_address_limit();
