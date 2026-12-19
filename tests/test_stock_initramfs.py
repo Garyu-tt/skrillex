@@ -21,9 +21,9 @@ SPEC.loader.exec_module(TOOL)
 
 
 def record(name, data=b"", *, ino=1, mode=stat.S_IFREG | 0o644,
-           links=1, crc=False, uid=123, gid=456, mtime=9876):
+           links=1, crc=False, uid=123, gid=456, mtime=9876, name_padding=0):
     # Independent newc fixture writer: fields in the documented on-wire order.
-    name = name.encode() + b"\0"
+    name = name.encode() + b"\0" * (1 + name_padding)
     values = (ino, mode, uid, gid, links, mtime, len(data), 8, 1, 0, 0,
               len(name), sum(data) & 0xFFFFFFFF if crc else 0)
     blob = (b"070702" if crc else b"070701") + b"".join(f"{v:08x}".encode() for v in values) + name
@@ -66,12 +66,54 @@ class ExpansionTests(unittest.TestCase):
         self.assertEqual(receipt["gzip_members"], 2)
         self.assertEqual(len(receipt["cpio_archives"]), 2)
 
+    def test_gzip_decoder_input_is_bounded_across_many_members(self):
+        from unittest.mock import patch
+        import random
+        data = random.Random(42).randbytes(256 * 1024)
+        large = record("data", data) + TRAILER
+        source = packed(large) + packed(self.early) * 128
+        expected = large + self.early * 128
+        original = TOOL.zlib.decompressobj
+        input_sizes = []
+
+        class ObservedDecoder:
+            def __init__(self, *args):
+                self.inner = original(*args)
+
+            def decompress(self, data, max_length):
+                input_sizes.append(len(data))
+                return self.inner.decompress(data, max_length)
+
+            def __getattr__(self, name):
+                return getattr(self.inner, name)
+
+        with patch.object(TOOL.zlib, "decompressobj", ObservedDecoder):
+            result, receipt = TOOL.expand_bytes(source, len(expected))
+        self.assertEqual(result, expected)
+        self.assertEqual(receipt["gzip_members"], 129)
+        self.assertTrue(input_sizes)
+        self.assertLessEqual(max(input_sizes), 64 * 1024)
+        with self.assertRaises(TOOL.FormatError):
+            TOOL.expand_bytes(source, len(expected) - 1)
+
     def test_padding_is_added_only_between_archive_spans(self):
         source = b"\0" + packed(self.main) + b"\0" * 3 + packed(self.early)
         expected = b"\0" * 4 + self.main + b"\0" * 4 + self.early
         result, receipt = TOOL.expand_bytes(source)
         self.assertEqual(result, expected)
         self.assertEqual(receipt["inserted_inter_archive_zero_bytes"], 4)
+
+    def test_large_zero_padding_and_nonzero_boundary(self):
+        pad = b"\0" * (1024 * 1024)
+        source = self.early + pad + packed(self.main) + pad
+        expected = self.early + pad + self.main + pad
+        self.assertEqual(TOOL.expand_bytes(source, len(expected))[0], expected)
+        for data in (bytes(pad + b"x"), bytearray(pad + b"x")):
+            self.assertEqual(TOOL.zero_end(data, 7), len(pad))
+            self.assertEqual(TOOL.zero_end(data, len(pad)), len(pad))
+            self.assertEqual(TOOL.zero_end(data, len(data)), len(data))
+        with self.assertRaises(TOOL.FormatError):
+            TOOL.expand_bytes(source + b"x", len(expected) + 1)
 
     def test_bad_gzip_crc_length_truncation_and_trailing_data(self):
         valid = packed(self.main)
@@ -96,6 +138,31 @@ class ExpansionTests(unittest.TestCase):
             with self.subTest(prefix=bad[:16], size=len(bad)):
                 with self.assertRaises(TOOL.FormatError):
                     TOOL.expand_bytes(packed(bad))
+
+    def test_padded_names_and_unsigned_crc_preserved(self):
+        # namesize may include extra NUL bytes; the archive must remain exact.
+        payload = bytes((0, 127, 128, 255, 255))
+        for extra in (1, 2, 3, 7):
+            with self.subTest(extra=extra):
+                entry = record("f", payload, crc=True, name_padding=extra)
+                raw = entry + TRAILER
+                for source in (raw, packed(raw)):
+                    actual, receipt = TOOL.expand_bytes(source, len(raw))
+                    self.assertEqual(actual, raw)
+                    self.assertEqual(receipt["cpio_archives"][0]["sha256"],
+                                     hashlib.sha256(raw).hexdigest())
+                    self.assertEqual(receipt["cpio_archives"][0]["entries_including_trailer"], 2)
+                    with self.assertRaises(TOOL.FormatError):
+                        TOOL.expand_bytes(source, len(raw) - 1)
+                damaged = bytearray(raw)
+                damaged[112] = 0x41  # Nonzero byte after the first name terminator.
+                for source in (bytes(damaged), packed(bytes(damaged))):
+                    with self.assertRaises(TOOL.FormatError):
+                        TOOL.expand_bytes(source)
+                damaged_crc = bytearray(raw)
+                damaged_crc[109] = ord("0") if damaged_crc[109] != ord("0") else ord("1")
+                with self.assertRaises(TOOL.FormatError):
+                    TOOL.expand_bytes(packed(bytes(damaged_crc)))
 
     def test_exact_cap_and_decompression_bomb_bound(self):
         source = packed(self.main)
