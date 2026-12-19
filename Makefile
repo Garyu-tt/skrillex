@@ -10,6 +10,7 @@ CROSS_OBJDUMP ?= aarch64-linux-gnu-objdump
 NM ?= nm
 QEMU_AARCH64 ?= qemu-aarch64
 PYTHON ?= python3
+SHA256SUM ?= sha256sum
 SPIRV_AS ?= spirv-as
 SPIRV_VAL ?= spirv-val
 SPIRV_COMPUTE_GLSL ?= $(BUILD_DIR)/shader/storage-arithmetic.glsl
@@ -77,6 +78,7 @@ AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed 
 	check-x64-native-borrowed-freestanding check-isa switch cpu-fixture switch-gpu \
 	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
 	check-shader check-superopt x64-fixtures x64-aot-fixture check-x64-cli \
+	check-linux-replay check-linux-replay-aarch64 check-linux-replay-inputs \
 	linux-direct-elf4 linux-direct-elf4-aarch64 linux-direct-runtime \
 	linux-direct-runtime-progress linux-direct-runtime-cache-v3
 all: host
@@ -130,6 +132,20 @@ $(BUILD_DIR)/elf64-image: tests/elf64_image_regression.c source/elf64_image.c $(
 
 $(BUILD_DIR)/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/linux-replay: tools/linux/replay.c $(X64_TEST) $(LINUX_BZIMAGE) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+check-linux-replay: $(BUILD_DIR)/linux-replay
+	$(PYTHON) -B tests/linux_replay_cli.py "$<"
+
+check-linux-replay-inputs:
+	@test -d "$(LINUX_REPLAY_INPUTS_DIR)" || { \
+		echo 'set LINUX_REPLAY_INPUTS_DIR to the directory containing all pinned inputs' >&2; \
+		exit 2; \
+	}
+	cd "$(LINUX_REPLAY_INPUTS_DIR)" && \
+		$(SHA256SUM) -c "$(abspath docs/linux-replay-inputs.sha256)"
 
 $(BUILD_DIR)/linux-direct-elf4: tools/linux/linux_direct_elf4_verify.c $(LINUX_DIRECT_SOURCES) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LINUX_DIRECT_DEFINES) $(filter %.c,$^) $(LDFLAGS) -o "$@"
@@ -329,6 +345,12 @@ $(BUILD_DIR)/aarch64/x64-native-borrowed: tests/x64_native_borrowed_regression.c
 
 $(BUILD_DIR)/aarch64/linux-bzimage: tests/linux_bzimage_regression.c $(LINUX_BZIMAGE) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/linux-replay: tools/linux/replay.c $(X64_TEST) $(LINUX_BZIMAGE) $(X64_LEGACY_IRQ) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+check-linux-replay-aarch64: $(BUILD_DIR)/aarch64/linux-replay
+	$(PYTHON) -B tests/linux_replay_cli.py "$(QEMU_AARCH64)" "$<"
 
 $(BUILD_DIR)/aarch64/linux-direct-elf4: tools/linux/linux_direct_elf4_verify.c $(LINUX_DIRECT_SOURCES) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LINUX_DIRECT_DEFINES) \
@@ -540,14 +562,14 @@ check-x64-cli: host x64-fixtures x64-aot-fixture
 		"$(BUILD_DIR)/SkrillexX64-entry.skraot"
 
 check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) \
-	check-x64-native-borrowed-contracts check-x64-cli
+	check-x64-native-borrowed-contracts check-x64-cli check-linux-replay
 	"$(BUILD_DIR)/skrillex"
 	@set -e; for test in $(HOST_TESTS); do "$(BUILD_DIR)/$$test"; done
 
 check-aarch64: $(addprefix $(BUILD_DIR)/aarch64/,$(AARCH64_TESTS)) \
 	check-native-bare-metal-aarch64 check-x64-native-borrowed-freestanding \
 	$(BUILD_DIR)/aarch64/skrillex \
-	cpu-fixture x64-fixtures x64-aot-fixture
+	cpu-fixture x64-fixtures x64-aot-fixture check-linux-replay-aarch64
 	@set -e; for test in $(AARCH64_TESTS); do $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/$$test"; done
 	@status=0; $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/skrillex" --translate \
 		"$(BUILD_DIR)/SkrillexCPU-test.exe" > "$(BUILD_DIR)/aarch64/translated-pe.log" || status=$$?; \
