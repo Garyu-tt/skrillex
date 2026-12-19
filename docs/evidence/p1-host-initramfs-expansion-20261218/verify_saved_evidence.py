@@ -144,6 +144,13 @@ for version, count in ((1, 7), (2, 8)):
     require(output["physical_execution"] is False and output["guest_files_extracted_or_repacked"] is False, "evidence check: not output[\"physical_execution\"] and not output[\"guest_files_extracted_or_repacked\"]")
     require(output["requires_new_memory_admission"] is True, "evidence check: output[\"requires_new_memory_admission\"]")
     require_archive_receipt(output)
+    summary = read(prefix + "/stock-expand.stdout")
+    summary_fields = {"input_sha256", "output_sha256", "input_bytes",
+                      "output_bytes", "gzip_members", "saved_output_verified"}
+    require(type(summary) is dict and set(summary) == summary_fields,
+            "stock expansion stdout: invalid fields")
+    require(all(type(summary[key]) is type(output[key]) and summary[key] == output[key]
+                for key in summary_fields), "stock expansion stdout: receipt mismatch")
     outputs.append(output)
 require(outputs[0]["cpio_archives"] == outputs[1]["cpio_archives"], "evidence check: outputs[0][\"cpio_archives\"] == outputs[1][\"cpio_archives\"]")
 
