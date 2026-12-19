@@ -18,12 +18,27 @@ def require(condition: bool, detail: object) -> None:
         raise ValueError(f"SoftFloat evidence verification failed: {detail}")
 
 
+def strict_json(raw: str | bytes) -> object:
+    def unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+        result = {}
+        for key, value in pairs:
+            require(key not in result, f"duplicate JSON key {key!r}")
+            result[key] = value
+        return result
+
+    def reject_constant(value: str) -> object:
+        raise ValueError(f"non-JSON numeric constant {value!r}")
+
+    return json.loads(raw, object_pairs_hook=unique_object,
+                      parse_constant=reject_constant)
+
+
 def sha256(path: Path) -> str:
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
 def check_result(path: Path, oracle: bool) -> None:
-    record = json.loads(path.read_text().strip().splitlines()[-1])
+    record = strict_json(path.read_text().strip().splitlines()[-1])
     expected = {
         "masked_cases": 207360, "controls": 16, "concurrent_calls": 200000,
         "native_oracle": oracle, "corpus_sha256": CORPUS, "status": "PASS",
@@ -34,7 +49,7 @@ def check_result(path: Path, oracle: bool) -> None:
 
 
 def main() -> None:
-    manifest = json.loads((EVIDENCE / "evidence-manifest.json").read_bytes())
+    manifest = strict_json((EVIDENCE / "evidence-manifest.json").read_bytes())
     require(manifest["schema"] == "p1-softfloat-evidence-v1", "schema")
     recorded = set()
     for record in manifest["files"]:
@@ -51,14 +66,14 @@ def main() -> None:
                 and p.name != "evidence-manifest.json"}
     evidence_records = {n for n in recorded if n.startswith(str(EVIDENCE.relative_to(ROOT)) + "/")}
     require(observed == evidence_records, "complete evidence inventory")
-    qualified = json.loads((EVIDENCE / "qualified-inputs.json").read_bytes())
+    qualified = strict_json((EVIDENCE / "qualified-inputs.json").read_bytes())
     for name, digest in qualified["files"].items():
         require(sha256(ROOT / name) == digest, f"qualified source {name}")
     subprocess.run([sys.executable, str(ROOT / "tools/verify_softfloat_vendor.py")], check=True)
     for name in ("host-oracle", "native-oracle", "ubsan-oracle"):
         check_result(EVIDENCE / (name + ".stdout"), True)
         require((EVIDENCE / (name + ".stderr")).stat().st_size == 0, name)
-    commands = json.loads((EVIDENCE / "wsl/commands.json").read_bytes())
+    commands = strict_json((EVIDENCE / "wsl/commands.json").read_bytes())
     require(len(commands) == 2, "WSL command count")
     for i, record in enumerate(commands):
         require(type(record["exit"]) is int and record["exit"] == 0, record)
@@ -73,12 +88,12 @@ def main() -> None:
     for i in range(6):
         require((EVIDENCE / "wsl" / f"audit-{i}.stderr").stat().st_size == 0,
                 "ARM audit stderr")
-    review = json.loads((EVIDENCE / "independent-review.json").read_bytes())
+    review = strict_json((EVIDENCE / "independent-review.json").read_bytes())
     require(review["status"] == "PASS", "independent review")
     require(review["reviewer"] != "softfloat_recovery", "independent reviewer")
     for name, digest in review["source_sha256"].items():
         require(sha256(ROOT / name) == digest, f"reviewed source {name}")
-    independent = json.loads((EVIDENCE / review["command_receipts"]).read_bytes())
+    independent = strict_json((EVIDENCE / review["command_receipts"]).read_bytes())
     require(len(independent) == 1 and type(independent[0]["returncode"]) is int
             and independent[0]["returncode"] == 0,
             "independent oracle receipt")

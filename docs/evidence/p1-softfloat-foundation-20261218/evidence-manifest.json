@@ -502,8 +502,8 @@
     },
     {
       "path": "tools/verify_softfloat_evidence.py",
-      "size": 4491,
-      "sha256": "a48cbc2e36718a8b450dafe6b794a3907b8e7ebc115968c40d939dd41d4b047a"
+      "size": 5026,
+      "sha256": "f613bed1ef4353758a4037d4695ddd794cb71e2e39df97bf992b3c45718ceddc"
     },
     {
       "path": "tools/verify_softfloat_vendor.py",
