@@ -408,3 +408,53 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
                 self.assertEqual(target.read_bytes(), original)
+
+    def test_reject_hardlinked_tool_output(self):
+        import os
+        import subprocess
+        from pathlib import Path
+        if os.name == "nt":
+            self.skipTest("POSIX hardlink fixture")
+        real_run = subprocess.run
+        for fail_at in (1, 2, 79, 80):
+            with self.subTest(fail_at=fail_at):
+                commands, directories = [], set()
+
+                def run(args, **kwargs):
+                    result = real_run(args, **kwargs)
+                    commands.append(args[0])
+                    output = Path(args[-2] if args[0] == "as" else args[-1])
+                    directories.add(output.parent)
+                    if len(commands) == fail_at:
+                        os.link(output, output.with_name("aliased-output"))
+                        self.assertEqual(output.stat().st_nlink, 2)
+                    return result
+
+                tool = "as" if fail_at % 2 else "objcopy"
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaisesRegex(ValueError, f"{tool} produced no fresh output"):
+                        verify(forms())
+                self.assertEqual(len(commands), fail_at)
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
+
+    def test_malformed_operand_structure_fails_before_assembler(self):
+        from copy import deepcopy
+        for opcode in range(4):
+            malformed = [None, {}, "bad", 1, [], [None], [{}], [{"items": None}],
+                         [{"items": {}}], [{"items": "bad"}], [{"items": [None]}],
+                         [{"items": [{}]}], [{"items": [{"slot": 1}]}],
+                         [{"items": [{"slot": ""}]}]]
+            for field in ("expression", "access", "qualifiers"):
+                layout = deepcopy(forms()[opcode]["operands"])
+                del layout[0]["items"][0][field]
+                malformed.append(layout)
+            for bad in malformed:
+                with self.subTest(opcode=opcode, operands=bad):
+                    catalog = forms()
+                    catalog[opcode]["operands"] = bad
+                    with patch("check_moffs_bytes.subprocess.run") as run:
+                        with self.assertRaises(ValueError):
+                            verify(catalog)
+                        run.assert_not_called()

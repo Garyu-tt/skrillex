@@ -3,12 +3,24 @@
 import json
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 
 # Each small assembler comparison must have a finite tool budget.
 TOOL_TIMEOUT_SECONDS = 10
+
+
+def require_fresh_output(path, identity, tool):
+    # A successful tool must create a private regular file, not an alias to
+    # an existing inode. lstat also rejects symbolic links without following them.
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        raise ValueError(f"{identity}: {tool} produced no fresh output") from None
+    if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1:
+        raise ValueError(f"{identity}: {tool} produced no fresh output")
 
 
 def check_data_operands(form, opcode):
@@ -18,13 +30,19 @@ def check_data_operands(form, opcode):
     accumulator = ("REG0", "XED_REG_AL" if byte_operand else "OrAX()",
                    "r" if store else "w", "IMPL")
     expected = (memory, accumulator) if store else (accumulator, memory)
-    if not form["operands"]:
-        raise ValueError(f"{form['id']}: missing moffs operands")
-    for layout in form["operands"]:
-        primary = [item for item in layout["items"] if item["slot"] in ("MEM0", "REG0")]
+    layouts = form.get("operands")
+    if not isinstance(layouts, list) or not layouts:
+        raise ValueError(f"{form['id']}: invalid moffs operand layouts")
+    for layout in layouts:
+        items = layout.get("items") if isinstance(layout, dict) else None
+        if not isinstance(items, list) or any(
+                not isinstance(item, dict) or not isinstance(item.get("slot"), str)
+                or not item["slot"] for item in items):
+            raise ValueError(f"{form['id']}: invalid moffs operand items")
+        primary = [item for item in items if item["slot"] in ("MEM0", "REG0")]
         if len(primary) != 2 or any(
-                (item["slot"], item["expression"], item["access"]) != spec[:3]
-                or item["qualifiers"] != [spec[2], spec[3]]
+                (item["slot"], item.get("expression"), item.get("access")) != spec[:3]
+                or item.get("qualifiers") != [spec[2], spec[3]]
                 for item, spec in zip(primary, expected)):
             raise ValueError(f"{form['id']}: incorrect moffs data operands")
 
@@ -103,12 +121,10 @@ def verify(forms):
                         raw.unlink(missing_ok=True)
                         subprocess.run(["as", "--64", "-o", obj, "-"], input=asm, text=True, check=True,
                                        timeout=TOOL_TIMEOUT_SECONDS)
-                        if obj.is_symlink() or not obj.is_file():
-                            raise ValueError(f"{identity}: as produced no fresh output")
+                        require_fresh_output(obj, identity, "as")
                         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True,
                                        timeout=TOOL_TIMEOUT_SECONDS)
-                        if raw.is_symlink() or not raw.is_file():
-                            raise ValueError(f"{identity}: objcopy produced no fresh output")
+                        require_fresh_output(raw, identity, "objcopy")
                         # Read only a bounded prefix; malformed tool output may be huge.
                         with raw.open("rb") as output:
                             actual = output.read(len(expected) + 2)
