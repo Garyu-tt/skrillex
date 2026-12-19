@@ -288,6 +288,43 @@ static void discovery_utf8_boundaries(void) {
     }
 }
 
+/* All aligned bus widths must agree with the byte-addressed config image,
+ * including reserved padding and the last word of the device config. */
+static void discovery_config_access_widths(void) {
+    Fixture f; init(&f);
+    const unsigned selections[][2] = {
+        {1, 0}, {2, 0}, {3, 0}, {0x10, 0}, {0x11, 1},
+        {0x11, 3}, {0x12, 0}, {0x12, 63}, {0xff, 0xff}
+    };
+    for (unsigned i = 0; i < sizeof selections / sizeof selections[0]; ++i) {
+        select_config(&f, selections[i][0], selections[i][1]);
+        const SkrVirtioInput before = f.input;
+        uint8_t bytes[SKR_VIRTIO_INPUT_CONFIG_BYTES];
+        for (unsigned j = 0; j < sizeof bytes; ++j)
+            bytes[j] = (uint8_t)read_value(&f, MMIO_BASE + 0x100 + j, 1);
+        for (unsigned width = 2; width <= 4; width *= 2) {
+            for (unsigned j = 0; j + width <= sizeof bytes; ++j) {
+                uint64_t actual = UINT64_C(0x123456789abcdef0);
+                if (j % width) {
+                    assert(skr_machine_read_le(&f.machine, MMIO_BASE + 0x100 + j,
+                                               width, &actual) == SKR_MACHINE_DEVICE_FAULT);
+                    assert(actual == UINT64_C(0x123456789abcdef0));
+                } else {
+                    uint64_t expected = 0;
+                    for (unsigned k = 0; k < width; ++k)
+                        expected |= (uint64_t)bytes[j + k] << (8 * k);
+                    assert(read_value(&f, MMIO_BASE + 0x100 + j, width) == expected);
+                }
+            }
+        }
+        uint64_t untouched = UINT64_C(0x123456789abcdef0);
+        assert(skr_machine_read_le(&f.machine, MMIO_BASE + 0x184, 8,
+                                   &untouched) == SKR_MACHINE_DEVICE_FAULT);
+        assert(untouched == UINT64_C(0x123456789abcdef0));
+        assert(!memcmp(&before, &f.input, sizeof before));
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -727,6 +764,7 @@ int main(void) {
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
+    discovery_config_access_widths();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
