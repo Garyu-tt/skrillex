@@ -105,6 +105,38 @@ class EvidenceInventory(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     self.assertNotIn('"passed": true', result.stdout)
 
+    def test_receipt_scalar_types(self):
+        cases = (
+            ("raw/v2/qualification.json", "stdout_bytes", False),
+            ("raw/v2/qualification.json", "returncode", 0.0),
+            ("raw/v2/stock-output-01/manifest.json", "gzip_members", True),
+            ("raw/v2/stock-output-01/manifest.json", "saved_output_verified", "false"),
+            ("raw/v2/stock-output-01/manifest.json", "physical_execution", 0),
+            ("raw/v2/stock-output-01/manifest.json", "input_bytes", 19657493.0),
+            ("independent/fifo-corrected.json", "exit_code", 2.0),
+            ("independent/fifo-negative.json", "timed_out", 1),
+            ("raw/v2/stock-output-01/manifest.json", "unused", float("inf")),
+        )
+        for optimized in (False, True):
+            for name, key, value in cases:
+                with self.subTest(optimized=optimized, name=name, key=key):
+                    root = self.fixture()
+                    packet = root / PACKET
+                    path = packet / name
+                    data = json.loads(path.read_text())
+                    row = data[0] if isinstance(data, list) else data
+                    row[key] = value
+                    path.write_text(json.dumps(data))
+                    manifest_path = packet / "MANIFEST.json"
+                    manifest = json.loads(manifest_path.read_text())
+                    entry = next(e for e in manifest["files"] if e["path"] == name)
+                    entry.update(bytes=path.stat().st_size,
+                                 sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+                    manifest_path.write_text(json.dumps(manifest))
+                    result = self.verify(root, optimized)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertNotIn('"passed": true', result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
