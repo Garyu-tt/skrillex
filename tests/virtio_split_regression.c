@@ -625,7 +625,53 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* Exact host-span adjacency is legal: alias rejection must not reject
+ * disjoint slices of the same backing allocation. Exercise all ring orders. */
+static void check_adjacent_ring_spans(void) {
+    const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
+    const uint64_t addresses[] = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS};
+    for (unsigned first = 0; first < 3; ++first) {
+        for (unsigned second = 0; second < 3; ++second) {
+            if (first == second) continue;
+            const unsigned third = 3 - first - second;
+            SkrMachine machine = {0};
+            SkrVirtioSplit queue = {0};
+            uint8_t backing[SIZE * 16 + 4 + SIZE * 2 + 4 + SIZE * 8 + 2];
+            memset(backing, 0x7d, sizeof backing);
+            uint8_t *rings[3];
+            rings[first] = backing + 1;
+            rings[second] = rings[first] + sizes[first];
+            rings[third] = rings[second] + sizes[second];
+            memset(rings[0], 0, sizes[0]);
+            memset(rings[1], 0, sizes[1]);
+            for (unsigned i = 0; i < 3; ++i)
+                assert(skr_machine_map_ram(&machine, addresses[i], rings[i],
+                                           sizes[i], permissions[i]) == SKR_MACHINE_OK);
+            SkrVirtioSplitLayout layout = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, SIZE};
+            assert(skr_virtio_split_init(&queue, &machine, layout) == SKR_VIRTIO_SPLIT_OK);
+            put(rings[1] + 2, 2, 1);
+            uint8_t expected[sizeof backing];
+            memcpy(expected, backing, sizeof backing);
+            put(expected + (rings[2] - backing) + 2, 2, 1);
+            put(expected + (rings[2] - backing) + 4, 4, 0);
+            put(expected + (rings[2] - backing) + 8, 4, 0);
+            unsigned calls = 0;
+            int irq = 0;
+            assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(calls == 1 && irq && queue.completed == 1);
+            assert(!memcmp(backing, expected, sizeof backing));
+            assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_EMPTY);
+            assert(calls == 1 && !irq);
+            assert(!memcmp(backing, expected, sizeof backing));
+        }
+    }
+}
+
 int main(void) {
+    check_adjacent_ring_spans();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
