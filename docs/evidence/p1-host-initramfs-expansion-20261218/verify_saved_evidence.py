@@ -101,6 +101,21 @@ for version, count in ((1, 7), (2, 8)):
     require(exact_int(output["inserted_inter_archive_zero_bytes"], 0) and exact_int(output["gzip_members"], 1), "evidence check: output[\"inserted_inter_archive_zero_bytes\"] == 0 and output[\"gzip_members\"] == 1")
     require(output["physical_execution"] is False and output["guest_files_extracted_or_repacked"] is False, "evidence check: not output[\"physical_execution\"] and not output[\"guest_files_extracted_or_repacked\"]")
     require(output["requires_new_memory_admission"] is True, "evidence check: output[\"requires_new_memory_admission\"]")
+    require(output["schema"] == "p1-stock-initramfs-expansion-v1", "wrong output receipt schema")
+    archives = output["cpio_archives"]
+    expected_archives = (
+        (11561688, 261, "24d915add059921e30adda2dc02b19e6e70ba4191cce352624a47a7da584dd5b"),
+        (27230308, 267, "42190090694fb8d816e596f17f462692f4f13f820630b318038dad915f2fb46f"),
+    )
+    require(isinstance(archives, list) and len(archives) == len(expected_archives),
+            "wrong CPIO archive inventory")
+    for archive, (size, entries, sha) in zip(archives, expected_archives):
+        require(exact_int(archive["bytes"], size) and
+                exact_int(archive["entries_including_trailer"], entries) and
+                archive["sha256"] == sha, "wrong CPIO archive identity")
+    require(output["archive_sequence_sha256"] ==
+            "d4a2dac8841a31c0d9a211b9e9d9dcff9968724cae249238ec4083788a47927b",
+            "wrong CPIO archive sequence digest")
     outputs.append(output)
 require(outputs[0]["cpio_archives"] == outputs[1]["cpio_archives"], "evidence check: outputs[0][\"cpio_archives\"] == outputs[1][\"cpio_archives\"]")
 
