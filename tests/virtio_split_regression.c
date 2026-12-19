@@ -625,7 +625,42 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* The minimum legal queue size has only one reusable ring slot. */
+static void check_single_slot_queue(void) {
+    Fixture fixture;
+    setup(&fixture);
+    SkrVirtioSplitLayout layout = fixture.queue.layout;
+    layout.size = 1;
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) ==
+           SKR_VIRTIO_SPLIT_OK);
+    unsigned calls = 0;
+    int irq = 1;
+    descriptor(&fixture, 0, INPUT_ADDRESS, 0, 0, 0);
+    /* With one slot, an index advance of two is malformed. */
+    put(fixture.available + 2, 2, 2);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && !fixture.queue.completed && !get(fixture.used + 2, 2));
+    put(fixture.available + 2, 2, 1);
+    put(fixture.available, 2, 1);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && !irq && fixture.queue.completed == 1);
+    assert(get(fixture.used + 2, 2) == 1 && get(fixture.used + 4, 4) == 0 &&
+           get(fixture.used + 8, 4) == 0 && fixture.used[12] == 0x7d);
+    put(fixture.available, 2, 0);
+    put(fixture.available + 2, 2, 2);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && irq && fixture.queue.completed == 2);
+    assert(get(fixture.used + 2, 2) == 2 && fixture.used[12] == 0x7d);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_single_slot_queue();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
