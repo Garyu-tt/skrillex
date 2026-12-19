@@ -16,6 +16,9 @@ def sha(data):
 
 
 def main():
+    # Assertions are the evidence checks; optimized Python removes them.
+    if not __debug__:
+        raise SystemExit("Evidence verification requires assertions; run without -O or PYTHONOPTIMIZE.")
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check-source", action="store_true")
     args = parser.parse_args()
