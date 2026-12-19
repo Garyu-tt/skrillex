@@ -625,7 +625,40 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* Each reserved avail flag must refuse a pending request without consuming
+ * it, even when the valid interrupt-suppression bit is also set. */
+static void check_reserved_avail_flags(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int irq = 0;
+    descriptor(&fixture, 0, UINT64_MAX, 0, 0, 0);
+    offer(&fixture, 0);
+    uint8_t used_before[sizeof fixture.used];
+    memcpy(used_before, fixture.used, sizeof used_before);
+    for (unsigned bit = 1; bit < 16; ++bit) {
+        for (unsigned suppress = 0; suppress < 2; ++suppress) {
+            put(fixture.available, 2, (1u << bit) | suppress);
+            irq = 1;
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(!calls && !irq && !fixture.queue.completed && !fixture.mmio_calls);
+            assert(!memcmp(used_before, fixture.used, sizeof used_before));
+        }
+    }
+    put(fixture.available, 2, 1);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && !irq && fixture.queue.completed == 1);
+    assert(get(fixture.used + 2, 2) == 1 && get(fixture.used + 4, 4) == 0 &&
+           get(fixture.used + 8, 4) == 0);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq);
+}
+
 int main(void) {
+    check_reserved_avail_flags();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
