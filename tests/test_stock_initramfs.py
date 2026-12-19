@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 PATH = Path(__file__).resolve().parents[1] / "tools/linux/prepare_stock_initramfs.py"
 SPEC = importlib.util.spec_from_file_location("stock_initramfs", PATH)
@@ -128,6 +129,28 @@ class ExpansionTests(unittest.TestCase):
                 with self.assertRaises(TOOL.FormatError):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
+
+    @unittest.skipUnless(hasattr(os, "O_NONBLOCK"), "Preparation requires POSIX")
+    def test_failed_receipt_sync_does_not_publish_final_manifest(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "prepared"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            real_sync = os.fsync
+            calls = []
+            def fail_receipt_sync(fd):
+                calls.append(fd)
+                if len(calls) == 2:
+                    raise OSError("simulated receipt sync failure")
+                return real_sync(fd)
+            with patch.object(TOOL.os, "fsync", side_effect=fail_receipt_sync):
+                with self.assertRaisesRegex(OSError, "receipt sync failure"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(source.read_bytes(), original)
+            self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+            self.assertFalse((out / "manifest.json").exists())
 
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
