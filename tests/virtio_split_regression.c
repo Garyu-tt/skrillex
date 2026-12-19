@@ -706,7 +706,58 @@ static void check_reinit_memory_fault(void) {
     assert(calls == 2 && !irq && !f.mmio_calls);
 }
 
+/* A successful switch to a fresh queue must not consume a pending
+ * request from the detached rings or change their contents. */
+static void check_reinit_fresh_queue(void) {
+    Fixture f;
+    setup(&f);
+    unsigned calls = 0;
+    int irq = 0;
+    descriptor(&f, 0, INPUT_ADDRESS, 0, 0, 0);
+    offer(&f, 0);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    offer(&f, 0);
+    uint8_t old_desc[sizeof f.descriptors], old_avail[sizeof f.available],
+            old_used[sizeof f.used];
+    memcpy(old_desc, f.descriptors, sizeof old_desc);
+    memcpy(old_avail, f.available, sizeof old_avail);
+    memcpy(old_used, f.used, sizeof old_used);
+    enum { D = SIZE * 16, A = 4 + SIZE * 2, U = 4 + SIZE * 8 };
+    uint8_t replacement[D + A + U], expected[sizeof replacement];
+    memset(replacement, 0, D + A);
+    memset(replacement + D + A, 0x83, U);
+    put(replacement, 8, INPUT_ADDRESS);
+    memcpy(expected, replacement, sizeof expected);
+    assert(skr_machine_map_ram(&f.machine, ALIAS_ADDRESS, replacement,
+                               sizeof replacement, SKR_MACHINE_READ | SKR_MACHINE_WRITE)
+           == SKR_MACHINE_OK);
+    SkrVirtioSplitLayout layout = {ALIAS_ADDRESS, ALIAS_ADDRESS + D,
+                                   ALIAS_ADDRESS + D + A, SIZE};
+    assert(skr_virtio_split_init(&f.queue, &f.machine, layout) == SKR_VIRTIO_SPLIT_OK);
+    memset(expected + D + A, 0, 4);
+    assert(f.queue.completed == 0 && !memcmp(replacement, expected, sizeof expected));
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq);
+    put(replacement + D + 2, 2, 1);
+    put(expected + D + 2, 2, 1);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    put(expected + D + A + 2, 2, 1);
+    memset(expected + D + A + 4, 0, 8);
+    assert(calls == 2 && irq && f.queue.completed == 1);
+    assert(!memcmp(replacement, expected, sizeof expected));
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq && !f.mmio_calls);
+    assert(!memcmp(old_desc, f.descriptors, sizeof old_desc));
+    assert(!memcmp(old_avail, f.available, sizeof old_avail));
+    assert(!memcmp(old_used, f.used, sizeof old_used));
+}
+
 int main(void) {
+    check_reinit_fresh_queue();
     check_reinit_memory_fault();
     check_adjacent_rings();
     check_init_alias_atomicity();
