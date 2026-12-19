@@ -15,6 +15,8 @@ on:
       - 'tools/verify_x87_softfloat*.py'
       - 'docs/evidence/p1-x87-softfloat-20261218/**'
       - 'tests/x87_softfloat_regression.c'
+      - 'tests/test_x87_vendor_manifest.py'
+      - 'tests/test_x87_vendor_root.py'
       - 'tests/fixtures/x87_softfloat_oracle_sha256.txt'
   push:
     branches: ['feat/x87-softfloat-foundation-*', 'p1/continuation-20261218-proshka']
@@ -46,6 +48,9 @@ jobs:
         run: |
           set -euo pipefail
           test "$(uname -m)" = "$EXPECTED_ARCH"
+          python3 -O -B tools/verify_x87_softfloat_manifest.py
+          python3 -B tests/test_x87_vendor_manifest.py
+          python3 -B tests/test_x87_vendor_root.py
           python3 -O -B tools/verify_x87_softfloat_evidence.py
           make -j2 CFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \
             CXXFLAGS='-O2 -g -fsanitize=undefined -fno-sanitize-recover=all' \
