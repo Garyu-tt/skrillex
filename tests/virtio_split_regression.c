@@ -574,7 +574,65 @@ static void check_read_alias_and_empty_boundary(void) {
     assert(calls == 1 && !irq && !fixture.mmio_calls);
 }
 
+/* A readable alias at a different GPA can overlap only the final byte
+ * of used metadata. An exactly adjacent span must remain usable. */
+static void check_partial_read_alias_after_completion(void) {
+    Fixture fixture;
+    setup(&fixture);
+    uint8_t backing[sizeof fixture.used + 2];
+    memset(backing, 0x7d, sizeof backing);
+    backing[sizeof fixture.used] = 0xb2;
+    backing[sizeof fixture.used + 1] = 0xc3;
+    /* Use one actual array for the used ring and adjacent payload. */
+    SkrMachine machine = {0};
+    assert(skr_machine_map_ram(&machine, DESC_ADDRESS, fixture.descriptors,
+                               sizeof fixture.descriptors, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, AVAIL_ADDRESS, fixture.available,
+                               sizeof fixture.available, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, USED_ADDRESS, backing,
+                               sizeof fixture.used, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, ALIAS_ADDRESS, backing,
+                               sizeof backing, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, OUTPUT_ADDRESS, fixture.output,
+                               sizeof fixture.output, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    SkrVirtioSplitLayout layout = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, SIZE};
+    assert(skr_virtio_split_init(&fixture.queue, &machine, layout) == SKR_VIRTIO_SPLIT_OK);
+    unsigned calls = 0;
+    int irq = 0;
+    descriptor(&fixture, 0, OUTPUT_ADDRESS, 1, WRITE, 0);
+    descriptor(&fixture, 1, ALIAS_ADDRESS + sizeof fixture.used - 1, 2, NEXT, 2);
+    descriptor(&fixture, 2, OUTPUT_ADDRESS + 3, 1, WRITE | NEXT, 3);
+    descriptor(&fixture, 3, OUTPUT_ADDRESS + 7, 1, WRITE, 0);
+    offer(&fixture, 0);
+    offer(&fixture, 1);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) == SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && fixture.queue.completed == 1);
+    uint8_t before[sizeof backing], output_before[sizeof fixture.output];
+    memcpy(before, backing, sizeof before);
+    memcpy(output_before, fixture.output, sizeof output_before);
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        irq = 1;
+        assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) == SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(calls == 1 && !irq && fixture.queue.completed == 1);
+        assert(!memcmp(before, backing, sizeof before));
+        assert(!memcmp(output_before, fixture.output, sizeof output_before));
+    }
+    descriptor(&fixture, 1, ALIAS_ADDRESS + sizeof fixture.used, 2, NEXT, 2);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) == SKR_VIRTIO_SPLIT_OK);
+    put(before + 2, 2, 2);
+    put(before + 12, 4, 1);
+    put(before + 16, 4, 2);
+    output_before[3] = 0xb2;
+    output_before[7] = 0xc3;
+    assert(!memcmp(before, backing, sizeof before));
+    assert(!memcmp(output_before, fixture.output, sizeof output_before));
+    assert(calls == 2 && irq && fixture.queue.completed == 2);
+    assert(skr_virtio_split_service(&fixture.queue, write_batch_request, &calls, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq);
+}
+
 int main(void) {
+    check_partial_read_alias_after_completion();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
     check_late_segment_fault_after_write();
