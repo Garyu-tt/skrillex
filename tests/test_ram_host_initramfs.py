@@ -145,6 +145,15 @@ class RamHostInitramfs(unittest.TestCase):
                 outputs.append({p.name: p.read_bytes() for p in target.iterdir()})
             self.assertEqual(outputs[0], outputs[1])
 
+    def test_aarch64_reserved_elf_flags(self):
+        self.assertEqual(BUILDER.validate_aarch64(arm_fixture())["machine_number"], 183)
+        for flags in (1, 0x80000000, 0xffffffff):
+            with self.subTest(flags=flags):
+                obj = bytearray(arm_fixture())
+                struct.pack_into("<I", obj, 48, flags)
+                with self.assertRaisesRegex(ValueError, "ELF flags"):
+                    BUILDER.validate_aarch64(obj)
+
     def test_static_architecture_and_dynamic_table_refusals(self):
         self.assertEqual(BUILDER.validate_aarch64(arm_fixture())["machine_number"], 183)
         cases = {"x86": bytes(elf_fixture()), "short": b"\x7fELF", "interpreter": arm_fixture((3, 4, 320, 0, 0, 16, 16, 1))}

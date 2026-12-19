@@ -61,6 +61,9 @@ def validate_aarch64(data):
      phentsize, phnum, _shentsize, _shnum, _shstrndx) = struct.unpack_from("<16sHHIQQQIHHHHHH", data)
     if ident[:7] != b"\x7fELF\x02\x01\x01" or machine != 183 or version != 1:
         raise ValueError("host executable must be ELF64 little-endian AArch64")
+    # AAELF64 defines no processor-specific e_flags.
+    if _flags != 0:
+        raise ValueError("invalid AArch64 ELF flags: expected zero")
     if kind not in (2, 3) or ehsize != 64:
         raise ValueError("host executable must be ET_EXEC or static PIE")
     if (phentsize != 56 or not 1 <= phnum <= 128 or phoff < 64 or
