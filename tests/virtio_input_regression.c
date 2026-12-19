@@ -874,7 +874,49 @@ static void trailing_invalid_segment_is_atomic(void) {
     }
 }
 
+/* Empty descriptors are legal padding, but cannot consume payload bytes.
+ * Check every split of an event with empty head, middle and tail segments. */
+static void empty_segments_preserve_wire_bytes(void) {
+    for (unsigned queue = 0; queue < 2; ++queue) {
+        for (unsigned split = 1; split < 8; ++split) {
+            Fixture f; init(&f); start(&f);
+            const SkrVirtioInputEvent report[] = {{0x11, 2, 1}, {0, 0, 0}};
+            const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+            if (queue) {
+                memcpy(f.ram + DATA0, wire, split);
+                memcpy(f.ram + DATA1, wire + split, 8 - split);
+            } else {
+                assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+            }
+            const unsigned flags = queue ? 0 : 2;
+            descriptor(&f, queue, 0, UINT64_MAX, 0, flags | 1, 1);
+            descriptor(&f, queue, 1, RAM_BASE + DATA0, split, flags | 1, 2);
+            descriptor(&f, queue, 2, RAM_BASE + DATA2, 0, flags | 1, 3);
+            descriptor(&f, queue, 3, RAM_BASE + DATA1, 8 - split, flags | 1, 4);
+            descriptor(&f, queue, 4, UINT64_MAX, 0, flags, 0);
+            offer(&f, queue, 1, 0);
+            assert(skr_virtio_mmio_poll(&f.transport) == 1);
+            assert(used(&f, queue) == 1 && !used(&f, 1 - queue));
+            assert(read_value(&f, RAM_BASE + used_offset(queue) + 8, 4) == (queue ? 0 : 8));
+            assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 1);
+            assert(!memcmp(f.ram + DATA0, wire, split));
+            assert(!memcmp(f.ram + DATA1, wire + split, 8 - split));
+            assert(f.ram[DATA0 + split] == 0xa5 && f.ram[DATA1 + 8 - split] == 0xa5);
+            assert(f.ram[DATA2] == 0xa5);
+            if (queue) {
+                assert(f.feedback_calls == 1 && f.feedback_accepted == 1);
+                assert(f.feedback.type == 0x11 && f.feedback.code == 2 && f.feedback.value == 1);
+            } else {
+                assert(f.input.pending_count == 1 && f.input.events_delivered == 1 && !f.feedback_calls);
+            }
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(f.feedback_calls == queue);
+        }
+    }
+}
+
 int main(void) {
+    empty_segments_preserve_wire_bytes();
     trailing_invalid_segment_is_atomic();
     reset_after_receive_fault_with_feedback();
     live_invalid_reinit();
