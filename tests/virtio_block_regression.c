@@ -206,7 +206,48 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* Zero-length segments have no host backing and cannot become the status byte.
+ * A chain without any actual writable byte must fail without completion. */
+static void check_empty_segments_status(void) {
+    Fixture fixture;
+    setup(&fixture);
+    header(&fixture, 0, 2);
+    descriptor(&fixture, 0, HEADER_A, sizeof fixture.header_a, NEXT, 1);
+    descriptor(&fixture, 1, UINT64_MAX, 0, NEXT, 2);
+    descriptor(&fixture, 2, HEADER_B, sizeof fixture.header_b, NEXT, 3);
+    descriptor(&fixture, 3, UINT64_MAX, 0, WRITE | NEXT, 4);
+    descriptor(&fixture, 4, UINT64_MAX, 0, WRITE | NEXT, 5);
+    descriptor(&fixture, 5, UINT64_MAX, 0, WRITE | NEXT, 6);
+    descriptor(&fixture, 6, UINT64_MAX, 0, WRITE | NEXT, 7);
+    descriptor(&fixture, 7, UINT64_MAX, 0, WRITE, 0);
+    uint8_t before[sizeof fixture.used], a[sizeof fixture.data_a], b[sizeof fixture.data_b];
+    memcpy(before, fixture.used, sizeof before);
+    memcpy(a, fixture.data_a, sizeof a);
+    memcpy(b, fixture.data_b, sizeof b);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+    assert(fixture.queue.completed == 0);
+    assert(!memcmp(before, fixture.used, sizeof before));
+    assert(!memcmp(a, fixture.data_a, sizeof a));
+    assert(!memcmp(b, fixture.data_b, sizeof b));
+    descriptor(&fixture, 4, DATA_A, sizeof fixture.data_a, WRITE | NEXT, 5);
+    descriptor(&fixture, 5, DATA_B, SECTOR - sizeof fixture.data_a, WRITE | NEXT, 6);
+    descriptor(&fixture, 6, DATA_B + sizeof fixture.data_b - 1, 1, WRITE | NEXT, 7);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    memcpy(a, fixture.image + 2 * SECTOR, sizeof a);
+    memcpy(b, fixture.image + 2 * SECTOR + sizeof a, SECTOR - sizeof a);
+    b[sizeof b - 1] = 0;
+    put(before + 2, 2, 1);
+    put(before + 8, 4, SECTOR + 1);
+    assert(!memcmp(a, fixture.data_a, sizeof a));
+    assert(!memcmp(b, fixture.data_b, sizeof b));
+    assert(!memcmp(before, fixture.used, sizeof before));
+    assert(fixture.queue.completed == 1);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY);
+    assert(!memcmp(before, fixture.used, sizeof before));
+}
+
 int main(void) {
+    check_empty_segments_status();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
