@@ -329,6 +329,9 @@ SkrX64RunStatus skr_x64_run_machine_paged(const SkrMachine *machine,
  * profile also delivers #GP(0) for CLI/STI/HLT in its fixed IOPL=0 mode,
  * and for the recognized MOV CR0/2/3/4 and INVLPG forms before any operand
  * effect. The ordinary profile retains its explicit refusal of those forms.
+ * Diagnostic CPL3 scalar IN/OUT deliver #GP(0) when a checked TSS I/O-map
+ * base is at or beyond the cached inclusive TSS limit. A present bitmap
+ * remains unsupported; no CPL3 port transaction is performed.
  * System PUSH and near CALL write checked qwords to the
  * guest stack, including calls through a register or a checked RAM pointer.
  * POP and C3 RET read checked qwords in both supported rings.

@@ -684,6 +684,38 @@ static SkrX64RunStatus deliver_general_protection(
     return SKR_X64_RUN_OK;
 }
 
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+static SkrX64RunStatus handle_user_port_io(const AddressSpace *space, SystemCpu *cpu,
+                                          SkrBlockCache *cache, SkrX64RunResult *result) {
+    /* IOPL is fixed at zero. Only a provably absent I/O bitmap is admitted
+     * here; an in-limit bitmap still requires unsupported user port rights.
+     * LTR validates the 64-bit TSS and sets Busy. Use its cached TR rather
+     * than re-reading a GDT descriptor that the guest may since have edited. */
+    const SkrX64TaskRegister *tr = &cpu->idt.tr;
+    const unsigned io_base_offset = 0x66u;
+    if (!cpu->idt.gdtr_loaded || !(tr->selector & (uint16_t)~3u) ||
+        (tr->selector & 4u) || tr->limit < io_base_offset + 1u ||
+        tr->base > UINT64_MAX - io_base_offset ||
+        !canonical_span(tr->base + io_base_offset, 2))
+        return SKR_X64_RUN_PRIVILEGE_FAULT;
+
+    AddressSpace supervisor = *space;
+    supervisor.cpl = 0; /* TSS metadata is an implicit supervisor read. */
+    supervisor.allow_mmio = 0;
+    DataStage metadata = {0};
+    AccessFault fault = {0};
+    if (!stage_data(&supervisor, tr->base + io_base_offset, 2, DATA_READ, &metadata, &fault))
+        return report_access_fault(result, &fault, 2, SKR_X64_RUN_MEMORY_FAULT);
+    copy_staged_data(&metadata, 1);
+    const unsigned io_base = metadata.bytes[0] | ((unsigned)metadata.bytes[1] << 8);
+    /* The effective TSS limit is inclusive. Even io_base == limit leaves
+     * no complete two-byte permission window, so all ports are denied. */
+    if (io_base < tr->limit) return SKR_X64_RUN_PRIVILEGE_FAULT;
+    skr_x64_mmu_apply_ad(&metadata.updates);
+    return deliver_general_protection(space, cpu, cache, result);
+}
+#endif
+
 static SkrX64RunStatus deliver_divide_error(const AddressSpace *space, SystemCpu *cpu,
                                             SkrBlockCache *cache, SkrX64RunResult *result) {
     result->interrupt_vector = SKR_X64_INTERRUPT_DIVIDE_ERROR_VECTOR;
@@ -1550,6 +1582,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     if (space->cpl == 3) {
         switch (opcode) {
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        case SKR_X64_SYSTEM_PORT_IN:
+        case SKR_X64_SYSTEM_PORT_OUT:
+            return handle_user_port_io(space, cpu, cache, result);
         case SKR_X64_SYSTEM_READ_CR0:
         case SKR_X64_SYSTEM_READ_CR2:
         case SKR_X64_SYSTEM_READ_CR3:

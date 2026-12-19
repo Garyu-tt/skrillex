@@ -219,6 +219,44 @@ static void verify_kernel_io(const IoCase *test, SkrX64RunMode mode) {
     ++io_checks;
 }
 
+static void verify_short_tss_limit(const IoCase *test, SkrX64RunMode mode) {
+    Fixture f; prepare_io(&f, test, 0x68);
+    write64(&f.machine, leaf_address(TSS_VA), 0);
+    SkrX64SystemState s = io_state(3, 1); s.tr.limit = 0x66;
+    const SkrX64SystemState before = s;
+    IoTrace trace = {0}; SkrX64RunResult r;
+    assert(io_run(&f, &s, 1, mode, &trace, &r) == SKR_X64_RUN_PRIVILEGE_FAULT);
+    assert(!r.instructions && !r.exception_entries && !trace.calls && !r.port_io_accesses);
+    unchanged_io_state(&s, &before);
+    ++io_checks;
+}
+
+static int tss_mmio_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    (void)offset; (void)bytes; (void)size;
+    ++*(unsigned *)context;
+    return 0;
+}
+
+static void verify_tss_mmio_refusal(const IoCase *test, SkrX64RunMode mode) {
+    Fixture f; prepare_io(&f, test, 0x68);
+    unsigned mmio_calls = 0;
+    const uint64_t mmio = UINT64_C(0xc10000000);
+    assert(skr_machine_map_mmio(&f.machine, mmio, PAGE_SIZE, SKR_MACHINE_READ,
+                                &mmio_calls, tss_mmio_read, NULL) == SKR_MACHINE_OK);
+    write64(&f.machine, leaf_address(TSS_VA), mmio | PTE_PRESENT | PTE_NX);
+    SkrX64SystemState s = io_state(3, 1), before = s;
+    IoTrace trace = {0}; SkrX64RunResult r;
+    const SkrX64RunStatus status = io_run(&f, &s, 1, mode, &trace, &r);
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    assert(status == SKR_X64_RUN_MEMORY_FAULT && r.memory_status == SKR_MACHINE_NOT_RAM);
+#else
+    assert(status == SKR_X64_RUN_PRIVILEGE_FAULT);
+#endif
+    assert(!mmio_calls && !trace.calls && !r.instructions && !r.exception_entries && !r.port_io_accesses);
+    unchanged_io_state(&s, &before);
+    ++io_checks;
+}
+
 static void verify_mode(SkrX64RunMode mode) {
     const unsigned start = io_checks;
     const uint16_t absent[] = {TSS_LIMIT, TSS_LIMIT + 1, UINT16_MAX};
@@ -230,7 +268,7 @@ static void verify_mode(SkrX64RunMode mode) {
                     verify_absent_map(test, absent[map], enabled, unmapped, mode);
         verify_present_map_refusal(test, mode); verify_missing_gate(test, mode);
         verify_tss_fetch_priority(test, mode); verify_instruction_fetch_priority(test, mode);
-        verify_kernel_io(test, mode);
+        verify_kernel_io(test, mode); verify_short_tss_limit(test, mode); verify_tss_mmio_refusal(test, mode);
     }
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     const char *profile = "diagnostic absent-map #GP";
