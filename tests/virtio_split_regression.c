@@ -1458,7 +1458,52 @@ static void check_wrapped_mixed_empty_segments(void) {
     }
 }
 
+/* Suppressing notification must not suppress completion or persist
+ * after the driver re-enables interrupts across a wrapped used index. */
+static void check_wrapped_notification_toggle(void) {
+    for (unsigned first = 0; first <= 1; ++first) {
+        Fixture f;
+        setup(&f);
+        f.queue.completed = UINT16_MAX;
+        put(f.used + 2, 2, UINT16_MAX);
+        put(f.available + 2, 2, UINT16_MAX);
+        descriptor(&f, 3, UINT64_MAX, 0, 0, 0);
+        descriptor(&f, 1, UINT64_MAX, 0, 0, 0);
+        offer(&f, 3);
+        offer(&f, 1);
+        uint8_t used[sizeof f.used], avail[sizeof f.available];
+        uint8_t desc[sizeof f.descriptors], output[sizeof f.output];
+        memcpy(used, f.used, sizeof used);
+        memcpy(avail, f.available, sizeof avail);
+        memcpy(desc, f.descriptors, sizeof desc);
+        memcpy(output, f.output, sizeof output);
+        unsigned calls = 0;
+        int irq = -1;
+        for (unsigned i = 0; i < 2; ++i) {
+            unsigned suppress = first ^ i;
+            unsigned slot = (UINT16_MAX + i) % SIZE;
+            put(f.available, 2, suppress);
+            put(avail, 2, suppress);
+            assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            put(used + 2, 2, i);
+            put(used + 4 + slot * 8, 4, i ? 1 : 3);
+            put(used + 8 + slot * 8, 4, 0);
+            assert(calls == i + 1 && irq == !suppress && f.queue.completed == i);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(avail, f.available, sizeof avail));
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+            assert(!memcmp(output, f.output, sizeof output));
+        }
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 2 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_wrapped_notification_toggle();
     check_wrapped_mixed_empty_segments();
     check_wrapped_empty_ring_alias();
     check_wrapped_read_ring_alias_repair();
