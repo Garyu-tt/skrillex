@@ -72,6 +72,18 @@ class ExpansionTests(unittest.TestCase):
         self.assertEqual(result, expected)
         self.assertEqual(receipt["inserted_inter_archive_zero_bytes"], 4)
 
+    def test_large_zero_padding_and_nonzero_boundary(self):
+        pad = b"\0" * (1024 * 1024)
+        source = self.early + pad + packed(self.main) + pad
+        expected = self.early + pad + self.main + pad
+        self.assertEqual(TOOL.expand_bytes(source, len(expected))[0], expected)
+        for data in (bytes(pad + b"x"), bytearray(pad + b"x")):
+            self.assertEqual(TOOL.zero_end(data, 7), len(pad))
+            self.assertEqual(TOOL.zero_end(data, len(pad)), len(pad))
+            self.assertEqual(TOOL.zero_end(data, len(data)), len(data))
+        with self.assertRaises(TOOL.FormatError):
+            TOOL.expand_bytes(source + b"x", len(expected) + 1)
+
     def test_bad_gzip_crc_length_truncation_and_trailing_data(self):
         valid = packed(self.main)
         crc = bytearray(valid); crc[-8] ^= 0x80

@@ -14,6 +14,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import stat
 import struct
@@ -85,10 +86,13 @@ def archive(data, start):
         pos = next_pos
 
 
+NONZERO_BYTE = re.compile(rb"[^\x00]")
+
+
 def zero_end(data, pos):
-    while pos < len(data) and data[pos] == 0:
-        pos += 1
-    return pos
+    # Search the buffer directly in C; avoid a Python iteration per padding byte.
+    match = NONZERO_BYTE.search(data, pos)
+    return len(data) if match is None else match.start()
 
 
 def cpio_stream(data):
