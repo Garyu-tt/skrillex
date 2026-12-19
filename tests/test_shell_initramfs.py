@@ -221,5 +221,38 @@ class ShellInitramfs(unittest.TestCase):
         self.assertEqual(run.returncode, 0, run.stderr)
 
 
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"), "POSIX FIFO required")
+    def test_refuses_fifo_replacement_between_stat_and_open(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            supplied = root / "input"
+            supplied.write_bytes(elf_fixture())
+            output = root / "out"
+            script = """
+import runpy, sys, os
+from pathlib import Path
+builder = runpy.run_path(sys.argv[1])
+source, output = map(Path, sys.argv[2:])
+original = Path.stat
+def swap(self, *args, **kwargs):
+    result = original(self, *args, **kwargs)
+    if self == source:
+        self.unlink()
+        os.mkfifo(self)
+    return result
+Path.stat = swap
+try:
+    builder['build'](source, output)
+except ValueError:
+    sys.exit(0)
+sys.exit(1)
+"""
+            run = subprocess.run([sys.executable, "-B", "-c", script, str(SCRIPT),
+                                  str(supplied), str(output)], capture_output=True, timeout=3)
+            self.assertEqual(run.returncode, 0, run.stderr)
+            self.assertTrue(stat.S_ISFIFO(supplied.lstat().st_mode))
+            self.assertFalse(output.exists())
+
+
 if __name__ == "__main__":
     unittest.main()
