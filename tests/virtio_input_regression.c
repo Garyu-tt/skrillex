@@ -400,6 +400,33 @@ static void whole_reports_and_scatter(void) {
     assert(skr_virtio_input_enqueue_report(&f.input, f.input.pending, 1) == SKR_VIRTIO_INPUT_INVALID);
     assert(!memcmp(&before, &f.input, sizeof before));
 }
+/* A maximal report is accepted as a unit; the next larger report is not.
+ * Check both rejection and actual guest-visible delivery, including SYN. */
+static void report_length_boundary(void) {
+    Fixture f; init(&f); start(&f);
+    SkrVirtioInputEvent events[SKR_VIRTIO_INPUT_REPORT_EVENTS + 1];
+    for (unsigned i = 0; i < SKR_VIRTIO_INPUT_REPORT_EVENTS; ++i)
+        events[i] = (SkrVirtioInputEvent){1, 30, (int32_t)i};
+    events[SKR_VIRTIO_INPUT_REPORT_EVENTS] = (SkrVirtioInputEvent){0, 0, 0};
+    SkrVirtioInput before = f.input;
+    assert(skr_virtio_input_enqueue_report(&f.input, events,
+        SKR_VIRTIO_INPUT_REPORT_EVENTS + 1) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    events[SKR_VIRTIO_INPUT_REPORT_EVENTS - 1] = (SkrVirtioInputEvent){0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, events,
+        SKR_VIRTIO_INPUT_REPORT_EVENTS) == SKR_VIRTIO_INPUT_QUEUED);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    for (unsigned i = 0; i < SKR_VIRTIO_INPUT_REPORT_EVENTS; ++i) {
+        offer(&f, 0, (uint16_t)(i + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        expect_event(f.ram + DATA0, events[i].type, events[i].code, events[i].value);
+    }
+    assert(f.input.pending_count == 0 && f.input.reports_queued == 1);
+    assert(f.input.events_delivered == SKR_VIRTIO_INPUT_REPORT_EVENTS);
+    assert(used(&f, 0) == SKR_VIRTIO_INPUT_REPORT_EVENTS);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 static void fifo_backpressure_and_reset(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
@@ -806,6 +833,7 @@ int main(void) {
     discovery_config_access_widths();
     config_write_atomicity();
     whole_reports_and_scatter();
+    report_length_boundary();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
     receive_failure_is_atomic();
