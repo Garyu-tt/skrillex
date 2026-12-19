@@ -315,6 +315,69 @@ static void discovery_bitmap_boundaries(void) {
     }
 }
 
+/* Every ABS selector must expose exactly its own signed wire fields.
+ * Invalid and disabled selectors must hide even populated backing storage. */
+static void discovery_abs_selectors(void) {
+    Fixture f; init(&f);
+    SkrVirtioInputInfo info = f.input.info;
+    for (unsigned axis = 0; axis < SKR_VIRTIO_INPUT_ABS_AXES; ++axis) {
+        info.abs[axis] = (SkrVirtioInputAbsInfo){
+            INT32_MIN + (int32_t)axis, INT32_MAX - (int32_t)axis,
+            -(int32_t)(axis + 1), (int32_t)(axis + 100), (int32_t)(axis + 200)};
+    }
+    const uint64_t masks[] = {UINT64_C(0xaaaaaaaaaaaaaaaa),
+                              UINT64_C(0x5555555555555555), UINT64_MAX, 0};
+    for (unsigned pass = 0; pass < sizeof masks / sizeof masks[0]; ++pass) {
+        info.abs_valid = masks[pass];
+        assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){&f, feedback}));
+        for (unsigned axis = 0; axis <= UINT8_MAX; ++axis) {
+            const int valid = axis < SKR_VIRTIO_INPUT_ABS_AXES &&
+                (masks[pass] & (UINT64_C(1) << axis));
+            assert(select_config(&f, SKR_VIRTIO_INPUT_CFG_ABS_INFO, axis) ==
+                   (valid ? 20u : 0u));
+            const uint32_t fields[] = {
+                (uint32_t)(INT32_MIN + (int32_t)axis),
+                (uint32_t)(INT32_MAX - (int32_t)axis),
+                (uint32_t)-(int32_t)(axis + 1), axis + 100, axis + 200};
+            for (unsigned j = 0; j < SKR_VIRTIO_INPUT_DATA_BYTES; ++j) {
+                const unsigned expected = valid && j < 20 ?
+                    (fields[j / 4] >> (8 * (j % 4))) & 0xffu : 0;
+                assert(read_value(&f, MMIO_BASE + 0x108 + j, 1) == expected);
+            }
+        }
+    }
+}
+
+/* All aligned and misaligned scalar reads, including end crossings.
+ * Unsupported access must leave the caller's output and input state intact. */
+static void discovery_config_scalar_access(void) {
+    Fixture f; init(&f);
+    assert(select_config(&f, SKR_VIRTIO_INPUT_CFG_EV_BITS, 1) == 128);
+    uint8_t expected[SKR_VIRTIO_INPUT_CONFIG_BYTES] = {0x11, 1, 128};
+    expected[sizeof expected - 1] = 0x80;
+    const SkrVirtioInput before = f.input;
+    const unsigned widths[] = {1, 2, 4, 8};
+    for (unsigned offset = 0; offset <= sizeof expected; ++offset) {
+        for (unsigned i = 0; i < sizeof widths / sizeof widths[0]; ++i) {
+            unsigned width = widths[i];
+            uint64_t value = UINT64_C(0xa1b2c3d4e5f60718);
+            SkrMachineStatus status = skr_machine_read_le(&f.machine,
+                MMIO_BASE + 0x100 + offset, width, &value);
+            if (width <= 4 && offset % width == 0 &&
+                width <= sizeof expected - offset) {
+                uint64_t wire = 0;
+                for (unsigned j = 0; j < width; ++j)
+                    wire |= (uint64_t)expected[offset + j] << (8 * j);
+                assert(status == SKR_MACHINE_OK && value == wire);
+            } else {
+                assert(status == SKR_MACHINE_DEVICE_FAULT);
+                assert(value == UINT64_C(0xa1b2c3d4e5f60718));
+            }
+            assert(!memcmp(&before, &f.input, sizeof before));
+        }
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -755,6 +818,8 @@ int main(void) {
     discovery_utf8();
     discovery_utf8_boundaries();
     discovery_bitmap_boundaries();
+    discovery_abs_selectors();
+    discovery_config_scalar_access();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
