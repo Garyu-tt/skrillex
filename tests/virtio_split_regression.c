@@ -625,7 +625,40 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+static void check_successful_reinit_resets_only_header(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int irq = 0;
+    descriptor(&fixture, 0, INPUT_ADDRESS, 0, 0, 0);
+    offer(&fixture, 0);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && fixture.queue.completed == 1);
+    uint8_t previous[sizeof fixture.used], descriptors[sizeof fixture.descriptors];
+    memcpy(previous, fixture.used, sizeof previous);
+    memcpy(descriptors, fixture.descriptors, sizeof descriptors);
+    /* The driver resets its available ring before reactivating the queue. */
+    memset(fixture.available, 0, sizeof fixture.available);
+    put(fixture.used, 2, 0x1234);
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, fixture.queue.layout) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(fixture.queue.completed == 0 && get(fixture.used, 4) == 0);
+    assert(!memcmp(fixture.used + 4, previous + 4, sizeof previous - 4));
+    assert(!memcmp(fixture.descriptors, descriptors, sizeof descriptors));
+    assert(get(fixture.available, 4) == 0 && !fixture.mmio_calls);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq);
+    offer(&fixture, 0);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && irq && fixture.queue.completed == 1);
+    assert(get(fixture.used + 2, 2) == 1);
+}
+
 int main(void) {
+    check_successful_reinit_resets_only_header();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
