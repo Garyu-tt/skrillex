@@ -234,6 +234,27 @@ int main(void) {
     assert(!unlink(alias) && !mkfifo(alias, 0600));
     assert(!replay_disk_attach(&f.disk, &f.machine, &f.pic, alias, 0));
     assert(!unlink(alias) && !f.machine.region_count && replay_disk_close(&f.disk));
+    /* The lock must follow the inode, not its pathname. Multiple readers
+     * can coexist, but neither alias can acquire a writer until all readers
+     * have released their descriptors. A failed attach must leave no mapping. */
+    assert(!link(path, alias));
+    Fixture reader1 = {0}, reader2 = {0}, writer = {0};
+    assert(replay_disk_attach(&reader1.disk, &reader1.machine, &reader1.pic, path, 0));
+    assert(replay_disk_attach(&reader2.disk, &reader2.machine, &reader2.pic, alias, 0));
+    assert(!replay_disk_attach(&writer.disk, &writer.machine, &writer.pic, alias, 1));
+    assert(!writer.machine.region_count);
+    assert(replay_disk_close(&reader1.disk));
+    assert(!replay_disk_attach(&writer.disk, &writer.machine, &writer.pic, path, 1));
+    assert(!writer.machine.region_count);
+    assert(replay_disk_close(&reader2.disk));
+    assert(replay_disk_attach(&writer.disk, &writer.machine, &writer.pic, alias, 1));
+    Fixture refused = {0};
+    assert(!replay_disk_attach(&refused.disk, &refused.machine, &refused.pic, path, 0));
+    assert(!refused.machine.region_count);
+    assert(replay_disk_close(&writer.disk));
+    assert(replay_disk_attach(&refused.disk, &refused.machine, &refused.pic, path, 0));
+    assert(replay_disk_close(&refused.disk));
+    assert(!unlink(alias));
     verify(path, SKR_X64_RUN_REFERENCE);
     puts("AMD64 -> USIR -> RAW virtio-blk OUT/FLUSH/reopen/IN, PIC, RO and bounds: PASS");
     if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
