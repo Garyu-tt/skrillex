@@ -574,7 +574,51 @@ static void check_read_alias_and_empty_boundary(void) {
     assert(calls == 1 && !irq && !fixture.mmio_calls);
 }
 
+/* Empty descriptors must never access their nominal address, including
+ * either direction of an alias at both ends of every metadata range. */
+static void check_empty_alias_matrix(void) {
+    for (unsigned range = 0; range < 3; ++range) {
+        for (unsigned end = 0; end < 2; ++end) {
+            for (unsigned writable = 0; writable < 2; ++writable) {
+                Fixture fixture;
+                setup(&fixture);
+                uint8_t *backing[] = {fixture.descriptors, fixture.available, fixture.used};
+                const size_t sizes[] = {sizeof fixture.descriptors, sizeof fixture.available,
+                                        sizeof fixture.used};
+                assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, backing[range],
+                                           sizes[range], SKR_MACHINE_READ | SKR_MACHINE_WRITE) ==
+                       SKR_MACHINE_OK);
+                const uint64_t nominal = ALIAS_ADDRESS + (end ? sizes[range] - 1 : 0);
+                descriptor(&fixture, 0, nominal, 0, writable ? WRITE : 0, 0);
+                offer(&fixture, 0);
+                uint8_t desc[sizeof fixture.descriptors], avail[sizeof fixture.available];
+                uint8_t used[sizeof fixture.used], output[sizeof fixture.output];
+                memcpy(desc, fixture.descriptors, sizeof desc);
+                memcpy(avail, fixture.available, sizeof avail);
+                memcpy(used, fixture.used, sizeof used);
+                memcpy(output, fixture.output, sizeof output);
+                unsigned calls = 0;
+                int irq = 0;
+                assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                       SKR_VIRTIO_SPLIT_OK);
+                put(used + 2, 2, 1);
+                put(used + 4, 4, 0);
+                put(used + 8, 4, 0);
+                assert(!memcmp(desc, fixture.descriptors, sizeof desc));
+                assert(!memcmp(avail, fixture.available, sizeof avail));
+                assert(!memcmp(used, fixture.used, sizeof used));
+                assert(!memcmp(output, fixture.output, sizeof output));
+                assert(calls == 1 && irq && fixture.queue.completed == 1 && !fixture.mmio_calls);
+                assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                       SKR_VIRTIO_SPLIT_EMPTY);
+                assert(calls == 1 && !irq && !fixture.mmio_calls);
+            }
+        }
+    }
+}
+
 int main(void) {
+    check_empty_alias_matrix();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
     check_late_segment_fault_after_write();
