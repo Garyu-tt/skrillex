@@ -17,7 +17,11 @@ def require(condition: bool, detail: object) -> None:
 def main() -> None:
     repository = Path(__file__).resolve().parents[1]
     root = repository / "third_party/bochs-softfloat3e"
-    manifest = json.loads((root / "ext80-manifest.json").read_bytes())
+    # Checking only leaf entries misses a symlink at the traversal root.
+    manifest_path = root / "ext80-manifest.json"
+    for path in (root.parent, root, root / "ext80-upstream", manifest_path):
+        require(not path.is_symlink(), f"symlink {path}")
+    manifest = json.loads(manifest_path.read_bytes())
     pin = "0fa85971024ed751d9660a3c9fdc56df07e6984b"
     require(manifest["upstream"] == "https://github.com/bochs-emu/Bochs", "repository")
     require(manifest["commit"] == pin and manifest["errors"] == [], "pin/errors")
