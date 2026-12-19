@@ -832,15 +832,24 @@ static void reset_after_receive_fault_with_feedback(void) {
 
 /* A complete event prefix does not license a malformed trailing segment.
  * Validate the entire chain before copying input or calling feedback. */
-static void trailing_wrong_direction_is_atomic(void) {
-    for (unsigned queue = 0; queue < 2; ++queue) {
+static void trailing_invalid_segment_is_atomic(void) {
+    for (unsigned scenario = 0; scenario < 6; ++scenario) {
+        unsigned queue = scenario % 2;
         Fixture f; init(&f); start(&f);
         const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
         const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
         assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
         if (queue) memcpy(f.ram + DATA0, wire, sizeof wire);
         descriptor(&f, queue, 0, RAM_BASE + DATA0, 8, queue ? 1 : 3, 1);
-        descriptor(&f, queue, 1, RAM_BASE + DATA1, 1, queue ? 2 : 0, 0);
+        if (scenario < 2) {
+            descriptor(&f, queue, 1, RAM_BASE + DATA1, 1, queue ? 2 : 0, 0);
+        } else if (scenario < 4) {
+            /* A same-direction span straddling the end of guest RAM. */
+            descriptor(&f, queue, 1, RAM_BASE + sizeof f.ram - 1, 2, queue ? 0 : 2, 0);
+        } else {
+            /* Even unused bytes may not alias either queue's ring. */
+            descriptor(&f, queue, 1, RAM_BASE + desc_offset(1 - queue), 1, queue ? 0 : 2, 0);
+        }
         offer(&f, queue, 1, 0);
         const SkrVirtioInput before = f.input;
         uint8_t ram_before[sizeof f.ram]; memcpy(ram_before, f.ram, sizeof ram_before);
@@ -854,7 +863,7 @@ static void trailing_wrong_direction_is_atomic(void) {
 }
 
 int main(void) {
-    trailing_wrong_direction_is_atomic();
+    trailing_invalid_segment_is_atomic();
     reset_after_receive_fault_with_feedback();
     live_invalid_reinit();
     discovery_and_config();
