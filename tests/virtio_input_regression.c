@@ -788,7 +788,50 @@ static void live_invalid_reinit(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
 }
 
+/* A malformed event buffer fences the sibling feedback queue in the same
+ * polling pass. Reset discards old work, and the new rings deliver only fresh
+ * events and feedback. */
+static void reset_after_receive_fault_with_feedback(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent old[] = {{1, 30, 1}, {0, 0, 0}};
+    const SkrVirtioInputEvent fresh[] = {{1, 31, -1}, {0, 0, 0}};
+    const uint8_t stale[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    const uint8_t current[] = {0x11, 0, 3, 0, 0, 0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, old, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    memcpy(f.ram + DATA1, stale, sizeof stale);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 7, 2, 0);
+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+    offer(&f, 0, 1, 0); offer(&f, 1, 1, 0);
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 2);
+    assert(!used(&f, 0) && !used(&f, 1) && !f.feedback_calls);
+    assert(f.input.pending_count == 2 && !memcmp(before, f.ram, sizeof before));
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && !f.feedback_calls);
+    set(&f, 0x070, 0);
+    assert(!reg(&f, 0x060) && f.input.reset_generation == 1 && !f.input.pending_count);
+    memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
+    start(&f);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && !f.feedback_calls);
+    assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    memcpy(f.ram + DATA1, current, sizeof current);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+    offer(&f, 0, 1, 0); offer(&f, 1, 1, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    expect_event(f.ram + DATA0, 1, 31, -1);
+    assert(used(&f, 0) == 1 && used(&f, 1) == 1);
+    assert(f.feedback_calls == 1 && f.feedback_accepted == 1 && f.feedback.code == 3);
+    offer(&f, 0, 2, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA0, 0, 0, 0);
+    assert(!f.input.pending_count && f.input.events_delivered == 2 && f.input.status_events == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
+}
+
 int main(void) {
+    reset_after_receive_fault_with_feedback();
     live_invalid_reinit();
     discovery_and_config();
     discovery_utf8();
