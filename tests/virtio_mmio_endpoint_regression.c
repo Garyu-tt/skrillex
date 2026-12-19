@@ -195,10 +195,41 @@ static void check_peer_ring_aliases(void) {
     assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
 }
 
+/* Notify uses its own queue index, not the queue-selector register.
+ * Invalid indices must not consume work on either active queue. */
+static void check_notify_index_isolation(void) {
+    Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    publish(&f, 0, RAM + 0x800);
+    publish(&f, 1, RAM + 0x900);
+    assert(f.transport.queue_selector == 1);
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    const uint32_t invalid[] = {2, 255, 256, UINT32_MAX};
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        reject(&f, 0x050, invalid[i]);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
+        assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 0 && f.irq_count == 1);
+        assert(f.transport.queue_selector == 1);
+    }
+    set(&f, 0x050, 0);
+    assert(f.endpoint.completed[0] == 1 && !f.endpoint.completed[1]);
+    assert(read_value(&f, RAM + used(0) + 2, 2) == 1);
+    assert(read_value(&f, RAM + used(1) + 2, 2) == 0);
+    assert(f.transport.queue_selector == 1 && f.irq_count == 2);
+    set(&f, 0x064, 1);
+    set(&f, 0x030, 0);
+    set(&f, 0x050, 1);
+    assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+    assert(read_value(&f, RAM + used(1) + 2, 2) == 1);
+    assert(f.transport.queue_selector == 0 && f.irq_count == 4);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
     check_peer_ring_aliases();
+    check_notify_index_isolation();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
