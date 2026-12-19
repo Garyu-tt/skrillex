@@ -207,6 +207,17 @@ def read_bounded(fd, limit):
         chunks.append(chunk)
 
 
+def verify_source_identity(source, fd, expected):
+    if identity(os.fstat(fd)) != expected:
+        raise FormatError("input identity/content changed during preparation")
+    try:
+        named = source.stat(follow_symlinks=False)
+    except OSError as exc:
+        raise FormatError("input path identity changed during preparation") from exc
+    if identity(named) != expected:
+        raise FormatError("input path identity changed during preparation")
+
+
 def prepare(source, destination, expected_sha256, max_input_bytes, max_output_bytes):
     if not 0 < max_input_bytes <= MAX_BYTES:
         raise FormatError("input limit outside 1..512 MiB")
@@ -233,12 +244,7 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
         after = os.fstat(fd)
         if identity(before) != identity(after) or after_digest.hexdigest() != expected_sha256:
             raise FormatError("input identity/content changed during preparation")
-        try:
-            named_source = source.stat(follow_symlinks=False)
-        except OSError as exc:
-            raise FormatError("input path identity changed during preparation") from exc
-        if identity(named_source) != identity(after):
-            raise FormatError("input path identity changed during preparation")
+        verify_source_identity(source, fd, identity(after))
         report.update(source_path=str(source), source_identity=identity(before),
                       source_unchanged_two_hash_passes=True,
                       output_filename="initrd.expanded.cpio")
@@ -265,6 +271,9 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
                 stream.write("\n")
                 stream.flush()
                 os.fsync(stream.fileno())
+            # The payload and receipt writes may take time. Recheck the open
+            # file and its pathname immediately before publishing completion.
+            verify_source_identity(source, fd, identity(after))
             os.replace(pending, destination / "manifest.json")
         finally:
             pending.unlink(missing_ok=True)

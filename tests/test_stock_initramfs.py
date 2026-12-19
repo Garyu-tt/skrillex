@@ -215,6 +215,31 @@ class ExpansionTests(unittest.TestCase):
             self.assertEqual((base / "original" / "stock.img").read_bytes(), original)
             self.assertEqual(source.read_bytes(), packed(self.early))
 
+    def test_source_changed_during_receipt_sync_refuses_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "prepared"
+            original = packed(self.main)
+            changed = original + b"x"
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            real_sync = os.fsync
+            calls = []
+            def mutate_during_receipt_sync(fd):
+                real_sync(fd)
+                calls.append(fd)
+                if len(calls) == 2:
+                    source.write_bytes(changed)
+            with patch.object(TOOL.os, "fsync", side_effect=mutate_during_receipt_sync):
+                with self.assertRaisesRegex(TOOL.FormatError, "input identity/content changed"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(len(calls), 2)
+            self.assertEqual(source.read_bytes(), changed)
+            self.assertFalse((out / "manifest.json").exists())
+            self.assertFalse((out / ".manifest.pending").exists())
+            source.write_bytes(original)
+            receipt = TOOL.prepare(source, base / "retry", pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertTrue(receipt["saved_output_verified"])
+
     def test_payload_fsync_failure_has_no_completion_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp); source = base / "stock.img"
