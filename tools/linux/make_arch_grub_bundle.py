@@ -3,6 +3,8 @@
 """Build a guest x86-64 GRUB EFI boot tree from Arch Linux boot files."""
 import argparse
 import hashlib
+import os
+import stat
 import re
 from pathlib import Path
 import shutil
@@ -45,7 +47,10 @@ def grub_config(root, iso_id=None):
 
 
 def require_x64_bzimage(kernel):
-    with kernel.open("rb") as stream:
+    fd = os.open(kernel, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0))
+    with os.fdopen(fd, "rb") as stream:
+        if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+            raise ValueError(f"{kernel} is not a regular kernel file")
         header = stream.read(0x238)
     if (len(header) != 0x238 or header[0x1fe:0x200] != b"\x55\xaa"
             or header[0x202:0x206] != b"HdrS"
