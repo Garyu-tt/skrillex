@@ -130,6 +130,37 @@ class ShellInitramfs(unittest.TestCase):
                 images.append(((output / BUILDER.IMAGE_NAME).read_bytes(), (output / "manifest.json").read_bytes()))
             self.assertEqual(images[0], images[1])
 
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "POSIX FIFO required")
+    def test_fifo_replacement_after_stat_is_refused_without_blocking(self):
+        # Replace the regular input immediately after the metadata check.
+        # A child process bounds the failure on an unfixed blocking open.
+        with tempfile.TemporaryDirectory() as temporary:
+            source = Path(temporary) / "busybox"
+            source.write_bytes(elf_fixture())
+            code = """
+import os, runpy, sys
+from pathlib import Path
+tool = runpy.run_path(sys.argv[1])
+source = Path(sys.argv[2])
+original_stat = Path.stat
+def replacing_stat(self, *args, **kwargs):
+    info = original_stat(self, *args, **kwargs)
+    if self == source:
+        self.unlink()
+        os.mkfifo(self)
+        Path.stat = original_stat
+    return info
+Path.stat = replacing_stat
+try:
+    tool["read_busybox"](source)
+except ValueError:
+    sys.exit(0)
+sys.exit(1)
+"""
+            run = subprocess.run([sys.executable, "-c", code, str(SCRIPT), str(source)],
+                                 capture_output=True, text=True, timeout=3)
+            self.assertEqual(run.returncode, 0, run.stderr)
+
     def test_static_pie_without_needed_is_accepted(self):
         data = elf_fixture(3, (2, 4, 320, 320, 320, 32, 32, 8))
         struct.pack_into("<qQqQ", data, 320, 7, 0, 0, 0)  # DT_RELA, DT_NULL
