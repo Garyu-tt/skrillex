@@ -989,7 +989,63 @@ static void check_wrapped_producer_index_repair(void) {
     assert(!memcmp(avail, f.available, sizeof avail));
 }
 
+/* An invalid available head after rollover cannot consume a valid suffix. */
+static void check_wrapped_invalid_head_repair(void) {
+    Fixture f;
+    setup(&f);
+    f.queue.completed = UINT16_MAX;
+    put(f.used + 2, 2, UINT16_MAX);
+    put(f.available + 2, 2, UINT16_MAX);
+    descriptor(&f, 3, UINT64_MAX, 0, 0, 0);
+    descriptor(&f, 1, UINT64_MAX, 0, 0, 0);
+    descriptor(&f, 2, UINT64_MAX, 0, 0, 0);
+    offer(&f, 3);
+    offer(&f, 1);
+    offer(&f, 2);
+    unsigned calls = 0;
+    int irq = -1;
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && f.queue.completed == 0);
+    uint8_t used[sizeof f.used], desc[sizeof f.descriptors], avail[sizeof f.available];
+    uint8_t output[sizeof f.output];
+    memcpy(used, f.used, sizeof used);
+    memcpy(desc, f.descriptors, sizeof desc);
+    memcpy(output, f.output, sizeof output);
+    const unsigned invalid[] = {SIZE, SIZE + 1, 0x8000, UINT16_MAX};
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        put(f.available + 4, 2, invalid[i]);
+        memcpy(avail, f.available, sizeof avail);
+        irq = -1;
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(calls == 1 && !irq && f.queue.completed == 0);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        assert(!memcmp(output, f.output, sizeof output));
+    }
+    put(f.available + 4, 2, 1);
+    memcpy(avail, f.available, sizeof avail);
+    for (unsigned head = 1; head <= 2; ++head) {
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == head + 1 && irq && f.queue.completed == head);
+        assert(get(f.used + 2, 2) == head);
+        assert(get(f.used + 4 + (head - 1) * 8, 4) == head);
+        assert(get(f.used + 8 + (head - 1) * 8, 4) == 0);
+    }
+    assert(!memcmp(used + 20, f.used + 20, sizeof used - 20));
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 3 && !irq && !f.mmio_calls);
+    assert(!memcmp(desc, f.descriptors, sizeof desc));
+    assert(!memcmp(avail, f.available, sizeof avail));
+    assert(!memcmp(output, f.output, sizeof output));
+}
+
 int main(void) {
+    check_wrapped_invalid_head_repair();
     check_wrapped_producer_index_repair();
     check_wrapped_available_flag_repair();
     check_wrapped_handler_retry();
