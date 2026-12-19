@@ -175,5 +175,46 @@ class EvidenceInventory(unittest.TestCase):
                     self.assertNotIn('"passed": true', result.stdout)
 
 
+    def test_rehashed_stdout_must_match_output_receipt(self):
+        for optimized in (False, True):
+            for fault in ("wrong-hash", "float-size", "bool-members", "missing", "extra"):
+                with self.subTest(optimized=optimized, fault=fault):
+                    root = self.fixture()
+                    packet = root / PACKET
+                    prefix = "raw/v2/"
+                    name = prefix + "stock-expand.stdout"
+                    path = packet / name
+                    summary = json.loads(path.read_text())
+                    if fault == "wrong-hash":
+                        summary["output_sha256"] = "0" * 64
+                    elif fault == "float-size":
+                        summary["output_bytes"] = float(summary["output_bytes"])
+                    elif fault == "bool-members":
+                        summary["gzip_members"] = True
+                    elif fault == "missing":
+                        summary.pop("saved_output_verified")
+                    elif fault == "extra":
+                        summary["unexpected"] = 0
+                    path.write_text(json.dumps(summary))
+                    receipt_name = prefix + "qualification.json"
+                    receipt_path = packet / receipt_name
+                    receipts = json.loads(receipt_path.read_text())
+                    command = next(c for c in receipts if c["name"] == "stock-expand")
+                    command.update(stdout_bytes=path.stat().st_size,
+                                   stdout_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+                    receipt_path.write_text(json.dumps(receipts))
+                    manifest_path = packet / "MANIFEST.json"
+                    manifest = json.loads(manifest_path.read_text())
+                    for entry in manifest["files"]:
+                        if entry["path"] in (name, receipt_name):
+                            file = packet / entry["path"]
+                            entry.update(bytes=file.stat().st_size,
+                                         sha256=hashlib.sha256(file.read_bytes()).hexdigest())
+                    manifest_path.write_text(json.dumps(manifest))
+                    result = self.verify(root, optimized)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertNotIn('"passed": true', result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
