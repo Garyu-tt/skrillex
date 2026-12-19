@@ -238,5 +238,33 @@ class ExpansionTests(unittest.TestCase):
             self.assertFalse(out.exists())
 
 
+    def test_receipt_rename_failure_cleans_pending_and_preserves_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "failed"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            def refuse_rename(pending, final):
+                self.assertEqual(pending, out / ".manifest.pending")
+                self.assertEqual(final, out / "manifest.json")
+                self.assertTrue(json.loads(pending.read_text())["saved_output_verified"])
+                self.assertFalse(final.exists())
+                raise OSError("simulated receipt rename failure")
+            with patch.object(TOOL.os, "replace", side_effect=refuse_rename) as replace:
+                with self.assertRaisesRegex(OSError, "receipt rename failure"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                replace.assert_called_once()
+            self.assertFalse((out / "manifest.json").exists())
+            self.assertFalse((out / ".manifest.pending").exists())
+            self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+            self.assertEqual(source.read_bytes(), original)
+            with self.assertRaises(FileExistsError):
+                TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            retry = base / "retry"
+            receipt = TOOL.prepare(source, retry, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(json.loads((retry / "manifest.json").read_text()), receipt)
+            self.assertEqual((retry / "initrd.expanded.cpio").read_bytes(), self.main)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
