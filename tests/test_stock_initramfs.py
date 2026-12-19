@@ -129,6 +129,35 @@ class ExpansionTests(unittest.TestCase):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
 
+    def test_source_mutation_between_hash_passes_refuses_publication(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "stock.img"
+            out = base / "prepared"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            expand = TOOL.expand_bytes
+
+            def mutate_after_expand(data, limit):
+                result = expand(data, limit)
+                # Same-length mutation: size checks alone cannot detect it.
+                changed = bytearray(original)
+                changed[-1] ^= 1
+                source.write_bytes(changed)
+                return result
+
+            with patch.object(TOOL, "expand_bytes", side_effect=mutate_after_expand):
+                with self.assertRaisesRegex(TOOL.FormatError, "identity/content changed"):
+                    TOOL.prepare(source, out, pin, len(original), len(self.main))
+            self.assertEqual(source.stat().st_size, len(original))
+            self.assertFalse(out.exists())
+            source.write_bytes(original)
+            report = TOOL.prepare(source, out, pin, len(original), len(self.main))
+            self.assertTrue(report["saved_output_verified"])
+            self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
         with tempfile.TemporaryDirectory() as tmp:
