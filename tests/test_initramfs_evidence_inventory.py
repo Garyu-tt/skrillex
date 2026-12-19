@@ -231,5 +231,42 @@ class EvidenceInventory(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     self.assertIn("regular non-symlink", result.stderr)
 
+
+    def test_rehashed_control_log_requires_exact_successful_tests(self):
+        for optimized in (False, True):
+            for fault in ("false-ok", "missing-test", "duplicate-test", "failed-test"):
+                with self.subTest(optimized=optimized, fault=fault):
+                    root = self.fixture()
+                    packet = root / PACKET
+                    log = packet / "raw/v2/controls.stderr"
+                    content = log.read_text()
+                    lines = content.splitlines()
+                    if fault == "false-ok":
+                        content = content.replace("\nOK\n", "\nNOT OK\n")
+                    elif fault == "missing-test":
+                        content = "\n".join(lines[1:]) + "\n"
+                    elif fault == "duplicate-test":
+                        lines[0] = lines[1]
+                        content = "\n".join(lines) + "\n"
+                    else:
+                        content = content.replace(" ... ok", " ... FAIL", 1)
+                    log.write_text(content)
+                    qualification = packet / "raw/v2/qualification.json"
+                    receipts = json.loads(qualification.read_text())
+                    receipt = next(r for r in receipts if r["name"] == "controls")
+                    receipt["stderr_bytes"] = log.stat().st_size
+                    receipt["stderr_sha256"] = hashlib.sha256(log.read_bytes()).hexdigest()
+                    qualification.write_text(json.dumps(receipts))
+                    manifest_path = packet / "MANIFEST.json"
+                    manifest = json.loads(manifest_path.read_text())
+                    for path in (log, qualification):
+                        entry = next(e for e in manifest["files"] if e["path"] == path.relative_to(packet).as_posix())
+                        entry["bytes"] = path.stat().st_size
+                        entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+                    manifest_path.write_text(json.dumps(manifest))
+                    result = self.verify(root, optimized)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertNotIn('"passed": true', result.stdout)
+
 if __name__ == "__main__":
     unittest.main()
