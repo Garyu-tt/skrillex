@@ -137,6 +137,43 @@ class EvidenceInventory(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout)
                     self.assertNotIn('"passed": true', result.stdout)
 
+    def test_matching_but_wrong_archive_receipts(self):
+        for optimized in (False, True):
+            for fault in ("empty", "missing", "reordered", "wrong-hash",
+                          "float-size", "wrong-count", "sequence-hash"):
+                with self.subTest(optimized=optimized, fault=fault):
+                    root = self.fixture()
+                    packet = root / PACKET
+                    manifest_path = packet / "MANIFEST.json"
+                    manifest = json.loads(manifest_path.read_text())
+                    for version in (1, 2):
+                        name = f"raw/v{version}/stock-output-01/manifest.json"
+                        path = packet / name
+                        receipt = json.loads(path.read_text())
+                        archives = receipt["cpio_archives"]
+                        if fault == "empty":
+                            archives.clear()
+                        elif fault == "missing":
+                            archives.pop()
+                        elif fault == "reordered":
+                            archives.reverse()
+                        elif fault == "wrong-hash":
+                            archives[0]["sha256"] = "0" * 64
+                        elif fault == "float-size":
+                            archives[0]["bytes"] = float(archives[0]["bytes"])
+                        elif fault == "wrong-count":
+                            archives[0]["entries_including_trailer"] += 1
+                        elif fault == "sequence-hash":
+                            receipt["archive_sequence_sha256"] = "0" * 64
+                        path.write_text(json.dumps(receipt))
+                        entry = next(e for e in manifest["files"] if e["path"] == name)
+                        entry.update(bytes=path.stat().st_size,
+                                     sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+                    manifest_path.write_text(json.dumps(manifest))
+                    result = self.verify(root, optimized)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertNotIn('"passed": true', result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()
