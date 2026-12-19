@@ -110,6 +110,18 @@ class CatalogAndCoverageTests(unittest.TestCase):
         )
         self.catalog = build_catalog(self.xed_root, SOURCE, "base")
 
+    def test_coverage_requires_nonempty_catalog_identity(self) -> None:
+        for key in ("name", "revision"):
+            for invalid in (None, "", "   ", 1, True):
+                with self.subTest(key=key, invalid=invalid):
+                    catalog = copy.deepcopy(self.catalog)
+                    support = empty_support()
+                    catalog["source"][key] = invalid
+                    support["catalog_source"][key] = invalid
+                    with self.assertRaisesRegex(XedFormatError, "catalog.source"):
+                        validate_support(catalog, support, REPO_ROOT)
+        validate_support(self.catalog, empty_support(), REPO_ROOT)
+
     def test_catalog_is_deterministic_and_compact_stats_are_exact(self) -> None:
         again = build_catalog(self.xed_root, SOURCE, "base")
         self.assertEqual(canonical_json_bytes(self.catalog), canonical_json_bytes(again))
