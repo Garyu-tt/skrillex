@@ -37,6 +37,30 @@ int main(void)
     assert(total == before);
     assert(!skr_linux_replay_account(NULL, total, 0));
 
+    /* Cover exact exhaustion, overshoot and unsigned wraparound without
+       billions of guest instructions. A refused update must be atomic. */
+    const uint64_t limits[] = {SKR_LINUX_REPLAY_MAX_RETIRED, SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED, UINT64_MAX};
+    for (size_t i = 0; i < sizeof limits / sizeof limits[0]; ++i) {
+        const uint64_t limit = limits[i];
+        for (uint64_t remaining = 0; remaining <= 16; ++remaining) {
+            for (uint64_t committed = 0; committed <= 17; ++committed) {
+                total = limit - remaining;
+                before = total;
+                assert(skr_linux_replay_account(&total, limit, committed) ==
+                       (committed <= remaining));
+                assert(total == (committed <= remaining ?
+                                 before + committed : before));
+                if (committed > remaining) {
+                    assert(skr_linux_replay_account(&total, limit, remaining));
+                    assert(total == limit);
+                }
+            }
+        }
+        total = limit - 1;
+        assert(!skr_linux_replay_account(&total, limit, UINT64_MAX));
+        assert(total == limit - 1);
+    }
+
     assert(!skr_linux_replay_progress_due(100, 109, 10));
     assert(skr_linux_replay_progress_due(100, 110, 10));
     assert(!skr_linux_replay_progress_due(110, 109, 1));
