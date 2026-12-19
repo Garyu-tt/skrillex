@@ -126,7 +126,11 @@ def read_busybox(path):
     # opened file and read a bounded snapshot; hashes bind exactly these bytes.
     if not stat.S_ISREG(path.stat().st_mode):
         raise ValueError("BusyBox input must be a regular file")
-    with path.open("rb") as stream:
+    # The pathname may change after stat. Nonblocking open prevents a swapped
+    # FIFO from hanging before fstat can reject it. O_BINARY preserves bytes
+    # on Windows, where POSIX FIFOs and O_NONBLOCK are unavailable.
+    flags = os.O_RDONLY | getattr(os, "O_NONBLOCK", 0) | getattr(os, "O_BINARY", 0)
+    with os.fdopen(os.open(path, flags), "rb") as stream:
         info = os.fstat(stream.fileno())
         if not stat.S_ISREG(info.st_mode) or info.st_size > MAX_BUSYBOX_BYTES:
             raise ValueError("BusyBox input must be a regular file no larger than 8 MiB")

@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools/linux/make_shell_initramfs.py"
@@ -213,6 +214,22 @@ class ShellInitramfs(unittest.TestCase):
                     BUILDER.build(supplied, link)
                 self.assertTrue(link.is_symlink())
                 self.assertFalse((root / "missing").exists())
+
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"),
+                         "POSIX FIFO/nonblocking open unavailable")
+    def test_input_replaced_with_fifo_after_stat_is_refused(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            supplied = root / "input"
+            supplied.write_bytes(elf_fixture())
+            regular = supplied.stat()
+            supplied.unlink()
+            os.mkfifo(supplied)
+            # Simulate a stale regular-file stat immediately before open.
+            with patch.object(Path, "stat", return_value=regular):
+                with self.assertRaisesRegex(ValueError, "regular file"):
+                    BUILDER.build(supplied, root / "output")
+            self.assertFalse((root / "output").exists())
 
     @unittest.skipUnless(shutil.which("sh"), "POSIX shell syntax checker unavailable")
     def test_init_has_valid_shell_syntax(self):
