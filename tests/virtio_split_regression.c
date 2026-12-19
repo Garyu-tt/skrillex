@@ -917,7 +917,58 @@ static void check_ring_address_limit(void) {
     }
 }
 
+/* Adjacent, non-overlapping host spans are legal in every ordering.
+ * Only the used header and completed entry may be written. */
+static void check_init_adjacent_backing(void) {
+    const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
+    const uint64_t addresses[] = {ALIAS_ADDRESS, SPLIT_ADDRESS, SPLIT_ADDRESS + 0x1000};
+    for (unsigned first = 0; first < 3; ++first) {
+        for (unsigned second = 0; second < 3; ++second) {
+            if (first == second) continue;
+            unsigned order[] = {first, second, 3 - first - second};
+            Fixture fixture;
+            setup(&fixture);
+            uint8_t backing[128], expected[128];
+            uint8_t *rings[3];
+            size_t offset = 1;
+            memset(backing, 0x93, sizeof backing);
+            for (unsigned i = 0; i < 3; ++i) {
+                unsigned ring = order[i];
+                rings[ring] = backing + offset;
+                assert(skr_machine_map_ram(&fixture.machine, addresses[ring], rings[ring],
+                                           sizes[ring], permissions[ring]) == SKR_MACHINE_OK);
+                offset += sizes[ring];
+            }
+            memset(rings[0], 0, sizes[0]);
+            memset(rings[1], 0, sizes[1]);
+            memcpy(expected, backing, sizeof backing);
+            size_t used_offset = (size_t)(rings[2] - backing);
+            memset(expected + used_offset, 0, 4);
+            SkrVirtioSplitLayout layout = {addresses[0], addresses[1], addresses[2], SIZE};
+            assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(!memcmp(backing, expected, sizeof backing));
+            put(rings[0], 8, INPUT_ADDRESS);
+            put(rings[1] + 2, 2, 1);
+            memcpy(expected, backing, sizeof backing);
+            put(expected + used_offset + 2, 2, 1);
+            memset(expected + used_offset + 4, 0, 8);
+            unsigned calls = 0;
+            int irq = 0;
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(calls == 1 && irq && fixture.queue.completed == 1);
+            assert(!memcmp(backing, expected, sizeof backing));
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_EMPTY);
+            assert(calls == 1 && !irq && !fixture.mmio_calls);
+        }
+    }
+}
+
 int main(void) {
+    check_init_adjacent_backing();
     check_ring_address_limit();
     check_reinit_other_machine();
     check_reinit_invalid_layout();
