@@ -813,6 +813,41 @@ static void partial_status_batch_retry(void) {
     }
 }
 
+/* A feedback event is exactly eight little-endian bytes. Empty scatter
+ * segments do not access guest RAM; signed extremes survive every split. */
+static void feedback_signed_scatter_boundaries(void) {
+    const int32_t values[] = {INT32_MIN, INT32_MIN + 1, -1, 0, 1, INT32_MAX};
+    for (unsigned v = 0; v < sizeof values / sizeof values[0]; ++v) {
+        for (unsigned split = 0; split <= 8; ++split) {
+            Fixture f; init(&f); start(&f);
+            uint32_t bits = (uint32_t)values[v];
+            uint8_t wire[8] = {0xff, 0xff, 0x01, 0x80,
+                (uint8_t)bits, (uint8_t)(bits >> 8),
+                (uint8_t)(bits >> 16), (uint8_t)(bits >> 24)};
+            memcpy(f.ram + DATA0, wire, split);
+            memcpy(f.ram + DATA1, wire + split, 8 - split);
+            descriptor(&f, 1, 0, split ? RAM_BASE + DATA0 : UINT64_MAX, split, 1, 1);
+            descriptor(&f, 1, 1, split < 8 ? RAM_BASE + DATA1 : UINT64_MAX,
+                       8 - split, 0, 0);
+            offer(&f, 1, 1, 0);
+            f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+            uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+            assert(skr_virtio_mmio_poll(&f.transport) == 0 && used(&f, 1) == 0);
+            assert(f.feedback_calls == 1 && f.feedback_accepted == 0);
+            assert(!memcmp(before, f.ram, sizeof before) && f.input.status_events == 0);
+            f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+            assert(skr_virtio_mmio_poll(&f.transport) == 1 && used(&f, 1) == 1);
+            assert(f.feedback_calls == 2 && f.feedback_accepted == 1);
+            assert(f.feedback.type == 0xffff && f.feedback.code == 0x8001);
+            assert(f.feedback.value == values[v] && f.input.status_events == 1);
+            assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+            assert(!memcmp(f.ram + DATA0, wire, split));
+            assert(!memcmp(f.ram + DATA1, wire + split, 8 - split));
+            assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+        }
+    }
+}
+
 int main(void) {
     discovery_and_config();
     discovery_utf8();
@@ -825,6 +860,7 @@ int main(void) {
     fifo_wrap_distinct_reports();
     receive_failure_is_atomic();
     feedback_retry_and_errors();
+    feedback_signed_scatter_boundaries();
     independent_queue_progress();
     reset_and_reconfigure();
     reset_after_feedback_fault();
