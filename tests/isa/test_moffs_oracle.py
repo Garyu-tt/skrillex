@@ -331,3 +331,47 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+    def test_oracle_reads_only_expected_length_plus_two(self):
+        import subprocess
+        from contextlib import contextmanager
+        from pathlib import Path
+        from unittest.mock import Mock
+        real_run, real_open = subprocess.run, Path.open
+        for oversized in (False, True):
+            with self.subTest(oversized=oversized):
+                expected_lengths, requested_lengths = [], []
+
+                def run(args, **kwargs):
+                    result = real_run(args, **kwargs)
+                    if args[0] == "objcopy":
+                        output = Path(args[-1])
+                        expected_lengths.append(output.stat().st_size)
+                        if oversized:
+                            with real_open(output, "r+b") as stream:
+                                stream.truncate(1024 * 1024)
+                    return result
+
+                @contextmanager
+                def monitor(stream):
+                    with stream:
+                        reader = Mock(wraps=stream)
+                        yield reader
+                        reader.read.assert_called_once()
+                        requested_lengths.append(reader.read.call_args.args)
+
+                def open_output(path, *args, **kwargs):
+                    stream = real_open(path, *args, **kwargs)
+                    if path.name == "case.bin" and args == ("rb",):
+                        return monitor(stream)
+                    return stream
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run), \
+                        patch("check_moffs_bytes.Path.open", new=open_output):
+                    if oversized:
+                        with self.assertRaisesRegex(ValueError, "actual prefix"):
+                            verify(forms())
+                    else:
+                        verify(forms())
+                self.assertEqual(len(expected_lengths), 1 if oversized else 40)
+                self.assertEqual(requested_lengths, [(n + 2,) for n in expected_lengths])
