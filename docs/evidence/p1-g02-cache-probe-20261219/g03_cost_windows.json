@@ -1,0 +1,99 @@
+{
+  "scope": "Non-atomic snapshots. Inner/outer deltas are cadence estimates, not hard bounds.",
+  "snapshots": {
+    "54": {
+      "utc": "2026-12-19T22:30:14.839012+00:00",
+      "sha256": "922a8297320f1f814cbb928b971db68e828ef1cf0d714b55ca80887382e9a615",
+      "retired": 2267106220,
+      "calls": 282287
+    },
+    "55": {
+      "utc": "2026-12-19T22:31:14.810944+00:00",
+      "sha256": "b1d2c74ed2aa9bbb7a58f6451751388763875e905b659887c750dfc385ce8bf0",
+      "retired": 2299144196,
+      "calls": 286217
+    },
+    "56": {
+      "utc": "2026-12-19T22:32:14.906309+00:00",
+      "sha256": "078f12ac73c1df6144c348f90ecc2de352d97ae589cadbf4b4ddeb4f0c8a4a52",
+      "retired": 2335185043,
+      "calls": 290636
+    },
+    "57": {
+      "utc": "2026-12-19T22:33:14.922065+00:00",
+      "sha256": "abaf3e3925b67340c92c7b563fbb364fb1c0070865f1aab05086a8073460c0b5",
+      "retired": 2371240536,
+      "calls": 295051
+    },
+    "58": {
+      "utc": "2026-12-19T22:34:14.811008+00:00",
+      "sha256": "146bc66587c1c74ae10304ffcca680b9dd783aab8ca308bbe171b2c8961f870b",
+      "retired": 2403281720,
+      "calls": 298974
+    },
+    "59": {
+      "utc": "2026-12-19T22:35:14.853300+00:00",
+      "sha256": "494d9c1e3ef5f22cc6be2c471daba143d247e7981a859bbfb9ab41dd4e1dd736",
+      "retired": 2439322500,
+      "calls": 303391
+    },
+    "68": {
+      "utc": "2026-12-19T22:44:14.829718+00:00",
+      "sha256": "2f2da9dc516ce7eb47bb0be1b1b03b15bc31957a6e4837e74a398b727a7a8cb7",
+      "retired": 2691635833,
+      "calls": 334372
+    },
+    "70": {
+      "utc": "2026-12-19T22:46:14.823180+00:00",
+      "sha256": "55da1bc8f7d2ddf2d655129d54625a9dc8bcf1285592bce770c1fa003d9dfeb1",
+      "retired": 2751709056,
+      "calls": 341848
+    },
+    "79": {
+      "utc": "2026-12-19T22:55:14.823330+00:00",
+      "sha256": "8070cb97273ae568fd3144a35f84e1f77c7473520811e66542f446f2d225b7e1",
+      "retired": 3016017246,
+      "calls": 375872
+    },
+    "82": {
+      "utc": "2026-12-19T22:58:14.833651+00:00",
+      "sha256": "451d5f63a395210e37fd2e0270b451e4a5bba3039431165545a0a25202613d05",
+      "retired": 3100110071,
+      "calls": 386307
+    }
+  },
+  "fixture_sizes": {
+    "/bin/busybox": 812800,
+    "/init": 3064,
+    "/p1/gpu-modules/virtio-gpu.ko": 224009,
+    "/p1/gpu-modules/virtio_dma_buf.ko": 9185
+  },
+  "bytes_after_init": 1045994,
+  "elf_batch_bytes": 3000920,
+  "estimates": {
+    "inner": {
+      "observed_window_or_midpoint": 104137524,
+      "scaled_to_mib": 104394584,
+      "scaled_to_six_elfs": 298766894,
+      "scaled_to_three_passes": 896300682
+    },
+    "midpoint": {
+      "observed_window_or_midpoint": 138176902,
+      "scaled_to_mib": 138517987,
+      "scaled_to_six_elfs": 396424672,
+      "scaled_to_three_passes": 1189274017
+    },
+    "outer": {
+      "observed_window_or_midpoint": 172216280,
+      "scaled_to_mib": 172641390,
+      "scaled_to_six_elfs": 494082451,
+      "scaled_to_three_passes": 1482247352
+    }
+  },
+  "post_checks_through_obs_068": 252313333,
+  "rate_079_082": 467156,
+  "remaining_at_082": {
+    "instructions": 4899889929,
+    "calls": 713693
+  }
+}
