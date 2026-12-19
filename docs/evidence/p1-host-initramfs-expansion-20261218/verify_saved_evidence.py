@@ -8,8 +8,16 @@ ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parents[2]
 
 
+def unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        require(key not in result, "duplicate JSON key: " + key)
+        result[key] = value
+    return result
+
+
 def read(name):
-    return json.loads((ROOT / name).read_bytes())
+    return json.loads((ROOT / name).read_bytes(), object_pairs_hook=unique_object)
 
 
 def digest(path):
@@ -72,7 +80,16 @@ for entry in manifest["files"]:
 outputs = []
 for version, count in ((1, 7), (2, 8)):
     prefix = f"raw/v{version}"
-    for command in read(prefix + "/qualification.json"):
+    commands = read(prefix + "/qualification.json")
+    require(type(commands) is list and len(commands) == 2,
+            "qualification: expected two command receipts")
+    seen = set()
+    for command in commands:
+        require(type(command) is dict and type(command.get("name")) is str
+                and command["name"] in {"controls", "stock-expand"}
+                and command["name"] not in seen, "qualification: invalid or duplicate command")
+        seen.add(command["name"])
+        require(type(command.get("returncode")) is int, "qualification: non-integer returncode")
         require(command["returncode"] == 0, "evidence check: command[\"returncode\"] == 0")
         for stream in ("stdout", "stderr"):
             path = ROOT / prefix / (command["name"] + "." + stream)
