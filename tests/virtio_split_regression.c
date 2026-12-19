@@ -695,7 +695,45 @@ static void check_reserved_descriptor_flags(void) {
     }
 }
 
+/* Refuse unnegotiated indirect descriptors before device access. */
+static void check_indirect_positions(void) {
+    for (unsigned slot = 0; slot < 3; ++slot) {
+        Fixture f;
+        setup(&f);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 0};
+        const uint16_t flags[] = {NEXT, WRITE | NEXT, WRITE};
+        const uint64_t addr[] = {INPUT_ADDRESS, OUTPUT_ADDRESS + 1, OUTPUT_ADDRESS + 6};
+        const uint32_t len[] = {3, 1, 2};
+        for (unsigned i = 0; i < 3; ++i)
+            descriptor(&f, i, addr[i], len[i], flags[i], i + 1);
+        offer(&f, 0);
+        uint8_t before[sizeof f.used], output[sizeof f.output];
+        memcpy(before, f.used, sizeof before);
+        memcpy(output, f.output, sizeof output);
+        for (unsigned reserved = 0; reserved < 2; ++reserved) {
+            int irq = 1;
+            descriptor(&f, slot, addr[slot], len[slot],
+                       flags[slot] | INDIRECT | (reserved ? 8 : 0), slot + 1);
+            assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+                   (reserved ? SKR_VIRTIO_SPLIT_MALFORMED : SKR_VIRTIO_SPLIT_UNSUPPORTED));
+            assert(!state.calls && !irq && !f.mmio_calls && !f.queue.completed);
+            assert(!memcmp(before, f.used, sizeof before));
+            assert(!memcmp(output, f.output, sizeof output));
+        }
+        descriptor(&f, slot, addr[slot], len[slot], flags[slot], slot + 1);
+        int irq = 0;
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 1 && irq && f.queue.completed == 1);
+        assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == 3);
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 1 && !irq);
+    }
+}
+
 int main(void) {
+    check_indirect_positions();
     check_reserved_descriptor_flags();
     check_reserved_avail_flags();
     check_init_alias_atomicity();
