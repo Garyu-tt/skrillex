@@ -625,7 +625,53 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* A late out-of-range NEXT after valid readable and writable segments
+ * cannot retire the chain or reach the backend, even at index rollover. */
+static void check_late_next_at_wrap(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f;
+        setup(&f);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 0};
+        int irq = 1;
+        f.queue.completed = UINT16_MAX;
+        put(f.used + 2, 2, UINT16_MAX);
+        put(f.available + 2, 2, UINT16_MAX);
+        put(f.available, 2, suppress);
+        memcpy(f.input, "abc", 3);
+        descriptor(&f, 2, INPUT_ADDRESS, 3, NEXT, 0);
+        descriptor(&f, 0, OUTPUT_ADDRESS, 1, WRITE | NEXT, 1);
+        descriptor(&f, 1, OUTPUT_ADDRESS + 1, 2, WRITE | NEXT, SIZE);
+        offer(&f, 2);
+        uint8_t used[sizeof f.used], output[sizeof f.output];
+        memcpy(used, f.used, sizeof used);
+        memcpy(output, f.output, sizeof output);
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(!state.calls && !irq && f.queue.completed == UINT16_MAX);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+            assert(!f.mmio_calls);
+        }
+        descriptor(&f, 1, OUTPUT_ADDRESS + 1, 2, WRITE, 0);
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 1 && irq == !suppress && f.queue.completed == 0);
+        put(used + 2, 2, 0);
+        put(used + 4 + 3 * 8, 4, 2);
+        put(used + 8 + 3 * 8, 4, 3);
+        assert(!memcmp(used, f.used, sizeof used));
+        memcpy(output, "abc", 3);
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 1 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_late_next_at_wrap();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
