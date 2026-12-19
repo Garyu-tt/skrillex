@@ -129,6 +129,36 @@ class ExpansionTests(unittest.TestCase):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
 
+    def test_source_path_replacement_via_parent_rename_is_refused(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            parent = base / "input"
+            parent.mkdir()
+            source = parent / "stock.img"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            out = base / "prepared"
+            expand = TOOL.expand_bytes
+
+            def replace_parent(data, limit):
+                result = expand(data, limit)
+                parent.rename(base / "original-input")
+                parent.mkdir()
+                source.write_bytes(packed(self.early))
+                return result
+
+            with patch.object(TOOL, "expand_bytes", side_effect=replace_parent):
+                with self.assertRaises(TOOL.FormatError):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertFalse(out.exists())
+            preserved = base / "original-input" / "stock.img"
+            self.assertEqual(preserved.read_bytes(), original)
+            report = TOOL.prepare(preserved, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(report["input_sha256"], pin)
+            self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
         with tempfile.TemporaryDirectory() as tmp:
