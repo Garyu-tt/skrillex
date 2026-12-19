@@ -969,7 +969,54 @@ static void check_payload_address_limit(void) {
     }
 }
 
+/* A late overflowing writable descriptor must not expose an earlier
+ * writable segment to the device. Repair the last descriptor only. */
+static void check_late_payload_address_limit(void) {
+    Fixture f;
+    setup(&f);
+    uint8_t edge[] = {0xa5, 0x5a, 0x5a, 0x5a, 0x5a, 0xa5};
+    uint8_t old_edge[sizeof edge], old_output[sizeof f.output], old_used[sizeof f.used];
+    memcpy(old_edge, edge, sizeof edge);
+    memcpy(old_output, f.output, sizeof old_output);
+    memcpy(old_used, f.used, sizeof old_used);
+    assert(skr_machine_map_ram(&f.machine, UINT64_MAX - 3, edge + 1, 4,
+                               SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    f.input[0] = 0xb2;
+    f.input[1] = 0xc3;
+    descriptor(&f, 0, INPUT_ADDRESS, 2, NEXT, 1);
+    descriptor(&f, 1, OUTPUT_ADDRESS, 1, WRITE | NEXT, 2);
+    descriptor(&f, 2, UINT64_MAX, 2, WRITE, 0);
+    offer(&f, 0);
+    unsigned calls = 0;
+    int irq = 1;
+    for (unsigned i = 0; i < 2; ++i) {
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, write_batch_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(!calls && !irq && !f.queue.completed && !f.mmio_calls);
+        assert(!memcmp(old_edge, edge, sizeof edge));
+        assert(!memcmp(old_output, f.output, sizeof old_output));
+        assert(!memcmp(old_used, f.used, sizeof old_used));
+    }
+    descriptor(&f, 2, UINT64_MAX, 1, WRITE, 0);
+    assert(skr_virtio_split_service(&f.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    old_output[0] = 0xb2;
+    old_edge[4] = 0xc3;
+    put(old_used + 2, 2, 1);
+    put(old_used + 4, 4, 0);
+    put(old_used + 8, 4, 2);
+    assert(!memcmp(old_edge, edge, sizeof edge));
+    assert(!memcmp(old_output, f.output, sizeof old_output));
+    assert(!memcmp(old_used, f.used, sizeof old_used));
+    assert(calls == 1 && irq && f.queue.completed == 1 && !f.mmio_calls);
+    assert(skr_virtio_split_service(&f.queue, write_batch_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq && !f.mmio_calls);
+}
+
 int main(void) {
+    check_late_payload_address_limit();
     check_payload_address_limit();
     check_ring_address_limit();
     check_reinit_other_machine();
