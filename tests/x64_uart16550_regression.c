@@ -294,7 +294,32 @@ static void test_fifo_clock(void) {
     assert(!u.rx_ready && !skr_x64_uart16550_deadline(&u));
 }
 
+static void test_modem_timeout_priority(void) {
+    SkrX64Uart16550 u;
+    IrqTrace line = {0};
+    assert(skr_x64_uart16550_init(&u, NULL, 0));
+    skr_x64_uart16550_connect_irq(&u, observe_irq, &line);
+    write_port(&u, 3, 3);
+    write_port(&u, 2, 0x41);
+    write_port(&u, 4, 8);
+    write_port(&u, 1, 0x0b);
+    assert(skr_x64_uart16550_receive(&u, 'M'));
+    skr_x64_uart16550_advance(&u, 415);
+    /* Loopback changes modem inputs, but does not flush the received byte. */
+    write_port(&u, 4, 0x1a);
+    assert(line.level && line.rising == 1);
+    assert(read_port(&u, 2) == 0xcc);
+    assert(read_port(&u, 0) == 'M');
+    assert(read_port(&u, 2) == 0xc2);
+    assert(line.level && line.rising == 1);
+    assert(read_port(&u, 2) == 0xc0 && read_port(&u, 2) == 0xc0);
+    assert(read_port(&u, 6) == 0x99);
+    assert(!line.level && line.rising == 1 && line.calls == 3);
+    assert(read_port(&u, 6) == 0x90 && read_port(&u, 2) == 0xc1);
+}
+
 int main(void) {
+    test_modem_timeout_priority();
     test_internal_loop_and_modem();
     test_fifo_clock();
     puts("16550 loopback, FIFO depth and timing, modem deltas and IRQ: PASS");
