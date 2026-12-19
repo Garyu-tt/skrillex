@@ -294,7 +294,34 @@ static void test_fifo_clock(void) {
     assert(!u.rx_ready && !skr_x64_uart16550_deadline(&u));
 }
 
+/* Diagnostic accounting must never wrap or consume transcript capacity in loopback. */
+static void test_saturating_transcript_counters(void) {
+    SkrX64Uart16550 u;
+    uint8_t transcript[3] = {0xaa, 0xbb, 0xcc};
+    assert(skr_x64_uart16550_init(&u, transcript + 1, 1));
+    u.tx_total = UINT64_MAX - 1;
+    u.tx_dropped = UINT64_MAX - 1;
+    write_port(&u, 0, 'A');
+    assert(u.tx_total == UINT64_MAX && u.tx_dropped == UINT64_MAX - 1);
+    assert(u.tx_length == 1 && transcript[1] == 'A');
+    write_port(&u, 0, 'B');
+    assert(u.tx_total == UINT64_MAX && u.tx_dropped == UINT64_MAX);
+    write_port(&u, 0, 'C');
+    assert(u.tx_total == UINT64_MAX && u.tx_dropped == UINT64_MAX);
+    write_port(&u, 4, 0x10);
+    write_port(&u, 0, 'L');
+    assert(read_port(&u, 0) == 'L' && u.tx_length == 1);
+    assert(u.tx_total == UINT64_MAX && u.tx_dropped == UINT64_MAX);
+    uint32_t value = 'X';
+    assert(skr_x64_uart16550_port_io(&u, SKR_X64_UART16550_COM1_BASE,
+                                    2, 1, &value) == SKR_MACHINE_DEVICE_FAULT);
+    assert(u.tx_total == UINT64_MAX && u.tx_dropped == UINT64_MAX);
+    assert(u.tx_length == 1 && transcript[0] == 0xaa &&
+           transcript[1] == 'A' && transcript[2] == 0xcc);
+}
+
 int main(void) {
+    test_saturating_transcript_counters();
     test_internal_loop_and_modem();
     test_fifo_clock();
     puts("16550 loopback, FIFO depth and timing, modem deltas and IRQ: PASS");
