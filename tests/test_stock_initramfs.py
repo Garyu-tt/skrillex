@@ -152,6 +152,79 @@ class ExpansionTests(unittest.TestCase):
             self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
             self.assertFalse((out / "manifest.json").exists())
 
+    def test_source_changed_during_expansion_refuses_publication(self):
+        # Mutate only a disposable fixture after the first pinned read.
+        # Recheck must refuse both a same-size change and growth over the cap.
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            original = packed(self.main)
+            pin = hashlib.sha256(original).hexdigest()
+            expand = TOOL.expand_bytes
+            for name, changed, message in (
+                ("same-size", original[:-1] + bytes([original[-1] ^ 1]),
+                 "input identity/content changed"),
+                ("grown", original + b"x", "input grew during verification"),
+            ):
+                with self.subTest(name=name):
+                    source = base / (name + ".img")
+                    out = base / name
+                    source.write_bytes(original)
+                    before = source.stat()
+
+                    def mutate_after_read(data, limit):
+                        self.assertEqual(data, original)
+                        result = expand(data, limit)
+                        source.write_bytes(changed)
+                        os.utime(source, ns=(before.st_atime_ns, before.st_mtime_ns))
+                        return result
+
+                    with patch.object(TOOL, "expand_bytes", side_effect=mutate_after_read):
+                        with self.assertRaisesRegex(TOOL.FormatError, message):
+                            TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                    self.assertFalse(out.exists())
+                    self.assertEqual(source.read_bytes(), changed)
+                    source.write_bytes(original)
+                    result = TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                    self.assertTrue(result["saved_output_verified"])
+                    self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+
+    def test_payload_fsync_failure_has_no_completion_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            failed = base / "failed"
+            with patch.object(TOOL.os, "fsync", side_effect=OSError("payload sync failed")) as sync:
+                with self.assertRaisesRegex(OSError, "payload sync failed"):
+                    TOOL.prepare(source, failed, pin, len(original), TOOL.DEFAULT_BYTES)
+                sync.assert_called_once()
+            self.assertFalse((failed / "manifest.json").exists())
+            self.assertEqual(source.read_bytes(), original)
+            retry = base / "retry"
+            receipt = TOOL.prepare(source, retry, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertTrue(receipt["saved_output_verified"])
+            self.assertEqual((retry / "initrd.expanded.cpio").read_bytes(), self.main)
+            self.assertEqual(json.loads((retry / "manifest.json").read_text()), receipt)
+
+    def test_payload_readback_corruption_has_no_completion_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "failed"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            real_sync = TOOL.os.fsync
+            def corrupt_after_sync(fd):
+                real_sync(fd)
+                with (out / "initrd.expanded.cpio").open("r+b") as payload:
+                    payload.write(b"X")  # same size, different content
+            with patch.object(TOOL.os, "fsync", side_effect=corrupt_after_sync):
+                with self.assertRaisesRegex(OSError, "saved output differs"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertFalse((out / "manifest.json").exists())
+            self.assertEqual((out / "initrd.expanded.cpio").stat().st_size, len(self.main))
+            self.assertEqual(source.read_bytes(), original)
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
         with tempfile.TemporaryDirectory() as tmp:
