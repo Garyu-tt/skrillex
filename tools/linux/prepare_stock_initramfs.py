@@ -222,6 +222,36 @@ def read_bounded(fd, limit):
         chunks.append(chunk)
 
 
+def verify_saved_output(path, expected_hash, expected_size, expected_identity=None):
+    # Open nonblocking before fstat, just as for the source: a replaced
+    # pathname must not turn verification into a blocking FIFO read.
+    try:
+        fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | os.O_NONBLOCK)
+        with os.fdopen(fd, "rb", buffering=0) as stream:
+            before = os.fstat(stream.fileno())
+            actual = identity(before)
+            if (not stat.S_ISREG(before.st_mode) or before.st_size != expected_size
+                    or (expected_identity is not None and actual != expected_identity)):
+                raise OSError("saved output differs from validated boot buffer")
+            # A concurrent append must not turn a bounded boot buffer into an
+            # unbounded read. Read at most the declared size plus one byte.
+            digest = hashlib.sha256()
+            remaining = expected_size
+            while remaining:
+                chunk = stream.read(min(1024 * 1024, remaining))
+                if not chunk:
+                    raise OSError("saved output differs from validated boot buffer")
+                digest.update(chunk)
+                remaining -= len(chunk)
+            if (stream.read(1) or digest.hexdigest() != expected_hash
+                    or identity(os.fstat(stream.fileno())) != actual
+                    or identity(path.stat(follow_symlinks=False)) != actual):
+                raise OSError("saved output differs from validated boot buffer")
+    except OSError as exc:
+        raise OSError("saved output differs from validated boot buffer") from exc
+    return actual
+
+
 def prepare(source, destination, expected_sha256, max_input_bytes, max_output_bytes):
     if not 0 < max_input_bytes <= MAX_BYTES:
         raise FormatError("input limit outside 1..512 MiB")
@@ -273,10 +303,8 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
             stream.flush()
             os.fsync(stream.fileno())
         saved = destination / "initrd.expanded.cpio"
-        with saved.open("rb") as stream:
-            stored_hash = hashlib.file_digest(stream, "sha256").hexdigest()
-        if stored_hash != report["output_sha256"] or saved.stat().st_size != len(expanded):
-            raise OSError("saved output differs from validated boot buffer")
+        stored_hash = report["output_sha256"]
+        stored_identity = verify_saved_output(saved, stored_hash, len(expanded))
         report["saved_output_verified"] = True
         pending = destination / ".manifest.pending"
         # A reader must never see a completion receipt before its write and
@@ -289,6 +317,7 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
                 os.fsync(stream.fileno())
             # Output write/readback and receipt fsync may be slow. Refuse a
             # changed source as close as possible to receipt publication.
+            verify_saved_output(saved, stored_hash, len(expanded), stored_identity)
             verify_source_identity()
             os.replace(pending, destination / "manifest.json")
         finally:

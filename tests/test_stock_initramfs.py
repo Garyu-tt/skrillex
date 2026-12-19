@@ -263,5 +263,164 @@ class ExpansionTests(unittest.TestCase):
             self.assertFalse(out.exists())
 
 
+    @unittest.skipUnless(hasattr(os, "mkfifo") and hasattr(os, "O_NONBLOCK"),
+                         "requires POSIX FIFO support")
+    def test_replaced_saved_payload_fifo_is_refused_without_waiting(self):
+        import signal
+        for replace_at in (1, 2):
+            with self.subTest(replace_at=replace_at), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp); source = base / "stock.img"; out = base / "prepared"
+                original = packed(self.main)
+                source.write_bytes(original)
+                pin = hashlib.sha256(original).hexdigest()
+                real_sync = os.fsync
+                calls = 0
+                def swap_payload(fd):
+                    nonlocal calls
+                    real_sync(fd)
+                    calls += 1
+                    if calls == replace_at:
+                        saved = out / "initrd.expanded.cpio"
+                        saved.rename(out / "previous.cpio")
+                        os.mkfifo(saved)
+                def timed_out(signum, frame):
+                    raise TimeoutError("blocked opening replaced FIFO")
+                handler = signal.signal(signal.SIGALRM, timed_out)
+                try:
+                    signal.alarm(2)
+                    with patch.object(TOOL.os, "fsync", side_effect=swap_payload):
+                        with self.assertRaisesRegex(OSError, "saved output"):
+                            TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                finally:
+                    signal.alarm(0)
+                    signal.signal(signal.SIGALRM, handler)
+                self.assertFalse((out / "manifest.json").exists())
+                self.assertFalse((out / ".manifest.pending").exists())
+                self.assertEqual(source.read_bytes(), original)
+
+
+    def test_payload_changed_during_receipt_sync_refuses_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "failed"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            real_sync = TOOL.os.fsync
+            calls = []
+            def corrupt_during_receipt_sync(fd):
+                real_sync(fd)
+                calls.append(fd)
+                if len(calls) == 2:
+                    with (out / "initrd.expanded.cpio").open("r+b") as payload:
+                        payload.write(b"X")
+            with patch.object(TOOL.os, "fsync", side_effect=corrupt_during_receipt_sync):
+                with self.assertRaisesRegex(OSError, "saved output differs"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(len(calls), 2)
+            self.assertFalse((out / "manifest.json").exists())
+            self.assertFalse((out / ".manifest.pending").exists())
+            self.assertEqual(source.read_bytes(), original)
+            receipt = TOOL.prepare(source, base / "retry", pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertTrue(receipt["saved_output_verified"])
+
+
+    def test_payload_readback_corruption_has_no_completion_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "failed"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            real_sync = TOOL.os.fsync
+            def corrupt_after_sync(fd):
+                real_sync(fd)
+                with (out / "initrd.expanded.cpio").open("r+b") as payload:
+                    payload.write(b"X")  # same size, different content
+            with patch.object(TOOL.os, "fsync", side_effect=corrupt_after_sync):
+                with self.assertRaisesRegex(OSError, "saved output differs"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertFalse((out / "manifest.json").exists())
+            self.assertEqual((out / "initrd.expanded.cpio").stat().st_size, len(self.main))
+            self.assertEqual(source.read_bytes(), original)
+
+
+    def test_readback_rejects_growth_with_bounded_reads(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            payload = Path(tmp) / "payload"
+            original = b"abcd"
+            payload.write_bytes(original)
+            real_fstat, real_fdopen = TOOL.os.fstat, TOOL.os.fdopen
+            observed = []
+            grew = False
+
+            def grow_after_stat(fd):
+                nonlocal grew
+                info = real_fstat(fd)
+                if not grew:
+                    grew = True
+                    with payload.open("ab") as writer:
+                        writer.write(b"x" * (2 * 1024 * 1024))
+                return info
+
+            class CountingReader:
+                def __init__(self, stream):
+                    self.stream = stream
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    self.stream.close()
+                def fileno(self):
+                    return self.stream.fileno()
+                def readable(self):
+                    return True
+                def readinto(self, buffer):
+                    count = self.stream.readinto(buffer)
+                    observed.append(count)
+                    return count
+                def read(self, size=-1):
+                    data = self.stream.read(size)
+                    observed.append(len(data))
+                    return data
+
+            def counted_open(fd, *args, **kwargs):
+                return CountingReader(real_fdopen(fd, *args, **kwargs))
+
+            with patch.object(TOOL.os, "fstat", side_effect=grow_after_stat), \
+                    patch.object(TOOL.os, "fdopen", side_effect=counted_open):
+                with self.assertRaisesRegex(OSError, "saved output differs"):
+                    TOOL.verify_saved_output(payload, hashlib.sha256(original).hexdigest(),
+                                             len(original))
+            self.assertTrue(grew)
+            self.assertLessEqual(sum(observed), len(original) + 1)
+
+
+    def test_receipt_rename_failure_cleans_pending_and_preserves_retry(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "failed"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            def refuse_rename(pending, final):
+                self.assertEqual(pending, out / ".manifest.pending")
+                self.assertEqual(final, out / "manifest.json")
+                self.assertTrue(json.loads(pending.read_text())["saved_output_verified"])
+                self.assertFalse(final.exists())
+                raise OSError("simulated receipt rename failure")
+            with patch.object(TOOL.os, "replace", side_effect=refuse_rename) as replace:
+                with self.assertRaisesRegex(OSError, "receipt rename failure"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+                replace.assert_called_once()
+            self.assertFalse((out / "manifest.json").exists())
+            self.assertFalse((out / ".manifest.pending").exists())
+            self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+            self.assertEqual(source.read_bytes(), original)
+            with self.assertRaises(FileExistsError):
+                TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            retry = base / "retry"
+            receipt = TOOL.prepare(source, retry, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual(json.loads((retry / "manifest.json").read_text()), receipt)
+            self.assertEqual((retry / "initrd.expanded.cpio").read_bytes(), self.main)
+
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
