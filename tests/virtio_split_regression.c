@@ -625,7 +625,61 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+static SkrVirtioSplitDisposition last_byte_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    HandlerState *state = context;
+    ++state->calls;
+    assert(count == 1 && segments[0].length == 1);
+    if (state->reported) {
+        assert(segments[0].device_writable && segments[0].writable &&
+               !segments[0].readable);
+        segments[0].writable[0] = 0x41;
+        *used_length = 1;
+    } else {
+        assert(!segments[0].device_writable && segments[0].readable &&
+               !segments[0].writable && segments[0].readable[0] == 0x93);
+        *used_length = 0;
+    }
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_last_physical_byte(void) {
+    Fixture fixture;
+    setup(&fixture);
+    uint8_t byte = 0x93;
+    assert(skr_machine_map_ram(&fixture.machine, UINT64_MAX, &byte, 1,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) ==
+           SKR_MACHINE_OK);
+    HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 0};
+    int irq = 1;
+    for (unsigned write = 0; write < 2; ++write) {
+        uint8_t before[sizeof fixture.used];
+        memcpy(before, fixture.used, sizeof before);
+        descriptor(&fixture, write, UINT64_MAX, 2, write ? WRITE : 0, 0);
+        offer(&fixture, (uint16_t)write);
+        state.reported = write;
+        assert(skr_virtio_split_service(&fixture.queue, last_byte_request,
+                                       &state, &irq) ==
+               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(state.calls == write && !irq && fixture.queue.completed == write);
+        assert(byte == 0x93 && !memcmp(before, fixture.used, sizeof before));
+        descriptor(&fixture, write, UINT64_MAX, 1, write ? WRITE : 0, 0);
+        assert(skr_virtio_split_service(&fixture.queue, last_byte_request,
+                                       &state, &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == write + 1 && irq &&
+               fixture.queue.completed == write + 1);
+        assert(get(fixture.used + 4 + write * 8, 4) == write &&
+               get(fixture.used + 8 + write * 8, 4) == write);
+        assert(byte == (write ? 0x41 : 0x93));
+    }
+    assert(skr_virtio_split_service(&fixture.queue, last_byte_request,
+                                   &state, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+    assert(state.calls == 2 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_last_physical_byte();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
