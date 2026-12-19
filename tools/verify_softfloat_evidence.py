@@ -24,10 +24,13 @@ def sha256(path: Path) -> str:
 
 def check_result(path: Path, oracle: bool) -> None:
     record = json.loads(path.read_text().strip().splitlines()[-1])
-    require(record == {
+    expected = {
         "masked_cases": 207360, "controls": 16, "concurrent_calls": 200000,
         "native_oracle": oracle, "corpus_sha256": CORPUS, "status": "PASS",
-    }, path)
+    }
+    require(isinstance(record, dict) and record.keys() == expected.keys() and
+            all(type(record[key]) is type(value) and record[key] == value
+                for key, value in expected.items()), path)
 
 
 def main() -> None:
@@ -58,7 +61,7 @@ def main() -> None:
     commands = json.loads((EVIDENCE / "wsl/commands.json").read_bytes())
     require(len(commands) == 2, "WSL command count")
     for i, record in enumerate(commands):
-        require(record["exit"] == 0, record)
+        require(type(record["exit"]) is int and record["exit"] == 0, record)
         require(record["argv"][-1] == ("check-x86-softfloat-oracle" if i == 0
                                       else "check-x86-softfloat-aarch64"), record)
         for stream in ("stdout", "stderr"):
@@ -76,7 +79,8 @@ def main() -> None:
     for name, digest in review["source_sha256"].items():
         require(sha256(ROOT / name) == digest, f"reviewed source {name}")
     independent = json.loads((EVIDENCE / review["command_receipts"]).read_bytes())
-    require(len(independent) == 1 and independent[0]["returncode"] == 0,
+    require(len(independent) == 1 and type(independent[0]["returncode"]) is int
+            and independent[0]["returncode"] == 0,
             "independent oracle receipt")
     check_result(EVIDENCE / "independent/build-oracle.stdout", True)
     require((EVIDENCE / "independent/build-oracle.stderr").stat().st_size == 0,
