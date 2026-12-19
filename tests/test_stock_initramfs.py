@@ -66,6 +66,34 @@ class ExpansionTests(unittest.TestCase):
         self.assertEqual(receipt["gzip_members"], 2)
         self.assertEqual(len(receipt["cpio_archives"]), 2)
 
+    def test_receipt_maps_mixed_members_and_archive_sequence(self):
+        other = record("other", b"last", ino=17, links=2) + TRAILER
+        decoded = self.main + b"\0" * 4 + other
+        compressed = packed(decoded)
+        pad = b"\0" * (-len(compressed) % 4)
+        source = self.early + compressed + pad + self.early
+        output_pad = pad + b"\0" * (-len(pad) % 4)
+        expected = self.early + decoded + output_pad + self.early
+        output, receipt = TOOL.expand_bytes(source, len(expected))
+        self.assertEqual(output, expected)
+        archives = (self.early, self.main, other, self.early)
+        expected_digest = hashlib.sha256(b"".join(
+            len(a).to_bytes(8, "little") + hashlib.sha256(a).digest() for a in archives))
+        self.assertEqual(receipt["archive_sequence_sha256"], expected_digest.hexdigest())
+        self.assertEqual([a["sha256"] for a in receipt["cpio_archives"]],
+                         [hashlib.sha256(a).hexdigest() for a in archives])
+        members = receipt["members"]
+        self.assertEqual([m["kind"] for m in members], ["cpio", "gzip", "cpio"])
+        self.assertEqual([m["source_offset"] for m in members],
+                         [0, len(self.early), len(self.early + compressed + pad)])
+        self.assertEqual([m["output_offset"] for m in members],
+                         [0, len(self.early), len(self.early + decoded + output_pad)])
+        self.assertEqual(members[1]["source_sha256"], hashlib.sha256(compressed).hexdigest())
+        self.assertEqual(members[1]["decoded_sha256"], hashlib.sha256(decoded).hexdigest())
+        self.assertEqual(members[1]["archives"], 2)
+        with self.assertRaises(TOOL.FormatError):
+            TOOL.expand_bytes(source, len(expected) - 1)
+
     def test_gzip_decoder_input_is_bounded_across_many_members(self):
         from unittest.mock import patch
         import random
