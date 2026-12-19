@@ -849,7 +849,66 @@ static void check_reinit_other_machine(void) {
     assert(!memcmp(used, old.used, sizeof used));
 }
 
+/* Each metadata span may end at UINT64_MAX without wrapping. A span
+ * shifted by its alignment crosses the address limit and must leave the
+ * active queue and both backing stores untouched. */
+static void check_ring_address_limit(void) {
+    const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
+    const unsigned alignment[] = {16, 2, 4};
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
+    for (unsigned ring = 0; ring < 3; ++ring) {
+        Fixture f;
+        setup(&f);
+        descriptor(&f, 0, INPUT_ADDRESS, 0, 0, 0);
+        offer(&f, 0);
+        uint8_t desc[sizeof f.descriptors], avail[sizeof f.available], used[sizeof f.used];
+        memcpy(desc, f.descriptors, sizeof desc);
+        memcpy(avail, f.available, sizeof avail);
+        memcpy(used, f.used, sizeof used);
+        uint8_t storage[SIZE * 16 + 2], expected[sizeof storage];
+        memset(storage, 0xa5, sizeof storage);
+        const uint8_t *originals[] = {desc, avail, used};
+        memcpy(storage + 1, originals[ring], sizes[ring]);
+        memcpy(expected, storage, sizeof expected);
+        uint64_t base = UINT64_MAX - (sizes[ring] - 1);
+        assert(skr_machine_map_ram(&f.machine, base, storage + 1,
+                                   sizes[ring], permissions[ring]) == SKR_MACHINE_OK);
+        SkrVirtioSplitLayout layout = f.queue.layout;
+        uint64_t *addresses[] = {&layout.descriptors, &layout.available, &layout.used};
+        *addresses[ring] = base + alignment[ring];
+        assert(skr_virtio_split_init(&f.queue, &f.machine, layout) ==
+               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(f.queue.machine == &f.machine && f.queue.completed == 0 &&
+               f.queue.layout.descriptors == DESC_ADDRESS &&
+               f.queue.layout.available == AVAIL_ADDRESS && f.queue.layout.used == USED_ADDRESS);
+        assert(!memcmp(storage, expected, sizeof storage));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        assert(!memcmp(used, f.used, sizeof used));
+        *addresses[ring] = base;
+        assert(skr_virtio_split_init(&f.queue, &f.machine, layout) == SKR_VIRTIO_SPLIT_OK);
+        if (ring == 2) memset(expected + 1, 0, 4);
+        assert(!memcmp(storage, expected, sizeof storage));
+        unsigned calls = 0;
+        int irq = 0;
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        uint8_t *expected_used = ring == 2 ? expected + 1 : used;
+        put(expected_used + 2, 2, 1);
+        memset(expected_used + 4, 0, 8);
+        assert(!memcmp(storage, expected, sizeof storage));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(calls == 1 && irq && f.queue.completed == 1 && !f.mmio_calls);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 1 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_ring_address_limit();
     check_reinit_other_machine();
     check_reinit_invalid_layout();
     check_reinit_fresh_queue();
