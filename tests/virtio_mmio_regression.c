@@ -284,10 +284,41 @@ static void check_malformed_chain_and_reset(void) {
     assert(ram_read(&fixture, USED + 2, 2) == 0 && !skr_virtio_mmio_irq_pending(&fixture.device));
 }
 
+/* Reset must discard an unconsumed request, not execute it or alter guest RAM.
+ * A fresh queue may subsequently submit a different sector exactly once. */
+static void check_reset_with_pending_request(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 4, 2, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15);
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    reg_write(&f, 0x070, 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+    assert(!skr_virtio_mmio_irq_pending(&f.device));
+    assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 0);
+    ram_write(&f, AVAILABLE + 2, 2, 0);
+    negotiate(&f); setup_queue(&f, USED);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 0 && f.ram[FIRST_STATUS] == 0xff);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 4, 2, 3);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 1);
+    assert(ram_read(&f, USED + 4, 4) == 3);
+    assert(f.ram[FIRST_STATUS] == 0xff && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 1);
+}
+
 int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
     check_malformed_chain_and_reset();
+    check_reset_with_pending_request();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
 }
