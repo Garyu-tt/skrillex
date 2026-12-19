@@ -207,6 +207,55 @@ static void verify_missing_gate(const PrivilegedCase *test, SkrX64RunMode mode) 
     assert(!memcmp(tables_before, f.tables, sizeof tables_before));
 }
 
+
+static void verify_unmapped_kernel_stack(const PrivilegedCase *test, SkrX64RunMode mode) {
+    Fixture f;
+    prepare(&f, test, 1);
+    set_stack_guards(&f, PF_FRAME_OFFSET, PF_FRAME_SIZE);
+    const uint64_t leaf = leaf_address(KERNEL_STACK_VA);
+    const uint64_t mapping = read64(&f.machine, leaf);
+    write64(&f.machine, leaf, 0);
+    SkrX64SystemState s = user_state(1, UINT64_MAX), before = s;
+    uint8_t stack_before[PAGE_SIZE], user_before[PAGE_SIZE], data_before[PAGE_SIZE], gdt_before[PAGE_SIZE];
+    memcpy(stack_before, f.kernel_stack, sizeof stack_before);
+    memcpy(user_before, f.user_stack, sizeof user_before);
+    memcpy(data_before, f.user_data, sizeof data_before);
+    memcpy(gdt_before, f.gdt, sizeof gdt_before);
+    SkrX64RunResult r;
+    const SkrX64RunStatus status = run(&f, &s, 1, mode, &r);
+    if (delivers(test)) {
+        assert(status == SKR_X64_RUN_INTERRUPT_FAULT);
+        assert(r.interrupt_vector == 13 && r.interrupt_status == SKR_X64_INTERRUPT_PAGE_FAULT);
+    } else assert(status == SKR_X64_RUN_PRIVILEGE_FAULT);
+    assert(!r.instructions && !r.exception_entries && !r.interrupt_returns);
+    controls_unchanged(&s, &before, &r);
+    assert(s.rip == before.rip && s.rflags == before.rflags && s.defined_flags == before.defined_flags);
+    assert(s.cs == before.cs && s.ss == before.ss);
+    assert(!memcmp(s.registers, before.registers, sizeof s.registers));
+    assert(!memcmp(stack_before, f.kernel_stack, sizeof stack_before));
+    assert(!memcmp(user_before, f.user_stack, sizeof user_before));
+    assert(!memcmp(data_before, f.user_data, sizeof data_before));
+    assert(!memcmp(gdt_before, f.gdt, sizeof gdt_before));
+    assert(read64(&f.machine, leaf) == 0);
+    write64(&f.machine, leaf, mapping);
+    if (delivers(test)) {
+        assert(run(&f, &s, 1, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(r.instructions == 1 && r.exception_entries == 1 && r.interrupt_vector == 13);
+        assert(s.rip == KERNEL_CODE_VA + PF_HANDLER_OFFSET + 4 && s.cr2 == PRESERVED_CR2);
+        assert(s.registers[4] == KERNEL_STACK_VA + PF_FRAME_OFFSET);
+        const uint64_t frame[] = {0, before.rip, USER_CS,
+            before.rflags | SKR_X64_INTERRUPT_RFLAGS_RF, before.registers[4], USER_SS};
+        verify_frame(&f, PF_FRAME_OFFSET, frame, sizeof frame / sizeof frame[0]);
+        assert(run(&f, &s, 4, mode, &r) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(r.instructions == 4 && r.interrupt_returns == 1 && !r.exception_entries);
+        assert(s.rip == USER_CODE_VA + USER_RESUME_OFFSET && s.cs == USER_CS && s.ss == USER_SS);
+        assert(s.registers[4] == before.registers[4]);
+    } else {
+        assert(run(&f, &s, 1, mode, &r) == SKR_X64_RUN_PRIVILEGE_FAULT);
+        assert(!r.instructions && !r.exception_entries && s.rip == before.rip);
+    }
+}
+
 static void verify_fetch_priority(const PrivilegedCase *test, SkrX64RunMode mode) {
     Fixture f;
     prepare(&f, test, 1);
@@ -249,6 +298,7 @@ static void verify_cases(SkrX64RunMode mode) {
             for (unsigned unmapped = 0; unmapped < 2; ++unmapped)
                 verify_delivery(&cases[i], enabled, unmapped, UINT64_MAX, mode);
         verify_missing_gate(&cases[i], mode);
+        verify_unmapped_kernel_stack(&cases[i], mode);
         verify_fetch_priority(&cases[i], mode);
     }
     /* INVLPG is an address operand, never a data load: neither unmapped
