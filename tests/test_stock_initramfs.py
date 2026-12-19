@@ -188,6 +188,33 @@ class ExpansionTests(unittest.TestCase):
                     self.assertTrue(result["saved_output_verified"])
                     self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
 
+    @unittest.skipUnless(os.name == "posix", "POSIX directory rename control")
+    def test_source_path_replaced_during_expansion_refuses_publication(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            parent = base / "input"
+            parent.mkdir()
+            source = parent / "stock.img"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            out = base / "prepared"
+            expand = TOOL.expand_bytes
+
+            def replace_parent(data, limit):
+                result = expand(data, limit)
+                parent.rename(base / "original")
+                parent.mkdir()
+                source.write_bytes(packed(self.early))
+                return result
+
+            with patch.object(TOOL, "expand_bytes", side_effect=replace_parent):
+                with self.assertRaisesRegex(TOOL.FormatError, "input path identity changed"):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertFalse(out.exists())
+            self.assertEqual((base / "original" / "stock.img").read_bytes(), original)
+            self.assertEqual(source.read_bytes(), packed(self.early))
+
     def test_payload_fsync_failure_has_no_completion_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp); source = base / "stock.img"

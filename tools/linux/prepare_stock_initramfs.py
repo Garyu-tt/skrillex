@@ -233,6 +233,12 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
         after = os.fstat(fd)
         if identity(before) != identity(after) or after_digest.hexdigest() != expected_sha256:
             raise FormatError("input identity/content changed during preparation")
+        try:
+            named_source = source.stat(follow_symlinks=False)
+        except OSError as exc:
+            raise FormatError("input path identity changed during preparation") from exc
+        if identity(named_source) != identity(after):
+            raise FormatError("input path identity changed during preparation")
         report.update(source_path=str(source), source_identity=identity(before),
                       source_unchanged_two_hash_passes=True,
                       output_filename="initrd.expanded.cpio")
