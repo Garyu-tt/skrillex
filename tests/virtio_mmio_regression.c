@@ -284,10 +284,57 @@ static void check_malformed_chain_and_reset(void) {
     assert(ram_read(&fixture, USED + 2, 2) == 0 && !skr_virtio_mmio_irq_pending(&fixture.device));
 }
 
+/* Suppressing used-buffer interrupts must not suppress a configuration fault. */
+static void check_suppressed_used_irq_preserves_config_fault(void) {
+    Fixture fixture;
+    init(&fixture);
+    negotiate(&fixture);
+    setup_queue(&fixture, USED);
+    request(&fixture, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    request(&fixture, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&fixture, AVAILABLE, 2, 1);
+    ram_write(&fixture, AVAILABLE + 2, 2, 2);
+    ram_write(&fixture, AVAILABLE + 4, 2, 0);
+    ram_write(&fixture, AVAILABLE + 6, 2, 8);
+    reg_write(&fixture, 0x044, 1);
+    reg_write(&fixture, 0x070, 15);
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 1);
+    assert(fixture.ram[FIRST_STATUS] == 0 && fixture.ram[SECOND_STATUS] == 0xff);
+    assert(!memcmp(fixture.ram + FIRST_DATA, fixture.disk, SECTOR_BYTES));
+    assert(reg_read(&fixture, 0x070) == (15 | 64));
+    assert(reg_read(&fixture, 0x060) == 2 && skr_virtio_mmio_irq_pending(&fixture.device));
+    reg_write(&fixture, 0x064, 1);
+    assert(reg_read(&fixture, 0x060) == 2 && skr_virtio_mmio_irq_pending(&fixture.device));
+    reg_write(&fixture, 0x064, 2);
+    assert(!skr_virtio_mmio_irq_pending(&fixture.device));
+    ram_write(&fixture, AVAILABLE + 6, 2, 3);
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 1 && fixture.ram[SECOND_STATUS] == 0xff);
+
+    reg_write(&fixture, 0x070, 0);
+    assert(reg_read(&fixture, 0x070) == 0 && reg_read(&fixture, 0x060) == 0);
+    ram_write(&fixture, AVAILABLE + 2, 2, 1);
+    ram_write(&fixture, AVAILABLE + 4, 2, 3);
+    negotiate(&fixture);
+    setup_queue(&fixture, USED);
+    reg_write(&fixture, 0x044, 1);
+    reg_write(&fixture, 0x070, 15);
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 1);
+    assert(ram_read(&fixture, USED + 4, 4) == 3);
+    assert(fixture.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(fixture.ram + SECOND_DATA, fixture.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!skr_virtio_mmio_irq_pending(&fixture.device));
+    reg_write(&fixture, 0x050, 0);
+    assert(ram_read(&fixture, USED + 2, 2) == 1);
+}
+
 int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
     check_malformed_chain_and_reset();
+    check_suppressed_used_irq_preserves_config_fault();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
 }
