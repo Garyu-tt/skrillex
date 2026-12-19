@@ -1399,7 +1399,67 @@ static void check_wrapped_empty_ring_alias(void) {
     }
 }
 
+static SkrVirtioSplitDisposition copy_with_empty_segments(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    unsigned *calls = context;
+    ++*calls;
+    assert(count == 4);
+    assert(!segments[0].device_writable && !segments[0].length &&
+           !segments[0].readable && !segments[0].writable);
+    assert(!segments[1].device_writable && segments[1].length == 3 &&
+           segments[1].readable && !segments[1].writable);
+    assert(segments[2].device_writable && !segments[2].length &&
+           !segments[2].readable && !segments[2].writable);
+    assert(segments[3].device_writable && segments[3].length == 3 &&
+           !segments[3].readable && segments[3].writable);
+    memcpy(segments[3].writable, segments[1].readable, 3);
+    *used_length = 3;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_wrapped_mixed_empty_segments(void) {
+    const uint64_t addresses[] = {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS,
+                                  DEVICE_ADDRESS, UINT64_MAX};
+    for (size_t i = 0; i < sizeof addresses / sizeof addresses[0]; ++i) {
+        Fixture f;
+        setup(&f);
+        f.queue.completed = UINT16_MAX;
+        put(f.used + 2, 2, UINT16_MAX);
+        put(f.available + 2, 2, UINT16_MAX);
+        memcpy(f.input + 2, "bus", 3);
+        descriptor(&f, 3, addresses[i], 0, NEXT, 0);
+        descriptor(&f, 0, INPUT_ADDRESS + 2, 3, NEXT, 1);
+        descriptor(&f, 1, addresses[i], 0, WRITE | NEXT, 2);
+        descriptor(&f, 2, OUTPUT_ADDRESS + 1, 3, WRITE, 0);
+        offer(&f, 3);
+        uint8_t used[sizeof f.used], desc[sizeof f.descriptors];
+        uint8_t avail[sizeof f.available], output[sizeof f.output];
+        memcpy(used, f.used, sizeof used);
+        memcpy(desc, f.descriptors, sizeof desc);
+        memcpy(avail, f.available, sizeof avail);
+        memcpy(output, f.output, sizeof output);
+        unsigned calls = 0;
+        int irq = 0;
+        assert(skr_virtio_split_service(&f.queue, copy_with_empty_segments, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        put(used + 2, 2, 0);
+        put(used + 4 + (SIZE - 1) * 8, 4, 3);
+        put(used + 8 + (SIZE - 1) * 8, 4, 3);
+        memcpy(output + 1, "bus", 3);
+        assert(calls == 1 && irq && f.queue.completed == 0 && !f.mmio_calls);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(skr_virtio_split_service(&f.queue, copy_with_empty_segments, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 1 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_wrapped_mixed_empty_segments();
     check_wrapped_empty_ring_alias();
     check_wrapped_read_ring_alias_repair();
     check_wrapped_ring_alias_repair();
