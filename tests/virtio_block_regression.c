@@ -620,7 +620,51 @@ static void check_invalid_image_reinit(void) {
     assert(io.writes == 1 && io.flushes == 1);
 }
 
+/* A successful replacement with read-only callback media must clear
+ * write and flush callbacks while preserving ordinary reads. */
+static void check_readonly_backend_replacement(void) {
+    Fixture fixture;
+    setup(&fixture);
+    FlushFault io = {.fixture=&fixture};
+    SkrVirtioBlockIo backend = {.context=&io,.read=flush_fault_read,
+        .write=flush_fault_write,.flush=flush_fault_flush};
+    assert(skr_virtio_block_init_io(&fixture.block, backend, sizeof fixture.image));
+    SkrVirtioBlockIo readonly = {.context=&io,.read=flush_fault_read};
+    assert(skr_virtio_block_init_io(&fixture.block, readonly, 2*SECTOR));
+    assert(skr_virtio_block_capacity(&fixture.block) == 2);
+    assert(skr_virtio_block_features(&fixture.block) == SKR_VIRTIO_BLOCK_F_RO);
+    uint8_t before[sizeof fixture.image];
+    memcpy(before, fixture.image, sizeof before);
+    header(&fixture, 1, 1);
+    descriptor(&fixture, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+    descriptor(&fixture, 3, DATA_A, 1, WRITE, 0);
+    int irq = 0;
+    assert(skr_virtio_split_service(&fixture.queue,skr_virtio_block_request_writeback,
+                &fixture.block,&irq) == SKR_VIRTIO_SPLIT_OK && irq);
+    assert(fixture.data_a[0] == 1 && !io.writes && !io.flushes);
+    header(&fixture, 4, 0);
+    descriptor(&fixture, 2, DATA_A, 1, WRITE, 0);
+    put(fixture.avail+6,2,0);
+    put(fixture.avail+2,2,2);
+    assert(skr_virtio_split_service(&fixture.queue,skr_virtio_block_request_writeback,
+                &fixture.block,&irq) == SKR_VIRTIO_SPLIT_OK && irq);
+    assert(fixture.data_a[0] == 2 && !io.writes && !io.flushes);
+    header(&fixture, 0, 1);
+    descriptor(&fixture, 2, DATA_A, 17, WRITE|NEXT, 3);
+    descriptor(&fixture, 3, DATA_B, SECTOR-17+1, WRITE, 0);
+    put(fixture.avail+8,2,0);
+    put(fixture.avail+2,2,3);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(!memcmp(fixture.data_a,before+SECTOR,17));
+    assert(!memcmp(fixture.data_b,before+SECTOR+17,SECTOR-17));
+    assert(fixture.data_b[SECTOR-17] == 0);
+    assert(get(fixture.used+2,2) == 3 && get(fixture.used+24,4) == SECTOR+1);
+    assert(!memcmp(fixture.image,before,sizeof before));
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && !io.writes && !io.flushes);
+}
+
 int main(void) {
+    check_readonly_backend_replacement();
     check_invalid_image_reinit();
     check_invalid_backend_reinit();
     check_flush_failure_recovery();
