@@ -146,15 +146,26 @@ def expand_bytes(data, max_output_bytes=DEFAULT_BYTES):
             raise FormatError("unsupported member magic or trailing nonzero data")
         align_output()
         decoder = zlib.decompressobj(31)
+        # Feed bounded slices: passing the entire remaining suffix for every
+        # member repeatedly copies compressed input and unused_data.
+        decoded = bytearray()
+        cursor = pos
+        limit = max_output_bytes - len(output)
         try:
-            decoded = decoder.decompress(data[pos:], max_output_bytes - len(output) + 1)
+            while cursor < len(data) and not decoder.eof:
+                end = min(cursor + 64 * 1024, len(data))
+                decoded.extend(decoder.decompress(memoryview(data)[cursor:end],
+                                                  limit - len(decoded) + 1))
+                cursor = end
+                if len(decoded) > limit:
+                    raise FormatError("expanded initramfs exceeds output limit")
+                if decoder.unconsumed_tail:
+                    raise FormatError("truncated gzip stream or output limit reached")
         except zlib.error as exc:
             raise FormatError("gzip header/stream/CRC/size validation failed: " + str(exc)) from exc
-        if len(decoded) > max_output_bytes - len(output):
-            raise FormatError("expanded initramfs exceeds output limit")
-        if not decoder.eof or decoder.unconsumed_tail:
+        if not decoder.eof:
             raise FormatError("truncated gzip stream or output limit reached")
-        consumed = len(data) - pos - len(decoder.unused_data)
+        consumed = cursor - pos - len(decoder.unused_data)
         if consumed <= 0:
             raise FormatError("gzip decoder made no progress")
         decoded_records = cpio_stream(decoded)

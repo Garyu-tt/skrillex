@@ -65,6 +65,36 @@ class ExpansionTests(unittest.TestCase):
         self.assertEqual(receipt["gzip_members"], 2)
         self.assertEqual(len(receipt["cpio_archives"]), 2)
 
+    def test_gzip_decoder_input_is_bounded_across_many_members(self):
+        from unittest.mock import patch
+        import random
+        data = random.Random(42).randbytes(256 * 1024)
+        large = record("data", data) + TRAILER
+        source = packed(large) + packed(self.early) * 128
+        expected = large + self.early * 128
+        original = TOOL.zlib.decompressobj
+        input_sizes = []
+
+        class ObservedDecoder:
+            def __init__(self, *args):
+                self.inner = original(*args)
+
+            def decompress(self, data, max_length):
+                input_sizes.append(len(data))
+                return self.inner.decompress(data, max_length)
+
+            def __getattr__(self, name):
+                return getattr(self.inner, name)
+
+        with patch.object(TOOL.zlib, "decompressobj", ObservedDecoder):
+            result, receipt = TOOL.expand_bytes(source, len(expected))
+        self.assertEqual(result, expected)
+        self.assertEqual(receipt["gzip_members"], 129)
+        self.assertTrue(input_sizes)
+        self.assertLessEqual(max(input_sizes), 64 * 1024)
+        with self.assertRaises(TOOL.FormatError):
+            TOOL.expand_bytes(source, len(expected) - 1)
+
     def test_padding_is_added_only_between_archive_spans(self):
         source = b"\0" + packed(self.main) + b"\0" * 3 + packed(self.early)
         expected = b"\0" * 4 + self.main + b"\0" * 4 + self.early
