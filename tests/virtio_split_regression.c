@@ -625,7 +625,46 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+static void check_reserved_flags_after_prefix(void) {
+    Fixture f;
+    setup(&f);
+    unsigned calls = 0;
+    int irq = 1;
+    f.queue.completed = UINT16_MAX - 1;
+    put(f.used + 2, 2, UINT16_MAX - 1);
+    put(f.available + 2, 2, UINT16_MAX - 1);
+    descriptor(&f, 0, UINT64_MAX, 0, 0, 0);
+    descriptor(&f, 1, UINT64_MAX, 0, 0, 0);
+    offer(&f, 0);
+    offer(&f, 1);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && f.queue.completed == UINT16_MAX);
+    uint8_t before[sizeof f.used];
+    memcpy(before, f.used, sizeof before);
+    const unsigned invalid[] = {2, 3, 0x8000, 0xffff};
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        put(f.available, 2, invalid[i]);
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(calls == 1 && !irq && f.queue.completed == UINT16_MAX);
+        assert(!memcmp(before, f.used, sizeof before));
+    }
+    put(f.available, 2, 1);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && !irq && f.queue.completed == 0);
+    assert(get(f.used + 2, 2) == 0);
+    assert(get(f.used + 4 + 2 * 8, 4) == 0);
+    assert(get(f.used + 4 + 3 * 8, 4) == 1);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq && !f.mmio_calls);
+}
+
 int main(void) {
+    check_reserved_flags_after_prefix();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
