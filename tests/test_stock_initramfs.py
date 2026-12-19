@@ -129,6 +129,37 @@ class ExpansionTests(unittest.TestCase):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
 
+    def test_replaced_source_parent_refuses_publication(self):
+        from unittest import mock
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            parent = base / "source"
+            parent.mkdir()
+            source = parent / "stock.img"
+            out = base / "prepared"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            expand = TOOL.expand_bytes
+
+            def replace_parent(data, limit):
+                result = expand(data, limit)
+                parent.rename(base / "old-source")
+                parent.mkdir()
+                source.write_bytes(packed(self.early))
+                return result
+
+            with mock.patch.object(TOOL, "expand_bytes", side_effect=replace_parent):
+                with self.assertRaisesRegex(TOOL.FormatError, "source path changed"):
+                    TOOL.prepare(source, out, pin, TOOL.DEFAULT_BYTES, TOOL.DEFAULT_BYTES)
+            self.assertFalse(out.exists())
+            self.assertEqual((base / "old-source" / "stock.img").read_bytes(), original)
+            self.assertEqual(source.read_bytes(), packed(self.early))
+            source.write_bytes(original)
+            report = TOOL.prepare(source, out, pin, TOOL.DEFAULT_BYTES, TOOL.DEFAULT_BYTES)
+            self.assertTrue(report["saved_output_verified"])
+            self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
         with tempfile.TemporaryDirectory() as tmp:
