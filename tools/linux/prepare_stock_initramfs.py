@@ -321,7 +321,8 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
             # The completion receipt itself must match the serialized
             # validated report, not just have been flushed successfully.
             verify_saved_output(pending, sha256(receipt_bytes), len(receipt_bytes))
-            os.replace(pending, destination / "manifest.json")
+            # Exclusive publication: never replace an existing completion receipt.
+            os.link(pending, destination / "manifest.json")
         finally:
             pending.unlink(missing_ok=True)
         return report

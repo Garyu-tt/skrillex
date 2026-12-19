@@ -488,22 +488,44 @@ class ExpansionTests(unittest.TestCase):
             result = TOOL.prepare(source, base / "retry", pin, len(original), TOOL.DEFAULT_BYTES)
             self.assertEqual(json.loads((base / "retry" / "manifest.json").read_text()), result)
 
-    def test_receipt_rename_failure_cleans_pending_and_preserves_retry(self):
+    def test_existing_final_receipt_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp); source = base / "stock.img"; out = base / "prepared"
+            original = packed(self.main)
+            source.write_bytes(original)
+            pin = hashlib.sha256(original).hexdigest()
+            sentinel = b"previous receipt must survive"
+            real_sync = os.fsync
+            calls = []
+            def create_competing_receipt(fd):
+                real_sync(fd)
+                calls.append(fd)
+                if len(calls) == 2:
+                    (out / "manifest.json").write_bytes(sentinel)
+            with patch.object(TOOL.os, "fsync", side_effect=create_competing_receipt):
+                with self.assertRaises(FileExistsError):
+                    TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
+            self.assertEqual((out / "manifest.json").read_bytes(), sentinel)
+            self.assertFalse((out / ".manifest.pending").exists())
+            self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
+            self.assertEqual(source.read_bytes(), original)
+
+    def test_receipt_link_failure_cleans_pending_and_preserves_retry(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp); source = base / "stock.img"; out = base / "failed"
             original = packed(self.main)
             source.write_bytes(original)
             pin = hashlib.sha256(original).hexdigest()
-            def refuse_rename(pending, final):
+            def refuse_link(pending, final):
                 self.assertEqual(pending, out / ".manifest.pending")
                 self.assertEqual(final, out / "manifest.json")
                 self.assertTrue(json.loads(pending.read_text())["saved_output_verified"])
                 self.assertFalse(final.exists())
-                raise OSError("simulated receipt rename failure")
-            with patch.object(TOOL.os, "replace", side_effect=refuse_rename) as replace:
-                with self.assertRaisesRegex(OSError, "receipt rename failure"):
+                raise OSError("simulated receipt link failure")
+            with patch.object(TOOL.os, "link", side_effect=refuse_link) as link:
+                with self.assertRaisesRegex(OSError, "receipt link failure"):
                     TOOL.prepare(source, out, pin, len(original), TOOL.DEFAULT_BYTES)
-                replace.assert_called_once()
+                link.assert_called_once()
             self.assertFalse((out / "manifest.json").exists())
             self.assertFalse((out / ".manifest.pending").exists())
             self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.main)
