@@ -1058,7 +1058,52 @@ static void check_wrapped_invalid_head_repair(void) {
     assert(!memcmp(output, f.output, sizeof output));
 }
 
+/* A valid prefix followed by an unsupported indirect or reserved descriptor
+ * must remain committed across rollover, without consuming the bad head. */
+static void check_wrapped_descriptor_flags_repair(void) {
+    const uint16_t flags[] = {INDIRECT, 8, WRITE | 0x8000};
+    const SkrVirtioSplitStatus expected[] = {SKR_VIRTIO_SPLIT_UNSUPPORTED,
+        SKR_VIRTIO_SPLIT_MALFORMED, SKR_VIRTIO_SPLIT_MALFORMED};
+    for (unsigned i = 0; i < sizeof flags / sizeof flags[0]; ++i) {
+        Fixture f;
+        setup(&f);
+        f.queue.completed = UINT16_MAX;
+        put(f.used + 2, 2, UINT16_MAX);
+        put(f.available + 2, 2, UINT16_MAX);
+        descriptor(&f, 0, INPUT_ADDRESS, 0, 0, 0);
+        descriptor(&f, 1, INPUT_ADDRESS, 0, flags[i], 0);
+        offer(&f, 0);
+        offer(&f, 1);
+        unsigned calls = 0;
+        int irq = 0;
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && irq && f.queue.completed == 0);
+        uint8_t before[sizeof f.used];
+        memcpy(before, f.used, sizeof before);
+        for (unsigned retry = 0; retry < 2; ++retry) {
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+                   expected[i]);
+            assert(calls == 1 && !irq && f.queue.completed == 0);
+            assert(!memcmp(before, f.used, sizeof before) && !f.mmio_calls);
+        }
+        descriptor(&f, 1, INPUT_ADDRESS, 0, 0, 0);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        put(before + 2, 2, 1);
+        put(before + 4, 4, 1);
+        put(before + 8, 4, 0);
+        assert(calls == 2 && irq && f.queue.completed == 1);
+        assert(!memcmp(before, f.used, sizeof before));
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 2 && !irq);
+    }
+}
+
 int main(void) {
+    check_wrapped_descriptor_flags_repair();
     check_wrapped_invalid_head_repair();
     check_wrapped_producer_index_repair();
     check_wrapped_available_flag_repair();
