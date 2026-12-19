@@ -1,0 +1,2 @@
+CPL3 native AMD64 MOV CR/INVLPG/RDMSR/WRMSR: 10 vector 13, error 0 faults PASS
+CPL3 privileged reference: default MOV CR/INVLPG refusal, MSR delivery, fetch priority unchanged PASS

@@ -1,0 +1,22 @@
+{
+  "local_base": "465887c5cd18245d908a5ff8abc9ddc459c2e034",
+  "published_base": "52cb8cc7a118e51a3107e4f335bf425acbd28cde",
+  "base_tree": "0b110dc8e29b80185bc7cda78d3d2108b2168bb4",
+  "compiled_native07_source_unchanged": "073ebcd63f26f1c82c0cc2b7b69019a3310ed28d",
+  "source_sha256": "998c6ef38689be424d03373eb82f480c5fe3f7ddff7b0c7009d262905d64f64b",
+  "files": {
+    "compile.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "x64-privileged-gp-witness.json": "73fdfb76c8266888b646acb4bd0dbefe4327874eec380cf4ae245abbd5211e7c",
+    "x64-privileged-gp-witness.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "compile.stdout": "e4df37f967a993a2a223ad3a081d2164aa585b0b1cfb4543d1e1f8d56e7cefc3",
+    "x64-privileged-gp-default-suite.stdout": "9457927f3baa07416217fc574eb2d056604f87d8a0660311883b841c9615bcfb",
+    "x64-privileged-gp-default-suite.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "x64-privileged-gp-witness.stdout": "9f87a770eee7c4d5bc14eb6f4ef585b52194629fb4db3012d09576f2dcbf3cee",
+    "x64-privileged-gp-default-witness.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "x64-privileged-gp-default-witness.json": "49dd4c85a8940859c24d4d1a569749437cc0f866ad35a3467222d10d19c52c3b",
+    "compile.json": "5031eefbdefb6f0d6eb25dba866813f2483f3aca5243edb628b64f91eba6a2e6",
+    "x64-privileged-gp-default-suite.json": "37612223b5f01468e83c07b84ffa3f176c69d0b88440c99effc18b0890cde872",
+    "x64-privileged-gp-default-witness.stdout": "af8d25dedcaf2141936b74ca0b6b1551c52cfb896abccc72833cd3e6f6a3de77"
+  },
+  "actual_execution": "host x86-64 oracle and guest reference; no physical operations"
+}

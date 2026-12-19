@@ -1545,4 +1545,5 @@ include tools/build/stock_cpu_init.mk
 include tools/build/clock_qualification.mk
 include tools/build/pf_continuation.mk
 include tools/build/user_gp.mk
+include tools/build/privileged_gp.mk
 include tools/build/cache_density.mk
