@@ -1092,7 +1092,44 @@ static void check_late_payload_address_limit(void) {
     assert(calls == 1 && !irq && !f.mmio_calls);
 }
 
+/* Reject a wrapped producer overrun before dispatch, then accept exactly
+ * a full repaired batch without disturbing completed ring entries. */
+static void check_wrapped_pending_overrun(void) {
+    Fixture f;
+    setup(&f);
+    f.queue.completed = UINT16_MAX - 1;
+    put(f.used + 2, 2, f.queue.completed);
+    put(f.available + 2, 2, f.queue.completed);
+    for (unsigned i = 0; i < SIZE; ++i) {
+        descriptor(&f, i, INPUT_ADDRESS, 0, 0, 0);
+        offer(&f, (uint16_t)i);
+    }
+    uint8_t saved[sizeof f.used];
+    memcpy(saved, f.used, sizeof saved);
+    put(f.available + 2, 2, SIZE - 1);
+    unsigned calls = 0;
+    int irq = 1;
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && f.queue.completed == UINT16_MAX - 1);
+    assert(!memcmp(saved, f.used, sizeof saved));
+    put(f.available + 2, 2, SIZE - 2);
+    for (unsigned i = 0; i < SIZE; ++i) {
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == i + 1 && irq);
+        unsigned slot = (UINT16_MAX - 1u + i) % SIZE;
+        assert(get(f.used + 4 + slot * 8, 4) == i);
+        assert(get(f.used + 8 + slot * 8, 4) == 0);
+    }
+    assert(f.queue.completed == SIZE - 2);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == SIZE && !irq && !f.mmio_calls);
+}
+
 int main(void) {
+    check_wrapped_pending_overrun();
     check_ring_address_limit();
     check_payload_address_limit();
     check_late_payload_address_limit();
