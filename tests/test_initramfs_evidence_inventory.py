@@ -73,5 +73,38 @@ class EvidenceInventory(unittest.TestCase):
                     self.assertNotIn('"passed": true', result.stdout)
 
 
+    def test_receipt_inventory_refusals(self):
+        for optimized in (False, True):
+            for fault in ("empty", "missing", "duplicate", "bool-returncode",
+                          "duplicate-json-key"):
+                with self.subTest(optimized=optimized, fault=fault):
+                    root = self.fixture()
+                    packet = root / PACKET
+                    manifest_path = packet / "MANIFEST.json"
+                    manifest = json.loads(manifest_path.read_text())
+                    path = packet / "raw/v2/qualification.json"
+                    receipts = json.loads(path.read_text())
+                    if fault == "empty":
+                        receipts = []
+                    elif fault == "missing":
+                        receipts.pop()
+                    elif fault == "duplicate":
+                        receipts[1] = receipts[0]
+                    elif fault == "bool-returncode":
+                        receipts[0]["returncode"] = False
+                    data = json.dumps(receipts)
+                    if fault == "duplicate-json-key":
+                        data = data.replace('"returncode": 0', '"returncode": 1, "returncode": 0', 1)
+                    path.write_text(data)
+                    entry = next(e for e in manifest["files"]
+                                 if e["path"] == "raw/v2/qualification.json")
+                    entry["bytes"] = path.stat().st_size
+                    entry["sha256"] = hashlib.sha256(path.read_bytes()).hexdigest()
+                    manifest_path.write_text(json.dumps(manifest))
+                    result = self.verify(root, optimized)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertNotIn('"passed": true', result.stdout)
+
+
 if __name__ == "__main__":
     unittest.main()
