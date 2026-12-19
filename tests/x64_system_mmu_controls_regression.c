@@ -2594,6 +2594,61 @@ static void verify_f3_scan_truncation(void) {
     usir_program_free(&program);
 }
 
+static void verify_f3_scan_page_split(SkrX64RunMode mode) {
+    const uint8_t forms[][6] = {
+        {0xf3, 0x0f, 0xbc, 0xc1},
+        {0xf3, 0x48, 0x0f, 0xbc, 0xc1},
+        {0x66, 0xf3, 0x0f, 0xbc, 0xc1},
+        {0xf3, 0x66, 0x48, 0x0f, 0xbc, 0xc1}
+    };
+    const size_t lengths[] = {4, 5, 5, 6};
+    const unsigned widths[] = {32, 64, 16, 64};
+    for (unsigned form = 0; form < 4; ++form) {
+        for (unsigned reverse = 0; reverse < 2; ++reverse) {
+            for (size_t split = 1; split < lengths[form]; ++split) {
+                Fixture fixture;
+                init_fixture(&fixture);
+                uint8_t bytes[6];
+                memcpy(bytes, forms[form], sizeof bytes);
+                bytes[lengths[form] - 2] = reverse ? 0xbd : 0xbc;
+                /* The normal control fixture is intentionally shorter than a page. */
+                uint8_t code_page[PAGE_SIZE] = {0};
+                const uint64_t code_pa = CODE_PA + PAGE_SIZE;
+                memcpy(code_page + PAGE_SIZE - split, bytes, split);
+                memcpy(fixture.target, bytes + split, lengths[form] - split);
+                assert(skr_machine_map_ram(&fixture.machine, code_pa, code_page,
+                                           sizeof code_page, SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) ==
+                       SKR_MACHINE_OK);
+                write64(&fixture.machine, leaf_address(CODE_VA), code_pa | PTE_PRESENT);
+                write64(&fixture.machine, leaf_address(NX_VA), NX_PA | PTE_PRESENT);
+                const uint64_t rip = NX_VA - split;
+                SkrX64SystemState state = initial_state(0, rip);
+                state.registers[0] = UINT64_C(0xa55aa55abbccddee);
+                state.registers[1] = UINT64_C(0x108);
+                state.rflags = ALU_INITIAL_RFLAGS;
+                state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
+                uint64_t expected[16];
+                memcpy(expected, state.registers, sizeof expected);
+                expected[0] = (widths[form] == 16 ?
+                    expected[0] & ~UINT64_C(0xffff) : 0) | (reverse ? 8u : 3u);
+                SkrX64RunResult result;
+                SkrX64RunStatus status = run(&fixture, &prepared, &state, 1, mode, &result);
+                if (status != SKR_X64_RUN_BUDGET_EXHAUSTED)
+                    fprintf(stderr, "scan split form=%u rev=%u split=%zu status=%d opcode=%u mmu=%d addr=%llx rip=%llx insns=%zu\n",
+                            form, reverse, split, status, result.stop_opcode, result.mmu_status,
+                            (unsigned long long)result.memory_address, (unsigned long long)state.rip, result.instructions);
+                assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == rip + lengths[form]);
+                assert(!memcmp(expected, state.registers, sizeof expected));
+                assert(!(state.rflags & UINT64_C(0x40)) && (state.rflags & RFLAGS_DF));
+                assert(state.defined_flags == ((UINT64_C(1) << USIR_FLAG_ZERO) |
+                                               (UINT64_C(1) << USIR_FLAG_DIRECTION)));
+                if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+            }
+        }
+    }
+}
+
 static void verify_locked_f3_scan_refusals(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -3475,6 +3530,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_register_bit_scan(mode);
     verify_f3_register_scans(mode);
     verify_f3_scan_truncation();
+    verify_f3_scan_page_split(mode);
     verify_locked_f3_scan_refusals(mode);
     verify_rip_relative_memory_inc_dec(mode);
     verify_split_memory_inc_dec(mode, 0);
