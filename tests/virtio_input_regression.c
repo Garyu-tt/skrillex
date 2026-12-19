@@ -750,7 +750,41 @@ static void partial_status_batch_retry(void) {
     }
 }
 
+/* Every internal byte boundary of the little-endian feedback event must
+ * decode identically, including the signed value's extreme bit patterns. */
+static void feedback_wire_boundaries(void) {
+    const int32_t values[] = {INT32_MIN, INT32_MIN + 1, -1, 0, 1, INT32_MAX};
+    for (size_t v = 0; v < sizeof values / sizeof values[0]; ++v) {
+        for (unsigned split = 1; split < 8; ++split) {
+            Fixture f; init(&f); start(&f);
+            uint8_t wire[8] = {0x34, 0x12, 0xcd, 0xab};
+            uint32_t bits = (uint32_t)values[v];
+            for (unsigned b = 0; b < 4; ++b)
+                wire[4 + b] = (uint8_t)(bits >> (8 * b));
+            memcpy(f.ram + DATA0, wire, split);
+            memcpy(f.ram + DATA1, wire + split, 8 - split);
+            descriptor(&f, 1, 0, RAM_BASE + DATA0, split, 1, 1);
+            descriptor(&f, 1, 1, RAM_BASE + DATA1, 8 - split, 0, 0);
+            offer(&f, 1, 1, 0);
+            assert(skr_virtio_mmio_poll(&f.transport) == 1);
+            assert(f.feedback_calls == 1 && f.feedback_accepted == 1);
+            assert(f.feedback.type == 0x1234 && f.feedback.code == 0xabcd);
+            assert(f.feedback.value == values[v] && f.input.status_events == 1);
+            assert(used(&f, 1) == 1 && used(&f, 0) == 0);
+            assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+            assert(!memcmp(f.ram + DATA0, wire, split));
+            assert(!memcmp(f.ram + DATA1, wire + split, 8 - split));
+            assert(f.ram[DATA0 + split] == 0xa5 && f.ram[DATA1 + 8 - split] == 0xa5);
+            assert(reg(&f, 0x060) == 1);
+            set(&f, 0x064, 1);
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(f.feedback_calls == 1 && reg(&f, 0x060) == 0);
+        }
+    }
+}
+
 int main(void) {
+    feedback_wire_boundaries();
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
