@@ -1100,7 +1100,52 @@ static void full_rx_ring_waits_for_host_events(void) {
     assert(!used(&f, 1) && !f.feedback_calls);
 }
 
+/* Exercise both circular buffers together: a full host FIFO and a full
+ * guest RX ring at index rollover, then refill freed slots and drain in order. */
+static void full_fifo_and_rx_ring_wrap(void) {
+    Fixture f; init(&f); start(&f);
+    const unsigned capacity = SKR_VIRTIO_INPUT_PENDING_EVENTS;
+    const uint16_t initial = UINT16_MAX - 3;
+    assert(capacity % 8 == 0);
+    f.transport.queues[0].queue.completed = initial;
+    write_value(&f, RAM_BASE + RX_USED + 2, 2, initial);
+    write_value(&f, RAM_BASE + RX_AVAIL + 2, 2, initial);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, 1); /* suppress IRQs */
+    for (unsigned i = 0; i < capacity / 2; ++i) {
+        const SkrVirtioInputEvent report[] = {{1, 30, (int32_t)i}, {0, 0, 0}};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    }
+    for (unsigned i = 0; i < 8; ++i)
+        descriptor(&f, 0, i, RAM_BASE + DATA0 + 16 * i, 8, 2, 0);
+    for (unsigned batch = 0; batch <= capacity / 8; ++batch) {
+        for (unsigned i = 0; i < 8; ++i)
+            offer(&f, 0, (uint16_t)(initial + 8 * batch + i + 1), (uint16_t)i);
+        assert(skr_virtio_mmio_poll(&f.transport) == 8);
+        assert(used(&f, 0) == (uint16_t)(initial + 8 * (batch + 1)));
+        for (unsigned i = 0; i < 8; ++i) {
+            unsigned event = 8 * batch + i;
+            expect_event(f.ram + DATA0 + 16 * i, event % 2 ? 0 : 1,
+                         event % 2 ? 0 : 30, event % 2 ? 0 : (int32_t)(event / 2));
+            for (unsigned j = 8; j < 16; ++j)
+                assert(f.ram[DATA0 + 16 * i + j] == 0xa5);
+        }
+        if (batch == 0) {
+            for (unsigned i = 0; i < 4; ++i) {
+                const SkrVirtioInputEvent fresh[] = {{1, 30, (int32_t)(capacity / 2 + i)}, {0, 0, 0}};
+                assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
+            }
+            assert(f.input.pending_count == capacity);
+        }
+        assert(!reg(&f, 0x060));
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+    assert(f.input.events_delivered == capacity + 8 && !f.input.pending_count);
+    assert(f.input.reports_queued == capacity / 2 + 4);
+    assert(!used(&f, 1) && !f.feedback_calls);
+}
+
 int main(void) {
+    full_fifo_and_rx_ring_wrap();
     full_rx_ring_waits_for_host_events();
     input_full_ring_at_rollover(0);
     input_full_ring_at_rollover(1);
