@@ -75,12 +75,13 @@ def pack(source, output, *, level=6, expected=None):
             decoded = ctypes.create_string_buffer(CHUNK)
             zeros = bytes(CHUNK)
             digest = hashlib.sha256()
+            payload_hash = hashlib.sha256()
             omitted = 0
             try:
                 # O_EXCL refuses existing output files, including symlinks.
-                out_fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                out_fd = os.open(output, os.O_RDWR | os.O_CREAT | os.O_EXCL |
                                  os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-                with os.fdopen(out_fd, "wb") as out:
+                with os.fdopen(out_fd, "w+b") as out:
                     out.write(bytes(HEADER))
                     out.write(index)
                     for number in range(count):
@@ -102,7 +103,9 @@ def pack(source, output, *, level=6, expected=None):
                             if lib.ZSTD_isError(restored) or restored != len(raw) or decoded.raw[:restored] != raw:
                                 raise ValueError("Zstd round trip differs from original bytes")
                             offset = out.tell()
-                            out.write(compressed.raw[:size])
+                            encoded = compressed.raw[:size]
+                            out.write(encoded)
+                            payload_hash.update(encoded)
                         struct.pack_into("<QII32s", index, number * ENTRY,
                                          offset, size, len(raw), raw_hash)
                     original_hash = digest.hexdigest()
@@ -122,26 +125,44 @@ def pack(source, output, *, level=6, expected=None):
                     out.seek(0)
                     out.write(header)
                     out.flush()
+                    written_identity = os.fstat(out.fileno())
                     os.fsync(out.fileno())
+                    # Certify the archive we wrote, not a replacement opened
+                    # by pathname after the writer descriptor has been closed.
+                    packed_identity = os.fstat(out.fileno())
+                    if (packed_identity.st_size != length or
+                            identity(packed_identity) != identity(written_identity)):
+                        raise ValueError("output identity or size changed during packing")
+                    out.seek(0)
+                    if out.read(HEADER) != header or out.read(len(index)) != index:
+                        raise ValueError("output identity or metadata changed before receipt")
+                    archive_hash = hashlib.sha256(header)
+                    archive_hash.update(index)
+                    verified_payload = hashlib.sha256()
+                    for data in iter(lambda: out.read(1024 * 1024), b""):
+                        archive_hash.update(data)
+                        verified_payload.update(data)
+                    if (verified_payload.digest() != payload_hash.digest() or
+                            identity(os.fstat(out.fileno())) != identity(packed_identity) or
+                            identity(output.lstat()) != identity(packed_identity)):
+                        raise ValueError("output identity changed before receipt")
             finally:
                 lib.ZSTD_freeCCtx(context)
     finally:
         os.close(fd)
-    archive_hash = hashlib.sha256()
-    with output.open("rb") as packed:
-        for data in iter(lambda: packed.read(1024 * 1024), b""):
-            archive_hash.update(data)
     receipt = dict(schema="skrillex-compressed-block-v1", original=str(source),
                    original_bytes=before.st_size, original_allocated_bytes=before.st_blocks * 512,
                    original_sha256=original_hash, original_open="O_RDONLY",
                    original_identity=list(identity(before)), output=str(output),
-                   bytes=output.stat().st_size, sha256=archive_hash.hexdigest(),
+                   bytes=packed_identity.st_size, sha256=archive_hash.hexdigest(),
                    chunk_bytes=CHUNK, chunk_count=count, zero_chunks=omitted,
                    index_bytes=len(index), level=level,
                    zstd_version=lib.ZSTD_versionString().decode(),
                    all_nonzero_chunks_roundtrip_equal=True,
                    elapsed_seconds=time.monotonic() - started,
                    guest_modified=False, physical_execution=False)
+    if identity(output.lstat()) != identity(packed_identity):
+        raise ValueError("output identity changed before receipt")
     with pathlib.Path(str(output) + ".json").open("x") as record:
         json.dump(receipt, record, indent=2)
         record.write("\n")

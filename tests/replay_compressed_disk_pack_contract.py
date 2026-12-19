@@ -6,6 +6,7 @@ import importlib.util
 from pathlib import Path
 import tempfile
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location("packer", Path(__file__).resolve().parents[1] / "tools/linux/pack_compressed_disk.py")
 packer = importlib.util.module_from_spec(spec)
@@ -34,6 +35,46 @@ class PackContract(unittest.TestCase):
             receipt = packer.pack(raw, out, expected=hashlib.sha256(original).hexdigest().upper())
             self.assertEqual(receipt["original_sha256"], hashlib.sha256(original).hexdigest())
             self.assertEqual(raw.read_bytes(), original)
+
+
+    def test_output_replacement_after_sync_is_not_certified(self):
+        for replacement in ("file", "symlink", "in_place"):
+            with self.subTest(replacement=replacement), tempfile.TemporaryDirectory() as directory:
+                raw = Path(directory) / "original.raw"
+                out = Path(directory) / "packed.skrz"
+                displaced = Path(directory) / "displaced.skrz"
+                other = Path(directory) / "other"
+                raw.write_bytes(b"A" * 512)
+                other.write_bytes(b"not the packed image")
+                real_sync = packer.os.fsync
+
+                def replace_after_sync(fd):
+                    real_sync(fd)
+                    if replacement == "in_place":
+                        with out.open("r+b") as damaged:
+                            damaged.write(b"CORRUPT!")
+                        return
+                    out.rename(displaced)
+                    if replacement == "file":
+                        out.write_bytes(other.read_bytes())
+                    else:
+                        out.symlink_to(other)
+
+                with patch.object(packer.os, "fsync", side_effect=replace_after_sync):
+                    with self.assertRaisesRegex(ValueError, "output identity"):
+                        packer.pack(raw, out)
+                self.assertFalse(Path(str(out) + ".json").exists())
+                self.assertEqual(other.read_bytes(), b"not the packed image")
+                self.assertEqual(raw.read_bytes(), b"A" * 512)
+
+    def test_receipt_hash_and_length_match_actual_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            raw = Path(directory) / "original.raw"
+            out = Path(directory) / "packed.skrz"
+            raw.write_bytes(bytes(65536) + b"B" * 512)
+            receipt = packer.pack(raw, out)
+            self.assertEqual(receipt["bytes"], out.stat().st_size)
+            self.assertEqual(receipt["sha256"], hashlib.sha256(out.read_bytes()).hexdigest())
 
 
 if __name__ == "__main__":
