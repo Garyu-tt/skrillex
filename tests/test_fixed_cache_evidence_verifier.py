@@ -72,5 +72,46 @@ class EvidenceVerifierTests(unittest.TestCase):
                     self.assertIn("command coverage", result.stderr)
 
 
+    def test_object_parity_requires_exact_inventory_and_readback(self):
+        for mutation in ("duplicate", "digest", "size"):
+            with tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                for name in (DIAGNOSTICS, AUDIT):
+                    shutil.copytree(EVIDENCE / name, root / name)
+                folder = root / DIAGNOSTICS
+                packet_file = folder / "qualification.json"
+                packet = json.loads(packet_file.read_bytes())
+                record = next(r for r in packet["records"]
+                              if r["path"] == "qualification-01/result.json")
+                result = json.loads(record["text"])
+                objects = result["default_objects_byte_identical"]
+                if mutation == "duplicate":
+                    objects[1] = dict(objects[0])
+                elif mutation == "digest":
+                    objects[1]["sha256"] = "0" * 64
+                else:
+                    objects[1]["bytes"] += 1
+                raw = json.dumps(result).encode("utf-8")
+                record.update(text=raw.decode(), bytes=len(raw),
+                              sha256=hashlib.sha256(raw).hexdigest())
+                raw = json.dumps(packet).encode("utf-8")
+                packet_file.write_bytes(raw)
+                digest = hashlib.sha256(raw).hexdigest()
+                for name in ("export-receipt.json", "qualification-review.json"):
+                    path = folder / name
+                    receipt = json.loads(path.read_text())
+                    receipt["qualification_sha256"] = digest
+                    if name == "export-receipt.json":
+                        receipt["qualification_bytes"] = len(raw)
+                    path.write_text(json.dumps(receipt))
+                for flags in ([], ["-O"]):
+                    with self.subTest(mutation=mutation, flags=flags):
+                        run = subprocess.run([sys.executable, *flags,
+                                              str(folder / "verify_saved_evidence.py")],
+                                             capture_output=True, text=True, timeout=15)
+                        self.assertNotEqual(run.returncode, 0, run.stdout)
+                        self.assertIn("object parity", run.stderr)
+
+
 if __name__ == "__main__":
     unittest.main()

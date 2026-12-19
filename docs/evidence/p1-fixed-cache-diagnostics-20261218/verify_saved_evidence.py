@@ -4,6 +4,7 @@ import argparse
 import hashlib
 import io
 import json
+import re
 from pathlib import Path
 import tarfile
 
@@ -60,7 +61,35 @@ def main():
         for enabled in (0, 1):
             text = records[f"qualification-01/control-{assoc}-{enabled}.stdout"]["text"]
             require(sum(line.startswith("case=") for line in text.splitlines()) == 24, 'Evidence check failed: sum(line.startswith("case=") for line in text.splitlines()) == 24')
-    require(len(result["default_objects_byte_identical"]) == 3, 'Evidence check failed: len(result["default_objects_byte_identical"]) == 3')
+    # The three claimed equal object pairs must be the independently read-back
+    # AArch64 objects, not merely three arbitrary records.
+    paths = {"source/x64_run.c": "x64_run",
+             "tools/linux/replay.c": "replay",
+             "tools/linux/replay_system.c": "replay_system"}
+    objects = result["default_objects_byte_identical"]
+    require(type(objects) is list and len(objects) == len(paths), "Invalid object parity count")
+    by_path = {}
+    for obj in objects:
+        require(type(obj) is dict and set(obj) == {"path", "bytes", "sha256"} and
+                type(obj["path"]) is str and obj["path"] in paths and obj["path"] not in by_path and
+                type(obj["bytes"]) is int and obj["bytes"] > 0 and
+                type(obj["sha256"]) is str and re.fullmatch(r"[0-9a-f]{64}", obj["sha256"]),
+                "Invalid object parity identity")
+        by_path[obj["path"]] = obj
+    readback = json.loads((HERE / "aarch64-objects-readback.json").read_text())
+    expected = {f"{name}-{variant}": {"bytes": by_path[path]["bytes"],
+                                     "sha256": by_path[path]["sha256"]}
+                for path, name in paths.items() for variant in ("baseline", "candidate")}
+    require(type(readback) is list and len(readback) == len(expected),
+            "Invalid object parity readback count")
+    seen = set()
+    for record in readback:
+        require(type(record) is dict and set(record) == {"name", "bytes", "sha256"} and
+                type(record["name"]) is str and record["name"] in expected and
+                record["name"] not in seen and type(record["bytes"]) is int and
+                {"bytes": record["bytes"], "sha256": record["sha256"]} == expected[record["name"]],
+                "Invalid object parity readback binding")
+        seen.add(record["name"])
     require(result["cli_aggregate_default_and_seed_redaction"], 'Evidence check failed: result["cli_aggregate_default_and_seed_redaction"]')
     driver = json.loads(records["driver-result.json"]["text"])
     require(driver["exit_code"] == 0 and driver["donor_before"] == driver["donor_after"], 'Evidence check failed: driver["exit_code"] == 0 and driver["donor_before"] == driver["donor_after"]')
