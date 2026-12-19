@@ -625,7 +625,53 @@ static void check_init_alias_atomicity(void) {
     }
 }
 
+/* A late backedge must not dispatch a partially collected request
+ * or disturb a previously committed completion. */
+static void check_late_cycle_retry(void) {
+    for (unsigned target = 1; target < SIZE; ++target) {
+        Fixture fixture;
+        setup(&fixture);
+        unsigned calls = 0;
+        int irq = 0;
+        descriptor(&fixture, 0, INPUT_ADDRESS, 0, 0, 0);
+        offer(&fixture, 0);
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && irq && fixture.queue.completed == 1);
+        descriptor(&fixture, 1, INPUT_ADDRESS, 1, NEXT, 2);
+        descriptor(&fixture, 2, OUTPUT_ADDRESS, 1, WRITE | NEXT, 3);
+        descriptor(&fixture, 3, OUTPUT_ADDRESS + 1, 1, WRITE | NEXT, (uint16_t)target);
+        offer(&fixture, 1);
+        uint8_t used[sizeof fixture.used], desc[sizeof fixture.descriptors];
+        uint8_t avail[sizeof fixture.available], out[sizeof fixture.output];
+        memcpy(used, fixture.used, sizeof used);
+        memcpy(desc, fixture.descriptors, sizeof desc);
+        memcpy(avail, fixture.available, sizeof avail);
+        memcpy(out, fixture.output, sizeof out);
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(calls == 1 && !irq && fixture.queue.completed == 1);
+        assert(!memcmp(used, fixture.used, sizeof used));
+        assert(!memcmp(desc, fixture.descriptors, sizeof desc));
+        assert(!memcmp(avail, fixture.available, sizeof avail));
+        assert(!memcmp(out, fixture.output, sizeof out));
+        descriptor(&fixture, 1, INPUT_ADDRESS, 0, 0, 0);
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 2 && irq && fixture.queue.completed == 2);
+        put(used + 2, 2, 2);
+        put(used + 12, 4, 1);
+        put(used + 16, 4, 0);
+        assert(!memcmp(used, fixture.used, sizeof used));
+        assert(!memcmp(out, fixture.output, sizeof out));
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 2 && !irq && !fixture.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_late_cycle_retry();
     check_init_alias_atomicity();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
