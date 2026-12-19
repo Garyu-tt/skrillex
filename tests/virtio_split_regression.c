@@ -907,7 +907,70 @@ static void check_ring_address_limit(void) {
     }
 }
 
+/* An overflowing payload must not reach the handler or retire the offer.
+ * Repairing just the descriptor must allow one exact-end transfer. */
+typedef struct LimitPayload {
+    unsigned calls;
+    int writable;
+    uint8_t *expected;
+} LimitPayload;
+
+static SkrVirtioSplitDisposition limit_payload_handler(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    LimitPayload *p = context;
+    ++p->calls;
+    assert(count == 1 && segments[0].length == 4);
+    assert(segments[0].device_writable == p->writable);
+    if (p->writable) {
+        assert(!segments[0].readable && segments[0].writable == p->expected);
+        memcpy(segments[0].writable, "edge", 4);
+    } else {
+        assert(!segments[0].writable && segments[0].readable == p->expected);
+        assert(!memcmp(segments[0].readable, "data", 4));
+    }
+    *used_length = p->writable ? 4 : 0;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_payload_address_limit(void) {
+    for (int writable = 0; writable <= 1; ++writable) {
+        Fixture f;
+        setup(&f);
+        uint8_t payload[] = {0xa5, 'd', 'a', 't', 'a', 0x5a};
+        uint8_t before[sizeof payload], used[sizeof f.used];
+        memcpy(before, payload, sizeof payload);
+        memcpy(used, f.used, sizeof used);
+        assert(skr_machine_map_ram(&f.machine, UINT64_MAX - 3, payload + 1, 4,
+                                   writable ? SKR_MACHINE_WRITE : SKR_MACHINE_READ) ==
+               SKR_MACHINE_OK);
+        descriptor(&f, 0, UINT64_MAX - 2, 4, writable ? WRITE : 0, 0);
+        offer(&f, 0);
+        LimitPayload ctx = {0, writable, payload + 1};
+        int irq = 1;
+        assert(skr_virtio_split_service(&f.queue, limit_payload_handler, &ctx, &irq) ==
+               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(!ctx.calls && !irq && !f.queue.completed && !f.mmio_calls);
+        assert(!memcmp(payload, before, sizeof payload));
+        assert(!memcmp(f.used, used, sizeof used));
+        descriptor(&f, 0, UINT64_MAX - 3, 4, writable ? WRITE : 0, 0);
+        assert(skr_virtio_split_service(&f.queue, limit_payload_handler, &ctx, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        if (writable) memcpy(before + 1, "edge", 4);
+        put(used + 2, 2, 1);
+        put(used + 4, 4, 0);
+        put(used + 8, 4, writable ? 4 : 0);
+        assert(!memcmp(payload, before, sizeof payload));
+        assert(!memcmp(f.used, used, sizeof used));
+        assert(ctx.calls == 1 && irq && f.queue.completed == 1 && !f.mmio_calls);
+        assert(skr_virtio_split_service(&f.queue, limit_payload_handler, &ctx, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(ctx.calls == 1 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_payload_address_limit();
     check_ring_address_limit();
     check_reinit_other_machine();
     check_reinit_invalid_layout();
