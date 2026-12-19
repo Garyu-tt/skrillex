@@ -288,6 +288,41 @@ static void discovery_utf8_boundaries(void) {
     }
 }
 
+/* Exhaust the second octet for the five constrained UTF-8 lead bytes.
+ * Refusal must leave the currently published identity byte-for-byte intact. */
+static void discovery_utf8_second_octet(void) {
+    Fixture f; init(&f);
+    const struct { uint8_t lead, size, first, last; } cases[] = {
+        {0xc2, 2, 0x80, 0xbf}, {0xe0, 3, 0xa0, 0xbf},
+        {0xed, 3, 0x80, 0x9f}, {0xf0, 4, 0x90, 0xbf},
+        {0xf4, 4, 0x80, 0x8f}
+    };
+    for (unsigned which = 0; which < 2; ++which) {
+        for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+            for (unsigned octet = 0; octet <= UINT8_MAX; ++octet) {
+                SkrVirtioInputInfo info = f.input.info;
+                uint8_t *bytes = which ? info.serial : info.name;
+                uint8_t *size = which ? &info.serial_size : &info.name_size;
+                *size = cases[i].size;
+                bytes[0] = cases[i].lead;
+                bytes[1] = (uint8_t)octet;
+                for (unsigned j = 2; j < *size; ++j) bytes[j] = 0x80;
+                unsigned char before[sizeof f.input];
+                memcpy(before, &f.input, sizeof before);
+                int expected = octet >= cases[i].first && octet <= cases[i].last;
+                assert(skr_virtio_input_init(&f.input, &info, (SkrVirtioInputIo){0}) == expected);
+                if (!expected) {
+                    assert(!memcmp(before, &f.input, sizeof before));
+                    continue;
+                }
+                assert(select_config(&f, which ? 2 : 1, 0) == *size);
+                for (unsigned j = 0; j < *size; ++j)
+                    assert(read_value(&f, MMIO_BASE + 0x108 + j, 1) == bytes[j]);
+            }
+        }
+    }
+}
+
 static void whole_reports_and_scatter(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {2, 0, -7}, {0x1234, 0xabcd, INT32_MIN}, {0, 0, 0}};
@@ -727,6 +762,7 @@ int main(void) {
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
+    discovery_utf8_second_octet();
     whole_reports_and_scatter();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
