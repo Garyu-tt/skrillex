@@ -943,7 +943,54 @@ static void check_wrapped_available_flag_repair(void) {
     }
 }
 
+/* Invalid producer indices after rollover must leave a completed prefix intact. */
+static void check_wrapped_producer_index_repair(void) {
+    Fixture f;
+    setup(&f);
+    f.queue.completed = UINT16_MAX;
+    put(f.used + 2, 2, UINT16_MAX);
+    put(f.available + 2, 2, UINT16_MAX);
+    descriptor(&f, 3, UINT64_MAX, 0, 0, 0);
+    descriptor(&f, 1, UINT64_MAX, 0, 0, 0);
+    offer(&f, 3);
+    offer(&f, 1);
+    unsigned calls = 0;
+    int irq = -1;
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && irq && f.queue.completed == 0);
+    uint8_t used[sizeof f.used], desc[sizeof f.descriptors], avail[sizeof f.available];
+    memcpy(used, f.used, sizeof used);
+    memcpy(desc, f.descriptors, sizeof desc);
+    const unsigned invalid[] = {SIZE + 1, UINT16_MAX, UINT16_MAX - 1};
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        put(f.available + 2, 2, invalid[i]);
+        memcpy(avail, f.available, sizeof avail);
+        irq = -1;
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(calls == 1 && !irq && f.queue.completed == 0);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+    }
+    put(f.available + 2, 2, 1);
+    memcpy(avail, f.available, sizeof avail);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && irq && f.queue.completed == 1);
+    assert(get(f.used + 2, 2) == 1);
+    assert(get(f.used + 4, 4) == 1 && get(f.used + 8, 4) == 0);
+    assert(!memcmp(used + 12, f.used + 12, sizeof used - 12));
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq && !f.mmio_calls);
+    assert(!memcmp(desc, f.descriptors, sizeof desc));
+    assert(!memcmp(avail, f.available, sizeof avail));
+}
+
 int main(void) {
+    check_wrapped_producer_index_repair();
     check_wrapped_available_flag_repair();
     check_wrapped_handler_retry();
     check_pending_wrapped_reinit();
