@@ -574,7 +574,58 @@ static void check_read_alias_and_empty_boundary(void) {
     assert(calls == 1 && !irq && !fixture.mmio_calls);
 }
 
+
+/* Zero-byte descriptors still participate in the direction ordering contract.
+ * A writable zero-length prefix cannot authorize a later readable segment. */
+static SkrVirtioSplitDisposition empty_pair_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    unsigned *calls = context;
+    ++*calls;
+    assert(count == 2);
+    for (size_t i = 0; i < count; ++i)
+        assert(!segments[i].length && !segments[i].readable && !segments[i].writable);
+    assert(!segments[0].device_writable && segments[1].device_writable);
+    *used_length = 0;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_empty_direction_order(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int irq = 1;
+    uint8_t before[sizeof fixture.used], output_before[sizeof fixture.output];
+    memcpy(before, fixture.used, sizeof before);
+    memcpy(output_before, fixture.output, sizeof output_before);
+    descriptor(&fixture, 0, UINT64_MAX, 0, WRITE | NEXT, 1);
+    offer(&fixture, 0);
+    for (unsigned length = 0; length <= 1; ++length) {
+        descriptor(&fixture, 1, INPUT_ADDRESS, length, 0, 0);
+        irq = 1;
+        assert(skr_virtio_split_service(&fixture.queue, empty_pair_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(!calls && !irq && !fixture.queue.completed && !fixture.mmio_calls);
+        assert(!memcmp(before, fixture.used, sizeof before));
+        assert(!memcmp(output_before, fixture.output, sizeof output_before));
+    }
+    descriptor(&fixture, 0, UINT64_MAX, 0, NEXT, 1);
+    descriptor(&fixture, 1, DEVICE_ADDRESS, 0, WRITE, 0);
+    assert(skr_virtio_split_service(&fixture.queue, empty_pair_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    put(before + 2, 2, 1);
+    put(before + 4, 4, 0);
+    put(before + 8, 4, 0);
+    assert(calls == 1 && irq && fixture.queue.completed == 1 && !fixture.mmio_calls);
+    assert(!memcmp(before, fixture.used, sizeof before));
+    assert(!memcmp(output_before, fixture.output, sizeof output_before));
+    assert(skr_virtio_split_service(&fixture.queue, empty_pair_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !irq && !fixture.mmio_calls);
+}
+
 int main(void) {
+    check_empty_direction_order();
     check_read_alias_and_empty_boundary();
     check_late_alias_after_write();
     check_late_segment_fault_after_write();
