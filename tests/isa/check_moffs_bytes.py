@@ -185,6 +185,12 @@ def unique_catalog_object(pairs):
     return result
 
 
+def reject_catalog_constant(token):
+    """Reject Python JSON extensions before starting any assembler."""
+    raise ValueError(f"non-JSON catalog constant: {token}")
+
+
 if __name__ == "__main__":
     verify(json.loads(Path(sys.argv[1]).read_bytes(),
-                      object_pairs_hook=unique_catalog_object)["forms"])
+                      object_pairs_hook=unique_catalog_object,
+                      parse_constant=reject_catalog_constant)["forms"])

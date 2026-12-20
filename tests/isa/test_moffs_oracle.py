@@ -594,3 +594,34 @@ class MoffsOracleTests(unittest.TestCase):
                                     capture_output=True, text=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("40 assembler comparisons", result.stdout)
+
+
+    def test_cli_refuses_non_json_constants(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        cli = Path(__file__).with_name("check_moffs_bytes.py")
+        valid = json.dumps({"forms": forms(), "diagnostic": "NaN"})
+        with tempfile.TemporaryDirectory() as directory:
+            catalog = Path(directory) / "catalog.json"
+            for constant in ("NaN", "Infinity", "-Infinity"):
+                for nested in (False, True):
+                    with self.subTest(constant=constant, nested=nested):
+                        source = (valid.replace('"iclass": "MOV"', '"extra": '+constant+', "iclass": "MOV"', 1)
+                                  if nested else valid.replace('"diagnostic": "NaN"', '"diagnostic": '+constant))
+                        self.assertNotEqual(source, valid)
+                        catalog.write_text(source, encoding="utf-8")
+                        result = subprocess.run([sys.executable, cli, catalog],
+                                                capture_output=True, text=True, timeout=15)
+                        self.assertNotEqual(result.returncode, 0, result.stdout)
+                        self.assertIn("non-JSON catalog constant", result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertEqual(catalog.read_text(encoding="utf-8"), source)
+            catalog.write_text(valid, encoding="utf-8")
+            result = subprocess.run([sys.executable, cli, catalog],
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("40 assembler comparisons", result.stdout)
