@@ -1741,7 +1741,85 @@ static void check_read_only_capacity_at_wrap(void) {
     }
 }
 
+/* A completion may report fewer bytes than the writable capacity.
+ * Check the exact count, not the total length of the descriptor chain. */
+static SkrVirtioSplitDisposition partial_write_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    HandlerState *state = context;
+    ++state->calls;
+    assert(count == 3 && segments[0].readable && !segments[0].writable &&
+           segments[0].length == 3);
+    assert(segments[1].writable && !segments[1].readable &&
+           segments[1].length == 1);
+    assert(segments[2].writable && !segments[2].readable &&
+           segments[2].length == 2);
+    if (state->reported > 0 && state->reported <= 3) {
+        segments[1].writable[0] = segments[0].readable[0];
+        if (state->reported > 1)
+            memcpy(segments[2].writable, segments[0].readable + 1,
+                   state->reported - 1);
+    }
+    *used_length = state->reported;
+    return state->disposition;
+}
+
+static void check_partial_used_length_at_wrap(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        for (uint32_t length = 0; length <= 3; ++length) {
+            Fixture f;
+            setup(&f);
+            f.queue.completed = UINT16_MAX;
+            put(f.used + 2, 2, UINT16_MAX);
+            put(f.available + 2, 2, UINT16_MAX);
+            put(f.available, 2, suppress);
+            memcpy(f.input + 2, "bus", 3);
+            descriptor(&f, 3, INPUT_ADDRESS + 2, 3, NEXT, 0);
+            descriptor(&f, 0, OUTPUT_ADDRESS + 1, 1, WRITE | NEXT, 1);
+            descriptor(&f, 1, OUTPUT_ADDRESS + 6, 2, WRITE, 0);
+            offer(&f, 3);
+            uint8_t used[sizeof f.used], output[sizeof f.output];
+            uint8_t input[sizeof f.input], available[sizeof f.available];
+            uint8_t descriptors[sizeof f.descriptors];
+            memcpy(used, f.used, sizeof used);
+            memcpy(output, f.output, sizeof output);
+            memcpy(input, f.input, sizeof input);
+            memcpy(available, f.available, sizeof available);
+            memcpy(descriptors, f.descriptors, sizeof descriptors);
+            HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 4};
+            int irq = 1;
+            assert(skr_virtio_split_service(&f.queue, partial_write_request,
+                                             &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+            assert(state.calls == 1 && !irq && f.queue.completed == UINT16_MAX);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+            state.reported = length;
+            assert(skr_virtio_split_service(&f.queue, partial_write_request,
+                                             &state, &irq) == SKR_VIRTIO_SPLIT_OK);
+            assert(state.calls == 2 && irq == !suppress && f.queue.completed == 0);
+            put(used + 2, 2, 0);
+            put(used + 4 + 8 * (SIZE - 1), 4, 3);
+            put(used + 8 + 8 * (SIZE - 1), 4, length);
+            if (length > 0) output[1] = 'b';
+            if (length > 1) output[6] = 'u';
+            if (length > 2) output[7] = 's';
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+            assert(!memcmp(input, f.input, sizeof input));
+            assert(!memcmp(available, f.available, sizeof available));
+            assert(!memcmp(descriptors, f.descriptors, sizeof descriptors));
+            assert(skr_virtio_split_service(&f.queue, partial_write_request,
+                                             &state, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+            assert(state.calls == 2 && !irq && !f.mmio_calls);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+        }
+    }
+}
+
 int main(void) {
+    check_partial_used_length_at_wrap();
     check_read_only_capacity_at_wrap();
     check_full_batch_arrives_during_retry();
     check_singleton_writable_backpressure();
