@@ -661,10 +661,15 @@ static void split_report_irq_policy(void) {
                 set(&f, 0x064, 2);
                 assert(reg(&f, 0x060) == first && f.irq_count == base + first);
                 if (!defer_ack) {
+                    uint8_t prefix_ram[sizeof f.ram];
+                    memcpy(prefix_ram, f.ram, sizeof prefix_ram);
                     set(&f, 0x064, ack_mask);
                     assert(reg(&f, 0x060) == 0 && f.irq_count == base + first * 2);
+                    if (first) assert(f.irq[base + 1] == 0);
+                    assert(!memcmp(prefix_ram, f.ram, sizeof prefix_ram));
                     set(&f, 0x064, ack_mask);
                     assert(reg(&f, 0x060) == 0 && f.irq_count == base + first * 2);
+                    assert(!memcmp(prefix_ram, f.ram, sizeof prefix_ram));
                 }
                 const unsigned pending = first && defer_ack;
                 const unsigned edges = first * (defer_ack ? 1u : 2u);
@@ -695,9 +700,15 @@ static void split_report_irq_policy(void) {
                 const unsigned total = edges + (!pending && second);
                 assert(reg(&f, 0x060) == active && f.irq_count == base + total);
                 if (!pending && second) assert(f.irq[base + edges] == 1);
+                memcpy(before, f.ram, sizeof before);
                 set(&f, 0x064, 2);
                 assert(reg(&f, 0x060) == active && f.irq_count == base + total);
+                assert(!memcmp(before, f.ram, sizeof before));
+                set(&f, 0x064, 0);
+                assert(reg(&f, 0x060) == active && f.irq_count == base + total);
+                assert(!memcmp(before, f.ram, sizeof before));
                 set(&f, 0x064, ack_mask);
+                assert(!memcmp(before, f.ram, sizeof before));
                 assert(reg(&f, 0x060) == 0 && f.irq_count == base + total + active);
                 if (active) assert(f.irq[f.irq_count - 1] == 0);
                 memcpy(before, f.ram, sizeof before);
