@@ -195,10 +195,63 @@ static void check_peer_ring_aliases(void) {
     assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
 }
 
+/* A good completion before a malformed head is committed even when the
+ * index wraps. A later queue stays untouched until a full device reset. */
+static void check_wrapped_completion_then_fault(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        for (unsigned notify = 0; notify < 2; ++notify) {
+            Fixture f;
+            init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+            publish(&f, 0, RAM + 0x800);
+            publish(&f, 1, RAM + 0x900);
+            f.transport.queues[0].queue.completed = UINT16_MAX;
+            write_value(&f, RAM + used(0) + 2, 2, UINT16_MAX);
+            write_value(&f, RAM + avail(0), 2, suppress);
+            write_value(&f, RAM + avail(0) + 4 + 7 * 2, 2, 0);
+            write_value(&f, RAM + avail(0) + 4, 2, 8);
+            uint8_t expected[sizeof f.ram];
+            memcpy(expected, f.ram, sizeof expected);
+            expected[used(0) + 2] = expected[used(0) + 3] = 0;
+            /* The successful used entry has head=0 and length=0. */
+            memset(expected + used(0) + 4 + 7 * 8, 0, 8);
+            if (notify) set(&f, 0x050, 0);
+            else assert(skr_virtio_mmio_poll(&f.transport) == 1);
+            assert(!memcmp(expected, f.ram, sizeof expected));
+            assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
+            assert(f.transport.queues[0].queue.completed == 0);
+            assert(f.transport.queues[1].queue.completed == 0);
+            assert(reg(&f, 0x070) == (15 | 64));
+            assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
+            unsigned irq_count = f.irq_count;
+            assert(irq_count >= 1 && f.irq[irq_count - 1] == 1);
+            set(&f, 0x050, 1);
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(!memcmp(expected, f.ram, sizeof expected));
+            assert(f.irq_count == irq_count);
+            set(&f, 0x064, 3);
+            assert(reg(&f, 0x060) == 0 && f.irq[f.irq_count - 1] == 0);
+            set(&f, 0x070, 0);
+            assert(f.endpoint.resets == 1 && reg(&f, 0x070) == 0);
+            assert(!f.transport.queues[0].ready && !f.transport.queues[1].ready);
+            negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+            write_value(&f, RAM + avail(0), 2, 0);
+            write_value(&f, RAM + avail(0) + 4, 2, 0);
+            publish(&f, 0, RAM + 0x800);
+            publish(&f, 1, RAM + 0x900);
+            assert(skr_virtio_mmio_poll(&f.transport) == 2);
+            assert(f.endpoint.completed[0] == 2 && f.endpoint.completed[1] == 1);
+            assert(read_value(&f, RAM + used(0) + 2, 2) == 1);
+            assert(read_value(&f, RAM + used(1) + 2, 2) == 1);
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        }
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
     check_peer_ring_aliases();
+    check_wrapped_completion_then_fault();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
