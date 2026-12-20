@@ -408,3 +408,40 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
                 self.assertEqual(target.read_bytes(), original)
+
+
+    def test_hardlink_output_is_not_fresh_regular_artifact(self):
+        import os
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        real_run = subprocess.run
+        for fail_at in (1, 2):
+            with self.subTest(fail_at=fail_at), tempfile.TemporaryDirectory() as outside:
+                target = Path(outside) / "existing"
+                commands, directories = [], set()
+                original = None
+
+                def run(args, **kwargs):
+                    nonlocal original
+                    result = real_run(args, **kwargs)
+                    commands.append(args[0])
+                    output = Path(args[-2] if args[0] == "as" else args[-1])
+                    directories.add(output.parent)
+                    if len(commands) == fail_at:
+                        original = output.read_bytes()
+                        output.rename(target)
+                        os.link(target, output)
+                    return result
+
+                tool = "as" if fail_at == 1 else "objcopy"
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with self.assertRaisesRegex(ValueError, f"{tool} produced no fresh output"):
+                        verify(forms())
+                self.assertEqual(commands, ["as", "objcopy"][:fail_at])
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+                self.assertTrue(original)
+                self.assertEqual(target.read_bytes(), original)
+                self.assertEqual(target.stat().st_nlink, 1)
+        verify(forms())

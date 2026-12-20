@@ -3,12 +3,21 @@
 import json
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 import tempfile
 
 # Each small assembler comparison must have a finite tool budget.
 TOOL_TIMEOUT_SECONDS = 10
+
+
+def fresh_output(path):
+    try:
+        metadata = path.lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1
 
 
 def check_data_operands(form, opcode):
@@ -103,11 +112,11 @@ def verify(forms):
                         raw.unlink(missing_ok=True)
                         subprocess.run(["as", "--64", "-o", obj, "-"], input=asm, text=True, check=True,
                                        timeout=TOOL_TIMEOUT_SECONDS)
-                        if obj.is_symlink() or not obj.is_file():
+                        if not fresh_output(obj):
                             raise ValueError(f"{identity}: as produced no fresh output")
                         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True,
                                        timeout=TOOL_TIMEOUT_SECONDS)
-                        if raw.is_symlink() or not raw.is_file():
+                        if not fresh_output(raw):
                             raise ValueError(f"{identity}: objcopy produced no fresh output")
                         # Read only a bounded prefix; malformed tool output may be huge.
                         with raw.open("rb") as output:
