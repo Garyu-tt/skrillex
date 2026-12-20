@@ -267,9 +267,20 @@ source_pins = read("raw/v2/source-pins.json")
 exact_inventory(source_pins, "path",
                 ("tools/linux/prepare_stock_initramfs.py", "tests/test_stock_initramfs.py"),
                 "qualified source pins")
+# Anchor the original qualified sources independently of the resealable
+# inventory. A newer source needs a new qualification, not a rewritten pin.
+historical_source_pins = {
+    "tools/linux/prepare_stock_initramfs.py": (
+        12076, "cc83f60162d97ff0361facc62ea48931fca0c09ef95a7d8030b18a909a37eba5"),
+    "tests/test_stock_initramfs.py": (
+        7436, "28cabfd0fc1df2b3c11f942659aedd54a5a43e9aed61a82d1623abf6029c63a2"),
+}
 for entry in source_pins:
     require(isinstance(entry, dict) and set(entry) == {"path", "bytes", "sha256"},
             "source pin inventory fields: unexpected or missing field")
+    size, sha = historical_source_pins[entry["path"]]
+    require(exact_int(entry["bytes"], size) and entry["sha256"] == sha,
+            "historical source pin changed: " + entry["path"])
     path = regular_path(REPO / entry["path"])
     require(exact_int(entry["bytes"], path.stat().st_size) and digest(path) == entry["sha256"], "evidence check: path.stat().st_size == entry[\"bytes\"] and digest(path) == entry[\"sha256\"]")
 

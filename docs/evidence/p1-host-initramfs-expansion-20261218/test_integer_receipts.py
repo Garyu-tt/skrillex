@@ -11,6 +11,35 @@ ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parents[2]
 
 class ExactIntegerReceipts(unittest.TestCase):
+    def test_resealed_qualified_test_source_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            packet = repo / ROOT.relative_to(REPO)
+            shutil.copytree(ROOT, packet)
+            pin_path = packet / "raw/v2/source-pins.json"
+            pins = json.loads(pin_path.read_bytes())
+            for entry in pins:
+                path = Path(entry["path"])
+                dest = repo / path
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                data = (REPO / path).read_bytes()
+                if path.name == "test_stock_initramfs.py":
+                    data += b"\n# substituted control suite\n"
+                    entry.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+                dest.write_bytes(data)
+            data = json.dumps(pins).encode()
+            pin_path.write_bytes(data)
+            manifest_path = packet / "MANIFEST.json"
+            manifest = json.loads(manifest_path.read_bytes())
+            entry = next(x for x in manifest["files"] if x["path"] == "raw/v2/source-pins.json")
+            entry.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            for flags in ([], ["-O"]):
+                result = subprocess.run([sys.executable, *flags, str(packet / "verify_saved_evidence.py")],
+                                        capture_output=True, timeout=20)
+                self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+                self.assertIn(b"historical source pin", result.stderr)
+
     def test_numeric_lookalikes_rejected(self):
         for name, key, value in (
             ("raw/v2/qualification.json", "returncode", False),
