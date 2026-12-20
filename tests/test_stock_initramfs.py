@@ -129,6 +129,38 @@ class ExpansionTests(unittest.TestCase):
                     TOOL.prepare(source, base / name, bad_pin, limit, TOOL.DEFAULT_BYTES)
                 self.assertFalse((base / name).exists())
 
+    @unittest.skipUnless(os.name == "posix", "directory rename requires POSIX semantics")
+    def test_source_parent_replacement_refuses_stale_path_receipt(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            original_dir = base / "input"
+            original_dir.mkdir()
+            source = original_dir / "stock.img"
+            source.write_bytes(self.main)
+            moved = base / "moved"
+            out = base / "prepared"
+            pin = hashlib.sha256(self.main).hexdigest()
+            expand = TOOL.expand_bytes
+
+            def replace_parent(*args, **kwargs):
+                result = expand(*args, **kwargs)
+                original_dir.rename(moved)
+                original_dir.mkdir()
+                source.write_bytes(self.early)
+                return result
+
+            with patch.object(TOOL, "expand_bytes", side_effect=replace_parent):
+                with self.assertRaisesRegex(TOOL.FormatError, "input path"):
+                    TOOL.prepare(source, out, pin, TOOL.DEFAULT_BYTES, TOOL.DEFAULT_BYTES)
+            self.assertFalse(out.exists())
+            self.assertEqual((moved / "stock.img").read_bytes(), self.main)
+            self.assertEqual(source.read_bytes(), self.early)
+            retry = TOOL.prepare(source, out, hashlib.sha256(self.early).hexdigest(),
+                                 TOOL.DEFAULT_BYTES, TOOL.DEFAULT_BYTES)
+            self.assertEqual(retry["input_sha256"], hashlib.sha256(self.early).hexdigest())
+            self.assertEqual((out / "initrd.expanded.cpio").read_bytes(), self.early)
+
     @unittest.skipUnless(hasattr(os, "mkfifo"), "FIFO control requires POSIX")
     def test_fifo_refused_without_waiting_for_a_writer(self):
         with tempfile.TemporaryDirectory() as tmp:

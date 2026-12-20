@@ -233,6 +233,15 @@ def prepare(source, destination, expected_sha256, max_input_bytes, max_output_by
         after = os.fstat(fd)
         if identity(before) != identity(after) or after_digest.hexdigest() != expected_sha256:
             raise FormatError("input identity/content changed during preparation")
+        # A stable descriptor does not establish that its pathname still names
+        # that file (for example, a parent directory may have been replaced).
+        # Bind the receipt to the observed path before publishing any output.
+        try:
+            path_after = source.lstat()
+        except OSError as exc:
+            raise FormatError("input path unavailable after preparation") from exc
+        if identity(path_after) != identity(after):
+            raise FormatError("input path changed during preparation")
         report.update(source_path=str(source), source_identity=identity(before),
                       source_unchanged_two_hash_passes=True,
                       output_filename="initrd.expanded.cpio")
