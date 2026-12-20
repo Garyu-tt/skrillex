@@ -897,3 +897,56 @@ class MoffsOracleTests(unittest.TestCase):
         self.assertEqual(len(links), 1)
         self.assertFalse(links[0].parent.exists())
         verify(forms())
+
+
+    def test_raw_permissions_changed_during_read(self):
+        import os
+        import subprocess
+        from pathlib import Path
+        if os.name != "posix":
+            self.skipTest("POSIX permission bits required")
+        real_run, real_open, real_read, real_close = subprocess.run, os.open, os.read, os.close
+        commands, paths, opened, closed, changes = [], [], [], [], []
+
+        def run(args, **kwargs):
+            commands.append(args[0])
+            if args[0] == "objcopy":
+                paths.append(Path(args[-1]))
+            return real_run(args, **kwargs)
+
+        def open_raw(path, flags, *args, **kwargs):
+            fd = real_open(path, flags, *args, **kwargs)
+            if paths and Path(path) == paths[-1]:
+                opened.append(fd)
+            return fd
+
+        def read(fd, size):
+            data = real_read(fd, size)
+            if opened and fd == opened[-1] and data and not changes:
+                before = os.fstat(fd)
+                os.chmod(paths[-1], (before.st_mode & 0o777) ^ 0o100)
+                after = os.fstat(fd)
+                self.assertNotEqual(before.st_mode, after.st_mode)
+                self.assertEqual(before.st_size, after.st_size)
+                self.assertEqual(before.st_mtime_ns, after.st_mtime_ns)
+                changes.append(paths[-1])
+            return data
+
+        def close(fd):
+            result = real_close(fd)
+            if opened and fd == opened[-1] and not closed:
+                closed.append(fd)
+            return result
+
+        with patch("check_moffs_bytes.subprocess.run", side_effect=run), \
+             patch("check_moffs_bytes.os.open", side_effect=open_raw), \
+             patch("check_moffs_bytes.os.read", side_effect=read), \
+             patch("check_moffs_bytes.os.close", side_effect=close):
+            with self.assertRaisesRegex(ValueError, "raw output changed or could not be opened"):
+                verify(forms())
+        self.assertEqual(commands, ["as", "objcopy"])
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(closed, opened)
+        self.assertEqual(len(changes), 1)
+        self.assertFalse(changes[0].parent.exists())
+        verify(forms())
