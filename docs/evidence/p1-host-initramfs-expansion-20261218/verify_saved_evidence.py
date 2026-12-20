@@ -93,6 +93,24 @@ for entry in manifest["files"]:
     require(exact_int(entry["bytes"], path.stat().st_size), "evidence check: path.stat().st_size == entry[\"bytes\"]")
     require(digest(path) == entry["sha256"], "artifact digest: " + entry["path"])
 
+# The historical raw and independent subtrees are closed inventories.
+# Do not silently bless unsealed receipts alongside the 19 pinned files.
+sealed_paths = {Path(row["path"]) for row in manifest["files"]}
+sealed_dirs = {parent for path in sealed_paths for parent in path.parents}
+for subtree in ("raw", "independent"):
+    pending = [ROOT / subtree]
+    while pending:
+        directory = pending.pop()
+        for child in directory.iterdir():
+            relative = child.relative_to(ROOT)
+            require(not child.is_symlink(), "unsealed evidence entry: " + str(relative))
+            if child.is_dir():
+                require(relative in sealed_dirs, "unsealed evidence entry: " + str(relative))
+                pending.append(child)
+            else:
+                require(relative in sealed_paths and child.is_file(),
+                        "unsealed evidence entry: " + str(relative))
+
 outputs = []
 previous_expansion_end = None
 for version, count in ((1, 7), (2, 8)):

@@ -11,6 +11,34 @@ ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parents[2]
 
 class ExactIntegerReceipts(unittest.TestCase):
+    def test_unsealed_raw_artifact_rejected_and_manifest_order_irrelevant(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            packet = repo / ROOT.relative_to(REPO)
+            shutil.copytree(ROOT, packet)
+            for pin in json.loads((ROOT / "raw/v2/source-pins.json").read_bytes()):
+                path = Path(pin["path"])
+                dest = repo / path
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(REPO / path, dest)
+            manifest_path = packet / "MANIFEST.json"
+            manifest = json.loads(manifest_path.read_bytes())
+            manifest["files"].reverse()
+            manifest_path.write_text(json.dumps(manifest, indent=1))
+            for flags in ([], ["-O"]):
+                command = [sys.executable, *flags, str(packet / "verify_saved_evidence.py")]
+                result = subprocess.run(command, capture_output=True, timeout=20)
+                self.assertEqual(result.returncode, 0, result.stderr.decode())
+                for name in ("raw/v2/unsealed.json", "independent/unsealed.json"):
+                    extra = packet / name
+                    extra.write_text("{}")
+                    try:
+                        result = subprocess.run(command, capture_output=True, timeout=20)
+                        self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+                        self.assertIn(b"unsealed evidence entry", result.stderr)
+                    finally:
+                        extra.unlink()
+
     def test_resealed_qualified_test_source_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp)
