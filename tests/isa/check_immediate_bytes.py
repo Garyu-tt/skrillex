@@ -22,6 +22,19 @@ _DIRECT_READS = {
 }
 
 
+# Independent opcode anchors for the six assembler fixture identities.
+# MOV uses a partial opcode plus the encoded register selector, not a
+# literal byte in the XED source. The other fixtures use literal opcodes.
+_FIXTURE_OPCODE_PREFIXES = {
+    "xed:ddb3af822c76b8b42791b6e0": (("0XC8",),),
+    "xed:f2dfcdd356a9c8ae6853a054": (("0X6A",),),
+    "xed:3eca9bc104bb2460c15e4586": (("0X05",),),
+    "xed:ebf56a9239ada55dd87525e9": (("0B1011_1", "SRM[RRR]"),),
+    "xed:42e563b4bc23173c0de8b984": (("0X0F", "0X78"), ("0X0F", "0X79")),
+    "xed:09604643ad8f89f0062cf2df": (("0X0F", "0X78"), ("0X0F", "0X79")),
+}
+
+
 def validate_pattern_sources(forms):
     """Bind normalized alternatives to the retained source PATTERN fields."""
     if not isinstance(forms, list):
@@ -47,6 +60,14 @@ def validate_pattern_sources(forms):
                     or pattern.get("tokens") != tokens
                     or pattern.get("literal_bytes") != literals):
                 raise ValueError(f"{identity} alternative {alternative}: source pattern mismatch")
+        if identity in _FIXTURE_OPCODE_PREFIXES:
+            expected = _FIXTURE_OPCODE_PREFIXES[identity]
+            width = len(expected[0])
+            actual = [tuple(token.upper() for token in raw.split()[:width])
+                      for raw in source]
+            if sorted(actual) != sorted(expected):
+                raise ValueError(f"{identity}: fixture opcode source mismatch")
+
 
 
 def validate_read_provenance(forms):
