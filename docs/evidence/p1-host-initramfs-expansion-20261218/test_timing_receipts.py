@@ -65,5 +65,30 @@ class TimingReceiptTests(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout)
                 self.assertIn("control duration", result.stderr)
 
+    def test_corrected_run_cannot_precede_original_run(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory)
+            packet = repo / ROOT.relative_to(REPO)
+            shutil.copytree(ROOT, packet, ignore=shutil.ignore_patterns("__pycache__"))
+            for entry in json.loads((ROOT / "raw/v2/source-pins.json").read_bytes()):
+                rel = Path(entry["path"])
+                (repo / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(REPO / rel, repo / rel)
+            relative = "raw/v2/qualification.json"
+            receipt = json.loads((packet / relative).read_bytes())
+            for row in receipt:
+                row["started_utc"] = row["started_utc"].replace("16:37:", "16:31:")
+            data = json.dumps(receipt).encode()
+            (packet / relative).write_bytes(data)
+            manifest = json.loads((packet / "MANIFEST.json").read_bytes())
+            for entry in manifest["files"]:
+                if entry["path"] == relative:
+                    entry.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+            (packet / "MANIFEST.json").write_bytes(json.dumps(manifest).encode())
+            result = subprocess.run([sys.executable, str(packet / "verify_saved_evidence.py")],
+                                    capture_output=True, text=True, timeout=20)
+            self.assertNotEqual(result.returncode, 0, result.stdout)
+            self.assertIn("version chronology", result.stderr)
+
 if __name__ == "__main__":
     unittest.main()

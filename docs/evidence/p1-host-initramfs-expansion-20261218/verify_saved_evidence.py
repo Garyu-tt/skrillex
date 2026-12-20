@@ -82,6 +82,7 @@ for entry in manifest["files"]:
     require(digest(path) == entry["sha256"], "artifact digest: " + entry["path"])
 
 outputs = []
+previous_expansion_end = None
 for version, count in ((1, 7), (2, 8)):
     prefix = f"raw/v{version}"
     commands = read(prefix + "/qualification.json")
@@ -124,9 +125,13 @@ for version, count in ((1, 7), (2, 8)):
     # The commands ran sequentially; allow 1 ms for wall/monotonic clock
     # measurement differences. This is consistency, not proof of execution.
     control_start, control_duration = timing["controls"]
-    expand_start, _ = timing["stock-expand"]
+    expand_start, expand_duration = timing["stock-expand"]
     require((expand_start - control_start).total_seconds() + 0.001 >= control_duration,
             prefix + ": command timing: expansion starts before controls finish")
+    if previous_expansion_end is not None:
+        require((control_start - previous_expansion_end).total_seconds() + 0.001 >= 0,
+                prefix + ": version chronology: corrected run precedes original completion")
+    previous_expansion_end = expand_start + timedelta(seconds=expand_duration)
     controls = (ROOT / prefix / "controls.stderr").read_text().splitlines()
     expected_tests = [
         "test_bad_gzip_crc_length_truncation_and_trailing_data",
