@@ -191,6 +191,7 @@ def reject_catalog_constant(token):
 
 
 if __name__ == "__main__":
-    verify(json.loads(Path(sys.argv[1]).read_bytes(),
+    # Generated XED catalogs are UTF-8 JSON, not autodetected binary encodings.
+    verify(json.loads(Path(sys.argv[1]).read_bytes().decode("utf-8"),
                       object_pairs_hook=unique_catalog_object,
                       parse_constant=reject_catalog_constant)["forms"])

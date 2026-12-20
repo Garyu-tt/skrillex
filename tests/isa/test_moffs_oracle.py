@@ -625,3 +625,36 @@ class MoffsOracleTests(unittest.TestCase):
                                     capture_output=True, text=True, timeout=15)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn("40 assembler comparisons", result.stdout)
+
+
+    def test_cli_requires_strict_utf8_catalog(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        cli = Path(__file__).with_name("check_moffs_bytes.py")
+        valid = json.dumps({"forms": forms(), "diagnostic": "TEXT"})
+        invalid = (
+            valid.encode("utf-16"),
+            valid.encode("utf-32"),
+            valid.encode("utf-16-le"),
+            b"\xef\xbb\xbf" + valid.encode("utf-8"),
+            valid.encode("utf-8").replace(b"TEXT", b"\xed\xa0\x80"),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            catalog = Path(directory) / "catalog.json"
+            for index, source in enumerate(invalid):
+                with self.subTest(index=index):
+                    catalog.write_bytes(source)
+                    result = subprocess.run([sys.executable, cli, catalog],
+                                            capture_output=True, text=True, timeout=15)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(catalog.read_bytes(), source)
+            catalog.write_bytes(valid.replace("TEXT", "\u00e9").encode("utf-8"))
+            result = subprocess.run([sys.executable, cli, catalog],
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("40 assembler comparisons", result.stdout)
