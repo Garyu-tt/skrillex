@@ -138,6 +138,23 @@ for version, count in ((1, 7), (2, 8)):
     require(output["physical_execution"] is False and output["guest_files_extracted_or_repacked"] is False, "evidence check: not output[\"physical_execution\"] and not output[\"guest_files_extracted_or_repacked\"]")
     require(output["requires_new_memory_admission"] is True, "evidence check: output[\"requires_new_memory_admission\"]")
     require(output["schema"] == "p1-stock-initramfs-expansion-v1", "wrong output receipt schema")
+    # Bind the saved output to the historical invocation and its source stat
+    # receipt. These are fixed observations, not fresh filesystem attestation.
+    require(type(output["max_output_bytes"]) is int
+            and output["max_output_bytes"] == 134217728
+            and output["source_path"] == expected_argv["stock-expand"][2]
+            and output["output_filename"] == "initrd.expanded.cpio",
+            prefix + ": output provenance mismatch")
+    expected_identity = {
+        "st_dev": 2048, "st_ino": 10297456, "st_mode": 33152,
+        "st_size": 19657493, "st_mtime_ns": 1797582485058908373,
+        "st_ctime_ns": 1797582485726907900,
+    }
+    identity = output["source_identity"]
+    require(isinstance(identity, dict) and identity.keys() == expected_identity.keys()
+            and all(type(identity[key]) is int and identity[key] == value
+                    for key, value in expected_identity.items()),
+            prefix + ": output provenance source identity mismatch")
     archives = output["cpio_archives"]
     expected_archives = (
         (11561688, 261, "24d915add059921e30adda2dc02b19e6e70ba4191cce352624a47a7da584dd5b"),
