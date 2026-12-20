@@ -13,7 +13,7 @@ REPO = ROOT.parents[2]
 
 class IndependentReviewReceiptTests(unittest.TestCase):
     def test_resealed_review_does_not_override_receipts(self):
-        for case in ("schema", "before", "after", "missing", "size_type", "digest", "result"):
+        for case in ("schema", "before", "after", "missing", "size_type", "digest", "result", "reviewer", "reviewed", "execution", "limits", "format_source"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
                 repo = Path(tmp)
                 packet = repo / ROOT.relative_to(REPO)
@@ -39,6 +39,16 @@ class IndependentReviewReceiptTests(unittest.TestCase):
                     row["bytes"] = float(row["bytes"])
                 elif case == "digest":
                     review["receipts"]["fifo-corrected.json"]["sha256"] = "0" * 64
+                elif case == "reviewer":
+                    review["reviewer"] = "unrelated actor"
+                elif case == "reviewed":
+                    review["reviewed"].append("Physical boot qualified")
+                elif case == "execution":
+                    review["independent_execution"] = ["Ubuntu KDE on Switch verified"]
+                elif case == "limits":
+                    review["scope_limits"] = []
+                elif case == "format_source":
+                    review["primary_format_source"] = "https://example.invalid/"
                 else:
                     review["result"] = "PASS physical boot"
                 data = json.dumps(review).encode()
