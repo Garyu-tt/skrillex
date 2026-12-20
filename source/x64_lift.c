@@ -1305,11 +1305,9 @@ static SkrX64SystemInstruction decode_sse_move(const uint8_t *code, size_t size,
     }
 opcode:
     if (position + 3 > X64_MAX_INSTRUCTION_BYTES) return decoded;
-    /* Leave all other no-prefix forms and their truncation rules to the
-     * existing decoders. In particular 0F 11 remains a full MOVUPS. */
-    if (!mandatory && (bounded - position < 2 || code[position] != 0x0f ||
-                       (code[position+1] != 0x13 && code[position+1] != 0x17)))
-        return decoded;
+    /* Preserve other decoders' truncation rules until the operation is
+     * known. NP 0F 10/11 (MOVUPS) also needs the full FS/GS and 67 path. */
+    if (!mandatory && bounded - position < 2) return decoded;
     if (position == bounded) goto incomplete;
     if (code[position++] != 0x0f) return decoded;
     if (position == bounded) goto incomplete;
@@ -1329,7 +1327,8 @@ opcode:
     const unsigned modrm = code[position++];
     decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
     decoded.width = half_store ? 8 : xmm_extract ? ((rex & 8u) ? 8 : 4) :
-                    !scalar_or_unaligned || mandatory == 0x66 ? 16 : mandatory == 0xf2 ? 8 : 4;
+                    !scalar_or_unaligned || !mandatory || mandatory == 0x66 ? 16 :
+                    mandatory == 0xf2 ? 8 : 4;
     decoded.alignment = aligned ? 16 : 0;
     if ((modrm >> 6) == 3u) {
         /* 66 0F 7E mod=3 names a GPR, not a second XMM. Keep its

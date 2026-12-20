@@ -104,6 +104,8 @@ HOST_TESTS += x64-carry $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout
 AARCH64_TESTS += x64-carry $(EXODUS_TESTS) linux-direct16-abi linux-direct16-layout x64-system-apic-base linux-replay-fault-report x64-system-sse-move x64-system-sse-move-default
 HOST_TESTS += x64-sse-half-store x64-sse-half-store-default
 AARCH64_TESTS += x64-sse-half-store x64-sse-half-store-default
+HOST_TESTS += x64-sse-movups x64-sse-movups-default
+AARCH64_TESTS += x64-sse-movups x64-sse-movups-default
 HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service replay-host-clock replay-stats virtio-gpu
 AARCH64_TESTS += virtio-mmio-endpoint virtio-net replay-stats virtio-gpu
 HOST_TESTS += linux-kernel-elf
@@ -826,6 +828,21 @@ $(BUILD_DIR)/aarch64/x64-sse-half-store: $(HALF_STORE_TEST) | $(BUILD_DIR)/aarch
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-sse-half-store-default: $(HALF_STORE_TEST) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+MOVUPS_TEST = tests/x64_sse_movups_regression.c tests/x64_system_sse_move_regression.c \
+	tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS)
+
+$(BUILD_DIR)/x64-sse-movups: $(MOVUPS_TEST) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/x64-sse-movups-default: $(MOVUPS_TEST) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-sse-movups: $(MOVUPS_TEST) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-sse-movups-default: $(MOVUPS_TEST) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-system-sse-move: tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS) | $(BUILD_DIR)
