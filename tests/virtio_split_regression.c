@@ -1537,6 +1537,24 @@ static void check_irq_policy_changes_after_retry(void) {
     }
 }
 
+/* Backpressure must not touch an adjacent payload or any ring byte. */
+static SkrVirtioSplitDisposition block_adjacent_byte(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    HandlerState *state = context;
+    ++state->calls;
+    assert(count == 1 && segments[0].length == 1);
+    if (state->reported) {
+        assert(segments[0].device_writable && segments[0].writable &&
+               !segments[0].readable);
+    } else {
+        assert(!segments[0].device_writable && segments[0].readable &&
+               !segments[0].writable && segments[0].readable[0] == 0x93);
+    }
+    *used_length = 0;
+    return SKR_VIRTIO_SPLIT_BLOCKED;
+}
+
 /* Test both sides of each host ring boundary, with distinct guest addresses. */
 static void check_payload_adjacent_to_ring_metadata(uint16_t completed, int suppress_irq) {
     const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
@@ -1584,9 +1602,18 @@ static void check_payload_adjacent_to_ring_metadata(uint16_t completed, int supp
                 assert(!memcmp(used_before, rings[2], sizeof used_before));
                 put(desc, 8, SPLIT_ADDRESS + after);
                 memcpy(before, backing, sizeof before);
+                for (unsigned attempt = 0; attempt < 2; ++attempt) {
+                    irq = 1;
+                    assert(skr_virtio_split_service(&f.queue, block_adjacent_byte, &state, &irq) ==
+                           SKR_VIRTIO_SPLIT_RETRY);
+                    assert(state.calls == attempt + 1 && !irq && f.queue.completed == completed);
+                    assert(!memcmp(before, backing, sizeof before));
+                    assert(!memcmp(used_before, rings[2], sizeof used_before));
+                    assert(!f.mmio_calls);
+                }
                 assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
                        SKR_VIRTIO_SPLIT_OK);
-                assert(state.calls == 1 && irq == !suppress_irq && f.queue.completed == (uint16_t)(completed + 1));
+                assert(state.calls == 3 && irq == !suppress_irq && f.queue.completed == (uint16_t)(completed + 1));
                 if (write) before[after ? sizes[ring] + 1 : 0] = 0x41;
                 if (ring == 2) {
                     put(before + 3, 2, (uint16_t)(completed + 1));
@@ -1600,7 +1627,7 @@ static void check_payload_adjacent_to_ring_metadata(uint16_t completed, int supp
                 assert(!memcmp(used_before, rings[2], sizeof used_before));
                 assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
                        SKR_VIRTIO_SPLIT_EMPTY);
-                assert(state.calls == 1 && !irq && !f.mmio_calls);
+                assert(state.calls == 3 && !irq && !f.mmio_calls);
             }
         }
     }
