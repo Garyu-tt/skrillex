@@ -1989,11 +1989,13 @@ static DecodeStatus decode_regular(const uint8_t *code, size_t size, uint64_t in
         } else if (!(opcode & 1u)) decoded.width = 8;
         if (!memory && segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
         if (group <= 1) {
-            if (memory || decoded.width == 8 ||
-                (decoded.shift_from_cl && (!flat_system || operand16)))
+            if (memory || ((decoded.width == 8 || decoded.shift_from_cl) && !flat_system) ||
+                (decoded.width != 8 && decoded.shift_from_cl && operand16))
                 return DECODE_UNSUPPORTED;
             decoded.kind = group ? X64_ROTATE_RIGHT : X64_ROTATE_LEFT;
             decoded.destination = (modrm & 7u) | rm_extension;
+            if (decoded.width == 8)
+                decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
         } else {
             if (group != 4 && group != 5 && group != 7) return DECODE_UNSUPPORTED;
             /* Keep the existing non-system decoder's operand profile. */
@@ -3186,16 +3188,22 @@ static int lift_rotate_cl(UsirProgram *program, const DecodedInstruction *instru
     const unsigned width = instruction->width;
     const int rightward = instruction->kind == X64_ROTATE_RIGHT;
     const UsirType i1 = usir_type_integer(1);
-    const UsirValue old = read_register(program, width, instruction->destination);
+    const unsigned dest = instruction->destination, shift = instruction->destination_shift;
+    const UsirValue old = read_move_register(program, width, dest, shift);
     const UsirValue zero = constant(program, width, 0);
     const UsirValue one = constant(program, width, 1);
     const UsirValue mask = constant(program, width, width - 1);
-    const UsirValue count = binary(program, USIR_OP_IAND, width, read_register(program, width, 1), mask);
-    /* Both shifts must be in range even when (CL & mask) is zero. */
+    /* A byte rotation by 8, 16 or 24 still writes CF. Only the data
+     * movement uses a count modulo eight. Read CL before writing CL/CH. */
+    const UsirValue count_mask = width == 8 ? constant(program, width, 31) : mask;
+    const UsirValue count = binary(program, USIR_OP_IAND, width,
+                                   read_move_register(program, width, 1, 0), count_mask);
+    const UsirValue distance = width == 8 ? binary(program, USIR_OP_IAND, width, count, mask) : count;
+    /* Both shifts must be in range even when distance is zero. */
     const UsirValue reverse = binary(program, USIR_OP_IAND, width,
-                                     binary(program, USIR_OP_ISUB, width, zero, count), mask);
-    const UsirValue left = binary(program, USIR_OP_SHL, width, old, rightward ? reverse : count);
-    const UsirValue right = binary(program, USIR_OP_LSHR, width, old, rightward ? count : reverse);
+                                     binary(program, USIR_OP_ISUB, width, zero, distance), mask);
+    const UsirValue left = binary(program, USIR_OP_SHL, width, old, rightward ? reverse : distance);
+    const UsirValue right = binary(program, USIR_OP_LSHR, width, old, rightward ? distance : reverse);
     const UsirValue value = binary(program, USIR_OP_IOR, width, left, right);
     const UsirValue nonzero = binary(program, USIR_OP_ICMP_ULT, 1, zero, count);
     const UsirValue single = binary(program, USIR_OP_ICMP_EQ, 1, count, one);
@@ -3211,7 +3219,7 @@ static int lift_rotate_cl(UsirProgram *program, const DecodedInstruction *instru
            set_flag_when(program, single, USIR_FLAG_OVERFLOW, overflow) &&
            usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG_IF, &multiple, 1,
                             0, USIR_FLAG_OVERFLOW) == USIR_STATUS_OK &&
-           set_register(program, instruction->destination, value);
+           write_move_register(program, width, dest, shift, value);
 }
 
 static int lift_rotate_immediate(UsirProgram *program, const DecodedInstruction *instruction) {
@@ -3220,11 +3228,11 @@ static int lift_rotate_immediate(UsirProgram *program, const DecodedInstruction 
     const unsigned value_width = width == 16 ? 64 : width;
     const unsigned dest = instruction->destination;
     const unsigned count = (unsigned)instruction->immediate;
-    const UsirValue old = read_register(program, value_width, dest);
+    const UsirValue old = read_move_register(program, value_width, dest, instruction->destination_shift);
     if (!old) return 0;
     if (!count) return width != 32 || set_register(program, dest, old);
 
-    /* A full word rotation retains the operand and still updates CF. */
+    /* A full byte or word rotation retains the operand and still updates CF. */
     const unsigned distance = count & (width - 1);
     const UsirType i1 = usir_type_integer(1);
     const unsigned carry_bit = rightward ? (distance + width - 1) & (width - 1)
@@ -3256,7 +3264,7 @@ static int lift_rotate_immediate(UsirProgram *program, const DecodedInstruction 
         const UsirValue word = binary(program, USIR_OP_IAND, value_width, value, word_mask);
         value = binary(program, USIR_OP_IOR, value_width, upper, word);
     }
-    return set_register(program, dest, value);
+    return write_move_register(program, value_width, dest, instruction->destination_shift, value);
 }
 
 static int lift_register_effect(UsirProgram *program,

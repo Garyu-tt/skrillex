@@ -1,0 +1,7 @@
+gcc
+XcursorImageHash [0x71c0,0x71ec) USIR PASS bytes=44 rows=16 rotates=288 skips=64 stepped=4720 continuous=4720
+clang
+XcursorImageHash [0x71c0,0x71ec) USIR PASS bytes=44 rows=16 rotates=288 skips=64 stepped=4720 continuous=4720
+aarch64-linux-gnu-gcc
+XcursorImageHash [0x71c0,0x71ec) USIR PASS bytes=44 rows=16 rotates=288 skips=64 stepped=4720 continuous=4720
+XcursorImageHash [0x71c0,0x71ec) AArch64 PASS bytes=44 rows=16 rotates=288 skips=64 stepped=4720 continuous=4720

@@ -1,0 +1,5 @@
+AMD64 byte rotate encodings PASS instructions=3612
+Operands AL AH CL CH DH SIL R8B, arithmetic flag seeds=64
+D2=50364416 D0=229376 C0=58720256
+masked_zero=3408896 nonzero_multiple_of_8=10226688 masked_one=3638272 undefined_OF_excluded=102266880
+AMD64 ROL/ROR byte oracle PASS cases=109314048

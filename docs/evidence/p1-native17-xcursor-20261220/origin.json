@@ -1,0 +1,73 @@
+{
+  "schema": "g08-offline-elf-attribution-v1",
+  "rip": "000070a593fe91d4",
+  "fingerprint_sha256": "af19206f6c0247da3872f1d98d9516a3ffd44628a28b50ff80ebf252c954ec7c",
+  "window_bytes": 15,
+  "ext4": {
+    "sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+    "bytes": 3221225472,
+    "page_bytes": 4096,
+    "page_offset": "0x1d4",
+    "raw_windows_hashed": 786432,
+    "aligned_hash_hits": 1,
+    "raw_hit_offset": "0x267851d4",
+    "raw_hit_block": 157573,
+    "uuid": "8f40a6a7-43c6-40df-8fe1-000000000002",
+    "directories": 6095,
+    "regular_files": 39166,
+    "elf_files": 2748,
+    "elf_bytes": 935763924,
+    "elf_page_candidates": 229559,
+    "amd64_exec_or_dyn": 2747,
+    "executable_pt_loads": 2747,
+    "executable_windows": 144172,
+    "allocated_inodes": 63275,
+    "all_offset_exact_byte_hits": 1,
+    "other_page_offsets": [],
+    "page_congruent_exact_byte_hits": 1
+  },
+  "initramfs": {
+    "sha256": "4b73e7e01cb10f5cb97404595df34eda785f2cd8ed673e85ed40cfae93b465b3",
+    "bytes": 9015808,
+    "all_offset_exact_byte_hits": 0,
+    "aligned_hash_hits": 0,
+    "regular_members": 93,
+    "elf_files": 20,
+    "elf_bytes": 8637442,
+    "elf_page_candidates": 2118,
+    "amd64_exec_or_dyn": 18,
+    "executable_pt_loads": 18,
+    "executable_windows": 1238,
+    "newc_archives": 2
+  },
+  "match": {
+    "file_bytes": 43464,
+    "file_sha256": "09bd5941a53ee7fb06898fa066709cf098df8e33a45042e065d2f8461d92672c",
+    "build_id": "cb35a1e70bf5fa97ec0823632a0b515829f9dddb",
+    "file_offset": "0x71d4",
+    "section": ".text",
+    "rx_pt_load": {
+      "flags": 5,
+      "offset": "0x2000",
+      "vaddr": "0x2000",
+      "filesz": "0x55f9"
+    },
+    "elf_vaddr": "0x71d4",
+    "inferred_load_bias": "0x70a593fe2000",
+    "window_hex": "d2c083c70183e60f41300431418b73",
+    "preceding_8_hex": "040384c0741289fe",
+    "covering_function_symbols": [
+      {
+        "name": "XcursorImageHash",
+        "start": "0x7170",
+        "offset": "0x64"
+      }
+    ],
+    "inode": 6852,
+    "path": "/usr/lib/x86_64-linux-gnu/libXcursor.so.1.0.2"
+  },
+  "scope": "Every ext4 block at RIP mod 4096, then exact byte search at all offsets in every reconstructed regular ELF inode and every newc ELF member. No runtime maps supplied. Load bias is inferred.",
+  "guest_execution": false,
+  "mounted": false,
+  "writes_to_input": false
+}
