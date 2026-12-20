@@ -167,3 +167,19 @@ class ImmediatePatternCLIIntegrationTests(unittest.TestCase):
                         runpy.run_path(str(script), run_name="__main__")
                 run.assert_not_called()
                 self.assertEqual(output.getvalue(), "")
+
+    def test_fixture_read_rule_identity_cannot_be_rewritten(self):
+        # Equal wire widths do not imply equivalent source read rules.
+        for index, old, new in ((1, "SIMM8()", "UIMM8()"),
+                                (2, "UIMM8()", "SIMM8()"),
+                                (3, "UIMM8()", "SE_IMM8()")):
+            with self.subTest(index=index):
+                forms = self.complete_fixture()
+                form = forms[index]
+                pattern = form["patterns"][0]
+                raw = pattern["raw"].replace(old, new, 1)
+                form["fields"]["PATTERN"][0] = raw
+                pattern.update(raw=raw, tokens=raw.split())
+                pattern["explicit_immediate_reads"][0]["rule"] = new
+                with self.assertRaisesRegex(ValueError, "fixture immediate source mismatch"):
+                    validate_pattern_sources(forms)
