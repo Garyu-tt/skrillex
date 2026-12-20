@@ -703,6 +703,34 @@ static void partial_status_batch_fault(uint16_t initial) {
         assert(reg(&f, 0x060) == 0);
         assert(skr_virtio_mmio_poll(&f.transport) == 0);
         assert(f.feedback_calls == 1 && used(&f, 1) == (uint16_t)(initial + 1));
+        /* A faulted TX ring must not leak the accepted prefix or blocked RX
+         * report into the new device generation. */
+        const SkrVirtioInputEvent stale[] = {{1, 30, 1}, {0, 0, 0}};
+        const SkrVirtioInputEvent fresh[] = {{1, 31, 2}, {0, 0, 0}};
+        assert(skr_virtio_input_enqueue_report(&f.input, stale, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        set(&f, 0x070, 0);
+        assert(f.input.pending_count == 0 && f.input.reset_generation == 1);
+        assert(!reg(&f, 0x060));
+        memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
+        start(&f);
+        descriptor(&f, 0, 0, RAM_BASE + DATA2, 8, 2, 0);
+        offer(&f, 0, 1, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && !used(&f, 0));
+        assert(f.feedback_calls == 1 && !used(&f, 1));
+        assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        descriptor(&f, 0, 1, RAM_BASE + DATA2 + 8, 8, 2, 0);
+        offer(&f, 0, 2, 1);
+        descriptor(&f, 1, 0, RAM_BASE + DATA0, 8, 0, 0);
+        offer(&f, 1, 1, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 3);
+        assert(used(&f, 0) == 2 && used(&f, 1) == 1);
+        expect_event(f.ram + DATA2, 1, 31, 2);
+        expect_event(f.ram + DATA2 + 8, 0, 0, 0);
+        assert(f.input.pending_count == 0 && f.input.events_delivered == 2);
+        assert(f.feedback_calls == 2 && f.feedback_accepted == 2 && f.input.status_events == 2);
+        assert(!memcmp(f.ram + DATA0, wire, sizeof wire));
+        assert(!memcmp(f.ram + DATA1, wire, sizeof wire));
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
     }
 }
 
