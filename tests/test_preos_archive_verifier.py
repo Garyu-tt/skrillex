@@ -68,6 +68,51 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_both_profiles_require_local_extra_framing(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for streaming in (False, True):
+                for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                    for force_zip64 in (False, True):
+                        stream = NonSeekable() if streaming else io.BytesIO()
+                        with zipfile.ZipFile(stream, "w") as bundle:
+                            for name, data in files.items():
+                                info = zipfile.ZipInfo(name)
+                                info.compress_type = method
+                                info.extra = struct.pack("<HH", 0xcafe, 8) + b"\xff" * 8
+                                with bundle.open(info, "w", force_zip64=force_zip64) as member:
+                                    member.write(data)
+                        raw = stream.getvalue()
+                        self.assertEqual(verify(raw, sha256(raw), HEAD,
+                                                built_commit=BUILT, closed=closed), digest)
+                        with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                            for item in bundle.infolist():
+                                self.assertEqual(bool(item.flag_bits & 8), streaming)
+                                offset = item.header_offset
+                                start = offset + 30 + struct.unpack_from("<H", raw, offset + 26)[0]
+                                self.assertEqual(struct.unpack_from("<HH", raw, start), (0xcafe, 8))
+                                for length in (7, 65535):
+                                    with self.subTest(closed=closed, streaming=streaming,
+                                                      method=method, zip64=force_zip64,
+                                                      member=item.filename, length=length):
+                                        damaged = bytearray(raw)
+                                        struct.pack_into("<H", damaged, start + 2, length)
+                                        with zipfile.ZipFile(io.BytesIO(damaged)) as read:
+                                            self.assertEqual(read.read(item.filename), files[item.filename])
+                                        with self.assertRaisesRegex(
+                                                ValueError, "invalid diagnostic ZIP local extra field"):
+                                            verify(damaged, sha256(damaged), HEAD,
+                                                   built_commit=BUILT, closed=closed)
+
     def test_cli_requires_regular_archive_input(self):
         import os
         import subprocess
