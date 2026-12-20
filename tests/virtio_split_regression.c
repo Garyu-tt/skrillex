@@ -1594,7 +1594,49 @@ static void check_payload_adjacent_to_ring_metadata(void) {
     }
 }
 
+/* Contiguous host bytes still belong to separate guest RAM mappings. */
+static void check_contiguous_payload_region_fence(void) {
+    for (unsigned write = 0; write < 2; ++write) {
+        for (unsigned side = 0; side < 2; ++side) {
+            Fixture f;
+            setup(&f);
+            uint8_t payload[] = {0xa5, 0x93, 0x93, 0x5a}, used[sizeof f.used];
+            unsigned permission = write ? SKR_MACHINE_WRITE : SKR_MACHINE_READ;
+            assert(skr_machine_map_ram(&f.machine, SPLIT_ADDRESS, payload + 1, 1,
+                                       permission) == SKR_MACHINE_OK);
+            assert(skr_machine_map_ram(&f.machine, SPLIT_ADDRESS + 1, payload + 2, 1,
+                                       permission) == SKR_MACHINE_OK);
+            descriptor(&f, 0, SPLIT_ADDRESS, 2, write ? WRITE : 0, 0);
+            offer(&f, 0);
+            memcpy(used, f.used, sizeof used);
+            HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, write};
+            int irq = 1;
+            assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+            assert(!state.calls && !irq && !f.queue.completed && !f.mmio_calls);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(payload[0] == 0xa5 && payload[1] == 0x93 &&
+                   payload[2] == 0x93 && payload[3] == 0x5a);
+            descriptor(&f, 0, SPLIT_ADDRESS + side, 1, write ? WRITE : 0, 0);
+            assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            assert(state.calls == 1 && irq && f.queue.completed == 1);
+            put(used + 2, 2, 1);
+            put(used + 4, 4, 0);
+            put(used + 8, 4, write);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(payload[0] == 0xa5 && payload[3] == 0x5a);
+            assert(payload[1] == (write && !side ? 0x41 : 0x93));
+            assert(payload[2] == (write && side ? 0x41 : 0x93));
+            assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_EMPTY);
+            assert(state.calls == 1 && !irq && !f.mmio_calls);
+        }
+    }
+}
+
 int main(void) {
+    check_contiguous_payload_region_fence();
     check_payload_adjacent_to_ring_metadata();
     check_irq_policy_changes_after_retry();
     check_invalid_available_head_at_wrap();
