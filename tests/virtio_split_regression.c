@@ -1798,7 +1798,58 @@ static void check_wrapped_short_writes(void) {
     }
 }
 
+/* Short writes must commit identically with notifications suppressed or
+ * with no interrupt output pointer supplied by the transport. */
+static void check_wrapped_short_write_interrupt_modes(void) {
+    for (unsigned offset = 0; offset < SIZE; ++offset) {
+        for (unsigned flags = 0; flags <= 1; ++flags) {
+            for (unsigned optional = 0; optional <= 1; ++optional) {
+                Fixture f;
+                setup(&f);
+                uint16_t initial = (uint16_t)(UINT16_MAX - offset);
+                f.queue.completed = initial;
+                put(f.used + 2, 2, initial);
+                put(f.available + 2, 2, initial);
+                put(f.available, 2, flags);
+                descriptor(&f, 3, OUTPUT_ADDRESS + 1, 1, WRITE | NEXT, 0);
+                descriptor(&f, 0, OUTPUT_ADDRESS + 6, 2, WRITE, 0);
+                offer(&f, 3);
+                uint8_t used[sizeof f.used], avail[sizeof f.available];
+                uint8_t desc[sizeof f.descriptors], output[sizeof f.output];
+                memcpy(used, f.used, sizeof used);
+                memcpy(avail, f.available, sizeof avail);
+                memcpy(desc, f.descriptors, sizeof desc);
+                memcpy(output, f.output, sizeof output);
+                ShortWriteState state = {0, 2};
+                int irq = -1;
+                int *irq_ptr = optional ? NULL : &irq;
+                assert(skr_virtio_split_service(&f.queue, short_write_request, &state, irq_ptr) ==
+                       SKR_VIRTIO_SPLIT_OK);
+                unsigned slot = initial % SIZE;
+                uint16_t completed = (uint16_t)(initial + 1);
+                put(used + 2, 2, completed);
+                put(used + 4 + slot * 8, 4, 3);
+                put(used + 8 + slot * 8, 4, 2);
+                output[1] = 0x31;
+                output[6] = 0x32;
+                assert(state.calls == 1 && f.queue.completed == completed);
+                assert(irq == (optional ? -1 : !flags));
+                assert(!memcmp(used, f.used, sizeof used));
+                assert(!memcmp(avail, f.available, sizeof avail));
+                assert(!memcmp(desc, f.descriptors, sizeof desc));
+                assert(!memcmp(output, f.output, sizeof output));
+                assert(skr_virtio_split_service(&f.queue, short_write_request, &state, irq_ptr) ==
+                       SKR_VIRTIO_SPLIT_EMPTY);
+                assert(state.calls == 1 && irq == (optional ? -1 : 0) && !f.mmio_calls);
+                assert(!memcmp(used, f.used, sizeof used));
+                assert(!memcmp(output, f.output, sizeof output));
+            }
+        }
+    }
+}
+
 int main(void) {
+    check_wrapped_short_write_interrupt_modes();
     check_wrapped_short_writes();
     check_wrapped_full_queue_retry();
     check_wrapped_full_queue_overrun();
