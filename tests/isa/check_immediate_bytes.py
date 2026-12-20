@@ -2,6 +2,7 @@
 """Compare catalog immediate widths and wire order with GNU as in three modes."""
 import json
 import math
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -19,6 +20,33 @@ _DIRECT_READS = {
     "UIMM16()": (0, (16, 16, 16)), "UIMM32()": (0, (32, 32, 32)),
     "UIMMv()": (0, (16, 32, 64)), "SIMMz()": (0, (16, 32, 32)),
 }
+
+
+def validate_pattern_sources(forms):
+    """Bind normalized alternatives to the retained source PATTERN fields."""
+    if not isinstance(forms, list):
+        raise ValueError("catalog forms must be a list")
+    for index, form in enumerate(forms):
+        if not isinstance(form, dict):
+            raise ValueError(f"form {index}: invalid catalog record")
+        identity = form.get("id", index)
+        fields = form.get("fields")
+        patterns = form.get("patterns")
+        if not isinstance(fields, dict) or not isinstance(patterns, list):
+            raise ValueError(f"{identity}: invalid source pattern containers")
+        source = fields.get("PATTERN", [])
+        if (not isinstance(source, list)
+                or any(not isinstance(raw, str) for raw in source)
+                or len(patterns) != len(source)):
+            raise ValueError(f"{identity}: source pattern count or shape mismatch")
+        for alternative, (raw, pattern) in enumerate(zip(source, patterns)):
+            tokens = raw.split()
+            literals = [token.upper() for token in tokens
+                        if re.fullmatch(r"0x[0-9A-Fa-f]{2}", token)]
+            if (not isinstance(pattern, dict) or pattern.get("raw") != raw
+                    or pattern.get("tokens") != tokens
+                    or pattern.get("literal_bytes") != literals):
+                raise ValueError(f"{identity} alternative {alternative}: source pattern mismatch")
 
 
 def validate_read_provenance(forms):
@@ -227,4 +255,6 @@ def load_catalog(path):
 
 
 if __name__ == "__main__":
-    verify(load_catalog(sys.argv[1])["forms"])
+    forms = load_catalog(sys.argv[1])["forms"]
+    validate_pattern_sources(forms)
+    verify(forms)
