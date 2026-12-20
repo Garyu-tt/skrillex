@@ -1494,7 +1494,55 @@ static void check_invalid_available_head_at_wrap(void) {
     }
 }
 
+/* The minimum legal ring reuses its sole slot after every completion.
+ * Pending=2 must fail without retiring either request, even at rollover. */
+static void check_single_entry_ring_overrun(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f;
+        setup(&f);
+        SkrVirtioSplitLayout layout = f.queue.layout;
+        layout.size = 1;
+        assert(skr_virtio_split_init(&f.queue, &f.machine, layout) ==
+               SKR_VIRTIO_SPLIT_OK);
+        f.queue.completed = UINT16_MAX;
+        put(f.used + 2, 2, UINT16_MAX);
+        put(f.available, 2, suppress);
+        put(f.available + 2, 2, 1);
+        put(f.available + 4, 2, 0);
+        descriptor(&f, 0, UINT64_MAX, 0, 0, UINT16_MAX);
+        unsigned calls = 0;
+        int irq = 1;
+        uint8_t expected[sizeof f.used];
+        memcpy(expected, f.used, sizeof expected);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(!calls && !irq && f.queue.completed == UINT16_MAX);
+        assert(!memcmp(expected, f.used, sizeof expected));
+        put(f.available + 2, 2, 0);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && irq == !suppress && !f.queue.completed);
+        put(expected + 2, 2, 0);
+        put(expected + 4, 4, 0);
+        put(expected + 8, 4, 0);
+        assert(!memcmp(expected, f.used, sizeof expected));
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 1 && !irq);
+        put(f.available + 2, 2, 1);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 2 && irq == !suppress && f.queue.completed == 1);
+        put(expected + 2, 2, 1);
+        assert(!memcmp(expected, f.used, sizeof expected));
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 2 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_single_entry_ring_overrun();
     check_invalid_available_head_at_wrap();
     check_reserved_descriptor_flags();
     check_late_next_at_wrap();
