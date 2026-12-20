@@ -1537,7 +1537,40 @@ static void check_irq_policy_changes_after_retry(void) {
     }
 }
 
+/* A terminal descriptor's next field is ignored unless NEXT is set.
+ * Exercise self, valid peer, and out-of-range values at rollover. */
+static void check_terminal_next_is_ignored(void) {
+    const uint16_t next_values[] = {0, 1, SIZE, UINT16_MAX};
+    for (unsigned i = 0; i < sizeof next_values / sizeof next_values[0]; ++i) {
+        Fixture f;
+        setup(&f);
+        f.queue.completed = UINT16_MAX;
+        put(f.used + 2, 2, UINT16_MAX);
+        put(f.available + 2, 2, UINT16_MAX);
+        descriptor(&f, 0, DEVICE_ADDRESS, 0, 0, next_values[i]);
+        descriptor(&f, 1, DEVICE_ADDRESS, 1, INDIRECT, 1);
+        offer(&f, 0);
+        uint8_t expected[sizeof f.used], descriptors[sizeof f.descriptors];
+        memcpy(expected, f.used, sizeof expected);
+        memcpy(descriptors, f.descriptors, sizeof descriptors);
+        put(expected + 2, 2, 0);
+        put(expected + 4 + 3 * 8, 4, 0);
+        put(expected + 8 + 3 * 8, 4, 0);
+        unsigned calls = 0;
+        int irq = 0;
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && irq && f.queue.completed == 0 && !f.mmio_calls);
+        assert(!memcmp(expected, f.used, sizeof expected));
+        assert(!memcmp(descriptors, f.descriptors, sizeof descriptors));
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 1 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_terminal_next_is_ignored();
     check_irq_policy_changes_after_retry();
     check_invalid_available_head_at_wrap();
     check_reserved_descriptor_flags();
