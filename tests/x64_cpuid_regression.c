@@ -65,11 +65,43 @@ static void check_extended(void) {
     }
 }
 
+static void check_leaf_isolation(void) {
+    const uint32_t known[] = {0, 1, UINT32_C(0x80000000),
+                              UINT32_C(0x80000001), UINT32_C(0x80000008)};
+    const uint32_t subleaves[] = {0, 1, UINT32_C(0x80000000), UINT32_MAX};
+    const SkrX64CpuidResult zero = {0};
+    for (unsigned features = 0; features < 4; ++features) {
+        for (unsigned bits = 32; bits <= 52; ++bits) {
+            SkrX64MmuConfig paging = {.cr3 = UINT64_C(0x12345000),
+                .physical_address_bits = bits, .write_protect = features & 1u,
+                .nx_enabled = features & 1u, .allow_1g_pages = features >> 1,
+                .cr4 = UINT64_C(0x20), .cr0_extra_flags = UINT64_C(2)};
+            unsigned char before[sizeof paging];
+            memcpy(before, &paging, sizeof paging);
+            for (size_t i = 0; i < sizeof known / sizeof known[0]; ++i) {
+                for (unsigned bit = 0; bit < 32; ++bit) {
+                    const uint32_t leaf = known[i] ^ (UINT32_C(1) << bit);
+                    int supported = 0;
+                    for (size_t j = 0; j < sizeof known / sizeof known[0]; ++j)
+                        if (leaf == known[j]) supported = 1;
+                    if (supported) continue;
+                    for (size_t j = 0; j < sizeof subleaves / sizeof subleaves[0]; ++j)
+                        check_result(skr_x64_cpuid(&paging, leaf, subleaves[j]), zero);
+                }
+                for (size_t j = 0; j < sizeof subleaves / sizeof subleaves[0]; ++j)
+                    check_result(skr_x64_cpuid(NULL, known[i], subleaves[j]), zero);
+            }
+            assert(memcmp(before, &paging, sizeof paging) == 0);
+        }
+    }
+}
+
 int main(void) {
     const SkrX64MmuConfig paging = {.physical_address_bits = 48, .nx_enabled = 1};
     const SkrX64CpuidResult zero = {0};
     check_basic(&paging);
     check_extended();
+    check_leaf_isolation();
     check_result(skr_x64_cpuid(NULL, 0, 0), zero);
     check_result(skr_x64_cpuid(NULL, UINT32_C(0x80000008), 0), zero);
     puts("AMD64 deterministic guest CPUID profile: PASS");
