@@ -705,7 +705,7 @@ static void check_large_backend_offsets(void) {
 typedef struct LargeWrite {
     uint64_t expected_offset;
     unsigned reads, writes, flushes, expected_writes;
-    uint8_t expected[SECTOR];
+    uint8_t expected[2][SECTOR];
 } LargeWrite;
 
 static size_t large_write_read(void *context, uint64_t offset, uint8_t *bytes,
@@ -720,8 +720,9 @@ static size_t large_write(void *context, uint64_t offset, const uint8_t *bytes,
                           size_t size) {
     LargeWrite *io = context;
     assert(offset == io->expected_offset + (uint64_t)io->writes * SECTOR && size == SECTOR);
-    assert(++io->writes <= io->expected_writes && io->flushes == 0);
-    assert(!memcmp(bytes, io->expected, size));
+    assert(io->writes < io->expected_writes && io->flushes == 0);
+    assert(!memcmp(bytes, io->expected[io->writes], size));
+    ++io->writes;
     return size;
 }
 
@@ -746,7 +747,9 @@ static void check_large_backend_writes(void) {
                              .expected_writes = valid ? count : 0};
             for (size_t j = 0; j < SECTOR; ++j)
                 f.write_source[j] = (uint8_t)(j * 29u + 7u);
-            memcpy(io.expected, f.write_source, SECTOR);
+            memcpy(io.expected[0], f.write_source, SECTOR);
+            for (size_t j = 0; j < SECTOR; ++j)
+                io.expected[1][j] = (uint8_t)(f.write_source[j] ^ 0xffu);
             SkrVirtioBlockIo backend = {.context = &io, .read = large_write_read,
                                         .write = large_write, .flush = large_write_flush};
             assert(skr_virtio_block_init_io(&f.block, backend, size));
@@ -754,7 +757,7 @@ static void check_large_backend_writes(void) {
             header(&f, 1, sectors[i]);
             descriptor(&f, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
             uint8_t second[SECTOR];
-            memcpy(second, f.write_source, sizeof second);
+            memcpy(second, io.expected[1], sizeof second);
             assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, second, sizeof second,
                                        SKR_MACHINE_READ) == SKR_MACHINE_OK);
             if (count == 2) {
@@ -778,8 +781,8 @@ static void check_large_backend_writes(void) {
                    io.flushes == (unsigned)(valid && !writeback));
             assert(f.queue.completed == 1 && !memcmp(used, f.used, sizeof used));
             assert(!memcmp(data, f.data_b, sizeof data));
-            assert(!memcmp(io.expected, f.write_source, SECTOR));
-            assert(!memcmp(io.expected, second, SECTOR));
+            assert(!memcmp(io.expected[0], f.write_source, SECTOR));
+            assert(!memcmp(io.expected[1], second, SECTOR));
             assert(skr_virtio_split_service(&f.queue,
                 writeback ? skr_virtio_block_request_writeback : skr_virtio_block_request,
                 &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
