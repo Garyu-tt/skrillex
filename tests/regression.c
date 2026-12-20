@@ -836,17 +836,21 @@ static uint64_t native_x87_sign(uint64_t input,unsigned abs_op){
  memcpy(&result,&dst,sizeof result);return result;
 }
 static void native_x87_sign_preserves_caller(void){
- const uint64_t sign=UINT64_C(1)<<63,input=UINT64_C(0x3ff0000000000000);
+ const uint64_t sign=UINT64_C(1)<<63;
+ const uint64_t values[]={0,UINT64_C(0x0010000000000000),UINT64_C(0x3ff0000000000000),
+  UINT64_C(0x7fefffffffffffff),UINT64_C(0x7ff0000000000000)};
  _Alignas(16) unsigned char saved[512],seed[512],before[512],after[512];
- for(unsigned op=0;op<2;op++)for(unsigned top=0;top<8;top++){
+ for(unsigned op=0;op<2;op++)for(unsigned top=0;top<8;top++)
+ for(unsigned neg=0;neg<2;neg++)for(size_t i=0;i<sizeof values/sizeof values[0];i++){
+  const uint64_t input=values[i]|(neg?sign:0);
   const uint16_t topseed=(uint16_t)(top<<11);
   /* Seed a full x87 stack: an unisolated FLD would overflow it. */
   __asm__ volatile("fxsave (%[saved]); fninit; fld1; fld1; fld1; fld1; fld1; fld1; fld1; fld1; fxsave (%[seed]); "
    "orw $0x0200,2(%[seed]); orw %w[top],2(%[seed]); fxrstor (%[seed]); fxsave (%[before])"
    : : [saved] "r"(saved),[seed] "r"(seed),[before] "r"(before),[top] "r"(topseed) : "memory","cc","st");
-  uint64_t result=native_x87_sign(input|sign,op);
+  uint64_t result=native_x87_sign(input,op);
   __asm__ volatile("fxsave (%[after]); fxrstor (%[saved])" : : [after] "r"(after),[saved] "r"(saved) : "memory","st");
-  assert(result==input);
+  assert(result==(op?(input&~sign):(input^sign)));
   /* Compare defined x87 control/status/tag bytes and 80-bit register payloads,
    * not FIP/FDP, reserved padding or compiler-owned SIMD registers. */
   assert(!memcmp(before,after,5));
