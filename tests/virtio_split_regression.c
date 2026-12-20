@@ -1685,6 +1685,21 @@ static void check_adjacent_mapping_scatter_gather(void) {
         assert(!memcmp(used, f.used, sizeof used));
         assert(payload[0] == 0xa5 && payload[1] == 0x93 &&
                payload[2] == 0x93 && payload[3] == 0x5a);
+        /* Repeated notifications must not consume or alter a faulting chain. */
+        uint8_t desc_before[sizeof f.descriptors], avail_before[sizeof f.available];
+        memcpy(desc_before, f.descriptors, sizeof desc_before);
+        memcpy(avail_before, f.available, sizeof avail_before);
+        for (unsigned retry = 0; retry < 3; ++retry) {
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, adjacent_pair_request, &state, &irq)
+                   == SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+            assert(!state.calls && !irq && f.queue.completed == initial && !f.mmio_calls);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(desc_before, f.descriptors, sizeof desc_before));
+            assert(!memcmp(avail_before, f.available, sizeof avail_before));
+            assert(payload[0] == 0xa5 && payload[1] == 0x93 &&
+                   payload[2] == 0x93 && payload[3] == 0x5a);
+        }
         /* The inverse permission error must also leave the request pending. */
         descriptor(&f, 0, SPLIT_ADDRESS + write_side, 1, WRITE, 0);
         descriptor(&f, 2, SPLIT_ADDRESS + write_side, 1, NEXT, 0);
