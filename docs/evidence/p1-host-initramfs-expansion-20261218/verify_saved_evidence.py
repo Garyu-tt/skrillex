@@ -108,6 +108,10 @@ for version, count in ((1, 7), (2, 8)):
     }
     timing = {}
     for command in commands:
+        require(isinstance(command, dict) and set(command) == {
+            "name", "argv", "started_utc", "seconds", "returncode",
+            "stdout_bytes", "stdout_sha256", "stderr_bytes", "stderr_sha256",
+        }, prefix + ": receipt scope: command fields")
         seconds = command.get("seconds")
         require(type(seconds) in (int, float) and 0 < seconds <= 86400,
                 prefix + ": command timing: invalid duration")
@@ -168,6 +172,15 @@ for version, count in ((1, 7), (2, 8)):
     require(reported_seconds <= control_duration + 0.001,
             prefix + ": control duration shorter than test report")
     output = read(prefix + "/stock-output-01/manifest.json")
+    require(isinstance(output, dict) and set(output) == {
+        "schema", "input_bytes", "input_sha256", "output_bytes", "output_sha256",
+        "max_output_bytes", "zlib_runtime", "gzip_members",
+        "inserted_inter_archive_zero_bytes", "cpio_archives", "archive_sequence_sha256",
+        "members", "all_cpio_archive_bytes_and_order_preserved",
+        "guest_files_extracted_or_repacked", "physical_execution",
+        "requires_new_memory_admission", "source_path", "source_identity",
+        "source_unchanged_two_hash_passes", "output_filename", "saved_output_verified",
+    } and output["zlib_runtime"] == "1.3.1", prefix + ": receipt scope: output fields or zlib runtime")
     require(output["source_unchanged_two_hash_passes"] is True and output["saved_output_verified"] is True, "evidence check: output[\"source_unchanged_two_hash_passes\"] and output[\"saved_output_verified\"]")
     require(output["all_cpio_archive_bytes_and_order_preserved"] is True, "evidence check: output[\"all_cpio_archive_bytes_and_order_preserved\"]")
     require(exact_int(output["input_bytes"], 19657493) and exact_int(output["output_bytes"], 38792704), "evidence check: output[\"input_bytes\"] == 19657493 and output[\"output_bytes\"] == 38792704")
@@ -202,6 +215,9 @@ for version, count in ((1, 7), (2, 8)):
     require(isinstance(archives, list) and len(archives) == len(expected_archives),
             "wrong CPIO archive inventory")
     for archive, (size, entries, sha) in zip(archives, expected_archives):
+        require(isinstance(archive, dict) and set(archive) == {
+            "bytes", "entries_including_trailer", "sha256",
+        }, prefix + ": receipt scope: archive fields")
         require(exact_int(archive["bytes"], size) and
                 exact_int(archive["entries_including_trailer"], entries) and
                 archive["sha256"] == sha, "wrong CPIO archive identity")

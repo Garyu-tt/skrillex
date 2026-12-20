@@ -74,6 +74,43 @@ class ExactIntegerReceipts(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout.decode())
                     self.assertIn(b"inventory fields", result.stderr)
 
+    def test_command_and_output_scope_fields_rejected(self):
+        for version in (1, 2):
+            for case in ("command", "output", "archive", "zlib"):
+                with self.subTest(version=version, case=case), tempfile.TemporaryDirectory() as tmp:
+                    repo = Path(tmp)
+                    packet = repo / ROOT.relative_to(REPO)
+                    shutil.copytree(ROOT, packet)
+                    for entry in json.loads((ROOT / "raw/v2/source-pins.json").read_bytes()):
+                        path = Path(entry["path"])
+                        dest = repo / path
+                        dest.parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(REPO / path, dest)
+                    name = f"raw/v{version}/" + (
+                        "qualification.json" if case == "command" else "stock-output-01/manifest.json")
+                    target = packet / name
+                    receipt = json.loads(target.read_bytes())
+                    if case == "command":
+                        receipt[0]["physical_execution"] = True
+                    elif case == "archive":
+                        receipt["cpio_archives"][0]["physical_execution"] = True
+                    elif case == "output":
+                        receipt["physical_gpu_qualified"] = True
+                    else:
+                        receipt["zlib_runtime"] = "unverified"
+                    data = json.dumps(receipt).encode()
+                    target.write_bytes(data)
+                    manifest_path = packet / "MANIFEST.json"
+                    manifest = json.loads(manifest_path.read_bytes())
+                    row = next(x for x in manifest["files"] if x["path"] == name)
+                    row.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+                    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+                    for flags in ([], ["-O"]):
+                        result = subprocess.run([sys.executable, *flags, str(packet / "verify_saved_evidence.py")],
+                                                capture_output=True, timeout=20)
+                        self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+                        self.assertIn(b"receipt scope", result.stderr)
+
     def test_byte_count_types_rejected(self):
         cases = [
             ("MANIFEST.json", "files", "raw/v1/controls.stdout", "bytes", False),
