@@ -46,6 +46,7 @@ def read_fresh_raw(path, limit, identity):
 
     try:
         fd = os.open(path, flags)
+        primary = None
         try:
             opened = os.fstat(fd)
             if not regular_single_link(opened) or fingerprint(opened) != fingerprint(before):
@@ -61,8 +62,16 @@ def read_fresh_raw(path, limit, identity):
                     or fingerprint(path.lstat()) != fingerprint(before)):
                 raise ValueError(message)
             return bytes(data)
+        except BaseException as error:
+            primary = error
+            raise
         finally:
-            os.close(fd)
+            try:
+                os.close(fd)
+            except OSError as cleanup:
+                if primary is None:
+                    raise
+                primary.add_note(f"raw output descriptor cleanup failed: {cleanup}")
     except OSError as error:
         raise ValueError(message) from error
 
