@@ -1903,6 +1903,26 @@ static void check_partial_writes_at_wrap(void) {
                 }
                 put(f.available, 2, suppress);
                 put(avail, 2, suppress);
+                /* A corrupt head must not dispatch the previously blocked
+                 * mixed chain or publish a completion. */
+                const uint16_t invalid_heads[] = {SIZE, UINT16_MAX};
+                for (unsigned i = 0; i < sizeof invalid_heads / sizeof invalid_heads[0]; ++i) {
+                    put(f.available + 4 + 2 * slot, 2, invalid_heads[i]);
+                    put(avail + 4 + 2 * slot, 2, invalid_heads[i]);
+                    irq = 1;
+                    assert(skr_virtio_split_service(&f.queue, partial_write_request,
+                                                     &state, omit_irq ? NULL : &irq) ==
+                           SKR_VIRTIO_SPLIT_MALFORMED);
+                    assert(state.calls == 1 && irq == (int)omit_irq &&
+                           f.queue.completed == initial && !f.mmio_calls);
+                    assert(!memcmp(used, f.used, sizeof used));
+                    assert(!memcmp(output, f.output, sizeof output));
+                    assert(!memcmp(input, f.input, sizeof input));
+                    assert(!memcmp(desc, f.descriptors, sizeof desc));
+                    assert(!memcmp(avail, f.available, sizeof avail));
+                }
+                put(f.available + 4 + 2 * slot, 2, 3);
+                put(avail + 4 + 2 * slot, 2, 3);
             }
         }
         /* The driver can change IRQ suppression during a stalled request. */
