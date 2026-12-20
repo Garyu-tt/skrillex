@@ -750,7 +750,61 @@ static void partial_status_batch_retry(void) {
     }
 }
 
+/* Empty nominal addresses within real input scatter/gather chains do not
+ * contribute capacity, access metadata, or change delivery/feedback order. */
+static void zero_length_scatter_events(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f; init(&f); start(&f);
+        const SkrVirtioInputEvent report[] = {{1, 30, -7}, {0, 0, 0}};
+        const uint8_t wire[] = {0x11, 0, 2, 0, 0xf9, 0xff, 0xff, 0xff};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        descriptor(&f, 0, 0, UINT64_MAX, 0, 3, 1);
+        descriptor(&f, 0, 1, RAM_BASE + DATA0, 3, 3, 2);
+        descriptor(&f, 0, 2, RAM_BASE + RX_USED, 0, 3, 3);
+        descriptor(&f, 0, 3, RAM_BASE + DATA1, 5, 2, 0);
+        write_value(&f, RAM_BASE + RX_AVAIL, 2, suppress);
+        offer(&f, 0, 1, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        uint8_t actual[8];
+        memcpy(actual, f.ram + DATA0, 3);
+        memcpy(actual + 3, f.ram + DATA1, 5);
+        expect_event(actual, 1, 30, -7);
+        assert(f.ram[DATA0 + 3] == 0xa5 && f.ram[DATA1 + 5] == 0xa5);
+        assert(used(&f, 0) == 1 && f.input.pending_count == 1 && f.input.events_delivered == 1);
+        assert(read_value(&f, RAM_BASE + RX_USED + 8, 4) == 8);
+        assert(reg(&f, 0x060) == (suppress ? 0u : 1u));
+        set(&f, 0x064, 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.input.pending_count == 1 && f.input.events_delivered == 1);
+
+        memcpy(f.ram + DATA0, wire, 3);
+        memcpy(f.ram + DATA1, wire + 3, 5);
+        descriptor(&f, 1, 0, UINT64_MAX, 0, 1, 1);
+        descriptor(&f, 1, 1, RAM_BASE + DATA0, 3, 1, 2);
+        descriptor(&f, 1, 2, RAM_BASE + TX_USED, 0, 1, 3);
+        descriptor(&f, 1, 3, RAM_BASE + DATA1, 5, 0, 0);
+        write_value(&f, RAM_BASE + TX_AVAIL, 2, suppress);
+        offer(&f, 1, 1, 0);
+        f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+        uint8_t used_before[68]; memcpy(used_before, f.ram + TX_USED, sizeof used_before);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(used(&f, 1) == 0 && f.feedback_calls == 1 && f.feedback_accepted == 0);
+        assert(!memcmp(used_before, f.ram + TX_USED, sizeof used_before));
+        assert(reg(&f, 0x060) == 0);
+        f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 1) == 1 && f.feedback_calls == 2 && f.feedback_accepted == 1);
+        assert(f.feedback.type == 0x11 && f.feedback.code == 2 && f.feedback.value == -7);
+        assert(f.input.status_events == 1 && f.input.pending_count == 1);
+        assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+        assert(!memcmp(f.ram + DATA0, wire, 3) && !memcmp(f.ram + DATA1, wire + 3, 5));
+        assert(reg(&f, 0x060) == (suppress ? 0u : 1u));
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+    }
+}
+
 int main(void) {
+    zero_length_scatter_events();
     discovery_and_config();
     discovery_utf8();
     discovery_utf8_boundaries();
