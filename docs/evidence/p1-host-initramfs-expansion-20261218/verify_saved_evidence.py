@@ -209,6 +209,12 @@ for entry in source_pins:
     require(exact_int(entry["bytes"], path.stat().st_size) and digest(path) == entry["sha256"], "evidence check: path.stat().st_size == entry[\"bytes\"] and digest(path) == entry[\"sha256\"]")
 
 gzip = read("raw/v1/independent-gzip.json")
+# The historical independent comparison used GNU gzip 1.13 without diagnostics.
+# This checks receipt consistency, not the identity of a currently installed tool.
+require(gzip["gzip_binary"] == "/usr/bin/gzip" and
+        gzip["gzip_version"] == "gzip 1.13" and gzip["stderr"] == "" and
+        type(gzip["cpu_count"]) is int and gzip["cpu_count"] == 32,
+        "gzip receipt: inconsistent tool or host observations")
 require(exact_int(gzip["gzip_returncode"], 0) and gzip["prefix_exact"] is True and gzip["suffix_exact"] is True, "evidence check: gzip[\"gzip_returncode\"] == 0 and gzip[\"prefix_exact\"] and gzip[\"suffix_exact\"]")
 require(gzip["output_sha256"] == outputs[1]["output_sha256"], "evidence check: gzip[\"output_sha256\"] == outputs[1][\"output_sha256\"]")
 require(exact_int(gzip["gzip_output_bytes"], 27230720), "evidence check: gzip[\"gzip_output_bytes\"] == 27230720")
