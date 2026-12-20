@@ -667,7 +667,9 @@ static void per_queue_interrupt_suppression(void) {
  * stays committed. The failed descriptor and other queue remain untouched,
  * and the two interrupt causes can be acknowledged independently. */
 static void partial_batch_fault_preserves_completion(void) {
-    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+    for (unsigned policy = 0; policy < 4; ++policy) {
+        const unsigned suppress = policy & 1u;
+        const unsigned config_first = (policy >> 1) & 1u;
         Fixture f; init(&f); start(&f);
         const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
         const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
@@ -691,9 +693,16 @@ static void partial_batch_fault_preserves_completion(void) {
         assert(reg(&f, 0x070) == (15 | 64));
         assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
         assert(f.irq_count == 2 && f.irq[1] == 1);
-        set(&f, 0x064, 1);
-        assert(reg(&f, 0x060) == 2 && f.irq_count == 2);
-        set(&f, 0x064, 2);
+        if (config_first) {
+            set(&f, 0x064, 2);
+            assert(reg(&f, 0x060) == (suppress ? 0u : 1u));
+            assert(f.irq_count == (suppress ? 3u : 2u));
+            set(&f, 0x064, 1);
+        } else {
+            set(&f, 0x064, 1);
+            assert(reg(&f, 0x060) == 2 && f.irq_count == 2);
+            set(&f, 0x064, 2);
+        }
         assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
         assert(skr_virtio_mmio_poll(&f.transport) == 0);
         assert(used(&f, 0) == 1 && used(&f, 1) == 0 && f.feedback_calls == 0);
