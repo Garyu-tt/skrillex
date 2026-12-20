@@ -1,0 +1,166 @@
+--- a/tests/x64_native_fixed_cache_config.h
++++ b/tests/x64_native_fixed_cache_config.h
+@@ -17,6 +17,12 @@
+ #define SKR_NATIVE_CODE_BARE_METAL_BYTES (8u * 1024u * 1024u)
+ #define SKR_X64_NATIVE_EMITTER_ARENA_ALIGNMENT 4096u
+ 
++#ifdef SKR_DIAGNOSTIC_SYNC_RANGES
++#if SKR_DIAGNOSTIC_SYNC_RANGES != 1 || !defined(SKR_X64_FIXED_CACHE_DENSE)
++#error sync ranges require the hosted dense adapter
++#endif
++void skr_x64_native_borrowed_test_resync(size_t size);
++#endif
+ uint8_t *skr_x64_native_borrowed_test_arena(void);
+ void skr_x64_native_borrowed_test_sync(const uint8_t *code, size_t code_size);
+ 
+--- a/source/native_code.c
++++ b/source/native_code.c
+@@ -314,8 +314,15 @@
+     if (status != SKR_NATIVE_CODE_OK) return status;
+     if (!bare_metal_span_valid(code, size))
+         return fail_result(result, SKR_NATIVE_CODE_PROTECTION_FAILED, 0);
+-    if (published_pe != skr_native_code_fixed_pe())
++    if (published_pe != skr_native_code_fixed_pe()) {
++#if defined(SKR_DIAGNOSTIC_SYNC_RANGES) && defined(SKR_NATIVE_CODE_BARE_METAL_TEST)
++        SkrNativeCodeStatus fallback = skr_native_code_execute_machine(code, size, machine, result);
++        if (result->executed) skr_x64_native_borrowed_test_resync(size);
++        return fallback;
++#else
+         return skr_native_code_execute_machine(code, size, machine, result);
++#endif
++    }
+ #if defined(__aarch64__)
+     /* Context synchronization remains mandatory, even on a cache hit. */
+     __asm__ volatile("isb" ::: "memory");
+--- a/tests/x64_native_fixed_cache_arena.c
++++ b/tests/x64_native_fixed_cache_arena.c
+@@ -8,6 +8,15 @@
+ 
+ static uint8_t *arena;
+ static unsigned long count;
++#ifdef SKR_DIAGNOSTIC_SYNC_RANGES
++#include <inttypes.h>
++#include "x64_sync_ranges.h"
++static SkrSyncRanges ranges;
++void skr_x64_native_borrowed_test_resync(size_t size)
++{
++    skr_sync_repeat(&ranges, size);
++}
++#endif
+ 
+ uint8_t *skr_x64_native_borrowed_test_arena(void)
+ {
+@@ -26,11 +35,28 @@
+     assert(code >= arena && size && size <= SKR_NATIVE_CODE_BARE_METAL_BYTES && (size_t)(code - arena) <= SKR_NATIVE_CODE_BARE_METAL_BYTES - size);
+     __builtin___clear_cache((char *)(uintptr_t)code,
+                            (char *)(uintptr_t)(code + size));
++#ifdef SKR_DIAGNOSTIC_SYNC_RANGES
++    skr_sync_observe(&ranges, (uintptr_t)arena, (uintptr_t)code, size);
++#endif
+     if (++count % 10000 == 0)
+         fprintf(stderr, "native syncs=%lu last_size=%zu\n", count, size);
+ }
+ 
+ __attribute__((destructor)) static void report_count(void)
+ {
++#ifdef SKR_DIAGNOSTIC_SYNC_RANGES
++    uint64_t slots, bytes, d, i;
++    skr_sync_union(&ranges, &slots, &bytes, &d, &i);
++    fprintf(stderr, "sync-ranges version=1 dline=%u iline=%u"
++            " calls=%" PRIu64 " bytes=%" PRIu64 " d_lines=%" PRIu64 " i_lines=%" PRIu64
++            " large_calls=%" PRIu64 " large_bytes=%" PRIu64
++            " pe_calls=%" PRIu64 " pe_bytes=%" PRIu64
++            " slots=%" PRIu64 " distinct_bytes=%" PRIu64
++            " distinct_d=%" PRIu64 " distinct_i=%" PRIu64
++            " invalid=%u saturated=%u\n", (unsigned)SKR_SYNC_DLINE, (unsigned)SKR_SYNC_ILINE,
++            ranges.calls, ranges.bytes, ranges.d_lines, ranges.i_lines,
++            ranges.large_calls, ranges.large_bytes, ranges.pe_calls, ranges.pe_bytes,
++            slots, bytes, d, i, ranges.invalid, ranges.saturated);
++#endif
+     fprintf(stderr, "native replay total syncs=%lu\n", count);
+ }
+--- /dev/null
++++ b/tests/x64_sync_ranges.h
+@@ -0,0 +1,82 @@
++/* SPDX-License-Identifier: GPL-3.0-or-later */
++/* Hosted dense adapter only. These are geometric line spans.
++ * No cache operation, guest memory inspection or hardware discovery. */
++#ifndef SKR_TEST_SYNC_RANGES_H
++#define SKR_TEST_SYNC_RANGES_H
++#include "x64_native_fixed_cache_dense.h"
++#ifndef SKR_SYNC_DLINE
++#define SKR_SYNC_DLINE 64
++#endif
++#ifndef SKR_SYNC_ILINE
++#define SKR_SYNC_ILINE 64
++#endif
++#define VALID_GEOMETRY(n) ((n) >= 4 && (n) <= 4096 && ((n) & ((n)-1)) == 0)
++_Static_assert(VALID_GEOMETRY(SKR_SYNC_DLINE) && VALID_GEOMETRY(SKR_SYNC_ILINE),
++               "modeled line widths must be powers of two from 4 through 4096");
++#undef VALID_GEOMETRY
++_Static_assert(SKR_X64_FIXED_CACHE_SLOT_BYTES == 4096 &&
++               SKR_X64_DENSE_OVERFLOW_BYTES == 65536 &&
++               SKR_X64_DENSE_OVERFLOW_OFFSET == SKR_X64_DENSE_CODE_BYTES,
++               "dense range geometry");
++
++typedef struct SkrSyncRanges {
++    uint64_t calls, bytes, d_lines, i_lines, large_calls, large_bytes;
++    uint64_t pe_calls, pe_bytes;
++    unsigned invalid, saturated;
++    uint16_t peak_words[SKR_X64_FIXED_CACHE_SLOTS+1];
++} SkrSyncRanges;
++
++static inline void skr_sync_observe(SkrSyncRanges *s, uintptr_t base, uintptr_t p, size_t n)
++{
++    /* A noncanonical span is still synchronized by the caller. Reject
++     * only its use in this prefix model. Keep every failure visible. */
++    if (!base || base % 4096 || base > UINTPTR_MAX-SKR_X64_DENSE_METADATA_OFFSET ||
++        p < base || p-base > SKR_X64_DENSE_OVERFLOW_OFFSET || (p-base) % 4096 ||
++        !n || n % 4 || n > SKR_X64_DENSE_OVERFLOW_BYTES ||
++        ((p-base == SKR_X64_DENSE_OVERFLOW_OFFSET) != (n > 4096))) {
++        s->invalid = 1;
++        return;
++    }
++    /* Every sum increases by at most 65536 per accepted call. */
++    if (s->calls >= UINT64_MAX/SKR_X64_DENSE_OVERFLOW_BYTES) {
++        s->saturated = 1;
++        return;
++    }
++    ++s->calls;
++    s->bytes += n;
++    s->d_lines += (n+SKR_SYNC_DLINE-1)/SKR_SYNC_DLINE;
++    s->i_lines += (n+SKR_SYNC_ILINE-1)/SKR_SYNC_ILINE;
++    if (n > 4096) {
++        ++s->large_calls;
++        s->large_bytes += n;
++    }
++    uint16_t *peak = &s->peak_words[(p-base)/4096];
++    if (n/4 > *peak) *peak = (uint16_t)(n/4);
++}
++
++static inline void skr_sync_repeat(SkrSyncRanges *s, size_t n)
++{
++    if (!n || n % 4 || n > 4096 || s->pe_calls >= s->calls ||
++        n > s->bytes || s->pe_bytes > s->bytes - n) {
++        s->invalid = 1;
++        return;
++    }
++    ++s->pe_calls;
++    s->pe_bytes += n;
++}
++
++/* Within a slot every synchronized range starts at byte zero. Slots
++ * never share a modeled line. Sum their unions only at final reporting. */
++static inline void skr_sync_union(const SkrSyncRanges *s, uint64_t *used,
++                                  uint64_t *bytes, uint64_t *d, uint64_t *i)
++{
++    *used = *bytes = *d = *i = 0;
++    for (unsigned j = 0; j <= SKR_X64_FIXED_CACHE_SLOTS; ++j) {
++        size_t n = 4u*s->peak_words[j];
++        *used += n != 0;
++        *bytes += n;
++        *d += (n+SKR_SYNC_DLINE-1)/SKR_SYNC_DLINE;
++        *i += (n+SKR_SYNC_ILINE-1)/SKR_SYNC_ILINE;
++    }
++}
++#endif

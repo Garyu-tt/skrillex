@@ -1,0 +1,2 @@
+# Preserve empty unified-diff context lines for byte-for-byte patch replay.
+sync-ranges.patch -text whitespace=-blank-at-eol
