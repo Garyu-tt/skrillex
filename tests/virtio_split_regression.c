@@ -1653,9 +1653,17 @@ static SkrVirtioSplitDisposition adjacent_pair_request(
 }
 
 static void check_adjacent_mapping_scatter_gather(void) {
-    for (unsigned reverse = 0; reverse < 2; ++reverse) {
+    for (unsigned scenario = 0; scenario < 8; ++scenario) {
+        unsigned reverse = scenario & 1, wrap = (scenario >> 1) & 1;
+        unsigned suppress = scenario >> 2;
+        uint16_t initial = wrap ? UINT16_MAX : 0;
+        unsigned slot = initial % SIZE;
         Fixture f;
         setup(&f);
+        f.queue.completed = initial;
+        put(f.used + 2, 2, initial);
+        put(f.available + 2, 2, initial);
+        put(f.available, 2, suppress);
         uint8_t payload[] = {0xa5, 0x93, 0x93, 0x5a};
         uint8_t used[sizeof f.used];
         unsigned read_side = reverse, write_side = 1 - reverse;
@@ -1673,17 +1681,18 @@ static void check_adjacent_mapping_scatter_gather(void) {
         int irq = 1;
         assert(skr_virtio_split_service(&f.queue, adjacent_pair_request, &state, &irq)
                == SKR_VIRTIO_SPLIT_MEMORY_FAULT);
-        assert(!state.calls && !irq && !f.queue.completed && !f.mmio_calls);
+        assert(!state.calls && !irq && f.queue.completed == initial && !f.mmio_calls);
         assert(!memcmp(used, f.used, sizeof used));
         assert(payload[0] == 0xa5 && payload[1] == 0x93 &&
                payload[2] == 0x93 && payload[3] == 0x5a);
         descriptor(&f, 0, SPLIT_ADDRESS + write_side, 1, WRITE, 0);
         assert(skr_virtio_split_service(&f.queue, adjacent_pair_request, &state, &irq)
                == SKR_VIRTIO_SPLIT_OK);
-        assert(state.calls == 1 && irq && f.queue.completed == 1);
-        put(used + 2, 2, 1);
-        put(used + 4, 4, 2);
-        put(used + 8, 4, 1);
+        assert(state.calls == 1 && irq == (int)!suppress &&
+               f.queue.completed == (uint16_t)(initial + 1));
+        put(used + 2, 2, (uint16_t)(initial + 1));
+        put(used + 4 + slot * 8, 4, 2);
+        put(used + 8 + slot * 8, 4, 1);
         assert(!memcmp(used, f.used, sizeof used));
         assert(payload[0] == 0xa5 && payload[3] == 0x5a);
         assert(payload[1 + read_side] == 0x93 && payload[1 + write_side] == 0x41);
