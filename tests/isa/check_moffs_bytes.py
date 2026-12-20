@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Check every MOV moffs width/direction against actual GNU assembler output."""
 import json
+import os
 from pathlib import Path
 import re
 import stat
@@ -12,12 +13,58 @@ import tempfile
 TOOL_TIMEOUT_SECONDS = 10
 
 
+def regular_single_link(metadata):
+    return stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1
+
+
 def fresh_output(path):
     try:
-        metadata = path.lstat()
+        return regular_single_link(path.lstat())
     except FileNotFoundError:
         return False
-    return stat.S_ISREG(metadata.st_mode) and metadata.st_nlink == 1
+
+
+def read_fresh_raw(path, limit, identity):
+    """Bind the bounded comparison to the regular artifact actually opened."""
+    try:
+        before = path.lstat()
+    except FileNotFoundError:
+        raise ValueError(f"{identity}: objcopy produced no fresh output") from None
+    if not regular_single_link(before):
+        raise ValueError(f"{identity}: objcopy produced no fresh output")
+    message = f"{identity}: raw output changed or could not be opened"
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0)
+    if os.name == "posix":
+        if not hasattr(os, "O_NOFOLLOW") or not hasattr(os, "O_NONBLOCK"):
+            raise ValueError(f"{identity}: safe raw output open flags unavailable")
+        flags |= os.O_NOFOLLOW | os.O_NONBLOCK
+
+    def fingerprint(metadata):
+        return (metadata.st_dev, metadata.st_ino, metadata.st_mode,
+                metadata.st_nlink, metadata.st_size,
+                metadata.st_mtime_ns, metadata.st_ctime_ns)
+
+    try:
+        fd = os.open(path, flags)
+        try:
+            opened = os.fstat(fd)
+            if not regular_single_link(opened) or fingerprint(opened) != fingerprint(before):
+                raise ValueError(message)
+            data = bytearray()
+            while len(data) < limit:
+                chunk = os.read(fd, limit - len(data))
+                if not chunk:
+                    break
+                data.extend(chunk)
+            if (len(data) != min(opened.st_size, limit)
+                    or fingerprint(os.fstat(fd)) != fingerprint(opened)
+                    or fingerprint(path.lstat()) != fingerprint(before)):
+                raise ValueError(message)
+            return bytes(data)
+        finally:
+            os.close(fd)
+    except OSError as error:
+        raise ValueError(message) from error
 
 
 def check_data_operands(form, opcode):
@@ -116,11 +163,8 @@ def verify(forms):
                             raise ValueError(f"{identity}: as produced no fresh output")
                         subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True,
                                        timeout=TOOL_TIMEOUT_SECONDS)
-                        if not fresh_output(raw):
-                            raise ValueError(f"{identity}: objcopy produced no fresh output")
-                        # Read only a bounded prefix; malformed tool output may be huge.
-                        with raw.open("rb") as output:
-                            actual = output.read(len(expected) + 2)
+                        # Bind the bounded prefix to the checked artifact.
+                        actual = read_fresh_raw(raw, len(expected) + 2, identity)
                         if len(actual) == len(expected) + 2:
                             raise ValueError(f"{identity}: {asm.strip()} expected {expected.hex()}, "
                                              f"actual prefix {actual.hex()} (at least {len(actual)} bytes)")

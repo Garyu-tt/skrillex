@@ -482,3 +482,82 @@ class MoffsOracleTests(unittest.TestCase):
                     self.assertEqual(len(directories), 1)
                     self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+
+    def test_raw_replacement_after_metadata_check_is_refused(self):
+        import os
+        import subprocess
+        from pathlib import Path
+        if os.name != "posix":
+            self.skipTest("POSIX replacement semantics required")
+        real_lstat = Path.lstat
+        real_run = subprocess.run
+        for kind in ("regular", "symlink"):
+            with self.subTest(kind=kind):
+                commands, directories = [], set()
+                replaced = False
+
+                def run(args, **kwargs):
+                    commands.append(args[0])
+                    directories.add(Path(args[-2] if args[0] == "as" else args[-1]).parent)
+                    return real_run(args, **kwargs)
+
+                def lstat(path, *args, **kwargs):
+                    nonlocal replaced
+                    metadata = real_lstat(path, *args, **kwargs)
+                    if path.name == "case.bin" and not replaced:
+                        replaced = True
+                        original = path.with_name("original.bin")
+                        path.rename(original)
+                        if kind == "regular":
+                            path.write_bytes(original.read_bytes())
+                        else:
+                            path.symlink_to(original)
+                    return metadata
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                    with patch.object(Path, "lstat", lstat):
+                        with self.assertRaisesRegex(ValueError, "raw output changed or could not be opened"):
+                            verify(forms())
+                self.assertTrue(replaced)
+                self.assertEqual(commands, ["as", "objcopy"])
+                self.assertEqual(len(directories), 1)
+                self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
+
+
+    def test_raw_reader_bounded_short_reads_and_metadata_change(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from check_moffs_bytes import read_fresh_raw
+
+        with tempfile.TemporaryDirectory() as directory:
+            raw = Path(directory) / "raw"
+            original = bytes(range(16))
+            raw.write_bytes(original)
+            real_read = os.read
+            requests = []
+
+            def short_read(fd, size):
+                requests.append(size)
+                return real_read(fd, min(size, 2))
+
+            with patch("check_moffs_bytes.os.read", side_effect=short_read):
+                self.assertEqual(read_fresh_raw(raw, 5, "fixture"), original[:5])
+            self.assertEqual(requests, [5, 3, 1])
+            with patch("check_moffs_bytes.os.read", return_value=b""):
+                with self.assertRaisesRegex(ValueError, "raw output changed"):
+                    read_fresh_raw(raw, 5, "fixture")
+
+            def mutate_metadata(fd, size):
+                data = real_read(fd, size)
+                before = raw.stat()
+                os.utime(raw, ns=(before.st_atime_ns, before.st_mtime_ns - 10_000_000_000))
+                return data
+
+            with patch("check_moffs_bytes.os.read", side_effect=mutate_metadata):
+                with self.assertRaisesRegex(ValueError, "raw output changed"):
+                    read_fresh_raw(raw, 5, "fixture")
+            self.assertEqual(raw.read_bytes(), original)
+            self.assertEqual(read_fresh_raw(raw, 5, "fixture"), original[:5])
