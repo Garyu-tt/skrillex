@@ -753,9 +753,10 @@ static void partial_status_batch_retry(void) {
 /* Empty nominal addresses within real input scatter/gather chains do not
  * contribute capacity, access metadata, or change delivery/feedback order. */
 static void zero_length_scatter_events(void) {
-    for (unsigned policy = 0; policy < 4; ++policy) {
+    for (unsigned policy = 0; policy < 8; ++policy) {
         const unsigned rx_suppress = policy & 1u;
         const unsigned tx_suppress = (policy >> 1) & 1u;
+        const unsigned ack_before_drain = (policy >> 2) & 1u;
         Fixture f; init(&f); start(&f);
         const SkrVirtioInputEvent report[] = {{1, 30, -7}, {0, 0, 0}};
         const uint8_t wire[] = {0x11, 0, 2, 0, 0xf9, 0xff, 0xff, 0xff};
@@ -773,6 +774,7 @@ static void zero_length_scatter_events(void) {
         expect_event(actual, 1, 30, -7);
         assert(f.ram[DATA0 + 3] == 0xa5 && f.ram[DATA1 + 5] == 0xa5);
         assert(used(&f, 0) == 1 && f.input.pending_count == 1 && f.input.events_delivered == 1);
+        assert(read_value(&f, RAM_BASE + RX_USED + 4, 4) == 0);
         assert(read_value(&f, RAM_BASE + RX_USED + 8, 4) == 8);
         assert(reg(&f, 0x060) == (rx_suppress ? 0u : 1u));
         set(&f, 0x064, 1);
@@ -798,11 +800,15 @@ static void zero_length_scatter_events(void) {
         assert(used(&f, 1) == 1 && f.feedback_calls == 2 && f.feedback_accepted == 1);
         assert(f.feedback.type == 0x11 && f.feedback.code == 2 && f.feedback.value == -7);
         assert(f.input.status_events == 1 && f.input.pending_count == 1);
+        assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
         assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
         assert(!memcmp(f.ram + DATA0, wire, 3) && !memcmp(f.ram + DATA1, wire + 3, 5));
         assert(reg(&f, 0x060) == (tx_suppress ? 0u : 1u));
         assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
-        set(&f, 0x064, 1);
+        if (ack_before_drain) set(&f, 0x064, 1);
+        const unsigned pending_irq = !ack_before_drain && !tx_suppress;
+        const unsigned irq_before = f.irq_count;
+        assert(reg(&f, 0x060) == pending_irq);
         descriptor(&f, 0, 3, RAM_BASE + DATA2, 8, 2, 0);
         offer(&f, 0, 2, 3);
         assert(skr_virtio_mmio_poll(&f.transport) == 1);
@@ -810,7 +816,15 @@ static void zero_length_scatter_events(void) {
         assert(f.ram[DATA2 + 8] == 0xa5);
         assert(used(&f, 0) == 2 && f.input.pending_count == 0);
         assert(f.input.events_delivered == 2 && f.feedback_calls == 2);
-        assert(reg(&f, 0x060) == (rx_suppress ? 0u : 1u));
+        assert(read_value(&f, RAM_BASE + RX_USED + 12, 4) == 3);
+        assert(read_value(&f, RAM_BASE + RX_USED + 16, 4) == 8);
+        const unsigned final_irq = pending_irq || !rx_suppress;
+        assert(reg(&f, 0x060) == final_irq);
+        assert(f.irq_count == irq_before + (!pending_irq && !rx_suppress));
+        if (!pending_irq && !rx_suppress) assert(f.irq[irq_before] == 1);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0);
+        assert(f.irq_count == irq_before + (!pending_irq && !rx_suppress) + final_irq);
         assert(skr_virtio_mmio_poll(&f.transport) == 0);
     }
 }
