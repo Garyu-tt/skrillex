@@ -704,7 +704,7 @@ static void check_large_backend_offsets(void) {
 
 typedef struct LargeWrite {
     uint64_t expected_offset;
-    unsigned reads, writes, flushes;
+    unsigned reads, writes, flushes, expected_writes;
     uint8_t expected[SECTOR];
 } LargeWrite;
 
@@ -719,15 +719,15 @@ static size_t large_write_read(void *context, uint64_t offset, uint8_t *bytes,
 static size_t large_write(void *context, uint64_t offset, const uint8_t *bytes,
                           size_t size) {
     LargeWrite *io = context;
-    assert(offset == io->expected_offset && size == SECTOR);
-    assert(++io->writes == 1 && io->flushes == 0);
+    assert(offset == io->expected_offset + (uint64_t)io->writes * SECTOR && size == SECTOR);
+    assert(++io->writes <= io->expected_writes && io->flushes == 0);
     assert(!memcmp(bytes, io->expected, size));
     return size;
 }
 
 static int large_write_flush(void *context) {
     LargeWrite *io = context;
-    assert(io->writes == 1 && ++io->flushes == 1);
+    assert(io->writes == io->expected_writes && ++io->flushes == 1);
     return 1;
 }
 
@@ -735,13 +735,15 @@ static void check_large_backend_writes(void) {
     const uint64_t size = UINT64_MAX - (SECTOR - 1);
     const uint64_t capacity = size / SECTOR;
     const uint64_t sectors[] = {UINT64_C(1) << 32, capacity - 1,
-                                capacity, UINT64_MAX};
+                                capacity, UINT64_MAX, capacity - 2, capacity - 1};
     for (unsigned writeback = 0; writeback < 2; ++writeback) {
         for (size_t i = 0; i < sizeof sectors / sizeof sectors[0]; ++i) {
             Fixture f;
             setup(&f);
-            int valid = i < 2;
-            LargeWrite io = {.expected_offset = valid ? sectors[i] * SECTOR : 0};
+            int valid = i < 2 || i == 4;
+            unsigned count = i >= 4 ? 2u : 1u;
+            LargeWrite io = {.expected_offset = valid ? sectors[i] * SECTOR : 0,
+                             .expected_writes = valid ? count : 0};
             for (size_t j = 0; j < SECTOR; ++j)
                 f.write_source[j] = (uint8_t)(j * 29u + 7u);
             memcpy(io.expected, f.write_source, SECTOR);
@@ -751,7 +753,16 @@ static void check_large_backend_writes(void) {
             assert(skr_virtio_block_capacity(&f.block) == capacity);
             header(&f, 1, sectors[i]);
             descriptor(&f, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
-            descriptor(&f, 3, DATA_B + 19, 1, WRITE, 0);
+            uint8_t second[SECTOR];
+            memcpy(second, f.write_source, sizeof second);
+            assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, second, sizeof second,
+                                       SKR_MACHINE_READ) == SKR_MACHINE_OK);
+            if (count == 2) {
+                descriptor(&f, 3, DISK_ALIAS, SECTOR, NEXT, 4);
+                descriptor(&f, 4, DATA_B + 19, 1, WRITE, 0);
+            } else {
+                descriptor(&f, 3, DATA_B + 19, 1, WRITE, 0);
+            }
             uint8_t data[sizeof f.data_b], used[sizeof f.used];
             memcpy(data, f.data_b, sizeof data);
             memcpy(used, f.used, sizeof used);
@@ -763,15 +774,16 @@ static void check_large_backend_writes(void) {
                 &f.queue, writeback ? skr_virtio_block_request_writeback :
                 skr_virtio_block_request, &f.block, &irq);
             assert(result == SKR_VIRTIO_SPLIT_OK && irq == 1);
-            assert(io.reads == 0 && io.writes == (unsigned)valid &&
+            assert(io.reads == 0 && io.writes == io.expected_writes &&
                    io.flushes == (unsigned)(valid && !writeback));
             assert(f.queue.completed == 1 && !memcmp(used, f.used, sizeof used));
             assert(!memcmp(data, f.data_b, sizeof data));
             assert(!memcmp(io.expected, f.write_source, SECTOR));
+            assert(!memcmp(io.expected, second, SECTOR));
             assert(skr_virtio_split_service(&f.queue,
                 writeback ? skr_virtio_block_request_writeback : skr_virtio_block_request,
                 &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
-            assert(irq == 0 && io.reads == 0 && io.writes == (unsigned)valid &&
+            assert(irq == 0 && io.reads == 0 && io.writes == io.expected_writes &&
                    io.flushes == (unsigned)(valid && !writeback));
         }
     }
