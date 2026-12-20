@@ -260,7 +260,42 @@ static void check_alias_repair_at_wrap(void) {
     assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
 }
 
+/* A two-sector request exactly at the media end is valid; one sector
+ * beyond the end must not partially copy the valid prefix. */
+static void check_multisector_capacity_boundary(void) {
+    for (unsigned start = 1; start <= 2; ++start) {
+        Fixture f;
+        setup(&f);
+        uint8_t a[sizeof f.data_a], b[sizeof f.data_b], image[sizeof f.image];
+        uint8_t used[sizeof f.used];
+        memcpy(a, f.data_a, sizeof a);
+        memcpy(b, f.data_b, sizeof b);
+        memcpy(image, f.image, sizeof image);
+        memcpy(used, f.used, sizeof used);
+        header(&f, 0, start);
+        descriptor(&f, 2, DATA_A, sizeof f.data_a, WRITE | NEXT, 3);
+        descriptor(&f, 3, DATA_B, sizeof f.data_b, WRITE, 0);
+        assert(sizeof a + sizeof b == 2 * SECTOR + 1);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(f.queue.completed == 1);
+        put(used + 2, 2, 1);
+        put(used + 4, 4, 0);
+        put(used + 8, 4, start == 1 ? 2 * SECTOR + 1 : 0);
+        if (start == 1) {
+            memcpy(a, image + SECTOR, sizeof a);
+            memcpy(b, image + SECTOR + sizeof a, sizeof b - 1);
+        }
+        b[sizeof b - 1] = start == 1 ? 0 : 1;
+        assert(!memcmp(a, f.data_a, sizeof a));
+        assert(!memcmp(b, f.data_b, sizeof b));
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(image, f.image, sizeof image));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+    }
+}
+
 int main(void) {
+    check_multisector_capacity_boundary();
     check_alias_repair_at_wrap();
     check_reads();
     check_invalid_reads();
