@@ -62,6 +62,16 @@ def verify(forms):
                 raise ValueError(f"{identity}: invalid immediate read records")
     # Instruction head bytes and source immediates are independent of the
     # importer. Values exercise the high bytes so padding cannot hide a mismatch.
+    # These independent expectations distinguish same-width immediate rules
+    # (e.g. signed PUSH vs unsigned UIMM8) and preserve source-rule identity.
+    expected_rules = {
+        "xed:ddb3af822c76b8b42791b6e0": ("UIMM16()", "UIMM8_1()"),
+        "xed:f2dfcdd356a9c8ae6853a054": ("SIMM8()",),
+        "xed:42e563b4bc23173c0de8b984": ("UIMM8()", "UIMM8_1()"),
+        "xed:09604643ad8f89f0062cf2df": ("UIMM8()", "UIMM8_1()"),
+        "xed:3eca9bc104bb2460c15e4586": ("SIMMz()",),
+        "xed:ebf56a9239ada55dd87525e9": ("UIMMv()",),
+    }
     prepared = []
     for mode in (16, 32, 64):
         cases = [("xed:ddb3af822c76b8b42791b6e0", "enter $0x1234,$0x17",
@@ -103,6 +113,8 @@ def verify(forms):
             if (any(type(slot) is not int for slot in slots)
                     or slots != list(range(len(values)))):
                 raise ValueError(f"{asm}: wrong immediate slots")
+            if tuple(r.get("rule") for r in reads) != (expected_rules[identity] if values else ()):
+                raise ValueError(f"{asm}: wrong immediate rule")
             expected = bytes.fromhex(head) + b"".join(
                 encode_immediate(value, r, bits)
                 for r, value in zip(reads, values))

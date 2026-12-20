@@ -20,7 +20,7 @@ def fixture():
             result["literal_bytes"] = [opcode]
         return result
 
-    return [
+    forms = [
         {"id": "xed:ddb3af822c76b8b42791b6e0", "patterns": [pattern((16, 16, 16), (8, 8, 8))]},
         {"id": "xed:f2dfcdd356a9c8ae6853a054", "patterns": [pattern((8, 8, 8))]},
         *[{"id": identity, "patterns": [pattern((8, 8, 8), (8, 8, 8), opcode="0X78"),
@@ -30,8 +30,37 @@ def fixture():
         {"id": "xed:ebf56a9239ada55dd87525e9", "patterns": [pattern((16, 32, 64))]},
     ]
 
+    rules = [
+        [["UIMM16()", "UIMM8_1()"]], [["SIMM8()"]],
+        [["UIMM8()", "UIMM8_1()"], []], [["UIMM8()", "UIMM8_1()"], []],
+        [["SIMMz()"]], [["UIMMv()"]],
+    ]
+    for form, layouts in zip(forms, rules):
+        for pattern, layout in zip(form["patterns"], layouts):
+            for read, rule in zip(pattern["explicit_immediate_reads"], layout):
+                read["rule"] = rule
+    return forms
+
 
 class ImmediateOracleTests(unittest.TestCase):
+    def test_rule_identity_preflight(self):
+        for index in range(6):
+            for slot in range(len(fixture()[index]["patterns"][0]["explicit_immediate_reads"])):
+                for invalid in (None, "ONE()", "UIMM8_extra()", 8,
+                                "SIMM8()" if fixture()[index]["patterns"][0]["explicit_immediate_reads"][slot]["rule"] != "SIMM8()" else "UIMM8()"):
+                    with self.subTest(index=index, slot=slot, invalid=invalid):
+                        forms = fixture()
+                        read = forms[index]["patterns"][0]["explicit_immediate_reads"][slot]
+                        if invalid is None:
+                            del read["rule"]
+                        else:
+                            read["rule"] = invalid
+                        with patch("check_immediate_bytes.subprocess.run") as run, contextlib.redirect_stdout(io.StringIO()) as output:
+                            with self.assertRaisesRegex(ValueError, "wrong immediate rule"):
+                                verify(forms)
+                        run.assert_not_called()
+                        self.assertEqual(output.getvalue(), "")
+
     def test_sse4a_fixed_widths_preflight(self):
         for index in (2, 3):
             for slot in (0, 1):
