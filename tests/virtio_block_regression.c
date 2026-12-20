@@ -653,7 +653,57 @@ static void check_callback_readonly_replacement(void) {
     }
 }
 
+/* A sparse backend can expose a disk much larger than addressable RAM.
+ * Keep sector arithmetic in uint64_t, including the last aligned sector. */
+typedef struct LargeRead {
+    uint64_t expected_offset;
+    unsigned calls;
+} LargeRead;
+
+static size_t large_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    LargeRead *io = context;
+    assert(offset == io->expected_offset && size == SECTOR);
+    ++io->calls;
+    memset(bytes, 0xa6, size);
+    return size;
+}
+
+static void check_large_backend_offsets(void) {
+    const uint64_t size = UINT64_MAX - (SECTOR - 1);
+    const uint64_t capacity = size / SECTOR;
+    const uint64_t sectors[] = {UINT64_C(1) << 32, capacity - 1,
+                                capacity, UINT64_MAX, capacity - 1};
+    for (size_t i = 0; i < sizeof sectors / sizeof sectors[0]; ++i) {
+        Fixture f;
+        setup(&f);
+        int valid = i < 2;
+        LargeRead io = {.expected_offset = valid ? sectors[i] * SECTOR : 0};
+        SkrVirtioBlockIo backend = {.context = &io, .read = large_read};
+        assert(skr_virtio_block_init_io(&f.block, backend, size));
+        assert(skr_virtio_block_capacity(&f.block) == capacity);
+        header(&f, 0, sectors[i]);
+        if (i == 4) { /* Two sectors would cross the end. */
+            descriptor(&f, 2, DATA_A, sizeof f.data_a, WRITE | NEXT, 3);
+            descriptor(&f, 3, DATA_B, sizeof f.data_b, WRITE, 0);
+        } else {
+            descriptor(&f, 2, DATA_B, SECTOR + 1, WRITE, 0);
+        }
+        uint8_t expected_a[sizeof f.data_a], expected_b[sizeof f.data_b];
+        memcpy(expected_a, f.data_a, sizeof expected_a);
+        memcpy(expected_b, f.data_b, sizeof expected_b);
+        if (valid) memset(expected_b, 0xa6, SECTOR);
+        expected_b[i == 4 ? sizeof f.data_b - 1 : SECTOR] = valid ? 0 : 1;
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(io.calls == (unsigned)valid && f.queue.completed == 1);
+        assert(get(f.used + 2, 2) == 1 && get(f.used + 8, 4) == (valid ? SECTOR + 1 : 0));
+        assert(!memcmp(f.data_a, expected_a, sizeof expected_a));
+        assert(!memcmp(f.data_b, expected_b, sizeof expected_b));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == (unsigned)valid);
+    }
+}
+
 int main(void) {
+    check_large_backend_offsets();
     check_callback_readonly_replacement();
     check_backend_replacement_modes();
     check_invalid_backend_replacement();
