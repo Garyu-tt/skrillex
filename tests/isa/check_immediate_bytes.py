@@ -67,6 +67,21 @@ def validate_pattern_sources(forms):
                       for raw in source]
             if sorted(actual) != sorted(expected):
                 raise ValueError(f"{identity}: fixture opcode source mismatch")
+            # Pin rule identity, not just width: a signed and unsigned read
+            # can produce identical bytes for the assembler's sample values.
+            expected_reads = {
+                "xed:ddb3af822c76b8b42791b6e0": ("UIMM16()", "UIMM8_1()"),
+                "xed:f2dfcdd356a9c8ae6853a054": ("SIMM8()",),
+                "xed:3eca9bc104bb2460c15e4586": ("SIMMz()",),
+                "xed:ebf56a9239ada55dd87525e9": ("UIMMv()",),
+                "xed:42e563b4bc23173c0de8b984": ("UIMM8()", "UIMM8_1()"),
+                "xed:09604643ad8f89f0062cf2df": ("UIMM8()", "UIMM8_1()"),
+            }[identity]
+            for prefix, raw in zip(actual, source):
+                wanted = () if prefix == ("0X0F", "0X79") else expected_reads
+                observed = tuple(token for token in raw.split() if token in _DIRECT_READS)
+                if observed != wanted:
+                    raise ValueError(f"{identity}: fixture immediate source mismatch")
 
 
 
