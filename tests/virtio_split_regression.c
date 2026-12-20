@@ -1754,6 +1754,8 @@ static SkrVirtioSplitDisposition partial_write_request(
            segments[1].writable);
     assert(segments[2].device_writable && segments[2].length == 3 &&
            segments[2].writable);
+    if (state->disposition != SKR_VIRTIO_SPLIT_COMPLETE)
+        return state->disposition;
     if (state->reported <= 5) {
         for (uint32_t i = 0; i < state->reported; ++i)
             if (i < 2)
@@ -1766,13 +1768,15 @@ static SkrVirtioSplitDisposition partial_write_request(
 }
 
 static void check_partial_writes_at_wrap(void) {
-    for (uint32_t length = 0; length <= 5; ++length) {
+    for (unsigned scenario = 0; scenario < 12; ++scenario) {
+        uint32_t length = scenario / 2;
+        unsigned suppress = scenario % 2;
         Fixture f;
         setup(&f);
         f.queue.completed = UINT16_MAX;
         put(f.used + 2, 2, UINT16_MAX);
         put(f.available + 2, 2, UINT16_MAX);
-        put(f.available, 2, length % 2);
+        put(f.available, 2, suppress);
         memcpy(f.input + 3, "ab", 2);
         descriptor(&f, 3, INPUT_ADDRESS + 3, 2, NEXT, 1);
         descriptor(&f, 1, OUTPUT_ADDRESS + 2, 2, WRITE | NEXT, 0);
@@ -1786,18 +1790,34 @@ static void check_partial_writes_at_wrap(void) {
         memcpy(input, f.input, sizeof input);
         memcpy(desc, f.descriptors, sizeof desc);
         memcpy(avail, f.available, sizeof avail);
-        HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 6};
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, length};
         int irq = 1;
-        assert(skr_virtio_split_service(&f.queue, partial_write_request,
-                                         &state, &irq) ==
-               SKR_VIRTIO_SPLIT_DEVICE_ERROR);
-        assert(state.calls == 1 && !irq && f.queue.completed == UINT16_MAX);
-        assert(!memcmp(used, f.used, sizeof used));
-        assert(!memcmp(output, f.output, sizeof output));
+        const SkrVirtioSplitDisposition dispositions[] = {
+            SKR_VIRTIO_SPLIT_BLOCKED, SKR_VIRTIO_SPLIT_DEVICE_FAILED,
+            (SkrVirtioSplitDisposition)99, SKR_VIRTIO_SPLIT_COMPLETE,
+            SKR_VIRTIO_SPLIT_COMPLETE
+        };
+        for (unsigned attempt = 0; attempt < 5; ++attempt) {
+            state.disposition = dispositions[attempt];
+            state.reported = attempt == 3 ? 6 :
+                             attempt == 4 ? UINT32_MAX : length;
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, partial_write_request,
+                                             &state, &irq) ==
+                   (attempt == 0 ? SKR_VIRTIO_SPLIT_RETRY :
+                                   SKR_VIRTIO_SPLIT_DEVICE_ERROR));
+            assert(state.calls == attempt + 1 && !irq &&
+                   f.queue.completed == UINT16_MAX && !f.mmio_calls);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+            assert(!memcmp(input, f.input, sizeof input));
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+            assert(!memcmp(avail, f.available, sizeof avail));
+        }
         state.reported = length;
         assert(skr_virtio_split_service(&f.queue, partial_write_request,
                                          &state, &irq) == SKR_VIRTIO_SPLIT_OK);
-        assert(state.calls == 2 && irq == !(length % 2) && f.queue.completed == 0);
+        assert(state.calls == 6 && irq == !suppress && f.queue.completed == 0);
         put(used + 2, 2, 0);
         put(used + 4 + 8 * (SIZE - 1), 4, 3);
         put(used + 8 + 8 * (SIZE - 1), 4, length);
@@ -1810,7 +1830,7 @@ static void check_partial_writes_at_wrap(void) {
         assert(!memcmp(avail, f.available, sizeof avail));
         assert(skr_virtio_split_service(&f.queue, partial_write_request,
                                          &state, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
-        assert(state.calls == 2 && !irq && !f.mmio_calls);
+        assert(state.calls == 6 && !irq && !f.mmio_calls);
     }
 }
 
