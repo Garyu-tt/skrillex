@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Verify saved receipts and current qualified source; does not execute guests."""
+from datetime import datetime, timedelta
 import hashlib
 import json
 import math
@@ -100,7 +101,19 @@ for version, count in ((1, 7), (2, 8)):
             "--output-dir", f"{work}/stock-output-01",
         ],
     }
+    timing = {}
     for command in commands:
+        seconds = command.get("seconds")
+        require(type(seconds) in (int, float) and 0 < seconds <= 86400,
+                prefix + ": command timing: invalid duration")
+        try:
+            started = datetime.fromisoformat(command.get("started_utc"))
+        except (ValueError, TypeError):
+            raise SystemExit(prefix + ": command timing: invalid start timestamp")
+        require(started.utcoffset() == timedelta(0) and
+                started.date().isoformat() == "2026-12-18",
+                prefix + ": command timing: expected historical UTC date")
+        timing[command["name"]] = (started, seconds)
         require(command["argv"] == expected_argv[command["name"]],
                 prefix + ": command identity mismatch: " + command["name"])
         require(exact_int(command["returncode"], 0), "evidence check: command[\"returncode\"] == 0")
@@ -108,6 +121,12 @@ for version, count in ((1, 7), (2, 8)):
             path = ROOT / prefix / (command["name"] + "." + stream)
             require(exact_int(command[stream + "_bytes"], path.stat().st_size), "evidence check: path.stat().st_size == command[stream + \"_bytes\"]")
             require(digest(path) == command[stream + "_sha256"], "evidence check: digest(path) == command[stream + \"_sha256\"]")
+    # The commands ran sequentially; allow 1 ms for wall/monotonic clock
+    # measurement differences. This is consistency, not proof of execution.
+    control_start, control_duration = timing["controls"]
+    expand_start, _ = timing["stock-expand"]
+    require((expand_start - control_start).total_seconds() + 0.001 >= control_duration,
+            prefix + ": command timing: expansion starts before controls finish")
     controls = (ROOT / prefix / "controls.stderr").read_text().splitlines()
     expected_tests = [
         "test_bad_gzip_crc_length_truncation_and_trailing_data",
