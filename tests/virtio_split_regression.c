@@ -1444,7 +1444,58 @@ static void check_reserved_descriptor_flags(void) {
     }
 }
 
+/* A bad available-ring head must not replay an already retired request
+ * or lose a subsequent valid request across the 16-bit wrap. */
+static void check_invalid_available_head_at_wrap(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f;
+        setup(&f);
+        unsigned calls = 0;
+        int irq = 1;
+        f.queue.completed = UINT16_MAX - 1;
+        put(f.used + 2, 2, f.queue.completed);
+        put(f.available + 2, 2, f.queue.completed);
+        put(f.available, 2, suppress);
+        for (unsigned i = 0; i < SIZE; ++i)
+            descriptor(&f, i, UINT64_MAX, 0, 0, 0);
+        offer(&f, 2);
+        offer(&f, UINT16_MAX);
+        offer(&f, 1);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && irq == !suppress && f.queue.completed == UINT16_MAX);
+        uint8_t used[sizeof f.used];
+        memcpy(used, f.used, sizeof used);
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(calls == 1 && !irq && f.queue.completed == UINT16_MAX);
+            assert(!memcmp(used, f.used, sizeof used) && !f.mmio_calls);
+        }
+        put(f.available + 4 + (UINT16_MAX % SIZE) * 2, 2, 3);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 2 && irq == !suppress && f.queue.completed == 0);
+        put(used + 2, 2, 0);
+        put(used + 4 + 3 * 8, 4, 3);
+        put(used + 8 + 3 * 8, 4, 0);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 3 && irq == !suppress && f.queue.completed == 1);
+        put(used + 2, 2, 1);
+        put(used + 4, 4, 1);
+        put(used + 8, 4, 0);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 3 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_invalid_available_head_at_wrap();
     check_reserved_descriptor_flags();
     check_late_next_at_wrap();
     check_late_indirect_at_wrap();
