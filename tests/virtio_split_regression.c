@@ -1986,7 +1986,57 @@ static void check_wrapped_short_write_interrupt_modes(void) {
     }
 }
 
+/* A span crossing two separate RAM mappings must fail before any completion,
+ * including at rollover; a corrected request may be retried exactly once. */
+static void check_wrapped_contiguous_region_retry(void) {
+    for (unsigned write = 0; write < 2; ++write) {
+        for (unsigned side = 0; side < 2; ++side) {
+            for (unsigned flags = 0; flags < 2; ++flags) {
+                Fixture f;
+                setup(&f);
+                uint8_t payload[] = {0xa5, 0x93, 0x93, 0x5a}, used[sizeof f.used];
+                unsigned permission = write ? SKR_MACHINE_WRITE : SKR_MACHINE_READ;
+                assert(skr_machine_map_ram(&f.machine, SPLIT_ADDRESS, payload + 1, 1,
+                                           permission) == SKR_MACHINE_OK);
+                assert(skr_machine_map_ram(&f.machine, SPLIT_ADDRESS + 1, payload + 2, 1,
+                                           permission) == SKR_MACHINE_OK);
+                f.queue.completed = UINT16_MAX;
+                put(f.used + 2, 2, UINT16_MAX);
+                put(f.available + 2, 2, UINT16_MAX);
+                put(f.available, 2, flags);
+                descriptor(&f, 2, SPLIT_ADDRESS, 2, write ? WRITE : 0, 0);
+                offer(&f, 2);
+                memcpy(used, f.used, sizeof used);
+                HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, write};
+                int irq = 1;
+                assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
+                       SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+                assert(!state.calls && !irq && f.queue.completed == UINT16_MAX && !f.mmio_calls);
+                assert(!memcmp(used, f.used, sizeof used));
+                assert(payload[0] == 0xa5 && payload[1] == 0x93 &&
+                       payload[2] == 0x93 && payload[3] == 0x5a);
+                descriptor(&f, 2, SPLIT_ADDRESS + side, 1, write ? WRITE : 0, 0);
+                assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
+                       SKR_VIRTIO_SPLIT_OK);
+                assert(state.calls == 1 && irq == !flags && f.queue.completed == 0);
+                put(used + 2, 2, 0);
+                unsigned slot = UINT16_MAX % SIZE;
+                put(used + 4 + slot * 8, 4, 2);
+                put(used + 8 + slot * 8, 4, write);
+                assert(!memcmp(used, f.used, sizeof used));
+                assert(payload[0] == 0xa5 && payload[3] == 0x5a);
+                assert(payload[1] == (write && !side ? 0x41 : 0x93));
+                assert(payload[2] == (write && side ? 0x41 : 0x93));
+                assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
+                       SKR_VIRTIO_SPLIT_EMPTY);
+                assert(state.calls == 1 && !irq && !f.mmio_calls);
+            }
+        }
+    }
+}
+
 int main(void) {
+    check_wrapped_contiguous_region_retry();
     check_wrapped_short_write_interrupt_modes();
     check_wrapped_short_writes();
     check_wrapped_full_queue_retry();
