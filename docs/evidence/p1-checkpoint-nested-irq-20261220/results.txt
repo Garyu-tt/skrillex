@@ -1,0 +1,25 @@
+compiler=cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0 ubsan=False qemu=False
+dependencies=60 sha256=a11324411b63b4ae553aaa1a3167fe977e124d9f3c5d52c842c3f6a5375e6899
+fixture=e89486537ae1c48367604589505f727d94f2b43d13d002d60cb399cc647ea345 runner=f46bdbed328434790a39f3966566b4b35963600e2ee9fa9cf749caf6d7be89c9
+continuous=549f7016f9a4c8c8a92d63f5a9a4e1a95592a67602d49fe0c23940d441932890 ram=42dfcbf4f47fbaed1768c28ea2337ee7b2c2b39b85c59d1bcf8a9a3e2530f0bc
+cuts=(22, 37, 38, 41, 43, 46, 49) resumed=d292435a86e6a5d4fcfe5b97705549de93013c179be1e05dbe19e505e4639a86
+chain=22,37,41,54 calls=4 sha256=795db5330e88c6412812e1e442de666d99017321a4379cbb7c6fb345c28c410f
+rejected_images=13 invalid_paths=2 field_checks=168
+PASS nested synthetic IRQ4/IRQ0 + two guest IRETQ, ABCD, only offset 56 differs
+compiler=cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0 ubsan=True qemu=False
+dependencies=60 sha256=a11324411b63b4ae553aaa1a3167fe977e124d9f3c5d52c842c3f6a5375e6899
+fixture=e89486537ae1c48367604589505f727d94f2b43d13d002d60cb399cc647ea345 runner=f46bdbed328434790a39f3966566b4b35963600e2ee9fa9cf749caf6d7be89c9
+continuous=549f7016f9a4c8c8a92d63f5a9a4e1a95592a67602d49fe0c23940d441932890 ram=42dfcbf4f47fbaed1768c28ea2337ee7b2c2b39b85c59d1bcf8a9a3e2530f0bc
+cuts=(22, 37, 38, 41, 43, 46, 49) resumed=d292435a86e6a5d4fcfe5b97705549de93013c179be1e05dbe19e505e4639a86
+chain=22,37,41,54 calls=4 sha256=795db5330e88c6412812e1e442de666d99017321a4379cbb7c6fb345c28c410f
+rejected_images=13 invalid_paths=2 field_checks=168
+PASS nested synthetic IRQ4/IRQ0 + two guest IRETQ, ABCD, only offset 56 differs
+compiler=aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0 ubsan=False qemu=True
+dependencies=64 sha256=aeca9f33af556f392edfa70cb3c6cb5cedae28bee0d98ccb42bf7fc842c3e361
+fixture=e89486537ae1c48367604589505f727d94f2b43d13d002d60cb399cc647ea345 runner=f46bdbed328434790a39f3966566b4b35963600e2ee9fa9cf749caf6d7be89c9
+continuous=549f7016f9a4c8c8a92d63f5a9a4e1a95592a67602d49fe0c23940d441932890 ram=42dfcbf4f47fbaed1768c28ea2337ee7b2c2b39b85c59d1bcf8a9a3e2530f0bc
+cuts=(22, 37, 38, 41, 43, 46, 49) resumed=d292435a86e6a5d4fcfe5b97705549de93013c179be1e05dbe19e505e4639a86
+chain=22,37,41,54 calls=4 sha256=795db5330e88c6412812e1e442de666d99017321a4379cbb7c6fb345c28c410f
+rejected_images=13 invalid_paths=2 field_checks=168
+fresh_restore_syncs=[10, 6, 5, 3, 2, 2, 1, 4, 3, 3]
+PASS nested synthetic IRQ4/IRQ0 + two guest IRETQ, ABCD, only offset 56 differs
