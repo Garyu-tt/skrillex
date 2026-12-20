@@ -13,6 +13,7 @@ typedef struct Endpoint {
     uint32_t events;
     unsigned completed[2], resets;
     int blocked;
+    unsigned blocked_queues;
 } Endpoint;
 
 typedef struct Fixture {
@@ -57,7 +58,7 @@ static SkrVirtioSplitDisposition request(
     Endpoint *e = context;
     assert(q < 2 && features == SKR_VIRTIO_MMIO_F_VERSION_1);
     assert(count == 1 && segments[0].length == 1 && !segments[0].device_writable);
-    if (e->blocked) return SKR_VIRTIO_SPLIT_BLOCKED;
+    if (e->blocked || (e->blocked_queues & (1u << q))) return SKR_VIRTIO_SPLIT_BLOCKED;
     ++e->completed[q]; *used_length = 0;
     return SKR_VIRTIO_SPLIT_COMPLETE;
 }
@@ -360,6 +361,38 @@ static void check_notify_isolation(void) {
     }
 }
 
+/* A retry in one queue must not block a ready peer or replay its work. */
+static void check_queue_retry_isolation(void) {
+    for (unsigned blocked = 0; blocked < 2; ++blocked) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        publish(&f, 0, RAM + 0x800);
+        publish(&f, 1, RAM + 0x900);
+        unsigned peer = 1 - blocked;
+        f.endpoint.blocked_queues = 1u << blocked;
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        unsigned count = f.irq_count;
+        set(&f, 0x050, blocked);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(f.irq_count == count && reg(&f, 0x060) == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(f.endpoint.completed[blocked] == 0 && f.endpoint.completed[peer] == 1);
+        assert(!memcmp(before + used(blocked), f.ram + used(blocked), 4 + 8 * 8));
+        assert(read_value(&f, RAM + used(peer) + 2, 2) == 1);
+        assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.irq_count == count + 1);
+        set(&f, 0x064, 1);
+        f.endpoint.blocked_queues = 0;
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+        assert(read_value(&f, RAM + used(blocked) + 2, 2) == 1);
+        assert(read_value(&f, RAM + used(peer) + 2, 2) == 1);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == count + 3);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
@@ -369,6 +402,7 @@ int main(void) {
     check_reset_with_both_irqs();
     check_reserved_irq_ack();
     check_notify_isolation();
+    check_queue_retry_isolation();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
