@@ -2489,35 +2489,46 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
     const unsigned offset = BOOT_ENTRY_OFFSET + 0x30;
     const uint64_t rip = CODE_VA + offset;
     for (unsigned reverse = 0; reverse < 2; ++reverse) {
-        /* dword, qword, both word prefix orders, and REX.W overriding 66. */
-        for (unsigned variant = 0; variant < 5; ++variant) {
-            const unsigned bits = variant == 0 ? 32 : variant == 1 || variant == 4 ? 64 : 16;
-            for (unsigned src = 0; src < 16; ++src) {
-                unsigned dst = (src + 9) % 16;
+        /* Keep the five REX variants and add dword and both word prefix orders without REX. */
+        for (unsigned variant = 0; variant < 8; ++variant) {
+            const int omit_rex = variant >= 5;
+            const unsigned bits = variant == 0 || variant == 5 ? 32 : variant == 1 || variant == 4 ? 64 : 16;
+            /* Exhaust every register pair, including independent REX.R/B and aliases. */
+            const unsigned regs = omit_rex ? 8u : 16u;
+            for (unsigned pair = 0; pair < regs * regs; ++pair) {
+                const unsigned src = pair % regs;
+                const unsigned dst = pair / regs;
                 uint8_t *code = fixture.control + offset;
                 size_t n = 0;
-                if (variant == 3) code[n++] = 0x66;
+                if (variant == 3 || variant == 7) code[n++] = 0x66;
                 code[n++] = 0xf3;
-                if (variant == 2 || variant == 4) code[n++] = 0x66;
-                code[n++] = (uint8_t)(0x40 | (bits == 64 ? 8 : 0) | ((dst >> 3) << 2) | (src >> 3));
+                if (variant == 2 || variant == 4 || variant == 6) code[n++] = 0x66;
+                if (!omit_rex)
+                    code[n++] = (uint8_t)(0x40 | (bits == 64 ? 8 : 0) | ((dst >> 3) << 2) | (src >> 3));
                 code[n++] = 0x0f;
                 code[n++] = reverse ? 0xbd : 0xbc;
                 code[n++] = (uint8_t)(0xc0 | ((dst & 7) << 3) | (src & 7));
                 code[n] = 0xf4;
                 const uint64_t mask = UINT64_MAX >> (64 - bits);
-                for (unsigned nonzero = 0; nonzero < 2; ++nonzero) {
+                /* Zero, two distinct bits, and single bits at both width boundaries. */
+                for (unsigned pattern = 0; pattern < 4; ++pattern) {
+                    const unsigned nonzero = pattern != 0;
                     SkrX64SystemState state = initial_state(0, rip);
                     const unsigned low = src % (bits / 2), high = bits - 1 - low;
-                    state.registers[src] = ~mask | (nonzero ?
-                        (UINT64_C(1) << low) | (UINT64_C(1) << high) : 0);
+                    const uint64_t operand = pattern == 0 ? 0 : pattern == 1 ?
+                        (UINT64_C(1) << low) | (UINT64_C(1) << high) :
+                        pattern == 2 ? UINT64_C(1) : UINT64_C(1) << (bits - 1);
+                    /* Assign destination first so an alias retains the input. */
                     state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
+                    state.registers[src] = ~mask | operand;
                     state.rflags = ALU_INITIAL_RFLAGS;
                     state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
                     uint64_t expected[16];
                     memcpy(expected, state.registers, sizeof expected);
                     if (nonzero) {
                         uint64_t keep = bits == 16 ? expected[dst] & ~mask : 0;
-                        expected[dst] = keep | (reverse ? high : low);
+                        const unsigned scan = pattern == 2 ? 0 : pattern == 3 ? bits - 1 : reverse ? high : low;
+                        expected[dst] = keep | scan;
                     }
                     SkrX64RunResult result;
                     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
