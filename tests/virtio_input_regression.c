@@ -750,6 +750,65 @@ static void reset_and_reconfigure(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
 }
 
+/* Reset with partially delivered RX and retried TX. Vary the old RX
+ * notification policy and both fresh queue flags independently. */
+static void reset_notification_policy(void) {
+    for (unsigned policy = 0; policy < 8; ++policy) {
+        const unsigned old_rx = policy & 1u;
+        const unsigned new_rx = (policy >> 1) & 1u;
+        const unsigned new_tx = (policy >> 2) & 1u;
+        Fixture f; init(&f); start(&f);
+        const SkrVirtioInputEvent old[] = {{1, 30, 1}, {0, 0, 0}};
+        const SkrVirtioInputEvent fresh[] = {{1, 31, 1}, {0, 0, 0}};
+        const uint8_t wire[] = {0x11, 0, 3, 0, 0, 0, 0, 0};
+        memcpy(f.ram + DATA1, wire, sizeof wire);
+        descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+        descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+        write_value(&f, RAM_BASE + RX_AVAIL, 2, old_rx);
+        offer(&f, 0, 1, 0); offer(&f, 1, 1, 0);
+        f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+        unsigned edges = f.irq_count;
+        assert(skr_virtio_input_enqueue_report(&f.input, old, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(f.input.pending_count == 1 && f.feedback_calls == 1);
+        assert(reg(&f, 0x060) == !old_rx && f.irq_count == edges + !old_rx);
+        uint8_t before[sizeof f.ram];
+        memcpy(before, f.ram, sizeof before);
+        set(&f, 0x070, 0);
+        edges += 2u * !old_rx;
+        assert(f.irq_count == edges && !reg(&f, 0x060));
+        if (!old_rx) assert(f.irq[edges - 1] == 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(f.input.pending_count == 0 && f.input.reset_generation == 1);
+        memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
+        start(&f);
+        f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
+        write_value(&f, RAM_BASE + RX_AVAIL, 2, new_rx);
+        write_value(&f, RAM_BASE + TX_AVAIL, 2, new_tx);
+        descriptor(&f, 0, 0, RAM_BASE + DATA2, 8, 2, 0);
+        descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+        offer(&f, 0, 1, 0); offer(&f, 1, 1, 0);
+        assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        expect_event(f.ram + DATA2, 1, 31, 1);
+        assert(f.feedback_calls == 2 && f.feedback_accepted == 1);
+        assert(used(&f, 0) == 1 && used(&f, 1) == 1);
+        const unsigned raised = !new_rx || !new_tx;
+        assert(reg(&f, 0x060) == raised && f.irq_count == edges + raised);
+        if (raised) assert(f.irq[edges] == 1);
+        set(&f, 0x064, 1);
+        edges += 2u * raised;
+        assert(!reg(&f, 0x060) && f.irq_count == edges);
+        offer(&f, 0, 2, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        expect_event(f.ram + DATA2, 0, 0, 0);
+        assert(!f.input.pending_count && used(&f, 0) == 2);
+        assert(reg(&f, 0x060) == !new_rx && f.irq_count == edges + !new_rx);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+    }
+}
+
 /* A fatal feedback error must stop both queues until reset, then permit
  * delivery on freshly initialized rings without repeating failed feedback. */
 static void reset_after_feedback_fault(void) {
@@ -1199,6 +1258,7 @@ int main(void) {
     independent_queue_progress();
     independent_feedback_first_recovery(); split_report_irq_policy();
     reset_and_reconfigure();
+    reset_notification_policy();
     reset_after_feedback_fault();
     per_queue_interrupt_suppression();
     partial_batch_fault_preserves_completion();
