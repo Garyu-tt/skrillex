@@ -1,0 +1,15 @@
+base=7c7e1004b79c6abe2ae4a5abfe8756a52ce04153
+cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+3ed3f690cbd21b79cd9bfe6d1fda7b7007d72f682633af9d531ebb0740f6124c  mmio_idle.c
+mode=regular
+refused_before_publish=35 individual_scalar_mutations=25
+image_bytes=4328 image_sha256=5d189d4e6227beb371a5659e765dd17c8637dd1779ccf91bed59a1e93710cdc0
+cursor=1 negotiated=VERSION_1+RO selectors=1,1,7 generation=3 irq=3 first_poll=0 reads=0,0
+next_poll=1 reads=0,1 equal_ram=4096 control_line=0101010 restored_line=101010 generation=4
+reused_ticket_refused=1 PASS
+mode=sanitized
+refused_before_publish=35 individual_scalar_mutations=25
+image_bytes=4328 image_sha256=5d189d4e6227beb371a5659e765dd17c8637dd1779ccf91bed59a1e93710cdc0
+cursor=1 negotiated=VERSION_1+RO selectors=1,1,7 generation=3 irq=3 first_poll=0 reads=0,0
+next_poll=1 reads=0,1 equal_ram=4096 control_line=0101010 restored_line=101010 generation=4
+reused_ticket_refused=1 PASS
