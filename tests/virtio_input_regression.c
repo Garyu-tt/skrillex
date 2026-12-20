@@ -578,6 +578,9 @@ static void independent_feedback_first_recovery_policy(unsigned blocked_policy,
     assert(f.ram[DATA0] == 0xa5 && f.ram[DATA2] == 0xa5);
     assert(reg(&f, 0x060) == tx_irq && f.irq_count == irq_before + tx_irq);
     if (tx_irq) assert(f.irq[irq_before] == 1);
+    /* A config-change ACK must not consume a used-ring notification. */
+    set(&f, 0x064, 2);
+    assert(reg(&f, 0x060) == tx_irq && f.irq_count == irq_before + tx_irq);
     if (!defer_ack) {
         set(&f, 0x064, 1);
         assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before + 2 * tx_irq);
@@ -601,6 +604,8 @@ static void independent_feedback_first_recovery_policy(unsigned blocked_policy,
     assert(f.input.pending_count == 0 && f.input.events_delivered == 2);
     const unsigned active = pending || rx_irq;
     const unsigned expected_edges = edges + (!pending && rx_irq);
+    assert(reg(&f, 0x060) == active && f.irq_count == irq_before + expected_edges);
+    set(&f, 0x064, 2);
     assert(reg(&f, 0x060) == active && f.irq_count == irq_before + expected_edges);
     set(&f, 0x064, 1);
     assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before + expected_edges + active);
