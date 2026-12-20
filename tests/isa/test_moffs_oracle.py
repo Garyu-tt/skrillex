@@ -998,3 +998,60 @@ class MoffsOracleTests(unittest.TestCase):
                         self.assertEqual(len(closed), 1)
                         self.assertEqual(raw.read_bytes(), original)
                         self.assertEqual(read_fresh_raw(raw, len(original), "fixture"), original)
+
+    def test_raw_same_size_content_change_after_read_is_refused(self):
+        import os
+        import subprocess
+        from pathlib import Path
+
+        real_run, real_open, real_read, real_close = subprocess.run, os.open, os.read, os.close
+        commands, paths, opened, closed, changed = [], [], [], [], []
+
+        def run(args, **kwargs):
+            commands.append(args[0])
+            if args[0] == "objcopy":
+                paths.append(Path(args[-1]))
+            return real_run(args, **kwargs)
+
+        def open_raw(path, flags, *args, **kwargs):
+            fd = real_open(path, flags, *args, **kwargs)
+            if paths and Path(path) == paths[-1]:
+                opened.append(fd)
+            return fd
+
+        def read(fd, size):
+            data = real_read(fd, size)
+            if opened and fd == opened[-1] and data and not changed:
+                before = os.fstat(fd)
+                path = paths[-1]
+                with path.open("r+b") as stream:
+                    first = stream.read(1)
+                    self.assertTrue(first)
+                    stream.seek(0)
+                    stream.write(bytes([first[0] ^ 1]))
+                # Set an unambiguously different timestamp even on coarse filesystems.
+                os.utime(path, ns=(before.st_atime_ns, before.st_mtime_ns - 2_000_000_000))
+                after = os.fstat(fd)
+                self.assertEqual(before.st_size, after.st_size)
+                self.assertNotEqual(before.st_mtime_ns, after.st_mtime_ns)
+                changed.append(path)
+            return data
+
+        def close(fd):
+            result = real_close(fd)
+            if opened and fd == opened[-1] and not closed:
+                closed.append(fd)
+            return result
+
+        with patch("check_moffs_bytes.subprocess.run", side_effect=run), \
+             patch("check_moffs_bytes.os.open", side_effect=open_raw), \
+             patch("check_moffs_bytes.os.read", side_effect=read), \
+             patch("check_moffs_bytes.os.close", side_effect=close):
+            with self.assertRaisesRegex(ValueError, "raw output changed or could not be opened"):
+                verify(forms())
+        self.assertEqual(commands, ["as", "objcopy"])
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(closed, opened)
+        self.assertEqual(len(changed), 1)
+        self.assertFalse(changed[0].parent.exists())
+        verify(forms())
