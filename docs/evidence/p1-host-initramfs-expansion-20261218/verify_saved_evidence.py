@@ -300,6 +300,12 @@ require(gzip["output_sha256"] == outputs[1]["output_sha256"], "evidence check: g
 require(exact_int(gzip["gzip_output_bytes"], 27230720), "evidence check: gzip[\"gzip_output_bytes\"] == 27230720")
 require(gzip["gzip_output_sha256"] == "043ec66b08d33ee9db3117829e119e5d1677da52b764b2ea3688775f4dd3baf2", "evidence check: gzip[\"gzip_output_sha256\"] == \"043ec66b08d33ee9db3117829e119e5d1677da52b764b2ea3688775f4dd3baf2\"")
 
+# The archived pre-fix source is also a historical pin, not a mutable
+# file whose identity can be redefined by resealing the FIFO receipts.
+require(digest(ROOT / "raw/v1/tools/linux/prepare_stock_initramfs.py") ==
+        "ff634f7b19c44f64fc7d09f0a2f40aaf3ebef91fd42db0a8658fc4438bf2d773",
+        "historical original source changed")
+
 bad = read("independent/fifo-negative.json")
 fixed = read("independent/fifo-corrected.json")
 fifo_fields = {"timed_out", "stdout", "stderr", "source_sha256", "argv",

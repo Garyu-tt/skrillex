@@ -40,6 +40,43 @@ class ExactIntegerReceipts(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout.decode())
                 self.assertIn(b"historical source pin", result.stderr)
 
+    def test_resealed_original_fifo_source_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            packet = repo / ROOT.relative_to(REPO)
+            shutil.copytree(ROOT, packet)
+            for pin in json.loads((ROOT / "raw/v2/source-pins.json").read_bytes()):
+                path = Path(pin["path"])
+                dest = repo / path
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(REPO / path, dest)
+            manifest_path = packet / "MANIFEST.json"
+            manifest = json.loads(manifest_path.read_bytes())
+
+            def reseal(name, data):
+                (packet / name).write_bytes(data)
+                identity = {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                next(row for row in manifest["files"] if row["path"] == name).update(identity)
+                return identity
+
+            name = "raw/v1/tools/linux/prepare_stock_initramfs.py"
+            identity = reseal(name, (packet / name).read_bytes() + b"\n# different historical source\n")
+            bad_name = "independent/fifo-negative.json"
+            bad = json.loads((packet / bad_name).read_bytes())
+            bad["source_sha256"] = identity["sha256"]
+            bad_identity = reseal(bad_name, json.dumps(bad).encode())
+            review_name = "independent/review.json"
+            review = json.loads((packet / review_name).read_bytes())
+            review["source_before_sha256"] = identity["sha256"]
+            review["receipts"]["fifo-negative.json"] = bad_identity
+            reseal(review_name, json.dumps(review).encode())
+            manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+            for flags in ([], ["-O"]):
+                result = subprocess.run([sys.executable, *flags, str(packet / "verify_saved_evidence.py")],
+                                        capture_output=True, timeout=20)
+                self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+                self.assertIn(b"historical original source", result.stderr)
+
     def test_numeric_lookalikes_rejected(self):
         for name, key, value in (
             ("raw/v2/qualification.json", "returncode", False),
