@@ -137,6 +137,9 @@ typedef enum SkrVirtioGpuBackingReject {
     SKR_GPU_BACKING_RESOURCE_LIMIT, SKR_GPU_BACKING_TOTAL_LIMIT,
     SKR_GPU_BACKING_SG_OOM, SKR_GPU_BACKING_SHADOW_OOM,
     SKR_GPU_BACKING_BACKEND, SKR_GPU_BACKING_FINISH, SKR_GPU_BACKING_QUARANTINE,
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+    SKR_GPU_BACKING_SG_LIMIT,
+#endif
     SKR_GPU_BACKING_REJECT_COUNT
 } SkrVirtioGpuBackingReject;
 
@@ -152,7 +155,14 @@ typedef struct SkrVirtioGpuBackingStats {
     SkrVirtioGpuBackingReject last_rejection;
     SkrVirtioGpuResult backend_error;
     unsigned quarantined, overflow;
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+    uint64_t sg_limit_bytes;
+#endif
 } SkrVirtioGpuBackingStats;
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+/* Keep the C call site unchanged but reject mixed v1/v2 objects at link time. */
+#define skr_virtio_gpu_backing_stats skr_virtio_gpu_backing_stats_v2
+#endif
 int skr_virtio_gpu_backing_stats(const SkrVirtioGpu *, SkrVirtioGpuBackingStats *);
 #endif
 

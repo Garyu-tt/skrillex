@@ -152,11 +152,18 @@ static void show_statistics(void *context, const ReplayStatistics *stats) {
     if (skr_virtio_gpu_backing_stats(host->gpu, &b)) {
         static const char *const reason[] = {
             "none", "invalid", "command-limit", "request-oom", "entry-limit", "resource-limit",
-            "total-limit", "sg-oom", "shadow-oom", "backend", "finish", "quarantine"
+            "total-limit", "sg-oom", "shadow-oom", "backend", "finish", "quarantine",
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+            "sg-limit",
+#endif
         };
         _Static_assert(sizeof(reason) / sizeof(*reason) == SKR_GPU_BACKING_REJECT_COUNT,
                        "GPU backing rejection names");
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+        fprintf(stderr, "gpu-backing-stats version=2 final=%u retired=%" PRIu64 " calls=%" PRIu64
+#else
         fprintf(stderr, "gpu-backing-stats version=1 final=%u retired=%" PRIu64 " calls=%" PRIu64
+#endif
                 " shadow-bytes=%" PRIu64 " sg-bytes=%" PRIu64 " total-bytes=%" PRIu64
                 " peak-shadow-bytes=%" PRIu64 " peak-sg-bytes=%" PRIu64 " peak-total-bytes=%" PRIu64
                 " peak-requested-bytes=%" PRIu64 " max-control-bytes=%" PRIu64
@@ -168,6 +175,9 @@ static void show_statistics(void *context, const ReplayStatistics *stats) {
                 b.attempts, b.completed, b.resets);
         for (unsigned i = 1; i < SKR_GPU_BACKING_REJECT_COUNT; ++i)
             fprintf(stderr, " reject-%s=%" PRIu64, reason[i], b.rejected[i]);
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+        fprintf(stderr, " sg-limit-bytes=%" PRIu64, b.sg_limit_bytes);
+#endif
         fprintf(stderr, " last-rejection=%s quarantined=%u backend-error=%u overflow=%u\n",
                 reason[b.last_rejection], b.quarantined, (unsigned)b.backend_error, b.overflow);
     }

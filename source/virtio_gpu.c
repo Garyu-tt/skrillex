@@ -48,6 +48,29 @@ typedef struct Request {
 #endif
 } Request;
 
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+#if SKR_VIRTIO_GPU_SG_LIMIT_BYTES <= 0 || SKR_VIRTIO_GPU_SG_LIMIT_BYTES > SIZE_MAX
+#error SKR_VIRTIO_GPU_SG_LIMIT_BYTES must be a positive size_t byte count
+#endif
+_Static_assert(SKR_VIRTIO_GPU_SG_LIMIT_BYTES >= sizeof(BackingEntry),
+               "SG limit must hold at least one backing entry");
+/* Serialized, non-reentrant endpoint. Charge the one pending array before
+ * allocation, then every live array including those pinned on failure.
+ * The owner records return quota automatically on free_backing(). */
+static int sg_fits(const SkrVirtioGpu *d, uint32_t pending) {
+    const GpuState *state = d->state;
+    size_t left = (size_t)(SKR_VIRTIO_GPU_SG_LIMIT_BYTES) / sizeof(BackingEntry);
+    if (pending > left) return 0;
+    left -= pending;
+    for (uint32_t i = 0; i < d->limits.resources; ++i) {
+        const uint32_t count = state->resources[i].entry_count;
+        if (count > left) return 0;
+        left -= count;
+    }
+    return 1;
+}
+#endif
+
 static uint64_t get(const uint8_t *p, unsigned n) {
     uint64_t value = 0;
     for (unsigned i = 0; i < n; ++i) value |= (uint64_t)p[i] << (8u * i);
@@ -104,6 +127,9 @@ int skr_virtio_gpu_backing_stats(const SkrVirtioGpu *d, SkrVirtioGpuBackingStats
     if (!d || !d->state || !out) return 0;
     const GpuState *state = d->state;
     *out = state->backing;
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+    out->sg_limit_bytes = SKR_VIRTIO_GPU_SG_LIMIT_BYTES;
+#endif
     out->quarantined = !!d->failed;
     out->backend_error = d->last_backend_error;
     return 1;
@@ -474,6 +500,12 @@ static uint32_t attach(SkrVirtioGpu *d, Request *r, Resource *res) {
     }
     if (r->read_size != 32u + (uint64_t)count * 16u) return ERR_PARAMETER;
     GpuState *state = d->state;
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+    if (!sg_fits(d, count)) {
+        BACKING_REJECT(r, SG_LIMIT);
+        return ERR_MEMORY;
+    }
+#endif
 #ifdef SKR_DIAGNOSTIC_GPU_BACKING
     const size_t sg_bytes = count * sizeof(BackingEntry);
     backing_request(state, sg_bytes, 0);
