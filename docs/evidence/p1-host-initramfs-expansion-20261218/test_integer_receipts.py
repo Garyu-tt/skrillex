@@ -77,6 +77,33 @@ class ExactIntegerReceipts(unittest.TestCase):
                 self.assertNotEqual(result.returncode, 0, result.stdout.decode())
                 self.assertIn(b"historical original source", result.stderr)
 
+    def test_resealed_plausible_command_timing_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            packet = repo / ROOT.relative_to(REPO)
+            shutil.copytree(ROOT, packet)
+            for pin in json.loads((ROOT / "raw/v2/source-pins.json").read_bytes()):
+                path = Path(pin["path"])
+                dest = repo / path
+                dest.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(REPO / path, dest)
+            name = "raw/v2/qualification.json"
+            path = packet / name
+            commands = json.loads(path.read_bytes())
+            next(row for row in commands if row["name"] == "stock-expand")["seconds"] = 3600
+            data = json.dumps(commands).encode()
+            path.write_bytes(data)
+            manifest_path = packet / "MANIFEST.json"
+            manifest = json.loads(manifest_path.read_bytes())
+            next(row for row in manifest["files"] if row["path"] == name).update(
+                bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+            manifest_path.write_text(json.dumps(manifest))
+            for flags in ([], ["-O"]):
+                result = subprocess.run([sys.executable, *flags, str(packet / "verify_saved_evidence.py")],
+                                        capture_output=True, timeout=20)
+                self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+                self.assertIn(b"historical artifact inventory", result.stderr)
+
     def test_numeric_lookalikes_rejected(self):
         for name, key, value in (
             ("raw/v2/qualification.json", "returncode", False),

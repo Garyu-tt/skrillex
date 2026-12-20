@@ -387,6 +387,17 @@ for name, entry in receipts.items():
             entry["sha256"] == digest(path),
             "independent review: receipt identity mismatch")
 
+# The semantic checks above explain contradictions; this fixed packet also
+# needs a trusted inventory commitment to detect otherwise plausible resealing.
+# Sorting permits harmless changes to manifest formatting and row order.
+inventory = sorted((row["path"], row["bytes"], row["sha256"])
+                   for row in manifest["files"])
+inventory_digest = hashlib.sha256(
+    json.dumps(inventory, separators=(",", ":")).encode("utf-8")).hexdigest()
+require(inventory_digest ==
+        "5eae3bc3239f18d41aadd9f0961ff3edd57f02d99f5e27e8312acfa70c2dd3a1",
+        "historical artifact inventory changed; new qualification required")
+
 print(json.dumps({"passed": True, "sealed_artifacts": len(manifest["files"]),
                   "current_controls": 8, "fifo_before_after": "verified",
                   "stock_output_bytes": outputs[1]["output_bytes"],
