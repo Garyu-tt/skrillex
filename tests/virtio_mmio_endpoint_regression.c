@@ -517,6 +517,42 @@ static void check_failed_device_config_irq(void) {
     }
 }
 
+/* A fatal queue error must fence subsequent configuration notifications until
+ * reset, even if the driver has already acknowledged the fault interrupt. */
+static void check_needs_reset_config_irq(void) {
+    for (unsigned ack_first = 0; ack_first < 2; ++ack_first) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        publish(&f, 0, RAM + 0x800);
+        publish(&f, 1, RAM + 0x900);
+        write_value(&f, RAM + avail(0) + 4, 2, 8); /* invalid head */
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+        assert(reg(&f, 0x060) == 2 && f.endpoint.completed[1] == 0);
+        if (ack_first) set(&f, 0x064, 2);
+        unsigned count = f.irq_count;
+        uint32_t generation = reg(&f, 0x0fc);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x0fc) == generation + 1);
+        assert(reg(&f, 0x060) == (ack_first ? 0u : 2u));
+        set(&f, 0x050, 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.endpoint.completed[0] == 0 && f.endpoint.completed[1] == 0);
+        assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
+        set(&f, 0x070, 0);
+        assert(reg(&f, 0x0fc) == 0 && reg(&f, 0x060) == 0);
+        assert(f.irq_count == count + (ack_first ? 0u : 1u));
+        assert(!memcmp(before, f.ram, sizeof before));
+        memset(f.ram, 0, sizeof f.ram);
+        negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+        publish(&f, 1, RAM + 0x900);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(f.endpoint.completed[1] == 1 && reg(&f, 0x060) == 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
@@ -531,6 +567,7 @@ int main(void) {
     check_irq_late_attach();
     check_irq_attach_after_detached_clear();
     check_failed_device_config_irq();
+    check_needs_reset_config_irq();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
