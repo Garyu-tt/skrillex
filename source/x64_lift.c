@@ -622,16 +622,15 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         decoded.length = position;
         return decoded;
     }
-    /* Observed startup uses these data movement forms. NP 0F 12 selects
-     * MOVHLPS for a register source, MOVLPS for memory; 66 0F 12 is MOVLPD. */
+    /* Memory half loads stay here. Register half moves are handled by
+     * decode_sse_move with the full legacy prefix scan. */
     if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x12 || opcode == 0x16 || opcode == 0x28 || opcode == 0x29) && !operand16) ||
          ((opcode == 0x6f || opcode == 0x7f || opcode == 0x12 || opcode == 0x16) && operand16)) &&
         (!(rex & 8u) || opcode == 0x28 || opcode == 0x29 || opcode == 0x7f)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) == 3u) {
-            if (opcode != 0x6f && opcode != 0x28 && opcode != 0x29 &&
-                !(opcode == 0x12 && !operand16)) return decoded;
+            if (opcode != 0x6f && opcode != 0x28 && opcode != 0x29) return decoded;
             decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
             decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
             /* MOVAPS 0F 29 reverses the register direction; REX.W is ignored. */
@@ -640,7 +639,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                 decoded.register_index = (unsigned)decoded.immediate;
                 decoded.immediate = source;
             }
-            decoded.opcode = opcode == 0x12 ? SKR_X64_SYSTEM_MOVHLPS_REGISTER : SKR_X64_SYSTEM_MOVDQA_REGISTER;
+            decoded.opcode = SKR_X64_SYSTEM_MOVDQA_REGISTER;
             decoded.length = position;
             return decoded;
         }
@@ -1319,14 +1318,20 @@ opcode:
     const unsigned xmm_extract = mandatory == 0x66 && operation == 0x7e;
     const unsigned half_store = (!mandatory || mandatory == 0x66) &&
                                 (operation == 0x13 || operation == 0x17);
-    if (!scalar_or_unaligned && !aligned && !integer_unaligned && !xmm_extract && !half_store)
+    /* NP 0F 12/16 with mod=3 transfer opposite halves between XMMs.
+     * REX.W and REX.X have no effect. Leave memory forms to the existing
+     * MOVLPS/MOVHPS decoder and keep mandatory-prefix aliases separate. */
+    const unsigned half_register = !mandatory && (operation == 0x12 || operation == 0x16);
+    if (!scalar_or_unaligned && !aligned && !integer_unaligned && !xmm_extract &&
+        !half_store && !half_register)
         return decoded;
     const unsigned store = operation == 0x11 || operation == 0x29 || operation == 0x7f ||
                            non_temporal || xmm_extract || half_store;
     if (position == bounded) goto incomplete;
     const unsigned modrm = code[position++];
+    if (half_register && (modrm >> 6) != 3u) return decoded;
     decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
-    decoded.width = half_store ? 8 : xmm_extract ? ((rex & 8u) ? 8 : 4) :
+    decoded.width = half_store || half_register ? 8 : xmm_extract ? ((rex & 8u) ? 8 : 4) :
                     !scalar_or_unaligned || !mandatory || mandatory == 0x66 ? 16 :
                     mandatory == 0xf2 ? 8 : 4;
     decoded.alignment = aligned ? 16 : 0;
@@ -1347,7 +1352,9 @@ opcode:
             decoded.register_index = (unsigned)decoded.immediate;
             decoded.immediate = source;
         }
-        decoded.opcode = SKR_X64_SYSTEM_SSE_MOVE_REGISTER;
+        decoded.opcode = !half_register ? SKR_X64_SYSTEM_SSE_MOVE_REGISTER :
+                         operation == 0x16 ? SKR_X64_SYSTEM_MOVLHPS_REGISTER :
+                                             SKR_X64_SYSTEM_MOVHLPS_REGISTER;
     } else {
         if (!decode_memory_address(code, bounded, &position, modrm, rex, pc, 0,
                                    &decoded.address)) goto incomplete;

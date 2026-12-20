@@ -1739,6 +1739,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVLPS_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVHLPS_REGISTER:
+        case SKR_X64_SYSTEM_MOVLHPS_REGISTER:
         case SKR_X64_SYSTEM_PSUBB_REGISTER:
         case SKR_X64_SYSTEM_PSLLDQ_REGISTER:
         case SKR_X64_SYSTEM_MOVDQA_REGISTER:
@@ -2365,11 +2366,12 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint8_t value[16];
             memcpy(value, cpu->fx.xmm[instruction->immediate], sizeof value);
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
-        } else if (opcode == SKR_X64_SYSTEM_MOVHLPS_REGISTER) {
-            /* Legacy high-to-low move preserves the destination high half.
-             * These eight-byte ranges do not overlap even for a self-copy. */
-            memcpy(cpu->fx.xmm[instruction->register_index],
-                   cpu->fx.xmm[instruction->immediate] + 8, 8);
+        } else if (opcode == SKR_X64_SYSTEM_MOVHLPS_REGISTER ||
+                   opcode == SKR_X64_SYSTEM_MOVLHPS_REGISTER) {
+            /* Opposite halves never overlap, including when src == dst. */
+            const unsigned dst = opcode == SKR_X64_SYSTEM_MOVLHPS_REGISTER ? 8u : 0u;
+            memcpy(cpu->fx.xmm[instruction->register_index] + dst,
+                   cpu->fx.xmm[instruction->immediate] + (8u - dst), 8);
         } else if (opcode == SKR_X64_SYSTEM_PMINUB_REGISTER) {
             uint8_t *destination = cpu->fx.xmm[instruction->register_index];
             const uint8_t *source = cpu->fx.xmm[instruction->immediate];
