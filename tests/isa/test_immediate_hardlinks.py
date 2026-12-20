@@ -17,7 +17,7 @@ class ImmediateHardlinkTests(unittest.TestCase):
     def test_aliased_outputs_fail_without_partial_evidence(self):
         real_run = subprocess.run
         for failing_tool in ("as", "objcopy"):
-            for case in (1, 28):
+            for case in (1, 28, 63):
                 with self.subTest(tool=failing_tool, case=case):
                     calls, paths = [], []
 
@@ -46,4 +46,4 @@ class ImmediateHardlinkTests(unittest.TestCase):
         # Fresh ordinary files remain valid after both early and late failures.
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(fixture())
-        self.assertEqual(len(output.getvalue().splitlines()), 28)
+        self.assertEqual(len(output.getvalue().splitlines()), 63)

@@ -127,6 +127,12 @@ def verify(forms):
             value = 0x2345 if bits == 16 else 0x12345678
             cases.append(("xed:3eca9bc104bb2460c15e4586", f"add ${value},%{reg}",
                           bits, prefix + "05", [value]))
+            # Negative boundary values must select the accumulator-wide
+            # immediate, rather than the short sign-extended imm8 form.
+            # For a 64-bit destination the wire payload is still 32 bits.
+            for negative in (-129, -(1 << (min(bits, 32) - 1))):
+                cases.append(("xed:3eca9bc104bb2460c15e4586", f"add ${negative},%{reg}",
+                              bits, prefix + "05", [negative]))
             if bits == 64:
                 value = 0x123456789abcdef0
             cases.append(("xed:ebf56a9239ada55dd87525e9", f"mov ${value},%{reg}",

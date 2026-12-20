@@ -59,7 +59,7 @@ class ImmediateOracleTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_late_byte_mismatch_withholds_all_evidence(self):
         real_run = subprocess.run
-        for case in (2, 14, 28, 49):
+        for case in (2, 14, 28, 49, 63):
             with self.subTest(case=case):
                 calls = []
 
@@ -137,7 +137,7 @@ class ImmediateOracleTests(unittest.TestCase):
     def test_valid_catalog_and_noninteger_slots(self):
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(fixture())
-        self.assertEqual(len(output.getvalue().splitlines()), 49)
+        self.assertEqual(len(output.getvalue().splitlines()), 63)
         for slot, invalid in ((0, False), (1, True), (0, 0.0), (1, 1.0)):
             with self.subTest(slot=slot, invalid=invalid):
                 forms = fixture()
@@ -158,7 +158,7 @@ class ImmediateOracleTests(unittest.TestCase):
                 self.assertEqual(output.getvalue(), "")
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(fixture())
-        self.assertEqual(len(output.getvalue().splitlines()), 49)
+        self.assertEqual(len(output.getvalue().splitlines()), 63)
 
     def test_tool_timeout_aborts_and_cleans_outputs(self):
         for failing_tool in ("as", "objcopy"):
@@ -235,7 +235,7 @@ class ImmediateOracleTests(unittest.TestCase):
                 pattern["literal_bytes"].insert(0, "0X0F")
         with contextlib.redirect_stdout(io.StringIO()) as output:
             verify(forms)
-        self.assertEqual(len(output.getvalue().splitlines()), 49)
+        self.assertEqual(len(output.getvalue().splitlines()), 63)
 
     @unittest.skipUnless(shutil.which("as") and shutil.which("objcopy"), "GNU binutils unavailable")
     def test_raw_comparison_reads_only_expected_length_plus_one(self):
