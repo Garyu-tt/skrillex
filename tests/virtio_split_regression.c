@@ -1538,7 +1538,7 @@ static void check_irq_policy_changes_after_retry(void) {
 }
 
 /* Test both sides of each host ring boundary, with distinct guest addresses. */
-static void check_payload_adjacent_to_ring_metadata(void) {
+static void check_payload_adjacent_to_ring_metadata(uint16_t completed) {
     const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
     const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
     for (unsigned ring = 0; ring < 3; ++ring) {
@@ -1561,31 +1561,42 @@ static void check_payload_adjacent_to_ring_metadata(void) {
                 uint64_t *addresses[] = {&layout.descriptors, &layout.available, &layout.used};
                 *addresses[ring] = ALIAS_ADDRESS;
                 assert(skr_virtio_split_init(&f.queue, &f.machine, layout) == SKR_VIRTIO_SPLIT_OK);
-                put(rings[0], 8, SPLIT_ADDRESS + !after);
-                put(rings[0] + 8, 4, 1);
-                put(rings[0] + 12, 2, write ? WRITE : 0);
-                put(rings[1] + 2, 2, 1);
+                unsigned slot = completed % SIZE;
+                unsigned head = slot;
+                uint8_t *desc = rings[0] + head * 16;
+                f.queue.completed = completed;
+                put(rings[2] + 2, 2, completed);
+                put(rings[1] + 4 + slot * 2, 2, head);
+                put(desc, 8, SPLIT_ADDRESS + !after);
+                put(desc + 8, 4, 1);
+                put(desc + 12, 2, write ? WRITE : 0);
+                put(rings[1] + 2, 2, (uint16_t)(completed + 1));
                 HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, write};
                 int irq = 1;
+                uint8_t used_before[sizeof f.used];
+                memcpy(used_before, rings[2], sizeof used_before);
                 memcpy(before, backing, sizeof before);
                 assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
                        SKR_VIRTIO_SPLIT_MALFORMED);
-                assert(!state.calls && !irq && !f.queue.completed && !f.mmio_calls);
+                assert(!state.calls && !irq && f.queue.completed == completed && !f.mmio_calls);
                 assert(!memcmp(before, backing, sizeof before));
-                put(rings[0], 8, SPLIT_ADDRESS + after);
+                assert(!memcmp(used_before, rings[2], sizeof used_before));
+                put(desc, 8, SPLIT_ADDRESS + after);
                 memcpy(before, backing, sizeof before);
                 assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
                        SKR_VIRTIO_SPLIT_OK);
-                assert(state.calls == 1 && irq && f.queue.completed == 1);
+                assert(state.calls == 1 && irq && f.queue.completed == (uint16_t)(completed + 1));
                 if (write) before[after ? sizes[ring] + 1 : 0] = 0x41;
                 if (ring == 2) {
-                    put(before + 3, 2, 1);
-                    put(before + 5, 4, 0);
-                    put(before + 9, 4, write);
+                    put(before + 3, 2, (uint16_t)(completed + 1));
+                    put(before + 5 + slot * 8, 4, head);
+                    put(before + 9 + slot * 8, 4, write);
                 }
                 assert(!memcmp(before, backing, sizeof before));
-                assert(get(rings[2] + 2, 2) == 1);
-                assert(get(rings[2] + 4, 4) == 0 && get(rings[2] + 8, 4) == write);
+                put(used_before + 2, 2, (uint16_t)(completed + 1));
+                put(used_before + 4 + slot * 8, 4, head);
+                put(used_before + 8 + slot * 8, 4, write);
+                assert(!memcmp(used_before, rings[2], sizeof used_before));
                 assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
                        SKR_VIRTIO_SPLIT_EMPTY);
                 assert(state.calls == 1 && !irq && !f.mmio_calls);
@@ -1705,7 +1716,8 @@ static void check_adjacent_mapping_scatter_gather(void) {
 int main(void) {
     check_adjacent_mapping_scatter_gather();
     check_contiguous_payload_region_fence();
-    check_payload_adjacent_to_ring_metadata();
+    check_payload_adjacent_to_ring_metadata(0);
+    check_payload_adjacent_to_ring_metadata(UINT16_MAX);
     check_irq_policy_changes_after_retry();
     check_invalid_available_head_at_wrap();
     check_reserved_descriptor_flags();
