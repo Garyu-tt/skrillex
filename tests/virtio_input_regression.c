@@ -536,7 +536,8 @@ static void independent_queue_progress(void) {
 }
 /* Complement RX-first recovery: a blocked event queue must not prevent
  * status feedback from recovering and acknowledging its own completion. */
-static void independent_feedback_first_recovery_policy(unsigned policy, unsigned defer_ack) {
+static void independent_feedback_first_recovery_policy(unsigned blocked_policy,
+                                                       unsigned policy, unsigned defer_ack) {
     const unsigned rx_irq = !(policy & 1u), tx_irq = !(policy & 2u);
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 31, 1}, {0, 0, 0}};
@@ -547,8 +548,8 @@ static void independent_feedback_first_recovery_policy(unsigned policy, unsigned
     f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
     assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
     uint8_t before[sizeof f.ram];
-    write_value(&f, RAM_BASE + RX_AVAIL, 2, !rx_irq);
-    write_value(&f, RAM_BASE + TX_AVAIL, 2, !tx_irq);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, blocked_policy & 1u);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, (blocked_policy >> 1) & 1u);
     memcpy(before, f.ram, sizeof before);
     const unsigned irq_before = f.irq_count;
     for (unsigned i = 0; i < 3; ++i) {
@@ -559,6 +560,11 @@ static void independent_feedback_first_recovery_policy(unsigned policy, unsigned
         assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before);
         assert(!memcmp(before, f.ram, sizeof before));
     }
+    /* A retry is not a completion: sample the current driver flags when
+     * each queue actually publishes its used entry. */
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, !rx_irq);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, !tx_irq);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before);
     f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
     assert(used(&f, 0) == 0 && used(&f, 1) == 1);
@@ -570,6 +576,7 @@ static void independent_feedback_first_recovery_policy(unsigned policy, unsigned
     assert(!memcmp(f.ram + DATA1, wire, sizeof wire));
     assert(f.ram[DATA0] == 0xa5 && f.ram[DATA2] == 0xa5);
     assert(reg(&f, 0x060) == tx_irq && f.irq_count == irq_before + tx_irq);
+    if (tx_irq) assert(f.irq[irq_before] == 1);
     if (!defer_ack) {
         set(&f, 0x064, 1);
         assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before + 2 * tx_irq);
@@ -600,9 +607,10 @@ static void independent_feedback_first_recovery_policy(unsigned policy, unsigned
     assert(f.irq_count == irq_before + expected_edges + active && !memcmp(before, f.ram, sizeof before));
 }
 static void independent_feedback_first_recovery(void) {
-    for (unsigned policy = 0; policy < 4; ++policy)
-        for (unsigned defer_ack = 0; defer_ack < 2; ++defer_ack)
-            independent_feedback_first_recovery_policy(policy, defer_ack);
+    for (unsigned blocked = 0; blocked < 4; ++blocked)
+        for (unsigned policy = 0; policy < 4; ++policy)
+            for (unsigned defer_ack = 0; defer_ack < 2; ++defer_ack)
+                independent_feedback_first_recovery_policy(blocked, policy, defer_ack);
 }
 
 /* Reset must discard an unfinished report and blocked feedback; reusing the
