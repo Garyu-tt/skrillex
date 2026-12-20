@@ -408,3 +408,47 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(len(directories), 1)
                 self.assertFalse(next(iter(directories)).exists())
                 self.assertEqual(target.read_bytes(), original)
+
+    def test_nonregular_output_stops_before_consumption(self):
+        import os
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        real_open = Path.open
+        kinds = ("directory", "fifo") if hasattr(os, "mkfifo") else ("directory",)
+        for kind in kinds:
+            for fail_at in (1, 2, 3, 4):
+                with self.subTest(kind=kind, fail_at=fail_at):
+                    commands, directories = [], set()
+                    bad = None
+
+                    def run(args, **kwargs):
+                        nonlocal bad
+                        commands.append(args[0])
+                        output = Path(args[-2] if args[0] == "as" else args[-1])
+                        directories.add(output.parent)
+                        if len(commands) == fail_at:
+                            bad = output
+                            if kind == "directory":
+                                output.mkdir()
+                            else:
+                                os.mkfifo(output)
+                            return subprocess.CompletedProcess(args, 0)
+                        if len(commands) > fail_at:
+                            raise AssertionError("must not consume nonregular output")
+                        return real_run(args, **kwargs)
+
+                    def guarded_open(path, *args, **kwargs):
+                        if path == bad:
+                            raise AssertionError("must not open nonregular output")
+                        return real_open(path, *args, **kwargs)
+
+                    tool = "as" if fail_at % 2 else "objcopy"
+                    with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                        with patch.object(Path, "open", guarded_open):
+                            with self.assertRaisesRegex(ValueError, f"{tool} produced no fresh output"):
+                                verify(forms())
+                    self.assertEqual(commands, ["as", "objcopy", "as", "objcopy"][:fail_at])
+                    self.assertEqual(len(directories), 1)
+                    self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
