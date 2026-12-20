@@ -505,14 +505,34 @@ static void independent_queue_progress(void) {
     assert(used(&f, 0) == 1 && used(&f, 1) == 1);
     expect_event(f.ram + DATA0, 1, 30, 1);
     assert(f.input.pending_count == 1 && f.feedback_calls == 2 && f.feedback_accepted == 1);
+    /* With neither queue able to complete, polling must not publish a
+     * used element, modify guest memory or spuriously change IRQ level. */
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    const unsigned irq_before = f.irq_count;
+    for (unsigned attempt = 0; attempt < 3; ++attempt) {
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(used(&f, 0) == 1 && used(&f, 1) == 1);
+        assert(f.input.pending_count == 1 && f.input.events_delivered == 1);
+        assert(f.feedback_calls == 3 + attempt && f.feedback_accepted == 1);
+        assert(f.irq_count == irq_before);
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
     descriptor(&f, 0, 1, RAM_BASE + DATA2, 8, 2, 0);
     offer(&f, 0, 2, 1);
-    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
-    assert(skr_virtio_mmio_poll(&f.transport) == 2);
-    assert(used(&f, 0) == 2 && used(&f, 1) == 2);
+    /* RX completes the report while TX is still blocked. */
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(used(&f, 0) == 2 && used(&f, 1) == 1);
     expect_event(f.ram + DATA2, 0, 0, 0);
-    assert(f.input.pending_count == 0 && f.feedback_calls == 3 && f.feedback_accepted == 2);
+    assert(f.input.pending_count == 0 && f.input.events_delivered == 2);
+    assert(f.feedback_calls == 6 && f.feedback_accepted == 1);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(used(&f, 0) == 2 && used(&f, 1) == 2);
+    assert(f.feedback_calls == 7 && f.feedback_accepted == 2);
+    assert(f.input.status_events == 2 && f.input.events_delivered == 2);
+    assert(!memcmp(f.ram + DATA1, wire, sizeof wire));
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(f.feedback_calls == 7 && f.irq_count == irq_before);
 }
 /* Reset must discard an unfinished report and blocked feedback; reusing the
  * transport with freshly initialized rings must not replay either old event. */
