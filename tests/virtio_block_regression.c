@@ -430,7 +430,50 @@ static void check_write_through_completion(void) {
     }
 }
 
+static int explicit_flush(void *context) {
+    WriteIo *io = context;
+    assert(io->writes == 0 && ++io->flushes == 1);
+    return io->flush_ok;
+}
+
+static void check_explicit_flush(void) {
+    for (unsigned i = 0; i < 5; ++i) {
+        Fixture f;
+        setup(&f);
+        WriteIo io = {.image = f.image, .flush_ok = i != 1};
+        SkrVirtioBlockIo backend = {.context = &io, .read = write_test_read};
+        if (i != 4) {
+            backend.write = write_test_write;
+            backend.flush = explicit_flush;
+        }
+        assert(skr_virtio_block_init_io(&f.block, backend, sizeof f.image));
+        header(&f, 4, i == 2 ? 1 : 0);
+        descriptor(&f, 2, DATA_B + 19, 1, WRITE, 0);
+        uint8_t image[sizeof f.image], data[sizeof f.data_b], used[sizeof f.used];
+        memcpy(image, f.image, sizeof image);
+        memcpy(data, f.data_b, sizeof data);
+        memcpy(used, f.used, sizeof used);
+        data[19] = i == 0 ? 0 : i < 3 ? 1 : 2;
+        put(used + 2, 2, 1);
+        put(used + 8, 4, 1);
+        int irq = 0;
+        SkrVirtioSplitStatus result = skr_virtio_split_service(
+            &f.queue, i == 3 ? skr_virtio_block_request :
+            skr_virtio_block_request_writeback, &f.block, &irq);
+        assert(result == SKR_VIRTIO_SPLIT_OK && irq == 1);
+        assert(io.flushes == (i < 2) && io.writes == 0 && io.reads == 0);
+        assert(f.queue.completed == 1 && !memcmp(used, f.used, sizeof used));
+        assert(!memcmp(image, f.image, sizeof image));
+        assert(!memcmp(data, f.data_b, sizeof data));
+        assert(skr_virtio_split_service(&f.queue,
+            i == 3 ? skr_virtio_block_request :
+            skr_virtio_block_request_writeback, &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(irq == 0 && io.flushes == (i < 2) && io.writes == 0 && io.reads == 0);
+    }
+}
+
 int main(void) {
+    check_explicit_flush();
     check_write_through_completion();
     check_short_backend_read();
     check_multisector_capacity_boundary();
