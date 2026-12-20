@@ -142,6 +142,17 @@ def pack(source, output, *, level=6, expected=None):
                             or identity(named_output) != identity(output_info)
                             or output_info.st_size != length):
                         raise ValueError("packed output path changed during packing")
+                    # Output sealing/hashing may take a substantial time.
+                    # Revalidate both the pinned original and its pathname
+                    # before releasing the source descriptor.
+                    if identity(os.fstat(fd)) != identity(before):
+                        raise ValueError("original changed while sealing packed output")
+                    try:
+                        named = source.stat(follow_symlinks=False)
+                    except OSError as exc:
+                        raise ValueError("original source path changed during sealing") from exc
+                    if not stat.S_ISREG(named.st_mode) or identity(named) != identity(before):
+                        raise ValueError("original source path changed during sealing")
             finally:
                 lib.ZSTD_freeCCtx(context)
     finally:

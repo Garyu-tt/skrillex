@@ -56,6 +56,31 @@ class SourceIdentityTests(unittest.TestCase):
             self.assertFalse(Path(str(output) + ".json").exists())
             self.assertEqual(output.read_bytes(), b"wrong archive")
 
+    def test_late_source_mutation_refuses_receipt(self):
+        for replace_parent in (False, True):
+            with self.subTest(replace_parent=replace_parent), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                parent = base / "original"
+                parent.mkdir()
+                source = parent / "disk.img"
+                data = b"A" * 65536
+                source.write_bytes(data)
+                output = base / "packed"
+                fsync = os.fsync
+
+                def mutate_source(fd):
+                    fsync(fd)
+                    if replace_parent:
+                        parent.rename(base / "preserved")
+                        parent.mkdir()
+                    source.write_bytes(b"B" * len(data))
+
+                with mock.patch.object(TOOL.os, "fsync", side_effect=mutate_source):
+                    with self.assertRaisesRegex(ValueError, "original.*changed"):
+                        TOOL.pack(source, output, expected=hashlib.sha256(data).hexdigest())
+                self.assertFalse(Path(str(output) + ".json").exists())
+                self.assertEqual(source.read_bytes(), b"B" * len(data))
+
     def test_unchanged_source_completes(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
