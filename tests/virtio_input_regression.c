@@ -660,7 +660,12 @@ static void split_report_irq_policy(void) {
                 if (first) assert(f.irq[base] == 1);
                 set(&f, 0x064, 2);
                 assert(reg(&f, 0x060) == first && f.irq_count == base + first);
-                if (!defer_ack) set(&f, 0x064, 1);
+                if (!defer_ack) {
+                    set(&f, 0x064, ack_mask);
+                    assert(reg(&f, 0x060) == 0 && f.irq_count == base + first * 2);
+                    set(&f, 0x064, ack_mask);
+                    assert(reg(&f, 0x060) == 0 && f.irq_count == base + first * 2);
+                }
                 const unsigned pending = first && defer_ack;
                 const unsigned edges = first * (defer_ack ? 1u : 2u);
                 write_value(&f, RAM_BASE + RX_AVAIL, 2, !second);
@@ -670,6 +675,10 @@ static void split_report_irq_policy(void) {
                 assert(reg(&f, 0x060) == pending && f.irq_count == base + edges);
                 assert(!memcmp(before, f.ram, sizeof before));
                 set(&f, 0x064, 2);
+                assert(reg(&f, 0x060) == pending && f.irq_count == base + edges);
+                assert(!memcmp(before, f.ram, sizeof before));
+                /* Zero ACK must not consume an interrupt while a report waits. */
+                set(&f, 0x064, 0);
                 assert(reg(&f, 0x060) == pending && f.irq_count == base + edges);
                 assert(!memcmp(before, f.ram, sizeof before));
                 assert(used(&f, 0) == 1 && f.input.pending_count == 1);
