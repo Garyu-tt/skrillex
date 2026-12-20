@@ -702,7 +702,83 @@ static void check_large_backend_offsets(void) {
     }
 }
 
+typedef struct LargeWrite {
+    uint64_t expected_offset;
+    unsigned reads, writes, flushes;
+    uint8_t expected[SECTOR];
+} LargeWrite;
+
+static size_t large_write_read(void *context, uint64_t offset, uint8_t *bytes,
+                               size_t size) {
+    LargeWrite *io = context;
+    (void)offset; (void)bytes; (void)size;
+    ++io->reads;
+    return 0;
+}
+
+static size_t large_write(void *context, uint64_t offset, const uint8_t *bytes,
+                          size_t size) {
+    LargeWrite *io = context;
+    assert(offset == io->expected_offset && size == SECTOR);
+    assert(++io->writes == 1 && io->flushes == 0);
+    assert(!memcmp(bytes, io->expected, size));
+    return size;
+}
+
+static int large_write_flush(void *context) {
+    LargeWrite *io = context;
+    assert(io->writes == 1 && ++io->flushes == 1);
+    return 1;
+}
+
+static void check_large_backend_writes(void) {
+    const uint64_t size = UINT64_MAX - (SECTOR - 1);
+    const uint64_t capacity = size / SECTOR;
+    const uint64_t sectors[] = {UINT64_C(1) << 32, capacity - 1,
+                                capacity, UINT64_MAX};
+    for (unsigned writeback = 0; writeback < 2; ++writeback) {
+        for (size_t i = 0; i < sizeof sectors / sizeof sectors[0]; ++i) {
+            Fixture f;
+            setup(&f);
+            int valid = i < 2;
+            LargeWrite io = {.expected_offset = valid ? sectors[i] * SECTOR : 0};
+            for (size_t j = 0; j < SECTOR; ++j)
+                f.write_source[j] = (uint8_t)(j * 29u + 7u);
+            memcpy(io.expected, f.write_source, SECTOR);
+            SkrVirtioBlockIo backend = {.context = &io, .read = large_write_read,
+                                        .write = large_write, .flush = large_write_flush};
+            assert(skr_virtio_block_init_io(&f.block, backend, size));
+            assert(skr_virtio_block_capacity(&f.block) == capacity);
+            header(&f, 1, sectors[i]);
+            descriptor(&f, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+            descriptor(&f, 3, DATA_B + 19, 1, WRITE, 0);
+            uint8_t data[sizeof f.data_b], used[sizeof f.used];
+            memcpy(data, f.data_b, sizeof data);
+            memcpy(used, f.used, sizeof used);
+            data[19] = valid ? 0 : 1;
+            put(used + 2, 2, 1);
+            put(used + 8, 4, 1);
+            int irq = 0;
+            SkrVirtioSplitStatus result = skr_virtio_split_service(
+                &f.queue, writeback ? skr_virtio_block_request_writeback :
+                skr_virtio_block_request, &f.block, &irq);
+            assert(result == SKR_VIRTIO_SPLIT_OK && irq == 1);
+            assert(io.reads == 0 && io.writes == (unsigned)valid &&
+                   io.flushes == (unsigned)(valid && !writeback));
+            assert(f.queue.completed == 1 && !memcmp(used, f.used, sizeof used));
+            assert(!memcmp(data, f.data_b, sizeof data));
+            assert(!memcmp(io.expected, f.write_source, SECTOR));
+            assert(skr_virtio_split_service(&f.queue,
+                writeback ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+                &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+            assert(irq == 0 && io.reads == 0 && io.writes == (unsigned)valid &&
+                   io.flushes == (unsigned)(valid && !writeback));
+        }
+    }
+}
+
 int main(void) {
+    check_large_backend_writes();
     check_large_backend_offsets();
     check_callback_readonly_replacement();
     check_backend_replacement_modes();
