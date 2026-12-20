@@ -1537,7 +1537,68 @@ static void check_irq_policy_changes_after_retry(void) {
     }
 }
 
+/* A handler error must not publish a used element at rollover or
+ * consume a later offered request. The handler below does not write on error. */
+static void check_device_error_at_wrap_preserves_later_request(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f;
+        setup(&f);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_DEVICE_FAILED, 0};
+        int irq = 1;
+        f.queue.completed = UINT16_MAX;
+        put(f.used + 2, 2, UINT16_MAX);
+        put(f.available + 2, 2, UINT16_MAX);
+        put(f.available, 2, suppress);
+        memcpy(f.input, "abc", 3);
+        descriptor(&f, 3, INPUT_ADDRESS, 3, NEXT, 0);
+        descriptor(&f, 0, OUTPUT_ADDRESS, 1, WRITE | NEXT, 1);
+        descriptor(&f, 1, OUTPUT_ADDRESS + 1, 2, WRITE, 0);
+        descriptor(&f, 2, INPUT_ADDRESS, 0, 0, 0);
+        offer(&f, 3);
+        offer(&f, 2);
+        uint8_t used[sizeof f.used], output[sizeof f.output];
+        memcpy(used, f.used, sizeof used);
+        memcpy(output, f.output, sizeof output);
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+        assert(!irq && state.calls == 1 && f.queue.completed == UINT16_MAX);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+        state.reported = UINT32_MAX;
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+        assert(!irq && state.calls == 2 && f.queue.completed == UINT16_MAX);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        state.reported = 0;
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(irq == !suppress && state.calls == 3 && f.queue.completed == 0);
+        put(used + 2, 2, 0);
+        put(used + 4 + 3 * 8, 4, 3);
+        put(used + 8 + 3 * 8, 4, 3);
+        memcpy(output, "abc", 3);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        unsigned calls = 0;
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(irq == !suppress && calls == 1 && f.queue.completed == 1);
+        put(used + 2, 2, 1);
+        put(used + 4, 4, 2);
+        put(used + 8, 4, 0);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(!irq && calls == 1 && state.calls == 3 && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_device_error_at_wrap_preserves_later_request();
     check_irq_policy_changes_after_retry();
     check_invalid_available_head_at_wrap();
     check_reserved_descriptor_flags();
