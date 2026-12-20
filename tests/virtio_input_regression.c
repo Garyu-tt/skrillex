@@ -1300,8 +1300,13 @@ static void reset_partial_tx_retry_at_rollover(void) {
     assert(used(&f, 1) == 0 && f.feedback_calls == 2 && f.feedback_accepted == 1);
     assert(f.feedback.value == 1 && f.input.status_events == 1);
     assert(reg(&f, 0x060) == 1);
+    const SkrVirtioInputEvent stale_report[] = {{1, 30, 1}, {0, 0, 0}};
+    const SkrVirtioInputEvent fresh_report[] = {{1, 31, -2}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, stale_report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(f.input.pending_count == 2);
     set(&f, 0x070, 0);
     assert(!reg(&f, 0x060) && f.input.reset_generation == 1);
+    assert(!f.input.pending_count);
     f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
     memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
@@ -1317,6 +1322,19 @@ static void reset_partial_tx_retry_at_rollover(void) {
     assert(!memcmp(f.ram + DATA1, second, sizeof second));
     assert(!memcmp(f.ram + DATA2, fresh, sizeof fresh));
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 3);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    descriptor(&f, 0, 1, RAM_BASE + DATA1, 8, 2, 0);
+    offer(&f, 0, 1, 0);
+    offer(&f, 0, 2, 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && !used(&f, 0));
+    assert(!memcmp(f.ram + DATA0, first, sizeof first));
+    assert(!memcmp(f.ram + DATA1, second, sizeof second));
+    assert(skr_virtio_input_enqueue_report(&f.input, fresh_report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(skr_virtio_mmio_poll(&f.transport) == 2 && used(&f, 0) == 2);
+    expect_event(f.ram + DATA0, 1, 31, -2);
+    expect_event(f.ram + DATA1, 0, 0, 0);
+    assert(!f.input.pending_count && f.feedback_calls == 3);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
 /* A valid RX prefix at index wrap is committed before a short buffer faults. */
