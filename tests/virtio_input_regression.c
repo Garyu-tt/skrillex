@@ -591,8 +591,20 @@ static void reset_after_feedback_fault(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
     assert(used(&f, 0) == 0 && used(&f, 1) == 0 && f.feedback_calls == 1);
     assert(f.ram[DATA0] == 0xa5 && f.input.pending_count == 2);
+    /* Reset of a fatal status-queue fault must deassert the config IRQ
+     * exactly once without modifying driver-owned descriptors or payload. */
+    const unsigned before_reset = f.irq_count;
+    assert(before_reset > 0 && f.irq[before_reset - 1] == 1);
+    uint8_t before_reset_ram[sizeof f.ram];
+    memcpy(before_reset_ram, f.ram, sizeof f.ram);
     set(&f, 0x070, 0);
-    assert(!reg(&f, 0x070) && !reg(&f, 0x060) && f.irq[f.irq_count-1] == 0);
+    assert(!reg(&f, 0x070) && !reg(&f, 0x060));
+    assert(f.irq_count == before_reset + 1 && f.irq[before_reset] == 0);
+    assert(!memcmp(before_reset_ram, f.ram, sizeof f.ram));
+    set(&f, 0x064, 2);
+    set(&f, 0x064, 1);
+    assert(!reg(&f, 0x060) && f.irq_count == before_reset + 1);
+    assert(!memcmp(before_reset_ram, f.ram, sizeof f.ram));
     assert(f.input.reset_generation == 1 && f.input.pending_count == 0);
     memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
     start(&f);
