@@ -1247,7 +1247,49 @@ static void reset_partial_max_report_at_rollover(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+
+/* A reset after a completed TX prefix at wrap discards the retried suffix. */
+static void reset_partial_tx_retry_at_rollover(void) {
+    Fixture f; init(&f); start(&f);
+    f.input.io.status = retry_second;
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+    f.transport.queues[1].queue.completed = UINT16_MAX;
+    write_value(&f, RAM_BASE + TX_USED + 2, 2, UINT16_MAX);
+    write_value(&f, RAM_BASE + TX_AVAIL + 2, 2, UINT16_MAX);
+    const uint8_t first[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    const uint8_t second[] = {0x11, 0, 2, 0, 2, 0, 0, 0};
+    const uint8_t fresh[] = {0x11, 0, 3, 0, 3, 0, 0, 0};
+    memcpy(f.ram + DATA0, first, sizeof first);
+    memcpy(f.ram + DATA1, second, sizeof second);
+    descriptor(&f, 1, 0, RAM_BASE + DATA0, 8, 0, 0);
+    descriptor(&f, 1, 1, RAM_BASE + DATA1, 8, 0, 0);
+    offer(&f, 1, 0, 0);
+    offer(&f, 1, 1, 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(used(&f, 1) == 0 && f.feedback_calls == 2 && f.feedback_accepted == 1);
+    assert(f.feedback.value == 1 && f.input.status_events == 1);
+    assert(reg(&f, 0x060) == 1);
+    set(&f, 0x070, 0);
+    assert(!reg(&f, 0x060) && f.input.reset_generation == 1);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+    memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
+    start(&f);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+    memcpy(f.ram + DATA2, fresh, sizeof fresh);
+    descriptor(&f, 1, 0, RAM_BASE + DATA2, 8, 0, 0);
+    offer(&f, 1, 1, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(used(&f, 1) == 1 && f.feedback_calls == 3 && f.feedback_accepted == 2);
+    assert(f.feedback.code == 3 && f.feedback.value == 3 && f.input.status_events == 2);
+    assert(!memcmp(f.ram + DATA0, first, sizeof first));
+    assert(!memcmp(f.ram + DATA1, second, sizeof second));
+    assert(!memcmp(f.ram + DATA2, fresh, sizeof fresh));
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 3);
+}
+
 int main(void) {
+    reset_partial_tx_retry_at_rollover();
     reset_partial_max_report_at_rollover();
     max_report_at_nonzero_fifo_head();
     full_fifo_and_rx_ring_wrap();
