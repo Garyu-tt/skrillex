@@ -45,6 +45,8 @@ def grub_config(root, iso_id=None):
 
 
 def require_x64_bzimage(kernel):
+    if not kernel.is_file():
+        raise ValueError(f"{kernel} must be a regular file")
     with kernel.open("rb") as stream:
         header = stream.read(0x238)
     if (len(header) != 0x238 or header[0x1fe:0x200] != b"\x55\xaa"
