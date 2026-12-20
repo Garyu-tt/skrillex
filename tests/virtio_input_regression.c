@@ -591,8 +591,19 @@ static void reset_after_feedback_fault(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
     assert(used(&f, 0) == 0 && used(&f, 1) == 0 && f.feedback_calls == 1);
     assert(f.ram[DATA0] == 0xa5 && f.input.pending_count == 2);
+    const unsigned fault_irq = f.irq_count;
+    assert(fault_irq > 0 && f.irq[fault_irq - 1] == 1);
+    uint8_t fault_ram[sizeof f.ram];
+    memcpy(fault_ram, f.ram, sizeof f.ram);
+    set(&f, 0x064, 1); /* Unrelated used-ring ACK cannot clear the fault. */
+    assert(reg(&f, 0x060) == 2 && f.irq_count == fault_irq);
+    assert(!memcmp(fault_ram, f.ram, sizeof f.ram));
     set(&f, 0x070, 0);
-    assert(!reg(&f, 0x070) && !reg(&f, 0x060) && f.irq[f.irq_count-1] == 0);
+    assert(!reg(&f, 0x070) && !reg(&f, 0x060));
+    assert(f.irq_count == fault_irq + 1 && f.irq[fault_irq] == 0);
+    assert(!memcmp(fault_ram, f.ram, sizeof f.ram));
+    set(&f, 0x064, 2);
+    assert(f.irq_count == fault_irq + 1 && !reg(&f, 0x060));
     assert(f.input.reset_generation == 1 && f.input.pending_count == 0);
     memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
     start(&f);
@@ -604,6 +615,13 @@ static void reset_after_feedback_fault(void) {
     descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
     offer(&f, 1, 1, 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    assert(reg(&f, 0x060) == 1 && f.irq_count == fault_irq + 2 &&
+           f.irq[fault_irq + 1] == 1);
+    set(&f, 0x064, 2); /* Stale config ACK cannot clear the fresh used IRQ. */
+    assert(reg(&f, 0x060) == 1 && f.irq_count == fault_irq + 2);
+    set(&f, 0x064, 1);
+    assert(!reg(&f, 0x060) && f.irq_count == fault_irq + 3 &&
+           f.irq[fault_irq + 2] == 0);
     expect_event(f.ram + DATA0, 1, 31, 1);
     assert(f.feedback_calls == 2 && f.feedback_accepted == 1 && f.feedback.code == 3);
     offer(&f, 0, 2, 0);
