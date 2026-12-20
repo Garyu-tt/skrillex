@@ -531,7 +531,17 @@ static void reset_and_reconfigure(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
     assert(f.input.pending_count == 1 && f.feedback_calls == 1 && f.feedback_accepted == 0);
     assert(reg(&f, 0x060) == 1);
+    const unsigned before_reset = f.irq_count;
+    assert(before_reset > 0 && f.irq[before_reset - 1] == 1);
+    uint8_t before_reset_ram[sizeof f.ram];
+    memcpy(before_reset_ram, f.ram, sizeof f.ram);
     set(&f, 0x070, 0);
+    assert(f.irq_count == before_reset + 1 && f.irq[before_reset] == 0);
+    assert(!memcmp(before_reset_ram, f.ram, sizeof f.ram));
+    set(&f, 0x064, 1);
+    set(&f, 0x064, 1);
+    assert(f.irq_count == before_reset + 1);
+    assert(!memcmp(before_reset_ram, f.ram, sizeof f.ram));
     f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
     assert(f.input.reset_generation == 1 && !f.input.pending_count && !reg(&f, 0x060));
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
