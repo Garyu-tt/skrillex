@@ -733,10 +733,16 @@ static void partial_status_batch_fault(void) {
         assert(!memcmp(f.ram + DATA1, wire, sizeof wire));
         assert(reg(&f, 0x070) == (15 | 64));
         assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
+        reject(&f, 0x064, 4); /* Unknown cause must not clear either IRQ. */
+        assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
+        assert(f.irq_count == 2 && f.irq[1] == 1);
         set(&f, 0x064, 3);
-        assert(reg(&f, 0x060) == 0);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+        set(&f, 0x064, 3);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3);
         assert(skr_virtio_mmio_poll(&f.transport) == 0);
         assert(f.feedback_calls == 1 && used(&f, 1) == 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3);
     }
 }
 
