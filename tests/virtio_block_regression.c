@@ -301,6 +301,7 @@ typedef struct ShortRead {
     unsigned calls;
     uint64_t offsets[2];
     size_t lengths[2];
+    size_t responses[2];
 } ShortRead;
 
 static size_t short_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
@@ -309,38 +310,57 @@ static size_t short_read(void *context, uint64_t offset, uint8_t *bytes, size_t 
     unsigned call = io->calls++;
     io->offsets[call] = offset;
     io->lengths[call] = size;
-    size_t initialized = call == 0 ? size : 17;
+    size_t initialized = io->responses[call];
     assert(initialized <= size);
     memcpy(bytes, io->image + offset, initialized);
     return initialized;
 }
 
 static void check_short_backend_read(void) {
-    Fixture f;
-    setup(&f);
-    ShortRead io = {.image = f.image};
-    SkrVirtioBlockIo backend = {.context = &io, .read = short_read};
-    assert(skr_virtio_block_init_io(&f.block, backend, sizeof f.image));
-    header(&f, 0, 1);
-    descriptor(&f, 2, DATA_A, 256, WRITE | NEXT, 3);
-    descriptor(&f, 3, DATA_B, 257, WRITE, 0);
-    uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
-    memcpy(a, f.data_a, sizeof a);
-    memcpy(b, f.data_b, sizeof b);
-    memcpy(used, f.used, sizeof used);
-    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
-    assert(io.calls == 2 && io.offsets[0] == SECTOR &&
-           io.offsets[1] == SECTOR + 256 && io.lengths[0] == 256 &&
-           io.lengths[1] == 256);
-    memcpy(a, f.image + SECTOR, 256);
-    memcpy(b, f.image + SECTOR + 256, 17);
-    b[256] = 1;
-    put(used + 2, 2, 1);
-    put(used + 4, 4, 0);
-    put(used + 8, 4, 273);
-    assert(f.queue.completed == 1 && !memcmp(used, f.used, sizeof used));
-    assert(!memcmp(a, f.data_a, sizeof a) && !memcmp(b, f.data_b, sizeof b));
-    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == 2);
+    const struct {
+        size_t first, second;
+        unsigned calls;
+        uint32_t used_length;
+        uint8_t status;
+    } cases[] = {
+        {0, 0, 1, 0, 1},
+        {17, 0, 1, 17, 1},
+        {256, 0, 2, 256, 1},
+        {256, 17, 2, 273, 1},
+        {256, 256, 2, 513, 0},
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        Fixture f;
+        setup(&f);
+        ShortRead io = {.image = f.image,
+                        .responses = {cases[i].first, cases[i].second}};
+        SkrVirtioBlockIo backend = {.context = &io, .read = short_read};
+        assert(skr_virtio_block_init_io(&f.block, backend, sizeof f.image));
+        header(&f, 0, 1);
+        descriptor(&f, 2, DATA_A, 256, WRITE | NEXT, 3);
+        descriptor(&f, 3, DATA_B, 257, WRITE, 0);
+        uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
+        uint8_t image[sizeof f.image];
+        memcpy(a, f.data_a, sizeof a);
+        memcpy(b, f.data_b, sizeof b);
+        memcpy(used, f.used, sizeof used);
+        memcpy(image, f.image, sizeof image);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(io.calls == cases[i].calls && io.offsets[0] == SECTOR &&
+               io.lengths[0] == 256);
+        if (cases[i].calls == 2)
+            assert(io.offsets[1] == SECTOR + 256 && io.lengths[1] == 256);
+        memcpy(a, image + SECTOR, cases[i].first);
+        memcpy(b, image + SECTOR + 256, cases[i].second);
+        b[256] = cases[i].status;
+        put(used + 2, 2, 1);
+        put(used + 4, 4, 0);
+        put(used + 8, 4, cases[i].used_length);
+        assert(f.queue.completed == 1 && !memcmp(used, f.used, sizeof used));
+        assert(!memcmp(a, f.data_a, sizeof a) && !memcmp(b, f.data_b, sizeof b));
+        assert(!memcmp(image, f.image, sizeof image));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == cases[i].calls);
+    }
 }
 
 int main(void) {
