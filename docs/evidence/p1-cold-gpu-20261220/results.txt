@@ -1,0 +1,19 @@
+base=b419968c71bd9420899c24bbfaaba47643a986a8
+cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+d9a7968229fa27206cc10f6def99b2f4463f823be45a770be3615ed9dc8ce138  gpu_cold.c
+mode=regular
+cut=before_first_guest_access status=0 events=1 generation=0 IRQ9=0 polls=3 commands=0 isolated_refusals=56
+polls_after=4 controlq=2 cursorq=1 commands=3 IRQ9=0101010 PIC_accept_ACK_EOI=3 equal_RAM=131072 sha256=761897de5b41616503c04a6e7a4eae24d9d020f8c7a4ce65bff60513d82d9f17
+changed_RAM=refused changed_polls=refused selector_roundtrip=refused reset_only=refused display_after_map=refused active_backing=refused post_reset=refused PASS
+mode=diagnostic
+cut=before_first_guest_access status=0 events=1 generation=0 IRQ9=0 polls=3 commands=0 isolated_refusals=61
+polls_after=4 controlq=2 cursorq=1 commands=3 IRQ9=0101010 PIC_accept_ACK_EOI=3 equal_RAM=131072 sha256=761897de5b41616503c04a6e7a4eae24d9d020f8c7a4ce65bff60513d82d9f17
+changed_RAM=refused changed_polls=refused selector_roundtrip=refused reset_only=refused display_after_map=refused active_backing=refused post_reset=refused PASS
+mode=sanitized
+cut=before_first_guest_access status=0 events=1 generation=0 IRQ9=0 polls=3 commands=0 isolated_refusals=61
+polls_after=4 controlq=2 cursorq=1 commands=3 IRQ9=0101010 PIC_accept_ACK_EOI=3 equal_RAM=131072 sha256=761897de5b41616503c04a6e7a4eae24d9d020f8c7a4ce65bff60513d82d9f17
+changed_RAM=refused changed_polls=refused selector_roundtrip=refused reset_only=refused display_after_map=refused active_backing=refused post_reset=refused PASS
+mode=arm
+cut=before_first_guest_access status=0 events=1 generation=0 IRQ9=0 polls=3 commands=0 isolated_refusals=61
+polls_after=4 controlq=2 cursorq=1 commands=3 IRQ9=0101010 PIC_accept_ACK_EOI=3 equal_RAM=131072 sha256=761897de5b41616503c04a6e7a4eae24d9d020f8c7a4ce65bff60513d82d9f17
+changed_RAM=refused changed_polls=refused selector_roundtrip=refused reset_only=refused display_after_map=refused active_backing=refused post_reset=refused PASS
