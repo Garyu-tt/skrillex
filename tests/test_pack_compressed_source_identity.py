@@ -124,7 +124,38 @@ class SourceIdentityTests(unittest.TestCase):
             with self.assertRaises(FileExistsError):
                 TOOL.pack(source, output)
             self.assertEqual(record.read_bytes(), b"previous record")
+            self.assertFalse(output.exists())
             self.assertFalse(any(p.name.startswith(".pack-receipt-") for p in base.iterdir()))
+
+    def test_existing_dangling_receipt_link_refuses_before_output_creation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            record = Path(str(output) + ".json")
+            record.symlink_to(base / "missing")
+            with self.assertRaises(FileExistsError):
+                TOOL.pack(source, output)
+            self.assertTrue(record.is_symlink())
+            self.assertFalse(output.exists())
+
+    def test_late_receipt_collision_still_does_not_replace_existing_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            record = Path(str(output) + ".json")
+            dump = TOOL.json.dump
+
+            def concurrent_receipt(value, stream, **kwargs):
+                dump(value, stream, **kwargs)
+                record.write_bytes(b"concurrent record")
+
+            with mock.patch.object(TOOL.json, "dump", side_effect=concurrent_receipt):
+                with self.assertRaises(FileExistsError):
+                    TOOL.pack(source, output)
+            self.assertEqual(record.read_bytes(), b"concurrent record")
+            self.assertFalse(list(base.glob(".pack-receipt-*")))
 
     def test_unchanged_source_completes(self):
         with tempfile.TemporaryDirectory() as tmp:

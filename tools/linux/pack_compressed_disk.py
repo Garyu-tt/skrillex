@@ -4,6 +4,7 @@
 import argparse
 import ctypes
 import ctypes.util
+import errno
 import fcntl
 import hashlib
 import json
@@ -47,6 +48,16 @@ def library():
 def pack(source, output, *, level=6, expected=None):
     started = time.monotonic()
     source, output = pathlib.Path(source), pathlib.Path(output)
+    record_path = pathlib.Path(str(output) + ".json")
+    # Refuse a known receipt collision before creating an archive (which
+    # may be several GiB). lstat also detects dangling symlinks. The final
+    # hard link still refuses a collision that appears after this check.
+    try:
+        record_path.lstat()
+    except FileNotFoundError:
+        pass
+    else:
+        raise FileExistsError(errno.EEXIST, "receipt already exists", str(record_path))
     pin = os.open(source, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         before = os.fstat(pin)
@@ -171,7 +182,6 @@ def pack(source, output, *, level=6, expected=None):
                    guest_modified=False, physical_execution=False)
     # Write a complete receipt before exposing its final name. A hard link
     # publishes atomically without replacing an existing file or symlink.
-    record_path = pathlib.Path(str(output) + ".json")
     record_fd, temporary = tempfile.mkstemp(prefix=".pack-receipt-", dir=record_path.parent)
     try:
         with os.fdopen(record_fd, "w") as record:
