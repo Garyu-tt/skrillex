@@ -1493,7 +1493,68 @@ static void check_single_entry_queue(void) {
     assert(calls == 2 && !irq && !f.mmio_calls);
 }
 
+/* A singleton can publish only one used element. Exercise the nonzero
+ * writable capacity boundary at rollover without letting the test handler
+ * alter payload memory during any failed attempt. */
+static SkrVirtioSplitDisposition singleton_capacity_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    HandlerState *state = context;
+    ++state->calls;
+    assert(count == 1 && segments[0].length == 1);
+    assert(segments[0].device_writable && segments[0].writable &&
+           !segments[0].readable);
+    *used_length = state->reported;
+    return state->disposition;
+}
+
+static void check_single_entry_capacity(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f;
+        setup(&f);
+        SkrVirtioSplitLayout layout = f.queue.layout;
+        layout.size = 1;
+        assert(skr_virtio_split_init(&f.queue, &f.machine, layout) ==
+               SKR_VIRTIO_SPLIT_OK);
+        f.queue.completed = UINT16_MAX;
+        put(f.used + 2, 2, UINT16_MAX);
+        put(f.available + 2, 2, 0);
+        put(f.available, 2, suppress);
+        put(f.available + 4, 2, 0);
+        descriptor(&f, 0, OUTPUT_ADDRESS + 5, 1, WRITE, UINT16_MAX);
+        uint8_t before[sizeof f.used], output[sizeof f.output];
+        memcpy(before, f.used, sizeof before);
+        memcpy(output, f.output, sizeof output);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 1};
+        int irq = 1;
+        assert(skr_virtio_split_service(&f.queue, singleton_capacity_request,
+                                       &state, &irq) == SKR_VIRTIO_SPLIT_RETRY);
+        assert(state.calls == 1 && !irq && f.queue.completed == UINT16_MAX);
+        assert(!memcmp(before, f.used, sizeof before));
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+        state.reported = 2;
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, singleton_capacity_request,
+                                       &state, &irq) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+        assert(state.calls == 2 && !irq && f.queue.completed == UINT16_MAX);
+        assert(!memcmp(before, f.used, sizeof before));
+        state.reported = 1;
+        assert(skr_virtio_split_service(&f.queue, singleton_capacity_request,
+                                       &state, &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 3 && irq == !suppress && f.queue.completed == 0);
+        put(before + 2, 2, 0);
+        put(before + 4, 4, 0);
+        put(before + 8, 4, 1);
+        assert(!memcmp(before, f.used, sizeof before));
+        assert(!memcmp(output, f.output, sizeof output) && !f.mmio_calls);
+        assert(skr_virtio_split_service(&f.queue, singleton_capacity_request,
+                                       &state, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 3 && !irq);
+    }
+}
+
 int main(void) {
+    check_single_entry_capacity();
     check_single_entry_queue();
     check_reserved_descriptor_flags();
     check_late_next_at_wrap();
