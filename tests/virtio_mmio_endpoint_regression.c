@@ -585,6 +585,37 @@ static void check_fault_irq_late_attach(void) {
     }
 }
 
+/* A queue completion already signalled before a peer fault must remain
+ * independently acknowledgeable, even when the IRQ sink is detached. */
+static void check_completion_then_fault_detached(void) {
+    for (unsigned first = 1; first <= 2; ++first) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        publish(&f, 0, RAM + 0x800);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(reg(&f, 0x060) == 1);
+        skr_virtio_mmio_connect_irq(&f.transport, NULL, NULL);
+        unsigned count = f.irq_count;
+        publish(&f, 1, RAM + 0x900);
+        write_value(&f, RAM + avail(1) + 4, 2, 8);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+        assert(reg(&f, 0x060) == 3);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        set(&f, 0x064, first);
+        assert(reg(&f, 0x060) == (3u ^ first));
+        assert(f.irq_count == count);
+        skr_virtio_mmio_connect_irq(&f.transport, set_irq, &f);
+        assert(f.irq_count == count + 1 && f.irq[count] == 1);
+        set(&f, 0x064, 3u ^ first);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == count + 2);
+        assert(f.irq[count + 1] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
@@ -601,6 +632,7 @@ int main(void) {
     check_failed_device_config_irq();
     check_needs_reset_config_irq();
     check_fault_irq_late_attach();
+    check_completion_then_fault_detached();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
