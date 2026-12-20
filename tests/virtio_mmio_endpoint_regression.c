@@ -633,6 +633,18 @@ static void check_detached_fault_reset(void) {
         set(&f, 0x064, ack);
         assert(reg(&f, 0x060) == (3u & ~ack));
         uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        /* Invalid ACKs must be atomic even while the IRQ sink is detached
+         * and the device is in NEEDS_RESET, with zero or more pending causes. */
+        for (unsigned bit = 2; bit < 32; ++bit) {
+            for (uint32_t valid = 0; valid < 4; ++valid) {
+                reject(&f, 0x064, (UINT32_C(1) << bit) | valid);
+                assert(reg(&f, 0x060) == (3u & ~ack));
+                assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+                assert(f.irq_count == count && reg(&f, 0x0fc) == 0);
+                assert(!memcmp(before, f.ram, sizeof before));
+                assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
+            }
+        }
         set(&f, 0x070, 0);
         assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0);
         assert(reg(&f, 0x0fc) == 0 && f.endpoint.resets == 1);
