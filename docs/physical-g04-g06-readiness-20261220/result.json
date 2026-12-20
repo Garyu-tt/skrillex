@@ -1,0 +1,1294 @@
+{
+  "g04": {
+    "event_bounds": {
+      "driver_pass": {
+        "elapsed-ns": [
+          3219715423928,
+          3342622552423
+        ],
+        "emitter_calls": [
+          280418441,
+          294791719
+        ],
+        "lookups": [
+          987058132,
+          1013540065
+        ],
+        "miss_pc": [
+          277250122,
+          291582859
+        ],
+        "misses": [
+          278869348,
+          293223193
+        ],
+        "overflow_retries": [
+          1550357,
+          1570143
+        ],
+        "retired": [
+          2225030958,
+          2281052486
+        ]
+      },
+      "drm": {
+        "elapsed-ns": [
+          3037387484727,
+          3172889558061
+        ],
+        "emitter_calls": [
+          261137195,
+          275278595
+        ],
+        "lookups": [
+          936732479,
+          975435424
+        ],
+        "miss_pc": [
+          258015519,
+          272126924
+        ],
+        "misses": [
+          259609819,
+          273737424
+        ],
+        "overflow_retries": [
+          1528032,
+          1542332
+        ],
+        "retired": [
+          2128985610,
+          2201019906
+        ]
+      },
+      "gpu_end": {
+        "elapsed-ns": [
+          3219715423928,
+          3342622552423
+        ],
+        "emitter_calls": [
+          280418441,
+          294791719
+        ],
+        "lookups": [
+          987058132,
+          1013540065
+        ],
+        "miss_pc": [
+          277250122,
+          291582859
+        ],
+        "misses": [
+          278869348,
+          293223193
+        ],
+        "overflow_retries": [
+          1550357,
+          1570143
+        ],
+        "retired": [
+          2225030958,
+          2281052486
+        ]
+      },
+      "init": {
+        "elapsed-ns": [
+          2857549423181,
+          2982377104852
+        ],
+        "emitter_calls": [
+          244883914,
+          256766261
+        ],
+        "lookups": [
+          900685300,
+          924986321
+        ],
+        "miss_pc": [
+          242885577,
+          254066518
+        ],
+        "misses": [
+          243916199,
+          255449233
+        ],
+        "overflow_retries": [
+          968084,
+          1317684
+        ],
+        "retired": [
+          2032934196,
+          2096970558
+        ]
+      },
+      "initrd_free": {
+        "elapsed-ns": [
+          1240566189423,
+          1371726037133
+        ],
+        "emitter_calls": [
+          101911632,
+          117002643
+        ],
+        "lookups": [
+          470983997,
+          501411836
+        ],
+        "miss_pc": [
+          101526511,
+          116590939
+        ],
+        "misses": [
+          101741145,
+          116819762
+        ],
+        "overflow_retries": [
+          170492,
+          183031
+        ],
+        "retired": [
+          968447245,
+          1032473406
+        ]
+      },
+      "observed": {
+        "elapsed-ns": [
+          3091738103091,
+          3236358466995
+        ],
+        "emitter_calls": [
+          266090048,
+          282360703
+        ],
+        "lookups": [
+          954914940,
+          990892915
+        ],
+        "miss_pc": [
+          262956117,
+          279188063
+        ],
+        "misses": [
+          264557056,
+          280809583
+        ],
+        "overflow_retries": [
+          1533733,
+          1552462
+        ],
+        "retired": [
+          2160997390,
+          2233031385
+        ]
+      },
+      "readiness_begin": {
+        "elapsed-ns": [
+          3820692266928,
+          3955719856095
+        ],
+        "emitter_calls": [
+          341592579,
+          357339390
+        ],
+        "lookups": [
+          1115126773,
+          1146017642
+        ],
+        "miss_pc": [
+          336143172,
+          351862559
+        ],
+        "misses": [
+          338909125,
+          354643378
+        ],
+        "overflow_retries": [
+          2686116,
+          2699430
+        ],
+        "retired": [
+          2537186090,
+          2601227915
+        ]
+      }
+    },
+    "final_row": {
+      "delta": {
+        "cache-hits": 987146309,
+        "calls": 431496,
+        "elapsed-ns": 5642160040504,
+        "emit_success": 522578834,
+        "emitter_calls": 528447367,
+        "full_fetches": 1489999660,
+        "hit_full": 309420829,
+        "hit_prefix": 677725870,
+        "lookups": 1509734104,
+        "miss_budget": 99595,
+        "miss_bytes": 1272,
+        "miss_empty": 5870071,
+        "miss_pc": 516616467,
+        "miss_span": 0,
+        "miss_system": 0,
+        "misses": 522587405,
+        "native-blocks": 1509725143,
+        "overflow_retries": 5868533,
+        "retired": 3481685867,
+        "sync_tick": 522570000
+      },
+      "emitter_calls_per_ki": 151.779,
+      "from": 0,
+      "ips": 617084,
+      "lookups_per_ki": 433.622,
+      "miss_pct": 34.6145,
+      "pc_pct_of_misses": 98.8574,
+      "seconds": 5642.16,
+      "sync_bounds": [
+        522570000,
+        522579999
+      ],
+      "to": 3481685867
+    },
+    "interiors": {
+      "gpu_end_to_readiness_begin": {
+        "delta": {
+          "cache-hits": 40225206,
+          "calls": 22583,
+          "elapsed-ns": 342910778150,
+          "emit_success": 32593935,
+          "emitter_calls": 33407771,
+          "full_fetches": 74773157,
+          "hit_full": 12870668,
+          "hit_prefix": 27354567,
+          "lookups": 72819933,
+          "miss_budget": 6930,
+          "miss_bytes": 0,
+          "miss_empty": 813835,
+          "miss_pc": 31773933,
+          "miss_span": 0,
+          "miss_system": 0,
+          "misses": 32594698,
+          "native-blocks": 72819141,
+          "overflow_retries": 813836,
+          "retired": 184105342,
+          "sync_tick": 32590000
+        },
+        "emitter_calls_per_ki": 181.46,
+        "from": 2281052486,
+        "ips": 536890,
+        "lookups_per_ki": 395.534,
+        "miss_pct": 44.7607,
+        "pc_pct_of_misses": 97.4819,
+        "rows": [
+          285,
+          308
+        ],
+        "seconds": 342.911,
+        "sync_bounds": [
+          32580001,
+          32599999
+        ],
+        "to": 2465157828
+      },
+      "init_to_gpu_end": {
+        "delta": {
+          "cache-hits": 12524625,
+          "calls": 6692,
+          "elapsed-ns": 85735894655,
+          "emit_success": 7226064,
+          "emitter_calls": 7439309,
+          "full_fetches": 18838476,
+          "hit_full": 3508696,
+          "hit_prefix": 9015929,
+          "lookups": 19750765,
+          "miss_budget": 1577,
+          "miss_bytes": 0,
+          "miss_empty": 213245,
+          "miss_pc": 7011318,
+          "miss_span": 0,
+          "miss_system": 0,
+          "misses": 7226140,
+          "native-blocks": 19750689,
+          "overflow_retries": 213245,
+          "retired": 48019664,
+          "sync_tick": 7230000
+        },
+        "emitter_calls_per_ki": 154.922,
+        "from": 2096970558,
+        "ips": 560088,
+        "lookups_per_ki": 411.306,
+        "miss_pct": 36.5866,
+        "pc_pct_of_misses": 97.0272,
+        "rows": [
+          262,
+          268
+        ],
+        "seconds": 85.736,
+        "sync_bounds": [
+          7220001,
+          7239999
+        ],
+        "to": 2144990222
+      },
+      "initrd_free_to_init": {
+        "delta": {
+          "cache-hits": 248687386,
+          "calls": 112347,
+          "elapsed-ns": 1365068373021,
+          "emit_success": 116986854,
+          "emitter_calls": 117756701,
+          "full_fetches": 424162208,
+          "hit_full": 93463579,
+          "hit_prefix": 155223829,
+          "lookups": 365674481,
+          "miss_budget": 15614,
+          "miss_bytes": 3,
+          "miss_empty": 769845,
+          "miss_pc": 116201611,
+          "miss_span": 0,
+          "miss_system": 0,
+          "misses": 116987073,
+          "native-blocks": 365674240,
+          "overflow_retries": 769847,
+          "retired": 912421366,
+          "sync_tick": 116990000
+        },
+        "emitter_calls_per_ki": 129.06,
+        "from": 1032473406,
+        "ips": 668407,
+        "lookups_per_ki": 400.774,
+        "miss_pct": 31.9921,
+        "pc_pct_of_misses": 99.3286,
+        "rows": [
+          129,
+          243
+        ],
+        "seconds": 1365.068,
+        "sync_bounds": [
+          116980001,
+          116999999
+        ],
+        "to": 1944894772
+      },
+      "origin_to_initrd_free": {
+        "delta": {
+          "cache-hits": 363326341,
+          "calls": 117101,
+          "elapsed-ns": 1185838184704,
+          "emit_success": 95320304,
+          "emitter_calls": 95485176,
+          "full_fetches": 342198503,
+          "hit_full": 95728250,
+          "hit_prefix": 267598096,
+          "lookups": 458646655,
+          "miss_budget": 40936,
+          "miss_bytes": 1269,
+          "miss_empty": 166409,
+          "miss_pc": 95111695,
+          "miss_span": 0,
+          "miss_system": 0,
+          "misses": 95320309,
+          "native-blocks": 458646645,
+          "overflow_retries": 164872,
+          "retired": 944430470,
+          "sync_tick": 95320000
+        },
+        "emitter_calls_per_ki": 101.103,
+        "from": 0,
+        "ips": 796424,
+        "lookups_per_ki": 485.633,
+        "miss_pct": 20.783,
+        "pc_pct_of_misses": 99.7811,
+        "rows": [
+          0,
+          118
+        ],
+        "seconds": 1185.838,
+        "sync_bounds": [
+          95320000,
+          95329999
+        ],
+        "to": 944430470
+      },
+      "readiness_begin_to_complete": {
+        "delta": {
+          "cache-hits": 165199478,
+          "calls": 92494,
+          "elapsed-ns": 1413277121440,
+          "emit_success": 136684523,
+          "emitter_calls": 139820780,
+          "full_fetches": 311788945,
+          "hit_full": 52904955,
+          "hit_prefix": 112294642,
+          "lookups": 301887995,
+          "miss_budget": 17862,
+          "miss_bytes": 0,
+          "miss_empty": 3136257,
+          "miss_pc": 133534279,
+          "miss_span": 0,
+          "miss_system": 0,
+          "misses": 136688398,
+          "native-blocks": 301884001,
+          "overflow_retries": 3136257,
+          "retired": 752392247,
+          "sync_tick": 136690000
+        },
+        "emitter_calls_per_ki": 185.835,
+        "from": 2601227915,
+        "ips": 532374,
+        "lookups_per_ki": 401.238,
+        "miss_pct": 45.2779,
+        "pc_pct_of_misses": 97.6925,
+        "rows": [
+          325,
+          419
+        ],
+        "seconds": 1413.277,
+        "sync_bounds": [
+          136680001,
+          136699999
+        ],
+        "to": 3353620162
+      }
+    },
+    "last_rows_before": {
+      "complete": 433,
+      "fresh_prompt": 433,
+      "help_status": 430
+    },
+    "marker_rows": {
+      "driver_pass": [
+        278,
+        285
+      ],
+      "drm": [
+        266,
+        275
+      ],
+      "gpu_end": [
+        278,
+        285
+      ],
+      "init": [
+        254,
+        262
+      ],
+      "initrd_free": [
+        121,
+        129
+      ],
+      "observed": [
+        270,
+        279
+      ],
+      "readiness_begin": [
+        317,
+        325
+      ]
+    },
+    "observer_seconds": {
+      "complete_to_fresh_prompt": [
+        0,
+        27.67
+      ],
+      "first_prompt_to_input_visible": [
+        0,
+        50.361
+      ],
+      "first_prompt_to_readiness_begin": [
+        586.625,
+        651.924
+      ],
+      "readiness_begin_to_complete": [
+        1740.334,
+        1827.93
+      ],
+      "readiness_begin_to_fresh_prompt": [
+        1740.334,
+        1827.93
+      ],
+      "readiness_begin_to_help_status": [
+        1685.337,
+        1764.226
+      ]
+    },
+    "readiness_begin_to_last_row": {
+      "elapsed-ns": [
+        1686440184409,
+        1821467773576
+      ],
+      "emitter_calls": [
+        171107977,
+        186854788
+      ],
+      "lookups": [
+        363716462,
+        394607331
+      ],
+      "miss_pc": [
+        164753908,
+        180473295
+      ],
+      "misses": [
+        167944027,
+        183678280
+      ],
+      "overflow_retries": [
+        3169103,
+        3182417
+      ],
+      "retired": [
+        880457952,
+        944499777
+      ]
+    },
+    "sample_indices": [
+      21,
+      22,
+      23,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      55,
+      56,
+      57,
+      64,
+      65,
+      66,
+      80,
+      91,
+      92,
+      93,
+      94
+    ],
+    "selected_sha256": "ea0fcd9fb8378d7b0226c6d33cfbd4a88bcceb6f56aef427cba094cd09e45582",
+    "shared_prefixes": {
+      "330": {
+        "delta": {
+          "cache-hits": 800739624,
+          "calls": 327973,
+          "elapsed-ns": 4041108661948,
+          "emit_success": 364508771,
+          "emitter_calls": 367219182,
+          "full_fetches": 1130752541,
+          "hit_full": 249930133,
+          "hit_prefix": 550809676,
+          "lookups": 1165252251,
+          "miss_budget": 79561,
+          "miss_bytes": 1272,
+          "miss_empty": 2711949,
+          "miss_pc": 361719660,
+          "miss_span": 0,
+          "miss_system": 0,
+          "misses": 364512442,
+          "native-blocks": 1165248395,
+          "overflow_retries": 2710411,
+          "retired": 2641242839,
+          "sync_tick": 364500000
+        },
+        "emitter_calls_per_ki": 139.033,
+        "from": 0,
+        "ips": 653594,
+        "lookups_per_ki": 441.176,
+        "miss_pct": 31.2818,
+        "pc_pct_of_misses": 99.2338,
+        "seconds": 4041.109,
+        "sync_bounds": [
+          364500000,
+          364509999
+        ],
+        "to": 2641242839
+      },
+      "426": {
+        "delta": {
+          "cache-hits": 969788348,
+          "calls": 422538,
+          "elapsed-ns": 5490368265406,
+          "emit_success": 505354320,
+          "emitter_calls": 511200705,
+          "full_fetches": 1452001015,
+          "hit_full": 304056947,
+          "hit_prefix": 665731741,
+          "lookups": 1475150927,
+          "miss_budget": 97820,
+          "miss_bytes": 1272,
+          "miss_empty": 5847923,
+          "miss_pc": 499415224,
+          "miss_span": 0,
+          "miss_system": 0,
+          "misses": 505362239,
+          "native-blocks": 1475142668,
+          "overflow_retries": 5846385,
+          "retired": 3409650684,
+          "sync_tick": 505350000
+        },
+        "emitter_calls_per_ki": 149.928,
+        "from": 0,
+        "ips": 621024,
+        "lookups_per_ki": 432.64,
+        "miss_pct": 34.2583,
+        "pc_pct_of_misses": 98.8232,
+        "seconds": 5490.368,
+        "sync_bounds": [
+          505350000,
+          505359999
+        ],
+        "to": 3409650684
+      }
+    },
+    "status_counts": {
+      "6": 434,
+      "12": 1
+    },
+    "triples": 435
+  },
+  "g06": {
+    "event_bounds": {
+      "driver_pass": {
+        "elapsed-ns": [
+          3044279611860,
+          3189803405137
+        ],
+        "emitter_calls": [
+          260488218,
+          276604043
+        ],
+        "lookups": [
+          948717502,
+          983364595
+        ],
+        "miss_pc": [
+          257352449,
+          273421703
+        ],
+        "misses": [
+          258954813,
+          275048383
+        ],
+        "overflow_retries": [
+          1534640,
+          1557344
+        ],
+        "retired": [
+          2144971669,
+          2217009148
+        ]
+      },
+      "drm": {
+        "elapsed-ns": [
+          2866090597292,
+          2992812477296
+        ],
+        "emitter_calls": [
+          243108228,
+          254476626
+        ],
+        "lookups": [
+          900651933,
+          937210174
+        ],
+        "miss_pc": [
+          240293864,
+          251352631
+        ],
+        "misses": [
+          241733936,
+          252948681
+        ],
+        "overflow_retries": [
+          1374965,
+          1528875
+        ],
+        "retired": [
+          2048922629,
+          2120957440
+        ]
+      },
+      "gpu_end": {
+        "elapsed-ns": [
+          3044279611860,
+          3189803405137
+        ],
+        "emitter_calls": [
+          260488218,
+          276604043
+        ],
+        "lookups": [
+          948717502,
+          983364595
+        ],
+        "miss_pc": [
+          257352449,
+          273421703
+        ],
+        "misses": [
+          258954813,
+          275048383
+        ],
+        "overflow_retries": [
+          1534640,
+          1557344
+        ],
+        "retired": [
+          2144971669,
+          2217009148
+        ]
+      },
+      "init": {
+        "elapsed-ns": [
+          2689574744130,
+          2820763584028
+        ],
+        "emitter_calls": [
+          227233519,
+          239341732
+        ],
+        "lookups": [
+          861962120,
+          891982086
+        ],
+        "miss_pc": [
+          225263494,
+          236874014
+        ],
+        "misses": [
+          226279637,
+          238140293
+        ],
+        "overflow_retries": [
+          954259,
+          1202053
+        ],
+        "retired": [
+          1944884968,
+          2024914060
+        ]
+      },
+      "initrd_free": {
+        "elapsed-ns": [
+          1192159684024,
+          1324131502776
+        ],
+        "emitter_calls": [
+          96973378,
+          112044820
+        ],
+        "lookups": [
+          458412649,
+          489189803
+        ],
+        "miss_pc": [
+          96597798,
+          111639987
+        ],
+        "misses": [
+          96807169,
+          111864830
+        ],
+        "overflow_retries": [
+          166214,
+          180123
+        ],
+        "retired": [
+          944430831,
+          1008455960
+        ]
+      },
+      "observed": {
+        "elapsed-ns": [
+          2975610543761,
+          3121592891622
+        ],
+        "emitter_calls": [
+          252476895,
+          268710574
+        ],
+        "lookups": [
+          933362526,
+          968171177
+        ],
+        "miss_pc": [
+          249356490,
+          265550706
+        ],
+        "misses": [
+          250950602,
+          267165716
+        ],
+        "overflow_retries": [
+          1527109,
+          1546360
+        ],
+        "retired": [
+          2112953233,
+          2184990518
+        ]
+      },
+      "readiness_begin": {
+        "elapsed-ns": [
+          3644948992203,
+          3777291333976
+        ],
+        "emitter_calls": [
+          320885528,
+          336195894
+        ],
+        "lookups": [
+          1080653294,
+          1111422429
+        ],
+        "miss_pc": [
+          315458676,
+          330741457
+        ],
+        "misses": [
+          318212885,
+          333510550
+        ],
+        "overflow_retries": [
+          2675327,
+          2688726
+        ],
+        "retired": [
+          2465138723,
+          2529165765
+        ]
+      }
+    },
+    "final_row": {
+      "delta": {
+        "cache-hits": 977467065,
+        "calls": 423294,
+        "elapsed-ns": 5433960960115,
+        "emit_success": 497014809,
+        "emitter_calls": 502873712,
+        "full_fetches": 1447878581,
+        "hit_full": 307715048,
+        "hit_prefix": 669752419,
+        "lookups": 1474491140,
+        "miss_budget": 104805,
+        "miss_bytes": 1307,
+        "miss_empty": 5860443,
+        "miss_pc": 491057117,
+        "miss_span": 1,
+        "miss_system": 0,
+        "misses": 497023673,
+        "native-blocks": 1474481874,
+        "overflow_retries": 5858903,
+        "retired": 3409585441,
+        "sync_tick": 497010000
+      },
+      "emitter_calls_per_ki": 147.488,
+      "from": 0,
+      "ips": 627459,
+      "lookups_per_ki": 432.455,
+      "miss_pct": 33.7081,
+      "pc_pct_of_misses": 98.7995,
+      "seconds": 5433.961,
+      "sync_bounds": [
+        497010000,
+        497019999
+      ],
+      "to": 3409585441
+    },
+    "interiors": {
+      "gpu_end_to_readiness_begin": {
+        "delta": {
+          "cache-hits": 39516866,
+          "calls": 22566,
+          "elapsed-ns": 321280362950,
+          "emit_success": 27741623,
+          "emitter_calls": 28820770,
+          "full_fetches": 67052154,
+          "hit_full": 13110526,
+          "hit_prefix": 26406350,
+          "lookups": 67259015,
+          "miss_budget": 8077,
+          "miss_bytes": 0,
+          "miss_empty": 1079147,
+          "miss_pc": 26654915,
+          "miss_span": 0,
+          "miss_system": 0,
+          "misses": 27742139,
+          "native-blocks": 67258489,
+          "overflow_retries": 1079147,
+          "retired": 184098310,
+          "sync_tick": 27750000
+        },
+        "emitter_calls_per_ki": 156.551,
+        "from": 2281040413,
+        "ips": 573015,
+        "lookups_per_ki": 365.343,
+        "miss_pct": 41.2467,
+        "pc_pct_of_misses": 96.081,
+        "rows": [
+          285,
+          308
+        ],
+        "seconds": 321.28,
+        "sync_bounds": [
+          27740001,
+          27759999
+        ],
+        "to": 2465138723
+      },
+      "init_to_gpu_end": {
+        "delta": {
+          "cache-hits": 14380768,
+          "calls": 6037,
+          "elapsed-ns": 95511324183,
+          "emit_success": 10455105,
+          "emitter_calls": 10465637,
+          "full_fetches": 23797719,
+          "hit_full": 4123477,
+          "hit_prefix": 10257316,
+          "lookups": 24836379,
+          "miss_budget": 1204,
+          "miss_bytes": 0,
+          "miss_empty": 10532,
+          "miss_pc": 10443850,
+          "miss_span": 0,
+          "miss_system": 0,
+          "misses": 10455586,
+          "native-blocks": 24835873,
+          "overflow_retries": 10532,
+          "retired": 48027755,
+          "sync_tick": 10460000
+        },
+        "emitter_calls_per_ki": 217.908,
+        "from": 2096943914,
+        "ips": 502849,
+        "lookups_per_ki": 517.126,
+        "miss_pct": 42.0979,
+        "pc_pct_of_misses": 99.8878,
+        "rows": [
+          262,
+          268
+        ],
+        "seconds": 95.511,
+        "sync_bounds": [
+          10450001,
+          10469999
+        ],
+        "to": 2144971669
+      },
+      "initrd_free_to_init": {
+        "delta": {
+          "cache-hits": 253271928,
+          "calls": 112354,
+          "elapsed-ns": 1313624861686,
+          "emit_success": 108147809,
+          "emitter_calls": 108917710,
+          "full_fetches": 419832932,
+          "hit_full": 96112926,
+          "hit_prefix": 157159022,
+          "lookups": 361419981,
+          "miss_budget": 16598,
+          "miss_bytes": 4,
+          "miss_empty": 769900,
+          "miss_pc": 107361531,
+          "miss_span": 0,
+          "miss_system": 0,
+          "misses": 108148033,
+          "native-blocks": 361419737,
+          "overflow_retries": 769901,
+          "retired": 912416754,
+          "sync_tick": 108140000
+        },
+        "emitter_calls_per_ki": 119.373,
+        "from": 1032468214,
+        "ips": 694579,
+        "lookups_per_ki": 396.113,
+        "miss_pct": 29.9231,
+        "pc_pct_of_misses": 99.2728,
+        "rows": [
+          129,
+          243
+        ],
+        "seconds": 1313.625,
+        "sync_bounds": [
+          108130001,
+          108149999
+        ],
+        "to": 1944884968
+      },
+      "origin_to_initrd_free": {
+        "delta": {
+          "cache-hits": 361605475,
+          "calls": 117135,
+          "elapsed-ns": 1192159684024,
+          "emit_success": 96807164,
+          "emitter_calls": 96973378,
+          "full_fetches": 345342729,
+          "hit_full": 95846070,
+          "hit_prefix": 265759410,
+          "lookups": 458412649,
+          "miss_budget": 40317,
+          "miss_bytes": 1303,
+          "miss_empty": 167751,
+          "miss_pc": 96597798,
+          "miss_span": 0,
+          "miss_system": 0,
+          "misses": 96807169,
+          "native-blocks": 458412639,
+          "overflow_retries": 166214,
+          "retired": 944430831,
+          "sync_tick": 96800000
+        },
+        "emitter_calls_per_ki": 102.679,
+        "from": 0,
+        "ips": 792202,
+        "lookups_per_ki": 485.385,
+        "miss_pct": 21.1179,
+        "pc_pct_of_misses": 99.7837,
+        "rows": [
+          0,
+          118
+        ],
+        "seconds": 1192.16,
+        "sync_bounds": [
+          96800000,
+          96809999
+        ],
+        "to": 944430831
+      },
+      "readiness_begin_to_complete": {
+        "delta": {
+          "cache-hits": 167845438,
+          "calls": 92650,
+          "elapsed-ns": 1393449055822,
+          "emit_success": 133571724,
+          "emitter_calls": 136708228,
+          "full_fetches": 311103424,
+          "hit_full": 54260035,
+          "hit_prefix": 113585600,
+          "lookups": 301421762,
+          "miss_budget": 24277,
+          "miss_bytes": 0,
+          "miss_empty": 3136507,
+          "miss_pc": 130415342,
+          "miss_span": 1,
+          "miss_system": 0,
+          "misses": 133576127,
+          "native-blocks": 301417162,
+          "overflow_retries": 3136504,
+          "retired": 752348268,
+          "sync_tick": 133570000
+        },
+        "emitter_calls_per_ki": 181.709,
+        "from": 2601205404,
+        "ips": 539918,
+        "lookups_per_ki": 400.641,
+        "miss_pct": 44.3154,
+        "pc_pct_of_misses": 97.6337,
+        "rows": [
+          325,
+          419
+        ],
+        "seconds": 1393.449,
+        "sync_bounds": [
+          133560001,
+          133579999
+        ],
+        "to": 3353553672
+      }
+    },
+    "last_rows_before": {
+      "complete": 419,
+      "fresh_prompt": 423,
+      "help_status": 416
+    },
+    "marker_rows": {
+      "driver_pass": [
+        268,
+        277
+      ],
+      "drm": [
+        256,
+        265
+      ],
+      "gpu_end": [
+        268,
+        277
+      ],
+      "init": [
+        243,
+        253
+      ],
+      "initrd_free": [
+        118,
+        126
+      ],
+      "observed": [
+        264,
+        273
+      ],
+      "readiness_begin": [
+        308,
+        316
+      ]
+    },
+    "observer_seconds": {
+      "complete_to_fresh_prompt": [
+        0,
+        79.461
+      ],
+      "first_prompt_to_input_visible": [
+        6.743,
+        120.039
+      ],
+      "first_prompt_to_readiness_begin": [
+        540.0,
+        660.057
+      ],
+      "readiness_begin_to_complete": [
+        1650.264,
+        1742.572
+      ],
+      "readiness_begin_to_fresh_prompt": [
+        1682.528,
+        1789.729
+      ],
+      "readiness_begin_to_help_status": [
+        1561.703,
+        1682.892
+      ]
+    },
+    "readiness_begin_to_last_row": {
+      "elapsed-ns": [
+        1656669626139,
+        1789011967912
+      ],
+      "emitter_calls": [
+        166677818,
+        181988184
+      ],
+      "lookups": [
+        363068711,
+        393837846
+      ],
+      "miss_pc": [
+        160315660,
+        175598441
+      ],
+      "misses": [
+        163513123,
+        178810788
+      ],
+      "overflow_retries": [
+        3170177,
+        3183576
+      ],
+      "retired": [
+        880419676,
+        944446718
+      ]
+    },
+    "sample_indices": [
+      20,
+      21,
+      22,
+      45,
+      46,
+      47,
+      48,
+      49,
+      50,
+      51,
+      52,
+      53,
+      54,
+      61,
+      62,
+      63,
+      80,
+      87,
+      88,
+      89,
+      90
+    ],
+    "selected_sha256": "c586ba77468e8ff8ce78fb8767d24e45866bb36c1fa265239e31b1753583ed08",
+    "shared_prefixes": {
+      "330": {
+        "delta": {
+          "cache-hits": 804756623,
+          "calls": 328329,
+          "elapsed-ns": 4010761153574,
+          "emit_success": 360598143,
+          "emitter_calls": 363315564,
+          "full_fetches": 1129196983,
+          "hit_full": 252016496,
+          "hit_prefix": 552740326,
+          "lookups": 1165359715,
+          "miss_budget": 80238,
+          "miss_bytes": 1307,
+          "miss_empty": 2718959,
+          "miss_pc": 357802389,
+          "miss_span": 0,
+          "miss_system": 0,
+          "misses": 360602893,
+          "native-blocks": 1165354766,
+          "overflow_retries": 2717421,
+          "retired": 2641216511,
+          "sync_tick": 360590000
+        },
+        "emitter_calls_per_ki": 137.556,
+        "from": 0,
+        "ips": 658532,
+        "lookups_per_ki": 441.221,
+        "miss_pct": 30.9435,
+        "pc_pct_of_misses": 99.2234,
+        "seconds": 4010.761,
+        "sync_bounds": [
+          360590000,
+          360599999
+        ],
+        "to": 2641216511
+      },
+      "426": {
+        "delta": {
+          "cache-hits": 977467065,
+          "calls": 423294,
+          "elapsed-ns": 5433960960115,
+          "emit_success": 497014809,
+          "emitter_calls": 502873712,
+          "full_fetches": 1447878581,
+          "hit_full": 307715048,
+          "hit_prefix": 669752419,
+          "lookups": 1474491140,
+          "miss_budget": 104805,
+          "miss_bytes": 1307,
+          "miss_empty": 5860443,
+          "miss_pc": 491057117,
+          "miss_span": 1,
+          "miss_system": 0,
+          "misses": 497023673,
+          "native-blocks": 1474481874,
+          "overflow_retries": 5858903,
+          "retired": 3409585441,
+          "sync_tick": 497010000
+        },
+        "emitter_calls_per_ki": 147.488,
+        "from": 0,
+        "ips": 627459,
+        "lookups_per_ki": 432.455,
+        "miss_pct": 33.7081,
+        "pc_pct_of_misses": 98.7995,
+        "seconds": 5433.961,
+        "sync_bounds": [
+          497010000,
+          497019999
+        ],
+        "to": 3409585441
+      }
+    },
+    "status_counts": {
+      "6": 425,
+      "12": 1
+    },
+    "triples": 426
+  }
+}
