@@ -291,6 +291,26 @@ require(review["source_before_sha256"] == bad["source_sha256"] and
         "independent review: wrong source identity")
 require(review["result"] == "PASS after FIFO refusal fix",
         "independent review: wrong result or scope")
+# This is the fixed historical review scope, not an attestation of a new run.
+# A resealed receipt must not silently expand the reviewer or hardware claims.
+expected_review_scope = {'reviewer': '/root/skrillex_recovery',
+ 'reviewed': ['CPIO field extents and four-byte alignment',
+              'newc zero checksum and crc-format unsigned byte sum',
+              'TRAILER!!! identities/order and hardlink tuple metadata preserved byte-for-byte',
+              'bounded gzip output and CRC/ISIZE verification',
+              'input expected hash and before/after fd identity/hash checks',
+              'exclusive new output directory/files plus saved output hash before manifest',
+              'strict subset refuses unsupported compression and trailerless archives'],
+ 'independent_execution': ['FIFO without writer: old source timed out after 1 second, no output '
+                           'created',
+                           'same FIFO: corrected source returns2 with regular-file refusal in '
+                           'under2s, no output created'],
+ 'scope_limits': ['Existing author suite not redundantly rerun',
+                  'No physical RAM admission or guest execution by this review',
+                  'Input/output byte limits do not represent a total host RSS bound'],
+ 'primary_format_source': 'https://www.kernel.org/doc/html/latest/driver-api/early-userspace/buffer-format.html'}
+for name, expected in expected_review_scope.items():
+    require(review.get(name) == expected, "independent review: wrong scope field: " + name)
 receipts = review["receipts"]
 require(isinstance(receipts, dict) and set(receipts) ==
         {"fifo-negative.json", "fifo-corrected.json"},
