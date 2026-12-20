@@ -1537,7 +1537,76 @@ static void check_irq_policy_changes_after_retry(void) {
     }
 }
 
+/* A singleton writable queue must retain its sole pending descriptor
+ * across backpressure and invalid lengths, then publish exactly one entry. */
+static SkrVirtioSplitDisposition singleton_write_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    HandlerState *state = context;
+    ++state->calls;
+    assert(count == 1 && segments[0].device_writable &&
+           segments[0].length == 3 && segments[0].writable &&
+           !segments[0].readable);
+    if (state->disposition == SKR_VIRTIO_SPLIT_COMPLETE && state->reported == 3)
+        memcpy(segments[0].writable, "abc", 3);
+    *used_length = state->reported;
+    return state->disposition;
+}
+
+static void check_singleton_writable_backpressure(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f;
+        setup(&f);
+        SkrVirtioSplitLayout layout = f.queue.layout;
+        layout.size = 1;
+        assert(skr_virtio_split_init(&f.queue, &f.machine, layout) ==
+               SKR_VIRTIO_SPLIT_OK);
+        f.queue.completed = UINT16_MAX;
+        put(f.used + 2, 2, UINT16_MAX);
+        put(f.available, 2, suppress);
+        put(f.available + 2, 2, 0);
+        put(f.available + 4, 2, 0);
+        descriptor(&f, 0, OUTPUT_ADDRESS + 2, 3, WRITE, 0);
+        uint8_t used[sizeof f.used], output[sizeof f.output];
+        memcpy(used, f.used, sizeof used);
+        memcpy(output, f.output, sizeof output);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 3};
+        int irq = 1;
+        for (unsigned attempt = 0; attempt < 4; ++attempt) {
+            if (attempt == 2)
+                state.disposition = SKR_VIRTIO_SPLIT_DEVICE_FAILED;
+            if (attempt == 3) {
+                state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+                state.reported = 4;
+            }
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, singleton_write_request,
+                                             &state, &irq) ==
+                   (attempt < 2 ? SKR_VIRTIO_SPLIT_RETRY :
+                                  SKR_VIRTIO_SPLIT_DEVICE_ERROR));
+            assert(state.calls == attempt + 1 && !irq &&
+                   f.queue.completed == UINT16_MAX && !f.mmio_calls);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+        }
+        state.reported = 3;
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request,
+                                         &state, &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 5 && irq == !suppress && f.queue.completed == 0);
+        put(used + 2, 2, 0);
+        put(used + 4, 4, 0);
+        put(used + 8, 4, 3);
+        memcpy(output + 2, "abc", 3);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request,
+                                         &state, NULL) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 5 && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_singleton_writable_backpressure();
     check_irq_policy_changes_after_retry();
     check_invalid_available_head_at_wrap();
     check_reserved_descriptor_flags();
