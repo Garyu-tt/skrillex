@@ -221,6 +221,27 @@ require(bad["source_sha256"] == digest(ROOT / "raw/v1/tools/linux/prepare_stock_
 require(fixed["timed_out"] is False and exact_int(fixed["exit_code"], 2) and fixed["output_exists"] is False, "evidence check: not fixed[\"timed_out\"] and fixed[\"exit_code\"] == 2 and not fixed[\"output_exists\"]")
 require(fixed["source_sha256"] == digest(REPO / "tools/linux/prepare_stock_initramfs.py"), "evidence check: fixed[\"source_sha256\"] == digest(REPO / \"tools/linux/prepare_stock_initramfs.py\")")
 
+# Bind the negative and corrected FIFO controls to their actual invocations,
+# refusal message and timing boundaries, rather than trusting resealed booleans.
+fifo_root = "/workspace/scratch/36b210e80f6e/initramfs-independent/"
+for receipt, suffix, output in ((bad, "ff634", "must-not-exist"),
+                                (fixed, "cc83", "must-not-exist-v2")):
+    require(receipt["argv"] == [
+        "python3", fifo_root + "prepare_stock_initramfs_" + suffix + ".py",
+        fifo_root + "input.fifo", "--source-sha256", "0" * 64,
+        "--output-dir", fifo_root + output,
+    ], "FIFO receipt: wrong command")
+    require(receipt["stdout"] == "", "FIFO receipt: unexpected stdout")
+    elapsed = receipt["elapsed_seconds"]
+    require(type(elapsed) in (int, float) and elapsed >= 0,
+            "FIFO receipt: invalid duration")
+require(type(bad["timeout_seconds"]) is int and bad["timeout_seconds"] == 1
+        and bad["elapsed_seconds"] >= 1 and bad["stderr"] == "",
+        "FIFO receipt: invalid negative timeout evidence")
+require(fixed["elapsed_seconds"] < 2 and
+        fixed["stderr"] == "initramfs preparation refused: input is not a bounded regular file\n",
+        "FIFO receipt: invalid corrected refusal evidence")
+
 review = read("independent/review.json")
 require(review["schema"] == "p1-independent-stock-initramfs-review-v1",
         "independent review: wrong schema")
