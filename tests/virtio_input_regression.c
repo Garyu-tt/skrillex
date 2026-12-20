@@ -1304,6 +1304,10 @@ static void partial_rx_fault_at_rollover(void) {
         write_value(&f, RAM_BASE + RX_AVAIL, 2, suppress);
         descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
         descriptor(&f, 0, 1, RAM_BASE + DATA1, 7, 2, 0);
+        const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+        memcpy(f.ram + DATA2, wire, sizeof wire);
+        descriptor(&f, 1, 0, RAM_BASE + DATA2, 8, 0, 0);
+        offer(&f, 1, 1, 0);
         offer(&f, 0, 0, 0); offer(&f, 0, 1, 1);
         assert(skr_virtio_mmio_poll(&f.transport) == 1);
         assert(used(&f, 0) == 0 && f.transport.queues[0].queue.completed == 0);
@@ -1319,6 +1323,25 @@ static void partial_rx_fault_at_rollover(void) {
         assert(skr_virtio_mmio_poll(&f.transport) == 0);
         assert(f.input.pending_count == 1 && f.input.events_delivered == 1);
         assert(!used(&f, 1) && !f.feedback_calls && !reg(&f, 0x060));
+        assert(!memcmp(f.ram + DATA2, wire, sizeof wire));
+        set(&f, 0x070, 0);
+        assert(f.input.pending_count == 0 && f.input.reset_generation == 1);
+        assert(!reg(&f, 0x060));
+        memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
+        start(&f);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && !f.feedback_calls);
+        const SkrVirtioInputEvent fresh[] = {{1, 31, -7}, {0, 0, 0}};
+        descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+        descriptor(&f, 0, 1, RAM_BASE + DATA1, 8, 2, 0);
+        offer(&f, 0, 1, 0); offer(&f, 0, 2, 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && !used(&f, 0));
+        assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        assert(used(&f, 0) == 2 && !used(&f, 1) && !f.feedback_calls);
+        expect_event(f.ram + DATA0, 1, 31, -7);
+        expect_event(f.ram + DATA1, 0, 0, 0);
+        assert(f.input.pending_count == 0 && f.input.events_delivered == 3);
+        assert(!memcmp(f.ram + DATA2, wire, sizeof wire));
     }
 }
 
