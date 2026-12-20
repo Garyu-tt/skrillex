@@ -1624,6 +1624,7 @@ static void undefined_flag_fixture(void) {
 
 #ifdef SKR_TEST_A57_SHIFT_ORACLE
 extern const uint8_t skr_a57_shift_words[288][4];
+extern const uint8_t skr_a57_shift_high_words[288][4];
 #endif
 
 static void scalar_literal_shifts(void) {
@@ -1679,8 +1680,50 @@ static void scalar_literal_shifts(void) {
     }
 }
 
+/* Exercise the other end of the scalar ABI's register budget. The old
+ * fixture only uses registers 1 and 3, so it cannot detect fixed register
+ * fields or truncation of the high destination register bit. */
+static void scalar_literal_shifts_high_registers(void) {
+    const UsirOpcode operations[] = {USIR_OP_SHL, USIR_OP_LSHR, USIR_OP_ASHR};
+    for (unsigned bits = 32; bits <= 64; bits *= 2) {
+        UsirType type = usir_type_integer(bits);
+        for (unsigned op = 0; op < 3; ++op) {
+            for (unsigned count = 0; count < bits; ++count) {
+                UsirProgram program;
+                usir_program_init(&program);
+                for (unsigned r = 1; r <= 14; ++r)
+                    assert(constant(&program, type, r) == r);
+                UsirValue src = constant(&program, type, UINT64_C(0x8000000180000001));
+                UsirValue shift = constant(&program, type, count);
+                UsirValue dst = binary(&program, operations[op], type, src, shift);
+                assert(src == 15 && shift == 16 && dst == 17);
+                finish(&program, dst);
+                uint8_t code[128];
+                SkrAarch64EmitResult result;
+                UsirMachine machine = {0};
+                uint64_t reference = 0;
+                assert(usir_execute(&program, &machine, &reference) == USIR_STATUS_OK);
+                assert(skr_aarch64_emit(&program, code, sizeof code, &result) == SKR_AARCH64_EMIT_OK);
+                assert(result.code_size >= 12 && result.code_size <= sizeof code &&
+                       result.code_size % 4 == 0);
+                uint32_t word = read_le32(code + result.code_size - 12);
+                assert((word & 31u) == 17u && ((word >> 5) & 31u) == 15u);
+#ifdef SKR_TEST_A57_SHIFT_ORACLE
+                size_t index = (bits == 32 ? 0u : 96u) + op * bits + count;
+                assert(word == read_le32(skr_a57_shift_high_words[index]));
+#endif
+#if defined(__aarch64__) && defined(__linux__)
+                assert(execute_generated(code, result.code_size) == reference);
+#endif
+                usir_program_free(&program);
+            }
+        }
+    }
+}
+
 int main(void) {
     scalar_literal_shifts();
+    scalar_literal_shifts_high_registers();
     scalar_i32_fixture();
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);
