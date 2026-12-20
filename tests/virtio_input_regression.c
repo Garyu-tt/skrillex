@@ -642,7 +642,8 @@ static void independent_feedback_first_recovery(void) {
 static void split_report_irq_policy(void) {
     for (unsigned first = 0; first < 2; ++first)
         for (unsigned second = 0; second < 2; ++second)
-            for (unsigned defer_ack = 0; defer_ack < 2; ++defer_ack) {
+            for (unsigned defer_ack = 0; defer_ack < 2; ++defer_ack)
+              for (unsigned ack_mask = 1; ack_mask <= 3; ack_mask += 2) {
                 Fixture f; init(&f); start(&f);
                 const SkrVirtioInputEvent report[] = {{1, 31, 1}, {0, 0, 0}};
                 assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
@@ -687,10 +688,14 @@ static void split_report_irq_policy(void) {
                 if (!pending && second) assert(f.irq[base + edges] == 1);
                 set(&f, 0x064, 2);
                 assert(reg(&f, 0x060) == active && f.irq_count == base + total);
-                set(&f, 0x064, 1);
+                set(&f, 0x064, ack_mask);
                 assert(reg(&f, 0x060) == 0 && f.irq_count == base + total + active);
                 if (active) assert(f.irq[f.irq_count - 1] == 0);
                 memcpy(before, f.ram, sizeof before);
+                /* Repeated ACKs of either valid mask must be idempotent. */
+                set(&f, 0x064, ack_mask);
+                assert(reg(&f, 0x060) == 0 && f.irq_count == base + total + active);
+                assert(!memcmp(before, f.ram, sizeof before));
                 assert(skr_virtio_mmio_poll(&f.transport) == 0);
                 assert(f.irq_count == base + total + active && !memcmp(before, f.ram, sizeof before));
             }
