@@ -1591,6 +1591,20 @@ static void check_maximum_pending_batch(void) {
         const unsigned slot = (uint16_t)(start + step) % N;
         const unsigned suppress = step & 1u;
         put(avail, 2, suppress);
+        /* A bad head at each side of rollover must leave the already
+         * completed prefix and every unconsumed used slot unchanged. */
+        if (step == N / 2 - 1 || step == N / 2) {
+            put(avail + 4 + slot * 2, 2, N);
+            for (unsigned attempt = 0; attempt < 2; ++attempt) {
+                irq = 1;
+                assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+                       SKR_VIRTIO_SPLIT_MALFORMED);
+                assert(calls == step && !irq &&
+                       queue.completed == (uint16_t)(start + step));
+                assert(!memcmp(used, expected, sizeof used));
+            }
+            put(avail + 4 + slot * 2, 2, N - 1 - slot);
+        }
         assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
                SKR_VIRTIO_SPLIT_OK);
         const uint16_t next = (uint16_t)(start + step + 1);
