@@ -1391,7 +1391,48 @@ static void partial_rx_fault_at_rollover(void) {
     }
 }
 
+/* Trailing unused RX spans must not overlap the written event or
+ * device state through an alternative guest mapping. Adjacent spans
+ * remain legal and the excess buffer must remain untouched. */
+static void trailing_rx_alias_after_full_event(void) {
+    for (unsigned scenario = 0; scenario < 3; ++scenario) {
+        Fixture f; init(&f); start(&f);
+        const SkrVirtioInputEvent report[] = {{1, 30, -7}, {0, 0, 0}};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) ==
+               SKR_VIRTIO_INPUT_QUEUED);
+        descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 3, 1);
+        if (scenario == 2) {
+            assert(skr_machine_map_ram(&f.machine, RAM_ALIAS,
+                    (uint8_t *)&f.input, sizeof f.input,
+                    SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+            descriptor(&f, 0, 1, RAM_ALIAS, 1, 2, 0);
+        } else {
+            assert(skr_machine_map_ram(&f.machine, RAM_ALIAS, f.ram, sizeof f.ram,
+                    SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+            descriptor(&f, 0, 1, RAM_ALIAS + DATA0 + (scenario ? 7 : 8), 1, 2, 0);
+        }
+        offer(&f, 0, 1, 0);
+        const SkrVirtioInput before = f.input;
+        uint8_t ram_before[sizeof f.ram]; memcpy(ram_before, f.ram, sizeof ram_before);
+        if (scenario) {
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(!used(&f, 0) && reg(&f, 0x070) == (15 | 64));
+            assert(reg(&f, 0x060) == 2 && !f.feedback_calls);
+            assert(!memcmp(&before, &f.input, sizeof before));
+            assert(!memcmp(ram_before, f.ram, sizeof ram_before));
+        } else {
+            assert(skr_virtio_mmio_poll(&f.transport) == 1 && used(&f, 0) == 1);
+            assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 1);
+            expect_event(f.ram + DATA0, 1, 30, -7);
+            assert(f.ram[DATA0 + 8] == 0xa5 && f.input.pending_count == 1);
+            assert(f.input.events_delivered == 1 && !f.feedback_calls);
+        }
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 int main(void) {
+    trailing_rx_alias_after_full_event();
     partial_rx_fault_at_rollover();
     reset_partial_tx_retry_at_rollover();
     reset_partial_max_report_at_rollover();
