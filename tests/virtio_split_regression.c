@@ -1768,15 +1768,19 @@ static SkrVirtioSplitDisposition partial_write_request(
 }
 
 static void check_partial_writes_at_wrap(void) {
-    for (unsigned scenario = 0; scenario < 24; ++scenario) {
-        uint32_t length = scenario / 4;
+    const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
+    for (unsigned scenario = 0; scenario < 24 * (sizeof starts / sizeof starts[0]); ++scenario) {
+        uint16_t initial = starts[scenario / 24];
+        uint16_t completed = (uint16_t)(initial + 1);
+        unsigned slot = initial % SIZE;
+        uint32_t length = (scenario % 24) / 4;
         unsigned suppress = (scenario / 2) % 2;
         unsigned omit_irq = scenario % 2;
         Fixture f;
         setup(&f);
-        f.queue.completed = UINT16_MAX;
-        put(f.used + 2, 2, UINT16_MAX);
-        put(f.available + 2, 2, UINT16_MAX);
+        f.queue.completed = initial;
+        put(f.used + 2, 2, initial);
+        put(f.available + 2, 2, initial);
         put(f.available, 2, suppress);
         memcpy(f.input + 3, "ab", 2);
         descriptor(&f, 3, INPUT_ADDRESS + 3, 2, NEXT, 1);
@@ -1808,7 +1812,7 @@ static void check_partial_writes_at_wrap(void) {
                    (attempt == 0 ? SKR_VIRTIO_SPLIT_RETRY :
                                    SKR_VIRTIO_SPLIT_DEVICE_ERROR));
             assert(state.calls == attempt + 1 && irq == (int)omit_irq &&
-                   f.queue.completed == UINT16_MAX && !f.mmio_calls);
+                   f.queue.completed == initial && !f.mmio_calls);
             assert(!memcmp(used, f.used, sizeof used));
             assert(!memcmp(output, f.output, sizeof output));
             assert(!memcmp(input, f.input, sizeof input));
@@ -1819,10 +1823,10 @@ static void check_partial_writes_at_wrap(void) {
         assert(skr_virtio_split_service(&f.queue, partial_write_request,
                                          &state, omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_OK);
         assert(state.calls == 6 && irq == (omit_irq || !suppress) &&
-               f.queue.completed == 0);
-        put(used + 2, 2, 0);
-        put(used + 4 + 8 * (SIZE - 1), 4, 3);
-        put(used + 8 + 8 * (SIZE - 1), 4, length);
+               f.queue.completed == completed);
+        put(used + 2, 2, completed);
+        put(used + 4 + 8 * slot, 4, 3);
+        put(used + 8 + 8 * slot, 4, length);
         for (uint32_t i = 0; i < length; ++i)
             output[i < 2 ? 2 + i : 9 + i - 2] = (uint8_t)(0x30 + i);
         assert(!memcmp(used, f.used, sizeof used));
