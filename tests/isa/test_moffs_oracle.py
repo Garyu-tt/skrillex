@@ -445,3 +445,40 @@ class MoffsOracleTests(unittest.TestCase):
                 self.assertEqual(target.read_bytes(), original)
                 self.assertEqual(target.stat().st_nlink, 1)
         verify(forms())
+
+
+
+    def test_nonregular_tool_output_is_refused_without_further_calls(self):
+        import os
+        import subprocess
+        from pathlib import Path
+        real_run = subprocess.run
+        kinds = ["directory"]
+        if hasattr(os, "mkfifo"):
+            kinds.append("fifo")
+        for kind in kinds:
+            for fail_at in (1, 2):
+                with self.subTest(kind=kind, fail_at=fail_at):
+                    commands, directories = [], set()
+
+                    def run(args, **kwargs):
+                        result = real_run(args, **kwargs)
+                        commands.append(args[0])
+                        output = Path(args[-2] if args[0] == "as" else args[-1])
+                        directories.add(output.parent)
+                        if len(commands) == fail_at:
+                            output.unlink()
+                            if kind == "directory":
+                                output.mkdir()
+                            else:
+                                os.mkfifo(output)
+                        return result
+
+                    tool = "as" if fail_at == 1 else "objcopy"
+                    with patch("check_moffs_bytes.subprocess.run", side_effect=run):
+                        with self.assertRaisesRegex(ValueError, f"{tool} produced no fresh output"):
+                            verify(forms())
+                    self.assertEqual(commands, ["as", "objcopy"][:fail_at])
+                    self.assertEqual(len(directories), 1)
+                    self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
