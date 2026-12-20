@@ -64,11 +64,16 @@ class ImmediatePatternCLIIntegrationTests(unittest.TestCase):
     def complete_fixture():
         from test_immediate_bytes import fixture
         forms = fixture()
-        for form in forms:
+        for index, form in enumerate(forms):
             for pattern in form["patterns"]:
-                literals = pattern.get("literal_bytes", [])
-                raw = " ".join([*(token.lower() for token in literals),
-                                *pattern["raw"].split()])
+                # Include the independent opcode source tokens from the pinned
+                # XED fixtures, including MOV's partial opcode and SRM field.
+                prefix = {0: ["0xC8"], 1: ["0x6A"], 4: ["0x05"],
+                          5: ["0b1011_1", "SRM[rrr]"]}.get(index)
+                if prefix is None:
+                    prefix = ["0x0F", pattern["literal_bytes"][0].replace("0X", "0x")]
+                literals = [token.upper() for token in prefix if token.startswith("0x")]
+                raw = " ".join([*prefix, *pattern["raw"].split()])
                 pattern.update(raw=raw, tokens=raw.split(), literal_bytes=literals)
             form["fields"] = {"PATTERN": [p["raw"] for p in form["patterns"]]}
         # The preflight must also cover forms outside the six assembly fixtures.
@@ -128,3 +133,37 @@ class ImmediatePatternCLIIntegrationTests(unittest.TestCase):
                     contextlib.redirect_stdout(io.StringIO()) as output:
                 runpy.run_path(str(script), run_name="__main__")
             self.assertEqual(len(output.getvalue().splitlines()), 63)
+
+    def test_cli_rejects_consistently_rewritten_fixture_opcode(self):
+        import contextlib
+        import io
+        import json
+        from pathlib import Path
+        import runpy
+        import sys
+        import tempfile
+        from unittest.mock import patch
+
+        script = Path(__file__).with_name("check_immediate_bytes.py")
+        # Change source, normalized raw, tokens and literal bytes together.
+        # A metadata-only consistency check cannot detect these mutations.
+        for index, old, new in ((0, "0xC8", "0xC9"), (1, "0x6A", "0x68"),
+                                (2, "0x0F", "0x0E"), (3, "0x0F", "0x0E"),
+                                (4, "0x05", "0x15"), (5, "0b1011_1", "0b1010_1")):
+            with self.subTest(index=index), tempfile.TemporaryDirectory() as tmp:
+                forms = self.complete_fixture()
+                form = forms[index]
+                pattern = form["patterns"][0]
+                raw = pattern["raw"].replace(old, new, 1)
+                form["fields"]["PATTERN"][0] = raw
+                pattern.update(raw=raw, tokens=raw.split())
+                pattern["literal_bytes"] = [t.upper() for t in raw.split() if t.startswith("0x")]
+                path = Path(tmp) / "catalog.json"
+                path.write_text(json.dumps({"forms": forms}), encoding="utf-8")
+                with patch.object(sys, "argv", [str(script), str(path)]), \
+                        patch("subprocess.run") as run, \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    with self.assertRaisesRegex(ValueError, "fixture opcode"):
+                        runpy.run_path(str(script), run_name="__main__")
+                run.assert_not_called()
+                self.assertEqual(output.getvalue(), "")
