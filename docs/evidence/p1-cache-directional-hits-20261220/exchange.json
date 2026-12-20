@@ -1,0 +1,309 @@
+{
+  "scope": "QEMU TB aggregates only, inclusive count bounds per trial",
+  "source_sha256": "0140543f901f9bbb342a0fff2e5fbdef58933fc8e3cc440fcc0d87c3109403cd",
+  "slots": 1536,
+  "ways": 2,
+  "reference": "stock_2",
+  "trials": [
+    {
+      "trial": 1,
+      "pc_sha256": "cd16092a6eea89adf1abf12f9dc362e5ddc2c90da21fd728b5bc229969ef557f",
+      "first_references": 4113,
+      "fa_hits": 708924,
+      "fa_repeat_misses": 41,
+      "page_xor_2": {
+        "saved": [
+          4,
+          1970
+        ],
+        "lost": [
+          5105,
+          7071
+        ],
+        "net_saved": -5101,
+        "fa_hit": {
+          "saved": [
+            0,
+            1962
+          ],
+          "lost": [
+            5105,
+            7067
+          ]
+        },
+        "fa_repeat_miss": {
+          "saved": [
+            4,
+            8
+          ],
+          "lost": [
+            0,
+            4
+          ]
+        }
+      },
+      "mixed_2": {
+        "saved": [
+          257,
+          1971
+        ],
+        "lost": [
+          0,
+          1714
+        ],
+        "net_saved": 257,
+        "fa_hit": {
+          "saved": [
+            252,
+            1962
+          ],
+          "lost": [
+            0,
+            1710
+          ]
+        },
+        "fa_repeat_miss": {
+          "saved": [
+            5,
+            9
+          ],
+          "lost": [
+            0,
+            4
+          ]
+        }
+      },
+      "fold10_2": {
+        "saved": [
+          0,
+          1964
+        ],
+        "lost": [
+          4339,
+          6303
+        ],
+        "net_saved": -4339,
+        "fa_hit": {
+          "saved": [
+            0,
+            1962
+          ],
+          "lost": [
+            4337,
+            6299
+          ]
+        },
+        "fa_repeat_miss": {
+          "saved": [
+            0,
+            2
+          ],
+          "lost": [
+            2,
+            4
+          ]
+        }
+      }
+    },
+    {
+      "trial": 2,
+      "pc_sha256": "6868bcb99773a425ca934018201b5ce639074715b7a5cec228ce14d844ad9b19",
+      "first_references": 4113,
+      "fa_hits": 708924,
+      "fa_repeat_misses": 41,
+      "page_xor_2": {
+        "saved": [
+          672,
+          1939
+        ],
+        "lost": [
+          3,
+          1270
+        ],
+        "net_saved": 669,
+        "fa_hit": {
+          "saved": [
+            672,
+            1932
+          ],
+          "lost": [
+            0,
+            1260
+          ]
+        },
+        "fa_repeat_miss": {
+          "saved": [
+            0,
+            7
+          ],
+          "lost": [
+            3,
+            10
+          ]
+        }
+      },
+      "mixed_2": {
+        "saved": [
+          0,
+          1939
+        ],
+        "lost": [
+          317,
+          2256
+        ],
+        "net_saved": -317,
+        "fa_hit": {
+          "saved": [
+            0,
+            1932
+          ],
+          "lost": [
+            314,
+            2246
+          ]
+        },
+        "fa_repeat_miss": {
+          "saved": [
+            0,
+            7
+          ],
+          "lost": [
+            3,
+            10
+          ]
+        }
+      },
+      "fold10_2": {
+        "saved": [
+          0,
+          1940
+        ],
+        "lost": [
+          5131,
+          7071
+        ],
+        "net_saved": -5131,
+        "fa_hit": {
+          "saved": [
+            0,
+            1932
+          ],
+          "lost": [
+            5129,
+            7061
+          ]
+        },
+        "fa_repeat_miss": {
+          "saved": [
+            0,
+            8
+          ],
+          "lost": [
+            2,
+            10
+          ]
+        }
+      }
+    },
+    {
+      "trial": 3,
+      "pc_sha256": "d1af9a323cb88d5817e75004a3e5bc48300f8bd8bc18854e5e2c2dade37cb861",
+      "first_references": 4113,
+      "fa_hits": 708924,
+      "fa_repeat_misses": 41,
+      "page_xor_2": {
+        "saved": [
+          2097,
+          3212
+        ],
+        "lost": [
+          5,
+          1120
+        ],
+        "net_saved": 2092,
+        "fa_hit": {
+          "saved": [
+            2097,
+            3208
+          ],
+          "lost": [
+            0,
+            1111
+          ]
+        },
+        "fa_repeat_miss": {
+          "saved": [
+            0,
+            4
+          ],
+          "lost": [
+            5,
+            9
+          ]
+        }
+      },
+      "mixed_2": {
+        "saved": [
+          1321,
+          3215
+        ],
+        "lost": [
+          2,
+          1896
+        ],
+        "net_saved": 1319,
+        "fa_hit": {
+          "saved": [
+            1321,
+            3208
+          ],
+          "lost": [
+            0,
+            1887
+          ]
+        },
+        "fa_repeat_miss": {
+          "saved": [
+            0,
+            7
+          ],
+          "lost": [
+            2,
+            9
+          ]
+        }
+      },
+      "fold10_2": {
+        "saved": [
+          1239,
+          3213
+        ],
+        "lost": [
+          4,
+          1978
+        ],
+        "net_saved": 1235,
+        "fa_hit": {
+          "saved": [
+            1239,
+            3208
+          ],
+          "lost": [
+            0,
+            1969
+          ]
+        },
+        "fa_repeat_miss": {
+          "saved": [
+            0,
+            5
+          ],
+          "lost": [
+            4,
+            9
+          ]
+        }
+      }
+    }
+  ]
+}
