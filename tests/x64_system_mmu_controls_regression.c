@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
-#include "skrillex/x64_lift.h"
+#include "../source/x64_lift_internal.h"
 #include "skrillex/x64_run.h"
 
 #include <assert.h>
@@ -2489,49 +2489,126 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
     const unsigned offset = BOOT_ENTRY_OFFSET + 0x30;
     const uint64_t rip = CODE_VA + offset;
     for (unsigned reverse = 0; reverse < 2; ++reverse) {
-        /* dword, qword, both word prefix orders, and REX.W overriding 66. */
-        for (unsigned variant = 0; variant < 5; ++variant) {
-            const unsigned bits = variant == 0 ? 32 : variant == 1 || variant == 4 ? 64 : 16;
-            for (unsigned src = 0; src < 16; ++src) {
-                unsigned dst = (src + 9) % 16;
+        /* Keep the five REX variants and add dword and both word prefix orders without REX. */
+        for (unsigned variant = 0; variant < 8; ++variant) {
+            const int omit_rex = variant >= 5;
+            const unsigned bits = variant == 0 || variant == 5 ? 32 : variant == 1 || variant == 4 ? 64 : 16;
+            /* Cover every register pair in each encoding, including aliases and both REX banks. */
+            for (unsigned pair = 0; pair < (omit_rex ? 64u : 256u); ++pair) {
+                const unsigned src = pair % (omit_rex ? 8u : 16u);
+                const unsigned dst = pair / (omit_rex ? 8u : 16u);
                 uint8_t *code = fixture.control + offset;
                 size_t n = 0;
-                if (variant == 3) code[n++] = 0x66;
+                if (variant == 3 || variant == 7) code[n++] = 0x66;
                 code[n++] = 0xf3;
-                if (variant == 2 || variant == 4) code[n++] = 0x66;
-                code[n++] = (uint8_t)(0x40 | (bits == 64 ? 8 : 0) | ((dst >> 3) << 2) | (src >> 3));
+                if (variant == 2 || variant == 4 || variant == 6) code[n++] = 0x66;
+                if (!omit_rex)
+                    code[n++] = (uint8_t)(0x40 | (bits == 64 ? 8 : 0) | ((dst >> 3) << 2) | (src >> 3));
                 code[n++] = 0x0f;
                 code[n++] = reverse ? 0xbd : 0xbc;
                 code[n++] = (uint8_t)(0xc0 | ((dst & 7) << 3) | (src & 7));
                 code[n] = 0xf4;
                 const uint64_t mask = UINT64_MAX >> (64 - bits);
-                for (unsigned nonzero = 0; nonzero < 2; ++nonzero) {
-                    SkrX64SystemState state = initial_state(0, rip);
-                    const unsigned low = src % (bits / 2), high = bits - 1 - low;
-                    state.registers[src] = ~mask | (nonzero ?
-                        (UINT64_C(1) << low) | (UINT64_C(1) << high) : 0);
-                    state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
-                    state.rflags = ALU_INITIAL_RFLAGS;
-                    state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
-                    uint64_t expected[16];
-                    memcpy(expected, state.registers, sizeof expected);
-                    if (nonzero) {
-                        uint64_t keep = bits == 16 ? expected[dst] & ~mask : 0;
-                        expected[dst] = keep | (reverse ? high : low);
+                /* Keep boundary coverage for every pair; sweep interior single bits on
+                 * one distinct pair and one alias per prefix variant. */
+                const int representative = src == 0 && (dst == 0 || dst == (omit_rex ? 1u : 9u));
+                const unsigned patterns = representative ? bits + 2 : 4;
+                for (unsigned pattern = 0; pattern < patterns; ++pattern) {
+                    const unsigned nonzero = pattern != 0;
+                    /* Exercise both incoming ZF and DF values on the full bit sweep. */
+                    const unsigned seeds = representative ? 4u : 1u;
+                    for (unsigned seed = 0; seed < seeds; ++seed) {
+                        SkrX64SystemState state = initial_state(0, rip);
+                        const unsigned low = src % (bits / 2), high = bits - 1 - low;
+                        const uint64_t operand = pattern == 0 ? 0 : pattern == 1 ?
+                            (UINT64_C(1) << low) | (UINT64_C(1) << high) :
+                            UINT64_C(1) << (pattern == 3 ? bits - 1 : pattern == 2 ? 0 : pattern - 3);
+                        /* Assign destination first so an alias retains the input. */
+                        state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
+                        state.registers[src] = ~mask | operand;
+                        state.rflags = ALU_INITIAL_RFLAGS;
+                        if (seed & 1u) state.rflags &= ~UINT64_C(0x40);
+                        if (seed & 2u) state.rflags &= ~RFLAGS_DF;
+                        state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
+                        uint64_t expected[16];
+                        memcpy(expected, state.registers, sizeof expected);
+                        if (nonzero) {
+                            uint64_t keep = bits == 16 ? expected[dst] & ~mask : 0;
+                            const unsigned scan = pattern >= 2 ? (pattern == 3 ? bits - 1 : pattern == 2 ? 0 : pattern - 3) : reverse ? high : low;
+                            expected[dst] = keep | scan;
+                        }
+                        SkrX64RunResult result;
+                        assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                        assert(result.instructions == 1 && state.rip == rip + n);
+                        assert(!memcmp(expected, state.registers, sizeof expected));
+                        assert(((state.rflags >> 6) & 1u) == !nonzero);
+                        assert(!!(state.rflags & RFLAGS_DF) == !(seed & 2u));
+                        assert(state.defined_flags == ((UINT64_C(1) << USIR_FLAG_ZERO) |
+                                                       (UINT64_C(1) << USIR_FLAG_DIRECTION)));
+                        if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
                     }
-                    SkrX64RunResult result;
-                    assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
-                    assert(result.instructions == 1 && state.rip == rip + n);
-                    assert(!memcmp(expected, state.registers, sizeof expected));
-                    assert(((state.rflags >> 6) & 1u) == !nonzero);
-                    assert(state.rflags & RFLAGS_DF);
-                    assert(state.defined_flags == ((UINT64_C(1) << USIR_FLAG_ZERO) |
-                                                   (UINT64_C(1) << USIR_FLAG_DIRECTION)));
-                    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
                 }
             }
         }
     }
+}
+
+static void verify_f3_scan_truncation(void) {
+    const uint8_t variants[][6] = {
+        {0xf3, 0x0f, 0xbc, 0xc9},
+        {0xf3, 0x48, 0x0f, 0xbc, 0xc9},
+        {0xf3, 0x66, 0x0f, 0xbc, 0xc9},
+        {0x66, 0xf3, 0x0f, 0xbc, 0xc9},
+        {0xf3, 0x66, 0x4d, 0x0f, 0xbc, 0xc9},
+        {0x66, 0xf3, 0x4d, 0x0f, 0xbc, 0xc9}
+    };
+    const size_t lengths[] = {4, 5, 5, 5, 6, 6};
+    const uint64_t rip = CODE_VA + BOOT_ENTRY_OFFSET + 0x30;
+    UsirProgram program;
+    usir_program_init(&program);
+    for (unsigned system = 0; system < 2; ++system) {
+        for (unsigned reverse = 0; reverse < 2; ++reverse) {
+            for (size_t sample = 0; sample < sizeof lengths / sizeof lengths[0]; ++sample) {
+                uint8_t bytes[6];
+                memcpy(bytes, variants[sample], sizeof bytes);
+                const size_t full = lengths[sample];
+                bytes[full - 2] = reverse ? 0xbd : 0xbc;
+                /* A complete NOP before the partial scan must still publish exactly
+                 * one instruction and dispatch to the scan's start, never past it. */
+                uint8_t prefixed[7] = {0x90};
+                memcpy(prefixed + 1, bytes, full);
+                for (size_t n = 1; n < full; ++n) {
+                    SkrX64LiftResult lift;
+                    UsirStatus status = system ?
+                        skr_x64_lift_system_block(prefixed, n + 1, rip, 2, &program, &lift) :
+                        skr_x64_lift_block(prefixed, n + 1, rip, &program, &lift);
+                    assert(status == USIR_STATUS_OK && lift.needs_more);
+                    assert(lift.end == SKR_X64_LIFT_UNSUPPORTED && lift.stop_offset == 1);
+                    assert(lift.stop_opcode == bytes[0]);
+                    assert(lift.instruction_count == 1 && lift.bytes_consumed == 1);
+                    assert(lift.fallthrough_pc == rip + 1 && lift.branch_pc == rip + 1);
+                    UsirMachine machine = {0};
+                    assert(usir_execute(&program, &machine, NULL) == USIR_STATUS_OK);
+                    assert(machine.exited && machine.next_pc == rip + 1);
+                }
+                for (size_t n = 1; n <= full; ++n) {
+                    SkrX64LiftResult lift;
+                    UsirStatus status = system ? skr_x64_lift_system_block(bytes, n, rip, 1, &program, &lift) :
+                                                 skr_x64_lift_block(bytes, n, rip, &program, &lift);
+                    if (n < full) {
+                        assert(status == USIR_STATUS_UNSUPPORTED && lift.needs_more);
+                        assert(!lift.instruction_count && !lift.bytes_consumed && !program.instruction_count);
+                        assert(lift.fallthrough_pc == rip);
+                    } else {
+                        assert(status == USIR_STATUS_OK && !lift.needs_more);
+                        assert(lift.instruction_count == 1 && lift.bytes_consumed == full);
+                        assert(lift.fallthrough_pc == rip + full && program.instruction_count);
+                    }
+                }
+            }
+        }
+    }
+    usir_program_free(&program);
 }
 
 static void verify_rip_relative_memory_inc_dec(SkrX64RunMode mode) {
@@ -3378,6 +3455,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_accumulator_al_or_immediate(mode);
     verify_register_bit_scan(mode);
     verify_f3_register_scans(mode);
+    verify_f3_scan_truncation();
     verify_rip_relative_memory_inc_dec(mode);
     verify_split_memory_inc_dec(mode, 0);
     verify_memory_inc_dec_aliases(mode, 0);
