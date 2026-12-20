@@ -111,6 +111,28 @@ class ExactIntegerReceipts(unittest.TestCase):
                         self.assertNotEqual(result.returncode, 0, result.stdout.decode())
                         self.assertIn(b"receipt scope", result.stderr)
 
+    def test_symlinked_artifacts_and_source_pins_refused(self):
+        for name in ("raw/v1/controls.stdout", "raw/v2", "MANIFEST.json",
+                     "tools/linux/prepare_stock_initramfs.py"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp)
+                packet = repo / ROOT.relative_to(REPO)
+                shutil.copytree(ROOT, packet)
+                for entry in json.loads((ROOT / "raw/v2/source-pins.json").read_bytes()):
+                    path = Path(entry["path"])
+                    dest = repo / path
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(REPO / path, dest)
+                target = (repo if name.startswith("tools/") else packet) / name
+                actual = target.with_name(target.name + ".alias")
+                target.rename(actual)
+                target.symlink_to(actual.name, target_is_directory=actual.is_dir())
+                for flags in ([], ["-O"]):
+                    result = subprocess.run([sys.executable, *flags, str(packet / "verify_saved_evidence.py")],
+                                            capture_output=True, timeout=20)
+                    self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+                    self.assertIn(b"regular non-redirected file", result.stderr)
+
     def test_byte_count_types_rejected(self):
         cases = [
             ("MANIFEST.json", "files", "raw/v1/controls.stdout", "bytes", False),

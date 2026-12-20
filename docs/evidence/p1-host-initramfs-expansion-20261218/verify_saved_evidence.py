@@ -11,6 +11,14 @@ ROOT = Path(__file__).resolve().parent
 REPO = ROOT.parents[2]
 
 
+def regular_path(path):
+    # Receipts identify files at these exact paths, not aliases elsewhere.
+    # This is a static checkout check, not protection against concurrent writes.
+    require(path.is_file() and not path.is_symlink() and path.resolve() == path,
+            "expected regular non-redirected file: " + str(path))
+    return path
+
+
 def read(name):
     def unique(pairs):
         result = {}
@@ -27,7 +35,7 @@ def read(name):
     def reject_constant(token):
         raise SystemExit(name + ": nonfinite JSON constant " + token)
 
-    return json.loads((ROOT / name).read_bytes(), object_pairs_hook=unique,
+    return json.loads(regular_path(ROOT / name).read_bytes(), object_pairs_hook=unique,
                       parse_float=finite_float, parse_constant=reject_constant)
 
 
@@ -80,7 +88,7 @@ exact_inventory(manifest["files"], "path", (
 for entry in manifest["files"]:
     require(isinstance(entry, dict) and set(entry) == {"path", "bytes", "sha256"},
             "sealed file inventory fields: unexpected or missing field")
-    path = ROOT / entry["path"]
+    path = regular_path(ROOT / entry["path"])
     require(path.resolve().is_relative_to(ROOT), "evidence check: path.resolve().is_relative_to(ROOT)")
     require(exact_int(entry["bytes"], path.stat().st_size), "evidence check: path.stat().st_size == entry[\"bytes\"]")
     require(digest(path) == entry["sha256"], "artifact digest: " + entry["path"])
@@ -262,7 +270,7 @@ exact_inventory(source_pins, "path",
 for entry in source_pins:
     require(isinstance(entry, dict) and set(entry) == {"path", "bytes", "sha256"},
             "source pin inventory fields: unexpected or missing field")
-    path = REPO / entry["path"]
+    path = regular_path(REPO / entry["path"])
     require(exact_int(entry["bytes"], path.stat().st_size) and digest(path) == entry["sha256"], "evidence check: path.stat().st_size == entry[\"bytes\"] and digest(path) == entry[\"sha256\"]")
 
 gzip = read("raw/v1/independent-gzip.json")
