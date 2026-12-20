@@ -100,7 +100,7 @@ typedef struct ReplayHostStatistics {
     struct timespec start;
     const char *mode;
     int clock_valid;
-#if defined(SKR_DIAGNOSTIC_GPU_SUBMITS) && defined(SKR_REPLAY_GPU_VIRGL)
+#if defined(SKR_REPLAY_GPU_VIRGL) && (defined(SKR_DIAGNOSTIC_GPU_SUBMITS) || defined(SKR_DIAGNOSTIC_GPU_BACKING))
     const SkrVirtioGpu *gpu;
 #endif
 } ReplayHostStatistics;
@@ -146,6 +146,31 @@ static void show_statistics(void *context, const ReplayStatistics *stats) {
                 " resets=%" PRIu64 " overflow=%u\n",
                 stats->final, stats->retired, stats->calls, submits.completed,
                 submits.nonempty, submits.payload_bytes, submits.resets, submits.overflow);
+#endif
+#if defined(SKR_DIAGNOSTIC_GPU_BACKING) && defined(SKR_REPLAY_GPU_VIRGL)
+    SkrVirtioGpuBackingStats b;
+    if (skr_virtio_gpu_backing_stats(host->gpu, &b)) {
+        static const char *const reason[] = {
+            "none", "invalid", "command-limit", "request-oom", "entry-limit", "resource-limit",
+            "total-limit", "sg-oom", "shadow-oom", "backend", "finish", "quarantine"
+        };
+        _Static_assert(sizeof(reason) / sizeof(*reason) == SKR_GPU_BACKING_REJECT_COUNT,
+                       "GPU backing rejection names");
+        fprintf(stderr, "gpu-backing-stats version=1 final=%u retired=%" PRIu64 " calls=%" PRIu64
+                " shadow-bytes=%" PRIu64 " sg-bytes=%" PRIu64 " total-bytes=%" PRIu64
+                " peak-shadow-bytes=%" PRIu64 " peak-sg-bytes=%" PRIu64 " peak-total-bytes=%" PRIu64
+                " peak-requested-bytes=%" PRIu64 " max-control-bytes=%" PRIu64
+                " max-attach-bytes=%" PRIu64 " max-shadow-request=%" PRIu64 " max-sg-request=%" PRIu64
+                " attempts=%" PRIu64 " completed=%" PRIu64 " resets=%" PRIu64,
+                stats->final, stats->retired, stats->calls, b.shadow_bytes, b.sg_bytes, b.total_bytes,
+                b.peak_shadow_bytes, b.peak_sg_bytes, b.peak_total_bytes, b.peak_requested_bytes,
+                b.max_control_bytes, b.max_attach_bytes, b.max_shadow_request, b.max_sg_request,
+                b.attempts, b.completed, b.resets);
+        for (unsigned i = 1; i < SKR_GPU_BACKING_REJECT_COUNT; ++i)
+            fprintf(stderr, " reject-%s=%" PRIu64, reason[i], b.rejected[i]);
+        fprintf(stderr, " last-rejection=%s quarantined=%u backend-error=%u overflow=%u\n",
+                reason[b.last_rejection], b.quarantined, (unsigned)b.backend_error, b.overflow);
+    }
 #endif
 }
 
@@ -743,7 +768,7 @@ int main(int argc, char **argv) {
 #endif
 #endif
     ReplayHostStatistics statistics = {.mode = argv[5]};
-#if defined(SKR_DIAGNOSTIC_GPU_SUBMITS) && defined(SKR_REPLAY_GPU_VIRGL)
+#if defined(SKR_REPLAY_GPU_VIRGL) && (defined(SKR_DIAGNOSTIC_GPU_SUBMITS) || defined(SKR_DIAGNOSTIC_GPU_BACKING))
     if (services.gpu) statistics.gpu = &services.gpu->device;
 #endif
     const SkrLinuxReplayHostTimeSource time_source = {

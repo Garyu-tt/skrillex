@@ -125,6 +125,37 @@ typedef struct SkrVirtioGpuSubmitStats {
 int skr_virtio_gpu_submit_stats(const SkrVirtioGpu *, SkrVirtioGpuSubmitStats *);
 #endif
 
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+#if SKR_DIAGNOSTIC_GPU_BACKING != 1
+#error SKR_DIAGNOSTIC_GPU_BACKING must be 1 when enabled
+#endif
+/* Only control requests with a readable ATTACH_BACKING header are classified.
+ * The first error on the actual execution path determines the bucket. */
+typedef enum SkrVirtioGpuBackingReject {
+    SKR_GPU_BACKING_NONE, SKR_GPU_BACKING_INVALID, SKR_GPU_BACKING_COMMAND_LIMIT,
+    SKR_GPU_BACKING_REQUEST_OOM, SKR_GPU_BACKING_ENTRY_LIMIT,
+    SKR_GPU_BACKING_RESOURCE_LIMIT, SKR_GPU_BACKING_TOTAL_LIMIT,
+    SKR_GPU_BACKING_SG_OOM, SKR_GPU_BACKING_SHADOW_OOM,
+    SKR_GPU_BACKING_BACKEND, SKR_GPU_BACKING_FINISH, SKR_GPU_BACKING_QUARANTINE,
+    SKR_GPU_BACKING_REJECT_COUNT
+} SkrVirtioGpuBackingReject;
+
+/* Serialized host snapshot. Byte gauges include pending allocations and storage
+ * pinned until reset. Peaks and counters survive reset. The requested peak
+ * includes a failed SG or shadow allocation at the moment it was attempted.
+ * No guest addresses or content, allocator overhead or renderer memory. */
+typedef struct SkrVirtioGpuBackingStats {
+    uint64_t shadow_bytes, sg_bytes, total_bytes;
+    uint64_t peak_shadow_bytes, peak_sg_bytes, peak_total_bytes, peak_requested_bytes;
+    uint64_t max_control_bytes, max_attach_bytes, max_shadow_request, max_sg_request;
+    uint64_t attempts, completed, resets, rejected[SKR_GPU_BACKING_REJECT_COUNT];
+    SkrVirtioGpuBackingReject last_rejection;
+    SkrVirtioGpuResult backend_error;
+    unsigned quarantined, overflow;
+} SkrVirtioGpuBackingStats;
+int skr_virtio_gpu_backing_stats(const SkrVirtioGpu *, SkrVirtioGpuBackingStats *);
+#endif
+
 /* Initialize once, then map skr_virtio_gpu_endpoint with the SAME machine and
  * transport. All caller-owned objects and guest RAM outlive the mapping. The
  * zero-initialized device and host state must be disjoint from guest RAM.
