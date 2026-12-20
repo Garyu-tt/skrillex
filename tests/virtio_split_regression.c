@@ -1649,7 +1649,90 @@ static void check_wrapped_full_queue_overrun(void) {
     }
 }
 
+/* A device may defer a request or return an invalid used length.
+ * Keep a full ring intact and retry the exact descriptor at every slot. */
+typedef struct FullRetryState {
+    unsigned calls;
+    uint8_t expected;
+    SkrVirtioSplitDisposition disposition;
+    uint32_t length;
+} FullRetryState;
+
+static SkrVirtioSplitDisposition full_retry_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    FullRetryState *state = context;
+    ++state->calls;
+    assert(count == 1 && segments[0].length == 1 &&
+           !segments[0].device_writable && segments[0].readable &&
+           !segments[0].writable && segments[0].readable[0] == state->expected);
+    *used_length = state->length;
+    return state->disposition;
+}
+
+static void check_wrapped_full_queue_retry(void) {
+    const uint16_t heads[SIZE] = {2, 0, 3, 1};
+    for (unsigned offset = 0; offset < SIZE; ++offset) {
+        Fixture f;
+        setup(&f);
+        uint16_t initial = (uint16_t)(UINT16_MAX - offset);
+        f.queue.completed = initial;
+        put(f.used + 2, 2, initial);
+        put(f.available + 2, 2, initial);
+        for (unsigned i = 0; i < SIZE; ++i) {
+            f.input[i] = (uint8_t)(0x40 + i);
+            descriptor(&f, i, INPUT_ADDRESS + i, 1, 0, 0);
+            offer(&f, heads[i]);
+        }
+        uint8_t used[sizeof f.used], avail[sizeof f.available], desc[sizeof f.descriptors];
+        memcpy(used, f.used, sizeof used);
+        memcpy(avail, f.available, sizeof avail);
+        memcpy(desc, f.descriptors, sizeof desc);
+        FullRetryState state = {0, 0, SKR_VIRTIO_SPLIT_BLOCKED, 0};
+        int irq;
+        for (unsigned i = 0; i < SIZE; ++i) {
+            uint16_t current = (uint16_t)(initial + i);
+            unsigned slot = current % SIZE;
+            state.expected = f.input[heads[i]];
+            const SkrVirtioSplitDisposition dispositions[] = {
+                SKR_VIRTIO_SPLIT_BLOCKED, SKR_VIRTIO_SPLIT_COMPLETE
+            };
+            const SkrVirtioSplitStatus statuses[] = {
+                SKR_VIRTIO_SPLIT_RETRY, SKR_VIRTIO_SPLIT_DEVICE_ERROR
+            };
+            for (unsigned j = 0; j < 2; ++j) {
+                state.disposition = dispositions[j];
+                state.length = j; /* Read-only buffer cannot report a written byte. */
+                irq = -1;
+                assert(skr_virtio_split_service(&f.queue, full_retry_request, &state, &irq) ==
+                       statuses[j]);
+                assert(state.calls == 3 * i + j + 1 && !irq && f.queue.completed == current);
+                assert(!memcmp(used, f.used, sizeof used));
+                assert(!memcmp(avail, f.available, sizeof avail));
+                assert(!memcmp(desc, f.descriptors, sizeof desc));
+            }
+            state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+            state.length = 0;
+            assert(skr_virtio_split_service(&f.queue, full_retry_request, &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            put(used + 2, 2, (uint16_t)(current + 1));
+            put(used + 4 + slot * 8, 4, heads[i]);
+            put(used + 8 + slot * 8, 4, 0);
+            assert(state.calls == 3 * (i + 1) && irq &&
+                   f.queue.completed == (uint16_t)(current + 1));
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(avail, f.available, sizeof avail));
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+        }
+        assert(skr_virtio_split_service(&f.queue, full_retry_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 3 * SIZE && !irq && !f.mmio_calls);
+        assert(!memcmp(used, f.used, sizeof used));
+    }
+}
+
 int main(void) {
+    check_wrapped_full_queue_retry();
     check_wrapped_full_queue_overrun();
     check_wrapped_full_queue_refill();
     check_wrapped_full_queue();
