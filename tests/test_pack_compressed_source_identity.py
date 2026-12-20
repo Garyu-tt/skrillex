@@ -81,6 +81,35 @@ class SourceIdentityTests(unittest.TestCase):
                 self.assertFalse(Path(str(output) + ".json").exists())
                 self.assertEqual(source.read_bytes(), b"B" * len(data))
 
+    def test_failed_receipt_serialization_leaves_no_published_record(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 65536)
+
+            def interrupted_dump(value, stream, **kwargs):
+                stream.write('{"schema":')
+                stream.flush()
+                raise OSError("synthetic write failure")
+
+            with mock.patch.object(TOOL.json, "dump", side_effect=interrupted_dump):
+                with self.assertRaisesRegex(OSError, "synthetic write failure"):
+                    TOOL.pack(source, output)
+            self.assertFalse(Path(str(output) + ".json").exists())
+            self.assertEqual(set(base.iterdir()), {source, output})
+
+    def test_existing_receipt_is_never_replaced(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 65536)
+            record = Path(str(output) + ".json")
+            record.write_bytes(b"previous record")
+            with self.assertRaises(FileExistsError):
+                TOOL.pack(source, output)
+            self.assertEqual(record.read_bytes(), b"previous record")
+            self.assertFalse(any(p.name.startswith(".pack-receipt-") for p in base.iterdir()))
+
     def test_unchanged_source_completes(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

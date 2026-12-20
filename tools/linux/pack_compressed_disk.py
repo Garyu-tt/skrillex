@@ -11,6 +11,7 @@ import os
 import pathlib
 import stat
 import struct
+import tempfile
 import time
 
 CHUNK = 65536
@@ -168,9 +169,19 @@ def pack(source, output, *, level=6, expected=None):
                    all_nonzero_chunks_roundtrip_equal=True,
                    elapsed_seconds=time.monotonic() - started,
                    guest_modified=False, physical_execution=False)
-    with pathlib.Path(str(output) + ".json").open("x") as record:
-        json.dump(receipt, record, indent=2)
-        record.write("\n")
+    # Write a complete receipt before exposing its final name. A hard link
+    # publishes atomically without replacing an existing file or symlink.
+    record_path = pathlib.Path(str(output) + ".json")
+    record_fd, temporary = tempfile.mkstemp(prefix=".pack-receipt-", dir=record_path.parent)
+    try:
+        with os.fdopen(record_fd, "w") as record:
+            json.dump(receipt, record, indent=2)
+            record.write("\n")
+            record.flush()
+            os.fsync(record.fileno())
+        os.link(temporary, record_path)
+    finally:
+        os.unlink(temporary)
     return receipt
 
 
