@@ -147,6 +147,11 @@ for version, count in ((1, 7), (2, 8)):
                              controls[count + 2]) is not None
             and controls[count + 3:] == ["", "OK"],
             prefix + ": control test report does not match expected passing tests")
+    # unittest reports rounded seconds; the enclosing subprocess wall time
+    # must include that interval (allow 1 ms for display rounding).
+    reported_seconds = float(controls[count + 2].split()[-1][:-1])
+    require(reported_seconds <= control_duration + 0.001,
+            prefix + ": control duration shorter than test report")
     output = read(prefix + "/stock-output-01/manifest.json")
     require(output["source_unchanged_two_hash_passes"] is True and output["saved_output_verified"] is True, "evidence check: output[\"source_unchanged_two_hash_passes\"] and output[\"saved_output_verified\"]")
     require(output["all_cpio_archive_bytes_and_order_preserved"] is True, "evidence check: output[\"all_cpio_archive_bytes_and_order_preserved\"]")
