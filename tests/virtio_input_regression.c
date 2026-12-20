@@ -603,7 +603,15 @@ static void independent_feedback_first_recovery_policy(unsigned blocked_policy,
     assert(f.feedback_calls == 4 && !memcmp(before, f.ram, sizeof before));
     set(&f, 0x064, 2);
     assert(reg(&f, 0x060) == pending && f.irq_count == irq_before + edges);
+    set(&f, 0x064, 0);
+    assert(reg(&f, 0x060) == pending && f.irq_count == irq_before + edges);
+    /* A mixed valid/reserved mask must be refused atomically. */
+    reject(&f, 0x064, 5);
+    assert(reg(&f, 0x060) == pending && f.irq_count == irq_before + edges);
+    reject(&f, 0x064, 7);
+    assert(reg(&f, 0x060) == pending && f.irq_count == irq_before + edges);
     assert(!memcmp(before, f.ram, sizeof before) && f.feedback_calls == 4);
+    assert(used(&f, 0) == 0 && used(&f, 1) == 1 && f.input.pending_count == 2);
     descriptor(&f, 0, 5, RAM_BASE + DATA0, 8, 2, 0);
     descriptor(&f, 0, 6, RAM_BASE + DATA2, 8, 2, 0);
     offer(&f, 0, 1, 5); offer(&f, 0, 2, 6);
@@ -916,6 +924,10 @@ static void partial_status_batch_fault(void) {
         assert(reg(&f, 0x070) == (15 | 64));
         assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
         reject(&f, 0x064, 4); /* Unknown cause must not clear either IRQ. */
+        assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
+        reject(&f, 0x064, 7); /* Reject the entire mask, not only its reserved bit. */
+        assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
+        set(&f, 0x064, 0);
         assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
         assert(f.irq_count == 2 && f.irq[1] == 1);
         set(&f, 0x064, 3);
