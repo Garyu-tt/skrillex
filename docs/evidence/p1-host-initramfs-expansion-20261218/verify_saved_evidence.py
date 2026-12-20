@@ -309,6 +309,14 @@ expected_review_scope = {'reviewer': '/root/skrillex_recovery',
                   'No physical RAM admission or guest execution by this review',
                   'Input/output byte limits do not represent a total host RSS bound'],
  'primary_format_source': 'https://www.kernel.org/doc/html/latest/driver-api/early-userspace/buffer-format.html'}
+require(isinstance(review, dict) and review.keys() == (
+    expected_review_scope.keys() | {"schema", "source_before_sha256",
+                                    "source_after_sha256", "result", "receipts"}),
+    "independent review: unexpected or missing field")
+# The companion Markdown is a historical record, not arbitrary new evidence.
+require(digest(ROOT / "independent/REVIEW.md") ==
+        "56f966b98e2a2aabccbb6cedcd6776d94ba4521143bf1956a1c1942e11222a8c",
+        "independent review: changed historical Markdown")
 for name, expected in expected_review_scope.items():
     require(review.get(name) == expected, "independent review: wrong scope field: " + name)
 receipts = review["receipts"]

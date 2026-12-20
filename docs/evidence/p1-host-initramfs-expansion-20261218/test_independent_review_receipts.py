@@ -13,7 +13,7 @@ REPO = ROOT.parents[2]
 
 class IndependentReviewReceiptTests(unittest.TestCase):
     def test_resealed_review_does_not_override_receipts(self):
-        for case in ("schema", "before", "after", "missing", "size_type", "digest", "result", "reviewer", "reviewed", "execution", "limits", "format_source"):
+        for case in ("schema", "before", "after", "missing", "size_type", "digest", "result", "reviewer", "reviewed", "execution", "limits", "format_source", "extra_claim", "markdown"):
             with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
                 repo = Path(tmp)
                 packet = repo / ROOT.relative_to(REPO)
@@ -49,9 +49,15 @@ class IndependentReviewReceiptTests(unittest.TestCase):
                     review["scope_limits"] = []
                 elif case == "format_source":
                     review["primary_format_source"] = "https://example.invalid/"
+                elif case == "extra_claim":
+                    review["physical_execution"] = True
+                elif case == "markdown":
+                    name = "independent/REVIEW.md"
+                    target = packet / name
                 else:
                     review["result"] = "PASS physical boot"
-                data = json.dumps(review).encode()
+                data = (target.read_bytes() + b"\nPhysical Switch boot verified.\n"
+                        if case == "markdown" else json.dumps(review).encode())
                 target.write_bytes(data)
                 inventory = json.loads((packet / "MANIFEST.json").read_bytes())
                 row = next(x for x in inventory["files"] if x["path"] == name)
