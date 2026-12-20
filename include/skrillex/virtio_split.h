@@ -79,6 +79,24 @@ SkrVirtioSplitStatus skr_virtio_split_init(SkrVirtioSplit *queue,
                                            SkrVirtioSplitLayout layout);
 
 /*
+ * Attach a drained queue to restored guest RAM without clearing the used
+ * header. The caller must stop the guest and all device callbacks, restore
+ * the matching transport and device state, and supply layout and completed
+ * from the same trusted checkpoint as the RAM. The 16-bit indices alone
+ * cannot distinguish generations. Keep the queue object outside guest RAM.
+ *
+ * Requires the same direct split features and serialization as init, plus
+ * read access to the used header. Both ring flags are preserved, including
+ * any notification suppression. The caller owns polling and pending IRQs.
+ * Returns RETRY if the available ring has pending work. A failure leaves
+ * both the destination and guest memory untouched.
+ */
+SkrVirtioSplitStatus skr_virtio_split_rebind_idle(SkrVirtioSplit *queue,
+                                                  const SkrMachine *machine,
+                                                  SkrVirtioSplitLayout layout,
+                                                  uint16_t completed);
+
+/*
  * Service at most one available chain. The ring advances on successful
  * completion. interrupt_requested is optional and receives zero on every
  * other result. A transport may call again until EMPTY or RETRY.
