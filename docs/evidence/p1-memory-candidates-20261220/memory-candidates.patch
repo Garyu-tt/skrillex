@@ -1,0 +1,199 @@
+--- a/include/skrillex/x64_fixed_cache_stats.h
++++ b/include/skrillex/x64_fixed_cache_stats.h
+@@ -24,11 +24,24 @@
+  * overflow_executions counts entries into generated overflow code, including
+  * a subsequent IR fault: it is neither publication nor guest retirement. */
+ 
++#ifdef SKR_DIAGNOSTIC_MEMORY_CANDIDATES
++/* Baseline-only estimates, kept separate from the fixed-cache v2 record. */
++#define SKR_X64_MEMORY_STATS_FIELDS(X) \
++    X(paged_full) X(paged_full_bytes) X(eligible_full) X(earlier_way) \
++    X(staged) X(shorter_bytes) X(ad_restores) X(extra_probe_bytes)
++#endif
++
+ typedef struct SkrX64FixedCacheStats {
+ #define SKR_FIXED_STATS_FIELD(name) uint64_t name;
+     SKR_X64_FIXED_STATS_FIELDS(SKR_FIXED_STATS_FIELD)
+ #undef SKR_FIXED_STATS_FIELD
+     unsigned overflow;
++#ifdef SKR_DIAGNOSTIC_MEMORY_CANDIDATES
++    unsigned memory_overflow;
++#define SKR_MEMORY_FIELD(name) uint64_t name;
++    SKR_X64_MEMORY_STATS_FIELDS(SKR_MEMORY_FIELD)
++#undef SKR_MEMORY_FIELD
++#endif
+ } SkrX64FixedCacheStats;
+ 
+ static inline void skr_x64_fixed_stats_add(uint64_t *counter, uint64_t value,
+@@ -50,6 +63,13 @@
+     SKR_X64_FIXED_STATS_FIELDS(SKR_FIXED_STATS_ADD)
+ #undef SKR_FIXED_STATS_ADD
+     total->overflow |= part->overflow;
++#ifdef SKR_DIAGNOSTIC_MEMORY_CANDIDATES
++#define SKR_MEMORY_ADD(name) \
++    skr_x64_fixed_stats_add(&total->name, part->name, &total->memory_overflow);
++    SKR_X64_MEMORY_STATS_FIELDS(SKR_MEMORY_ADD)
++#undef SKR_MEMORY_ADD
++    total->memory_overflow |= part->memory_overflow;
++#endif
+ }
+ 
+ #endif
+--- a/source/x64_native_fixed_cache.h
++++ b/source/x64_native_fixed_cache.h
+@@ -59,7 +59,11 @@
+ /* Only self-contained endings are identified by their consumed bytes.
+  * The dense experiment below also verifies the instruction responsible
+  * for a memory boundary. Other dependent ends still take the full path. */
++#ifdef SKR_DIAGNOSTIC_MEMORY_CANDIDATES
++static inline size_t skr_x64_fixed_cache_candidate_size(
++#else
+ static inline size_t skr_x64_fixed_cache_prefix_size(
++#endif
+     const SkrX64FixedCacheEntry *entry, uint64_t pc, size_t available,
+     size_t limit, int system)
+ {
+@@ -81,7 +85,7 @@
+     case SKR_X64_LIFT_MEMORY_INSTRUCTION:
+     case SKR_X64_LIFT_INSTRUCTION_LIMIT:
+         return entry->lift.bytes_consumed;
+-#ifdef SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD
++#if defined(SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD) || defined(SKR_DIAGNOSTIC_MEMORY_CANDIDATES)
+     case SKR_X64_LIFT_MEMORY_BOUNDARY: {
+         /* lift_block_limit stopped before a successfully decoded memory
+          * instruction. Compare a full x86 instruction window at that PC,
+@@ -102,6 +106,16 @@
+         return 0;
+     }
+ }
++#ifdef SKR_DIAGNOSTIC_MEMORY_CANDIDATES
++/* The real prefix loop must continue to reject all memory boundaries. */
++static inline size_t skr_x64_fixed_cache_prefix_size(
++    const SkrX64FixedCacheEntry *entry, uint64_t pc, size_t available,
++    size_t limit, int system)
++{
++    size_t n = skr_x64_fixed_cache_candidate_size(entry, pc, available, limit, system);
++    return n && entry->lift.end == SKR_X64_LIFT_MEMORY_BOUNDARY ? 0 : n;
++}
++#endif
+ static inline int skr_x64_fixed_cache_match(const SkrX64FixedCacheEntry *entry,
+     uint64_t pc, const uint8_t *bytes, size_t available, size_t limit, int system)
+ {
+@@ -207,6 +221,45 @@
+ #endif
+ }
+ #endif
++#ifdef SKR_DIAGNOSTIC_MEMORY_CANDIDATES
++/* Only for an actual paged full hit. Its fresh full comparison already
++ * proves equality up to the proposed size. An earlier newly eligible way
++ * could change the probe sequence. Exclude such cases from byte estimates. */
++static inline size_t skr_x64_memory_full_hit(SkrX64FixedCacheStats *s,
++    const SkrX64FixedCacheEntry *slots, const SkrX64FixedCacheEntry *hit,
++    uint64_t pc, size_t requested, size_t limit, int system)
++{
++    skr_x64_fixed_stats_add(&s->paged_full, 1, &s->memory_overflow);
++    skr_x64_fixed_stats_add(&s->paged_full_bytes, hit->available, &s->memory_overflow);
++    if (hit->lift.end != SKR_X64_LIFT_MEMORY_BOUNDARY) return 0;
++    size_t probe = skr_x64_fixed_cache_candidate_size(hit, pc, requested, limit, system);
++    if (!probe) return 0;
++    skr_x64_fixed_stats_add(&s->eligible_full, 1, &s->memory_overflow);
++    size_t way = (size_t)(hit - slots) % SKR_X64_FIXED_CACHE_WAYS;
++    for (const SkrX64FixedCacheEntry *p = hit - way; p != hit; ++p) {
++        if (p->code_size && p->lift.end == SKR_X64_LIFT_MEMORY_BOUNDARY &&
++            skr_x64_fixed_cache_candidate_size(p, pc, requested, limit, system)) {
++            skr_x64_fixed_stats_add(&s->earlier_way, 1, &s->memory_overflow);
++            return 0;
++        }
++    }
++    return probe;
++}
++
++/* A-bit updates restore the full requested span, even on a short fetch
++ * whose copied length exactly equals the probe. Revalidation is shared. */
++static inline void skr_x64_memory_staged(SkrX64FixedCacheStats *s,
++    size_t probe, size_t copied, int fetch_short, int updates)
++{
++    skr_x64_fixed_stats_add(&s->staged, 1, &s->memory_overflow);
++    if (updates && (fetch_short || copied > probe)) {
++        skr_x64_fixed_stats_add(&s->ad_restores, 1, &s->memory_overflow);
++        skr_x64_fixed_stats_add(&s->extra_probe_bytes, probe, &s->memory_overflow);
++    } else {
++        skr_x64_fixed_stats_add(&s->shorter_bytes, copied - probe, &s->memory_overflow);
++    }
++}
++#endif
+ static inline void skr_x64_fixed_cache_publish(SkrX64FixedCacheEntry *entry,
+     uint64_t pc, const uint8_t *bytes, size_t available, size_t limit,
+     int system, const SkrX64LiftResult *lift, size_t code_size)
+--- a/source/x64_run.c
++++ b/source/x64_run.c
+@@ -92,6 +92,11 @@
+ #endif
+ #endif
+ 
++#if defined(SKR_DIAGNOSTIC_MEMORY_CANDIDATES) && \
++    (SKR_DIAGNOSTIC_MEMORY_CANDIDATES != 1 || !defined(SKR_DIAGNOSTIC_FIXED_CACHE) || \
++     !defined(SKR_X64_FIXED_CACHE_DENSE) || defined(SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD))
++#error memory candidates require baseline dense fixed diagnostics
++#endif
+ #if defined(SKR_X64_FIXED_CACHE_4WAY) && !defined(SKR_X64_FIXED_CACHE_DENSE)
+ #error four-way comparison requires the hosted dense cache
+ #endif
+@@ -3931,6 +3936,9 @@
+ #ifdef SKR_X64_NATIVE_FIXED_CACHE
+         SkrX64FixedCacheEntry *be = prefix_entry;
+         int borrowed_hit = prefix_entry != NULL;
++#ifdef SKR_DIAGNOSTIC_MEMORY_CANDIDATES
++        size_t memory_probe = 0;
++#endif
+         if (!prefix_entry) {
+ #if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
+             if (mode == SKR_X64_RUN_NATIVE && !system_opcode)
+@@ -3950,7 +3958,17 @@
+             FIXED_DIAG_INC(lookups);
+             if (borrowed_hit) {
+                 if (prefix_entry) FIXED_DIAG_INC(hit_prefix);
+-                else FIXED_DIAG_INC(hit_full);
++                else {
++                    FIXED_DIAG_INC(hit_full);
++#ifdef SKR_DIAGNOSTIC_MEMORY_CANDIDATES
++                    if (space->paging) {
++                        size_t requested = code_size - offset;
++                        if (requested > X64_DECODE_WINDOW) requested = X64_DECODE_WINDOW;
++                        memory_probe = skr_x64_memory_full_hit(&result->fixed_cache,
++                            borrowed, be, pc, requested, limit, space->system != NULL);
++                    }
++#endif
++                }
+             } else {
+                 FIXED_DIAG_INC(misses);
+                 skr_x64_fixed_cache_count_miss(&result->fixed_cache, be,
+@@ -4004,6 +4022,11 @@
+                 status = report_access_fault(result, &update_fault, 1, SKR_X64_RUN_INVALID_PC);
+                 goto memory_fault;
+             }
++#ifdef SKR_DIAGNOSTIC_MEMORY_CANDIDATES
++            if (memory_probe)
++                skr_x64_memory_staged(&result->fixed_cache, memory_probe, available,
++                                      fetch_short, updates.count != 0);
++#endif
+             if (updates.count) {
+ #if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD)
+                 /* A page-table alias can change an unconsumed tail byte.
+--- a/tools/linux/replay.c
++++ b/tools/linux/replay.c
+@@ -143,6 +143,14 @@
+     SKR_X64_FIXED_STATS_FIELDS(SHOW_FIXED_STAT)
+ #undef SHOW_FIXED_STAT
+     fprintf(stderr, " overflow=%u\n", stats->fixed_cache.overflow);
++#ifdef SKR_DIAGNOSTIC_MEMORY_CANDIDATES
++    fprintf(stderr, "memory-candidates version=1 final=%u retired=%" PRIu64
++                    " calls=%" PRIu64, stats->final, stats->retired, stats->calls);
++#define SHOW_MEMORY_STAT(name) fprintf(stderr, " " #name "=%" PRIu64, stats->fixed_cache.name);
++    SKR_X64_MEMORY_STATS_FIELDS(SHOW_MEMORY_STAT)
++#undef SHOW_MEMORY_STAT
++    fprintf(stderr, " overflow=%u\n", stats->fixed_cache.memory_overflow);
++#endif
+ #endif
+ #if defined(SKR_DIAGNOSTIC_GPU_SUBMITS) && defined(SKR_REPLAY_GPU_VIRGL)
+     SkrVirtioGpuSubmitStats submits;

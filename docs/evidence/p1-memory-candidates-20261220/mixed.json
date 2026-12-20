@@ -1,0 +1,148 @@
+{
+  "commit": "19768100914f53e569cf37faef57a68dd1af2186",
+  "comparison": [
+    {
+      "clear_A": 0,
+      "counters": {
+        "ad_restores": 0,
+        "earlier_way": 0,
+        "eligible_full": 128,
+        "extra_probe_bytes": 0,
+        "paged_full": 128,
+        "paged_full_bytes": 122880,
+        "shorter_bytes": 120704,
+        "staged": 128
+      },
+      "measured": 120704,
+      "predicted": 120704
+    },
+    {
+      "clear_A": 1,
+      "counters": {
+        "ad_restores": 128,
+        "earlier_way": 0,
+        "eligible_full": 128,
+        "extra_probe_bytes": 2176,
+        "paged_full": 128,
+        "paged_full_bytes": 122880,
+        "shorter_bytes": 0,
+        "staged": 128
+      },
+      "measured": -2176,
+      "predicted": -2176
+    }
+  ],
+  "hardware": false,
+  "patch_sha256": "742beaab0912579a1d01b01ad0526360ad08fb73311f90dad21fdd3b05944d6f",
+  "profiles": {
+    "ahead": [
+      {
+        "ahead": 1,
+        "calls": 128,
+        "clear_A": 0,
+        "exec_bytes": 248192,
+        "exec_spans": 640,
+        "executed_hits": 256,
+        "fetch_ad_commits": 0,
+        "fetch_ad_retries": 0,
+        "full_fetches": 256,
+        "hit_full": 0,
+        "hit_prefix": 256,
+        "native_blocks": 256,
+        "retired": 512,
+        "thread_ns": 0
+      },
+      {
+        "ahead": 1,
+        "calls": 128,
+        "clear_A": 1,
+        "exec_bytes": 493952,
+        "exec_spans": 1152,
+        "executed_hits": 256,
+        "fetch_ad_commits": 128,
+        "fetch_ad_retries": 0,
+        "full_fetches": 256,
+        "hit_full": 0,
+        "hit_prefix": 256,
+        "native_blocks": 256,
+        "retired": 512,
+        "thread_ns": 0
+      }
+    ],
+    "base": [
+      {
+        "ahead": 0,
+        "calls": 128,
+        "clear_A": 0,
+        "exec_bytes": 368896,
+        "exec_spans": 640,
+        "executed_hits": 256,
+        "fetch_ad_commits": 0,
+        "fetch_ad_retries": 0,
+        "full_fetches": 384,
+        "hit_full": 128,
+        "hit_prefix": 128,
+        "native_blocks": 256,
+        "retired": 512,
+        "thread_ns": 0
+      },
+      {
+        "ahead": 0,
+        "calls": 128,
+        "clear_A": 1,
+        "exec_bytes": 491776,
+        "exec_spans": 896,
+        "executed_hits": 256,
+        "fetch_ad_commits": 128,
+        "fetch_ad_retries": 0,
+        "full_fetches": 384,
+        "hit_full": 128,
+        "hit_prefix": 128,
+        "native_blocks": 256,
+        "retired": 512,
+        "thread_ns": 0
+      }
+    ],
+    "counter": [
+      {
+        "ahead": 0,
+        "calls": 128,
+        "clear_A": 0,
+        "exec_bytes": 368896,
+        "exec_spans": 640,
+        "executed_hits": 256,
+        "fetch_ad_commits": 0,
+        "fetch_ad_retries": 0,
+        "full_fetches": 384,
+        "hit_full": 128,
+        "hit_prefix": 128,
+        "native_blocks": 256,
+        "retired": 512,
+        "thread_ns": 0
+      },
+      {
+        "ahead": 0,
+        "calls": 128,
+        "clear_A": 1,
+        "exec_bytes": 491776,
+        "exec_spans": 896,
+        "executed_hits": 256,
+        "fetch_ad_commits": 128,
+        "fetch_ad_retries": 0,
+        "full_fetches": 384,
+        "hit_full": 128,
+        "hit_prefix": 128,
+        "native_blocks": 256,
+        "retired": 512,
+        "thread_ns": 0
+      }
+    ]
+  },
+  "timing": false,
+  "tools": [
+    "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "qemu-aarch64 version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu4.3)"
+  ],
+  "tree": "01722923785318ffa17320880594a278dbf4f7df",
+  "workload": "synthetic mixed core"
+}
