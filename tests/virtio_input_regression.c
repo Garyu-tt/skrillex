@@ -578,6 +578,9 @@ static void independent_feedback_first_recovery_policy(unsigned blocked_policy,
     assert(f.ram[DATA0] == 0xa5 && f.ram[DATA2] == 0xa5);
     assert(reg(&f, 0x060) == tx_irq && f.irq_count == irq_before + tx_irq);
     if (tx_irq) assert(f.irq[irq_before] == 1);
+    /* An unrelated config ACK must not consume a used-ring cause. */
+    set(&f, 0x064, 2);
+    assert(reg(&f, 0x060) == tx_irq && f.irq_count == irq_before + tx_irq);
     if (!defer_ack) {
         set(&f, 0x064, 1);
         assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before + 2 * tx_irq);
@@ -607,6 +610,8 @@ static void independent_feedback_first_recovery_policy(unsigned blocked_policy,
     assert(f.input.pending_count == 0 && f.input.events_delivered == 2);
     const unsigned active = pending || rx_irq;
     const unsigned expected_edges = edges + (!pending && rx_irq);
+    assert(reg(&f, 0x060) == active && f.irq_count == irq_before + expected_edges);
+    set(&f, 0x064, 2);
     assert(reg(&f, 0x060) == active && f.irq_count == irq_before + expected_edges);
     set(&f, 0x064, 1);
     assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before + expected_edges + active);
@@ -644,6 +649,8 @@ static void split_report_irq_policy(void) {
                 expect_event(f.ram + DATA0, 1, 31, 1);
                 assert(reg(&f, 0x060) == first && f.irq_count == base + first);
                 if (first) assert(f.irq[base] == 1);
+                set(&f, 0x064, 2);
+                assert(reg(&f, 0x060) == first && f.irq_count == base + first);
                 if (!defer_ack) set(&f, 0x064, 1);
                 const unsigned pending = first && defer_ack;
                 const unsigned edges = first * (defer_ack ? 1u : 2u);
@@ -666,6 +673,8 @@ static void split_report_irq_policy(void) {
                 const unsigned total = edges + (!pending && second);
                 assert(reg(&f, 0x060) == active && f.irq_count == base + total);
                 if (!pending && second) assert(f.irq[base + edges] == 1);
+                set(&f, 0x064, 2);
+                assert(reg(&f, 0x060) == active && f.irq_count == base + total);
                 set(&f, 0x064, 1);
                 assert(reg(&f, 0x060) == 0 && f.irq_count == base + total + active);
                 if (active) assert(f.irq[f.irq_count - 1] == 0);
