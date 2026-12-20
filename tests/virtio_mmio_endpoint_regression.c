@@ -247,11 +247,35 @@ static void check_wrapped_completion_then_fault(void) {
     }
 }
 
+/* Config IRQ acknowledgement must not lose a pending used-buffer IRQ. */
+static void check_irq_ack_order(void) {
+    for (unsigned first = 1; first <= 2; ++first) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        publish(&f, 0, RAM + 0x800);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x060) == 3 && reg(&f, 0x0fc) == 1);
+        unsigned count = f.irq_count;
+        assert(count >= 1 && f.irq[count - 1] == 1);
+        set(&f, 0x064, first);
+        assert(reg(&f, 0x060) == (3u ^ first) && f.irq_count == count);
+        set(&f, 0x064, first); /* repeated acknowledgement is inert */
+        assert(reg(&f, 0x060) == (3u ^ first) && f.irq_count == count);
+        set(&f, 0x064, 3u ^ first);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == count + 1);
+        assert(f.irq[count] == 0 && f.endpoint.completed[0] == 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.irq_count == count + 1);
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
     check_peer_ring_aliases();
     check_wrapped_completion_then_fault();
+    check_irq_ack_order();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
