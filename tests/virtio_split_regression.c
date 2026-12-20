@@ -1444,7 +1444,57 @@ static void check_reserved_descriptor_flags(void) {
     }
 }
 
+/* A one-entry queue has no spare slot: wrap, overrun and recovery must
+ * never overwrite the sentinel bytes beyond the declared ring. */
+static void check_single_entry_queue(void) {
+    Fixture f;
+    setup(&f);
+    SkrVirtioSplitLayout layout = f.queue.layout;
+    layout.size = 1;
+    assert(skr_virtio_split_init(&f.queue, &f.machine, layout) ==
+           SKR_VIRTIO_SPLIT_OK);
+    f.queue.completed = UINT16_MAX;
+    put(f.used + 2, 2, UINT16_MAX);
+    put(f.available + 2, 2, UINT16_MAX);
+    descriptor(&f, 0, UINT64_MAX, 0, 0, 0);
+    uint8_t before[sizeof f.used];
+    memcpy(before, f.used, sizeof before);
+    unsigned calls = 0;
+    int irq = 1;
+    put(f.available + 2, 2, 1);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && f.queue.completed == UINT16_MAX);
+    assert(!memcmp(before, f.used, sizeof before));
+    put(f.available + 2, 2, 0);
+    put(f.available + 4, 2, 1);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && f.queue.completed == UINT16_MAX);
+    assert(!memcmp(before, f.used, sizeof before));
+    put(f.available + 4, 2, 0);
+    put(f.available, 2, 1);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && !irq && f.queue.completed == 0);
+    put(before + 2, 2, 0);
+    put(before + 4, 4, 0);
+    put(before + 8, 4, 0);
+    assert(!memcmp(before, f.used, sizeof before));
+    put(f.available, 2, 0);
+    put(f.available + 2, 2, 1);
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && irq && f.queue.completed == 1);
+    put(before + 2, 2, 1);
+    assert(!memcmp(before, f.used, sizeof before));
+    assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !irq && !f.mmio_calls);
+}
+
 int main(void) {
+    check_single_entry_queue();
     check_reserved_descriptor_flags();
     check_late_next_at_wrap();
     check_late_indirect_at_wrap();
