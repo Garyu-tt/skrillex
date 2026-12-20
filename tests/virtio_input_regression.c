@@ -1288,7 +1288,39 @@ static void reset_partial_tx_retry_at_rollover(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 3);
 }
 
+/* A valid RX prefix at index wrap is committed before a short buffer faults. */
+static void partial_rx_fault_at_rollover(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f; init(&f); start(&f);
+        const SkrVirtioInputEvent report[] = {{1, 30, -9}, {0, 0, 0}};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) ==
+               SKR_VIRTIO_INPUT_QUEUED);
+        f.transport.queues[0].queue.completed = UINT16_MAX;
+        write_value(&f, RAM_BASE + RX_USED + 2, 2, UINT16_MAX);
+        write_value(&f, RAM_BASE + RX_AVAIL + 2, 2, UINT16_MAX);
+        write_value(&f, RAM_BASE + RX_AVAIL, 2, suppress);
+        descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+        descriptor(&f, 0, 1, RAM_BASE + DATA1, 7, 2, 0);
+        offer(&f, 0, 0, 0); offer(&f, 0, 1, 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 0) == 0 && f.transport.queues[0].queue.completed == 0);
+        assert(read_value(&f, RAM_BASE + RX_USED + 4 + 7 * 8, 4) == 0);
+        assert(read_value(&f, RAM_BASE + RX_USED + 8 + 7 * 8, 4) == 8);
+        assert(read_value(&f, RAM_BASE + RX_USED + 4, 8) == 0);
+        expect_event(f.ram + DATA0, 1, 30, -9);
+        for (unsigned i = 0; i < 8; ++i) assert(f.ram[DATA1 + i] == 0xa5);
+        assert(f.input.pending_count == 1 && f.input.events_delivered == 1);
+        assert(reg(&f, 0x070) == (15 | 64));
+        assert(reg(&f, 0x060) == (suppress ? 2u : 3u));
+        set(&f, 0x064, 3);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.input.pending_count == 1 && f.input.events_delivered == 1);
+        assert(!used(&f, 1) && !f.feedback_calls && !reg(&f, 0x060));
+    }
+}
+
 int main(void) {
+    partial_rx_fault_at_rollover();
     reset_partial_tx_retry_at_rollover();
     reset_partial_max_report_at_rollover();
     max_report_at_nonzero_fifo_head();
