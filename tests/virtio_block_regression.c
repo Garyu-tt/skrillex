@@ -600,7 +600,61 @@ static void check_backend_replacement_modes(void) {
     assert(!io.reads && !io.writes && !io.flushes);
 }
 
+static size_t replacement_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    WriteIo *io = context;
+    assert(offset == SECTOR && size == SECTOR);
+    ++io->reads;
+    memcpy(bytes, io->image + offset, size);
+    return size;
+}
+
+static void check_callback_readonly_replacement(void) {
+    for (unsigned op = 0; op < 3; ++op) {
+        Fixture f;
+        setup(&f);
+        uint8_t new_image[2 * SECTOR];
+        memset(new_image, 0x42, sizeof new_image);
+        WriteIo old = {.image = f.image}, replacement = {.image = new_image};
+        SkrVirtioBlockIo writable = {.context = &old, .read = write_test_read,
+                                    .write = write_test_write, .flush = write_test_flush};
+        SkrVirtioBlockIo readonly = {.context = &replacement, .read = replacement_read};
+        assert(skr_virtio_block_init_io(&f.block, writable, sizeof f.image));
+        assert(skr_virtio_block_init_io(&f.block, readonly, sizeof new_image));
+        assert(skr_virtio_block_capacity(&f.block) == 2);
+        assert(skr_virtio_block_features(&f.block) == SKR_VIRTIO_BLOCK_F_RO);
+        assert(f.block.image == NULL && f.block.io.context == &replacement);
+        assert(f.block.io.read == replacement_read && !f.block.io.write && !f.block.io.flush);
+        header(&f, op == 2 ? 4 : op, op == 2 ? 0 : 1);
+        if (op == 0) {
+            descriptor(&f, 2, DATA_B, SECTOR + 1, WRITE, 0);
+        } else if (op == 1) {
+            descriptor(&f, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+            descriptor(&f, 3, DATA_B, 1, WRITE, 0);
+        } else {
+            descriptor(&f, 2, DATA_B, 1, WRITE, 0);
+        }
+        int irq = 0;
+        assert(skr_virtio_split_service(&f.queue, skr_virtio_block_request_writeback,
+                                      &f.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(irq == 1 && f.queue.completed == 1);
+        if (op == 0) {
+            assert(!memcmp(f.data_b, new_image + SECTOR, SECTOR));
+            assert(f.data_b[SECTOR] == 0 && get(f.used + 8, 4) == SECTOR + 1);
+        } else {
+            assert(f.data_b[0] == (op == 1 ? 1 : 2));
+            assert(get(f.used + 8, 4) == 1);
+        }
+        assert(replacement.reads == (op == 0 ? 1u : 0u));
+        assert(!replacement.writes && !replacement.flushes);
+        assert(!old.reads && !old.writes && !old.flushes);
+        assert(skr_virtio_split_service(&f.queue, skr_virtio_block_request_writeback,
+                                      &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(irq == 0 && replacement.reads == (op == 0 ? 1u : 0u));
+    }
+}
+
 int main(void) {
+    check_callback_readonly_replacement();
     check_backend_replacement_modes();
     check_invalid_backend_replacement();
     check_writeback_scatter();
