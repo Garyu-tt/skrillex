@@ -1277,3 +1277,61 @@ class MoffsOracleTests(unittest.TestCase):
         self.assertEqual(replaced, raw_paths)
         self.assertFalse(raw_paths[0].parent.exists())
         verify(forms())
+
+
+    def test_raw_fifo_substitution_after_read(self):
+        import os
+        import subprocess
+        import stat
+        from pathlib import Path
+        if os.name != "posix":
+            self.skipTest("POSIX FIFO semantics required")
+        real_run, real_open, real_read, real_close = subprocess.run, os.open, os.read, os.close
+        commands, raw_paths, opened, closed, replaced = [], [], [], [], []
+
+        def run(args, **kwargs):
+            commands.append(args[0])
+            if args[0] == "objcopy":
+                raw_paths.append(Path(args[-1]))
+            return real_run(args, **kwargs)
+
+        def open_raw(path, flags, *args, **kwargs):
+            fd = real_open(path, flags, *args, **kwargs)
+            if raw_paths and Path(path) == raw_paths[-1]:
+                opened.append(fd)
+            return fd
+
+        def read(fd, size):
+            data = real_read(fd, size)
+            if opened and fd == opened[-1] and data and not replaced:
+                path = raw_paths[-1]
+                original = path.with_name("original.bin")
+                before = os.fstat(fd)
+                path.rename(original)
+                os.mkfifo(path)
+                self.assertTrue(stat.S_ISFIFO(path.lstat().st_mode))
+                self.assertEqual(original.stat().st_size, before.st_size)
+                self.assertNotEqual(path.lstat().st_ino, before.st_ino)
+                self.assertEqual(original.stat().st_ino, before.st_ino)
+                replaced.append(path)
+            return data
+
+        def close(fd):
+            result = real_close(fd)
+            if opened and fd == opened[-1] and not closed:
+                closed.append(fd)
+            return result
+
+        with patch("check_moffs_bytes.subprocess.run", side_effect=run), \
+             patch("check_moffs_bytes.os.open", side_effect=open_raw), \
+             patch("check_moffs_bytes.os.read", side_effect=read), \
+             patch("check_moffs_bytes.os.close", side_effect=close):
+            with self.assertRaisesRegex(ValueError, "raw output changed or could not be opened"):
+                verify(forms())
+        self.assertEqual(commands, ["as", "objcopy"])
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(closed, opened)
+        self.assertEqual(len(raw_paths), 1)
+        self.assertEqual(replaced, raw_paths)
+        self.assertFalse(raw_paths[0].parent.exists())
+        verify(forms())
