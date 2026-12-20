@@ -1537,7 +1537,49 @@ static void check_irq_policy_changes_after_retry(void) {
     }
 }
 
+/* Callers may omit interrupt reporting even for a wrapped completion. */
+static void check_optional_irq_at_wrap(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f;
+        setup(&f);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 0};
+        f.queue.completed = UINT16_MAX;
+        put(f.used + 2, 2, UINT16_MAX);
+        put(f.available + 2, 2, UINT16_MAX);
+        put(f.available, 2, suppress);
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, NULL) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        memcpy(f.input, "abc", 3);
+        descriptor(&f, 3, INPUT_ADDRESS, 3, NEXT, 0);
+        descriptor(&f, 0, OUTPUT_ADDRESS, 1, WRITE | NEXT, 1);
+        descriptor(&f, 1, OUTPUT_ADDRESS + 1, 2, WRITE, 0);
+        offer(&f, 3);
+        uint8_t used[sizeof f.used], output[sizeof f.output];
+        memcpy(used, f.used, sizeof used);
+        memcpy(output, f.output, sizeof output);
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, NULL) ==
+               SKR_VIRTIO_SPLIT_RETRY);
+        assert(state.calls == 1 && f.queue.completed == UINT16_MAX);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, NULL) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 2 && f.queue.completed == 0);
+        put(used + 2, 2, 0);
+        put(used + 4 + 3 * 8, 4, 3);
+        put(used + 8 + 3 * 8, 4, 3);
+        memcpy(output, "abc", 3);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, NULL) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 2 && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_optional_irq_at_wrap();
     check_irq_policy_changes_after_retry();
     check_invalid_available_head_at_wrap();
     check_reserved_descriptor_flags();
