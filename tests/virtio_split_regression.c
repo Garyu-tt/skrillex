@@ -1593,7 +1593,64 @@ static void check_wrapped_full_queue_refill(void) {
     }
 }
 
+/* Refuse a producer overrun at capacity across rollover, then drain the
+ * original ring in FIFO order without losing or duplicating any head. */
+static void check_wrapped_full_queue_overrun(void) {
+    const uint16_t heads[SIZE] = {2, 0, 3, 1};
+    for (unsigned offset = 0; offset < SIZE; ++offset) {
+        Fixture f;
+        setup(&f);
+        uint16_t initial = (uint16_t)(UINT16_MAX - offset);
+        f.queue.completed = initial;
+        put(f.used + 2, 2, initial);
+        put(f.available + 2, 2, initial);
+        for (unsigned i = 0; i < SIZE; ++i) {
+            descriptor(&f, i, UINT64_MAX, 0, 0, 0);
+            offer(&f, heads[i]);
+        }
+        uint8_t used[sizeof f.used], avail[sizeof f.available], desc[sizeof f.descriptors];
+        memcpy(used, f.used, sizeof used);
+        memcpy(avail, f.available, sizeof avail);
+        memcpy(desc, f.descriptors, sizeof desc);
+        unsigned calls = 0;
+        int irq = -1;
+        const unsigned overruns[] = {SIZE + 1, SIZE + 2, UINT16_MAX};
+        for (unsigned i = 0; i < sizeof overruns / sizeof overruns[0]; ++i) {
+            uint16_t invalid = (uint16_t)(initial + overruns[i]);
+            put(f.available + 2, 2, invalid);
+            irq = -1;
+            assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(calls == 0 && !irq && f.queue.completed == initial);
+            assert(get(f.available + 2, 2) == invalid);
+            assert(!memcmp(avail + 4, f.available + 4, sizeof avail - 4));
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+        }
+        put(f.available + 2, 2, (uint16_t)(initial + SIZE));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        for (unsigned i = 0; i < SIZE; ++i) {
+            unsigned slot = (uint16_t)(initial + i) % SIZE;
+            uint16_t completed = (uint16_t)(initial + i + 1);
+            assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            put(used + 2, 2, completed);
+            put(used + 4 + slot * 8, 4, heads[i]);
+            put(used + 8 + slot * 8, 4, 0);
+            assert(calls == i + 1 && irq && f.queue.completed == completed);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(avail, f.available, sizeof avail));
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+        }
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == SIZE && !irq && !f.mmio_calls);
+        assert(!memcmp(used, f.used, sizeof used));
+    }
+}
+
 int main(void) {
+    check_wrapped_full_queue_overrun();
     check_wrapped_full_queue_refill();
     check_wrapped_full_queue();
     check_wrapped_notification_toggle();
