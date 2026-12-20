@@ -1768,9 +1768,10 @@ static SkrVirtioSplitDisposition partial_write_request(
 }
 
 static void check_partial_writes_at_wrap(void) {
-    for (unsigned scenario = 0; scenario < 12; ++scenario) {
-        uint32_t length = scenario / 2;
-        unsigned suppress = scenario % 2;
+    for (unsigned scenario = 0; scenario < 24; ++scenario) {
+        uint32_t length = scenario / 4;
+        unsigned suppress = (scenario / 2) % 2;
+        unsigned omit_irq = scenario % 2;
         Fixture f;
         setup(&f);
         f.queue.completed = UINT16_MAX;
@@ -1803,10 +1804,10 @@ static void check_partial_writes_at_wrap(void) {
                              attempt == 4 ? UINT32_MAX : length;
             irq = 1;
             assert(skr_virtio_split_service(&f.queue, partial_write_request,
-                                             &state, &irq) ==
+                                             &state, omit_irq ? NULL : &irq) ==
                    (attempt == 0 ? SKR_VIRTIO_SPLIT_RETRY :
                                    SKR_VIRTIO_SPLIT_DEVICE_ERROR));
-            assert(state.calls == attempt + 1 && !irq &&
+            assert(state.calls == attempt + 1 && irq == (int)omit_irq &&
                    f.queue.completed == UINT16_MAX && !f.mmio_calls);
             assert(!memcmp(used, f.used, sizeof used));
             assert(!memcmp(output, f.output, sizeof output));
@@ -1816,8 +1817,9 @@ static void check_partial_writes_at_wrap(void) {
         }
         state.reported = length;
         assert(skr_virtio_split_service(&f.queue, partial_write_request,
-                                         &state, &irq) == SKR_VIRTIO_SPLIT_OK);
-        assert(state.calls == 6 && irq == !suppress && f.queue.completed == 0);
+                                         &state, omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 6 && irq == (omit_irq || !suppress) &&
+               f.queue.completed == 0);
         put(used + 2, 2, 0);
         put(used + 4 + 8 * (SIZE - 1), 4, 3);
         put(used + 8 + 8 * (SIZE - 1), 4, length);
@@ -1829,8 +1831,8 @@ static void check_partial_writes_at_wrap(void) {
         assert(!memcmp(desc, f.descriptors, sizeof desc));
         assert(!memcmp(avail, f.available, sizeof avail));
         assert(skr_virtio_split_service(&f.queue, partial_write_request,
-                                         &state, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
-        assert(state.calls == 6 && !irq && !f.mmio_calls);
+                                         &state, omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 6 && irq == (int)omit_irq && !f.mmio_calls);
     }
 }
 
