@@ -421,6 +421,34 @@ static void check_config_generation_wrap(void) {
     }
 }
 
+/* Reattaching a sink must report the current combined IRQ level, without
+ * replaying completed work or dropping either pending interrupt source. */
+static void check_irq_late_attach(void) {
+    for (unsigned first = 1; first <= 2; ++first) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        skr_virtio_mmio_connect_irq(&f.transport, NULL, NULL);
+        unsigned count = f.irq_count;
+        publish(&f, 0, RAM + 0x800);
+        publish(&f, 1, RAM + 0x900);
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x060) == 3 && f.irq_count == count);
+        assert(skr_virtio_mmio_irq_pending(&f.transport));
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        skr_virtio_mmio_connect_irq(&f.transport, set_irq, &f);
+        assert(f.irq_count == count + 1 && f.irq[count] == 1);
+        set(&f, 0x064, first);
+        assert(reg(&f, 0x060) == (3u ^ first) && f.irq_count == count + 1);
+        set(&f, 0x064, 3u ^ first);
+        assert(!skr_virtio_mmio_irq_pending(&f.transport));
+        assert(f.irq_count == count + 2 && f.irq[count + 1] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
@@ -432,6 +460,7 @@ int main(void) {
     check_notify_isolation();
     check_queue_retry_isolation();
     check_config_generation_wrap();
+    check_irq_late_attach();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
