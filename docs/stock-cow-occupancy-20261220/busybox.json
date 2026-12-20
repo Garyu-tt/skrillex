@@ -1,0 +1,49 @@
+{
+  "busybox_sha256": "3ea1250fe9c1b8f11a9e5ca133d0c1b7820d0247566787d6c91ec02a8c19c21b",
+  "fixture": {
+    "lower_bound_if_continuous_writer": 0,
+    "mode": "validated_metadata",
+    "saved_slot_bytes": 0,
+    "saved_slot_pct": 0.0,
+    "saved_slots": 0,
+    "selected_generation": 1,
+    "slot_bytes": 65536,
+    "slot_capacity": 2041,
+    "valid_copies": 1
+  },
+  "loader_sha256": "cc3e02006173e4d7c11c5d37deded8749cfe7786f71a70a5c87fa6f509714647",
+  "reader_sha256": "2cfca15d6d7003e3e19e1013d937f352bd9ea15f0f266af370e9c4d087eec531",
+  "synthetic_agreed_rejected": 17,
+  "synthetic_agreed_valid": 11,
+  "timings_amd64_wsl": {
+    "empty": {
+      "cpu_ms_min_median_max": [
+        110,
+        120,
+        140
+      ],
+      "maxrss_kib_peak_reported": 996,
+      "n": 5,
+      "wall_ms_min_median_max": [
+        230,
+        310,
+        380
+      ]
+    },
+    "full": {
+      "cpu_ms_min_median_max": [
+        170,
+        200,
+        340
+      ],
+      "maxrss_kib_peak_reported": 1264,
+      "n": 5,
+      "wall_ms_min_median_max": [
+        270,
+        320,
+        570
+      ]
+    }
+  },
+  "wrong_size_modes_rejected": 2
+}

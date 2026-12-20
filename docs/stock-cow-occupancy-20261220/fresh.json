@@ -1,0 +1,22 @@
+{
+  "headers": {
+    "lower_bound_if_continuous_writer": null,
+    "mode": "unverified_headers",
+    "reported_generation": 1,
+    "reported_slots": 0,
+    "saved_slots": null,
+    "slot_bytes": 65536,
+    "slot_capacity": 2041
+  },
+  "prefix": {
+    "lower_bound_if_continuous_writer": 0,
+    "mode": "validated_metadata",
+    "saved_slot_bytes": 0,
+    "saved_slot_pct": 0.0,
+    "saved_slots": 0,
+    "selected_generation": 1,
+    "slot_bytes": 65536,
+    "slot_capacity": 2041,
+    "valid_copies": 1
+  }
+}
