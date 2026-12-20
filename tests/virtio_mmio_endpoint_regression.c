@@ -484,6 +484,39 @@ static void check_irq_attach_after_detached_clear(void) {
     }
 }
 
+/* Configuration changes are tracked in an unhealthy device, but must not
+ * raise a new IRQ or service pending queues until the driver resets it. */
+static void check_failed_device_config_irq(void) {
+    for (unsigned pending = 0; pending <= 1; ++pending) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        if (pending) skr_virtio_mmio_config_changed(&f.transport);
+        set(&f, 0x070, 15 | SKR_VIRTIO_MMIO_FAILED);
+        assert(reg(&f, 0x070) & SKR_VIRTIO_MMIO_FAILED);
+        publish(&f, 0, RAM + 0x800);
+        publish(&f, 1, RAM + 0x900);
+        unsigned count = f.irq_count;
+        uint32_t generation = reg(&f, 0x0fc);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x0fc) == generation + 1);
+        assert(reg(&f, 0x060) == (pending ? 2u : 0u));
+        assert(f.irq_count == count);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.endpoint.completed[0] == 0 && f.endpoint.completed[1] == 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+        set(&f, 0x064, 2);
+        assert(!skr_virtio_mmio_irq_pending(&f.transport));
+        assert(f.irq_count == count + pending);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x0fc) == generation + 2 && reg(&f, 0x060) == 0);
+        assert(f.irq_count == count + pending);
+        set(&f, 0x070, 0);
+        assert(reg(&f, 0x0fc) == 0 && reg(&f, 0x070) == 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
@@ -497,6 +530,7 @@ int main(void) {
     check_config_generation_wrap();
     check_irq_late_attach();
     check_irq_attach_after_detached_clear();
+    check_failed_device_config_irq();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
