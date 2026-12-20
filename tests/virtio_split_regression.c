@@ -1635,7 +1635,66 @@ static void check_contiguous_payload_region_fence(void) {
     }
 }
 
+/* Each descriptor must resolve independently across adjacent RAM regions. */
+static SkrVirtioSplitDisposition adjacent_pair_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    HandlerState *state = context;
+    ++state->calls;
+    assert(count == 2);
+    assert(!segments[0].device_writable && segments[0].length == 1 &&
+           segments[0].readable && !segments[0].writable);
+    assert(segments[1].device_writable && segments[1].length == 1 &&
+           segments[1].writable && !segments[1].readable);
+    assert(segments[0].readable[0] == 0x93);
+    segments[1].writable[0] = 0x41;
+    *used_length = 1;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_adjacent_mapping_scatter_gather(void) {
+    for (unsigned reverse = 0; reverse < 2; ++reverse) {
+        Fixture f;
+        setup(&f);
+        uint8_t payload[] = {0xa5, 0x93, 0x93, 0x5a};
+        uint8_t used[sizeof f.used];
+        unsigned read_side = reverse, write_side = 1 - reverse;
+        assert(skr_machine_map_ram(&f.machine, SPLIT_ADDRESS + read_side,
+                                   payload + 1 + read_side, 1, SKR_MACHINE_READ)
+               == SKR_MACHINE_OK);
+        assert(skr_machine_map_ram(&f.machine, SPLIT_ADDRESS + write_side,
+                                   payload + 1 + write_side, 1, SKR_MACHINE_WRITE)
+               == SKR_MACHINE_OK);
+        descriptor(&f, 2, SPLIT_ADDRESS + read_side, 1, NEXT, 0);
+        descriptor(&f, 0, SPLIT_ADDRESS + read_side, 1, WRITE, 0);
+        offer(&f, 2);
+        memcpy(used, f.used, sizeof used);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 0};
+        int irq = 1;
+        assert(skr_virtio_split_service(&f.queue, adjacent_pair_request, &state, &irq)
+               == SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(!state.calls && !irq && !f.queue.completed && !f.mmio_calls);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(payload[0] == 0xa5 && payload[1] == 0x93 &&
+               payload[2] == 0x93 && payload[3] == 0x5a);
+        descriptor(&f, 0, SPLIT_ADDRESS + write_side, 1, WRITE, 0);
+        assert(skr_virtio_split_service(&f.queue, adjacent_pair_request, &state, &irq)
+               == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 1 && irq && f.queue.completed == 1);
+        put(used + 2, 2, 1);
+        put(used + 4, 4, 2);
+        put(used + 8, 4, 1);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(payload[0] == 0xa5 && payload[3] == 0x5a);
+        assert(payload[1 + read_side] == 0x93 && payload[1 + write_side] == 0x41);
+        assert(skr_virtio_split_service(&f.queue, adjacent_pair_request, &state, &irq)
+               == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 1 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_adjacent_mapping_scatter_gather();
     check_contiguous_payload_region_fence();
     check_payload_adjacent_to_ring_metadata();
     check_irq_policy_changes_after_retry();
