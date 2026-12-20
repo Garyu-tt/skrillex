@@ -1717,7 +1717,8 @@ static SkrVirtioSplitDisposition read_only_request(
 static void check_read_only_capacity_at_wrap(void) {
     const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
     for (unsigned index = 0; index < sizeof starts / sizeof starts[0]; ++index)
-    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress)
+    for (unsigned omit_irq = 0; omit_irq < 2; ++omit_irq) {
         const uint16_t initial = starts[index];
         const uint16_t completed = (uint16_t)(initial + 1);
         const unsigned slot = initial % SIZE;
@@ -1738,32 +1739,55 @@ static void check_read_only_capacity_at_wrap(void) {
         memcpy(output, f.output, sizeof output);
         HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 1};
         int irq = 1;
+        const SkrVirtioSplitDisposition dispositions[] = {
+            SKR_VIRTIO_SPLIT_BLOCKED, SKR_VIRTIO_SPLIT_DEVICE_FAILED,
+            (SkrVirtioSplitDisposition)99
+        };
+        for (unsigned i = 0; i < sizeof dispositions / sizeof dispositions[0]; ++i) {
+            state.disposition = dispositions[i];
+            state.reported = UINT32_MAX;
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, read_only_request,
+                                             &state, omit_irq ? NULL : &irq) ==
+                   (i == 0 ? SKR_VIRTIO_SPLIT_RETRY : SKR_VIRTIO_SPLIT_DEVICE_ERROR));
+            assert(state.calls == i + 1 && irq == (int)omit_irq &&
+                   f.queue.completed == initial && !f.mmio_calls);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(input, f.input, sizeof input));
+            assert(!memcmp(output, f.output, sizeof output));
+        }
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
         const uint32_t invalid[] = {1, 3, UINT32_MAX};
         for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
             state.reported = invalid[i];
             irq = 1;
             assert(skr_virtio_split_service(&f.queue, read_only_request,
-                                             &state, &irq) ==
+                                             &state, omit_irq ? NULL : &irq) ==
                    SKR_VIRTIO_SPLIT_DEVICE_ERROR);
-            assert(state.calls == i + 1 && !irq &&
+            assert(state.calls == i + 4 && irq == (int)omit_irq &&
                    f.queue.completed == initial && !f.mmio_calls);
             assert(!memcmp(used, f.used, sizeof used));
             assert(!memcmp(input, f.input, sizeof input));
             assert(!memcmp(output, f.output, sizeof output));
         }
         state.reported = 0;
+        irq = 1;
         assert(skr_virtio_split_service(&f.queue, read_only_request,
-                                         &state, &irq) == SKR_VIRTIO_SPLIT_OK);
-        assert(state.calls == 4 && irq == !suppress && f.queue.completed == completed);
+                                         &state, omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 7 && irq == (omit_irq || !suppress) && f.queue.completed == completed);
         put(used + 2, 2, completed);
         put(used + 4 + 8 * slot, 4, 3);
         put(used + 8 + 8 * slot, 4, 0);
         assert(!memcmp(used, f.used, sizeof used));
         assert(!memcmp(input, f.input, sizeof input));
         assert(!memcmp(output, f.output, sizeof output));
+        irq = 1;
         assert(skr_virtio_split_service(&f.queue, read_only_request,
-                                         &state, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
-        assert(state.calls == 4 && !irq && !f.mmio_calls);
+                                         &state, omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(input, f.input, sizeof input));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(state.calls == 7 && irq == (int)omit_irq && !f.mmio_calls);
     }
 }
 
