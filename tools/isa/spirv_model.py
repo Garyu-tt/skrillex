@@ -9,25 +9,41 @@ separate evidence overlay makes narrower implementation claims.
 
 from __future__ import annotations
 
+from bisect import insort
 from collections import Counter
+from itertools import chain
 import hashlib
 import json
+import math
+import os
 from pathlib import Path, PurePosixPath
 import re
+import stat
 from typing import Any
 
 
 SCHEMA_VERSION = 1
+# Bound memory for external JSON inputs, including growth after the descriptor stat.
+MAX_JSON_BYTES = 64 * 1024 * 1024
 GRAMMAR_RELATIVE_PATH = "include/spirv/unified1/spirv.core.grammar.json"
 _VERSION_RE = re.compile(r"^(?:None|[0-9]+\.[0-9]+)$")
 _HEX_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 _HEX_DIGEST_RE = re.compile(r"^[0-9a-f]{64}$")
 _OPERAND_CATEGORIES = {"BitEnum", "ValueEnum", "Id", "Literal", "Composite"}
 _QUANTIFIERS = {"?", "*"}
+_SURROGATE_RE = re.compile(r"[\ud800-\udfff]")
 
 
 class SpirvFormatError(ValueError):
     """Raised when a source lock or SPIR-V grammar violates the contract."""
+
+
+def _diagnostic_label(value: str, limit: int = 64) -> str:
+    prefix = value[:limit]
+    rendered = prefix if prefix.isprintable() else repr(prefix)
+    if len(value) > limit:
+        rendered += f"... ({len(value)} characters)"
+    return rendered
 
 
 def _reject_json_constant(value: str) -> None:
@@ -38,9 +54,39 @@ def _unique_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
     result: dict[str, object] = {}
     for key, value in pairs:
         if key in result:
-            raise SpirvFormatError(f"duplicate JSON object key: {key}")
+            # Bound diagnostic allocation before repr escapes untrusted input.
+            label = repr(key[:64])
+            if len(key) > 64:
+                label += f"... ({len(key)} characters)"
+            raise SpirvFormatError(f"duplicate JSON object key: {label}")
         result[key] = value
     return result
+
+
+def _finite_json_float(value: str) -> float:
+    result = float(value)
+    if not math.isfinite(result):
+        raise SpirvFormatError("non-finite JSON numeric value")
+    return result
+
+
+def _require_unicode_scalars(value: object, source: str) -> None:
+    # Retain one iterator per nesting level instead of copying siblings.
+    pending = [iter((value,))]
+    while pending:
+        try:
+            item = next(pending[-1])
+        except StopIteration:
+            pending.pop()
+            continue
+        if isinstance(item, str):
+            # A surrogate search avoids allocating a second copy of long strings.
+            if not item.isascii() and _SURROGATE_RE.search(item):
+                raise SpirvFormatError(f"{source}: unpaired JSON Unicode surrogate")
+        elif isinstance(item, dict):
+            pending.append(chain(reversed(item.values()), reversed(item)))
+        elif isinstance(item, list):
+            pending.append(reversed(item))
 
 
 def parse_json_bytes(data: bytes, source: str) -> object:
@@ -49,20 +95,86 @@ def parse_json_bytes(data: bytes, source: str) -> object:
     except UnicodeDecodeError as error:
         raise SpirvFormatError(f"{source}: grammar is not UTF-8") from error
     try:
-        return json.loads(
+        value = json.loads(
             text,
             object_pairs_hook=_unique_object,
             parse_constant=_reject_json_constant,
+            parse_float=_finite_json_float,
         )
+        _require_unicode_scalars(value, source)
+        return value
     except json.JSONDecodeError as error:
         raise SpirvFormatError(f"{source}: invalid JSON: {error}") from error
+    except SpirvFormatError:
+        raise
+    except RecursionError as error:
+        raise SpirvFormatError(f"{source}: JSON nesting exceeds decoder limit") from error
+    except ValueError as error:
+        raise SpirvFormatError(f"{source}: invalid JSON numeric value") from error
+
+
+def _read_json_bytes(path: Path) -> bytes:
+    try:
+        initial = path.stat()
+        if not stat.S_ISREG(initial.st_mode):
+            raise SpirvFormatError(f"expected a regular JSON file: {path}")
+        if initial.st_size > MAX_JSON_BYTES:
+            raise SpirvFormatError(f"JSON file exceeds {MAX_JSON_BYTES} bytes: {path}")
+        flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0)
+        fd = os.open(path, flags)
+        primary = None
+        try:
+            opened = os.fstat(fd)
+            if not stat.S_ISREG(opened.st_mode):
+                raise SpirvFormatError(f"expected a regular JSON file: {path}")
+            fields = ("st_mode", "st_dev", "st_ino", "st_size", "st_mtime_ns", "st_ctime_ns")
+            if any(getattr(initial, field) != getattr(opened, field) for field in fields):
+                raise SpirvFormatError(f"JSON pathname changed before read: {path}")
+            if opened.st_size > MAX_JSON_BYTES:
+                raise SpirvFormatError(f"JSON file exceeds {MAX_JSON_BYTES} bytes: {path}")
+            read_error = None
+            try:
+                with os.fdopen(fd, "rb", closefd=False) as stream:
+                    try:
+                        data = stream.read(MAX_JSON_BYTES + 1)
+                        if len(data) > MAX_JSON_BYTES:
+                            raise SpirvFormatError(f"JSON file exceeds {MAX_JSON_BYTES} bytes: {path}")
+                        if len(data) != opened.st_size:
+                            raise SpirvFormatError(f"JSON file changed or was incompletely read: {path}")
+                    except (OSError, SpirvFormatError) as error:
+                        read_error = error
+                        raise
+            except OSError as cleanup:
+                if read_error is not None and cleanup is not read_error:
+                    raise SpirvFormatError(
+                        f"cannot read {path}: {read_error}; JSON stream cleanup failed: {cleanup}"
+                    ) from read_error
+                raise
+            finished = os.fstat(fd)
+            if any(getattr(opened, field) != getattr(finished, field) for field in fields):
+                raise SpirvFormatError(f"JSON file changed during read: {path}")
+            current = path.stat()
+            if any(getattr(finished, field) != getattr(current, field) for field in fields):
+                raise SpirvFormatError(f"JSON pathname changed during read: {path}")
+        except (OSError, SpirvFormatError) as error:
+            primary = error
+            raise
+        finally:
+            try:
+                os.close(fd)
+            except OSError as cleanup:
+                if primary is not None:
+                    raise SpirvFormatError(
+                        f"cannot read {path}: {primary}; JSON descriptor cleanup failed: {cleanup}"
+                    ) from primary
+                raise
+        return data
+    except OSError as error:
+        raise SpirvFormatError(f"cannot read {path}: {error}") from error
 
 
 def load_json(path: Path) -> object:
-    try:
-        return parse_json_bytes(path.read_bytes(), str(path))
-    except OSError as error:
-        raise SpirvFormatError(f"cannot read {path}: {error}") from error
+    return parse_json_bytes(_read_json_bytes(path), str(path))
 
 
 def _require_object(value: object, where: str) -> dict[str, object]:
@@ -80,6 +192,7 @@ def _require_list(value: object, where: str) -> list[object]:
 def _require_string(value: object, where: str) -> str:
     if not isinstance(value, str) or not value:
         raise SpirvFormatError(f"{where} must be a non-empty string")
+    _require_unicode_scalars(value, where)
     return value
 
 
@@ -97,20 +210,63 @@ def _check_keys(
     optional: set[str],
     where: str,
 ) -> None:
+    if any(not isinstance(key, str) for key in value):
+        raise SpirvFormatError(f"{where} must contain only string keys")
     missing = sorted(required - value.keys())
-    unexpected = sorted(value.keys() - required - optional)
     if missing:
         raise SpirvFormatError(f"{where} is missing fields: {', '.join(missing)}")
+    # Keep only the eight lexicographically smallest unknown keys, plus a count.
+    # Avoid allocating a set and sorting a list proportional to external input.
+    unexpected: list[str] = []
+    unexpected_count = 0
+    for key in value:
+        if key in required or key in optional:
+            continue
+        unexpected_count += 1
+        if len(unexpected) < 8 or key < unexpected[-1]:
+            insort(unexpected, key)
+            if len(unexpected) > 8:
+                unexpected.pop()
     if unexpected:
-        raise SpirvFormatError(f"{where} has unexpected fields: {', '.join(unexpected)}")
+        # Limit both the number of labels and each label before rendering it.
+        labels = []
+        for key in unexpected:
+            prefix = key[:64]
+            label = prefix if prefix and prefix.isprintable() else repr(prefix)
+            if len(key) > 64:
+                label += f"... ({len(key)} characters)"
+            labels.append(label)
+        if unexpected_count > 8:
+            labels.append(f"... ({unexpected_count - 8} more fields)")
+        raise SpirvFormatError(f"{where} has unexpected fields: {', '.join(labels)}")
 
 
 def _string_list(value: object, where: str) -> list[str]:
     items = _require_list(value, where)
     result = [_require_string(item, f"{where}[{index}]") for index, item in enumerate(items)]
-    duplicates = sorted(name for name, count in Counter(result).items() if count > 1)
+    # Keep the total number of distinct duplicates, but only the eight smallest
+    # names for the diagnostic. Counter still needs space for distinct inputs.
+    duplicates: list[str] = []
+    duplicate_count = 0
+    for name, count in Counter(result).items():
+        if count < 2:
+            continue
+        duplicate_count += 1
+        if len(duplicates) < 8 or name < duplicates[-1]:
+            insort(duplicates, name)
+            if len(duplicates) > 8:
+                duplicates.pop()
     if duplicates:
-        raise SpirvFormatError(f"{where} contains duplicates: {', '.join(duplicates)}")
+        rendered = []
+        for name in duplicates:
+            prefix = name[:64]
+            label = prefix if prefix.isprintable() else repr(prefix)
+            if len(name) > 64:
+                label += f"... ({len(name)} characters)"
+            rendered.append(label)
+        if duplicate_count > 8:
+            rendered.append(f"... ({duplicate_count - 8} more values)")
+        raise SpirvFormatError(f"{where} contains duplicates: {', '.join(rendered)}")
     return result
 
 
@@ -120,6 +276,7 @@ def _text_lines(value: object, where: str) -> list[str]:
     items = _require_list(value, where)
     if not all(isinstance(item, str) for item in items):
         raise SpirvFormatError(f"{where} must contain only strings")
+    _require_unicode_scalars(items, where)
     return [str(item) for item in items]
 
 
@@ -139,7 +296,10 @@ def _optional_string_list(value: dict[str, object], key: str, where: str) -> lis
 def _version(value: object, where: str) -> str:
     version = _require_string(value, where)
     if not _VERSION_RE.fullmatch(version):
-        raise SpirvFormatError(f"{where} has invalid SPIR-V version {version!r}")
+        label = repr(version[:64])
+        if len(version) > 64:
+            label += f"... ({len(version)} characters)"
+        raise SpirvFormatError(f"{where} has invalid SPIR-V version {label}")
     return version
 
 
@@ -168,7 +328,10 @@ def _numeric_enumerant(value: object, where: str) -> tuple[object, int]:
         try:
             numeric = int(value, 0)
         except ValueError as error:
-            raise SpirvFormatError(f"{where} is not an integer literal: {value!r}") from error
+            label = repr(value[:64])
+            if len(value) > 64:
+                label += f"... ({len(value)} characters)"
+            raise SpirvFormatError(f"{where} is not an integer literal: {label}") from error
         raw = value
     else:
         raise SpirvFormatError(f"{where} must be an integer or integer string")
@@ -233,7 +396,8 @@ def _normalize_enumerant(
     name = _require_string(enumerant["enumerant"], f"{where}.enumerant")
     aliases = _optional_string_list(enumerant, "aliases", where)
     if name in aliases:
-        raise SpirvFormatError(f"{where}.aliases repeats canonical name {name}")
+        rendered = _diagnostic_label(name)
+        raise SpirvFormatError(f"{where}.aliases repeats canonical name {rendered}")
     raw_value, numeric_value = _numeric_enumerant(enumerant["value"], f"{where}.value")
     parameters = (
         _normalize_descriptors(enumerant["parameters"], f"{where}.parameters")
@@ -274,7 +438,8 @@ def _normalize_operand_kind(
     )
     category = _require_string(operand_kind["category"], f"{where}.category")
     if category not in _OPERAND_CATEGORIES:
-        raise SpirvFormatError(f"{where}.category is unknown: {category}")
+        rendered = _diagnostic_label(category)
+        raise SpirvFormatError(f"{where}.category is unknown: {rendered}")
     kind = _require_string(operand_kind["kind"], f"{where}.kind")
     bases = (
         _ordered_string_list(operand_kind["bases"], f"{where}.bases")
@@ -331,7 +496,8 @@ def _normalize_instruction(
     opname = _require_string(instruction["opname"], f"{where}.opname")
     aliases = _optional_string_list(instruction, "aliases", where)
     if opname in aliases:
-        raise SpirvFormatError(f"{where}.aliases repeats canonical name {opname}")
+        rendered = _diagnostic_label(opname)
+        raise SpirvFormatError(f"{where}.aliases repeats canonical name {rendered}")
     opcode = _require_integer(instruction["opcode"], f"{where}.opcode", 0xFFFF)
     operands = (
         _normalize_descriptors(instruction["operands"], f"{where}.operands")
@@ -365,10 +531,35 @@ def _register_aliases(
     for name in [canonical, *aliases]:
         previous = registry.get(name)
         if previous is not None:
+            label = repr(name[:64])
+            if len(name) > 64:
+                label += f"... ({len(name)} characters)"
             raise SpirvFormatError(
-                f"{where}: name or alias {name!r} collides with {previous['id']}"
+                f"{_diagnostic_label(where, 128)}: name or alias {label} "
+                f"collides with {_diagnostic_label(str(previous['id']))}"
             )
         registry[name] = target
+
+
+def _validate_capabilities(values: list[str], capability_names: set[str], where: str) -> None:
+    # Normalization has already rejected duplicate names in values.
+    unknown: list[str] = []
+    unknown_count = 0
+    for name in values:
+        if name in capability_names:
+            continue
+        unknown_count += 1
+        if len(unknown) < 8 or name < unknown[-1]:
+            insort(unknown, name)
+            if len(unknown) > 8:
+                unknown.pop()
+    if not unknown:
+        return
+
+    rendered = [_diagnostic_label(name, 64) for name in unknown]
+    if unknown_count > len(unknown):
+        rendered.append(f"... ({unknown_count - len(unknown)} more values)")
+    raise SpirvFormatError(f"{_diagnostic_label(where, 128)}: unknown capabilities: {', '.join(rendered)}")
 
 
 def normalize_grammar(
@@ -378,6 +569,9 @@ def normalize_grammar(
 ) -> dict[str, object]:
     """Validate and normalize the complete core grammar inventory."""
 
+    source = require_source_lock(source, Path("source lock"))
+    if _require_string(grammar_sha256, "grammar SHA-256") != source["grammar_sha256"]:
+        raise SpirvFormatError("grammar SHA-256 does not match source lock")
     grammar = _require_object(raw, "grammar")
     _check_keys(
         grammar,
@@ -398,6 +592,8 @@ def normalize_grammar(
     magic_number, magic_number_numeric = _numeric_enumerant(
         grammar["magic_number"], "grammar.magic_number"
     )
+    if magic_number_numeric != 0x07230203:
+        raise SpirvFormatError("grammar.magic_number must equal 0x07230203")
     major_version = _require_integer(grammar["major_version"], "grammar.major_version", 255)
     minor_version = _require_integer(grammar["minor_version"], "grammar.minor_version", 255)
     revision = _require_integer(grammar["revision"], "grammar.revision", 0xFFFFFFFF)
@@ -412,7 +608,7 @@ def normalize_grammar(
         _check_keys(item, {"tag"}, {"heading"}, where)
         tag = _require_string(item["tag"], f"{where}.tag")
         if tag in printing_tags:
-            raise SpirvFormatError(f"{where}: duplicate printing-class tag {tag}")
+            raise SpirvFormatError(f"{where}: duplicate printing-class tag {_diagnostic_label(tag)}")
         printing_tags.add(tag)
         heading = None
         if "heading" in item:
@@ -425,10 +621,11 @@ def normalize_grammar(
     ]
     kind_by_name: dict[str, dict[str, object]] = {}
     enumerant_name_index: dict[str, dict[str, object]] = {}
+    capability_names: set[str] = set()
     for operand_kind in operand_kinds:
         kind = str(operand_kind["kind"])
         if kind in kind_by_name:
-            raise SpirvFormatError(f"duplicate operand kind: {kind}")
+            raise SpirvFormatError(f"duplicate operand kind: {_diagnostic_label(kind)}")
         kind_by_name[kind] = operand_kind
         seen_values: set[int] = set()
         local_names: dict[str, dict[str, object]] = {}
@@ -436,7 +633,7 @@ def normalize_grammar(
             numeric_value = int(enumerant["numeric_value"])
             if numeric_value in seen_values:
                 raise SpirvFormatError(
-                    f"operand kind {kind} has duplicate numeric value {numeric_value}; use aliases"
+                    f"operand kind {_diagnostic_label(kind)} has duplicate numeric value {numeric_value}; use aliases"
                 )
             seen_values.add(numeric_value)
             target = {
@@ -452,8 +649,18 @@ def normalize_grammar(
                 target,
                 f"operand kind {kind}",
             )
+        # Capabilities come only from the exact Capability kind, not a dotted
+        # prefix in the serialized name index.
+        if kind == "Capability":
+            capability_names.update(local_names)
         for name, target in local_names.items():
-            enumerant_name_index[f"{kind}.{name}"] = target
+            key = f"{kind}.{name}"
+            if key in enumerant_name_index:
+                label = repr(key[:64])
+                if len(key) > 64:
+                    label += f"... ({len(key)} characters)"
+                raise SpirvFormatError(f"duplicate qualified enumerant name: {label}")
+            enumerant_name_index[key] = target
 
     instructions = [
         _normalize_instruction(item, index, source)
@@ -465,7 +672,8 @@ def normalize_grammar(
         opcode = int(instruction["opcode"])
         if opcode in opcode_index:
             raise SpirvFormatError(
-                f"duplicate opcode {opcode}: {opcode_index[opcode]} and {instruction['opname']}"
+                f"duplicate opcode {opcode}: {_diagnostic_label(opcode_index[opcode])} "
+                f"and {_diagnostic_label(str(instruction['opname']))}"
             )
         opcode_index[opcode] = str(instruction["opname"])
         target = {
@@ -482,19 +690,23 @@ def normalize_grammar(
         )
         if instruction["class"] not in printing_tags:
             raise SpirvFormatError(
-                f"{instruction['opname']}: unknown printing class {instruction['class']}"
+                f"{_diagnostic_label(str(instruction['opname']))}: unknown printing class {_diagnostic_label(str(instruction['class']))}"
             )
 
     def validate_descriptor(descriptor: dict[str, object], where: str) -> None:
         kind = str(descriptor["kind"])
         if kind not in kind_by_name:
-            raise SpirvFormatError(f"{where}: unknown operand kind {kind}")
+            raise SpirvFormatError(
+                f"{_diagnostic_label(where, 128)}: unknown operand kind {_diagnostic_label(kind)}"
+            )
 
     for operand_kind in operand_kinds:
         kind = str(operand_kind["kind"])
         for index, base in enumerate(operand_kind["bases"]):  # type: ignore[union-attr]
             if base not in kind_by_name:
-                raise SpirvFormatError(f"operand kind {kind}.bases[{index}]: unknown kind {base}")
+                raise SpirvFormatError(
+                    f"operand kind {_diagnostic_label(kind)}.bases[{index}]: unknown kind {_diagnostic_label(base)}"
+                )
         for enumerant in operand_kind["enumerants"]:  # type: ignore[union-attr]
             for index, parameter in enumerate(enumerant["parameters"]):
                 validate_descriptor(
@@ -505,18 +717,11 @@ def normalize_grammar(
         for index, operand in enumerate(instruction["operands"]):  # type: ignore[union-attr]
             validate_descriptor(operand, f"{instruction['opname']}.operands[{index}]")
 
-    capability_names = {
-        key.split(".", 1)[1]
-        for key in enumerant_name_index
-        if key.startswith("Capability.")
-    }
     if "Capability" not in kind_by_name:
         raise SpirvFormatError("operand kind Capability is required")
 
     def validate_capabilities(values: list[str], where: str) -> None:
-        unknown = sorted(set(values) - capability_names)
-        if unknown:
-            raise SpirvFormatError(f"{where}: unknown capabilities: {', '.join(unknown)}")
+        _validate_capabilities(values, capability_names, where)
 
     for instruction in instructions:
         validate_capabilities(
@@ -601,8 +806,14 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
         set(),
         str(path),
     )
-    if lock.get("name") != "khronos-spirv-headers":
-        raise SpirvFormatError(f"{path}: unsupported source name {lock.get('name')!r}")
+    name = lock["name"]
+    if not isinstance(name, str):
+        raise SpirvFormatError(f"{path}: unsupported source name (expected string)")
+    if name != "khronos-spirv-headers":
+        label = repr(name[:64])
+        if len(name) > 64:
+            label += f"... ({len(name)} characters)"
+        raise SpirvFormatError(f"{path}: unsupported source name {label}")
     if lock.get("license") != "MIT":
         raise SpirvFormatError(f"{path}: expected Khronos SPIRV-Headers MIT license")
     revision = _require_string(lock["revision"], f"{path}.revision")
@@ -620,14 +831,16 @@ def require_source_lock(value: object, path: Path) -> dict[str, object]:
             f"{path}.grammar_path must select the unified core grammar, not an extended set"
         )
     _require_string(lock["url"], f"{path}.url")
+    _require_unicode_scalars(lock, str(path))
     return dict(lock)
 
 
 def build_catalog(headers_root: Path, source: dict[str, object]) -> dict[str, object]:
+    source = require_source_lock(source, Path("source lock"))
     grammar_path = headers_root.joinpath(*PurePosixPath(str(source["grammar_path"])).parts)
     if not grammar_path.is_file():
         raise SpirvFormatError(f"SPIR-V core grammar not found: {grammar_path}")
-    data = grammar_path.read_bytes()
+    data = _read_json_bytes(grammar_path)
     actual_digest = hashlib.sha256(data).hexdigest()
     expected_digest = str(source["grammar_sha256"])
     if actual_digest != expected_digest:
