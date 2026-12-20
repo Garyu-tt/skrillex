@@ -1,0 +1,21 @@
+184b9b2511d94488cf757982d6635c47f3fb39aeb747f6ecc526645c07639caa  source.sha256
+46fa1d63242fbd1c3a8429b423e9201f656d6dbacf5d300de68843fc11291ddd  resume_block.c
+fb2c6e6af0dcd912b9ad6aba9c74ee50990bd403906db3ae4f094d73286f7c16  run.sh
+cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+mode=regular 7fc38f239fe7a152bc23ed1b9df9e2c3ec960dd85b7666071004d9abe7f143fd  -
+mode=sanitized 7fc38f239fe7a152bc23ed1b9df9e2c3ec960dd85b7666071004d9abe7f143fd  -
+record_bytes=244 ram_bytes=4096 synthetic_media_bytes=1024 irq=5
+cut=1 mode=edge irq=0 irr=0 isr=0 gen=0 selector=00000000 poll=0 drive=01010 accepted=2 next=3 reads=0,1 equal_RAM=4096
+cut=1 mode=edge irq=1 irr=32 isr=0 gen=0 selector=00000001 poll=0 drive=101010 accepted=3 next=3 reads=0,1 equal_RAM=4096
+cut=1 mode=level irq=2 irr=32 isr=0 gen=257 selector=ffffffff poll=0 drive=101010 accepted=3 next=3 reads=0,1 equal_RAM=4096
+cut=1 mode=level irq=3 irr=32 isr=0 gen=257 selector=00000000 poll=0 drive=101010 accepted=3 next=3 reads=0,1 equal_RAM=4096
+cut=1 mode=edge irq=0 irr=32 isr=0 gen=257 selector=ffffffff poll=0 drive=01010 accepted=3 next=3 reads=0,1 equal_RAM=4096
+cut=1 mode=level irq=0 irr=0 isr=32 gen=257 selector=00000001 poll=0 drive=01010 accepted=3 next=3 reads=0,1 equal_RAM=4096
+cut=65535 mode=edge irq=3 irr=0 isr=32 gen=257 selector=00000000 poll=0 drive=101010 accepted=3 next=1 reads=0,1 equal_RAM=4096
+cut=65536 mode=level irq=3 irr=0 isr=32 gen=257 selector=80000000 poll=1 drive=101010 accepted=3 next=2 reads=0,1 equal_RAM=4096
+refused_import=577 bytes_changed=244 wrong_length=245 structure=60 owner=21 ring=6 repeat=1 refused_export=8 preserved_on_refusal=1 pending_once=1
+twin_cursors=8 elapsed_completions=65536 identical_RAM=4096 stale_refusals=2 restored_old_reads=0
+early_connect_control=lost_level_pending,extra_edge_after_EOI
+fresh_mmio_init_reissued_old_IN=1 equal_ram_after_duplicate=4096 interrupts_before=3 interrupts_after_init=0 generation_before=1 generation_after_init=0
+total_refused_import=579 total_refused_export=8
+PASS
