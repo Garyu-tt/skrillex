@@ -1153,7 +1153,57 @@ static void full_fifo_and_rx_ring_wrap(void) {
     assert(!used(&f, 1) && !f.feedback_calls);
 }
 
+/* Maximum-sized reports fill a FIFO whose physical start is nonzero,
+ * then drain across guest index rollover without changing wire order. */
+static void max_report_at_nonzero_fifo_head(void) {
+    Fixture f; init(&f); start(&f);
+    const unsigned capacity = SKR_VIRTIO_INPUT_PENDING_EVENTS;
+    const SkrVirtioInputEvent prefix[] = {{1, 30, -1}, {0, 0, 0}};
+    SkrVirtioInputEvent report[SKR_VIRTIO_INPUT_PENDING_EVENTS];
+    const unsigned limit = SKR_VIRTIO_INPUT_REPORT_EVENTS;
+    assert(capacity % 8 == 0 && capacity % limit == 0);
+    assert(skr_virtio_input_enqueue_report(&f.input, prefix, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    const uint16_t initial = UINT16_MAX - 3;
+    f.transport.queues[0].queue.completed = initial;
+    write_value(&f, RAM_BASE + RX_USED + 2, 2, initial);
+    write_value(&f, RAM_BASE + RX_AVAIL + 2, 2, initial);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, 1);
+    for (unsigned i = 0; i < 8; ++i)
+        descriptor(&f, 0, i, RAM_BASE + DATA0 + 16 * i, 8, 2, 0);
+    offer(&f, 0, (uint16_t)(initial + 1), 0);
+    offer(&f, 0, (uint16_t)(initial + 2), 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    expect_event(f.ram + DATA0, 1, 30, -1);
+    expect_event(f.ram + DATA0 + 16, 0, 0, 0);
+    assert(f.input.pending_head == 2 && !f.input.pending_count);
+    for (unsigned i = 0; i < capacity; ++i)
+        report[i] = (i + 1) % limit ? (SkrVirtioInputEvent){1, 31, (int32_t)i}
+                                    : (SkrVirtioInputEvent){0, 0, 0};
+    for (unsigned offset = 0; offset < capacity; offset += limit)
+        assert(skr_virtio_input_enqueue_report(&f.input, report + offset, limit) ==
+               SKR_VIRTIO_INPUT_QUEUED);
+    assert(f.input.pending_count == capacity);
+    for (unsigned offset = 0; offset < capacity; offset += 8) {
+        for (unsigned i = 0; i < 8; ++i)
+            offer(&f, 0, (uint16_t)(initial + 3 + offset + i), (uint16_t)i);
+        assert(skr_virtio_mmio_poll(&f.transport) == 8);
+        assert(used(&f, 0) == (uint16_t)(initial + 2 + offset + 8));
+        for (unsigned i = 0; i < 8; ++i) {
+            const SkrVirtioInputEvent *event = &report[offset + i];
+            expect_event(f.ram + DATA0 + 16 * i, event->type, event->code, event->value);
+            for (unsigned j = 8; j < 16; ++j)
+                assert(f.ram[DATA0 + 16 * i + j] == 0xa5);
+        }
+        assert(!reg(&f, 0x060));
+    }
+    assert(f.input.pending_head == 2 && !f.input.pending_count);
+    assert(f.input.events_delivered == capacity + 2 && f.input.reports_queued == 1 + capacity / limit);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(!used(&f, 1) && !f.feedback_calls);
+}
+
 int main(void) {
+    max_report_at_nonzero_fifo_head();
     full_fifo_and_rx_ring_wrap();
     full_rx_ring_waits_for_host_events();
     input_full_ring_at_rollover(0);
