@@ -73,9 +73,9 @@ def pack(source, output, *, level=6, expected=None):
             omitted = 0
             try:
                 # O_EXCL refuses existing output files, including symlinks.
-                out_fd = os.open(output, os.O_WRONLY | os.O_CREAT | os.O_EXCL |
+                out_fd = os.open(output, os.O_RDWR | os.O_CREAT | os.O_EXCL |
                                  os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
-                with os.fdopen(out_fd, "wb") as out:
+                with os.fdopen(out_fd, "w+b") as out:
                     out.write(bytes(HEADER))
                     out.write(index)
                     for number in range(count):
@@ -127,19 +127,30 @@ def pack(source, output, *, level=6, expected=None):
                     out.write(header)
                     out.flush()
                     os.fsync(out.fileno())
+                    output_info = os.fstat(out.fileno())
+                    archive_hash = hashlib.sha256()
+                    out.seek(0)
+                    for data in iter(lambda: out.read(1024 * 1024), b""):
+                        archive_hash.update(data)
+                    if identity(os.fstat(out.fileno())) != identity(output_info):
+                        raise ValueError("packed output changed during hashing")
+                    try:
+                        named_output = output.stat(follow_symlinks=False)
+                    except OSError as exc:
+                        raise ValueError("packed output path changed during packing") from exc
+                    if (not stat.S_ISREG(named_output.st_mode)
+                            or identity(named_output) != identity(output_info)
+                            or output_info.st_size != length):
+                        raise ValueError("packed output path changed during packing")
             finally:
                 lib.ZSTD_freeCCtx(context)
     finally:
         os.close(fd)
-    archive_hash = hashlib.sha256()
-    with output.open("rb") as packed:
-        for data in iter(lambda: packed.read(1024 * 1024), b""):
-            archive_hash.update(data)
     receipt = dict(schema="skrillex-compressed-block-v1", original=str(source),
                    original_bytes=before.st_size, original_allocated_bytes=before.st_blocks * 512,
                    original_sha256=original_hash, original_open="O_RDONLY",
                    original_identity=list(identity(before)), output=str(output),
-                   bytes=output.stat().st_size, sha256=archive_hash.hexdigest(),
+                   bytes=output_info.st_size, sha256=archive_hash.hexdigest(),
                    chunk_bytes=CHUNK, chunk_count=count, zero_chunks=omitted,
                    index_bytes=len(index), level=level,
                    zstd_version=lib.ZSTD_versionString().decode(),

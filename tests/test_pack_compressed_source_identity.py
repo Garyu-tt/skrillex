@@ -1,6 +1,7 @@
 """Host-only controls for the compressed-disk packer source identity."""
 import hashlib
 import importlib.util
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -37,6 +38,23 @@ class SourceIdentityTests(unittest.TestCase):
             self.assertFalse(Path(str(output) + ".json").exists())
             self.assertEqual((base / "preserved" / "disk.img").read_bytes(), data)
             self.assertEqual(source.read_bytes(), b"C" * len(data))
+
+    def test_replaced_output_refuses_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "disk.img"
+            source.write_bytes(b"A" * 65536)
+            output = base / "packed"
+            fsync = os.fsync
+            def replace_output(fd):
+                fsync(fd)
+                output.rename(base / "preserved")
+                output.write_bytes(b"wrong archive")
+            with mock.patch.object(TOOL.os, "fsync", side_effect=replace_output):
+                with self.assertRaisesRegex(ValueError, "output path changed"):
+                    TOOL.pack(source, output)
+            self.assertFalse(Path(str(output) + ".json").exists())
+            self.assertEqual(output.read_bytes(), b"wrong archive")
 
     def test_unchanged_source_completes(self):
         with tempfile.TemporaryDirectory() as tmp:
