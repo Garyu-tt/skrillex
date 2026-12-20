@@ -203,7 +203,22 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     /* A CS override does not change a direct near call in long mode.
      * Count it in the return PC and in the relative target calculation. */
     const int cs_call = code[0] == 0x2e && (size == 1 || code[1] == 0xe8);
+    /* A direct rel32 CALL with a final REX.W uses a 64-bit return slot
+     * even after operand-size padding (ELF TLS general-dynamic sequence).
+     * Consume that prefix train only for E8. Keep the ordinary prefix
+     * policy for every other instruction, including PUSH and FF /2. */
     size_t position = notrack || cs_call ? 1 : 0;
+    if (code[0] == 0x66 || (code[0] & 0xf8u) == 0x48u) {
+        size_t padding = 0;
+        while (padding < size && code[padding] == 0x66) {
+            if (++padding > X64_MAX_INSTRUCTION_BYTES - 6) return decoded;
+        }
+        if (padding == size) goto incomplete;
+        if ((code[padding] & 0xf8u) == 0x48u) {
+            if (padding + 1 == size) goto incomplete;
+            if (code[padding + 1] == 0xe8) position = padding + 1;
+        }
+    }
     if (position == size) goto incomplete;
     unsigned operand16 = 0;
     unsigned address32 = 0;

@@ -2636,7 +2636,123 @@ static void verify_address_override_relative_call(SkrX64RunMode mode) {
     usir_program_free(&program);
 }
 
+static void verify_tls_call(SkrX64RunMode mode) {
+    /* G03 libLLVM.so.20.1+0x48bf65b. Map the real instruction address
+     * only. The PLT target must not be fetched on the CALL retirement. */
+    const uint64_t pc = UINT64_C(0x7017dc2bf65b), pa = UINT64_C(0x880000000);
+    const uint8_t bytes[] = {0x66, 0x66, 0x48, 0xe8, 0xad, 0x10, 0x5a, 0xfc};
+    const uint64_t rsp = STACK_VA0 + 0x400;
+    Fixture fixture;
+    init_fixture(&fixture);
+    const SkrMachine *machine = &fixture.machine;
+    uint8_t page[PAGE] = {0};
+    memcpy(page + (pc & (PAGE - 1)), bytes, sizeof bytes);
+    assert(skr_machine_map_ram(&fixture.machine, pa, page, PAGE,
+                               SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    map_page_table_path(machine, pc);
+    write64(machine, leaf_address(pc), pa | PTE_PRESENT | PTE_USER);
+    SkrX64SystemState state = initial_state(pc, rsp, 3), before = state;
+    SkrX64RunResult result;
+    assert(run_at(&fixture, pc, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == UINT64_C(0x7017d8860710));
+    assert(result.memory_width == 8 && result.memory_address == rsp - 8);
+    assert(read_le(machine, STACK_PA0 + 0x3f8, 8) == pc + 8);
+    before.registers[4] -= 8;
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+    assert(!result.mmio_accesses && !result.exception_entries && !result.interrupt_entries);
+
+    for (unsigned n = 0; n <= 9; ++n) {
+        for (unsigned rex = 0x48; rex <= 0x4f; ++rex) {
+            uint8_t code[15];
+            memset(code, 0x66, sizeof code);
+            code[n] = (uint8_t)rex;
+            memcpy(code + n + 1, bytes + 3, 5);
+            for (size_t length = 1; length < n + 6u; ++length) {
+                SkrX64SystemInstruction partial = skr_x64_decode_system(code, length, pc);
+                assert(partial.opcode == SKR_X64_SYSTEM_NONE && partial.incomplete);
+            }
+            SkrX64SystemInstruction decoded = skr_x64_decode_system(code, sizeof code, pc);
+            assert(decoded.opcode == SKR_X64_SYSTEM_CALL_NEAR && decoded.length == n + 6);
+            assert(!decoded.operand16 && !decoded.address32);
+            assert(decoded.immediate == (uint64_t)(int64_t)-61206355);
+        }
+        for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
+            for (unsigned backward = 0; backward <= 1; ++backward) {
+                init_fixture(&fixture);
+                unsigned start = backward ? BACKWARD_CALL : CALL;
+                uint8_t *code = fixture.code + start;
+                memset(code, 0x66, n);
+                code[n] = 0x48;
+                code[n + 1] = 0xe8;
+                unsigned end = start + n + 6;
+                uint32_t delta = SUBROUTINE - end;
+                for (unsigned j = 0; j < 4; ++j) code[n + 2 + j] = (uint8_t)(delta >> (8 * j));
+                state = initial_state(CODE_VA + start, rsp, cpl);
+                assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == CODE_VA + SUBROUTINE);
+                assert(state.registers[4] == rsp - 8 && state.rflags == RFLAGS);
+                assert(read_le(machine, STACK_PA0 + 0x3f8, 8) == CODE_VA + end);
+                assert(read_le(machine, STACK_PA0 + 0x3f0, 8) == SENTINEL);
+                assert(read_le(machine, STACK_PA0 + 0x400, 8) == SENTINEL);
+                assert(run(&fixture, &state, 2, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 2 && state.rip == CODE_VA + end);
+                assert(state.registers[4] == rsp && state.registers[10] == CODE_VA + end);
+                assert(state.rflags == RFLAGS && state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+            }
+        }
+    }
+
+    /* A missing code page takes priority over an incomplete decode at
+     * each prefix and displacement boundary, without touching the stack. */
+    for (size_t length = 1; length < sizeof bytes; ++length) {
+        init_fixture(&fixture);
+        const uint64_t rip = CODE_VA + PAGE - length;
+        const uint64_t sp = STACK_VA1 + 0x100;
+        memcpy(page, bytes, length);
+        assert(skr_machine_map_ram(&fixture.machine, CODE_PA + PAGE - length, page, length,
+                                   SKR_MACHINE_READ | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+        write64(machine, leaf_address(CODE_VA + PAGE), 0);
+        state = initial_state(rip, sp, 0);
+        before = state;
+        assert(run_at(&fixture, rip, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+        verify_unhandled_fault(&state, &result, rip, sp, CODE_VA + PAGE, SKR_X64_MMU_PF_INSTRUCTION);
+        assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+        assert(read_le(machine, leaf_address(STACK_VA1), 8) == (STACK_PA1 | STACK_LEAF));
+        assert(read_le(machine, STACK_PA1 + 0xf8, 8) == SENTINEL);
+    }
+
+    /* A split return-address write must be all-or-nothing on #PF. */
+    init_fixture(&fixture);
+    const uint8_t split[] = {0x66,0x66,0x48,0xe8,SUBROUTINE - 8,0,0,0};
+    memcpy(fixture.code, split, sizeof split);
+    state = initial_state(CODE_VA, STACK_VA1 + 4, 0);
+    write64(machine, leaf_address(STACK_VA1), 0);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    verify_unhandled_fault(&state, &result, CODE_VA, STACK_VA1 + 4, STACK_VA1, SKR_X64_MMU_PF_WRITE);
+    assert(read_le(machine, STACK_PA0 + PAGE - 8, 8) == SENTINEL);
+    assert(read_le(machine, STACK_PA1, 8) == SENTINEL);
+    assert(read_le(machine, leaf_address(STACK_VA0), 8) == (STACK_PA0 | STACK_LEAF));
+    write64(machine, leaf_address(STACK_VA1), STACK_PA1 | STACK_LEAF);
+    assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(state.rip == CODE_VA + SUBROUTINE && state.registers[4] == STACK_VA1 - 4);
+    assert((read_le(machine, STACK_PA0 + PAGE - 4, 4) |
+           (read_le(machine, STACK_PA1, 4) << 32)) == CODE_VA + 8);
+
+    const uint8_t refused[][16] = {
+        {0x66,0x66,0x66,0x66,0x66,0x66,0x66,0x66,0x66,0x66,0x48,0xe8},
+        {0x66,0x66,0x48,0x68}, {0x66,0x66,0x48,0xff,0xd0}, {0x66,0x66,0x48,0xe9},
+        {0x66,0x66,0x40,0xe8}, {0x48,0x66,0xe8}, {0x66,0xe8}, {0xf0,0x66,0x48,0xe8},
+        {0xf3,0x66,0x48,0xe8}, {0x67,0x66,0x48,0xe8}
+    };
+    for (size_t i = 0; i < sizeof refused / sizeof refused[0]; ++i) {
+        SkrX64SystemInstruction decoded = skr_x64_decode_system(refused[i], sizeof refused[i], pc);
+        assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete);
+    }
+}
+
 static void verify_stack(SkrX64RunMode mode) {
+    verify_tls_call(mode);
     verify_rep_ret_witness(mode);
     verify_rep_ret_stack(mode);
     verify_rep_ret_prefix_boundaries(mode);
@@ -2692,6 +2808,15 @@ static void verify_stack(SkrX64RunMode mode) {
 }
 
 int main(int argc, char **argv) {
+    if (argc == 2 && !strcmp(argv[1], "--tls-call")) {
+        verify_tls_call(SKR_X64_RUN_REFERENCE);
+        puts("AMD64 TLS CALL rel32, 64-bit return, prefix bounds and precise restart: PASS (USIR)");
+        if (skr_native_code_capability() != SKR_NATIVE_CODE_CAPABILITY_UNAVAILABLE) {
+            verify_tls_call(SKR_X64_RUN_NATIVE);
+            puts("AMD64 TLS CALL rel32, 64-bit return, prefix bounds and precise restart: PASS (AArch64)");
+        }
+        return 0;
+    }
     if (argc == 2 && !strcmp(argv[1], "--addr32-call")) {
         verify_address_override_relative_call(SKR_X64_RUN_REFERENCE);
         verify_push_call_write_faults(SKR_X64_RUN_REFERENCE);

@@ -1,0 +1,87 @@
+{
+  "schema": "g03-offline-elf-attribution-v1",
+  "rip": "00007017dc2bf65b",
+  "fingerprint_sha256": "ad86eedd32bd54b20b2e5436c94322f19cc332bc00638705c9e2f7ab2895b362",
+  "window_bytes": 15,
+  "ext4": {
+    "sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+    "bytes": 3221225472,
+    "page_bytes": 4096,
+    "page_offset": "0x65b",
+    "raw_windows_hashed": 786432,
+    "aligned_hash_hits": 1,
+    "raw_hit_offset": "0x1753065b",
+    "raw_hit_block": 95536,
+    "uuid": "8f40a6a7-43c6-40df-8fe1-000000000002",
+    "directories": 6095,
+    "regular_files": 39166,
+    "elf_files": 2748,
+    "elf_bytes": 935763924,
+    "elf_page_candidates": 229465,
+    "amd64_exec_or_dyn": 2747,
+    "executable_pt_loads": 2747,
+    "executable_windows": 143324,
+    "allocated_inodes": 63275,
+    "all_offset_exact_byte_hits": 1
+  },
+  "initramfs": {
+    "sha256": "4b73e7e01cb10f5cb97404595df34eda785f2cd8ed673e85ed40cfae93b465b3",
+    "bytes": 9015808,
+    "all_offset_exact_byte_hits": 0,
+    "aligned_hash_hits": 0,
+    "regular_members": 93,
+    "elf_files": 20,
+    "elf_bytes": 8637442,
+    "elf_page_candidates": 2115,
+    "amd64_exec_or_dyn": 18,
+    "executable_pt_loads": 18,
+    "executable_windows": 1229,
+    "newc_archives": 2
+  },
+  "match": {
+    "file_bytes": 143545784,
+    "file_sha256": "4b93481bd1c9d42c0951275dd275d4a9d30db78c309ae2cc0405669bc6dbbf8a",
+    "build_id": "3fcd3870b6181594738d6ab5e8275744cca4cb03",
+    "file_offset": "0x48bf65b",
+    "section": ".text",
+    "rx_pt_load": {
+      "flags": 5,
+      "offset": "0x0",
+      "vaddr": "0x0",
+      "filesz": "0x8207738"
+    },
+    "elf_vaddr": "0x48bf65b",
+    "inferred_load_bias": "0x7017d7a00000",
+    "window_hex": "666648e8ad105afc4889c3488d45d8",
+    "preceding_8_hex": "66488d3d9d45fd03",
+    "covering_function_symbols": [
+      {
+        "name": "_ZN4llvm28initializeCodeGenerationPassERNS_12PassRegistryE",
+        "start": "0x48bf620",
+        "offset": "0x3b"
+      }
+    ],
+    "instruction": {
+      "mnemonic": "call rel32",
+      "bytes": "666648e8ad105afc",
+      "length": 8,
+      "displacement": -61206355,
+      "return_rip": "0x7017dc2bf663",
+      "plt_elf_vaddr": "0xe60710",
+      "inferred_plt_rip": "0x7017d8860710",
+      "plt_stub_hex": "ff25aadaa3076838000000e960fcffff",
+      "got_elf_vaddr": "0x889e1c0",
+      "relocation": {
+        "section": ".rela.plt",
+        "type": 7,
+        "symbol": "__tls_get_addr"
+      }
+    },
+    "inode": 6733,
+    "path": "/usr/lib/x86_64-linux-gnu/libLLVM.so.20.1"
+  },
+  "scope": "Every ext4 block at RIP mod 4096, then exact byte search at all offsets in every reconstructed regular ELF inode and every newc ELF member. No runtime maps supplied. Load bias and runtime PLT address are inferred.",
+  "guest_execution": false,
+  "mounted": false,
+  "writes_to_input": false
+}
