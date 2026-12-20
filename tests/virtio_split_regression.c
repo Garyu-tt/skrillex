@@ -1814,7 +1814,85 @@ static void check_partial_writes_at_wrap(void) {
     }
 }
 
+/* Empty writable descriptors do not add capacity or access memory. */
+static SkrVirtioSplitDisposition sparse_write_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    HandlerState *state = context;
+    ++state->calls;
+    assert(count == 4 && !segments[0].device_writable &&
+           segments[0].readable && segments[0].length == 1);
+    assert(segments[0].readable[0] == 'q');
+    for (size_t i = 1; i < count; i += 2)
+        assert(segments[i].device_writable && !segments[i].length &&
+               !segments[i].readable && !segments[i].writable);
+    assert(segments[2].device_writable && segments[2].length == 1 &&
+           segments[2].writable && !segments[2].readable);
+    if (state->disposition == SKR_VIRTIO_SPLIT_COMPLETE && state->reported == 1)
+        segments[2].writable[0] = segments[0].readable[0];
+    *used_length = state->reported;
+    return state->disposition;
+}
+
+static void check_sparse_writable_at_wrap(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        for (unsigned omit_irq = 0; omit_irq < 2; ++omit_irq) {
+            Fixture f;
+            setup(&f);
+            f.queue.completed = UINT16_MAX;
+            put(f.used + 2, 2, UINT16_MAX);
+            put(f.available + 2, 2, UINT16_MAX);
+            put(f.available, 2, suppress);
+            f.input[3] = 'q';
+            descriptor(&f, 2, INPUT_ADDRESS + 3, 1, NEXT, 0);
+            descriptor(&f, 0, UINT64_MAX, 0, WRITE | NEXT, 3);
+            descriptor(&f, 3, OUTPUT_ADDRESS + 5, 1, WRITE | NEXT, 1);
+            descriptor(&f, 1, DEVICE_ADDRESS, 0, WRITE, 0);
+            offer(&f, 2);
+            uint8_t used[sizeof f.used], output[sizeof f.output];
+            memcpy(used, f.used, sizeof used);
+            memcpy(output, f.output, sizeof output);
+            HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 1};
+            int irq = 1;
+            int *irq_out = omit_irq ? NULL : &irq;
+            assert(skr_virtio_split_service(&f.queue, sparse_write_request,
+                                             &state, irq_out) == SKR_VIRTIO_SPLIT_RETRY);
+            assert(state.calls == 1 && irq == (int)omit_irq &&
+                   f.queue.completed == UINT16_MAX && !f.mmio_calls);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+            state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+            state.reported = UINT32_MAX;
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, sparse_write_request,
+                                             &state, irq_out) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+            assert(state.calls == 2 && irq == (int)omit_irq &&
+                   f.queue.completed == UINT16_MAX && !f.mmio_calls);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+            state.reported = 1;
+            assert(skr_virtio_split_service(&f.queue, sparse_write_request,
+                                             &state, irq_out) == SKR_VIRTIO_SPLIT_OK);
+            assert(state.calls == 3 && irq == (omit_irq || !suppress) &&
+                   f.queue.completed == 0);
+            put(used + 2, 2, 0);
+            put(used + 4 + 8 * (SIZE - 1), 4, 2);
+            put(used + 8 + 8 * (SIZE - 1), 4, 1);
+            output[5] = 'q';
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, sparse_write_request,
+                                             &state, irq_out) == SKR_VIRTIO_SPLIT_EMPTY);
+            assert(state.calls == 3 && irq == (int)omit_irq && !f.mmio_calls);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+        }
+    }
+}
+
 int main(void) {
+    check_sparse_writable_at_wrap();
     check_partial_writes_at_wrap();
     check_read_only_capacity_at_wrap();
     check_full_batch_arrives_during_retry();
