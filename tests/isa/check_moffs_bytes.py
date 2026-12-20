@@ -41,7 +41,7 @@ def read_fresh_raw(path, limit, identity):
 
     def fingerprint(metadata):
         return (metadata.st_dev, metadata.st_ino, metadata.st_mode,
-                metadata.st_nlink, metadata.st_size,
+                metadata.st_nlink, metadata.st_uid, metadata.st_gid, metadata.st_size,
                 metadata.st_mtime_ns, metadata.st_ctime_ns)
 
     try:

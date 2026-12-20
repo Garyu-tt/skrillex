@@ -950,3 +950,51 @@ class MoffsOracleTests(unittest.TestCase):
         self.assertEqual(len(changes), 1)
         self.assertFalse(changes[0].parent.exists())
         verify(forms())
+
+    def test_raw_ownership_metadata_changes_fail_closed(self):
+        import os
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+        from check_moffs_bytes import read_fresh_raw
+        if os.name != "posix":
+            self.skipTest("POSIX ownership metadata required")
+        with tempfile.TemporaryDirectory() as directory:
+            raw = Path(directory) / "raw"
+            original = b"assembler bytes"
+            raw.write_bytes(original)
+            real_fstat, real_lstat, real_close = os.fstat, Path.lstat, os.close
+            def changed(metadata, field):
+                fields = ("st_dev", "st_ino", "st_mode", "st_nlink", "st_size",
+                          "st_mtime_ns", "st_ctime_ns", "st_uid", "st_gid")
+                values = {key: getattr(metadata, key) for key in fields}
+                values[field] += 1
+                return SimpleNamespace(**values)
+            for field in ("st_uid", "st_gid"):
+                for phase in ("opened", "descriptor", "path"):
+                    with self.subTest(field=field, phase=phase):
+                        calls = {"fd": 0, "path": 0}
+                        closed = []
+                        def fstat(fd):
+                            metadata = real_fstat(fd)
+                            calls["fd"] += 1
+                            return changed(metadata, field) if (phase, calls["fd"]) in (
+                                ("opened", 1), ("descriptor", 2)) else metadata
+                        def lstat(path):
+                            metadata = real_lstat(path)
+                            if path == raw:
+                                calls["path"] += 1
+                                if phase == "path" and calls["path"] == 2:
+                                    return changed(metadata, field)
+                            return metadata
+                        def close(fd):
+                            real_close(fd)
+                            closed.append(fd)
+                        with patch("check_moffs_bytes.os.fstat", side_effect=fstat), \
+                             patch.object(Path, "lstat", lstat), \
+                             patch("check_moffs_bytes.os.close", side_effect=close):
+                            with self.assertRaisesRegex(ValueError, "raw output changed"):
+                                read_fresh_raw(raw, len(original), "fixture")
+                        self.assertEqual(len(closed), 1)
+                        self.assertEqual(raw.read_bytes(), original)
+                        self.assertEqual(read_fresh_raw(raw, len(original), "fixture"), original)
