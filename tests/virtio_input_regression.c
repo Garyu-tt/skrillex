@@ -537,8 +537,9 @@ static void independent_queue_progress(void) {
 /* Complement RX-first recovery: a blocked event queue must not prevent
  * status feedback from recovering and acknowledging its own completion. */
 static void independent_feedback_first_recovery_policy(unsigned blocked_policy,
-                                                       unsigned policy, unsigned defer_ack) {
-    const unsigned rx_irq = !(policy & 1u), tx_irq = !(policy & 2u);
+                                                       unsigned policy, unsigned defer_ack,
+                                                       unsigned rx_change) {
+    const unsigned rx_irq = !(policy & 1u) ^ rx_change, tx_irq = !(policy & 2u);
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 31, 1}, {0, 0, 0}};
     const uint8_t wire[] = {0x11, 0, 3, 0, 1, 0, 0, 0};
@@ -562,7 +563,7 @@ static void independent_feedback_first_recovery_policy(unsigned blocked_policy,
     }
     /* A retry is not a completion: sample the current driver flags when
      * each queue actually publishes its used entry. */
-    write_value(&f, RAM_BASE + RX_AVAIL, 2, !rx_irq);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, policy & 1u);
     write_value(&f, RAM_BASE + TX_AVAIL, 2, !tx_irq);
     assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before);
     f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
@@ -583,6 +584,9 @@ static void independent_feedback_first_recovery_policy(unsigned blocked_policy,
     }
     const unsigned pending = defer_ack && tx_irq;
     const unsigned edges = tx_irq * (defer_ack ? 1u : 2u);
+    /* RX may change its notification policy after TX has completed. */
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, !rx_irq);
+    assert(reg(&f, 0x060) == pending && f.irq_count == irq_before + edges);
     descriptor(&f, 0, 5, RAM_BASE + DATA0, 8, 2, 0);
     descriptor(&f, 0, 6, RAM_BASE + DATA2, 8, 2, 0);
     offer(&f, 0, 1, 5); offer(&f, 0, 2, 6);
@@ -610,7 +614,8 @@ static void independent_feedback_first_recovery(void) {
     for (unsigned blocked = 0; blocked < 4; ++blocked)
         for (unsigned policy = 0; policy < 4; ++policy)
             for (unsigned defer_ack = 0; defer_ack < 2; ++defer_ack)
-                independent_feedback_first_recovery_policy(blocked, policy, defer_ack);
+                for (unsigned rx_change = 0; rx_change < 2; ++rx_change)
+                    independent_feedback_first_recovery_policy(blocked, policy, defer_ack, rx_change);
 }
 
 /* Reset must discard an unfinished report and blocked feedback; reusing the
