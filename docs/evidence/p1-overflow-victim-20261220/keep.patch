@@ -1,0 +1,46 @@
+--- a/source/x64_run.c
++++ b/source/x64_run.c
+@@ -102,2 +102,7 @@
+ #error dense fixed cache requires a hosted-test fixed associative profile
++#endif
++
++#if defined(SKR_X64_FIXED_CACHE_KEEP_OVERFLOW_VICTIM) && \
++    (SKR_X64_FIXED_CACHE_KEEP_OVERFLOW_VICTIM != 1 || !defined(SKR_X64_FIXED_CACHE_DENSE))
++#error keeping the old victim requires a dense fixed cache
+ #endif
+@@ -4147,6 +4152,9 @@
+             uint8_t *slot = scratch + (size_t)(be - borrowed) * X64_CODE_CAPACITY;
+ #endif
+             if (!borrowed_hit) {
++#ifdef SKR_X64_FIXED_CACHE_KEEP_OVERFLOW_VICTIM
++                const size_t old_size = be->code_size;
++#endif
+                 be->code_size = 0;
+                 FIXED_DIAG_INC(emit_attempts);
+ #ifdef SKR_X64_FIXED_CACHE_DENSE
+@@ -4187,6 +4195,25 @@
+                         skr_x64_fixed_cache_touch(borrowed, borrowed_victim, be);
+ #endif
+                 }
++#ifdef SKR_X64_FIXED_CACHE_KEEP_OVERFLOW_VICTIM
++                /* Only the overflow pointer certifies a first-call
++                 * OUTPUT_TOO_SMALL, before any regular-slot write. No
++                 * metadata or ownership changes while the call is leased.
++                 * Keep the original PE and replacement order. Never revive
++                 * a slot after a direct write, failed emit or failed run. */
++                else if (old_size && old_size <= SKR_X64_FIXED_CACHE_SLOT_BYTES &&
++                         !(old_size % 4) &&
++                         slot == scratch + SKR_X64_DENSE_OVERFLOW_OFFSET &&
++                         emission.code_size > SKR_X64_FIXED_CACHE_SLOT_BYTES &&
++                         emission.code_size <= SKR_X64_DENSE_OVERFLOW_BYTES &&
++                         result->native_status == SKR_NATIVE_CODE_OK &&
++                         execution.executed && execution.machine_status == USIR_STATUS_OK &&
++                         next.exited && !next.exception && cache_cleanup == SKR_NATIVE_CODE_OK &&
++                         be->published_pe == pe &&
++                         pe == skr_native_code_fixed_pe()) {
++                    be->code_size = old_size;
++                }
++#endif
+             } else {
+                 result->native_status = skr_native_code_execute_fixed_hit(
+                     slot, be->code_size, be->published_pe, &next, &execution);
