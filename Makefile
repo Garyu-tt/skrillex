@@ -38,6 +38,7 @@ X64_PCI_CONFIG = source/x64_pci_config.c
 X64_INTERRUPT = source/x64_interrupt.c $(X64_LAPIC) $(X64_MMU)
 X64_LEGACY_IRQ = source/x64_pic8259.c source/x64_pit8254.c
 X64_UART = source/x64_uart16550.c
+DIAGNOSTIC_COM1_TX_IRQ = source/diagnostic_com1_tx_irq.c source/x64_pic8259.c
 X64_AOT = source/x64_aot.c source/x64_lift.c source/usir.c $(OPTIMIZER) $(EMITTER)
 X64_SYSCALL = source/x64_syscall.c
 X64_CPUID = source/x64_cpuid.c
@@ -68,9 +69,9 @@ LINUX_DIRECT_SOURCES = source/linux_direct.c source/linux_direct_runtime_abi.c \
 	source/x64_lapic.c source/x64_interrupt.c source/x64_syscall.c source/x64_cpuid.c
 HOST_TESTS = legacy usir usir-opt emitter cache pipeline native native-bare-metal translated-pe memory-transaction \
 	pe64-image elf64-image linux-bzimage x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
-	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config x64-native-borrowed linux-direct-report linux-direct-progress linux-direct-cache-mmu
+	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 diagnostic-com1-tx-irq x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config x64-native-borrowed linux-direct-report linux-direct-progress linux-direct-cache-mmu
 AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed linux-bzimage machine x64-aot virtio-split \
-	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-progress linux-direct-cache-mmu
+	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 diagnostic-com1-tx-irq x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-progress linux-direct-cache-mmu
 
 .PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
 	check-x64-native-borrowed-contracts \
@@ -191,6 +192,9 @@ $(BUILD_DIR)/x64-pit-hlt-wake: tests/x64_pit_hlt_wake_regression.c $(X64_TEST) $
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-uart16550: tests/x64_uart16550_regression.c $(X64_UART) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/diagnostic-com1-tx-irq: tests/diagnostic_com1_tx_irq_regression.c $(DIAGNOSTIC_COM1_TX_IRQ) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/x64-virtio-machine: tests/x64_virtio_machine_regression.c $(X64_TEST) $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)
@@ -424,6 +428,9 @@ $(BUILD_DIR)/aarch64/x64-pit-hlt-wake: tests/x64_pit_hlt_wake_regression.c $(X64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-uart16550: tests/x64_uart16550_regression.c $(X64_UART) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/diagnostic-com1-tx-irq: tests/diagnostic_com1_tx_irq_regression.c $(DIAGNOSTIC_COM1_TX_IRQ) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-virtio-machine: tests/x64_virtio_machine_regression.c $(X64_TEST) $(VIRTIO_MMIO) $(HEADERS) | $(BUILD_DIR)/aarch64
