@@ -865,6 +865,36 @@ static void simultaneous_queue_irq_policy(void) {
         if (raised) assert(f.irq[before + 1] == 0);
         set(&f, 0x064, 1);
         assert(f.irq_count == before + 2 * raised);
+        assert(f.feedback.type == 0x11 && f.feedback.code == 2 && f.feedback.value == 1);
+        assert(f.input.status_events == 1 && !memcmp(f.ram + DATA1, wire, sizeof wire));
+
+        /* A fresh completion after ACK must reassert the level, but never
+         * replay the first event or feedback. */
+        const uint8_t second[] = {0x11, 0, 2, 0, 2, 0, 0, 0};
+        memcpy(f.ram + DATA1, second, sizeof second);
+        descriptor(&f, 0, 4, RAM_BASE + DATA2, 8, 2, 0);
+        descriptor(&f, 1, 6, RAM_BASE + DATA1, 8, 0, 0);
+        offer(&f, 0, 2, 4); offer(&f, 1, 2, 6);
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        assert(used(&f, 0) == 2 && used(&f, 1) == 2);
+        assert(read_value(&f, RAM_BASE + RX_USED + 12, 4) == 4);
+        assert(read_value(&f, RAM_BASE + RX_USED + 16, 4) == 8);
+        assert(read_value(&f, RAM_BASE + TX_USED + 12, 4) == 6);
+        assert(read_value(&f, RAM_BASE + TX_USED + 16, 4) == 0);
+        expect_event(f.ram + DATA0, 1, 30, -7);
+        expect_event(f.ram + DATA2, 0, 0, 0);
+        assert(f.ram[DATA2 + 8] == 0xa5);
+        assert(f.feedback_calls == 2 && f.feedback_accepted == 2);
+        assert(f.feedback.type == 0x11 && f.feedback.code == 2 && f.feedback.value == 2);
+        assert(!memcmp(f.ram + DATA1, second, sizeof second));
+        assert(f.input.pending_count == 0 && f.input.events_delivered == 2);
+        assert(f.input.status_events == 2);
+        assert(reg(&f, 0x060) == raised && f.irq_count == before + 3 * raised);
+        if (raised) assert(f.irq[before + 2] == 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == before + 4 * raised);
+        if (raised) assert(f.irq[before + 3] == 0);
     }
 }
 
