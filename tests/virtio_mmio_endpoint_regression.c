@@ -449,6 +449,41 @@ static void check_irq_late_attach(void) {
     }
 }
 
+/* A later connection must observe the current low level, not a stale edge. */
+static void check_irq_attach_after_detached_clear(void) {
+    for (unsigned reset = 0; reset <= 1; ++reset) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        publish(&f, 0, RAM + 0x800);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x060) == 3 && skr_virtio_mmio_irq_pending(&f.transport));
+        unsigned count = f.irq_count;
+        skr_virtio_mmio_connect_irq(&f.transport, NULL, NULL);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        if (reset) set(&f, 0x070, 0);
+        else set(&f, 0x064, 3);
+        assert(reg(&f, 0x060) == 0 && !skr_virtio_mmio_irq_pending(&f.transport));
+        assert(f.irq_count == count);
+        skr_virtio_mmio_connect_irq(&f.transport, set_irq, &f);
+        assert(f.irq_count == count + 1 && f.irq[count] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.irq_count == count + 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+        if (reset) {
+            /* A reset device must not assert config IRQ until DRIVER_OK. */
+            skr_virtio_mmio_config_changed(&f.transport);
+            assert(f.irq_count == count + 1);
+            assert(!skr_virtio_mmio_irq_pending(&f.transport));
+            negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+        }
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(f.irq_count == count + 2 && f.irq[count + 1] == 1);
+        set(&f, 0x064, 2);
+        assert(f.irq_count == count + 3 && f.irq[count + 2] == 0);
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
@@ -461,6 +496,7 @@ int main(void) {
     check_queue_retry_isolation();
     check_config_generation_wrap();
     check_irq_late_attach();
+    check_irq_attach_after_detached_clear();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
