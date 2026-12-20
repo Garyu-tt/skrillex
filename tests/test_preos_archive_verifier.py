@@ -68,6 +68,207 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_cli_requires_regular_archive_input(self):
+        import os
+        import subprocess
+        import tempfile
+
+        cli = Path(__file__).resolve().parents[1] / "tools" / "verify_preos_archive.py"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "archive.zip"
+            fifo = root / "fifo"
+            if hasattr(os, "mkfifo"):
+                os.mkfifo(fifo)
+                link = root / "fifo-link"
+                link.symlink_to(fifo)
+                invalid = (root, fifo, link)
+            else:
+                invalid = (root,)
+            for closed in (False, True):
+                archive, digest = fixture(closed=closed)
+                path.write_bytes(archive)
+                args = ["--sha256", sha256(archive), "--source-head", HEAD,
+                        "--built-commit", BUILT] + (["--closed"] if closed else [])
+
+                def invoke(target):
+                    return subprocess.run([sys.executable, str(cli), str(target), *args],
+                                          capture_output=True, text=True, timeout=10)
+
+                result = invoke(path)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(digest, result.stdout)
+                for target in invalid:
+                    with self.subTest(closed=closed, target=target.name):
+                        result = invoke(target)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn("expected a regular diagnostic archive file", result.stderr)
+                        self.assertEqual(path.read_bytes(), archive)
+                if hasattr(os, "mkfifo"):
+                    alias = root / "regular-link"
+                    alias.symlink_to(path)
+                    result = invoke(alias)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(digest, result.stdout)
+                    alias.unlink()
+                result = invoke(path)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_archive_opener_checks_substituted_descriptor_and_closes_it(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+        from tools.verify_preos_archive import _open_regular_archive
+
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("requires POSIX FIFO support")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "regular"
+            path.write_bytes(b"archive")
+            fifo = root / "fifo"
+            os.mkfifo(fifo)
+            real_open = os.open
+            opened = []
+
+            def substitute(name, flags):
+                self.assertTrue(flags & os.O_NONBLOCK)
+                fd = real_open(fifo, flags)
+                opened.append(fd)
+                return fd
+
+            with patch("os.open", side_effect=substitute):
+                with self.assertRaisesRegex(ValueError, "expected a regular diagnostic archive file"):
+                    with open(path, "rb", opener=_open_regular_archive):
+                        self.fail("substituted FIFO was accepted")
+            self.assertEqual(len(opened), 1)
+            with self.assertRaises(OSError):
+                os.fstat(opened[0])
+            with open(path, "rb", opener=_open_regular_archive) as source:
+                self.assertEqual(source.read(), b"archive")
+
+    def test_both_profiles_require_streaming_data_descriptors(self):
+        class NonSeekable(io.BytesIO):
+            def seekable(self):
+                return False
+
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for force_zip64 in (False, True):
+                    stream = NonSeekable()
+                    with zipfile.ZipFile(stream, "w", compression=compression) as bundle:
+                        for name, data in files.items():
+                            with bundle.open(name, "w", force_zip64=force_zip64) as member:
+                                member.write(data)
+                    raw = stream.getvalue()
+                    unsigned = bytearray(raw)
+                    starts = []
+                    with zipfile.ZipFile(io.BytesIO(raw)) as bundle:
+                        for item in bundle.infolist():
+                            self.assertTrue(item.flag_bits & 8)
+                            nl, el = struct.unpack_from("<HH", raw, item.header_offset + 26)
+                            start = item.header_offset + 30 + nl + el + item.compress_size
+                            self.assertEqual(raw[start:start + 4], b"PK\x07\x08")
+                            width = 8 if force_zip64 else 4
+                            length = 4 + 2 * width
+                            # Preserve offsets while removing the optional signature.
+                            unsigned[start:start + length] = raw[start + 4:start + 4 + length]
+                            unsigned[start + length:start + length + 4] = bytes(4)
+                            starts.append((item.filename, start, width))
+                    for source, skip in ((raw, 4), (unsigned, 0)):
+                        self.assertEqual(verify(source, sha256(source), HEAD,
+                                                built_commit=BUILT, closed=closed), digest)
+                        for name, start, width in starts:
+                            size_fmt = "<Q" if width == 8 else "<I"
+                            for pos, fmt in ((start + skip, "<I"),
+                                             (start + skip + 4, size_fmt),
+                                             (start + skip + 4 + width, size_fmt)):
+                                for bit in (1, 1 << (struct.calcsize(fmt) * 8 - 1)):
+                                    with self.subTest(closed=closed, compression=compression,
+                                                      zip64=force_zip64, signed=bool(skip),
+                                                      member=name, pos=pos, bit=bit):
+                                        damaged = bytearray(source)
+                                        value, = struct.unpack_from(fmt, damaged, pos)
+                                        struct.pack_into(fmt, damaged, pos, value ^ bit)
+                                        with zipfile.ZipFile(io.BytesIO(damaged)) as bundle:
+                                            self.assertEqual(bundle.read(name), files[name])
+                                        with self.assertRaisesRegex(
+                                                ValueError, "inconsistent diagnostic ZIP data descriptor"):
+                                            verify(damaged, sha256(damaged), HEAD,
+                                                   built_commit=BUILT, closed=closed)
+
+    def test_both_profiles_require_non_descriptor_local_sizes(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for force_zip64 in (False, True):
+                    stream = io.BytesIO()
+                    with zipfile.ZipFile(stream, "w", compression=compression) as bundle:
+                        for name, data in files.items():
+                            with bundle.open(name, "w", force_zip64=force_zip64) as member:
+                                member.write(data)
+                    archive = stream.getvalue()
+                    self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                            built_commit=BUILT, closed=closed), digest)
+                    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                        for item in bundle.infolist():
+                            self.assertFalse(item.flag_bits & 8)
+                            offset = item.header_offset
+                            if force_zip64:
+                                name_len, = struct.unpack_from("<H", archive, offset + 26)
+                                extra = offset + 30 + name_len
+                                self.assertEqual(struct.unpack_from("<HH", archive, extra), (1, 16))
+                                fields = ((extra + 4, "<Q"), (extra + 12, "<Q"))
+                            else:
+                                fields = ((offset + 18, "<I"), (offset + 22, "<I"))
+                            for pos, fmt in fields:
+                                with self.subTest(closed=closed, compression=compression,
+                                                  zip64=force_zip64, member=item.filename, pos=pos):
+                                    damaged = bytearray(archive)
+                                    value, = struct.unpack_from(fmt, damaged, pos)
+                                    struct.pack_into(fmt, damaged, pos, value ^ 1)
+                                    with self.assertRaisesRegex(
+                                            ValueError, "inconsistent diagnostic ZIP local sizes"):
+                                        verify(damaged, sha256(damaged), HEAD,
+                                               built_commit=BUILT, closed=closed)
+
+    def test_both_profiles_require_local_crc_without_data_descriptor(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for compression in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=compression) as bundle:
+                    for name, data in files.items():
+                        # Exercise small ZIP64 local headers as well.
+                        with bundle.open(name, "w", force_zip64=True) as member:
+                            member.write(data)
+                archive = stream.getvalue()
+                self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                        built_commit=BUILT, closed=closed), digest)
+                with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                    for item in bundle.infolist():
+                        with self.subTest(closed=closed, compression=compression,
+                                          name=item.filename):
+                            self.assertFalse(item.flag_bits & 8)
+                            damaged = bytearray(archive)
+                            struct.pack_into("<I", damaged, item.header_offset + 14,
+                                             item.CRC ^ 1)
+                            with self.assertRaisesRegex(
+                                    ValueError, "inconsistent diagnostic ZIP local CRC"):
+                                verify(damaged, sha256(damaged), HEAD,
+                                       built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):

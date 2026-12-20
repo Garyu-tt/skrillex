@@ -5,6 +5,7 @@
 import argparse
 import hashlib
 import io
+import os
 from pathlib import Path
 import re
 import stat
@@ -143,6 +144,22 @@ def _verify_closed_symbols(obj):
                     raise ValueError("invalid closed ELF symbol extent")
 
 
+def check_data_descriptor(archive, item, boundary):
+    offset = item.header_offset
+    compressed, uncompressed, name_len, extra_len = struct.unpack_from("<IIHH", archive, offset + 18)
+    zip64 = (0xffffffff in (compressed, uncompressed) or
+             max(item.compress_size, item.file_size) >= 0xffffffff)
+    expected = struct.pack("<IQQ" if zip64 else "<III",
+                           item.CRC, item.compress_size, item.file_size)
+    start = offset + 30 + name_len + extra_len + item.compress_size
+    end = min(boundary, len(archive))
+    if start + len(expected) <= end:
+        actual = archive[start:min(end, start + len(expected) + 4)]
+        if actual.startswith(expected) or actual == b"PK\x07\x08" + expected:
+            return
+    raise ValueError("inconsistent diagnostic ZIP data descriptor")
+
+
 def verify(archive, expected_sha, source_head, *, built_commit=None, closed=False):
     object_name = CLOSED_OBJECT if closed else OBJECT
     payloads = (PAYLOADS - {OBJECT}) | {object_name}
@@ -163,6 +180,8 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             raise ValueError("unexpected or duplicate archive members")
         if sum(i.file_size for i in infos) > MAX_CONTENTS:
             raise ValueError("archive contents exceed the diagnostic size limit")
+        offsets = sorted(item.header_offset for item in infos)
+        boundaries = dict(zip(offsets, offsets[1:] + [bundle.start_dir]))
         for item in infos:
             if item.is_dir() or item.flag_bits & 1:
                 raise ValueError("expected unencrypted diagnostic members")
@@ -182,6 +201,46 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             flags, method = struct.unpack_from("<HH", archive, offset + 6)
             if flags != item.flag_bits or method != item.compress_type:
                 raise ValueError("inconsistent diagnostic ZIP local header")
+            # When bit 3 is clear, the local CRC is authoritative too. ZIP64
+            # changes size fields, not CRC. Streaming entries use a descriptor.
+            if flags & 8:
+                check_data_descriptor(archive, item, boundaries[offset])
+            else:
+                crc, = struct.unpack_from("<I", archive, offset + 14)
+                if crc != item.CRC:
+                    raise ValueError("inconsistent diagnostic ZIP local CRC")
+                compressed, uncompressed, name_len, extra_len = struct.unpack_from("<IIHH", archive, offset + 18)
+                expected = (item.file_size, item.compress_size)
+                sizes = [uncompressed, compressed]
+                if 0xffffffff in sizes:
+                    pos = offset + 30 + name_len
+                    end = pos + extra_len
+                    if end > len(archive):
+                        raise ValueError("invalid diagnostic ZIP64 local sizes")
+                    found = False
+                    while pos < end:
+                        if end - pos < 4:
+                            raise ValueError("invalid diagnostic ZIP64 local sizes")
+                        tag, length = struct.unpack_from("<HH", archive, pos)
+                        pos += 4
+                        if length > end - pos:
+                            raise ValueError("invalid diagnostic ZIP64 local sizes")
+                        if tag == 1:
+                            if found:
+                                raise ValueError("invalid diagnostic ZIP64 local sizes")
+                            found = True
+                            cursor = pos
+                            for index, size in enumerate(sizes):
+                                if size == 0xffffffff:
+                                    if cursor + 8 > pos + length:
+                                        raise ValueError("invalid diagnostic ZIP64 local sizes")
+                                    sizes[index], = struct.unpack_from("<Q", archive, cursor)
+                                    cursor += 8
+                        pos += length
+                    if not found:
+                        raise ValueError("invalid diagnostic ZIP64 local sizes")
+                if tuple(sizes) != expected:
+                    raise ValueError("inconsistent diagnostic ZIP local sizes")
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
@@ -231,6 +290,22 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
     return hashes[object_name]
 
 
+def _open_regular_archive(path, flags):
+    # Preserve ordinary symlinks to regular archives, but refuse special files.
+    # On POSIX, nonblocking open also prevents a FIFO substituted after stat
+    # from hanging before the descriptor's type can be checked.
+    if not stat.S_ISREG(os.stat(path).st_mode):
+        raise ValueError("expected a regular diagnostic archive file")
+    fd = os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("expected a regular diagnostic archive file")
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("zip", type=Path, metavar="ZIP")
@@ -241,7 +316,7 @@ def main():
                         help="select the separate closed AMD64-only plain-RAM A57 archive")
     args = parser.parse_args()
     try:
-        with args.zip.open("rb") as source:
+        with open(args.zip, "rb", opener=_open_regular_archive) as source:
             digest = verify(source.read(MAX_ZIP + 1), args.sha256, args.source_head,
                             built_commit=args.built_commit, closed=args.closed)
     except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile) as error:
