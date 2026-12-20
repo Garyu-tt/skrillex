@@ -553,6 +553,38 @@ static void check_needs_reset_config_irq(void) {
     }
 }
 
+/* Reconnecting an IRQ sink during a fatal queue fault reports the current
+ * level, without touching guest memory or servicing the healthy peer. */
+static void check_fault_irq_late_attach(void) {
+    for (unsigned ack = 0; ack < 2; ++ack) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        skr_virtio_mmio_connect_irq(&f.transport, NULL, NULL);
+        unsigned count = f.irq_count;
+        publish(&f, 0, RAM + 0x800);
+        publish(&f, 1, RAM + 0x900);
+        write_value(&f, RAM + avail(0) + 4, 2, 8);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+        assert(reg(&f, 0x060) == 2);
+        if (ack) set(&f, 0x064, 2);
+        assert(f.irq_count == count);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        skr_virtio_mmio_connect_irq(&f.transport, set_irq, &f);
+        assert(f.irq_count == count + 1 && f.irq[count] == (ack ? 0 : 1));
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x060) == (ack ? 0u : 2u));
+        assert(f.irq_count == count + 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.endpoint.completed[0] == 0 && f.endpoint.completed[1] == 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+        set(&f, 0x070, 0);
+        assert(reg(&f, 0x060) == 0 && !skr_virtio_mmio_irq_pending(&f.transport));
+        assert(f.irq_count == count + 1 + (ack ? 0u : 1u));
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
@@ -568,6 +600,7 @@ int main(void) {
     check_irq_attach_after_detached_clear();
     check_failed_device_config_irq();
     check_needs_reset_config_irq();
+    check_fault_irq_late_attach();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
