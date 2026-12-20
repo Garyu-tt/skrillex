@@ -206,7 +206,62 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* Empty descriptors contribute neither header bytes nor status capacity. */
+static void check_empty_spans_and_status_retry(void) {
+    const uint16_t starts[] = {0, UINT16_MAX};
+    for (size_t i = 0; i < sizeof starts / sizeof starts[0]; ++i) {
+        for (unsigned suppress = 0; suppress < 2; ++suppress) {
+            Fixture f;
+            setup(&f);
+            uint16_t initial = starts[i];
+            unsigned slot = initial % SIZE;
+            f.queue.completed = initial;
+            put(f.used + 2, 2, initial);
+            put(f.avail, 2, suppress);
+            put(f.avail + 2, 2, (uint16_t)(initial + 1));
+            put(f.avail + 4 + slot * 2, 2, 0);
+            header(&f, 0, 1);
+            descriptor(&f, 0, HEADER_A, sizeof f.header_a, NEXT, 1);
+            descriptor(&f, 1, UINT64_MAX, 0, NEXT, 2);
+            descriptor(&f, 2, HEADER_B, sizeof f.header_b, NEXT, 3);
+            descriptor(&f, 3, USED, 0, WRITE, 0);
+            uint8_t expected[sizeof f.used], image[sizeof f.image];
+            memcpy(expected, f.used, sizeof expected);
+            memcpy(image, f.image, sizeof image);
+            int irq = 1;
+            assert(skr_virtio_split_service(&f.queue, skr_virtio_block_request,
+                                            &f.block, &irq) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+            assert(!irq && f.queue.completed == initial);
+            assert(!memcmp(expected, f.used, sizeof expected));
+            for (size_t j = 0; j < sizeof f.data_a; ++j) assert(f.data_a[j] == 0x7d);
+            for (size_t j = 0; j < sizeof f.data_b; ++j) assert(f.data_b[j] == 0x7d);
+            descriptor(&f, 3, USED, 0, WRITE | NEXT, 4);
+            descriptor(&f, 4, DATA_A, sizeof f.data_a, WRITE | NEXT, 5);
+            descriptor(&f, 5, UINT64_MAX, 0, WRITE | NEXT, 6);
+            descriptor(&f, 6, DATA_B, SECTOR - sizeof f.data_a + 1, WRITE | NEXT, 7);
+            descriptor(&f, 7, DESC, 0, WRITE, 0);
+            assert(skr_virtio_split_service(&f.queue, skr_virtio_block_request,
+                                            &f.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+            assert(irq == !suppress && f.queue.completed == (uint16_t)(initial + 1));
+            put(expected + 2, 2, (uint16_t)(initial + 1));
+            put(expected + 4 + slot * 8, 4, 0);
+            put(expected + 8 + slot * 8, 4, SECTOR + 1);
+            assert(!memcmp(expected, f.used, sizeof expected));
+            assert(!memcmp(f.data_a, image + SECTOR, sizeof f.data_a));
+            size_t tail = SECTOR - sizeof f.data_a;
+            assert(!memcmp(f.data_b, image + SECTOR + sizeof f.data_a, tail));
+            assert(f.data_b[tail] == 0);
+            for (size_t j = tail + 1; j < sizeof f.data_b; ++j) assert(f.data_b[j] == 0x7d);
+            assert(!memcmp(image, f.image, sizeof image));
+            assert(skr_virtio_split_service(&f.queue, skr_virtio_block_request,
+                                            &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+            assert(!irq && !memcmp(expected, f.used, sizeof expected));
+        }
+    }
+}
+
 int main(void) {
+    check_empty_spans_and_status_retry();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
