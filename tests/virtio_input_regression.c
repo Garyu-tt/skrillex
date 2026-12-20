@@ -1431,10 +1431,11 @@ static void trailing_rx_alias_after_full_event(void) {
     }
 }
 
-/* A device-readable TX chain must not alias its own ring even
+/* A device-readable TX chain must not alias either active ring even
  * after the event payload is complete. Adjacent ordinary RAM is legal. */
 static void trailing_tx_ring_alias(void) {
-    const unsigned tails[] = {DATA0 + 8, TX_DESC, TX_AVAIL, TX_USED};
+    const unsigned tails[] = {DATA0 + 8, TX_DESC, TX_AVAIL, TX_USED,
+                              RX_DESC, RX_AVAIL, RX_USED};
     const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
     for (unsigned scenario = 0; scenario < sizeof tails / sizeof tails[0]; ++scenario) {
         Fixture f; init(&f); start(&f);
