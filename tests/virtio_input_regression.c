@@ -531,7 +531,17 @@ static void reset_and_reconfigure(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
     assert(f.input.pending_count == 1 && f.feedback_calls == 1 && f.feedback_accepted == 0);
     assert(reg(&f, 0x060) == 1);
+    const unsigned before_reset = f.irq_count;
+    assert(before_reset > 0 && f.irq[before_reset - 1] == 1);
+    uint8_t before_reset_ram[sizeof f.ram];
+    memcpy(before_reset_ram, f.ram, sizeof f.ram);
     set(&f, 0x070, 0);
+    assert(f.irq_count == before_reset + 1 && f.irq[before_reset] == 0);
+    assert(!memcmp(before_reset_ram, f.ram, sizeof f.ram));
+    set(&f, 0x064, 1);
+    set(&f, 0x064, 1);
+    assert(f.irq_count == before_reset + 1);
+    assert(!memcmp(before_reset_ram, f.ram, sizeof f.ram));
     f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
     assert(f.input.reset_generation == 1 && !f.input.pending_count && !reg(&f, 0x060));
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
@@ -832,7 +842,7 @@ static void zero_length_scatter_events(void) {
 /* Simultaneous completions coalesce on the shared level IRQ. An ACK of
  * an unrelated cause must not clear a used-ring notification. */
 static void simultaneous_queue_irq_policy(void) {
-    for (unsigned policy = 0; policy < 4; ++policy) {
+    for (unsigned policy = 0; policy < 16; ++policy) {
         Fixture f; init(&f); start(&f);
         const SkrVirtioInputEvent report[] = {{1, 30, -7}, {0, 0, 0}};
         const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
@@ -844,7 +854,8 @@ static void simultaneous_queue_irq_policy(void) {
         write_value(&f, RAM_BASE + TX_AVAIL, 2, (policy >> 1) & 1u);
         offer(&f, 0, 1, 3); offer(&f, 1, 1, 5);
         const unsigned before = f.irq_count;
-        const unsigned raised = policy != 3;
+        const unsigned raised = (policy & 3u) != 3u;
+        const unsigned second_raised = ((policy >> 2) & 3u) != 3u;
         assert(skr_virtio_mmio_poll(&f.transport) == 2);
         assert(used(&f, 0) == 1 && used(&f, 1) == 1);
         assert(read_value(&f, RAM_BASE + RX_USED + 4, 4) == 3);
@@ -874,6 +885,10 @@ static void simultaneous_queue_irq_policy(void) {
         memcpy(f.ram + DATA1, second, sizeof second);
         descriptor(&f, 0, 4, RAM_BASE + DATA2, 8, 2, 0);
         descriptor(&f, 1, 6, RAM_BASE + DATA1, 8, 0, 0);
+        /* The driver may change either queue's suppression policy
+         * independently between completions. Sample the current flags. */
+        write_value(&f, RAM_BASE + RX_AVAIL, 2, (policy >> 2) & 1u);
+        write_value(&f, RAM_BASE + TX_AVAIL, 2, (policy >> 3) & 1u);
         offer(&f, 0, 2, 4); offer(&f, 1, 2, 6);
         assert(skr_virtio_mmio_poll(&f.transport) == 2);
         assert(used(&f, 0) == 2 && used(&f, 1) == 2);
@@ -889,12 +904,14 @@ static void simultaneous_queue_irq_policy(void) {
         assert(!memcmp(f.ram + DATA1, second, sizeof second));
         assert(f.input.pending_count == 0 && f.input.events_delivered == 2);
         assert(f.input.status_events == 2);
-        assert(reg(&f, 0x060) == raised && f.irq_count == before + 3 * raised);
-        if (raised) assert(f.irq[before + 2] == 1);
+        assert(reg(&f, 0x060) == second_raised);
+        assert(f.irq_count == before + 2 * raised + second_raised);
+        if (second_raised) assert(f.irq[before + 2 * raised] == 1);
         assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
         set(&f, 0x064, 1);
-        assert(reg(&f, 0x060) == 0 && f.irq_count == before + 4 * raised);
-        if (raised) assert(f.irq[before + 3] == 0);
+        assert(reg(&f, 0x060) == 0);
+        assert(f.irq_count == before + 2 * raised + 2 * second_raised);
+        if (second_raised) assert(f.irq[before + 2 * raised + 1] == 0);
     }
 }
 
