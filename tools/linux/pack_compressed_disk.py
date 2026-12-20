@@ -103,6 +103,15 @@ def pack(source, output, *, level=6, expected=None):
                     original_hash = digest.hexdigest()
                     if original.read(1) or identity(os.fstat(fd)) != identity(before):
                         raise ValueError("original changed during packing")
+                    # The descriptor may still name the original inode after
+                    # its parent directory has been replaced. Do not publish a
+                    # receipt identifying a pathname that now refers elsewhere.
+                    try:
+                        named = source.stat(follow_symlinks=False)
+                    except OSError as exc:
+                        raise ValueError("original source path changed during packing") from exc
+                    if not stat.S_ISREG(named.st_mode) or identity(named) != identity(before):
+                        raise ValueError("original source path changed during packing")
                     if expected and original_hash.lower() != expected.lower():
                         raise ValueError("original SHA256 does not match the pinned image")
                     length = out.tell()

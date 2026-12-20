@@ -1,0 +1,57 @@
+"""Host-only controls for the compressed-disk packer source identity."""
+import hashlib
+import importlib.util
+from pathlib import Path
+import tempfile
+import unittest
+from unittest import mock
+
+TOOL_PATH = Path(__file__).resolve().parents[1] / "tools/linux/pack_compressed_disk.py"
+SPEC = importlib.util.spec_from_file_location("pack_compressed_disk", TOOL_PATH)
+TOOL = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(TOOL)
+
+
+class SourceIdentityTests(unittest.TestCase):
+    def test_parent_replacement_refuses_stale_source_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            parent = base / "original"
+            parent.mkdir()
+            source = parent / "disk.img"
+            data = b"A" * 65536 + b"B" * 512
+            source.write_bytes(data)
+            pin = hashlib.sha256(data).hexdigest()
+            output = base / "packed"
+            lib = TOOL.library
+
+            def replace_parent():
+                parent.rename(base / "preserved")
+                parent.mkdir()
+                source.write_bytes(b"C" * len(data))
+                return lib()
+
+            with mock.patch.object(TOOL, "library", side_effect=replace_parent):
+                with self.assertRaisesRegex(ValueError, "source path changed"):
+                    TOOL.pack(source, output, expected=pin)
+            self.assertFalse(Path(str(output) + ".json").exists())
+            self.assertEqual((base / "preserved" / "disk.img").read_bytes(), data)
+            self.assertEqual(source.read_bytes(), b"C" * len(data))
+
+    def test_unchanged_source_completes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "disk.img"
+            data = b"A" * 65536 + b"\0" * 512
+            source.write_bytes(data)
+            pin = hashlib.sha256(data).hexdigest()
+            output = base / "packed"
+            receipt = TOOL.pack(source, output, expected=pin)
+            self.assertEqual(receipt["original_sha256"], pin)
+            self.assertEqual(receipt["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
+            self.assertEqual(source.read_bytes(), data)
+            self.assertTrue(Path(str(output) + ".json").is_file())
+
+
+if __name__ == "__main__":
+    unittest.main()
