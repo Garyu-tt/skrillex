@@ -472,7 +472,77 @@ static void check_explicit_flush(void) {
     }
 }
 
+/* Scatter writes in writeback mode must not flush, including on a
+ * short second fragment. The backend sees contiguous disk offsets. */
+typedef struct ScatterWrite {
+    uint8_t *image;
+    size_t second;
+    unsigned writes, flushes;
+} ScatterWrite;
+
+static size_t scatter_write(void *context, uint64_t offset,
+                            const uint8_t *bytes, size_t size) {
+    ScatterWrite *io = context;
+    assert(io->writes < 2 && io->flushes == 0);
+    unsigned call = io->writes++;
+    assert(offset == SECTOR + (call ? 127 : 0));
+    assert(size == (call ? SECTOR - 127 : 127));
+    size_t accepted = call ? io->second : size;
+    memcpy(io->image + offset, bytes, accepted);
+    return accepted;
+}
+
+static int scatter_flush(void *context) {
+    ScatterWrite *io = context;
+    ++io->flushes;
+    return 1;
+}
+
+static size_t scatter_read(void *context, uint64_t offset,
+                           uint8_t *bytes, size_t size) {
+    (void)context; (void)offset; (void)bytes; (void)size;
+    assert(!"unexpected read during writeback");
+    return 0;
+}
+
+static void check_writeback_scatter(void) {
+    const size_t lengths[] = {0, 19, SECTOR - 127};
+    for (size_t i = 0; i < sizeof lengths / sizeof lengths[0]; ++i) {
+        Fixture f;
+        setup(&f);
+        for (size_t j = 0; j < sizeof f.write_source; ++j)
+            f.write_source[j] = (uint8_t)(j * 37 + j / 127);
+        ScatterWrite io = {.image = f.image, .second = lengths[i]};
+        SkrVirtioBlockIo backend = {.context = &io, .read = scatter_read,
+                                    .write = scatter_write, .flush = scatter_flush};
+        assert(skr_virtio_block_init_io(&f.block, backend, sizeof f.image));
+        header(&f, 1, 1);
+        descriptor(&f, 2, WRITE_SOURCE, 127, NEXT, 3);
+        descriptor(&f, 3, WRITE_SOURCE + 127, SECTOR - 127, NEXT, 4);
+        descriptor(&f, 4, DATA_B + 19, 1, WRITE, 0);
+        uint8_t expected[sizeof f.image], data[sizeof f.data_b], used[sizeof f.used];
+        memcpy(expected, f.image, sizeof expected);
+        memcpy(data, f.data_b, sizeof data);
+        memcpy(used, f.used, sizeof used);
+        memcpy(expected + SECTOR, f.write_source, 127 + lengths[i]);
+        data[19] = lengths[i] == SECTOR - 127 ? 0 : 1;
+        put(used + 2, 2, 1);
+        put(used + 8, 4, 1);
+        int irq = 0;
+        assert(skr_virtio_split_service(&f.queue, skr_virtio_block_request_writeback,
+                                      &f.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(irq == 1 && io.writes == 2 && io.flushes == 0 && f.queue.completed == 1);
+        assert(!memcmp(expected, f.image, sizeof expected));
+        assert(!memcmp(data, f.data_b, sizeof data));
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(skr_virtio_split_service(&f.queue, skr_virtio_block_request_writeback,
+                                      &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(irq == 0 && io.writes == 2 && io.flushes == 0 && f.queue.completed == 1);
+    }
+}
+
 int main(void) {
+    check_writeback_scatter();
     check_explicit_flush();
     check_write_through_completion();
     check_short_backend_read();
