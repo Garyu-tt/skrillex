@@ -541,7 +541,37 @@ static void check_writeback_scatter(void) {
     }
 }
 
+/* Invalid backend replacement must leave an active block device intact. */
+static void check_invalid_backend_replacement(void) {
+    Fixture f;
+    setup(&f);
+    WriteIo io = {.image = f.image};
+    SkrVirtioBlockIo valid = {.context = &io, .read = write_test_read,
+                               .write = write_test_write, .flush = write_test_flush};
+    SkrVirtioBlockIo invalid[] = {
+        {.context = &io, .write = write_test_write, .flush = write_test_flush},
+        {.context = &io, .read = write_test_read, .write = write_test_write},
+        {.context = &io, .read = write_test_read, .flush = write_test_flush}
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        assert(!skr_virtio_block_init_io(&f.block, invalid[i], sizeof f.image));
+        assert(f.block.image == f.image && f.block.size == sizeof f.image);
+        assert(skr_virtio_block_features(&f.block) == SKR_VIRTIO_BLOCK_F_RO);
+    }
+    assert(!skr_virtio_block_init_io(&f.block, valid, sizeof f.image - 1));
+    assert(!skr_virtio_block_init_io(&f.block, valid, 0));
+    assert(f.block.image == f.image && f.block.size == sizeof f.image);
+    header(&f, 0, 2);
+    descriptor(&f, 2, DATA_B, SECTOR + 1, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(!memcmp(f.data_b, f.image + 2 * SECTOR, SECTOR));
+    assert(f.data_b[SECTOR] == 0 && get(f.used + 8, 4) == SECTOR + 1);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+    assert(io.reads == 0 && io.writes == 0 && io.flushes == 0);
+}
+
 int main(void) {
+    check_invalid_backend_replacement();
     check_writeback_scatter();
     check_explicit_flush();
     check_write_through_completion();
