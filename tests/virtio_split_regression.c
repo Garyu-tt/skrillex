@@ -1923,6 +1923,42 @@ static void check_partial_writes_at_wrap(void) {
                 }
                 put(f.available + 4 + 2 * slot, 2, 3);
                 put(avail + 4 + 2 * slot, 2, 3);
+                /* Revalidate the final writable descriptor's flags on retry,
+                 * including unsupported indirect and invalid direction order. */
+                for (unsigned bit = 3; bit < 16; ++bit) {
+                    unsigned flags = WRITE | (1u << bit);
+                    put(f.descriptors + 12, 2, flags);
+                    put(desc + 12, 2, flags);
+                    irq = 1;
+                    assert(skr_virtio_split_service(&f.queue, partial_write_request,
+                                                     &state, omit_irq ? NULL : &irq) ==
+                           SKR_VIRTIO_SPLIT_MALFORMED);
+                    assert(state.calls == 1 && irq == (int)omit_irq &&
+                           f.queue.completed == initial && !f.mmio_calls);
+                    assert(!memcmp(used, f.used, sizeof used));
+                    assert(!memcmp(output, f.output, sizeof output));
+                    assert(!memcmp(input, f.input, sizeof input));
+                    assert(!memcmp(desc, f.descriptors, sizeof desc));
+                    assert(!memcmp(avail, f.available, sizeof avail));
+                }
+                const unsigned invalid_flags[] = {WRITE | INDIRECT, 0};
+                for (unsigned i = 0; i < sizeof invalid_flags / sizeof invalid_flags[0]; ++i) {
+                    put(f.descriptors + 12, 2, invalid_flags[i]);
+                    put(desc + 12, 2, invalid_flags[i]);
+                    irq = 1;
+                    assert(skr_virtio_split_service(&f.queue, partial_write_request,
+                                                     &state, omit_irq ? NULL : &irq) ==
+                           (i == 0 ? SKR_VIRTIO_SPLIT_UNSUPPORTED : SKR_VIRTIO_SPLIT_MALFORMED));
+                    assert(state.calls == 1 && irq == (int)omit_irq &&
+                           f.queue.completed == initial && !f.mmio_calls);
+                    assert(!memcmp(used, f.used, sizeof used));
+                    assert(!memcmp(output, f.output, sizeof output));
+                    assert(!memcmp(input, f.input, sizeof input));
+                    assert(!memcmp(desc, f.descriptors, sizeof desc));
+                    assert(!memcmp(avail, f.available, sizeof avail));
+                }
+                put(f.descriptors + 12, 2, WRITE);
+                put(desc + 12, 2, WRITE);
                 /* Revalidate an interior NEXT link on every retry. */
                 const uint16_t invalid_next[] = {1, 3, SIZE, UINT16_MAX};
                 for (unsigned i = 0; i < sizeof invalid_next / sizeof invalid_next[0]; ++i) {
