@@ -175,5 +175,16 @@ def verify(forms):
     print(f"{count} assembler comparisons across {len(offsets)} MOV moffs forms")
 
 
+def unique_catalog_object(pairs):
+    """Reject ambiguous decoded keys before any assembler invocation."""
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"duplicate catalog key: {key!r}")
+        result[key] = value
+    return result
+
+
 if __name__ == "__main__":
-    verify(json.loads(Path(sys.argv[1]).read_bytes())["forms"])
+    verify(json.loads(Path(sys.argv[1]).read_bytes(),
+                      object_pairs_hook=unique_catalog_object)["forms"])

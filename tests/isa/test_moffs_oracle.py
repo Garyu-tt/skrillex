@@ -561,3 +561,36 @@ class MoffsOracleTests(unittest.TestCase):
                     read_fresh_raw(raw, 5, "fixture")
             self.assertEqual(raw.read_bytes(), original)
             self.assertEqual(read_fresh_raw(raw, 5, "fixture"), original[:5])
+
+
+    def test_cli_refuses_duplicate_catalog_keys(self):
+        import json
+        import subprocess
+        import sys
+        import tempfile
+        from pathlib import Path
+
+        cli = Path(__file__).with_name("check_moffs_bytes.py")
+        valid = json.dumps({"forms": forms()})
+        cases = (
+            valid.replace('"forms":', '"forms": [], "forms":', 1),
+            valid.replace('"iclass": "MOV"', '"iclass": "ADD", "iclass": "MOV"', 1),
+            valid.replace('"16": 16', '"16": 64, "\\u0031\\u0036": 16', 1),
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            catalog = Path(directory) / "catalog.json"
+            for source in cases:
+                with self.subTest(source=source[:100]):
+                    self.assertNotEqual(source, valid)
+                    catalog.write_text(source, encoding="utf-8")
+                    result = subprocess.run([sys.executable, cli, catalog],
+                                            capture_output=True, text=True, timeout=15)
+                    self.assertNotEqual(result.returncode, 0, result.stdout)
+                    self.assertIn("duplicate catalog key", result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertEqual(catalog.read_text(encoding="utf-8"), source)
+            catalog.write_text(valid, encoding="utf-8")
+            result = subprocess.run([sys.executable, cli, catalog],
+                                    capture_output=True, text=True, timeout=15)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("40 assembler comparisons", result.stdout)
