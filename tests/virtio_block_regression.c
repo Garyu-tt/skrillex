@@ -705,6 +705,7 @@ static void check_large_backend_offsets(void) {
 /* A valid two-sector read at the 64-bit end must preserve scatter order. */
 typedef struct LargeReadPair {
     uint64_t first_offset;
+    size_t responses[2];
     unsigned calls;
 } LargeReadPair;
 
@@ -716,45 +717,58 @@ static size_t large_read_pair(void *context, uint64_t offset, uint8_t *bytes,
     const size_t relative = io->calls == 0 ? 0 : first;
     assert(size == (io->calls == 0 ? first : 2 * SECTOR - first));
     assert(offset == io->first_offset + relative);
-    for (size_t j = 0; j < size; ++j)
+    const size_t initialized = io->responses[io->calls++];
+    assert(initialized <= size);
+    for (size_t j = 0; j < initialized; ++j)
         bytes[j] = relative + j < SECTOR ? 0x39 : 0xc6;
-    ++io->calls;
-    return size;
+    return initialized;
 }
 
 static void check_large_backend_read_pair(void) {
     const uint64_t size = UINT64_MAX - (SECTOR - 1);
     const uint64_t capacity = size / SECTOR;
     const uint64_t starts[] = {UINT64_C(1) << 32, capacity - 2, capacity - 1};
+    const size_t first = sizeof(((Fixture *)0)->data_a);
+    const size_t second = 2 * SECTOR - first;
+    const size_t responses[][2] = {
+        {0, 0}, {first - 1, 0}, {first, 0},
+        {first, SECTOR - first}, {first, SECTOR - first + 1},
+        {first, second - 1}, {first, second}
+    };
     for (size_t i = 0; i < sizeof starts / sizeof starts[0]; ++i) {
-        Fixture f;
-        setup(&f);
-        const int valid = i < 2;
-        LargeReadPair io = {.first_offset = starts[i] * SECTOR};
-        SkrVirtioBlockIo backend = {.context = &io, .read = large_read_pair};
-        assert(skr_virtio_block_init_io(&f.block, backend, size));
-        header(&f, 0, starts[i]);
-        descriptor(&f, 2, DATA_A, sizeof f.data_a, WRITE | NEXT, 3);
-        descriptor(&f, 3, DATA_B, sizeof f.data_b, WRITE, 0);
-        uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
-        memcpy(a, f.data_a, sizeof a);
-        memcpy(b, f.data_b, sizeof b);
-        memcpy(used, f.used, sizeof used);
-        if (valid) {
-            memset(a, 0x39, sizeof a);
-            memset(b, 0x39, SECTOR - sizeof a);
-            memset(b + SECTOR - sizeof a, 0xc6, SECTOR);
+        for (size_t j = 0; j < sizeof responses / sizeof responses[0]; ++j) {
+            Fixture f;
+            setup(&f);
+            const int valid = i < 2;
+            const size_t n0 = valid ? responses[j][0] : 0;
+            const size_t n1 = valid ? responses[j][1] : 0;
+            const unsigned calls = valid ? (n0 == first ? 2u : 1u) : 0u;
+            const int success = valid && n0 == first && n1 == second;
+            LargeReadPair io = {.first_offset = starts[i] * SECTOR,
+                                .responses = {n0, n1}};
+            SkrVirtioBlockIo backend = {.context = &io, .read = large_read_pair};
+            assert(skr_virtio_block_init_io(&f.block, backend, size));
+            header(&f, 0, starts[i]);
+            descriptor(&f, 2, DATA_A, sizeof f.data_a, WRITE | NEXT, 3);
+            descriptor(&f, 3, DATA_B, sizeof f.data_b, WRITE, 0);
+            uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
+            memcpy(a, f.data_a, sizeof a);
+            memcpy(b, f.data_b, sizeof b);
+            memcpy(used, f.used, sizeof used);
+            memset(a, 0x39, n0);
+            for (size_t k = 0; k < n1; ++k)
+                b[k] = first + k < SECTOR ? 0x39 : 0xc6;
+            b[sizeof b - 1] = success ? 0 : 1;
+            put(used + 2, 2, 1);
+            put(used + 8, 4, success ? 2 * SECTOR + 1 : n0 + n1);
+            assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+            assert(io.calls == calls && f.queue.completed == 1);
+            assert(!memcmp(a, f.data_a, sizeof a));
+            assert(!memcmp(b, f.data_b, sizeof b));
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+            assert(io.calls == calls);
         }
-        b[sizeof b - 1] = valid ? 0 : 1;
-        put(used + 2, 2, 1);
-        put(used + 8, 4, valid ? 2 * SECTOR + 1 : 0);
-        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
-        assert(io.calls == (valid ? 2u : 0u) && f.queue.completed == 1);
-        assert(!memcmp(a, f.data_a, sizeof a));
-        assert(!memcmp(b, f.data_b, sizeof b));
-        assert(!memcmp(used, f.used, sizeof used));
-        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
-        assert(io.calls == (valid ? 2u : 0u));
     }
 }
 
