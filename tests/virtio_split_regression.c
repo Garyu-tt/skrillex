@@ -1715,12 +1715,17 @@ static SkrVirtioSplitDisposition read_only_request(
 }
 
 static void check_read_only_capacity_at_wrap(void) {
+    const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
+    for (unsigned index = 0; index < sizeof starts / sizeof starts[0]; ++index)
     for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        const uint16_t initial = starts[index];
+        const uint16_t completed = (uint16_t)(initial + 1);
+        const unsigned slot = initial % SIZE;
         Fixture f;
         setup(&f);
-        f.queue.completed = UINT16_MAX;
-        put(f.used + 2, 2, UINT16_MAX);
-        put(f.available + 2, 2, UINT16_MAX);
+        f.queue.completed = initial;
+        put(f.used + 2, 2, initial);
+        put(f.available + 2, 2, initial);
         put(f.available, 2, suppress);
         memcpy(f.input + 2, "ab", 2);
         f.input[9] = 'c';
@@ -1741,7 +1746,7 @@ static void check_read_only_capacity_at_wrap(void) {
                                              &state, &irq) ==
                    SKR_VIRTIO_SPLIT_DEVICE_ERROR);
             assert(state.calls == i + 1 && !irq &&
-                   f.queue.completed == UINT16_MAX && !f.mmio_calls);
+                   f.queue.completed == initial && !f.mmio_calls);
             assert(!memcmp(used, f.used, sizeof used));
             assert(!memcmp(input, f.input, sizeof input));
             assert(!memcmp(output, f.output, sizeof output));
@@ -1749,10 +1754,10 @@ static void check_read_only_capacity_at_wrap(void) {
         state.reported = 0;
         assert(skr_virtio_split_service(&f.queue, read_only_request,
                                          &state, &irq) == SKR_VIRTIO_SPLIT_OK);
-        assert(state.calls == 4 && irq == !suppress && f.queue.completed == 0);
-        put(used + 2, 2, 0);
-        put(used + 4 + 8 * (SIZE - 1), 4, 3);
-        put(used + 8 + 8 * (SIZE - 1), 4, 0);
+        assert(state.calls == 4 && irq == !suppress && f.queue.completed == completed);
+        put(used + 2, 2, completed);
+        put(used + 4 + 8 * slot, 4, 3);
+        put(used + 8 + 8 * slot, 4, 0);
         assert(!memcmp(used, f.used, sizeof used));
         assert(!memcmp(input, f.input, sizeof input));
         assert(!memcmp(output, f.output, sizeof output));
