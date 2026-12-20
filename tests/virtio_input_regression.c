@@ -537,54 +537,60 @@ static void independent_queue_progress(void) {
 /* Complement RX-first recovery: a blocked event queue must not prevent
  * status feedback from recovering and acknowledging its own completion. */
 static void independent_feedback_first_recovery(void) {
-    Fixture f; init(&f); start(&f);
-    const SkrVirtioInputEvent report[] = {{1, 31, 1}, {0, 0, 0}};
-    const uint8_t wire[] = {0x11, 0, 3, 0, 1, 0, 0, 0};
-    memcpy(f.ram + DATA1, wire, sizeof wire);
-    descriptor(&f, 1, 3, RAM_BASE + DATA1, 8, 0, 0);
-    offer(&f, 1, 1, 3);
-    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
-    assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
-    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
-    const unsigned irq_before = f.irq_count;
-    for (unsigned i = 0; i < 3; ++i) {
-        assert(skr_virtio_mmio_poll(&f.transport) == 0);
-        assert(used(&f, 0) == 0 && used(&f, 1) == 0);
+    for (unsigned policy = 0; policy < 4; ++policy) {
+        Fixture f; init(&f); start(&f);
+        const SkrVirtioInputEvent report[] = {{1, 31, 1}, {0, 0, 0}};
+        const uint8_t wire[] = {0x11, 0, 3, 0, 1, 0, 0, 0};
+        memcpy(f.ram + DATA1, wire, sizeof wire);
+        descriptor(&f, 1, 3, RAM_BASE + DATA1, 8, 0, 0);
+        offer(&f, 1, 1, 3);
+        f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        const unsigned irq_before = f.irq_count;
+        const unsigned tx_irq = !(policy & 1u), rx_irq = !(policy & 2u);
+        write_value(&f, RAM_BASE + TX_AVAIL, 2, policy & 1u);
+        write_value(&f, RAM_BASE + RX_AVAIL, 2, (policy >> 1) & 1u);
+        memcpy(before, f.ram, sizeof before);
+        for (unsigned i = 0; i < 3; ++i) {
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(used(&f, 0) == 0 && used(&f, 1) == 0);
+            assert(f.input.pending_count == 2 && f.input.events_delivered == 0);
+            assert(f.feedback_calls == i + 1 && f.feedback_accepted == 0);
+            assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before);
+            assert(!memcmp(before, f.ram, sizeof before));
+        }
+        f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 0) == 0 && used(&f, 1) == 1);
+        assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 3);
+        assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+        assert(f.feedback_calls == 4 && f.feedback_accepted == 1 && f.input.status_events == 1);
+        assert(f.feedback.type == 0x11 && f.feedback.code == 3 && f.feedback.value == 1);
         assert(f.input.pending_count == 2 && f.input.events_delivered == 0);
-        assert(f.feedback_calls == i + 1 && f.feedback_accepted == 0);
-        assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before);
-        assert(!memcmp(before, f.ram, sizeof before));
+        assert(!memcmp(f.ram + DATA1, wire, sizeof wire));
+        assert(f.ram[DATA0] == 0xa5 && f.ram[DATA2] == 0xa5);
+        assert(reg(&f, 0x060) == tx_irq && f.irq_count == irq_before + tx_irq);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before + 2 * tx_irq);
+        descriptor(&f, 0, 5, RAM_BASE + DATA0, 8, 2, 0);
+        descriptor(&f, 0, 6, RAM_BASE + DATA2, 8, 2, 0);
+        offer(&f, 0, 1, 5); offer(&f, 0, 2, 6);
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        assert(used(&f, 0) == 2 && used(&f, 1) == 1);
+        assert(read_value(&f, RAM_BASE + RX_USED + 4, 4) == 5);
+        assert(read_value(&f, RAM_BASE + RX_USED + 12, 4) == 6);
+        expect_event(f.ram + DATA0, 1, 31, 1);
+        expect_event(f.ram + DATA2, 0, 0, 0);
+        assert(f.input.pending_count == 0 && f.input.events_delivered == 2);
+        assert(reg(&f, 0x060) == rx_irq && f.irq_count == irq_before + 2 * tx_irq + rx_irq);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before + 2 * tx_irq + 2 * rx_irq);
+        memcpy(before, f.ram, sizeof before);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.feedback_calls == 4 && f.input.status_events == 1);
+        assert(f.irq_count == irq_before + 2 * tx_irq + 2 * rx_irq && !memcmp(before, f.ram, sizeof before));
     }
-    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
-    assert(skr_virtio_mmio_poll(&f.transport) == 1);
-    assert(used(&f, 0) == 0 && used(&f, 1) == 1);
-    assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 3);
-    assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
-    assert(f.feedback_calls == 4 && f.feedback_accepted == 1 && f.input.status_events == 1);
-    assert(f.feedback.type == 0x11 && f.feedback.code == 3 && f.feedback.value == 1);
-    assert(f.input.pending_count == 2 && f.input.events_delivered == 0);
-    assert(!memcmp(f.ram + DATA1, wire, sizeof wire));
-    assert(f.ram[DATA0] == 0xa5 && f.ram[DATA2] == 0xa5);
-    assert(reg(&f, 0x060) == 1 && f.irq_count == irq_before + 1);
-    set(&f, 0x064, 1);
-    assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before + 2);
-    descriptor(&f, 0, 5, RAM_BASE + DATA0, 8, 2, 0);
-    descriptor(&f, 0, 6, RAM_BASE + DATA2, 8, 2, 0);
-    offer(&f, 0, 1, 5); offer(&f, 0, 2, 6);
-    assert(skr_virtio_mmio_poll(&f.transport) == 2);
-    assert(used(&f, 0) == 2 && used(&f, 1) == 1);
-    assert(read_value(&f, RAM_BASE + RX_USED + 4, 4) == 5);
-    assert(read_value(&f, RAM_BASE + RX_USED + 12, 4) == 6);
-    expect_event(f.ram + DATA0, 1, 31, 1);
-    expect_event(f.ram + DATA2, 0, 0, 0);
-    assert(f.input.pending_count == 0 && f.input.events_delivered == 2);
-    assert(reg(&f, 0x060) == 1 && f.irq_count == irq_before + 3);
-    set(&f, 0x064, 1);
-    assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before + 4);
-    memcpy(before, f.ram, sizeof before);
-    assert(skr_virtio_mmio_poll(&f.transport) == 0);
-    assert(f.feedback_calls == 4 && f.input.status_events == 1);
-    assert(f.irq_count == irq_before + 4 && !memcmp(before, f.ram, sizeof before));
 }
 /* Reset must discard an unfinished report and blocked feedback; reusing the
  * transport with freshly initialized rings must not replay either old event. */
