@@ -305,6 +305,32 @@ static void check_reset_with_both_irqs(void) {
     }
 }
 
+/* Reserved bits reject the entire acknowledgement, even when
+ * combined with valid bits; zero is an inert acknowledgement. */
+static void check_reserved_irq_ack(void) {
+    Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+    set(&f, 0x070, 15);
+    publish(&f, 0, RAM + 0x800);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x060) == 3);
+    unsigned count = f.irq_count;
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    set(&f, 0x064, 0);
+    for (unsigned bit = 2; bit < 32; ++bit) {
+        for (uint32_t valid = 0; valid < 4; ++valid) {
+            reject(&f, 0x064, (UINT32_C(1) << bit) | valid);
+            assert(reg(&f, 0x060) == 3 && f.irq_count == count);
+            assert(reg(&f, 0x070) == 15 && reg(&f, 0x0fc) == 1);
+            assert(!memcmp(before, f.ram, sizeof before));
+        }
+    }
+    set(&f, 0x064, 3);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == count + 1);
+    assert(f.irq[count] == 0 && f.endpoint.completed[0] == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
@@ -312,6 +338,7 @@ int main(void) {
     check_wrapped_completion_then_fault();
     check_irq_ack_order();
     check_reset_with_both_irqs();
+    check_reserved_irq_ack();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
