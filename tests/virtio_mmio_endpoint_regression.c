@@ -616,6 +616,50 @@ static void check_completion_then_fault_detached(void) {
     }
 }
 
+/* Reset during detached completion+fatal IRQ must clear both causes and
+ * queue state irrespective of the driver's preceding partial ACK. */
+static void check_detached_fault_reset(void) {
+    for (unsigned ack = 0; ack <= 3; ++ack) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        publish(&f, 0, RAM + 0x800);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        skr_virtio_mmio_connect_irq(&f.transport, NULL, NULL);
+        unsigned count = f.irq_count;
+        publish(&f, 1, RAM + 0x900);
+        write_value(&f, RAM + avail(1) + 4, 2, 8);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(reg(&f, 0x060) == 3);
+        set(&f, 0x064, ack);
+        assert(reg(&f, 0x060) == (3u & ~ack));
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        set(&f, 0x070, 0);
+        assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0);
+        assert(reg(&f, 0x0fc) == 0 && f.endpoint.resets == 1);
+        assert(f.irq_count == count && !skr_virtio_mmio_irq_pending(&f.transport));
+        for (unsigned q = 0; q < 2; ++q) {
+            set(&f, 0x030, q);
+            assert(reg(&f, 0x044) == 0);
+        }
+        skr_virtio_mmio_connect_irq(&f.transport, set_irq, &f);
+        assert(f.irq_count == count + 1 && f.irq[count] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
+        memset(f.ram, 0, sizeof f.ram);
+        negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+        publish(&f, 1, RAM + 0x900);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == count + 2);
+        assert(f.irq[count + 1] == 1);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == count + 3);
+        assert(f.irq[count + 2] == 0);
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
@@ -633,6 +677,7 @@ int main(void) {
     check_needs_reset_config_irq();
     check_fault_irq_late_attach();
     check_completion_then_fault_detached();
+    check_detached_fault_reset();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
