@@ -1553,7 +1553,60 @@ static void check_single_entry_capacity(void) {
     }
 }
 
+/* At maximum queue size, exercise every ring slot once across the 16-bit
+ * producer wrap, after rejecting an overrun. Distinct heads make an
+ * incorrect slot calculation observable in the complete used-ring image. */
+static void check_maximum_pending_batch(void) {
+    enum { N = SKR_VIRTIO_SPLIT_MAX_SIZE };
+    SkrMachine machine = {0};
+    SkrVirtioSplit queue;
+    uint8_t desc[N * 16] = {0}, avail[4 + N * 2] = {0};
+    uint8_t used[4 + N * 8], expected[sizeof used];
+    memset(used, 0x7d, sizeof used);
+    assert(skr_machine_map_ram(&machine, DESC_ADDRESS, desc, sizeof desc,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, AVAIL_ADDRESS, avail, sizeof avail,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&machine, USED_ADDRESS, used, sizeof used,
+                               SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_virtio_split_init(&queue, &machine, (SkrVirtioSplitLayout){
+               DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, N}) == SKR_VIRTIO_SPLIT_OK);
+    const uint16_t start = (uint16_t)(UINT16_MAX - N / 2 + 1);
+    queue.completed = start;
+    put(used + 2, 2, start);
+    memcpy(expected, used, sizeof used);
+    for (unsigned slot = 0; slot < N; ++slot) {
+        put(avail + 4 + slot * 2, 2, N - 1 - slot);
+        put(desc + slot * 16, 8, UINT64_MAX);
+    }
+    unsigned calls = 0;
+    int irq = 1;
+    put(avail + 2, 2, (uint16_t)(start + N + 1));
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(!calls && !irq && queue.completed == start);
+    assert(!memcmp(used, expected, sizeof used));
+    put(avail + 2, 2, (uint16_t)(start + N));
+    for (unsigned step = 0; step < N; ++step) {
+        const unsigned slot = (uint16_t)(start + step) % N;
+        const unsigned suppress = step & 1u;
+        put(avail, 2, suppress);
+        assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        const uint16_t next = (uint16_t)(start + step + 1);
+        assert(calls == step + 1 && irq == !suppress && queue.completed == next);
+        put(expected + 2, 2, next);
+        put(expected + 4 + slot * 8, 4, N - 1 - slot);
+        put(expected + 8 + slot * 8, 4, 0);
+        assert(!memcmp(used, expected, sizeof used));
+    }
+    assert(skr_virtio_split_service(&queue, empty_request, &calls, &irq) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == N && !irq && !memcmp(used, expected, sizeof used));
+}
+
 int main(void) {
+    check_maximum_pending_batch();
     check_single_entry_capacity();
     check_single_entry_queue();
     check_reserved_descriptor_flags();
