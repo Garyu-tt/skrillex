@@ -2521,7 +2521,12 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                     /* Assign destination first so an alias retains the input. */
                     state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
                     state.registers[src] = ~mask | operand;
-                    state.rflags = ALU_INITIAL_RFLAGS;
+                    /* Start with the opposite ZF on every case, so zero and
+                     * nonzero must both actually update it. Exercise both DF values. */
+                    const uint64_t zf = UINT64_C(1) << 6;
+                    const uint64_t direction = (pair & 1u) ? RFLAGS_DF : 0;
+                    state.rflags = (ALU_INITIAL_RFLAGS & ~(zf | RFLAGS_DF)) |
+                                   (nonzero ? zf : 0) | direction;
                     state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
                     uint64_t expected[16];
                     memcpy(expected, state.registers, sizeof expected);
@@ -2535,7 +2540,7 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                     assert(result.instructions == 1 && state.rip == rip + n);
                     assert(!memcmp(expected, state.registers, sizeof expected));
                     assert(((state.rflags >> 6) & 1u) == !nonzero);
-                    assert(state.rflags & RFLAGS_DF);
+                    assert((state.rflags & RFLAGS_DF) == direction);
                     assert(state.defined_flags == ((UINT64_C(1) << USIR_FLAG_ZERO) |
                                                    (UINT64_C(1) << USIR_FLAG_DIRECTION)));
                     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
