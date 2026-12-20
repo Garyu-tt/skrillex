@@ -43,6 +43,37 @@ class ExactIntegerReceipts(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout.decode())
                     self.assertIn(b"integer", result.stderr)
 
+    def test_manifest_scope_fields_rejected(self):
+        for case in ("manifest", "file", "source_pin"):
+            with self.subTest(case=case), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp)
+                packet = repo / ROOT.relative_to(REPO)
+                shutil.copytree(ROOT, packet)
+                pins = json.loads((ROOT / "raw/v2/source-pins.json").read_bytes())
+                for entry in pins:
+                    path = Path(entry["path"])
+                    dest = repo / path
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(REPO / path, dest)
+                path = packet / "MANIFEST.json"
+                manifest = json.loads(path.read_bytes())
+                if case == "manifest":
+                    manifest["physical_execution"] = True
+                elif case == "file":
+                    manifest["files"][0]["physical_execution"] = True
+                else:
+                    pins[0]["physical_execution"] = True
+                    data = json.dumps(pins).encode()
+                    (packet / "raw/v2/source-pins.json").write_bytes(data)
+                    row = next(x for x in manifest["files"] if x["path"] == "raw/v2/source-pins.json")
+                    row.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+                path.write_text(json.dumps(manifest), encoding="utf-8")
+                for flags in ([], ["-O"]):
+                    result = subprocess.run([sys.executable, *flags, str(packet / "verify_saved_evidence.py")],
+                                            capture_output=True, timeout=20)
+                    self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+                    self.assertIn(b"inventory fields", result.stderr)
+
     def test_byte_count_types_rejected(self):
         cases = [
             ("MANIFEST.json", "files", "raw/v1/controls.stdout", "bytes", False),

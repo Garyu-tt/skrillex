@@ -53,6 +53,8 @@ def exact_inventory(entries, key, expected, label):
 
 
 manifest = read("MANIFEST.json")
+require(isinstance(manifest, dict) and set(manifest) == {"schema", "files"},
+        "manifest inventory fields: unexpected or missing field")
 require(manifest["schema"] == "p1-initramfs-expansion-export-v1", "wrong evidence schema")
 exact_inventory(manifest["files"], "path", (
     "raw/v1/qualification.json",
@@ -76,6 +78,8 @@ exact_inventory(manifest["files"], "path", (
     "independent/review.json",
 ), "sealed files")
 for entry in manifest["files"]:
+    require(isinstance(entry, dict) and set(entry) == {"path", "bytes", "sha256"},
+            "sealed file inventory fields: unexpected or missing field")
     path = ROOT / entry["path"]
     require(path.resolve().is_relative_to(ROOT), "evidence check: path.resolve().is_relative_to(ROOT)")
     require(exact_int(entry["bytes"], path.stat().st_size), "evidence check: path.stat().st_size == entry[\"bytes\"]")
@@ -240,6 +244,8 @@ exact_inventory(source_pins, "path",
                 ("tools/linux/prepare_stock_initramfs.py", "tests/test_stock_initramfs.py"),
                 "qualified source pins")
 for entry in source_pins:
+    require(isinstance(entry, dict) and set(entry) == {"path", "bytes", "sha256"},
+            "source pin inventory fields: unexpected or missing field")
     path = REPO / entry["path"]
     require(exact_int(entry["bytes"], path.stat().st_size) and digest(path) == entry["sha256"], "evidence check: path.stat().st_size == entry[\"bytes\"] and digest(path) == entry[\"sha256\"]")
 
