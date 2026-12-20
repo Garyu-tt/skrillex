@@ -41,34 +41,53 @@ def direct_frames(frames, edges):
     memo = {}
     active = set()
 
-    def visit(name):
-        if name in memo:
-            return memo[name]
+    # Explicit postorder DFS avoids the interpreter recursion limit on
+    # long compiler call chains. Store only totals and the chosen successor
+    # per node, rather than a copy of every suffix of the reported path.
+    successor = {}
+    stack = []
+
+    def enter(name):
         if name in active:
             raise ValueError(f"cycle in reachable direct calls: {name}")
         frame = frames.get(name)
         if frame is None:
             raise ValueError(f"missing reachable frame: {name}")
-        size, kind = frame
+        _, kind = frame
         if kind not in {"static", "dynamic,bounded"}:
             raise ValueError(f"no bounded compiler frame: {name} ({kind})")
-
         active.add(name)
-        continuations = [(0, ())]
-        for target in sorted(edges.get(name, ())):
+        stack.append((name, iter(sorted(edges.get(name, ())))))
+
+    enter(ENTRY)
+    while stack:
+        name, targets = stack[-1]
+        target = next(targets, None)
+        if target is not None:
             if target == INDIRECT:
                 found.add(name)
-            else:
-                continuations.append(visit(target))
-        active.remove(name)
-        extension, path = max(continuations)
-        memo[name] = size + extension, (name,) + path
-        return memo[name]
+            elif target not in memo:
+                enter(target)
+            continue
 
-    result = visit(ENTRY)
+        # The old tuple ordering preferred the lexicographically larger
+        # path for tied totals, including a nonempty zero-cost extension.
+        extension, chosen = max(
+            [(0, ())] + [(memo[t], (t,)) for t in edges.get(name, ())
+                         if t != INDIRECT])
+        successor[name] = chosen[0] if chosen else None
+        memo[name] = frames[name][0] + extension
+        active.remove(name)
+        stack.pop()
+
     if found != {ENTRY}:
         raise ValueError("expected exactly the V2 platform-runner boundary")
-    return result, len(memo)
+    path = []
+    name = ENTRY
+    while name is not None:
+        path.append(name)
+        name = successor[name]
+    return (memo[ENTRY], tuple(path)), len(memo)
 
 
 def main(argv):
