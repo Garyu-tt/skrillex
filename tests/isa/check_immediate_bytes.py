@@ -41,12 +41,35 @@ def verify(forms):
                     value = 0x123456789abcdef0
                 cases.append(("xed:ebf56a9239ada55dd87525e9", f"mov ${value},%{reg}",
                               bits, prefix + "b8", [value]))
+            # Exercise the remaining three recognized rule kinds against
+            # real instructions, not just synthetic importer patterns.
+            if mode != 64:
+                cases.append(("xed:ad04f255b9ebe8a8450329c6", "aad $0x7d",
+                              mode, "d5", [0x7d]))
+            if mode in (32, 64):
+                reg = "eax" if mode == 32 else "rax"
+                dst = "ecx" if mode == 32 else "rcx"
+                cases.append(("xed:466aa13ef0e09a768a1fc4f8",
+                              f"bextr $0x12345678,%{reg},%{dst}", mode,
+                              "8fea7810c8" if mode == 32 else "8feaf810c8",
+                              [0x12345678]))
+                cases.append(("xed:fe077b2e426d0c23ba4492b7",
+                              "vblendvps %xmm5,%xmm2,%xmm1,%xmm0" if mode == 32
+                              else "vblendvps %ymm9,%ymm2,%ymm1,%ymm0",
+                              mode, "c4e3714ac2" if mode == 32 else "c4e3754ac2",
+                              [0x50 if mode == 32 else 0x90]))
             for identity, asm, bits, head, values in cases:
                 subprocess.run(["as", "--64", "-o", obj, "-"], check=True, text=True,
                                input=f".text\n.code{mode}\n{asm}\n")
                 subprocess.run(["objcopy", "-O", "binary", "-j", ".text", obj, raw], check=True)
                 patterns = by_id[identity]["patterns"]
-                if len(patterns) > 1:
+                if identity == "xed:466aa13ef0e09a768a1fc4f8":
+                    patterns = [p for p in patterns if "MOD=3" in p["tokens"]
+                                and ("mode64" if mode == 64 else "not64") in p["tokens"]]
+                elif identity == "xed:fe077b2e426d0c23ba4492b7":
+                    patterns = [p for p in patterns if "MOD=3" in p["tokens"]
+                                and ("VL128" if mode == 32 else "VL256") in p["tokens"]]
+                elif len(patterns) > 1:
                     # EXTRQ and INSERTQ each group 0F 78 and 0F 79 under one ID.
                     opcode = "0X" + head[4:6].upper()
                     patterns = [p for p in patterns if opcode in p["literal_bytes"]]
