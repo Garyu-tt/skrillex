@@ -1274,8 +1274,8 @@ incomplete:
 }
 
 /* Legacy scalar/packed moves are bit transfers, independent of SoftFloat.
- * One mandatory-prefix kind selects the form; REX.W selects the
- * 64-bit width only for MOVD/MOVQ from XMM to memory. */
+ * The low/high m64 stores accept NP (PS) or 66 (PD). REX.W selects
+ * the 64-bit width only for MOVD/MOVQ from XMM to memory. */
 static SkrX64SystemInstruction decode_sse_move(const uint8_t *code, size_t size,
                                                uint64_t pc) {
     SkrX64SystemInstruction decoded = {0};
@@ -1304,7 +1304,12 @@ static SkrX64SystemInstruction decode_sse_move(const uint8_t *code, size_t size,
         ++position;
     }
 opcode:
-    if (!mandatory || position + 3 > X64_MAX_INSTRUCTION_BYTES) return decoded;
+    if (position + 3 > X64_MAX_INSTRUCTION_BYTES) return decoded;
+    /* Leave all other no-prefix forms and their truncation rules to the
+     * existing decoders. In particular 0F 11 remains a full MOVUPS. */
+    if (!mandatory && (bounded - position < 2 || code[position] != 0x0f ||
+                       (code[position+1] != 0x13 && code[position+1] != 0x17)))
+        return decoded;
     if (position == bounded) goto incomplete;
     if (code[position++] != 0x0f) return decoded;
     if (position == bounded) goto incomplete;
@@ -1314,21 +1319,25 @@ opcode:
     const unsigned aligned = mandatory == 0x66 && (operation == 0x28 || operation == 0x29 || non_temporal);
     const unsigned integer_unaligned = mandatory == 0xf3 && (operation == 0x6f || operation == 0x7f);
     const unsigned xmm_extract = mandatory == 0x66 && operation == 0x7e;
-    if (!scalar_or_unaligned && !aligned && !integer_unaligned && !xmm_extract) return decoded;
-    const unsigned store = operation == 0x11 || operation == 0x29 || operation == 0x7f || non_temporal || xmm_extract;
+    const unsigned half_store = (!mandatory || mandatory == 0x66) &&
+                                (operation == 0x13 || operation == 0x17);
+    if (!scalar_or_unaligned && !aligned && !integer_unaligned && !xmm_extract && !half_store)
+        return decoded;
+    const unsigned store = operation == 0x11 || operation == 0x29 || operation == 0x7f ||
+                           non_temporal || xmm_extract || half_store;
     if (position == bounded) goto incomplete;
     const unsigned modrm = code[position++];
     decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
-    decoded.width = xmm_extract ? ((rex & 8u) ? 8 : 4) :
+    decoded.width = half_store ? 8 : xmm_extract ? ((rex & 8u) ? 8 : 4) :
                     !scalar_or_unaligned || mandatory == 0x66 ? 16 : mandatory == 0xf2 ? 8 : 4;
     decoded.alignment = aligned ? 16 : 0;
     if ((modrm >> 6) == 3u) {
         /* 66 0F 7E mod=3 names a GPR, not a second XMM. Keep its
          * existing decoder and register semantics (including refusals). */
         if (xmm_extract) return (SkrX64SystemInstruction){0};
-        /* MOVNTDQ has no register form. Reuse the no-operand #UD dispatch,
+        /* These stores have no register form. Reuse the no-operand #UD dispatch,
          * which must precede CR0/CR4 checks just as an illegal LOCK does. */
-        if (non_temporal) {
+        if (non_temporal || half_store) {
             decoded.opcode = SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD;
             decoded.length = position;
             return decoded;
@@ -1345,6 +1354,9 @@ opcode:
                                    &decoded.address)) goto incomplete;
         decoded.address.address32 = (uint8_t)address32;
         decoded.source_segment = segment;
+        /* For m64 stores immediate is the source byte offset within XMM.
+         * No encoded immediate follows the address. */
+        if (half_store && operation == 0x17) decoded.immediate = 8;
         decoded.opcode = store ? SKR_X64_SYSTEM_SSE_MOVE_STORE : SKR_X64_SYSTEM_SSE_MOVE_LOAD;
     }
     if (locked) decoded.opcode = SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD;

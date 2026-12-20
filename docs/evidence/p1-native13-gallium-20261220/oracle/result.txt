@@ -1,0 +1,9 @@
+0f 13 83 3c 02 00 00  movlps QWORD PTR [rbx+0x23c],xmm0
+0f 13 83 50 02 00 00  movlps QWORD PTR [rbx+0x250],xmm0
+66 0f 13 83 3c 02 00 00  movlpd QWORD PTR [rbx+0x23c],xmm0
+0f 17 83 3c 02 00 00  movhps QWORD PTR [rbx+0x23c],xmm0
+66 0f 17 83 3c 02 00 00  movhpd QWORD PTR [rbx+0x23c],xmm0
+stores=2080 page_bytes=4096 cross_page=560 address_mod16=all guard_edges=both
+checked=both-pages,16-GPR,16-XMM,RFLAGS,MXCSR
+modrm=c3 SIGILL=4 core_dumps=0
+AMD64 MOVLPS/MOVLPD/MOVHPS/MOVHPD store oracle: PASS

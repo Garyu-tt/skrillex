@@ -2065,7 +2065,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                     /* MOVNTDQ's cache policy is a hint. This single-vCPU
                      * RAM backend uses the same completed store; guest
                      * SFENCE/MFENCE retain the conservative host barrier. */
-                    memcpy(stage.bytes, cpu->fx.xmm[instruction->register_index], width);
+                    const unsigned offset = width == 8 && instruction->immediate == 8 ? 8 : 0;
+                    memcpy(stage.bytes, cpu->fx.xmm[instruction->register_index] + offset, width);
                     write_staged_data(&stage);invalidate_all_blocks(cache, result);
                 } else {
                     read_staged_data(&stage);memcpy(value, stage.bytes, width);
