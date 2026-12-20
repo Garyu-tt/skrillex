@@ -1493,7 +1493,48 @@ static void check_single_entry_queue(void) {
     assert(calls == 2 && !irq && !f.mmio_calls);
 }
 
+/* The used ring protects only its declared extent, not the whole
+ * backing RAM mapping. Check both GPA adjacency and a host alias. */
+static void check_single_entry_used_boundary(void) {
+    for (unsigned alias = 0; alias < 2; ++alias) {
+        Fixture f;
+        setup(&f);
+        SkrVirtioSplitLayout layout = f.queue.layout;
+        layout.size = 1;
+        assert(skr_virtio_split_init(&f.queue, &f.machine, layout) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(skr_machine_map_ram(&f.machine, ALIAS_ADDRESS, f.used,
+                                   sizeof f.used, SKR_MACHINE_WRITE) ==
+               SKR_MACHINE_OK);
+        uint64_t address = alias ? ALIAS_ADDRESS : USED_ADDRESS;
+        uint8_t before[sizeof f.used];
+        memcpy(before, f.used, sizeof before);
+        put(f.available + 2, 2, 1);
+        put(f.available + 4, 2, 0);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 1};
+        int irq = 1;
+        descriptor(&f, 0, address + 11, 1, WRITE, 0);
+        assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(!state.calls && !irq && !f.queue.completed);
+        assert(!memcmp(before, f.used, sizeof before));
+        descriptor(&f, 0, address + 12, 1, WRITE, 0);
+        assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 1 && irq && f.queue.completed == 1);
+        put(before + 2, 2, 1);
+        put(before + 4, 4, 0);
+        put(before + 8, 4, 1);
+        before[12] = 0x41;
+        assert(!memcmp(before, f.used, sizeof before));
+        assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 1 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_single_entry_used_boundary();
     check_single_entry_queue();
     check_reserved_descriptor_flags();
     check_late_next_at_wrap();
