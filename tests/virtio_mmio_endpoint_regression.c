@@ -331,6 +331,35 @@ static void check_reserved_irq_ack(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* An invalid notification must not service either pending queue.
+ * A valid notification services only the selected queue. */
+static void check_notify_isolation(void) {
+    for (unsigned selected = 0; selected < 2; ++selected) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        publish(&f, 0, RAM + 0x800);
+        publish(&f, 1, RAM + 0x900);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        unsigned count = f.irq_count;
+        reject(&f, 0x050, 2);
+        reject(&f, 0x050, UINT32_MAX);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 0);
+        assert(f.irq_count == count && !f.endpoint.completed[0] && !f.endpoint.completed[1]);
+        set(&f, 0x050, selected);
+        assert(f.endpoint.completed[selected] == 1 && f.endpoint.completed[1-selected] == 0);
+        assert(read_value(&f, RAM + used(selected) + 2, 2) == 1);
+        assert(read_value(&f, RAM + used(1-selected) + 2, 2) == 0);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == count + 1);
+        set(&f, 0x064, 1);
+        set(&f, 0x050, 1-selected);
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+        assert(read_value(&f, RAM + used(1-selected) + 2, 2) == 1);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == count + 3);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
@@ -339,6 +368,7 @@ int main(void) {
     check_irq_ack_order();
     check_reset_with_both_irqs();
     check_reserved_irq_ack();
+    check_notify_isolation();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
