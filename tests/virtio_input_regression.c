@@ -1202,7 +1202,53 @@ static void max_report_at_nonzero_fifo_head(void) {
     assert(!used(&f, 1) && !f.feedback_calls);
 }
 
+/* Reset after partial delivery across rollover must discard the entire
+ * remaining report and leave a fresh queue free of stale host events. */
+static void reset_partial_max_report_at_rollover(void) {
+    Fixture f; init(&f); start(&f);
+    SkrVirtioInputEvent report[SKR_VIRTIO_INPUT_REPORT_EVENTS];
+    const unsigned limit = SKR_VIRTIO_INPUT_REPORT_EVENTS;
+    for (unsigned i = 0; i + 1 < limit; ++i)
+        report[i] = (SkrVirtioInputEvent){1, 30, (int32_t)i};
+    report[limit - 1] = (SkrVirtioInputEvent){0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, limit) ==
+           SKR_VIRTIO_INPUT_QUEUED);
+    const uint16_t initial = UINT16_MAX;
+    f.transport.queues[0].queue.completed = initial;
+    write_value(&f, RAM_BASE + RX_USED + 2, 2, initial);
+    write_value(&f, RAM_BASE + RX_AVAIL + 2, 2, initial);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    offer(&f, 0, 0, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA0, 1, 30, 0);
+    assert(used(&f, 0) == 0 && f.input.pending_count == limit - 1);
+    assert(f.input.pending_head == 1 && f.input.events_delivered == 1);
+    assert(reg(&f, 0x060) == 1);
+    set(&f, 0x070, 0);
+    assert(f.input.reset_generation == 1 && !f.input.pending_count);
+    assert(f.input.pending_head == 0 && !reg(&f, 0x060));
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
+    start(&f);
+    descriptor(&f, 0, 0, RAM_BASE + DATA2, 8, 2, 0);
+    offer(&f, 0, 1, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(used(&f, 0) == 0 && f.ram[DATA2] == 0xa5);
+    const SkrVirtioInputEvent fresh[] = {{1, 31, -7}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) ==
+           SKR_VIRTIO_INPUT_QUEUED);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA2, 1, 31, -7);
+    offer(&f, 0, 2, 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA2, 0, 0, 0);
+    assert(used(&f, 0) == 2 && f.input.events_delivered == 3);
+    assert(!f.input.pending_count && !f.feedback_calls);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 int main(void) {
+    reset_partial_max_report_at_rollover();
     max_report_at_nonzero_fifo_head();
     full_fifo_and_rx_ring_wrap();
     full_rx_ring_waits_for_host_events();
