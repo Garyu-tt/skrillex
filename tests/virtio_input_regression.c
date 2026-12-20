@@ -776,10 +776,18 @@ static void partial_status_batch_retry(void) {
         assert(used(&f, 1) == 1 && f.feedback_accepted == 1 && f.feedback_calls == 2);
         assert(f.feedback.value == 1 && f.input.status_events == 1);
         assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == (suppress ? 0u : 1u));
+        const unsigned irq_after_prefix = f.irq_count;
+        set(&f, 0x064, 2);
+        assert(reg(&f, 0x060) == (suppress ? 0u : 1u));
+        assert(f.irq_count == irq_after_prefix);
         set(&f, 0x064, 1);
+        const unsigned irq_after_ack = irq_after_prefix + !suppress;
+        assert(f.irq_count == irq_after_ack);
+        set(&f, 0x064, 1);
+        assert(f.irq_count == irq_after_ack);
         assert(skr_virtio_mmio_poll(&f.transport) == 0);
         assert(used(&f, 1) == 1 && f.feedback_calls == 3 && f.feedback_accepted == 1);
-        assert(reg(&f, 0x060) == 0);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == irq_after_ack);
         f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
         assert(skr_virtio_mmio_poll(&f.transport) == 1);
         assert(used(&f, 1) == 2 && f.feedback_calls == 4 && f.feedback_accepted == 2);
@@ -789,7 +797,12 @@ static void partial_status_batch_retry(void) {
         assert(reg(&f, 0x060) == (suppress ? 0u : 1u));
         assert(!memcmp(f.ram + DATA0, first, sizeof first));
         assert(!memcmp(f.ram + DATA1, second, sizeof second));
+        assert(f.irq_count == irq_after_ack + !suppress);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0);
+        assert(f.irq_count == irq_after_ack + 2u * !suppress);
         assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 4);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == irq_after_ack + 2u * !suppress);
     }
 }
 
