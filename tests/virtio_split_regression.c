@@ -1622,12 +1622,12 @@ static SkrVirtioSplitDisposition ordered_write_request(
     return SKR_VIRTIO_SPLIT_COMPLETE;
 }
 
-static void check_full_batch_arrives_during_retry(void) {
+static void check_full_batch_arrives_during_retry_at(uint16_t start, unsigned suppress) {
     Fixture f;
     setup(&f);
-    f.queue.completed = UINT16_MAX;
-    put(f.used + 2, 2, UINT16_MAX);
-    put(f.available + 2, 2, UINT16_MAX);
+    f.queue.completed = start;
+    put(f.used + 2, 2, start);
+    put(f.available + 2, 2, start);
     const unsigned heads[] = {2, 0, 3, 1};
     for (unsigned i = 0; i < SIZE; ++i)
         descriptor(&f, i, OUTPUT_ADDRESS + i, 1, WRITE, 0);
@@ -1639,12 +1639,12 @@ static void check_full_batch_arrives_during_retry(void) {
     int irq = 1;
     assert(skr_virtio_split_service(&f.queue, ordered_write_request,
                                      &state, &irq) == SKR_VIRTIO_SPLIT_RETRY);
-    assert(state.calls == 1 && !irq && f.queue.completed == UINT16_MAX);
+    assert(state.calls == 1 && !irq && f.queue.completed == start);
     for (unsigned i = 1; i < SIZE; ++i)
         offer(&f, heads[i]);
     assert(skr_virtio_split_service(&f.queue, ordered_write_request,
                                      &state, &irq) == SKR_VIRTIO_SPLIT_RETRY);
-    assert(state.calls == 2 && !irq && f.queue.completed == UINT16_MAX);
+    assert(state.calls == 2 && !irq && f.queue.completed == start);
     assert(!memcmp(used, f.used, sizeof used));
     assert(!memcmp(output, f.output, sizeof output));
     uint8_t available[sizeof f.available], descriptors[sizeof f.descriptors];
@@ -1652,15 +1652,16 @@ static void check_full_batch_arrives_during_retry(void) {
     memcpy(descriptors, f.descriptors, sizeof descriptors);
     state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
     for (unsigned i = 0; i < SIZE; ++i) {
-        unsigned slot = (SIZE - 1 + i) % SIZE;
+        unsigned slot = ((unsigned)start + i) % SIZE;
+        uint16_t completed = (uint16_t)(start + i + 1u);
         state.reported = 0xa0 + i;
-        put(f.available, 2, i % 2);
-        put(available, 2, i % 2);
+        put(f.available, 2, (i + suppress) % 2);
+        put(available, 2, (i + suppress) % 2);
         assert(skr_virtio_split_service(&f.queue, ordered_write_request,
                                          &state, &irq) == SKR_VIRTIO_SPLIT_OK);
-        assert(state.calls == i + 3 && irq == !(i % 2));
-        assert(f.queue.completed == i);
-        put(used + 2, 2, i);
+        assert(state.calls == i + 3 && irq == !((i + suppress) % 2));
+        assert(f.queue.completed == completed);
+        put(used + 2, 2, completed);
         put(used + 4 + 8 * slot, 4, heads[i]);
         put(used + 8 + 8 * slot, 4, 1);
         output[heads[i]] = (uint8_t)state.reported;
@@ -1674,6 +1675,18 @@ static void check_full_batch_arrives_during_retry(void) {
     assert(state.calls == SIZE + 2 && !irq && !f.mmio_calls);
     assert(!memcmp(used, f.used, sizeof used));
     assert(!memcmp(output, f.output, sizeof output));
+}
+
+/* Cover each ring slot on both sides of index rollover and both IRQ
+ * policies at the first successful retry, without changing the callback. */
+static void check_full_batch_arrives_during_retry(void) {
+    for (unsigned offset = 0; offset < SIZE; ++offset) {
+        for (unsigned suppress = 0; suppress < 2; ++suppress) {
+            check_full_batch_arrives_during_retry_at(
+                (uint16_t)(UINT16_MAX - offset), suppress);
+            check_full_batch_arrives_during_retry_at((uint16_t)offset, suppress);
+        }
+    }
 }
 
 int main(void) {
