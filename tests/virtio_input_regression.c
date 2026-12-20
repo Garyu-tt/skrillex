@@ -792,9 +792,21 @@ static void partial_status_batch_retry(void) {
         assert(reg(&f, 0x060) == 0 && f.irq_count == irq_after_ack);
         /* The guest may change suppression while the suffix is stalled. */
         write_value(&f, RAM_BASE + TX_AVAIL, 2, retry_suppress);
+        /* Changing the policy must not itself complete a stalled request
+         * or raise an interrupt on an unsuccessful retry. */
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(used(&f, 1) == 1 && f.feedback_calls == 4 + attempt);
+            assert(f.feedback_accepted == 1 && f.input.status_events == 1);
+            assert(f.feedback.value == 1);
+            assert(reg(&f, 0x060) == 0 && f.irq_count == irq_after_ack);
+            assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
+            assert(!memcmp(f.ram + DATA0, first, sizeof first));
+            assert(!memcmp(f.ram + DATA1, second, sizeof second));
+        }
         f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
         assert(skr_virtio_mmio_poll(&f.transport) == 1);
-        assert(used(&f, 1) == 2 && f.feedback_calls == 4 && f.feedback_accepted == 2);
+        assert(used(&f, 1) == 2 && f.feedback_calls == 6 && f.feedback_accepted == 2);
         assert(f.feedback.value == 2 && f.input.status_events == 2);
         assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
         assert(read_value(&f, RAM_BASE + TX_USED + 12, 4) == 1);
@@ -805,7 +817,7 @@ static void partial_status_batch_retry(void) {
         set(&f, 0x064, 1);
         assert(reg(&f, 0x060) == 0);
         assert(f.irq_count == irq_after_ack + 2u * !retry_suppress);
-        assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 4);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 6);
         assert(reg(&f, 0x060) == 0 && f.irq_count == irq_after_ack + 2u * !retry_suppress);
     }
 }
