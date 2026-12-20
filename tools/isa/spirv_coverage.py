@@ -10,9 +10,9 @@ from pathlib import Path
 import sys
 
 try:
-    from .spirv_model import SpirvFormatError, load_json
+    from .spirv_model import SpirvFormatError, load_json, require_source_lock
 except ImportError:  # Direct execution: python tools/isa/spirv_coverage.py
-    from spirv_model import SpirvFormatError, load_json  # type: ignore[no-redef]
+    from spirv_model import SpirvFormatError, load_json, require_source_lock  # type: ignore[no-redef]
 
 
 STAGES = ("decode", "validation", "semantics", "translation", "verification")
@@ -44,6 +44,8 @@ def _evidence(value: object, where: str, repo_root: Path) -> list[str]:
             raise SpirvFormatError(
                 f"{where}: evidence must start with test:, code:, command:, hardware:, or external:"
             )
+        if not detail.strip():
+            raise SpirvFormatError(f"{where}: evidence detail must not be empty")
         if kind in {"test", "code"}:
             relative = detail.split("::", 1)[0]
             if not relative or Path(relative).is_absolute():
@@ -65,11 +67,11 @@ def validate_support(
     support: dict[str, object],
     repo_root: Path,
 ) -> dict[str, Counter[str]]:
-    if catalog.get("schema_version") != 1 or catalog.get("architecture") != "spirv":
+    if type(catalog.get("schema_version")) is not int or catalog.get("schema_version") != 1 or catalog.get("architecture") != "spirv":
         raise SpirvFormatError("catalog must use SPIR-V schema version 1")
     if catalog.get("catalog_state") != "catalogued":
         raise SpirvFormatError("SPIR-V catalog must remain in the catalogued state")
-    if support.get("schema_version") != 1 or support.get("architecture") != "spirv":
+    if type(support.get("schema_version")) is not int or support.get("schema_version") != 1 or support.get("architecture") != "spirv":
         raise SpirvFormatError("support overlay must use SPIR-V schema version 1")
     allowed_top = {"schema_version", "architecture", "catalog_source", "forms", "notes"}
     unexpected_top = sorted(set(support) - allowed_top)
@@ -82,7 +84,7 @@ def validate_support(
         isinstance(note, str) and note.strip() for note in notes
     ):
         raise SpirvFormatError("support.notes must be a list of non-empty strings")
-    catalog_source = _object(catalog.get("source"), "catalog.source")
+    catalog_source = require_source_lock(catalog.get("source"), Path("catalog.source"))
     support_source = _object(support.get("catalog_source"), "support.catalog_source")
     if set(support_source) != {"name", "revision", "grammar_sha256"}:
         raise SpirvFormatError(
