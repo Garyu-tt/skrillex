@@ -1728,7 +1728,7 @@ static SkrVirtioSplitDisposition zero_nominal_request(
     return SKR_VIRTIO_SPLIT_COMPLETE;
 }
 
-static void check_zero_nominal_address_matrix(void) {
+static void check_zero_nominal_address_matrix(uint16_t terminal_next) {
     const uint64_t addresses[] = {
         DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, DEVICE_ADDRESS,
         UINT64_MAX, SPLIT_ADDRESS, INPUT_ADDRESS
@@ -1746,7 +1746,7 @@ static void check_zero_nominal_address_matrix(void) {
                     put(f.used + 2, 2, initial);
                     put(f.available + 2, 2, initial);
                     put(f.available, 2, suppress);
-                    descriptor(&f, head, addresses[a], 0, writable ? WRITE : 0, 0);
+                    descriptor(&f, head, addresses[a], 0, writable ? WRITE : 0, terminal_next);
                     offer(&f, head);
                     uint8_t expected[sizeof f.used], desc[sizeof f.descriptors];
                     uint8_t avail[sizeof f.available], in[sizeof f.input], out[sizeof f.output];
@@ -1781,7 +1781,9 @@ static void check_zero_nominal_address_matrix(void) {
 }
 
 int main(void) {
-    check_zero_nominal_address_matrix();
+    /* Unflagged next must be ignored for zero-length descriptors too. */
+    check_zero_nominal_address_matrix(0);
+    check_zero_nominal_address_matrix(UINT16_MAX);
     check_adjacent_mapping_scatter_gather();
     check_contiguous_payload_region_fence();
     check_payload_adjacent_to_ring_metadata(0, 0);
