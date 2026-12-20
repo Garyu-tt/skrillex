@@ -1544,7 +1544,57 @@ static void check_wrapped_full_queue(void) {
     }
 }
 
+/* Refill each consumed descriptor while the queue remains at capacity.
+ * The producer can wrap before the consumer without losing FIFO ordering. */
+static void check_wrapped_full_queue_refill(void) {
+    const uint16_t heads[SIZE] = {2, 0, 3, 1};
+    for (unsigned offset = 0; offset < SIZE; ++offset) {
+        Fixture f;
+        setup(&f);
+        uint16_t initial = (uint16_t)(UINT16_MAX - offset);
+        f.queue.completed = initial;
+        put(f.used + 2, 2, initial);
+        put(f.available + 2, 2, initial);
+        for (unsigned i = 0; i < SIZE; ++i) {
+            descriptor(&f, i, UINT64_MAX, 0, 0, 0);
+            offer(&f, heads[i]);
+        }
+        uint8_t used[sizeof f.used], avail[sizeof f.available], desc[sizeof f.descriptors];
+        memcpy(used, f.used, sizeof used);
+        memcpy(avail, f.available, sizeof avail);
+        memcpy(desc, f.descriptors, sizeof desc);
+        unsigned calls = 0;
+        int irq = -1;
+        for (unsigned i = 0; i < 3 * SIZE; ++i) {
+            uint16_t current = (uint16_t)(initial + i);
+            uint16_t head = heads[i % SIZE];
+            unsigned slot = current % SIZE;
+            assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_OK);
+            put(used + 2, 2, (uint16_t)(current + 1));
+            put(used + 4 + slot * 8, 4, head);
+            put(used + 8 + slot * 8, 4, 0);
+            assert(calls == i + 1 && irq && f.queue.completed == (uint16_t)(current + 1));
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(avail, f.available, sizeof avail));
+            if (i < 2 * SIZE) {
+                uint16_t producer = (uint16_t)(initial + SIZE + i);
+                offer(&f, head);
+                put(avail + 4 + (producer % SIZE) * 2, 2, head);
+                put(avail + 2, 2, (uint16_t)(producer + 1));
+                assert(!memcmp(avail, f.available, sizeof avail));
+            }
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+        }
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 3 * SIZE && !irq && !f.mmio_calls);
+        assert(!memcmp(used, f.used, sizeof used));
+    }
+}
+
 int main(void) {
+    check_wrapped_full_queue_refill();
     check_wrapped_full_queue();
     check_wrapped_notification_toggle();
     check_wrapped_mixed_empty_segments();
