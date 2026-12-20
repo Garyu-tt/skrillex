@@ -4002,6 +4002,21 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 goto memory_fault;
             }
             if (updates.count) {
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD)
+                /* A page-table alias can change an unconsumed tail byte.
+                 * Preserve the full path's retry (and interrupt poll) in
+                 * this rare case. Stage A bits only for consumed bytes. */
+                if (prefix_entry && lift.end == SKR_X64_LIFT_MEMORY_BOUNDARY) {
+                    size_t span = code_size - offset;
+                    if (span > X64_DECODE_WINDOW) span = X64_DECODE_WINDOW;
+                    if (span > available) {
+                        size_t full = fetch_paged(space, pc, span, fetched, &update_fault);
+                        if (full < available || memcmp(prefix_entry->bytes, fetched, available))
+                            continue;
+                        available = full;
+                    }
+                }
+#endif
                 skr_x64_mmu_apply_ad(&updates);
 #if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
                 FIXED_DIAG_INC(fetch_ad_commits);

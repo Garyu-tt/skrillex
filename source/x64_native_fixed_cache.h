@@ -52,10 +52,13 @@ static inline size_t skr_x64_fixed_cache_index(uint64_t pc)
 {
     return ((pc >> 1) ^ (pc >> 7)) % SKR_X64_FIXED_CACHE_SLOTS;
 }
-/* Only self-contained endings are identified by their consumed bytes. A
- * MEMORY_BOUNDARY or UNSUPPORTED ending was selected by looking at the next
- * instruction; INPUT_END also depends on the available executable span.
- * Those entries must use the ordinary complete-window check. */
+#if defined(SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD) && \
+    (SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD != 1 || !defined(SKR_X64_FIXED_CACHE_DENSE))
+#error memory lookahead requires the opt-in dense fixed cache
+#endif
+/* Only self-contained endings are identified by their consumed bytes.
+ * The dense experiment below also verifies the instruction responsible
+ * for a memory boundary. Other dependent ends still take the full path. */
 static inline size_t skr_x64_fixed_cache_prefix_size(
     const SkrX64FixedCacheEntry *entry, uint64_t pc, size_t available,
     size_t limit, int system)
@@ -78,6 +81,23 @@ static inline size_t skr_x64_fixed_cache_prefix_size(
     case SKR_X64_LIFT_MEMORY_INSTRUCTION:
     case SKR_X64_LIFT_INSTRUCTION_LIMIT:
         return entry->lift.bytes_consumed;
+#ifdef SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD
+    case SKR_X64_LIFT_MEMORY_BOUNDARY: {
+        /* lift_block_limit stopped before a successfully decoded memory
+         * instruction. Compare a full x86 instruction window at that PC,
+         * including prefixes, ModR/M, SIB, displacement and immediate.
+         * Speculative bytes never extend guest retirement or A-bit commits.
+         * A short or changed probe still falls back to the full fetch. */
+        const size_t n = entry->lift.bytes_consumed;
+        const size_t lookahead = 15;
+        if (entry->lift.needs_more || entry->lift.stop_offset != n ||
+            entry->lift.instruction_count >= limit ||
+            entry->lift.instruction_count >= entry->limit ||
+            entry->available - n < lookahead || available - n < lookahead)
+            return 0;
+        return n + lookahead;
+    }
+#endif
     default:
         return 0;
     }
