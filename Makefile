@@ -68,17 +68,19 @@ LINUX_DIRECT_SOURCES = source/linux_direct.c source/linux_direct_runtime_abi.c \
 	source/x64_lapic.c source/x64_interrupt.c source/x64_syscall.c source/x64_cpuid.c
 HOST_TESTS = legacy usir usir-opt emitter cache pipeline native native-bare-metal translated-pe memory-transaction \
 	pe64-image elf64-image linux-bzimage x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
-	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config x64-native-borrowed linux-direct-report linux-direct-progress linux-direct-cache-mmu
+	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config x64-native-borrowed linux-direct-report linux-direct-native-report linux-direct-progress linux-direct-cache-mmu
 AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed linux-bzimage machine x64-aot virtio-split \
-	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-progress linux-direct-cache-mmu
+	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-native-report linux-direct-progress linux-direct-cache-mmu
 
 .PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
+	check-linux-direct-native-runtime-contracts \
 	check-x64-native-borrowed-contracts \
 	check-x64-native-borrowed-freestanding check-isa switch cpu-fixture switch-gpu \
 	shader-compute shader-compute-input switch-gpu-spirv switch-gpu-spirv-input \
 	check-shader check-superopt x64-fixtures x64-aot-fixture check-x64-cli \
 	linux-direct-elf4 linux-direct-elf4-aarch64 linux-direct-runtime \
-	linux-direct-runtime-progress linux-direct-runtime-cache-v3
+	linux-direct-runtime-progress linux-direct-runtime-cache-v3 \
+	linux-direct-runtime-native-v4
 all: host
 host: $(BUILD_DIR)/skrillex
 
@@ -142,6 +144,13 @@ $(BUILD_DIR)/linux-direct-elf4-progress: tools/linux/linux_direct_elf4_verify.c 
 
 $(BUILD_DIR)/linux-direct-report: tests/linux_direct_report_regression.c $(LINUX_DIRECT_SOURCES) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LINUX_DIRECT_DEFINES) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/linux-direct-native-report: \
+		tests/linux_direct_native_report_regression.c source/linux_direct.c \
+		$(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) \
+		-DSKR_LINUX_DIRECT_NATIVE=1 -ffunction-sections -fdata-sections \
+		$(filter %.c,$^) $(LDFLAGS) -Wl,--gc-sections -o "$@"
 
 $(BUILD_DIR)/linux-direct-progress: tests/linux_direct_progress_regression.c $(LINUX_DIRECT_SOURCES) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LINUX_DIRECT_DEFINES) \
@@ -283,6 +292,12 @@ check-native-bare-metal-aarch64: $(BUILD_DIR)/aarch64/native-bare-metal.o
 	grep -Eq '[[:space:]]dsb[[:space:]]+sy' "$(BUILD_DIR)/aarch64/native-bare-metal.dis"
 	grep -Eq '[[:space:]]isb([[:space:]]|$$)' "$(BUILD_DIR)/aarch64/native-bare-metal.dis"
 
+check-linux-direct-native-runtime-contracts: \
+		tests/check_linux_direct_native_runtime_contracts.sh \
+		tools/exoboot/linux_direct_cache_mmu.c \
+		tools/exoboot/linux_direct_cache_mmu.h
+	sh tests/check_linux_direct_native_runtime_contracts.sh "$(CROSS_CC)"
+
 $(BUILD_DIR)/aarch64/translated-pe: tests/translated_pe_regression.c $(TRANSLATION) $(X64) $(LINUX_BZIMAGE) source/main.c $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(WARN) -static $(filter-out source/main.c,$(filter %.c,$^)) $(LDFLAGS) -lm -o "$@"
 
@@ -379,8 +394,29 @@ $(BUILD_DIR)/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.bin: \
 linux-direct-runtime-cache-v3: \
 	$(BUILD_DIR)/linux-direct-runtime-cache-v3/linux-direct-elf4-cache-v3.bin
 
+$(BUILD_DIR)/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.bin: \
+	tools/exoboot/linux_direct_runtime.S \
+	tools/exoboot/linux_direct_runtime.c \
+	tools/exoboot/linux_direct_cache_mmu.c \
+	tools/exoboot/linux_direct_cache_mmu.h \
+	tools/exoboot/linux_direct_runtime.ld \
+	tools/exoboot/build_linux_direct_runtime.sh \
+	$(LINUX_DIRECT_SOURCES) $(EMITTER) $(NATIVE) $(HEADERS)
+	sh tools/exoboot/build_linux_direct_runtime.sh \
+		"$(BUILD_DIR)/linux-direct-runtime-native-v4" cache-native
+
+linux-direct-runtime-native-v4: \
+	$(BUILD_DIR)/linux-direct-runtime-native-v4/linux-direct-elf4-native-v4.bin
+
 $(BUILD_DIR)/aarch64/linux-direct-report: tests/linux_direct_report_regression.c $(LINUX_DIRECT_SOURCES) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LINUX_DIRECT_DEFINES) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/linux-direct-native-report: \
+		tests/linux_direct_native_report_regression.c source/linux_direct.c \
+		$(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) \
+		-DSKR_LINUX_DIRECT_NATIVE=1 -ffunction-sections -fdata-sections \
+		-static $(filter %.c,$^) $(LDFLAGS) -Wl,--gc-sections -o "$@"
 
 $(BUILD_DIR)/aarch64/linux-direct-progress: tests/linux_direct_progress_regression.c $(LINUX_DIRECT_SOURCES) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LINUX_DIRECT_DEFINES) \
@@ -546,6 +582,7 @@ check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) \
 
 check-aarch64: $(addprefix $(BUILD_DIR)/aarch64/,$(AARCH64_TESTS)) \
 	check-native-bare-metal-aarch64 check-x64-native-borrowed-freestanding \
+	check-linux-direct-native-runtime-contracts \
 	$(BUILD_DIR)/aarch64/skrillex \
 	cpu-fixture x64-fixtures x64-aot-fixture
 	@set -e; for test in $(AARCH64_TESTS); do $(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/$$test"; done
