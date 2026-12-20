@@ -760,7 +760,9 @@ static SkrVirtioInputStatusResult retry_second(void *context, const SkrVirtioInp
 }
 
 static void partial_status_batch_retry(void) {
-    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+    for (unsigned policy = 0; policy < 4; ++policy) {
+        const unsigned suppress = policy & 1u;
+        const unsigned suffix_suppress = (policy >> 1) & 1u;
         Fixture f; init(&f); start(&f);
         f.input.io.status = retry_second;
         f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
@@ -788,21 +790,24 @@ static void partial_status_batch_retry(void) {
         assert(skr_virtio_mmio_poll(&f.transport) == 0);
         assert(used(&f, 1) == 1 && f.feedback_calls == 3 && f.feedback_accepted == 1);
         assert(reg(&f, 0x060) == 0 && f.irq_count == irq_after_ack);
+        /* Driver may change suppression while the suffix is blocked. */
+        write_value(&f, RAM_BASE + TX_AVAIL, 2, suffix_suppress);
+        assert(f.irq_count == irq_after_ack && reg(&f, 0x060) == 0);
         f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
         assert(skr_virtio_mmio_poll(&f.transport) == 1);
         assert(used(&f, 1) == 2 && f.feedback_calls == 4 && f.feedback_accepted == 2);
         assert(f.feedback.value == 2 && f.input.status_events == 2);
         assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
         assert(read_value(&f, RAM_BASE + TX_USED + 12, 4) == 1);
-        assert(reg(&f, 0x060) == (suppress ? 0u : 1u));
+        assert(reg(&f, 0x060) == (suffix_suppress ? 0u : 1u));
         assert(!memcmp(f.ram + DATA0, first, sizeof first));
         assert(!memcmp(f.ram + DATA1, second, sizeof second));
-        assert(f.irq_count == irq_after_ack + !suppress);
+        assert(f.irq_count == irq_after_ack + !suffix_suppress);
         set(&f, 0x064, 1);
         assert(reg(&f, 0x060) == 0);
-        assert(f.irq_count == irq_after_ack + 2u * !suppress);
+        assert(f.irq_count == irq_after_ack + 2u * !suffix_suppress);
         assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 4);
-        assert(reg(&f, 0x060) == 0 && f.irq_count == irq_after_ack + 2u * !suppress);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == irq_after_ack + 2u * !suffix_suppress);
     }
 }
 
