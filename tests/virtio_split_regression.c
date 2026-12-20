@@ -1769,13 +1769,14 @@ static SkrVirtioSplitDisposition partial_write_request(
 
 static void check_partial_writes_at_wrap(void) {
     const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
-    for (unsigned scenario = 0; scenario < 24 * (sizeof starts / sizeof starts[0]); ++scenario) {
-        uint16_t initial = starts[scenario / 24];
+    for (unsigned scenario = 0; scenario < 48 * (sizeof starts / sizeof starts[0]); ++scenario) {
+        uint16_t initial = starts[scenario / 48];
         uint16_t completed = (uint16_t)(initial + 1);
         unsigned slot = initial % SIZE;
         uint32_t length = (scenario % 24) / 4;
         unsigned suppress = (scenario / 2) % 2;
         unsigned omit_irq = scenario % 2;
+        unsigned final_suppress = suppress ^ ((scenario / 24) % 2);
         Fixture f;
         setup(&f);
         f.queue.completed = initial;
@@ -1819,10 +1820,13 @@ static void check_partial_writes_at_wrap(void) {
             assert(!memcmp(desc, f.descriptors, sizeof desc));
             assert(!memcmp(avail, f.available, sizeof avail));
         }
+        /* The driver can change IRQ suppression during a stalled request. */
+        put(f.available, 2, final_suppress);
+        put(avail, 2, final_suppress);
         state.reported = length;
         assert(skr_virtio_split_service(&f.queue, partial_write_request,
                                          &state, omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_OK);
-        assert(state.calls == 6 && irq == (omit_irq || !suppress) &&
+        assert(state.calls == 6 && irq == (omit_irq || !final_suppress) &&
                f.queue.completed == completed);
         put(used + 2, 2, completed);
         put(used + 4 + 8 * slot, 4, 3);
