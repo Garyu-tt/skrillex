@@ -830,6 +830,43 @@ static void partial_status_batch_retry(void) {
     }
 }
 
+/* Keep the prefix IRQ pending across a stalled suffix. Completion must
+ * coalesce into that level, even if the guest changes suppression. */
+static void partial_status_batch_retry_unacked(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f; init(&f); start(&f);
+        f.input.io.status = retry_second;
+        f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+        const uint8_t first[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+        const uint8_t second[] = {0x11, 0, 2, 0, 2, 0, 0, 0};
+        memcpy(f.ram + DATA0, first, sizeof first);
+        memcpy(f.ram + DATA1, second, sizeof second);
+        descriptor(&f, 1, 0, RAM_BASE + DATA0, 8, 0, 0);
+        descriptor(&f, 1, 1, RAM_BASE + DATA1, 8, 0, 0);
+        offer(&f, 1, 1, 0); offer(&f, 1, 2, 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 1) == 1 && f.feedback_calls == 2 && f.feedback_accepted == 1);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == 2 && f.irq[1] == 1);
+        write_value(&f, RAM_BASE + TX_AVAIL, 2, suppress);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(used(&f, 1) == 1 && f.feedback_calls == 3 && f.feedback_accepted == 1);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == 2);
+        f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 1) == 2 && f.feedback_calls == 4 && f.feedback_accepted == 2);
+        assert(f.input.status_events == 2 && f.feedback.value == 2);
+        assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
+        assert(read_value(&f, RAM_BASE + TX_USED + 12, 4) == 1);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == 2);
+        assert(!memcmp(f.ram + DATA0, first, sizeof first));
+        assert(!memcmp(f.ram + DATA1, second, sizeof second));
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 4);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3);
+    }
+}
+
 /* Empty nominal addresses within real input scatter/gather chains do not
  * contribute capacity, access metadata, or change delivery/feedback order. */
 static void zero_length_scatter_events(void) {
@@ -1004,6 +1041,7 @@ int main(void) {
     partial_batch_fault_preserves_completion();
     partial_status_batch_fault();
     partial_status_batch_retry();
+    partial_status_batch_retry_unacked();
     puts("VirtIO-input configuration, complete-report FIFO, split events, feedback and atomic faults: PASS");
     return 0;
 }
