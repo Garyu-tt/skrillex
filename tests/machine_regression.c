@@ -226,7 +226,36 @@ static void bounded_map(void) {
            SKR_MACHINE_INVALID_ARGUMENT && !span);
 }
 
+
+static void mmio_direction_permissions(void) {
+    SkrMachine machine = {0};
+    TestDevice read_only = {{0}, 0, 0}, write_only = {{0}, 0, 0};
+    const uint64_t base = UINT64_C(0x300000000);
+    /* Even if both callbacks are present, mapped permissions are authoritative. */
+    assert(skr_machine_map_mmio(&machine, base, 8, SKR_MACHINE_READ,
+                                &read_only, device_read, device_write) == SKR_MACHINE_OK);
+    assert(skr_machine_map_mmio(&machine, base + 8, 8, SKR_MACHINE_WRITE,
+                                &write_only, device_read, device_write) == SKR_MACHINE_OK);
+    const unsigned widths[] = {1, 2, 4, 8};
+    for (unsigned i = 0; i < sizeof widths / sizeof widths[0]; ++i) {
+        const unsigned width = widths[i];
+        uint64_t value = UINT64_C(0xabcdef1234567890);
+        assert(skr_machine_write_le(&machine, base, width, value) == SKR_MACHINE_PERMISSION);
+        assert(skr_machine_read_le(&machine, base + 8, width, &value) == SKR_MACHINE_PERMISSION);
+        assert(value == UINT64_C(0xabcdef1234567890));
+        assert(!read_only.writes && !write_only.reads);
+        assert(skr_machine_read_le(&machine, base, width, &value) == SKR_MACHINE_OK);
+        assert(value == 0);
+        assert(skr_machine_write_le(&machine, base + 8, width, UINT64_C(0xfedcba9876543210)) == SKR_MACHINE_OK);
+        assert(read_only.reads == i + 1 && write_only.writes == i + 1);
+    }
+    const uint8_t expected[] = {0x10,0x32,0x54,0x76,0x98,0xba,0xdc,0xfe};
+    assert(!memcmp(write_only.registers, expected, sizeof expected));
+    assert(!read_only.writes && !write_only.reads);
+}
+
 int main(void) {
+    mmio_direction_permissions();
     ram_permissions();
     full_width_physical_addresses();
     mmio_dispatch();
