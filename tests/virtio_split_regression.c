@@ -1538,7 +1538,7 @@ static void check_irq_policy_changes_after_retry(void) {
 }
 
 /* Test both sides of each host ring boundary, with distinct guest addresses. */
-static void check_payload_adjacent_to_ring_metadata(uint16_t completed) {
+static void check_payload_adjacent_to_ring_metadata(uint16_t completed, int suppress_irq) {
     const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
     const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
     for (unsigned ring = 0; ring < 3; ++ring) {
@@ -1562,10 +1562,11 @@ static void check_payload_adjacent_to_ring_metadata(uint16_t completed) {
                 *addresses[ring] = ALIAS_ADDRESS;
                 assert(skr_virtio_split_init(&f.queue, &f.machine, layout) == SKR_VIRTIO_SPLIT_OK);
                 unsigned slot = completed % SIZE;
-                unsigned head = slot;
+                unsigned head = (slot + 1) % SIZE;
                 uint8_t *desc = rings[0] + head * 16;
                 f.queue.completed = completed;
                 put(rings[2] + 2, 2, completed);
+                put(rings[1], 2, suppress_irq);
                 put(rings[1] + 4 + slot * 2, 2, head);
                 put(desc, 8, SPLIT_ADDRESS + !after);
                 put(desc + 8, 4, 1);
@@ -1585,7 +1586,7 @@ static void check_payload_adjacent_to_ring_metadata(uint16_t completed) {
                 memcpy(before, backing, sizeof before);
                 assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
                        SKR_VIRTIO_SPLIT_OK);
-                assert(state.calls == 1 && irq && f.queue.completed == (uint16_t)(completed + 1));
+                assert(state.calls == 1 && irq == !suppress_irq && f.queue.completed == (uint16_t)(completed + 1));
                 if (write) before[after ? sizes[ring] + 1 : 0] = 0x41;
                 if (ring == 2) {
                     put(before + 3, 2, (uint16_t)(completed + 1));
@@ -1716,8 +1717,10 @@ static void check_adjacent_mapping_scatter_gather(void) {
 int main(void) {
     check_adjacent_mapping_scatter_gather();
     check_contiguous_payload_region_fence();
-    check_payload_adjacent_to_ring_metadata(0);
-    check_payload_adjacent_to_ring_metadata(UINT16_MAX);
+    check_payload_adjacent_to_ring_metadata(0, 0);
+    check_payload_adjacent_to_ring_metadata(0, 1);
+    check_payload_adjacent_to_ring_metadata(UINT16_MAX, 0);
+    check_payload_adjacent_to_ring_metadata(UINT16_MAX, 1);
     check_irq_policy_changes_after_retry();
     check_invalid_available_head_at_wrap();
     check_reserved_descriptor_flags();
