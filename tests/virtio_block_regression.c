@@ -206,7 +206,62 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* A late destination alias must not consume the request at rollover.
+ * Repair the same offered head, read the final sector, and reuse the queue. */
+static void check_alias_repair_at_wrap(void) {
+    Fixture f;
+    setup(&f);
+    f.queue.completed = UINT16_MAX;
+    put(f.used + 2, 2, UINT16_MAX);
+    put(f.avail + 4 + (SIZE - 1) * 2, 2, 0);
+    put(f.avail + 2, 2, 0);
+    header(&f, 0, 2);
+    descriptor(&f, 2, DATA_A, 256, WRITE | NEXT, 3);
+    descriptor(&f, 3, DATA_A + 16, 257, WRITE, 0);
+    uint8_t used[sizeof f.used], a[sizeof f.data_a], b[sizeof f.data_b];
+    uint8_t image[sizeof f.image];
+    memcpy(used, f.used, sizeof used);
+    memcpy(a, f.data_a, sizeof a);
+    memcpy(b, f.data_b, sizeof b);
+    memcpy(image, f.image, sizeof image);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+    assert(f.queue.completed == UINT16_MAX);
+    assert(!memcmp(used, f.used, sizeof used));
+    assert(!memcmp(a, f.data_a, sizeof a) && !memcmp(b, f.data_b, sizeof b));
+    assert(!memcmp(image, f.image, sizeof image));
+
+    descriptor(&f, 3, DATA_B, 257, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(!f.queue.completed);
+    put(used + 2, 2, 0);
+    put(used + 4 + (SIZE - 1) * 8, 4, 0);
+    put(used + 8 + (SIZE - 1) * 8, 4, SECTOR + 1);
+    memcpy(a, image + 2 * SECTOR, 256);
+    memcpy(b, image + 2 * SECTOR + 256, 256);
+    b[256] = 0;
+    assert(!memcmp(used, f.used, sizeof used));
+    assert(!memcmp(a, f.data_a, sizeof a) && !memcmp(b, f.data_b, sizeof b));
+    assert(!memcmp(image, f.image, sizeof image));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+
+    put(f.avail + 4, 2, 0);
+    put(f.avail + 2, 2, 1);
+    header(&f, 0, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 1);
+    put(used + 2, 2, 1);
+    put(used + 4, 4, 0);
+    put(used + 8, 4, SECTOR + 1);
+    memcpy(a, image, 256);
+    memcpy(b, image + 256, 256);
+    assert(!memcmp(used, f.used, sizeof used));
+    assert(!memcmp(a, f.data_a, sizeof a) && !memcmp(b, f.data_b, sizeof b));
+    assert(!memcmp(image, f.image, sizeof image));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+}
+
 int main(void) {
+    check_alias_repair_at_wrap();
     check_reads();
     check_invalid_reads();
     check_command_rejection();
