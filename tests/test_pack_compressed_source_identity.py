@@ -98,6 +98,22 @@ class SourceIdentityTests(unittest.TestCase):
             self.assertFalse(Path(str(output) + ".json").exists())
             self.assertEqual(set(base.iterdir()), {source, output})
 
+    def test_late_receipt_write_refuses_changed_disk(self):
+        for changed in ('source', 'output'):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                source, output = base / "disk.img", base / "packed"
+                source.write_bytes(b"A" * 65536)
+                dump = TOOL.json.dump
+                def mutate_during_dump(value, stream, **kwargs):
+                    dump(value, stream, **kwargs)
+                    (source if changed == 'source' else output).write_bytes(b"B" * 65536)
+                with mock.patch.object(TOOL.json, "dump", side_effect=mutate_during_dump):
+                    with self.assertRaisesRegex(ValueError, "changed"):
+                        TOOL.pack(source, output)
+                self.assertFalse(Path(str(output) + ".json").exists())
+                self.assertFalse(any(p.name.startswith(".pack-receipt-") for p in base.iterdir()))
+
     def test_existing_receipt_is_never_replaced(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

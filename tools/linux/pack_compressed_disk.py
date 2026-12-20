@@ -179,6 +179,16 @@ def pack(source, output, *, level=6, expected=None):
             record.write("\n")
             record.flush()
             os.fsync(record.fileno())
+        # Serialization and fsync can take time; do not publish a receipt
+        # for a source or packed file that changed during that interval.
+        for path, snapshot, label in ((source, before, "original source"),
+                                      (output, output_info, "packed output")):
+            try:
+                named = path.stat(follow_symlinks=False)
+            except OSError as exc:
+                raise ValueError(f"{label} changed before receipt publication") from exc
+            if not stat.S_ISREG(named.st_mode) or identity(named) != identity(snapshot):
+                raise ValueError(f"{label} changed before receipt publication")
         os.link(temporary, record_path)
     finally:
         os.unlink(temporary)
