@@ -1725,7 +1725,7 @@ static SkrVirtioSplitDisposition zero_nominal_request(
     assert(!segments[0].readable && !segments[0].writable);
     assert(segments[0].device_writable == (int)state->reported);
     *used_length = 0;
-    return SKR_VIRTIO_SPLIT_COMPLETE;
+    return state->disposition;
 }
 
 static void check_zero_nominal_address_matrix(void) {
@@ -1755,11 +1755,29 @@ static void check_zero_nominal_address_matrix(void) {
                     memcpy(avail, f.available, sizeof avail);
                     memcpy(in, f.input, sizeof in);
                     memcpy(out, f.output, sizeof out);
-                    HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, writable};
+                    HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, writable};
+                    const SkrVirtioSplitDisposition faults[] = {
+                        SKR_VIRTIO_SPLIT_BLOCKED, SKR_VIRTIO_SPLIT_DEVICE_FAILED
+                    };
                     int irq = 1;
+                    for (size_t attempt = 0; attempt < sizeof faults / sizeof faults[0]; ++attempt) {
+                        state.disposition = faults[attempt];
+                        irq = 1;
+                        assert(skr_virtio_split_service(&f.queue, zero_nominal_request, &state, &irq)
+                               == (attempt == 0 ? SKR_VIRTIO_SPLIT_RETRY : SKR_VIRTIO_SPLIT_DEVICE_ERROR));
+                        assert(state.calls == attempt + 1 && !irq && !f.mmio_calls);
+                        assert(f.queue.completed == initial);
+                        assert(!memcmp(expected, f.used, sizeof expected));
+                        assert(!memcmp(desc, f.descriptors, sizeof desc));
+                        assert(!memcmp(avail, f.available, sizeof avail));
+                        assert(!memcmp(in, f.input, sizeof in));
+                        assert(!memcmp(out, f.output, sizeof out));
+                    }
+                    state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+                    irq = 1;
                     assert(skr_virtio_split_service(&f.queue, zero_nominal_request, &state, &irq)
                            == SKR_VIRTIO_SPLIT_OK);
-                    assert(state.calls == 1 && irq == !suppress && !f.mmio_calls);
+                    assert(state.calls == 3 && irq == !suppress && !f.mmio_calls);
                     assert(f.queue.completed == (uint16_t)(initial + 1));
                     put(expected + 2, 2, (uint16_t)(initial + 1));
                     put(expected + 4 + slot * 8, 4, head);
@@ -1772,7 +1790,7 @@ static void check_zero_nominal_address_matrix(void) {
                     irq = 1;
                     assert(skr_virtio_split_service(&f.queue, zero_nominal_request, &state, &irq)
                            == SKR_VIRTIO_SPLIT_EMPTY);
-                    assert(state.calls == 1 && !irq && !f.mmio_calls);
+                    assert(state.calls == 3 && !irq && !f.mmio_calls);
                     assert(!memcmp(expected, f.used, sizeof expected));
                 }
             }
