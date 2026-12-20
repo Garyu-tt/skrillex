@@ -757,3 +757,46 @@ class MoffsOracleTests(unittest.TestCase):
         self.assertEqual(len(directories), 1)
         self.assertFalse(next(iter(directories)).exists())
         verify(forms())
+
+
+    def test_raw_close_only_fault_refuses_success_and_cleans(self):
+        import errno
+        import os
+        import subprocess
+        from pathlib import Path
+
+        real_run, real_open, real_close = subprocess.run, os.open, os.close
+        commands, directories, opened, closed = [], set(), [], []
+
+        def run(args, **kwargs):
+            commands.append(args[0])
+            directories.add(Path(args[-2] if args[0] == "as" else args[-1]).parent)
+            return real_run(args, **kwargs)
+
+        def open_raw(path, flags, *args, **kwargs):
+            fd = real_open(path, flags, *args, **kwargs)
+            if Path(path).name == "case.bin":
+                opened.append(fd)
+            return fd
+
+        def close(fd):
+            result = real_close(fd)
+            if opened and fd == opened[-1] and not closed:
+                closed.append(fd)
+                raise OSError(errno.EIO, "injected close-only fault after real close")
+            return result
+
+        with patch("check_moffs_bytes.subprocess.run", side_effect=run), \
+             patch("check_moffs_bytes.os.open", side_effect=open_raw), \
+             patch("check_moffs_bytes.os.close", side_effect=close):
+            with self.assertRaisesRegex(ValueError, "raw output changed or could not be opened") as caught:
+                verify(forms())
+        self.assertIsInstance(caught.exception.__cause__, OSError)
+        self.assertEqual(caught.exception.__cause__.errno, errno.EIO)
+        self.assertIn("close-only fault", str(caught.exception.__cause__))
+        self.assertEqual(commands, ["as", "objcopy"])
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(closed, opened)
+        self.assertEqual(len(directories), 1)
+        self.assertFalse(next(iter(directories)).exists())
+        verify(forms())
