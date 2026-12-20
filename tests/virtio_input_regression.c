@@ -625,6 +625,56 @@ static void independent_feedback_first_recovery(void) {
                                                                final_policy, defer_ack);
 }
 
+/* A single report can span two polls with different notification flags. */
+static void split_report_irq_policy(void) {
+    for (unsigned first = 0; first < 2; ++first)
+        for (unsigned second = 0; second < 2; ++second)
+            for (unsigned defer_ack = 0; defer_ack < 2; ++defer_ack) {
+                Fixture f; init(&f); start(&f);
+                const SkrVirtioInputEvent report[] = {{1, 31, 1}, {0, 0, 0}};
+                assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+                const unsigned base = f.irq_count;
+                write_value(&f, RAM_BASE + RX_AVAIL, 2, !first);
+                descriptor(&f, 0, 5, RAM_BASE + DATA0, 8, 2, 0);
+                offer(&f, 0, 1, 5);
+                assert(skr_virtio_mmio_poll(&f.transport) == 1);
+                assert(used(&f, 0) == 1 && f.input.pending_count == 1);
+                assert(read_value(&f, RAM_BASE + RX_USED + 4, 4) == 5);
+                assert(read_value(&f, RAM_BASE + RX_USED + 8, 4) == 8);
+                expect_event(f.ram + DATA0, 1, 31, 1);
+                assert(reg(&f, 0x060) == first && f.irq_count == base + first);
+                if (first) assert(f.irq[base] == 1);
+                if (!defer_ack) set(&f, 0x064, 1);
+                const unsigned pending = first && defer_ack;
+                const unsigned edges = first * (defer_ack ? 1u : 2u);
+                write_value(&f, RAM_BASE + RX_AVAIL, 2, !second);
+                uint8_t before[sizeof f.ram];
+                memcpy(before, f.ram, sizeof before);
+                assert(skr_virtio_mmio_poll(&f.transport) == 0);
+                assert(reg(&f, 0x060) == pending && f.irq_count == base + edges);
+                assert(!memcmp(before, f.ram, sizeof before));
+                descriptor(&f, 0, 6, RAM_BASE + DATA2, 8, 2, 0);
+                offer(&f, 0, 2, 6);
+                assert(skr_virtio_mmio_poll(&f.transport) == 1);
+                assert(used(&f, 0) == 2 && f.input.pending_count == 0);
+                assert(read_value(&f, RAM_BASE + RX_USED + 12, 4) == 6);
+                assert(read_value(&f, RAM_BASE + RX_USED + 16, 4) == 8);
+                expect_event(f.ram + DATA0, 1, 31, 1);
+                expect_event(f.ram + DATA2, 0, 0, 0);
+                assert(f.input.events_delivered == 2 && f.feedback_calls == 0);
+                const unsigned active = pending || second;
+                const unsigned total = edges + (!pending && second);
+                assert(reg(&f, 0x060) == active && f.irq_count == base + total);
+                if (!pending && second) assert(f.irq[base + edges] == 1);
+                set(&f, 0x064, 1);
+                assert(reg(&f, 0x060) == 0 && f.irq_count == base + total + active);
+                if (active) assert(f.irq[f.irq_count - 1] == 0);
+                memcpy(before, f.ram, sizeof before);
+                assert(skr_virtio_mmio_poll(&f.transport) == 0);
+                assert(f.irq_count == base + total + active && !memcmp(before, f.ram, sizeof before));
+            }
+}
+
 /* Reset must discard an unfinished report and blocked feedback; reusing the
  * transport with freshly initialized rings must not replay either old event. */
 static void reset_and_reconfigure(void) {
@@ -1126,7 +1176,7 @@ int main(void) {
     receive_failure_is_atomic();
     feedback_retry_and_errors();
     independent_queue_progress();
-    independent_feedback_first_recovery();
+    independent_feedback_first_recovery(); split_report_irq_policy();
     reset_and_reconfigure();
     reset_after_feedback_fault();
     per_queue_interrupt_suppression();
