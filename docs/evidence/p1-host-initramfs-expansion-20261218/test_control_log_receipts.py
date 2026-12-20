@@ -50,5 +50,37 @@ class ControlLogReceiptTests(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout.decode())
                     self.assertIn(b"control test report", result.stderr)
 
+    def test_resealed_unexpected_diagnostics_refused(self):
+        for version in (1, 2):
+            for command, stream in (("controls", "stdout"), ("stock-expand", "stderr")):
+                with self.subTest(version=version, command=command), tempfile.TemporaryDirectory() as tmp:
+                    repo = Path(tmp)
+                    packet = repo / ROOT.relative_to(REPO)
+                    shutil.copytree(ROOT, packet)
+                    for entry in json.loads((ROOT / "raw/v2/source-pins.json").read_bytes()):
+                        path = Path(entry["path"])
+                        (repo / path).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copyfile(REPO / path, repo / path)
+                    manifest = packet / "MANIFEST.json"
+                    inventory = json.loads(manifest.read_bytes())
+                    def seal(rel, data):
+                        (packet / rel).write_bytes(data)
+                        row = next(x for x in inventory["files"] if x["path"] == rel)
+                        row.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+                    prefix = f"raw/v{version}"
+                    data = b"ERROR: unexpected diagnostic\n"
+                    seal(f"{prefix}/{command}.{stream}", data)
+                    rel = f"{prefix}/qualification.json"
+                    commands = json.loads((packet / rel).read_bytes())
+                    row = next(x for x in commands if x["name"] == command)
+                    row[stream + "_bytes"] = len(data)
+                    row[stream + "_sha256"] = hashlib.sha256(data).hexdigest()
+                    seal(rel, json.dumps(commands).encode())
+                    manifest.write_text(json.dumps(inventory))
+                    result = subprocess.run([sys.executable, str(packet / "verify_saved_evidence.py")],
+                                            capture_output=True, timeout=10)
+                    self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+                    self.assertIn(b"unexpected diagnostic stream", result.stderr)
+
 if __name__ == "__main__":
     unittest.main()

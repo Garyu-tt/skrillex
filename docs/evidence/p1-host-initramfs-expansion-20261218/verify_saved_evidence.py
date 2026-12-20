@@ -122,6 +122,12 @@ for version, count in ((1, 7), (2, 8)):
             path = ROOT / prefix / (command["name"] + "." + stream)
             require(exact_int(command[stream + "_bytes"], path.stat().st_size), "evidence check: path.stat().st_size == command[stream + \"_bytes\"]")
             require(digest(path) == command[stream + "_sha256"], "evidence check: digest(path) == command[stream + \"_sha256\"]")
+    # The historical controls emitted only a unittest stderr report, while
+    # successful expansion emitted only its stdout receipt. A resealed warning
+    # or error in either previously empty stream contradicts that record.
+    for stream in ("controls.stdout", "stock-expand.stderr"):
+        require((ROOT / prefix / stream).stat().st_size == 0,
+                prefix + ": unexpected diagnostic stream: " + stream)
     # The commands ran sequentially; allow 1 ms for wall/monotonic clock
     # measurement differences. This is consistency, not proof of execution.
     control_start, control_duration = timing["controls"]
