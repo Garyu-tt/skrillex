@@ -1431,7 +1431,42 @@ static void trailing_rx_alias_after_full_event(void) {
     }
 }
 
+/* A device-readable TX chain must not alias its own ring even
+ * after the event payload is complete. Adjacent ordinary RAM is legal. */
+static void trailing_tx_ring_alias(void) {
+    const unsigned tails[] = {DATA0 + 8, TX_DESC, TX_AVAIL, TX_USED};
+    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    for (unsigned scenario = 0; scenario < sizeof tails / sizeof tails[0]; ++scenario) {
+        Fixture f; init(&f); start(&f);
+        assert(skr_machine_map_ram(&f.machine, RAM_ALIAS, f.ram, sizeof f.ram,
+                SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        memcpy(f.ram + DATA0, wire, sizeof wire);
+        descriptor(&f, 1, 0, RAM_BASE + DATA0, 8, 1, 1);
+        descriptor(&f, 1, 1, RAM_ALIAS + tails[scenario], 1, 0, 0);
+        offer(&f, 1, 1, 0);
+        const SkrVirtioInput before = f.input;
+        uint8_t ram_before[sizeof f.ram]; memcpy(ram_before, f.ram, sizeof ram_before);
+        if (scenario) {
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(!used(&f, 0) && !used(&f, 1));
+            assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 2);
+            assert(!f.feedback_calls && !memcmp(&before, &f.input, sizeof before));
+            assert(!memcmp(ram_before, f.ram, sizeof ram_before));
+        } else {
+            assert(skr_virtio_mmio_poll(&f.transport) == 1 && used(&f, 1) == 1);
+            assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 1);
+            assert(f.feedback_calls == 1 && f.feedback_accepted == 1);
+            assert(f.feedback.type == 0x11 && f.feedback.code == 2 && f.feedback.value == 1);
+            assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+            assert(!memcmp(f.ram + DATA0, ram_before + DATA0, sizeof wire + 1));
+        }
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.feedback_calls == (scenario == 0));
+    }
+}
+
 int main(void) {
+    trailing_tx_ring_alias();
     trailing_rx_alias_after_full_event();
     partial_rx_fault_at_rollover();
     reset_partial_tx_retry_at_rollover();
