@@ -294,7 +294,57 @@ static void check_multisector_capacity_boundary(void) {
     }
 }
 
+/* A short second backend read must report only the contiguous initialized
+ * prefix, not the disjoint status byte or the untouched data suffix. */
+typedef struct ShortRead {
+    const uint8_t *image;
+    unsigned calls;
+    uint64_t offsets[2];
+    size_t lengths[2];
+} ShortRead;
+
+static size_t short_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    ShortRead *io = context;
+    assert(io->calls < 2);
+    unsigned call = io->calls++;
+    io->offsets[call] = offset;
+    io->lengths[call] = size;
+    size_t initialized = call == 0 ? size : 17;
+    assert(initialized <= size);
+    memcpy(bytes, io->image + offset, initialized);
+    return initialized;
+}
+
+static void check_short_backend_read(void) {
+    Fixture f;
+    setup(&f);
+    ShortRead io = {.image = f.image};
+    SkrVirtioBlockIo backend = {.context = &io, .read = short_read};
+    assert(skr_virtio_block_init_io(&f.block, backend, sizeof f.image));
+    header(&f, 0, 1);
+    descriptor(&f, 2, DATA_A, 256, WRITE | NEXT, 3);
+    descriptor(&f, 3, DATA_B, 257, WRITE, 0);
+    uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
+    memcpy(a, f.data_a, sizeof a);
+    memcpy(b, f.data_b, sizeof b);
+    memcpy(used, f.used, sizeof used);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(io.calls == 2 && io.offsets[0] == SECTOR &&
+           io.offsets[1] == SECTOR + 256 && io.lengths[0] == 256 &&
+           io.lengths[1] == 256);
+    memcpy(a, f.image + SECTOR, 256);
+    memcpy(b, f.image + SECTOR + 256, 17);
+    b[256] = 1;
+    put(used + 2, 2, 1);
+    put(used + 4, 4, 0);
+    put(used + 8, 4, 273);
+    assert(f.queue.completed == 1 && !memcmp(used, f.used, sizeof used));
+    assert(!memcmp(a, f.data_a, sizeof a) && !memcmp(b, f.data_b, sizeof b));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && io.calls == 2);
+}
+
 int main(void) {
+    check_short_backend_read();
     check_multisector_capacity_boundary();
     check_alias_repair_at_wrap();
     check_reads();
