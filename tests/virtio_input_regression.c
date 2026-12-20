@@ -559,7 +559,12 @@ static void independent_feedback_first_recovery_policy(unsigned blocked_policy,
         assert(f.input.pending_count == 2 && f.input.events_delivered == 0);
         assert(f.feedback_calls == i + 1 && f.feedback_accepted == 0);
         assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before);
+        /* An ACK when both queues are blocked cannot manufacture a cause
+         * or alter ring ownership, even when feedback is retried. */
+        set(&f, 0x064, 2);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == irq_before);
         assert(!memcmp(before, f.ram, sizeof before));
+        assert(f.feedback_calls == i + 1 && f.input.pending_count == 2);
     }
     /* A retry is not a completion: sample the current driver flags when
      * each queue actually publishes its used entry. */
@@ -596,6 +601,9 @@ static void independent_feedback_first_recovery_policy(unsigned blocked_policy,
     assert(reg(&f, 0x060) == pending && f.irq_count == irq_before + edges);
     assert(used(&f, 0) == 0 && used(&f, 1) == 1);
     assert(f.feedback_calls == 4 && !memcmp(before, f.ram, sizeof before));
+    set(&f, 0x064, 2);
+    assert(reg(&f, 0x060) == pending && f.irq_count == irq_before + edges);
+    assert(!memcmp(before, f.ram, sizeof before) && f.feedback_calls == 4);
     descriptor(&f, 0, 5, RAM_BASE + DATA0, 8, 2, 0);
     descriptor(&f, 0, 6, RAM_BASE + DATA2, 8, 2, 0);
     offer(&f, 0, 1, 5); offer(&f, 0, 2, 6);
@@ -660,6 +668,10 @@ static void split_report_irq_policy(void) {
                 assert(skr_virtio_mmio_poll(&f.transport) == 0);
                 assert(reg(&f, 0x060) == pending && f.irq_count == base + edges);
                 assert(!memcmp(before, f.ram, sizeof before));
+                set(&f, 0x064, 2);
+                assert(reg(&f, 0x060) == pending && f.irq_count == base + edges);
+                assert(!memcmp(before, f.ram, sizeof before));
+                assert(used(&f, 0) == 1 && f.input.pending_count == 1);
                 descriptor(&f, 0, 6, RAM_BASE + DATA2, 8, 2, 0);
                 offer(&f, 0, 2, 6);
                 assert(skr_virtio_mmio_poll(&f.transport) == 1);
