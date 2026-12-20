@@ -393,6 +393,34 @@ static void check_queue_retry_isolation(void) {
     }
 }
 
+/* Config generation rollover must not lose a coalesced used-buffer IRQ. */
+static void check_config_generation_wrap(void) {
+    for (unsigned first = 1; first <= 2; ++first) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        f.transport.config_generation = UINT32_MAX - 1;
+        publish(&f, 0, RAM + 0x800);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        unsigned count = f.irq_count;
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x0fc) == UINT32_MAX && reg(&f, 0x060) == 3);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x0fc) == 0 && reg(&f, 0x060) == 3);
+        assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
+        set(&f, 0x064, first);
+        assert(reg(&f, 0x060) == (3u ^ first) && f.irq_count == count);
+        set(&f, 0x064, 3u ^ first);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == count + 1);
+        assert(f.irq[count] == 0 && f.endpoint.completed[0] == 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 2);
+        assert(f.irq_count == count + 2 && f.irq[count + 1] == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
@@ -403,6 +431,7 @@ int main(void) {
     check_reserved_irq_ack();
     check_notify_isolation();
     check_queue_retry_isolation();
+    check_config_generation_wrap();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
