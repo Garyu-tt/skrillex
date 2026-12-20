@@ -1595,6 +1595,7 @@ static void check_payload_adjacent_to_ring_metadata(void) {
 }
 
 int main(void) {
+    check_payload_adjacent_to_ring_metadata();
     check_irq_policy_changes_after_retry();
     check_invalid_available_head_at_wrap();
     check_reserved_descriptor_flags();
