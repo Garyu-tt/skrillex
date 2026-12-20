@@ -687,6 +687,14 @@ static void split_report_irq_policy(void) {
                 assert(reg(&f, 0x060) == pending && f.irq_count == base + edges);
                 assert(!memcmp(before, f.ram, sizeof before));
                 assert(used(&f, 0) == 1 && f.input.pending_count == 1);
+                /* Invalid mixed masks must not partially acknowledge the prefix. */
+                for (unsigned invalid = 4; invalid <= 7; ++invalid) {
+                    reject(&f, 0x064, invalid);
+                    assert(reg(&f, 0x060) == pending && f.irq_count == base + edges);
+                    assert(!memcmp(before, f.ram, sizeof before));
+                    assert(used(&f, 0) == 1 && f.input.pending_count == 1);
+                    assert(f.input.events_delivered == 1 && f.feedback_calls == 0);
+                }
                 descriptor(&f, 0, 6, RAM_BASE + DATA2, 8, 2, 0);
                 offer(&f, 0, 2, 6);
                 assert(skr_virtio_mmio_poll(&f.transport) == 1);
@@ -707,6 +715,15 @@ static void split_report_irq_policy(void) {
                 set(&f, 0x064, 0);
                 assert(reg(&f, 0x060) == active && f.irq_count == base + total);
                 assert(!memcmp(before, f.ram, sizeof before));
+                /* Mixed invalid masks must be rejected atomically even after
+                 * the final event, before acknowledging the valid cause. */
+                for (unsigned invalid = 4; invalid <= 7; ++invalid) {
+                    reject(&f, 0x064, invalid);
+                    assert(reg(&f, 0x060) == active && f.irq_count == base + total);
+                    assert(!memcmp(before, f.ram, sizeof before));
+                    assert(used(&f, 0) == 2 && f.input.pending_count == 0);
+                    assert(f.input.events_delivered == 2 && f.feedback_calls == 0);
+                }
                 set(&f, 0x064, ack_mask);
                 assert(!memcmp(before, f.ram, sizeof before));
                 assert(reg(&f, 0x060) == 0 && f.irq_count == base + total + active);
