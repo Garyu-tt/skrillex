@@ -1388,7 +1388,9 @@ static void check_late_next_at_wrap(void) {
             assert(!memcmp(output, f.output, sizeof output));
             assert(!f.mmio_calls);
         }
-        descriptor(&f, 1, OUTPUT_ADDRESS + 1, 2, WRITE, 0);
+        /* NEXT is meaningful only when its flag is present. Leaving the
+         * invalid index untouched is a legal repair, even across rollover. */
+        descriptor(&f, 1, OUTPUT_ADDRESS + 1, 2, WRITE, SIZE);
         assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq) ==
                SKR_VIRTIO_SPLIT_OK);
         assert(state.calls == 1 && irq == !suppress && f.queue.completed == 0);
