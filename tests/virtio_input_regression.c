@@ -829,7 +829,47 @@ static void zero_length_scatter_events(void) {
     }
 }
 
+/* Simultaneous completions coalesce on the shared level IRQ. An ACK of
+ * an unrelated cause must not clear a used-ring notification. */
+static void simultaneous_queue_irq_policy(void) {
+    for (unsigned policy = 0; policy < 4; ++policy) {
+        Fixture f; init(&f); start(&f);
+        const SkrVirtioInputEvent report[] = {{1, 30, -7}, {0, 0, 0}};
+        const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+        memcpy(f.ram + DATA1, wire, sizeof wire);
+        descriptor(&f, 0, 3, RAM_BASE + DATA0, 8, 2, 0);
+        descriptor(&f, 1, 5, RAM_BASE + DATA1, 8, 0, 0);
+        write_value(&f, RAM_BASE + RX_AVAIL, 2, policy & 1u);
+        write_value(&f, RAM_BASE + TX_AVAIL, 2, (policy >> 1) & 1u);
+        offer(&f, 0, 1, 3); offer(&f, 1, 1, 5);
+        const unsigned before = f.irq_count;
+        const unsigned raised = policy != 3;
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        assert(used(&f, 0) == 1 && used(&f, 1) == 1);
+        assert(read_value(&f, RAM_BASE + RX_USED + 4, 4) == 3);
+        assert(read_value(&f, RAM_BASE + RX_USED + 8, 4) == 8);
+        assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 5);
+        assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+        expect_event(f.ram + DATA0, 1, 30, -7);
+        assert(f.ram[DATA0 + 8] == 0xa5);
+        assert(f.feedback_calls == 1 && f.feedback_accepted == 1);
+        assert(f.input.pending_count == 1 && f.input.events_delivered == 1);
+        assert(reg(&f, 0x060) == raised && f.irq_count == before + raised);
+        if (raised) assert(f.irq[before] == 1);
+        set(&f, 0x064, 2);
+        assert(reg(&f, 0x060) == raised && f.irq_count == before + raised);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == before + 2 * raised);
+        if (raised) assert(f.irq[before + 1] == 0);
+        set(&f, 0x064, 1);
+        assert(f.irq_count == before + 2 * raised);
+    }
+}
+
 int main(void) {
+    simultaneous_queue_irq_policy();
     zero_length_scatter_events();
     discovery_and_config();
     discovery_utf8();
