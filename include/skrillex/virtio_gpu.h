@@ -61,6 +61,8 @@ typedef struct SkrVirtioGpuCursor {
  * remain pinned after a failure until reset quiesces the renderer.
  *
  * capset bytes are the actual renderer's standard little-endian wire ABI.
+ * The callback receives the original requested version. Version zero is
+ * valid for the legacy VIRGL (1) and VIRGL2 (2) capsets.
  * The core does not invent or expand renderer capabilities. This interface is
  * independent of the host OS, physical GPU and context creation API.
  */

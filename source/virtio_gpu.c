@@ -615,7 +615,9 @@ static uint32_t control(SkrVirtioGpu *d, Request *r, uint64_t features,
         const SkrVirtioGpuCapset *cap = NULL;
         for (uint32_t i = 0; i < d->backend.num_capsets; ++i)
             if (d->capsets[i].id == id) cap = &d->capsets[i];
-        if (!cap || !version || version > cap->max_version ||
+        /* virglrenderer 1.3.0 accepts version 0 for both legacy capsets.
+         * Forward the requested version and require the complete response. */
+        if (!cap || (!version && id != 1 && id != 2) || version > cap->max_version ||
             r->write_size < HEADER + (size_t)cap->max_size) return ERR_PARAMETER;
         SkrVirtioGpuResult result = d->backend.capset(cookie, id, version,
                                                       response + HEADER, cap->max_size);
