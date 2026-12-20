@@ -12,6 +12,9 @@
  * original limits. This remains finite and uses the same checked accounting. */
 #define SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED UINT64_C(8000000000)
 #define SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS UINT64_C(1100000)
+/* Separate opt-in for cold boots that continue into the guest desktop. */
+#define SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED UINT64_C(12000000000)
+#define SKR_LINUX_REPLAY_GRAPHICS_MAX_CALLS UINT64_C(1650000)
 
 _Static_assert(SKR_LINUX_REPLAY_MAX_CALLS * SKR_LINUX_REPLAY_SLICE >=
                SKR_LINUX_REPLAY_MAX_RETIRED,
@@ -19,6 +22,9 @@ _Static_assert(SKR_LINUX_REPLAY_MAX_CALLS * SKR_LINUX_REPLAY_SLICE >=
 _Static_assert(SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS * SKR_LINUX_REPLAY_SLICE >=
                SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED,
                "extended runner-call capacity must cover the retirement limit");
+_Static_assert(SKR_LINUX_REPLAY_GRAPHICS_MAX_CALLS * SKR_LINUX_REPLAY_SLICE >=
+               SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED,
+               "graphics runner-call capacity must cover the retirement limit");
 
 static inline int skr_linux_replay_account(uint64_t *total, uint64_t budget,
                                            uint64_t committed)

@@ -266,10 +266,10 @@ int main(int argc, char **argv) {
 #else
     uint64_t retired_limit = SKR_LINUX_REPLAY_MAX_RETIRED;
 #endif
-    uint64_t mib, budget, max_calls = SKR_LINUX_REPLAY_MAX_CALLS;
+    uint64_t mib, budget, max_calls = 0, call_limit = SKR_LINUX_REPLAY_MAX_CALLS;
     uint64_t progress_interval = 0;
-    int seen_max_calls = 0, seen_progress = 0, invalid_option = 0;
-    int extended_boot_budget = 0;
+    int seen_progress = 0, invalid_option = 0;
+    const char *boot_budget = NULL;
     ReplayDisk disk = {0}, media = {0};
 #ifdef SKR_REPLAY_NET_USER
     ReplayNet network = {0};
@@ -322,8 +322,15 @@ int main(int argc, char **argv) {
     for (int i = 6; !invalid_option && i < argc; ++i) {
         uint64_t value;
         if (!strcmp(argv[i], "--extended-boot-budget")) {
-            if (extended_boot_budget) invalid_option = 1;
-            extended_boot_budget = 1;
+            if (boot_budget) invalid_option = 1;
+            boot_budget = "extended-boot-budget";
+            retired_limit = SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED;
+            call_limit = SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS;
+        } else if (!strcmp(argv[i], "--graphics-boot-budget")) {
+            if (boot_budget) invalid_option = 1;
+            boot_budget = "graphics-boot-budget";
+            retired_limit = SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED;
+            call_limit = SKR_LINUX_REPLAY_GRAPHICS_MAX_CALLS;
         } else if (!strcmp(argv[i], "--profile16")) {
             if (profile16) invalid_option = 1;
             profile16 = 1;
@@ -437,13 +444,9 @@ int main(int argc, char **argv) {
             disk_path = argv[i] + 10;
             writable = argv[i][8] == 'w';
         } else if (!strncmp(argv[i], "--max-calls=", 12)) {
-            if (seen_max_calls || !number(argv[i] + 12, &value) || !value ||
-                value > SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS)
+            if (max_calls || !number(argv[i] + 12, &value) || !value)
                 invalid_option = 1;
-            else {
-                max_calls = value;
-                seen_max_calls = 1;
-            }
+            else max_calls = value;
         } else if (!strncmp(argv[i], "--progress=", 11)) {
             if (seen_progress || !number(argv[i] + 11, &value) || !value ||
                 value > budget)
@@ -456,13 +459,10 @@ int main(int argc, char **argv) {
             invalid_option = 1;
         }
     }
-    if (extended_boot_budget) {
-        retired_limit = SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED;
-        if (!seen_max_calls) max_calls = SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS;
-    }
-    if (!invalid_option && (budget > retired_limit || max_calls >
-            (extended_boot_budget ? SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS :
-                                    SKR_LINUX_REPLAY_MAX_CALLS))) invalid_option = 1;
+    /* A positive --max-calls may precede the option selecting its ceiling. */
+    if (!max_calls) max_calls = call_limit;
+    if (!invalid_option && (budget > retired_limit || max_calls > call_limit))
+        invalid_option = 1;
     if (!gpu_api && (gpu_software_test || seen_gpu_device || output_options)) invalid_option = 1;
     if (output_options && gpu_device) invalid_option = 1;
     if ((!disk_zstd && (cow_path || cow_limit)) || (!!cow_path != !!cow_limit)) invalid_option = 1;
@@ -475,14 +475,15 @@ int main(int argc, char **argv) {
 #ifdef SKR_LD16_HOST_MEASURE
     if (!invalid_option && (!profile16 || strcmp(argv[5], "reference") ||
         serial_input || custom || disk_path || media_path || net_user || rtc_host || gpu_api ||
-        extended_boot_budget || input_count || native_kernel || rng_seed_host || code_fingerprint || clock_host))
+        boot_budget || input_count || native_kernel || rng_seed_host || code_fingerprint || clock_host))
         invalid_option = 1;
 #endif
     if (invalid_option) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
                         "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--clock-host-monotonic] "
-                        "[--extended-boot-budget] [--rng-seed-host] [--runtime-stats] [--code-fingerprint]"
+                        "[--extended-boot-budget|--graphics-boot-budget] "
+                        "[--rng-seed-host] [--runtime-stats] [--code-fingerprint]"
 #ifdef SKR_REPLAY_NET_USER
                         " [--net-user]"
 #endif
@@ -503,10 +504,10 @@ int main(int argc, char **argv) {
         return 2;
     }
     const size_t ram_size = (size_t)mib * MIB;
-    if (extended_boot_budget)
-        fprintf(stderr, "extended-boot-budget retired-limit=%" PRIu64
+    if (boot_budget)
+        fprintf(stderr, "%s retired-limit=%" PRIu64
                         " call-limit=%" PRIu64 " requested=%" PRIu64 " max-calls=%" PRIu64 "\n",
-                retired_limit, SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS, budget, max_calls);
+                boot_budget, retired_limit, call_limit, budget, max_calls);
 #ifdef SKR_LD16_HOST_MEASURE
     fprintf(stderr, "host-measurement-only budget=%" PRIu64 " max-calls=%" PRIu64 "\n",
             budget, max_calls);

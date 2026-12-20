@@ -9,6 +9,10 @@ int main(void)
 {
     assert(SKR_LINUX_REPLAY_MAX_RETIRED == UINT64_C(3200000000));
     assert(SKR_LINUX_REPLAY_MAX_CALLS == UINT64_C(440000));
+    assert(SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED == UINT64_C(8000000000));
+    assert(SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS == UINT64_C(1100000));
+    assert(SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED == UINT64_C(12000000000));
+    assert(SKR_LINUX_REPLAY_GRAPHICS_MAX_CALLS == UINT64_C(1650000));
     assert(SKR_LINUX_REPLAY_SLICE == UINT64_C(8192));
     assert(SKR_LINUX_REPLAY_MAX_CALLS * SKR_LINUX_REPLAY_SLICE ==
            UINT64_C(3604480000));
@@ -25,6 +29,14 @@ int main(void)
     assert(total == SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED - 2);
     assert(skr_linux_replay_account(&total, SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED, 2));
     assert(total == SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED);
+
+    assert(skr_linux_replay_account(&total, SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED, 1));
+    assert(total == UINT64_C(8000000001));
+    total = SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED - 2;
+    assert(!skr_linux_replay_account(&total, SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED, 3));
+    assert(total == SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED - 2);
+    assert(skr_linux_replay_account(&total, SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED, 2));
+    assert(total == SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED);
 
     total = UINT64_C(3101022400);
     assert(skr_linux_replay_account(&total, SKR_LINUX_REPLAY_MAX_RETIRED, 32));
