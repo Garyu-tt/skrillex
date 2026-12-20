@@ -627,20 +627,31 @@ static void independent_feedback_first_recovery(void) {
 
 /* A single report can span two polls with different notification flags. */
 static void split_report_irq_policy(void) {
+    const uint16_t seeds[] = {0, UINT16_MAX - 1, UINT16_MAX};
+    for (unsigned seed = 0; seed < sizeof seeds / sizeof seeds[0]; ++seed)
     for (unsigned first = 0; first < 2; ++first)
         for (unsigned second = 0; second < 2; ++second)
             for (unsigned defer_ack = 0; defer_ack < 2; ++defer_ack) {
                 Fixture f; init(&f); start(&f);
+                /* Synthetic idle-ring seed: exercise 16-bit rollover. */
+                const uint16_t initial = seeds[seed];
+                const uint16_t one = (uint16_t)(initial + 1u);
+                const uint16_t two = (uint16_t)(initial + 2u);
+                const unsigned first_slot = 4u + 8u * (initial & 7u);
+                const unsigned second_slot = 4u + 8u * (one & 7u);
+                f.transport.queues[0].queue.completed = initial;
+                write_value(&f, RAM_BASE + RX_AVAIL + 2, 2, initial);
+                write_value(&f, RAM_BASE + RX_USED + 2, 2, initial);
                 const SkrVirtioInputEvent report[] = {{1, 31, 1}, {0, 0, 0}};
                 assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
                 const unsigned base = f.irq_count;
                 write_value(&f, RAM_BASE + RX_AVAIL, 2, !first);
                 descriptor(&f, 0, 5, RAM_BASE + DATA0, 8, 2, 0);
-                offer(&f, 0, 1, 5);
+                offer(&f, 0, one, 5);
                 assert(skr_virtio_mmio_poll(&f.transport) == 1);
-                assert(used(&f, 0) == 1 && f.input.pending_count == 1);
-                assert(read_value(&f, RAM_BASE + RX_USED + 4, 4) == 5);
-                assert(read_value(&f, RAM_BASE + RX_USED + 8, 4) == 8);
+                assert(used(&f, 0) == one && f.input.pending_count == 1);
+                assert(read_value(&f, RAM_BASE + RX_USED + first_slot, 4) == 5);
+                assert(read_value(&f, RAM_BASE + RX_USED + first_slot + 4, 4) == 8);
                 expect_event(f.ram + DATA0, 1, 31, 1);
                 assert(reg(&f, 0x060) == first && f.irq_count == base + first);
                 if (first) assert(f.irq[base] == 1);
@@ -654,11 +665,13 @@ static void split_report_irq_policy(void) {
                 assert(reg(&f, 0x060) == pending && f.irq_count == base + edges);
                 assert(!memcmp(before, f.ram, sizeof before));
                 descriptor(&f, 0, 6, RAM_BASE + DATA2, 8, 2, 0);
-                offer(&f, 0, 2, 6);
+                offer(&f, 0, two, 6);
                 assert(skr_virtio_mmio_poll(&f.transport) == 1);
-                assert(used(&f, 0) == 2 && f.input.pending_count == 0);
-                assert(read_value(&f, RAM_BASE + RX_USED + 12, 4) == 6);
-                assert(read_value(&f, RAM_BASE + RX_USED + 16, 4) == 8);
+                assert(used(&f, 0) == two && f.input.pending_count == 0);
+                assert(read_value(&f, RAM_BASE + RX_USED + second_slot, 4) == 6);
+                assert(read_value(&f, RAM_BASE + RX_USED + second_slot + 4, 4) == 8);
+                assert(read_value(&f, RAM_BASE + RX_USED + first_slot, 4) == 5);
+                assert(read_value(&f, RAM_BASE + RX_USED + first_slot + 4, 4) == 8);
                 expect_event(f.ram + DATA0, 1, 31, 1);
                 expect_event(f.ram + DATA2, 0, 0, 0);
                 assert(f.input.events_delivered == 2 && f.feedback_calls == 0);
