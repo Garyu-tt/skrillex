@@ -1695,18 +1695,20 @@ static void check_wrapped_full_queue_retry(void) {
             unsigned slot = current % SIZE;
             state.expected = f.input[heads[i]];
             const SkrVirtioSplitDisposition dispositions[] = {
-                SKR_VIRTIO_SPLIT_BLOCKED, SKR_VIRTIO_SPLIT_COMPLETE
+                SKR_VIRTIO_SPLIT_BLOCKED, SKR_VIRTIO_SPLIT_DEVICE_FAILED,
+                SKR_VIRTIO_SPLIT_COMPLETE
             };
             const SkrVirtioSplitStatus statuses[] = {
-                SKR_VIRTIO_SPLIT_RETRY, SKR_VIRTIO_SPLIT_DEVICE_ERROR
+                SKR_VIRTIO_SPLIT_RETRY, SKR_VIRTIO_SPLIT_DEVICE_ERROR,
+                SKR_VIRTIO_SPLIT_DEVICE_ERROR
             };
-            for (unsigned j = 0; j < 2; ++j) {
+            for (unsigned j = 0; j < 3; ++j) {
                 state.disposition = dispositions[j];
-                state.length = j; /* Read-only buffer cannot report a written byte. */
+                state.length = j == 2; /* Read-only buffer cannot report a written byte. */
                 irq = -1;
                 assert(skr_virtio_split_service(&f.queue, full_retry_request, &state, &irq) ==
                        statuses[j]);
-                assert(state.calls == 3 * i + j + 1 && !irq && f.queue.completed == current);
+                assert(state.calls == 4 * i + j + 1 && !irq && f.queue.completed == current);
                 assert(!memcmp(used, f.used, sizeof used));
                 assert(!memcmp(avail, f.available, sizeof avail));
                 assert(!memcmp(desc, f.descriptors, sizeof desc));
@@ -1718,7 +1720,7 @@ static void check_wrapped_full_queue_retry(void) {
             put(used + 2, 2, (uint16_t)(current + 1));
             put(used + 4 + slot * 8, 4, heads[i]);
             put(used + 8 + slot * 8, 4, 0);
-            assert(state.calls == 3 * (i + 1) && irq &&
+            assert(state.calls == 4 * (i + 1) && irq &&
                    f.queue.completed == (uint16_t)(current + 1));
             assert(!memcmp(used, f.used, sizeof used));
             assert(!memcmp(avail, f.available, sizeof avail));
@@ -1726,7 +1728,7 @@ static void check_wrapped_full_queue_retry(void) {
         }
         assert(skr_virtio_split_service(&f.queue, full_retry_request, &state, &irq) ==
                SKR_VIRTIO_SPLIT_EMPTY);
-        assert(state.calls == 3 * SIZE && !irq && !f.mmio_calls);
+        assert(state.calls == 4 * SIZE && !irq && !f.mmio_calls);
         assert(!memcmp(used, f.used, sizeof used));
     }
 }
