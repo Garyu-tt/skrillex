@@ -1650,6 +1650,18 @@ static void check_full_batch_arrives_during_retry(void) {
     uint8_t available[sizeof f.available], descriptors[sizeof f.descriptors];
     memcpy(available, f.available, sizeof available);
     memcpy(descriptors, f.descriptors, sizeof descriptors);
+    /* A transient producer overrun must not invoke the blocked handler
+     * or retire any request; restoring the index recovers the full batch. */
+    put(f.available + 2, 2, SIZE);
+    irq = 1;
+    assert(skr_virtio_split_service(&f.queue, ordered_write_request,
+                                     &state, &irq) == SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(state.calls == 2 && !irq && f.queue.completed == UINT16_MAX);
+    assert(!memcmp(used, f.used, sizeof used));
+    assert(!memcmp(output, f.output, sizeof output));
+    assert(!memcmp(descriptors, f.descriptors, sizeof descriptors));
+    put(f.available + 2, 2, SIZE - 1);
+    assert(!memcmp(available, f.available, sizeof available));
     state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
     for (unsigned i = 0; i < SIZE; ++i) {
         unsigned slot = (SIZE - 1 + i) % SIZE;
