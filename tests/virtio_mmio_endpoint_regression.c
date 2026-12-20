@@ -270,12 +270,48 @@ static void check_irq_ack_order(void) {
     }
 }
 
+/* Reset with both IRQ sources pending, in either source-arrival order. */
+static void check_reset_with_both_irqs(void) {
+    for (unsigned config_first = 0; config_first < 2; ++config_first) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        if (config_first) skr_virtio_mmio_config_changed(&f.transport);
+        publish(&f, 0, RAM + 0x800);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        if (!config_first) skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x060) == 3 && reg(&f, 0x0fc) == 1);
+        unsigned count = f.irq_count;
+        assert(count >= 1 && f.irq[count - 1] == 1);
+        set(&f, 0x070, 0);
+        assert(reg(&f, 0x060) == 0 && reg(&f, 0x0fc) == 0);
+        assert(reg(&f, 0x070) == 0 && f.endpoint.resets == 1);
+        assert(f.irq_count == count + 1 && f.irq[count] == 0);
+        for (unsigned q = 0; q < 2; ++q) {
+            set(&f, 0x030, q);
+            assert(reg(&f, 0x044) == 0);
+        }
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.endpoint.completed[0] == 1 && f.irq_count == count + 1);
+        memset(f.ram, 0, sizeof f.ram); /* driver initializes fresh rings */
+        negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+        publish(&f, 1, RAM + 0x900);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+        assert(reg(&f, 0x060) == 1 && reg(&f, 0x0fc) == 0);
+        assert(f.irq_count == count + 2 && f.irq[count + 1] == 1);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == count + 3);
+        assert(f.irq[count + 2] == 0);
+    }
+}
+
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
     check_peer_ring_aliases();
     check_wrapped_completion_then_fault();
     check_irq_ack_order();
+    check_reset_with_both_irqs();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
 }
