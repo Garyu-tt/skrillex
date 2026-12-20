@@ -582,9 +582,9 @@ static void stateful_rejection_fixture(void) {
     }
 
     usir_program_reset(&program);
-    UsirType i16 = usir_type_integer(16);
-    UsirValue narrow = constant(&program, i16, 3);
-    assert(narrow && binary(&program, USIR_OP_IMUL, i16, narrow, narrow));
+    UsirType i8 = usir_type_integer(8);
+    UsirValue narrow = constant(&program, i8, 3);
+    assert(narrow && binary(&program, USIR_OP_IMUL, i8, narrow, narrow));
     dispatch_to(&program, UINT32_C(0x2000));
     assert(skr_aarch64_emit_machine(&program, output, sizeof output, &result) ==
            SKR_AARCH64_EMIT_UNSUPPORTED_TYPE);
@@ -614,19 +614,22 @@ static void stateful_multiply_fixture(void) {
         {UINT64_C(0x8000000000000000), 2},
         {UINT64_C(0x0000000100000001), UINT64_C(0x0000000100000000)}
     };
-    for (unsigned width = 32; width <= 64; width *= 2) {
+    for (unsigned width = 16; width <= 64; width *= 2) {
         const UsirType type = usir_type_integer(width);
-        const uint64_t mask = width == 64 ? UINT64_MAX : UINT32_MAX;
+        const uint64_t mask = UINT64_MAX >> (64 - width);
         UsirProgram program;
         usir_program_init(&program);
-        const UsirValue left = usir_emit_value(&program, USIR_OP_GET_REGISTER, type,
-                                               NULL, 0, 0, 0);
-        const UsirValue right = usir_emit_value(&program, USIR_OP_GET_REGISTER, type,
-                                                NULL, 0, 0, 1);
+        const UsirOpcode get = width == 16 ? USIR_OP_GET_REGISTER_SLICE : USIR_OP_GET_REGISTER;
+        const UsirValue left = usir_emit_value(&program, get, type, NULL, 0, 0, 0);
+        const UsirValue right = usir_emit_value(&program, get, type, NULL, 0, 0, 1);
         assert(left && right);
         const UsirValue product = binary(&program, USIR_OP_IMUL, type, left, right);
-        assert(product && usir_emit_effect(&program, USIR_OP_SET_REGISTER,
-                                           &product, 1, 0, 2) == USIR_STATUS_OK);
+        const UsirValue result = width == 16
+            ? usir_emit_value(&program, USIR_OP_ZERO_EXTEND, usir_type_integer(64),
+                              &product, 1, 0, 0)
+            : product;
+        assert(result && usir_emit_effect(&program, USIR_OP_SET_REGISTER,
+                                          &result, 1, 0, 2) == USIR_STATUS_OK);
         dispatch_to(&program, UINT32_C(0x2000));
 
         size_t code_size;

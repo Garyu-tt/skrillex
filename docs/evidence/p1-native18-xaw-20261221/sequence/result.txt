@@ -1,0 +1,7 @@
+gcc
+libXaw7 [0x24c38,0x24c68) USIR PASS bytes=48 products=78 stepped=798 continuous=798
+clang
+libXaw7 [0x24c38,0x24c68) USIR PASS bytes=48 products=78 stepped=798 continuous=798
+aarch64-linux-gnu-gcc
+libXaw7 [0x24c38,0x24c68) USIR PASS bytes=48 products=78 stepped=798 continuous=798
+libXaw7 [0x24c38,0x24c68) AArch64 PASS bytes=48 products=78 stepped=798 continuous=798
