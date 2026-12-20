@@ -1537,6 +1537,63 @@ static void check_irq_policy_changes_after_retry(void) {
     }
 }
 
+/* Test both sides of each host ring boundary, with distinct guest addresses. */
+static void check_payload_adjacent_to_ring_metadata(void) {
+    const size_t sizes[] = {SIZE * 16, 4 + SIZE * 2, 4 + SIZE * 8};
+    const unsigned permissions[] = {SKR_MACHINE_READ, SKR_MACHINE_READ, SKR_MACHINE_WRITE};
+    for (unsigned ring = 0; ring < 3; ++ring) {
+        for (unsigned after = 0; after < 2; ++after) {
+            for (unsigned write = 0; write < 2; ++write) {
+                Fixture f;
+                setup(&f);
+                uint8_t backing[80], before[80];
+                memset(backing, 0x93, sizeof backing);
+                uint8_t *metadata = backing + 1;
+                memset(metadata, 0, sizes[ring]);
+                uint8_t *rings[] = {f.descriptors, f.available, f.used};
+                rings[ring] = metadata;
+                assert(skr_machine_map_ram(&f.machine, ALIAS_ADDRESS, metadata,
+                                           sizes[ring], permissions[ring]) == SKR_MACHINE_OK);
+                uint8_t *payload = after ? metadata + sizes[ring] - 1 : backing;
+                assert(skr_machine_map_ram(&f.machine, SPLIT_ADDRESS, payload, 2,
+                                           SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+                SkrVirtioSplitLayout layout = f.queue.layout;
+                uint64_t *addresses[] = {&layout.descriptors, &layout.available, &layout.used};
+                *addresses[ring] = ALIAS_ADDRESS;
+                assert(skr_virtio_split_init(&f.queue, &f.machine, layout) == SKR_VIRTIO_SPLIT_OK);
+                put(rings[0], 8, SPLIT_ADDRESS + !after);
+                put(rings[0] + 8, 4, 1);
+                put(rings[0] + 12, 2, write ? WRITE : 0);
+                put(rings[1] + 2, 2, 1);
+                HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, write};
+                int irq = 1;
+                memcpy(before, backing, sizeof before);
+                assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
+                       SKR_VIRTIO_SPLIT_MALFORMED);
+                assert(!state.calls && !irq && !f.queue.completed && !f.mmio_calls);
+                assert(!memcmp(before, backing, sizeof before));
+                put(rings[0], 8, SPLIT_ADDRESS + after);
+                memcpy(before, backing, sizeof before);
+                assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
+                       SKR_VIRTIO_SPLIT_OK);
+                assert(state.calls == 1 && irq && f.queue.completed == 1);
+                if (write) before[after ? sizes[ring] + 1 : 0] = 0x41;
+                if (ring == 2) {
+                    put(before + 3, 2, 1);
+                    put(before + 5, 4, 0);
+                    put(before + 9, 4, write);
+                }
+                assert(!memcmp(before, backing, sizeof before));
+                assert(get(rings[2] + 2, 2) == 1);
+                assert(get(rings[2] + 4, 4) == 0 && get(rings[2] + 8, 4) == write);
+                assert(skr_virtio_split_service(&f.queue, last_byte_request, &state, &irq) ==
+                       SKR_VIRTIO_SPLIT_EMPTY);
+                assert(state.calls == 1 && !irq && !f.mmio_calls);
+            }
+        }
+    }
+}
+
 int main(void) {
     check_irq_policy_changes_after_retry();
     check_invalid_available_head_at_wrap();
