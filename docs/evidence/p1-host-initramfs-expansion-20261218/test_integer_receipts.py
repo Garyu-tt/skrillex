@@ -133,6 +133,46 @@ class ExactIntegerReceipts(unittest.TestCase):
                     self.assertNotEqual(result.returncode, 0, result.stdout.decode())
                     self.assertIn(b"regular non-redirected file", result.stderr)
 
+    def test_independent_receipt_scope_rejected(self):
+        for name in ("raw/v1/independent-gzip.json", "independent/fifo-negative.json",
+                     "independent/fifo-corrected.json", "independent/review.json"):
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp)
+                packet = repo / ROOT.relative_to(REPO)
+                shutil.copytree(ROOT, packet)
+                for entry in json.loads((ROOT / "raw/v2/source-pins.json").read_bytes()):
+                    path = Path(entry["path"])
+                    dest = repo / path
+                    dest.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copyfile(REPO / path, dest)
+                manifest_path = packet / "MANIFEST.json"
+                manifest = json.loads(manifest_path.read_bytes())
+
+                def reseal(name, value):
+                    data = json.dumps(value).encode()
+                    (packet / name).write_bytes(data)
+                    row = next(x for x in manifest["files"] if x["path"] == name)
+                    row.update(bytes=len(data), sha256=hashlib.sha256(data).hexdigest())
+                    return {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+
+                value = json.loads((packet / name).read_bytes())
+                if name == "independent/review.json":
+                    value["receipts"]["fifo-negative.json"]["physical_execution"] = True
+                else:
+                    value["physical_execution"] = True
+                identity = reseal(name, value)
+                if "/fifo-" in name:
+                    review_name = "independent/review.json"
+                    review = json.loads((packet / review_name).read_bytes())
+                    review["receipts"][Path(name).name] = identity
+                    reseal(review_name, review)
+                manifest_path.write_text(json.dumps(manifest))
+                for flags in ([], ["-O"]):
+                    result = subprocess.run([sys.executable, *flags, str(packet / "verify_saved_evidence.py")],
+                                            capture_output=True, timeout=20)
+                    self.assertNotEqual(result.returncode, 0, result.stdout.decode())
+                    self.assertIn(b"receipt scope", result.stderr)
+
     def test_byte_count_types_rejected(self):
         cases = [
             ("MANIFEST.json", "files", "raw/v1/controls.stdout", "bytes", False),

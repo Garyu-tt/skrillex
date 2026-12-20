@@ -274,6 +274,10 @@ for entry in source_pins:
     require(exact_int(entry["bytes"], path.stat().st_size) and digest(path) == entry["sha256"], "evidence check: path.stat().st_size == entry[\"bytes\"] and digest(path) == entry[\"sha256\"]")
 
 gzip = read("raw/v1/independent-gzip.json")
+require(isinstance(gzip, dict) and set(gzip) == {
+    "gzip_binary", "gzip_version", "gzip_returncode", "stderr", "gzip_output_bytes",
+    "gzip_output_sha256", "prefix_exact", "suffix_exact", "output_sha256", "cpu_count",
+}, "gzip receipt scope: unexpected or missing field")
 # The historical independent comparison used GNU gzip 1.13 without diagnostics.
 # This checks receipt consistency, not the identity of a currently installed tool.
 require(gzip["gzip_binary"] == "/usr/bin/gzip" and
@@ -287,6 +291,11 @@ require(gzip["gzip_output_sha256"] == "043ec66b08d33ee9db3117829e119e5d1677da52b
 
 bad = read("independent/fifo-negative.json")
 fixed = read("independent/fifo-corrected.json")
+fifo_fields = {"timed_out", "stdout", "stderr", "source_sha256", "argv",
+               "elapsed_seconds", "output_exists"}
+require(isinstance(bad, dict) and set(bad) == fifo_fields | {"timeout_seconds"}
+        and isinstance(fixed, dict) and set(fixed) == fifo_fields | {"exit_code"},
+        "FIFO receipt scope: unexpected or missing field")
 require(bad["timed_out"] is True and bad["output_exists"] is False, "evidence check: bad[\"timed_out\"] and not bad[\"output_exists\"]")
 require(bad["source_sha256"] == digest(ROOT / "raw/v1/tools/linux/prepare_stock_initramfs.py"), "evidence check: bad[\"source_sha256\"] == digest(ROOT / \"raw/v1/tools/linux/prepare_stock_initramfs.py\")")
 require(fixed["timed_out"] is False and exact_int(fixed["exit_code"], 2) and fixed["output_exists"] is False, "evidence check: not fixed[\"timed_out\"] and fixed[\"exit_code\"] == 2 and not fixed[\"output_exists\"]")
@@ -354,6 +363,8 @@ require(isinstance(receipts, dict) and set(receipts) ==
         {"fifo-negative.json", "fifo-corrected.json"},
         "independent review: wrong receipt inventory")
 for name, entry in receipts.items():
+    require(isinstance(entry, dict) and set(entry) == {"bytes", "sha256"},
+            "independent review receipt scope: unexpected or missing field")
     path = ROOT / "independent" / name
     require(exact_int(entry["bytes"], path.stat().st_size) and
             entry["sha256"] == digest(path),
