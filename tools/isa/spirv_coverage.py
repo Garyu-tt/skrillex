@@ -5,14 +5,17 @@
 from __future__ import annotations
 
 import argparse
+import os
+import stat
+from bisect import insort
 from collections import Counter
 from pathlib import Path
 import sys
 
 try:
-    from .spirv_model import SpirvFormatError, load_json
+    from .spirv_model import SpirvFormatError, _diagnostic_label, load_json, require_source_lock
 except ImportError:  # Direct execution: python tools/isa/spirv_coverage.py
-    from spirv_model import SpirvFormatError, load_json  # type: ignore[no-redef]
+    from spirv_model import SpirvFormatError, _diagnostic_label, load_json, require_source_lock  # type: ignore[no-redef]
 
 
 STAGES = ("decode", "validation", "semantics", "translation", "verification")
@@ -44,20 +47,74 @@ def _evidence(value: object, where: str, repo_root: Path) -> list[str]:
             raise SpirvFormatError(
                 f"{where}: evidence must start with test:, code:, command:, hardware:, or external:"
             )
+        if not detail.strip():
+            raise SpirvFormatError(f"{where}: evidence detail must not be empty")
         if kind in {"test", "code"}:
             relative = detail.split("::", 1)[0]
             if not relative or Path(relative).is_absolute():
-                raise SpirvFormatError(f"{where}: evidence path does not exist: {relative}")
-            candidate = (repo_root / relative).resolve()
+                raise SpirvFormatError(f"{where}: evidence path does not exist: {_diagnostic_label(relative)}")
+            try:
+                candidate = (repo_root / relative).resolve()
+            except (OSError, ValueError, RuntimeError) as error:
+                raise SpirvFormatError(
+                    f"{where}: evidence path cannot be resolved: {_diagnostic_label(relative)}"
+                ) from error
             try:
                 candidate.relative_to(repo_root)
             except ValueError as error:
                 raise SpirvFormatError(
-                    f"{where}: evidence path escapes the repository: {relative}"
+                    f"{where}: evidence path escapes the repository: {_diagnostic_label(relative)}"
                 ) from error
-            if not candidate.is_file():
-                raise SpirvFormatError(f"{where}: evidence path does not exist: {relative}")
+            try:
+                is_file = candidate.is_file()
+            except (OSError, ValueError, RuntimeError) as error:
+                raise SpirvFormatError(
+                    f"{where}: evidence path cannot be resolved: {_diagnostic_label(relative)}"
+                ) from error
+            if not is_file:
+                raise SpirvFormatError(f"{where}: evidence path does not exist: {_diagnostic_label(relative)}")
     return result
+
+
+def _reject_unknown_instruction_ids(claims: dict[str, object], instructions: dict[str, dict[str, object]]) -> None:
+    # Keep only the eight smallest labels; count all unknown IDs without copying the input.
+    unknown: list[str] = []
+    count = 0
+    for instruction_id in claims:
+        if not isinstance(instruction_id, str):
+            raise SpirvFormatError("support.forms must contain only string instruction IDs")
+        if instruction_id in instructions:
+            continue
+        count += 1
+        if len(unknown) < 8 or instruction_id < unknown[-1]:
+            insort(unknown, instruction_id)
+            if len(unknown) > 8:
+                unknown.pop()
+    if count:
+        labels = [_diagnostic_label(instruction_id) for instruction_id in unknown]
+        if count > 8:
+            labels.append(f"... ({count - 8} more IDs)")
+        raise SpirvFormatError(f"support overlay references unknown instruction IDs: {', '.join(labels)}")
+
+
+def _reject_unexpected_fields(value: dict[str, object], allowed: set[str], where: str, prefix: str) -> None:
+    if any(not isinstance(key, str) for key in value):
+        raise SpirvFormatError(f"{where} must contain only string keys")
+    unexpected: list[str] = []
+    count = 0
+    for key in value:
+        if key in allowed:
+            continue
+        count += 1
+        if len(unexpected) < 8 or key < unexpected[-1]:
+            insort(unexpected, key)
+            if len(unexpected) > 8:
+                unexpected.pop()
+    if count:
+        labels = [_diagnostic_label(key) if key else repr(key) for key in unexpected]
+        if count > 8:
+            labels.append(f"... ({count - 8} more fields)")
+        raise SpirvFormatError(prefix + ", ".join(labels))
 
 
 def validate_support(
@@ -65,24 +122,20 @@ def validate_support(
     support: dict[str, object],
     repo_root: Path,
 ) -> dict[str, Counter[str]]:
-    if catalog.get("schema_version") != 1 or catalog.get("architecture") != "spirv":
+    if type(catalog.get("schema_version")) is not int or catalog.get("schema_version") != 1 or catalog.get("architecture") != "spirv":
         raise SpirvFormatError("catalog must use SPIR-V schema version 1")
     if catalog.get("catalog_state") != "catalogued":
         raise SpirvFormatError("SPIR-V catalog must remain in the catalogued state")
-    if support.get("schema_version") != 1 or support.get("architecture") != "spirv":
+    if type(support.get("schema_version")) is not int or support.get("schema_version") != 1 or support.get("architecture") != "spirv":
         raise SpirvFormatError("support overlay must use SPIR-V schema version 1")
     allowed_top = {"schema_version", "architecture", "catalog_source", "forms", "notes"}
-    unexpected_top = sorted(set(support) - allowed_top)
-    if unexpected_top:
-        raise SpirvFormatError(
-            f"support overlay has unexpected fields: {', '.join(unexpected_top)}"
-        )
+    _reject_unexpected_fields(support, allowed_top, "support overlay", "support overlay has unexpected fields: ")
     notes = support.get("notes", [])
     if not isinstance(notes, list) or not all(
         isinstance(note, str) and note.strip() for note in notes
     ):
         raise SpirvFormatError("support.notes must be a list of non-empty strings")
-    catalog_source = _object(catalog.get("source"), "catalog.source")
+    catalog_source = require_source_lock(catalog.get("source"), Path("catalog.source"))
     support_source = _object(support.get("catalog_source"), "support.catalog_source")
     if set(support_source) != {"name", "revision", "grammar_sha256"}:
         raise SpirvFormatError(
@@ -99,38 +152,44 @@ def validate_support(
     for index, value in enumerate(raw_instructions):
         instruction = _object(value, f"catalog.instructions[{index}]")
         instruction_id = instruction.get("id")
-        if not isinstance(instruction_id, str) or instruction_id in instructions:
-            raise SpirvFormatError(f"invalid or duplicate instruction ID {instruction_id!r}")
+        if not isinstance(instruction_id, str):
+            raise SpirvFormatError(f"invalid instruction ID: expected string, got {type(instruction_id).__name__}")
+        if instruction_id in instructions:
+            raise SpirvFormatError(f"duplicate instruction ID {instruction_id!r}")
+        opcode = instruction.get("opcode")
+        if type(opcode) is not int or not 0 <= opcode <= 0xFFFF:
+            raise SpirvFormatError(f"catalog.instructions[{index}].opcode must be a 16-bit unsigned integer")
+        if instruction_id != f"spirv:opcode:{opcode}":
+            raise SpirvFormatError(f"catalog.instructions[{index}].id does not match opcode")
         if instruction.get("state") != "catalogued":
             raise SpirvFormatError(f"{instruction_id}: imported instruction must be catalogued")
         instructions[instruction_id] = instruction
 
     claims = _object(support.get("forms"), "support.forms")
-    unknown = sorted(set(claims) - set(instructions))
-    if unknown:
-        raise SpirvFormatError(f"support overlay references unknown instruction IDs: {', '.join(unknown)}")
+    _reject_unknown_instruction_ids(claims, instructions)
     counts = {stage: Counter({"missing": len(instructions)}) for stage in STAGES}
     for instruction_id, raw_claim in sorted(claims.items()):
         claim = _object(raw_claim, f"support.forms.{instruction_id}")
-        unexpected = sorted(set(claim) - set(STAGES) - {"comment"})
-        if unexpected:
-            raise SpirvFormatError(
-                f"{instruction_id}: unexpected support fields: {', '.join(unexpected)}"
-            )
+        _reject_unexpected_fields(claim, set(STAGES) | {"comment"}, instruction_id,
+                                  f"{instruction_id}: unexpected support fields: ")
         absent = [stage for stage in STAGES if stage not in claim]
         if absent:
             raise SpirvFormatError(f"{instruction_id}: missing stages: {', '.join(absent)}")
         states: dict[str, str] = {}
         for stage in STAGES:
             stage_claim = _object(claim[stage], f"{instruction_id}.{stage}")
-            extra = sorted(set(stage_claim) - {"state", "evidence", "rationale"})
-            if extra:
-                raise SpirvFormatError(
-                    f"{instruction_id}.{stage}: unexpected fields: {', '.join(extra)}"
-                )
+            _reject_unexpected_fields(stage_claim, {"state", "evidence", "rationale"},
+                                      f"{instruction_id}.{stage}", f"{instruction_id}.{stage}: unexpected fields: ")
             state = stage_claim.get("state")
-            if state not in STATES:
-                raise SpirvFormatError(f"{instruction_id}.{stage}: invalid state {state!r}")
+            if not isinstance(state, str) or state not in STATES:
+                if isinstance(state, str):
+                    label = repr(state[:64])
+                    if len(state) > 64:
+                        label += f"... ({len(state)} characters)"
+                else:
+                    # Do not stringify arbitrary JSON containers or numeric values.
+                    label = f"<{type(state).__name__}>"
+                raise SpirvFormatError(f"{instruction_id}.{stage}: invalid state {label}")
             evidence = _evidence(
                 stage_claim.get("evidence"), f"{instruction_id}.{stage}", repo_root
             )
@@ -178,6 +237,12 @@ def validate_support(
     return counts
 
 
+def _summary_count(value: object, where: str) -> int:
+    if type(value) is not int or value < 0:
+        raise SpirvFormatError(f"{where} counts must be non-negative integers")
+    return value
+
+
 def render_summary(
     catalog: dict[str, object],
     support: dict[str, object],
@@ -189,9 +254,11 @@ def render_summary(
     classes = _object(statistics["instruction_classes"], "statistics.instruction_classes")
     versions = _object(statistics["instruction_versions"], "statistics.instruction_versions")
     top_classes = sorted(
-        ((str(name), int(count)) for name, count in classes.items()),
+        ((str(name), _summary_count(count, "statistics.instruction_classes")) for name, count in classes.items()),
         key=lambda item: (-item[1], item[0]),
     )
+    version_counts = [(version, _summary_count(count, "statistics.instruction_versions"))
+                      for version, count in versions.items()]
     lines = [
         "# Generated SPIR-V core grammar inventory and coverage",
         "",
@@ -252,7 +319,7 @@ def render_summary(
             "|---|---:|",
         ]
     )
-    for version, count in sorted(versions.items(), key=lambda item: str(item[0])):
+    for version, count in sorted(version_counts, key=lambda item: str(item[0])):
         lines.append(f"| {version} | {count} |")
     lines.extend(
         [
@@ -290,11 +357,42 @@ def make_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--catalog", required=True, type=Path)
     parser.add_argument("--support", required=True, type=Path)
-    parser.add_argument("--repo-root", type=Path, default=Path.cwd())
+    parser.add_argument("--repo-root", type=Path)
     destination = parser.add_mutually_exclusive_group(required=True)
     destination.add_argument("--output", type=Path)
     destination.add_argument("--check", type=Path)
     return parser
+
+
+def reject_output_alias(target: Path, inputs: tuple[Path, ...]) -> None:
+    try:
+        resolved_target = target.resolve()
+    except (OSError, ValueError, RuntimeError) as error:
+        raise SpirvFormatError("SPIR-V coverage output path cannot be resolved") from error
+    for source in inputs:
+        try:
+            resolved_source = source.resolve()
+        except (OSError, ValueError, RuntimeError) as error:
+            raise SpirvFormatError("SPIR-V coverage input path cannot be resolved") from error
+        try:
+            aliases = resolved_target == resolved_source or (target.exists() and target.samefile(source))
+        except (OSError, ValueError, RuntimeError) as error:
+            raise SpirvFormatError("SPIR-V coverage output/input identity cannot be checked") from error
+        if aliases:
+            raise SpirvFormatError(f"SPIR-V coverage output aliases input: {source}")
+
+
+def summary_matches(target: Path, rendered: bytes) -> bool:
+    # Bound comparison by the generated summary, not the existing file's size.
+    # Nonblocking open also avoids hanging on a FIFO substituted after is_file().
+    def opener(path, flags):
+        return os.open(path, flags | getattr(os, "O_NONBLOCK", 0))
+
+    with open(target, "rb", opener=opener) as stream:
+        current = os.fstat(stream.fileno())
+        if not stat.S_ISREG(current.st_mode) or current.st_size != len(rendered):
+            return False
+        return stream.read(len(rendered) + 1) == rendered
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -302,17 +400,25 @@ def main(argv: list[str] | None = None) -> int:
     try:
         catalog = _object(load_json(args.catalog), "catalog")
         support = _object(load_json(args.support), "support")
-        counts = validate_support(catalog, support, args.repo_root.resolve())
+        try:
+            repo_root = (args.repo_root if args.repo_root is not None else Path.cwd()).resolve()
+        except (OSError, ValueError, RuntimeError) as error:
+            raise SpirvFormatError("SPIR-V coverage repository root cannot be resolved") from error
+        counts = validate_support(catalog, support, repo_root)
         rendered = render_summary(catalog, support, counts).encode("utf-8")
         target = args.check or args.output
         assert target is not None
         if args.check:
-            if not target.is_file() or target.read_bytes() != rendered:
+            if not target.is_file() or not summary_matches(target, rendered):
                 raise SpirvFormatError(f"SPIR-V coverage summary is stale: regenerate {target}")
         else:
+            # Refuse special files and dangling links before alias resolution or writes.
+            if (target.exists() or target.is_symlink()) and not target.is_file():
+                raise SpirvFormatError("SPIR-V coverage output must be a regular file")
+            reject_output_alias(target, (args.catalog, args.support))
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(rendered)
-    except (SpirvFormatError, KeyError, TypeError, ValueError) as error:
+    except (SpirvFormatError, KeyError, TypeError, ValueError, OSError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 2
     print(f"Validated {len(support['forms'])} evidence-backed SPIR-V claims.")
