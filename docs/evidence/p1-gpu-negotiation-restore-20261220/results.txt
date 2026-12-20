@@ -1,0 +1,29 @@
+nice=18
+cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+03835082f25dcad8102752d1c7fd1659bbe3fafc52b9955c675104c51f53676f  run.sh
+290c880c5b7a34407753eb15c1de677110ca0d5fa880fd1fb84d11a15a6de416  negotiation.c
+5b08ad442c4d34f37ea1fd3ffbc59d60af0c4538ff91b4a9aa98f22f7bc84139  sources.sha256
+mode=regular
+stages=8 accesses=27 status=11 selectors=1,1 features=0000000100000001 resets=1 queue_bindings=0 cut_commands=0 cut_IRQ9=0
+state_refusals=58 image_refusals=12 occupied_destination_refusals=8 history_refusals=12
+polls=5 replies=4 controlq=3 cursorq=1 IRQ9=010101010 accepts=4 submits=0 RAM=131072 sha256=15b98b61c6aeb9b41c6f25f77dd69deca66d1c6ee91337f8595fb605c134cf46 PASS
+mode=submits
+stages=8 accesses=27 status=11 selectors=1,1 features=0000000100000001 resets=1 queue_bindings=0 cut_commands=0 cut_IRQ9=0
+state_refusals=63 image_refusals=12 occupied_destination_refusals=8 history_refusals=12
+polls=5 replies=4 controlq=3 cursorq=1 IRQ9=010101010 accepts=4 submits=0 RAM=131072 sha256=15b98b61c6aeb9b41c6f25f77dd69deca66d1c6ee91337f8595fb605c134cf46 PASS
+mode=backing
+stages=8 accesses=27 status=11 selectors=1,1 features=0000000100000001 resets=1 queue_bindings=0 cut_commands=0 cut_IRQ9=0
+state_refusals=69 image_refusals=12 occupied_destination_refusals=8 history_refusals=12
+polls=5 replies=4 controlq=3 cursorq=1 IRQ9=010101010 accepts=4 submits=0 RAM=131072 sha256=15b98b61c6aeb9b41c6f25f77dd69deca66d1c6ee91337f8595fb605c134cf46 PASS
+mode=quota
+stages=8 accesses=27 status=11 selectors=1,1 features=0000000100000001 resets=1 queue_bindings=0 cut_commands=0 cut_IRQ9=0
+state_refusals=69 image_refusals=12 occupied_destination_refusals=8 history_refusals=12
+polls=5 replies=4 controlq=3 cursorq=1 IRQ9=010101010 accepts=4 submits=0 RAM=131072 sha256=15b98b61c6aeb9b41c6f25f77dd69deca66d1c6ee91337f8595fb605c134cf46 PASS
+mode=sanitized
+stages=8 accesses=27 status=11 selectors=1,1 features=0000000100000001 resets=1 queue_bindings=0 cut_commands=0 cut_IRQ9=0
+state_refusals=69 image_refusals=12 occupied_destination_refusals=8 history_refusals=12
+polls=5 replies=4 controlq=3 cursorq=1 IRQ9=010101010 accepts=4 submits=0 RAM=131072 sha256=15b98b61c6aeb9b41c6f25f77dd69deca66d1c6ee91337f8595fb605c134cf46 PASS
+mode=arm
+stages=8 accesses=27 status=11 selectors=1,1 features=0000000100000001 resets=1 queue_bindings=0 cut_commands=0 cut_IRQ9=0
+state_refusals=69 image_refusals=12 occupied_destination_refusals=8 history_refusals=12
+polls=5 replies=4 controlq=3 cursorq=1 IRQ9=010101010 accepts=4 submits=0 RAM=131072 sha256=15b98b61c6aeb9b41c6f25f77dd69deca66d1c6ee91337f8595fb605c134cf46 PASS
