@@ -363,7 +363,75 @@ static void check_short_backend_read(void) {
     }
 }
 
+/* A write-through request must flush only after the complete data write.
+ * Failed/short writes must not flush; a failed flush must report IOERR. */
+typedef struct WriteIo {
+    uint8_t *image;
+    size_t response;
+    int flush_ok;
+    unsigned writes, flushes, reads;
+} WriteIo;
+
+static size_t write_test_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
+    WriteIo *io = context;
+    (void)offset;
+    (void)bytes;
+    (void)size;
+    ++io->reads;
+    return 0;
+}
+
+static size_t write_test_write(void *context, uint64_t offset, const uint8_t *bytes, size_t size) {
+    WriteIo *io = context;
+    assert(++io->writes == 1 && io->flushes == 0);
+    assert(offset == SECTOR && size == SECTOR && io->response <= size);
+    memcpy(io->image + offset, bytes, io->response);
+    return io->response;
+}
+
+static int write_test_flush(void *context) {
+    WriteIo *io = context;
+    assert(io->writes == 1 && ++io->flushes == 1);
+    return io->flush_ok;
+}
+
+static void check_write_through_completion(void) {
+    const struct { size_t response; int flush_ok; unsigned flushes; uint8_t status; } cases[] = {
+        {0, 1, 0, 1}, {17, 1, 0, 1}, {SECTOR, 0, 1, 1}, {SECTOR, 1, 1, 0}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        Fixture f;
+        setup(&f);
+        WriteIo io = {.image = f.image, .response = cases[i].response,
+                      .flush_ok = cases[i].flush_ok};
+        SkrVirtioBlockIo backend = {.context = &io, .read = write_test_read,
+                                    .write = write_test_write, .flush = write_test_flush};
+        assert(skr_virtio_block_init_io(&f.block, backend, sizeof f.image));
+        assert(skr_virtio_block_features(&f.block) == SKR_VIRTIO_BLOCK_F_FLUSH);
+        header(&f, 1, 1);
+        descriptor(&f, 2, WRITE_SOURCE, sizeof f.write_source, NEXT, 3);
+        descriptor(&f, 3, DATA_B + 19, 1, WRITE, 0);
+        uint8_t expected[sizeof f.image], data[sizeof f.data_b], used[sizeof f.used];
+        memcpy(expected, f.image, sizeof expected);
+        memcpy(data, f.data_b, sizeof data);
+        memcpy(used, f.used, sizeof used);
+        memcpy(expected + SECTOR, f.write_source, cases[i].response);
+        data[19] = cases[i].status;
+        put(used + 2, 2, 1);
+        put(used + 4, 4, 0);
+        put(used + 8, 4, 1);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(io.writes == 1 && io.flushes == cases[i].flushes && io.reads == 0);
+        assert(f.queue.completed == 1 && !memcmp(used, f.used, sizeof used));
+        assert(!memcmp(expected, f.image, sizeof expected));
+        assert(!memcmp(data, f.data_b, sizeof data));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(io.writes == 1 && io.flushes == cases[i].flushes && io.reads == 0);
+    }
+}
+
 int main(void) {
+    check_write_through_completion();
     check_short_backend_read();
     check_multisector_capacity_boundary();
     check_alias_repair_at_wrap();
