@@ -68,6 +68,86 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_cli_requires_regular_archive_input(self):
+        import os
+        import subprocess
+        import tempfile
+
+        cli = Path(__file__).resolve().parents[1] / "tools" / "verify_preos_archive.py"
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "archive.zip"
+            fifo = root / "fifo"
+            if hasattr(os, "mkfifo"):
+                os.mkfifo(fifo)
+                link = root / "fifo-link"
+                link.symlink_to(fifo)
+                invalid = (root, fifo, link)
+            else:
+                invalid = (root,)
+            for closed in (False, True):
+                archive, digest = fixture(closed=closed)
+                path.write_bytes(archive)
+                args = ["--sha256", sha256(archive), "--source-head", HEAD,
+                        "--built-commit", BUILT] + (["--closed"] if closed else [])
+
+                def invoke(target):
+                    return subprocess.run([sys.executable, str(cli), str(target), *args],
+                                          capture_output=True, text=True, timeout=10)
+
+                result = invoke(path)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn(digest, result.stdout)
+                for target in invalid:
+                    with self.subTest(closed=closed, target=target.name):
+                        result = invoke(target)
+                        self.assertEqual(result.returncode, 2, result.stderr)
+                        self.assertEqual(result.stdout, "")
+                        self.assertIn("expected a regular diagnostic archive file", result.stderr)
+                        self.assertEqual(path.read_bytes(), archive)
+                if hasattr(os, "mkfifo"):
+                    alias = root / "regular-link"
+                    alias.symlink_to(path)
+                    result = invoke(alias)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(digest, result.stdout)
+                    alias.unlink()
+                result = invoke(path)
+                self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_archive_opener_checks_substituted_descriptor_and_closes_it(self):
+        import os
+        import tempfile
+        from unittest.mock import patch
+        from tools.verify_preos_archive import _open_regular_archive
+
+        if not hasattr(os, "mkfifo"):
+            self.skipTest("requires POSIX FIFO support")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            path = root / "regular"
+            path.write_bytes(b"archive")
+            fifo = root / "fifo"
+            os.mkfifo(fifo)
+            real_open = os.open
+            opened = []
+
+            def substitute(name, flags):
+                self.assertTrue(flags & os.O_NONBLOCK)
+                fd = real_open(fifo, flags)
+                opened.append(fd)
+                return fd
+
+            with patch("os.open", side_effect=substitute):
+                with self.assertRaisesRegex(ValueError, "expected a regular diagnostic archive file"):
+                    with open(path, "rb", opener=_open_regular_archive):
+                        self.fail("substituted FIFO was accepted")
+            self.assertEqual(len(opened), 1)
+            with self.assertRaises(OSError):
+                os.fstat(opened[0])
+            with open(path, "rb", opener=_open_regular_archive) as source:
+                self.assertEqual(source.read(), b"archive")
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):
