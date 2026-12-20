@@ -1714,7 +1714,74 @@ static void check_adjacent_mapping_scatter_gather(void) {
     }
 }
 
+
+/* Zero-length descriptors must not access even an invalid nominal address. */
+static SkrVirtioSplitDisposition zero_nominal_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    HandlerState *state = context;
+    ++state->calls;
+    assert(count == 1 && !segments[0].length);
+    assert(!segments[0].readable && !segments[0].writable);
+    assert(segments[0].device_writable == (int)state->reported);
+    *used_length = 0;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_zero_nominal_address_matrix(void) {
+    const uint64_t addresses[] = {
+        DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, DEVICE_ADDRESS,
+        UINT64_MAX, SPLIT_ADDRESS, INPUT_ADDRESS
+    };
+    const uint16_t starts[] = {0, UINT16_MAX};
+    for (size_t a = 0; a < sizeof addresses / sizeof addresses[0]; ++a) {
+        for (size_t w = 0; w < sizeof starts / sizeof starts[0]; ++w) {
+            for (unsigned suppress = 0; suppress < 2; ++suppress) {
+                for (unsigned writable = 0; writable < 2; ++writable) {
+                    Fixture f;
+                    setup(&f);
+                    uint16_t initial = starts[w];
+                    unsigned slot = initial % SIZE, head = (slot + 1) % SIZE;
+                    f.queue.completed = initial;
+                    put(f.used + 2, 2, initial);
+                    put(f.available + 2, 2, initial);
+                    put(f.available, 2, suppress);
+                    descriptor(&f, head, addresses[a], 0, writable ? WRITE : 0, 0);
+                    offer(&f, head);
+                    uint8_t expected[sizeof f.used], desc[sizeof f.descriptors];
+                    uint8_t avail[sizeof f.available], in[sizeof f.input], out[sizeof f.output];
+                    memcpy(expected, f.used, sizeof expected);
+                    memcpy(desc, f.descriptors, sizeof desc);
+                    memcpy(avail, f.available, sizeof avail);
+                    memcpy(in, f.input, sizeof in);
+                    memcpy(out, f.output, sizeof out);
+                    HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, writable};
+                    int irq = 1;
+                    assert(skr_virtio_split_service(&f.queue, zero_nominal_request, &state, &irq)
+                           == SKR_VIRTIO_SPLIT_OK);
+                    assert(state.calls == 1 && irq == !suppress && !f.mmio_calls);
+                    assert(f.queue.completed == (uint16_t)(initial + 1));
+                    put(expected + 2, 2, (uint16_t)(initial + 1));
+                    put(expected + 4 + slot * 8, 4, head);
+                    put(expected + 8 + slot * 8, 4, 0);
+                    assert(!memcmp(expected, f.used, sizeof expected));
+                    assert(!memcmp(desc, f.descriptors, sizeof desc));
+                    assert(!memcmp(avail, f.available, sizeof avail));
+                    assert(!memcmp(in, f.input, sizeof in));
+                    assert(!memcmp(out, f.output, sizeof out));
+                    irq = 1;
+                    assert(skr_virtio_split_service(&f.queue, zero_nominal_request, &state, &irq)
+                           == SKR_VIRTIO_SPLIT_EMPTY);
+                    assert(state.calls == 1 && !irq && !f.mmio_calls);
+                    assert(!memcmp(expected, f.used, sizeof expected));
+                }
+            }
+        }
+    }
+}
+
 int main(void) {
+    check_zero_nominal_address_matrix();
     check_adjacent_mapping_scatter_gather();
     check_contiguous_payload_region_fence();
     check_payload_adjacent_to_ring_metadata(0, 0);
