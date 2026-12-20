@@ -1,0 +1,28 @@
+[
+  {
+    "ram_mib": 1280,
+    "e820_usable": 1341784064,
+    "initrd_page_start": "0x4df01000",
+    "initrd_page_end": "0x503fffff",
+    "samples": 16,
+    "retired": 64000000,
+    "calls": 7814,
+    "rip": "ffffffff814a460f",
+    "guest_memory": [],
+    "stdout_sha256": "d1ddc7e2698c332b05845a893234966787ae35351cf9335ea4527c0229b1b640",
+    "stderr_sha256": "3b0932afbeb5a07f0e6e6ac2d52cb160003a03871e8b6fa0af6d4e65fbcdaac3"
+  },
+  {
+    "ram_mib": 1536,
+    "e820_usable": 1610219520,
+    "initrd_page_start": "0x5df01000",
+    "initrd_page_end": "0x603fffff",
+    "samples": 16,
+    "retired": 64000000,
+    "calls": 7814,
+    "rip": "ffffffff810ba675",
+    "guest_memory": [],
+    "stdout_sha256": "579190f60ca2ad8eaa5d184c2e5004b67885d870890aec804148a0eb53c42b28",
+    "stderr_sha256": "a9889a14569bc936824ee8b3a2ed3c01b7e6bc8f3217e451929d9855fdd4587d"
+  }
+]

@@ -1,0 +1,32 @@
+[
+  {
+    "ram_mib": 1280,
+    "e820_usable": 1341784064,
+    "initrd_page_start": "0x4df01000",
+    "initrd_page_end": "0x503fffff",
+    "samples": 64,
+    "retired": 256000000,
+    "calls": 31252,
+    "rip": "ffffffff8188fcfd",
+    "guest_memory": [
+      "Memory: 1189520K/1310332K available (22528K kernel code, 4444K rwdata, 14472K rodata, 4948K init, 4756K bss, 120556K reserved, 0K cma-reserved)"
+    ],
+    "stdout_sha256": "3d034359a9ad34e0ee3951f4ea1d55d51e7816abd9588096032b5973e83bb62e",
+    "stderr_sha256": "8414e4aaadd15c5c9821fc853313e4e59ad7337a8fb1615fef37a92cff090b64"
+  },
+  {
+    "ram_mib": 1536,
+    "e820_usable": 1610219520,
+    "initrd_page_start": "0x5df01000",
+    "initrd_page_end": "0x603fffff",
+    "samples": 64,
+    "retired": 256000000,
+    "calls": 31252,
+    "rip": "ffffffff81890fb2",
+    "guest_memory": [
+      "Memory: 1447044K/1572476K available (22528K kernel code, 4444K rwdata, 14472K rodata, 4948K init, 4756K bss, 125176K reserved, 0K cma-reserved)"
+    ],
+    "stdout_sha256": "76525550f4703a6d587be82d11bef82fba56d665897e4ceba8247fb0f85982a6",
+    "stderr_sha256": "a45e4015fc1704a90a5f4fc0156ac8bd8847f3acb1b77015182dcdb8e2ff63a7"
+  }
+]
