@@ -1062,7 +1062,43 @@ static void check_late_device_alias(void) {
     }
 }
 
+/* Adjacent spans must be accepted; a one-byte overlap must fail before writes. */
+static void check_writable_adjacency(void) {
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        for (unsigned cut = 1; cut <= SECTOR; ++cut) {
+            for (unsigned overlap = 0; overlap < 2; ++overlap) {
+                Fixture f;
+                setup(&f);
+                uint8_t hdr[16] = {0};
+                uint8_t data[SECTOR + 3];
+                memset(data, 0x7d, sizeof data);
+                SkrVirtioSplitSegment segs[] = {
+                    {.readable = hdr, .length = sizeof hdr},
+                    {.writable = data + 1, .length = cut, .device_writable = 1},
+                    {.writable = data + 1 + cut - overlap,
+                     .length = SECTOR + 1 - cut, .device_writable = 1}
+                };
+                uint32_t used = UINT32_C(0x12345678);
+                SkrVirtioSplitDisposition result =
+                    (mode ? skr_virtio_block_request_writeback : skr_virtio_block_request)(
+                        &f.block, segs, 3, &used);
+                if (overlap) {
+                    assert(result == SKR_VIRTIO_SPLIT_DEVICE_FAILED);
+                    assert(used == UINT32_C(0x12345678));
+                    for (size_t i = 0; i < sizeof data; ++i) assert(data[i] == 0x7d);
+                } else {
+                    assert(result == SKR_VIRTIO_SPLIT_COMPLETE);
+                    assert(used == SECTOR + 1 && data[SECTOR + 1] == 0);
+                    assert(!memcmp(data + 1, f.image, SECTOR));
+                    assert(data[0] == 0x7d && data[SECTOR + 2] == 0x7d);
+                }
+            }
+        }
+    }
+}
+
 int main(void) {
+    check_writable_adjacency();
     check_device_state_alias();
     check_late_device_alias();
     check_high_short_write();
