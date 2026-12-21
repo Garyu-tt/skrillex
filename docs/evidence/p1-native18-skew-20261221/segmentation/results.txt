@@ -1,0 +1,12 @@
+sources_sha256=37fec0e75da7ce4250d26a03688fdb2f3ad67baa6e49d88857bbf8351bd7a9d5
+memory-loop input=4000,4000,400c candidate=4000/before-memory/1,4001/memory/1,4007/jcc/2,4000/before-memory/1,4001/memory/1,4007/jcc/2,400c/jmp/1
+readable-pages input=4ffe,5000 candidate=4ffe/jcc/4
+budget-two input=4ffe,5000 candidate=4ffe/limit/2,5000/jcc/2
+initial-shadow input=4ffe,5000 candidate=4ffe/limit/1,4fff/jcc/3
+system input=6000 candidate=6000/prefix/1,6001/sys-lfence/1,6004/prefix/1,6005/sys-ret/1
+limit input=7000 candidate=7000/limit/64,7040/jmp/3
+crossing-imul input=8ffd candidate=8ffd/memory/1
+rep-entry input=a000 candidate=a000/sys-rep/1
+order-AABA input=b000,b000,b003,b000 candidate=b000/jcc/2,b000/jcc/2,b003/jmp/3,b000/limit/1,b001/jcc/1
+order-ABAA input=b000,b003,b000,b000 candidate=b000/jcc/2,b003/limit/2,b005/jmp/1,b000/jcc/2,b000/limit/1,b001/jcc/1
+cases=10 refused=8 synthetic_only=1 guest_execution=0 PASS
