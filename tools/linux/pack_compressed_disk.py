@@ -326,6 +326,7 @@ def pack(source, output, *, level=6, expected=None):
                     raise ValueError(f"{label} changed during directory sync")
             if identity(os.fstat(fd)) != identity(before):
                 raise ValueError("original changed during directory sync")
+            verify_output_parent()
         finally:
             os.close(directory_fd)
         return receipt

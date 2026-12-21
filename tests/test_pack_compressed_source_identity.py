@@ -636,6 +636,42 @@ class SourceIdentityTests(unittest.TestCase):
             self.assertTrue(record.is_file())
             self.assertFalse(list(base.glob(".pack-receipt-*")))
 
+    def test_directory_replacement_after_final_file_checks_is_not_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "disk.img"
+            source.write_bytes(b"A" * 512)
+            parent = base / "out"
+            parent.mkdir()
+            output = parent / "packed"
+            actual_fstat, actual_fsync = os.fstat, os.fsync
+            source_info = source.stat()
+            synced = False
+            moved = []
+
+            def sync(fd):
+                nonlocal synced
+                actual_fsync(fd)
+                if stat.S_ISDIR(actual_fstat(fd).st_mode):
+                    synced = True
+
+            def swap(fd):
+                info = actual_fstat(fd)
+                if synced and (info.st_dev, info.st_ino) == (source_info.st_dev, source_info.st_ino) and not moved:
+                    parent.rename(base / "preserved")
+                    parent.mkdir()
+                    moved.append(True)
+                return info
+
+            with mock.patch.object(TOOL.os, "fsync", side_effect=sync), \
+                    mock.patch.object(TOOL.os, "fstat", side_effect=swap):
+                with self.assertRaisesRegex(ValueError, "directory changed"):
+                    TOOL.pack(source, output)
+            self.assertEqual(moved, [True])
+            self.assertFalse(output.exists())
+            self.assertTrue((base / "preserved" / "packed.json").is_file())
+            self.assertEqual(source.read_bytes(), b"A" * 512)
+
     def test_unchanged_source_completes(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
