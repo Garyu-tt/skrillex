@@ -1,132 +1,254 @@
-# Skrillex
+[**English**](README.md) · [Русский](README.ru.md) · [Українська](README.uk.md)
 
-Independent experimental deterministic threshold-graph x86 runtime for Nintendo Switch. No Wine, Latitude, Box64 or installed-title launcher. The game is not distributed with this repository.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/skrillex-banner-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/skrillex-banner-light.svg">
+  <img alt="Skrillex — x86-64 to ARM64 binary translation" src="docs/assets/brand/skrillex-banner-light.svg" width="100%">
+</picture>
 
-Skrillex source is available under GNU GPL version 3 or, at your option, any later version. See [LICENSE](LICENSE) and [third-party notices](third_party/README.md).
+[![Stage: experimental](https://img.shields.io/badge/stage-experimental-66519A?style=flat-square)](docs/public/STATUS.md)
+[![Target: x86-64 → ARM64](https://img.shields.io/badge/x86--64-%E2%86%92_ARM64-236B60?style=flat-square)](docs/x64.md)
+[![License: see notices](https://img.shields.io/badge/license-see_notices-485E76?style=flat-square)](docs/public/THIRD_PARTY_NOTICES.md)
 
-## Universal translation foundation
+**A small, inspectable translation core for running machine code across architectures.**
 
-Skrillex can translate a subset of IA-32 PE32 blocks into AArch64 instructions.
-The translated path covers 32-bit register, immediate and selected memory
-moves, LEA, integer ALU, compare/test and flag updates, and short/near
-conditional and direct branches. PE32 tests run generated code under
-Linux/QEMU alongside the interpreter. They exercise image, stack, heap and
-TEB access, self-modifying code, precise memory faults and the bound
-`ExitProcess` import.
+I started Skrillex to explore how directly an existing program—and eventually an
+entire operating system—can run on a different CPU. My aim is a thin translator
+with explicit machine semantics and reusable native backends. Every additional
+layer should justify its cost. — **Mirbi (Garyu-tt)**
 
-The [freestanding AMD64 runner](docs/x64.md) accepts bounded PE32+ and static
-ELF64 images. It supports 32-bit and 64-bit register operations and direct
-control flow with full-width guest addresses, LEA, and dword and qword MOV
-and memory-destination ADD through checked RAM. Both PE32+ and ELF64 map
-independent R, RX and RW ranges.
-`make x64-fixtures`
-builds the synthetic images. Use `--x64` for reference execution or
-`--translate-x64` for native AArch64 execution.
+[Status & evidence](docs/public/STATUS.md) · [Build & run](#build-and-run) ·
+[Architecture](#architecture) · [Roadmap](docs/public/ROADMAP.md) ·
+[Documentation](docs/README.md) · [Exoboot](https://github.com/Garyu-tt/exoboot)
 
-The [Skrillex Machine architecture](docs/machine.md) describes the Application,
-System and Installation profiles. Its physical address map supports RAM and
-MMIO. The system tests run a synthetic AMD64 guest that configures
-VirtIO-MMIO, fills a split queue and reads a disk sector through nonidentity
-AMD64 page tables. The paged runner updates accessed and dirty bits. The
-system test routes the device request to a local xAPIC, enters the guest
-handler through its IDT, and returns with IRETQ after the guest's EOI.
-Another guest loads its own IDTR with LIDT and handles a page fault by
-updating its page table and retrying the faulting instruction after IRETQ.
-The system profile also switches guest CR3 between distinct instruction
-and data mappings and preserves the active root across budget stops.
-The guest can load and read back GDTR, change its ring-0 CS and SS, and
-enter an interrupt handler through a different CS. The guest can load the
-data selectors and use GDT-backed FS and GS bases. IRETQ checks and restores
-the saved selectors.
-The guest can load its task register and use a TSS interrupt-stack table.
-An IST gate switches the stack at CPL0, and IRETQ restores the prior stack.
-With a guest GDT and TSS, CPL0 can return to user code via IRETQ. User
-fetches and operands respect U/S permissions, and IRQ or #PF can enter
-the kernel on the stack selected by RSP0 or IST.
-AMD64 guests can program the fast system-call MSRs and enter and return
-through their own SYSCALL and SYSRETQ targets.
-The system runner also supports guest FS/GS bases for scalar memory accesses
-and lets a kernel switch GS with SWAPGS at its syscall boundary.
-Guests can query the modeled CPU capabilities with CPUID and use INVLPG
-at CPL0 as an explicit paging invalidation boundary.
-Guests can also change CR0 write protection and EFER execute-disable
-enforcement while running in the prepared AMD64 system profile.
-Deterministic AOT artifacts have a separate verification gate.
+## Where the project stands
 
-On AArch64 Linux, run `make host` and
-`build/skrillex --translate path/to/guest.exe`. The interpreter is the default.
-On Switch, `make switch` creates `build/Skrillex-Universal.nro`. Create
-`sdmc:/switch/skrillex-translate.flag` to opt in on a homebrew environment that
-provides the libnx JIT API. The default PE32 input is
-`sdmc:/switch/Skrillex-guest.exe`. The PE32 synthetic fixture and the optional
-AMD64 flag use their own documented names. Reports go to
-`sdmc:/switch/Skrillex-Universal.log`. Physical Switch execution remains to be verified.
+The x86-64 → ARM64 foundation is implemented. A diagnostic x86-64 Linux guest
+has reached `/init` and an interactive shell on a physical Nintendo Switch Lite.
+Standard distribution compatibility and a complete graphics session remain active
+engineering work. The evidence comes from different revisions:
 
-`make check check-isa check-shader check-superopt` runs the host suites.
-`make check-aarch64` runs the cross-built execution tests under QEMU. The
-[USIR notes](docs/usir.md) describe the CPU translation boundary. The
-[offline bitwise optimizer](docs/bitwise-rewrites.md) ranks candidate rewrites
-and verifies equivalence before writing a proof record.
+| Scope | Recorded result | Source |
+| --- | --- | --- |
+| Default branch | Bounded AMD64/IA-32 translation, AArch64 emission, reference execution, machine model and tests. | [Core](docs/usir.md), [AMD64](docs/x64.md), [Machine](docs/machine.md) |
+| Physical P0, sample S27 | Diagnostic Linux `/init`, shell, `uname -m = x86_64`, and a fresh command response in the device framebuffer. | [Skrillex #1668](https://github.com/Garyu-tt/skrillex/pull/1668), [physical report](https://github.com/Garyu-tt/exoboot/blob/711f21f972383b73df945f0c9f72648e64b15332/docs/P0-PHYSICAL-LINUX-20261217.md) |
+| P1 integration drafts | Standard VirtIO devices, native host services and further CPU coverage. Physical S31 reached `/init`; the original glibc rejected the incomplete CPU baseline and the guest panicked. | [#1696](https://github.com/Garyu-tt/skrillex/pull/1696), [#1704](https://github.com/Garyu-tt/skrillex/pull/1704) |
+| Next acceptance | Unchanged distribution userspace, then KDE Plasma and verified guest GPU acceleration. | [Roadmap](docs/public/ROADMAP.md) |
 
-`make switch-gpu` builds the deko3d compute readback and triangle experiment
-with hand-written GLSL. `make switch-gpu-spirv` feeds the same experiment a
-compute kernel translated from binary SPIR-V, with offline UAM compilation
-into DKSH. `make switch-gpu-spirv-input` adds a separate GPU input buffer
-populated by the CPU. The [GPU experiment instructions](experiments/switch_gpu/README.md)
-describe all three builds and the evidence to capture on a Switch.
+This is a research and development project. P0/P1 results are published on
+integration branches; they are not a claim that the default branch boots an
+arbitrary Linux image. The [status ledger](docs/public/STATUS.md) pins the
+revisions, observations and remaining gaps. Snapshot: **18 December 2026**.
 
-## R46
+## The design I am pursuing
 
-PE32 loader, guest memory, stack, TEB, isolated heap, import table with synthetic dispatch tokens, partial x86 integer interpreter and partial Win32 process services. Threshold graphs implement integer add/subtract/XOR; multiplication, division, and other operations still use native C arithmetic. Not a full neural implementation of Windows.
+**Translate the CPU contract; keep the guest intact.** The target is an original
+distribution kernel and normal packages, including libc, systemd, KDE and Mesa.
+An unsupported instruction or device behavior belongs in the translator or its
+platform backend. Changing a guest package to hide that defect would make the
+result harder to reproduce and maintain.
 
-R46 used GTA San Andreas as an integration fixture at
-`sdmc:/games/Grand Theft Auto San Andreas/gta_sa.exe` and wrote
-`sdmc:/switch/Skrillex-R46.log`.
+**Keep the translation core small.** Skrillex uses an internal semantic
+representation, USIR, to express registers, flags, memory and control flow.
+That representation makes translation and verification inspectable. It is not
+an additional guest operating system. The current hardware experiment does use
+an ARM64 Linux RAM host for device services; reducing platform overhead is a
+direction to measure, not a result already achieved.
 
-Last verified GTA host trace: R28, 16454 guest instructions, 77 API calls, 214 bound import tokens (not 214 implemented APIs). R28 stopped at x86 BSR (0F BD), implemented in R29. R29–R46 GTA trace has not been verified. Physical hardware confirmed through R16 (2202 instructions, 43 calls).
+**Reuse working platform components.** The system experiments expose standard
+virtual devices to the guest and connect them to native host services. CPU
+translation, the machine model, presentation and input have separate contracts.
+The [P1 integration](https://github.com/Garyu-tt/skrillex/pull/1696) keeps these
+boundaries explicit.
 
-Limitations: simulated XP-compatible process environment, single-thread critical sections and TLS, fixed 8 MiB guest heap, limited CP1252 and Latin case mapping/classification, no full file system, DLL loader, Direct3D, audio, or full x86 support. Host trace is not a proof of Windows semantic equivalence or game playability. Unknown functions stop execution.
+## Development philosophy
 
-R30 expands width-aware shifts/rotates and 16-bit stack and ALU instructions. CI now compiles public synthetic fixtures and runs ASan/UBSan before generating the ARM64 NRO. Results must be checked before claiming a verified build. The x87 model uses binary64, not full extended precision; SSE and graphics are not implemented.
+I develop Skrillex with active use of large language models and autonomous AI
+agents. This is a deliberate engineering method. I define the concept,
+architectural direction, requirements and acceptance criteria; agents contribute
+implementation, research, optimization, debugging and testing within that direction.
+Several independent agents work on separate tasks and review each other's results.
 
-R31 adds a virtual KERNEL32 module identity and a registry of 75 named API entry points (partial semantics), with LoadLibrary A/W, GetModuleHandle A/W, GetProcAddress and FreeLibrary. Unsupported DLLs/exports fail explicitly; no host DLL loading. A synthetic regression covers direct and thunk calls, stable tokens and failure paths. No D3D9 implementation yet.
+The work advances through experiments, automated tests and trials on physical
+hardware. I invest substantial personal funds, computing resources and time in
+that process. Generated code is examined through the same concrete questions as
+any other change: does it preserve instruction semantics, handle faults correctly,
+and produce the recorded result on the stated target?
 
-R32 introduces an ANSI USER32 model: class registration, virtual top-level window creation with execution of guest WM_NCCREATE/WM_CREATE callbacks, rectangles, and a bounded message queue with guest DispatchMessage. No real host window, renderer, input, child windows, menus or D3D9. A public synthetic fixture checks WndProc execution, message dispatch and rejected creation; results are not yet verified. The last actual GTA trace remains R28.
+For me, quality means reproducible evidence, correct behavior and a working
+system. The method used to write the source does not establish those properties;
+verification does. I want the development process to remain transparent, with
+human decisions, agent contributions and upstream authorship recorded separately.
+[Credits](docs/public/CREDITS.md) and [the status ledger](docs/public/STATUS.md)
+make that distinction visible.
 
-R33 adds a read-only game resource filesystem rooted at the Switch game directory. Supports CreateFile A/W (read-only OPEN_EXISTING), ReadFile, file size, seek, close, file type and limited attributes/current directory. Rejects parent traversal, other drives, device names and write/create requests. Host access to real resources is disabled; the host fixture uses a temporary synthetic stream. Limits: 64 open files, 1 MiB per read, ASCII names, no directory enumeration, no asynchronous IO, no full Windows sharing semantics.
+## Architecture
 
-R34 retains the final 32 executed instructions and register state for diagnosis. R33–R34 fixtures and builds are not yet verified; no new GTA execution count is claimed.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/skrillex-architecture-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/skrillex-architecture-light.svg">
+  <img alt="Skrillex translation core, reference executor and machine services" src="docs/assets/brand/skrillex-architecture-light.svg" width="100%">
+</picture>
 
-R35 adds an experimental D3D9 COM interface: Direct3DCreate9, guest vtables, one windowed CPU reference device (up to 1920x1080), color-only Clear, BeginScene/EndScene, Present with FNV-1a checksum, and reference counting. Present hashes pixels but does not display them. No drawing, shaders, depth buffer, texture support, native GPU or full COM compatibility. Unsupported methods stop; unsupported device configurations return an error. The synthetic fixture expects 0x91193335 from a 4x3 buffer cleared to 0xff123456; execution is not yet verified. This is not a GTA-rendered frame.
+Dynamic binary translation works on bounded blocks of guest instructions.
+The frontend decodes and lifts their effects into USIR. The hosted native path
+can fold constants and remove unused values, emit AArch64 code, and reuse a
+validated translation. A portable reference executor provides another way to
+execute the same supported semantics and compare results.
 
-R36 adds SetFVF/GetFVF and DrawPrimitiveUP for pretransformed XYZRHW+diffuse (0x44) vertices, triangle lists/strips/fans, fixed-point edge tests and interpolated ARGB. Reference subset requires rhw=1, no depth, blending, culling or texture sampling. The synthetic 4x3 triangle fixture expects six changed pixels and FNV-1a 0x3d35d94d; not yet executed. No actual GTA frame or screen presentation is verified.
+| Responsibility | Implementation |
+| --- | --- |
+| AMD64 and IA-32 instruction lifting | [`x64_lift.c`](source/x64_lift.c), [`x86_lift.c`](source/x86_lift.c) |
+| Typed SSA, explicit effects and reference execution | [`usir.c`](source/usir.c), [`usir.h`](include/skrillex/usir.h) |
+| Conservative optimization and native emission | [`usir_opt.c`](source/usir_opt.c), [`aarch64_emit.c`](source/aarch64_emit.c) |
+| Executable memory and bounded translation cache | [`native_code.c`](source/native_code.c), [`block_cache.c`](source/block_cache.c) |
+| Guest dispatch, state and execution budgets | [`x64_run.c`](source/x64_run.c) |
+| RAM/MMIO, paging, interrupts and system calls | [`machine.c`](source/machine.c), [`x64_mmu.c`](source/x64_mmu.c), [Machine reference](docs/machine.md) |
+| PE32+/ELF64 loading and Linux boot parameters | [`pe64_image.c`](source/pe64_image.c), [`elf64_image.c`](source/elf64_image.c), [`linux_bzimage.c`](source/linux_bzimage.c) |
+| Exoboot interoperability | [`exoboot_handoff.c`](source/exoboot_handoff.c), [handoff license scope](docs/exoboot-handoff-license.md) |
 
-R37 adds optional D16 auto-depth buffer, fixed-point depth interpolation, all eight Z comparisons, ZENABLE/ZWRITEENABLE/ZFUNC and color/depth clear. No stencil or other depth formats. Fixture covers overlapping near/far triangles, depth-write masking and depth-only clear.
+Cache keys include architecture, mode, guest PC and the exact instruction bytes.
+Memory accesses carry permission and boundary checks; the system profile models
+guest paging, interrupts, privilege transitions and SYSCALL/SYSRETQ. These are
+implemented subsets with focused tests, not complete x86 compatibility.
 
-R38 adds guest vertex buffer COM objects (32 live, up to 2 MiB each within the 8 MiB guest heap), Lock/Unlock, GetDesc, stream 0 binding, stream lookup and non-indexed DrawPrimitive. Only XYZRHW+diffuse and restricted usage/pool/lock flags; explicit unbind/release before final device release. Index buffers, textures, transform pipeline and Maxwell presentation remain unimplemented. Fixtures for R37–R38 have not yet been executed; last verified GTA trace remains R28.
+There is also a bounded freestanding AArch64 execution backend. Its heapless
+one-shot profile deliberately disables caching and the owning optimizer passes.
+It requires a platform-supplied executable arena. See [the precise
+contract](docs/x64.md#heapless-one-shot-native-profile).
 
-R39 adds guest INDEX16/INDEX32 buffers, Lock/Unlock/GetDesc, SetIndices/GetIndices, and DrawIndexedPrimitive for triangle lists/strips/fans. Validates the signed base vertex, declared index range, buffer bounds and all vertices before drawing; shared vertices remain in guest memory. Up to 32 live index buffers (2 MiB maximum each, subject to shared 8 MiB heap). This reference path expands the indexed draw into a temporary vertex array; not a GPU cache or measured speedup. Synthetic regression covers both formats, negative BaseVertexIndex and invalid ranges. Build and regression results remain unverified. Textures and native screen presentation remain absent.
+### From instructions to native execution
 
-R40 adds single-level A8R8G8B8/X8R8G8B8 textures (32 live, up to 1024x1024 within the shared 8 MiB heap), CreateTexture/LockRect/UnlockRect, GetLevelDesc/GetLevelCount, stage-0 binding and sampler states. XYZRHW+DIFFUSE+TEX1 (0x144) vertices use affine fixed-point UV interpolation, point or bilinear sampling (matching min/mag filters), wrap or clamp and diffuse modulation. No mipmaps, compressed formats, perspective correction, other texture-stage operations or GPU presentation. Synthetic fixture includes a 2x2 texture and exact expected pixel colors. R40 is not yet compiled or executed; last verified GTA trace is still R28.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/translation-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/translation-light.svg">
+  <img alt="Conceptual instruction translation through explicit semantic effects" src="docs/assets/brand/translation-light.svg" width="100%">
+</picture>
 
-R41 adds DXT1/3/5 (BC1/2/3) block-compressed storage and per-texel decoding including alpha modes, block-row pitch, and partial edge blocks. R42 adds packed mip chains, level-specific descriptors and locks, and explicit managed-texture LOD selection. No automatic derivative-based mip selection, trilinear filtering or generated mip levels. Regression fixtures cover compressed memory sizes, color/alpha interpolation, level offsets and selected-level sampling. Compilation and execution have not been verified. GTA trace remains R28.
+The illustration explains the transformation; it is not a disassembly capture
+or a promise of one host instruction per guest instruction. Registers, flags,
+fault behavior and memory side effects all have to survive translation.
+[USIR](docs/usir.md) and [AMD64 execution](docs/x64.md) document those boundaries.
 
-R43 adds row-vector World/View/Projection matrices and viewport state, XYZ+DIFFUSE and XYZ+DIFFUSE+TEX1 vertices, and reciprocal-W perspective-correct UV interpolation. Matrix and viewport parameters are bounded; vertices outside the homogeneous clip volume reject the draw rather than performing polygon clipping. No normals, lighting, full fixed-function pipeline or native presentation yet. Synthetic tests cover matrix round-trip, translation, viewport, transformed triangle and perspective interpolation. Local GitHub DNS lookup failed again; compilation and test execution remain unverified. Last verified GTA trace remains R28.
+## Why build a separate translator?
 
-R44 replaces whole-draw rejection of ordinary out-of-frustum XYZ vertices with homogeneous Sutherland–Hodgman polygon clipping against the six D3D clip planes and two bounded reciprocal-W guard planes. Interpolates color/UV at intersections, triangulates the surviving polygon, and confines XYZ rasterization to the viewport. Fully outside primitives produce no pixels; invalid nonfinite vertex data still rejects the draw. Applies to UP, vertex-buffer and indexed paths. Tests cover left and near clipping, interpolated UVs, complete culling and NaN rejection. No full lighting, blending, native screen presentation or verified GTA frame. Local DNS for GitHub and raw.githubusercontent.com returned no addresses; R44 build and execution remain unverified.
+I want to investigate a runtime whose CPU semantics, memory ownership and
+platform dependencies can be reviewed together, including constrained and
+freestanding execution. That is a different engineering scope from simply
+launching an existing desktop application. It also gives the project a place
+to test optimizations against a reference executor before trusting them.
 
-R45 adds alpha test, alpha blending with source/destination factors, additive/subtractive/min/max operations and per-channel color write masks. Alpha rejection precedes depth writes. The reference implementation has no separate alpha blending or full D3D render-state coverage. Regression includes alpha discard preserving depth, exact source-alpha compositing and masked channel writes. Local DNS remains unavailable, and combined commit status is empty. Compilation and test execution remain unverified; actual GTA trace remains R28.
+| Project / approach | Relevant distinction |
+| --- | --- |
+| [QEMU / TCG](https://www.qemu.org/docs/master/about/index.html) | Provides both system and user-mode emulation across many targets. Skrillex has a much narrower experimental implementation and uses QEMU in its own AArch64 tests. |
+| [Box64](https://github.com/ptitSeb/box64) | Targets Linux userspace and can use native host libraries. Skrillex's system profile also models a guest kernel and virtual devices. |
+| [FEX](https://fex-emu.com/) | Runs x86/x86-64 applications on ARM64 Linux. Skrillex's present focus includes full guest-kernel execution and Exoboot integration. |
 
-R46 adds XYZ+NORMAL and XYZ+NORMAL+TEX1 vertex formats, material state, up to eight directional lights, global and per-light ambient, diffuse Lambert illumination, emissive term and inverse-transpose world normal transformation with optional normalization. Lighting defaults off in this reference subset; no point/spot/specular lighting, material-source selection or full D3D9 state semantics. Regression covers light/material round trips, front/back normals, nonuniform scale, singular matrix rejection and a lit triangle. GitHub combined status and workflow runs are empty for R45; R46 remains unverified. Last verified GTA trace is R28.
+These projects are valuable references. This repository does not establish a
+performance or compatibility advantage over them. The original PE32/Win32 and
+CPU-rendered D3D9 experiments remain in the source as bounded reference work;
+they do not imply Windows or game compatibility. [Historical scope](docs/architecture.md).
 
-R47 implements standard x86 RDTSC (0F 31) with EDX:EAX from the same deterministic 1 MHz virtual counter as QPC, preserving flags. CPUID advertises the TSC bit. This is instruction-count time, not physical ARM cycle timing; no invariant-TSC or synchronization guarantee. Synthetic regression covers low-word rollover, unchanged flags, CPUID and QPC consistency. Based on the photographed R46 hardware stop (second opcode byte appears to be 31, not independently confirmed by text log). No GTA-specific code changes.
+## Nintendo Switch: the physical experiment
 
-R48 implements XADD (0F C0/C1), including 8/16/32-bit operands, register aliasing, memory operands and LOCK memory forms in the single-thread interpreter. Arithmetic uses the existing graph ALU and updates flags. No multi-thread atomicity guarantee. Hardware photograph identifies 0F C1 at 00EFB852; R48 hardware execution remains unverified.
+The accepted S27 path was **Exoboot slot A → L4T ARM64 RAM host → AArch64
+Skrillex runtime → diagnostic x86-64 Linux**. It used the separately built
+`6.12.117-skrillex-p0` kernel and a reproducible musl BusyBox initramfs.
+The guest executed `/init`, answered a fresh shell challenge and returned to
+its prompt. [Exact inputs and acceptance](https://github.com/Garyu-tt/exoboot/blob/711f21f972383b73df945f0c9f72648e64b15332/docs/P0-PHYSICAL-SHELL-20261218-HANDOFF.md).
 
-R49 starts ISA Complete with a tracked family inventory and CMPXCHG (0F B0/B1) byte/word/dword, register and memory forms including LOCK memory in the single-thread guest. Graph ALU computes comparison flags; accumulator and destination follow the x86 condition. No guest multiprocessor atomicity or complete ISA claim. See docs/isa-coverage.md.
+![Actual S27 guest shell framebuffer on Nintendo Switch Lite](docs/assets/screenshots/switch-linux-s27.png)
 
-R50 extends scalar MUL/IMUL/DIV/IDIV to 8/16-bit operands and the 16-bit IMUL register/immediate forms. Narrow quotient overflow and zero divisor stop without altering result registers; architectural exception delivery remains incomplete. Multiply/divide use native integer reference operations, not graph arithmetic. Fixtures cover signed/unsigned results, upper-register preservation, flags and divide failure.
+*Recorded `/dev/fb0` pixels, decoded and rotated. The guest UART is mirrored to
+the ARM64 host console; this is neither guest graphics-driver output nor an
+optical photograph. The [independent acceptance review](https://github.com/Garyu-tt/exoboot/blob/711f21f972383b73df945f0c9f72648e64b15332/docs/evidence/p0-physical-linux-20261217/first-physical/sample27-final-independent-review.json)
+binds the run, guest response and pixels. S27 was a bounded diagnostic run.*
 
-R51 adds SHLD/SHRD 16/32-bit immediate and CL forms, 16-bit BT/BTS/BTR/BTC/BSF/BSR, LOCK memory bit modification, and CMPXCHG8B with optional LOCK. CMPXCHG8B sets ZF and preserves other flags in this reference. Undefined 16-bit double-shift counts above 16 stop; general prefix order and true multiprocessor atomicity remain incomplete. Regression covers shifts, zero counts, flags, signed bit memory offsets, and 64-bit compare/exchange.
+P1 is advancing the unchanged Ubuntu path. Standard VirtIO-net, input and GPU
+endpoints and native backends have component evidence on draft branches. Native
+VirGL transport tests on Switch are useful progress; they do not prove that the
+guest's DRM/Mesa stack or KDE session works. The recovered S30 log also records
+the original Ubuntu `virtio_gpu` driver loading, with an explicit `driver-load-only`
+result. The [continuation report](https://github.com/Garyu-tt/skrillex/blob/b3a033fa20ade974e2ad7276a0cd155670b989cc/docs/P1-CONTINUATION-20261218.md)
+and [#1704](https://github.com/Garyu-tt/skrillex/pull/1704) preserve that result,
+the current CPU baseline and the failed stock-guest attempts.
 
-R52 implements POP r/m16 and r/m32 (8F /0) and PUSH r/m16 (66 FF /6). POP evaluates ESP-based destinations after increment, preserves flags, validates memory and rolls back ESP on destination fault. Synthetic fixture exercises registers, stack aliasing, POP ESP, invalid groups and destination faults. Physical Switch trace before R52 stopped at opcode 8F, with 17028 guest instructions and 79 API calls. R52 hardware execution not yet verified.
+## Exoboot and the wider system
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/brand/ecosystem-dark.svg">
+  <source media="(prefers-color-scheme: light)" srcset="docs/assets/brand/ecosystem-light.svg">
+  <img alt="Exoboot, Skrillex, the guest OS and native platform services" src="docs/assets/brand/ecosystem-light.svg" width="100%">
+</picture>
+
+[Exoboot](https://github.com/Garyu-tt/exoboot) supplies the boot and recovery side
+of the ecosystem. Skrillex supplies CPU translation and the guest machine model.
+The physical path retains the known-working slot and rollback route. Companion,
+Zephyr and ExoUI belong to the surrounding control and interface work; they are
+not dependencies of every translator build.
+
+**Exodus** is my long-term direction for turning these parts into a coherent
+cross-architecture environment. It is a project direction, not a released
+operating system or a completed compatibility layer. The next concrete target
+is an unchanged x86-64 distribution running KDE Plasma with measured, verified
+hardware acceleration. [Acceptance sequence](docs/public/ROADMAP.md).
+
+## Build and run
+
+Start with public synthetic fixtures on Linux. Requirements: a C11 compiler,
+GNU Make and Python 3. No guest OS image or proprietary application is needed.
+
+```sh
+git clone https://github.com/Garyu-tt/skrillex.git
+cd skrillex
+make host x64-fixtures
+build/skrillex --x64 build/SkrillexX64-test.exe
+build/skrillex --x64 build/SkrillexX64-test.elf
+make check-x64-cli
+```
+
+The two small fixtures return `RAX=0100000000000005`. On AArch64 Linux, use
+`build/skrillex --translate-x64 build/SkrillexX64-test.elf` for native execution.
+On an x86-64 host, `make check-aarch64` needs an AArch64 cross-compiler and
+`qemu-aarch64`. The full host suites are `make check check-isa check-shader
+check-superopt`; shader tools have their own [instructions](docs/spirv-compute.md).
+
+`make switch` is the separate devkitA64/libnx homebrew target. It builds
+`build/Skrillex-Universal.nro`; it is not the physical P0/P1 Linux boot bundle.
+Read [AMD64 usage](docs/x64.md), [the physical handoff](https://github.com/Garyu-tt/exoboot/blob/711f21f972383b73df945f0c9f72648e64b15332/docs/P0-PHYSICAL-SHELL-20261218-HANDOFF.md)
+and the exact branch documentation before trying hardware experiments.
+
+[Releases](https://github.com/Garyu-tt/skrillex/releases) ·
+[Build workflows](https://github.com/Garyu-tt/skrillex/actions) ·
+[Issues](https://github.com/Garyu-tt/skrillex/issues) ·
+[Open pull requests](https://github.com/Garyu-tt/skrillex/pulls)
+
+## Contributing
+
+Useful contributions include instruction semantics with native CPU oracles,
+precise memory/fault tests, standard-device contracts, reproducible hardware
+evidence and documentation corrections. Read the relevant open PR before
+starting: much of P1 is a stacked integration effort.
+
+Include the source revision, build command, target and actual result with a
+test report. A successful host build, an AArch64/QEMU test and a physical Switch
+run establish different facts. [Evidence ledger](docs/public/STATUS.md).
+
+## Credits, acknowledgements and licenses
+
+**Mirbi (Garyu-tt)** founded the project and defines its concept and architectural
+direction. [Credits](docs/public/CREDITS.md) records confirmed implementation and
+research contributions, including AI-assisted work, and the attribution boundary
+for **Никс (Nix)**.
+
+The work relies on open specifications, tools and research from the Linux,
+Switch homebrew, compiler and emulation communities. Intel XED, Khronos,
+switchbrew/libnx, devkitPro/deko3d/UAM and their contributors retain their
+authorship; P1 also documents its upstream arithmetic and native-service sources.
+
+The repository retains [GPLv3](LICENSE), [GPLv2](LICENSES/GPL-2.0.txt), scoped
+grants and per-file terms. It has no blanket GPLv2 compatibility declaration.
+Read [Third-party notices](docs/public/THIRD_PARTY_NOTICES.md) and the existing
+[license inventory](third_party/README.md) before redistributing a combined build.
+
+[Ecosystem catalog](https://github.com/Garyu-tt/Garyu-tt) · [ExoUI](https://github.com/Garyu-tt/ExoUI) · [EmergMesh](https://github.com/Garyu-tt/EmergMesh) · [Noosphere](https://github.com/Garyu-tt/noosphere-lite-mcp)

@@ -1,0 +1,218 @@
+{
+  "project": "skrillex",
+  "snapshot_date": "2026-12-18",
+  "svg_regeneration_identical": true,
+  "svg_xml_valid": true,
+  "external_references_or_scripts": false,
+  "visual_review": [
+    "dark and light banners",
+    "dark and light architecture diagrams",
+    "instruction schematic where applicable",
+    "S27 ecosystem diagram",
+    "social preview",
+    "24, 32 and 64 pixel marks on both theme backgrounds"
+  ],
+  "assets": [
+    {
+      "file": "docs/assets/brand/ecosystem-dark.png",
+      "bytes": 193923,
+      "sha256": "818a4be819da6864a98cacf1045da185a0ea1f543b2fe17756e090d88d90ec76",
+      "png_dimensions": [
+        1440,
+        848
+      ]
+    },
+    {
+      "file": "docs/assets/brand/ecosystem-dark.svg",
+      "bytes": 295707,
+      "sha256": "2b48ca93d16e40ee255da88f3b920fd1cbfe4ca1133cb3ee1beac41eec665fd1",
+      "svg_dimensions": [
+        "1440",
+        "848"
+      ]
+    },
+    {
+      "file": "docs/assets/brand/ecosystem-light.png",
+      "bytes": 191966,
+      "sha256": "f5bd7b76ae8124b5743266c2cce08b35c309c49fb5c9aea3671d7a52bef29e58",
+      "png_dimensions": [
+        1440,
+        848
+      ]
+    },
+    {
+      "file": "docs/assets/brand/ecosystem-light.svg",
+      "bytes": 295707,
+      "sha256": "cce89e44a930a959bbbf05f05bca426dd7852bf2f0720d7002248aefb4653f33",
+      "svg_dimensions": [
+        "1440",
+        "848"
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-architecture-dark.png",
+      "bytes": 219938,
+      "sha256": "0aae7179e46f2f9b039eca27b25b78d0e74382978324b9f4aefdbd8c20574ea1",
+      "png_dimensions": [
+        1440,
+        848
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-architecture-dark.svg",
+      "bytes": 369489,
+      "sha256": "a5f159021ec34498c04f71cfe13cd80a64a9ab96ee4e35ec9456cc7041f4ce92",
+      "svg_dimensions": [
+        "1440",
+        "848"
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-architecture-light.png",
+      "bytes": 218593,
+      "sha256": "82d43fe472b835d378e353bd931afbf89bb66665e58386760df667234fa05a58",
+      "png_dimensions": [
+        1440,
+        848
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-architecture-light.svg",
+      "bytes": 369489,
+      "sha256": "04bd8f8abd9f8c20cfa62dee0f4e6e242f4b7797292b3b3843aa3340cc88f559",
+      "svg_dimensions": [
+        "1440",
+        "848"
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-banner-dark.png",
+      "bytes": 59811,
+      "sha256": "dd97530a23059f57146fd5e2a54cc88c3d9aaff11fcdb099e4cde473884d2dc4",
+      "png_dimensions": [
+        1600,
+        480
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-banner-dark.svg",
+      "bytes": 46684,
+      "sha256": "dee5b46c92a94a82ca37a656d838d4e67129a108c98c9f5dedf3e5dccf41abd9",
+      "svg_dimensions": [
+        "1600",
+        "480"
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-banner-light.png",
+      "bytes": 59418,
+      "sha256": "b05424e638d3459f7d4974dc088d4d14b91cd89ba3b421aada41d5a1cfd6be53",
+      "png_dimensions": [
+        1600,
+        480
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-banner-light.svg",
+      "bytes": 46684,
+      "sha256": "ff7aa0931f8a88e92f322688e4cc270bdcf22b6b89f9451e00ea6385efbbde1b",
+      "svg_dimensions": [
+        "1600",
+        "480"
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-logo-dark.svg",
+      "bytes": 442,
+      "sha256": "f2e92929a17a04d8509896d509c1f2abaf8ef3c561b796c30d7567e9d7dcb333",
+      "svg_dimensions": [
+        "512",
+        "512"
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-logo-light.svg",
+      "bytes": 442,
+      "sha256": "ee52bbbbade2355d4591ece274e598414c32752503358e532a10b031bd27e9a7",
+      "svg_dimensions": [
+        "512",
+        "512"
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-logo-mono.svg",
+      "bytes": 442,
+      "sha256": "996e21dbce6ce048fcfe2279973418a10b9a666d33935890207e7a6ec414cf80",
+      "svg_dimensions": [
+        "512",
+        "512"
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-social.png",
+      "bytes": 66981,
+      "sha256": "7d8f44027f409199edcc92701c52db8ba77fd37ad6e5759c96f0e7f8c99c3b4d",
+      "png_dimensions": [
+        1280,
+        640
+      ]
+    },
+    {
+      "file": "docs/assets/brand/skrillex-social.svg",
+      "bytes": 62120,
+      "sha256": "5ea6d9804ea042a2da05b3e03dba32f47e9fbe355f292731f9fab6a8b4a9164b",
+      "svg_dimensions": [
+        "1280",
+        "640"
+      ]
+    },
+    {
+      "file": "docs/assets/brand/translation-dark.png",
+      "bytes": 166993,
+      "sha256": "d03104865615a8d734db97b0e7897cd463daf04ba73ff39268a8dbcd038d7420",
+      "png_dimensions": [
+        1440,
+        824
+      ]
+    },
+    {
+      "file": "docs/assets/brand/translation-dark.svg",
+      "bytes": 248457,
+      "sha256": "397c32a0adaf0e9311a3d77c983516d109813cd10b483730a18fbf07e9701e33",
+      "svg_dimensions": [
+        "1440",
+        "824"
+      ]
+    },
+    {
+      "file": "docs/assets/brand/translation-light.png",
+      "bytes": 166375,
+      "sha256": "be87a8784feb1ce207ab1d0760024c953dc1a69dddc761013c3c0e0e9f3bcee4",
+      "png_dimensions": [
+        1440,
+        824
+      ]
+    },
+    {
+      "file": "docs/assets/brand/translation-light.svg",
+      "bytes": 248457,
+      "sha256": "36795bc4aa4ae352e148b4f1fc85121c2ea55d1c3273ddca904ca0ac25540878",
+      "svg_dimensions": [
+        "1440",
+        "824"
+      ]
+    }
+  ],
+  "shared_source_identical": true,
+  "shared_ecosystem_graphics_identical": true,
+  "shared_source_sha256": {
+    "generate.py": "25551a6e529b77d279f102ba8665479e3db06393003e0f87d3cb9bd523517123",
+    "README.md": "2219008ac6a554492d45e62cf71c4acd41241cd780fe6fa1bcf49051ea26d0b8",
+    "tokens.json": "a512187100bafdad26c7cfbac7febfef63488c8ce80fe759aab2711117ca8ae9",
+    "FONT-LICENSE.txt": "749aca05078664ce682dce1b1b10096ac397cb088c1a6df4e1bb56f0092a9272",
+    "fonts/OFL.txt": "749aca05078664ce682dce1b1b10096ac397cb088c1a6df4e1bb56f0092a9272",
+    "fonts/WorkSans_400Regular.ttf": "e67985a843df0d3cdee51a3d0f329eb1774a344ad9ff0c9ab923751f1577e2a4",
+    "fonts/WorkSans_700Bold.ttf": "240d125fc9f8561363dc1ea3f513501253bd70942f41468f48f0b0cafb0c82e2",
+    "ASSET_NOTICES.md": "fb16d57b9eb6abf1d54ec3cc6ce31455820a9403fd8fc8bcbca98bf38dce02fb"
+  }
+}
