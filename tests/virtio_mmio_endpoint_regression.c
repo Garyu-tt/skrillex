@@ -987,6 +987,61 @@ static void check_blocked_pause_config_irq(void) {
     }
 }
 
+/* A reset while a blocked queue is paused cancels its pending entry and
+ * both IRQ causes, without writing any old ring or replaying it. */
+static void check_reset_while_blocked_queue_paused(void) {
+    for (unsigned q = 0; q < 2; ++q) {
+        unsigned peer = 1 - q;
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        publish(&f, q, RAM + 0x800); set(&f, 0x050, q);
+        assert(f.endpoint.completed[q] == 1);
+        write_value(&f, RAM + avail(q) + 6, 2, 0);
+        write_value(&f, RAM + avail(q) + 2, 2, 2);
+        f.endpoint.blocked = 1;
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        set(&f, 0x030, q); set(&f, 0x044, 0);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+        publish(&f, peer, RAM + 0x900);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        set(&f, 0x070, 0);
+        assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0);
+        assert(reg(&f, 0x0fc) == 0 && f.endpoint.resets == 1);
+        assert(f.irq_count == 3 && f.irq[2] == 0);
+        f.endpoint.blocked = 0;
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.endpoint.completed[q] == 1 && f.endpoint.completed[peer] == 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+        negotiate(&f);
+        for (unsigned i = 0; i < 2; ++i) {
+            uint64_t base = RAM + 0xa00 + i * 0x300;
+            const unsigned registers[] = {0x080, 0x090, 0x0a0};
+            const uint64_t addresses[] = {base, base + 0x100, base + 0x140};
+            set(&f, 0x030, i); set(&f, 0x038, 8);
+            for (unsigned j = 0; j < 3; ++j) {
+                set(&f, registers[j], (uint32_t)addresses[j]);
+                set(&f, registers[j] + 4, (uint32_t)(addresses[j] >> 32));
+            }
+            set(&f, 0x044, 1);
+            write_value(&f, base, 8, RAM + 0x800 + i);
+            write_value(&f, base + 8, 4, 1);
+            write_value(&f, base + 0x102, 2, 1);
+        }
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        set(&f, 0x070, 15);
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
+        assert(read_value(&f, RAM + 0xb42, 2) == 1);
+        assert(read_value(&f, RAM + 0xe42, 2) == 1);
+        assert(!memcmp(before, f.ram, 0xa00));
+        assert(reg(&f, 0x060) == 1 && f.irq_count == 4);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -1024,6 +1079,7 @@ int main(void) {
     check_paused_queue_invalid_layout_retry();
     check_blocked_queue_pause_resume();
     check_blocked_pause_config_irq();
+    check_reset_while_blocked_queue_paused();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
