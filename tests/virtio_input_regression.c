@@ -600,6 +600,50 @@ static void fifo_max_report_backpressure_at_wrap(void) {
     assert(used(&f, 0) == capacity - 1 + maximum && skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* The input FIFO and guest 16-bit split-ring indices wrap independently. */
+static void input_guest_index_rollover(void) {
+    Fixture f; init(&f); start(&f);
+    const unsigned maximum = SKR_VIRTIO_INPUT_REPORT_EVENTS;
+    const uint32_t total = UINT32_C(65536) + 2;
+    assert(maximum >= 2 && UINT32_C(65536) % maximum == 0);
+    SkrVirtioInputEvent report[SKR_VIRTIO_INPUT_REPORT_EVENTS];
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    uint32_t delivered = 0;
+    unsigned reports = 0;
+    while (delivered < total) {
+        const unsigned count = total - delivered < maximum ? total - delivered : maximum;
+        for (unsigned j = 0; j + 1 < count; ++j)
+            report[j] = (SkrVirtioInputEvent){1, 30, (int32_t)(delivered + j)};
+        report[count - 1] = (SkrVirtioInputEvent){0, 0, 0};
+        assert(skr_virtio_input_enqueue_report(&f.input, report, count)
+               == SKR_VIRTIO_INPUT_QUEUED);
+        ++reports;
+        for (unsigned j = 0; j < count; ++j) {
+            const uint32_t slot = delivered & 7u;
+            if (delivered == UINT32_C(65535)) {
+                assert(reg(&f, 0x060) == 1);
+                set(&f, 0x064, 1);
+                assert(reg(&f, 0x060) == 0);
+            }
+            offer(&f, 0, (uint16_t)(delivered + 1), 0);
+            assert(skr_virtio_mmio_poll(&f.transport) == 1);
+            expect_event(f.ram + DATA0, report[j].type, report[j].code, report[j].value);
+            assert(read_value(&f, RAM_BASE + RX_USED + 4 + 8u * slot, 4) == 0);
+            assert(read_value(&f, RAM_BASE + RX_USED + 8 + 8u * slot, 4) == 8);
+            ++delivered;
+            assert(used(&f, 0) == (uint16_t)delivered);
+            assert(f.input.events_delivered == delivered);
+        }
+        assert(f.input.pending_count == 0);
+    }
+    assert(f.input.reports_queued == reports);
+    assert(reg(&f, 0x060) == 1 && f.irq_count == 4);
+    assert(f.irq[0] == 0 && f.irq[1] == 1 && f.irq[2] == 0 && f.irq[3] == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    set(&f, 0x064, 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == 5);
+}
+
 static void receive_failure_is_atomic(void) {
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
         Fixture f; init(&f); start(&f);
@@ -1474,6 +1518,7 @@ int main(void) {
     fifo_report_straddles_wrap();
     fifo_max_report_at_wrap();
     fifo_max_report_backpressure_at_wrap();
+    input_guest_index_rollover();
     receive_failure_is_atomic();
     feedback_retry_and_errors();
     independent_queue_progress();
