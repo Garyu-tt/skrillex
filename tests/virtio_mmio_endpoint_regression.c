@@ -666,6 +666,65 @@ static void check_failed_rejected_features(void) {
     }
 }
 
+/* Verify device-specific required bits in both 32-bit selector banks.
+ * Refused subsets cannot start either queue; callbacks see only negotiated bits. */
+static SkrVirtioSplitDisposition required_request(
+    void *context, unsigned q, uint64_t features,
+    const SkrVirtioSplitSegment *segments, size_t count, uint32_t *used_length) {
+    const uint64_t required = (UINT64_C(1) << 0) | (UINT64_C(1) << 50);
+    assert(features == (SKR_VIRTIO_MMIO_F_VERSION_1 | required));
+    return request(context, q, SKR_VIRTIO_MMIO_F_VERSION_1, segments, count, used_length);
+}
+
+static void check_required_feature_banks(void) {
+    const uint64_t required = (UINT64_C(1) << 0) | (UINT64_C(1) << 50);
+    for (unsigned missing = 1; missing <= 3; ++missing) {
+        Fixture f; prepare(&f);
+        SkrVirtioMmioEndpoint e = endpoint(&f);
+        e.required_features = required;
+        e.offered_features = required | (UINT64_C(1) << 1) | (UINT64_C(1) << 51);
+        e.request = required_request;
+        assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_OK);
+        skr_virtio_mmio_connect_irq(&f.transport, set_irq, &f);
+        set(&f, 0x014, 0); assert(reg(&f, 0x010) == 3);
+        set(&f, 0x014, 1); assert(reg(&f, 0x010) == (1 | (3u << 18)));
+        set(&f, 0x014, UINT32_MAX); assert(reg(&f, 0x010) == 0);
+        set(&f, 0x070, 1); set(&f, 0x070, 3);
+        set(&f, 0x024, 0); set(&f, 0x020, (missing & 1) ? 0 : 1);
+        set(&f, 0x024, 1); set(&f, 0x020, 1 | ((missing & 2) ? 0 : (1u << 18)));
+        uint64_t partial = f.transport.driver_features;
+        set(&f, 0x024, UINT32_MAX);
+        set(&f, 0x020, 0); reject(&f, 0x020, 1);
+        assert(f.transport.driver_features == partial);
+        set(&f, 0x070, 11); assert(reg(&f, 0x070) == 3);
+        publish(&f, 0, RAM + 0x800); publish(&f, 1, RAM + 0x900);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        for (unsigned q = 0; q < 2; ++q) {
+            set(&f, 0x030, q); reject(&f, 0x038, 8); reject(&f, 0x044, 1);
+            set(&f, 0x050, q);
+        }
+        reject(&f, 0x070, 15);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 1);
+        set(&f, 0x024, 0); set(&f, 0x020, 1);
+        set(&f, 0x024, 1); set(&f, 0x020, 1 | (1u << 18));
+        set(&f, 0x070, 11); assert(reg(&f, 0x070) == 11);
+        reject(&f, 0x020, 0);
+        ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+        assert(skr_virtio_mmio_poll(&f.transport) == 2);
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == 2);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        set(&f, 0x070, 0);
+        assert(f.transport.driver_features == 0 && f.transport.driver_feature_selector == 0);
+        assert(f.transport.device_feature_selector == 0 && reg(&f, 0x010) == 3);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+        assert(f.endpoint.resets == 1);
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -695,6 +754,7 @@ int main(void) {
     check_driver_failed_fences_service();
     check_early_failed_negotiation();
     check_failed_rejected_features();
+    check_required_feature_banks();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
