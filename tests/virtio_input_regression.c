@@ -803,6 +803,24 @@ static void reset_and_reconfigure_policy(unsigned suppress, unsigned ack_before_
     if (!fresh_rx) assert(f.irq[f.irq_count - 1] == 1);
     assert(f.input.pending_count == 0 && f.input.events_delivered == 3 && f.input.status_events == 1);
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+    assert(used(&f, 0) == 2 && used(&f, 1) == 1);
+    const unsigned terminal_irq = !fresh_rx;
+    const unsigned before_terminal_ack = f.irq_count;
+    uint8_t terminal_ram[sizeof f.ram];
+    memcpy(terminal_ram, f.ram, sizeof f.ram);
+    set(&f, 0x064, 0);
+    set(&f, 0x064, 2);
+    assert(reg(&f, 0x060) == terminal_irq && f.irq_count == before_terminal_ack);
+    assert(!memcmp(terminal_ram, f.ram, sizeof f.ram));
+    set(&f, 0x064, 1);
+    assert(!reg(&f, 0x060) && f.irq_count == before_terminal_ack + terminal_irq);
+    if (terminal_irq) assert(f.irq[f.irq_count - 1] == 0);
+    assert(!memcmp(terminal_ram, f.ram, sizeof f.ram));
+    set(&f, 0x064, 1);
+    set(&f, 0x064, 3);
+    assert(!reg(&f, 0x060) && f.irq_count == before_terminal_ack + terminal_irq);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+    assert(!memcmp(terminal_ram, f.ram, sizeof f.ram));
 }
 
 static void reset_and_reconfigure(void) {
