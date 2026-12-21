@@ -1622,3 +1622,65 @@ class MoffsOracleTests(unittest.TestCase):
         self.assertEqual(len(paths), 1)
         self.assertFalse(paths[0].parent.exists())
         verify(forms())
+
+    def test_raw_identical_replacement_at_open_never_reads(self):
+        import os
+        import subprocess
+        import stat
+        from pathlib import Path
+        if os.name != "posix":
+            self.skipTest("POSIX inode identity required")
+        real_run, real_open, real_read, real_close = subprocess.run, os.open, os.read, os.close
+        commands, paths, opened, closed, reads = [], [], [], [], []
+
+        def run(args, **kwargs):
+            commands.append(args[0])
+            if args[0] == "objcopy":
+                paths.append(Path(args[-1]))
+            return real_run(args, **kwargs)
+
+        def open_raw(path, flags, *args, **kwargs):
+            if paths and Path(path) == paths[-1]:
+                path = Path(path)
+                before = path.lstat()
+                original = path.with_name("original.bin")
+                payload = path.read_bytes()
+                path.rename(original)
+                path.write_bytes(payload)
+                self.assertEqual(original.stat().st_ino, before.st_ino)
+                self.assertEqual(path.read_bytes(), payload)
+                self.assertNotEqual(path.stat().st_ino, before.st_ino)
+                fd = real_open(path, flags, *args, **kwargs)
+                opened.append(fd)
+                metadata = os.fstat(fd)
+                self.assertTrue(stat.S_ISREG(metadata.st_mode))
+                self.assertEqual(metadata.st_nlink, 1)
+                self.assertEqual(metadata.st_size, before.st_size)
+                self.assertNotEqual(metadata.st_ino, before.st_ino)
+                return fd
+            return real_open(path, flags, *args, **kwargs)
+
+        def read(fd, size):
+            if opened and fd == opened[-1] and not closed:
+                reads.append(fd)
+            return real_read(fd, size)
+
+        def close(fd):
+            result = real_close(fd)
+            if opened and fd == opened[-1] and not closed:
+                closed.append(fd)
+            return result
+
+        with patch("check_moffs_bytes.subprocess.run", side_effect=run), \
+             patch("check_moffs_bytes.os.open", side_effect=open_raw), \
+             patch("check_moffs_bytes.os.read", side_effect=read), \
+             patch("check_moffs_bytes.os.close", side_effect=close):
+            with self.assertRaisesRegex(ValueError, "raw output changed or could not be opened"):
+                verify(forms())
+        self.assertEqual(commands, ["as", "objcopy"])
+        self.assertEqual(len(opened), 1)
+        self.assertEqual(closed, opened)
+        self.assertEqual(reads, [])
+        self.assertEqual(len(paths), 1)
+        self.assertFalse(paths[0].parent.exists())
+        verify(forms())
