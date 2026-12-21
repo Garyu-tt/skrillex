@@ -600,6 +600,44 @@ static void fifo_max_report_backpressure_at_wrap(void) {
     assert(used(&f, 0) == capacity - 1 + maximum && skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* Drive the actual guest RX index to rollover, without seeding device state. */
+static void input_guest_index_rollover(void) {
+    Fixture f; init(&f); start(&f);
+    const SkrVirtioInputEvent sync = {0, 0, 0};
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, 1);
+    const unsigned irq_before = f.irq_count;
+    for (uint32_t i = 1; i < UINT16_MAX; ++i) {
+        assert(skr_virtio_input_enqueue_report(&f.input, &sync, 1) == SKR_VIRTIO_INPUT_QUEUED);
+        offer(&f, 0, (uint16_t)i, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 0) == i);
+    }
+    assert(f.input.pending_count == 0 && f.irq_count == irq_before);
+    const SkrVirtioInputEvent report[] = {{1, 30, -17}, {1, 31, 42}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, 3) == SKR_VIRTIO_INPUT_QUEUED);
+    for (unsigned i = 0; i < 3; ++i) {
+        SkrVirtioInput before = f.input;
+        uint8_t ram_before[sizeof f.ram]; memcpy(ram_before, f.ram, sizeof f.ram);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(!memcmp(&before, &f.input, sizeof before));
+        assert(!memcmp(ram_before, f.ram, sizeof f.ram));
+        const uint16_t next = (uint16_t)(UINT16_MAX + i);
+        offer(&f, 0, next, 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        expect_event(f.ram + DATA0, report[i].type, report[i].code, report[i].value);
+        assert(used(&f, 0) == next);
+        const unsigned slot = (next - 1u) & 7u;
+        assert(read_value(&f, RAM_BASE + RX_USED + 4 + 8u * slot, 4) == 0);
+        assert(read_value(&f, RAM_BASE + RX_USED + 8 + 8u * slot, 4) == 8);
+        assert(f.input.pending_count == 2u - i);
+        assert(f.irq_count == irq_before && reg(&f, 0x060) == 0);
+    }
+    assert(f.input.events_delivered == UINT32_C(65537));
+    assert(used(&f, 1) == 0 && f.feedback_calls == 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 static void receive_failure_is_atomic(void) {
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
         Fixture f; init(&f); start(&f);
@@ -1474,6 +1512,7 @@ int main(void) {
     fifo_report_straddles_wrap();
     fifo_max_report_at_wrap();
     fifo_max_report_backpressure_at_wrap();
+    input_guest_index_rollover();
     receive_failure_is_atomic();
     feedback_retry_and_errors();
     independent_queue_progress();
