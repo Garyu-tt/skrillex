@@ -2742,7 +2742,63 @@ static void check_invalid_service_preserves_blocked_head(void) {
     }
 }
 
+/* An unrecognized device disposition is not a completion.  The IRQ
+ * output is optional even when a retried writable request finally retires. */
+static void check_unknown_disposition_without_irq(void) {
+    const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
+    for (unsigned i = 0; i < sizeof starts / sizeof starts[0]; ++i)
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f;
+        setup(&f);
+        uint16_t initial = starts[i], completed = (uint16_t)(initial + 1);
+        unsigned slot = initial % SIZE;
+        f.queue.completed = initial;
+        put(f.used + 2, 2, initial);
+        put(f.available, 2, suppress);
+        put(f.available + 2, 2, completed);
+        put(f.available + 4 + 2 * slot, 2, 0);
+        descriptor(&f, 0, OUTPUT_ADDRESS + 2, 3, WRITE, 0);
+        uint8_t used[sizeof f.used], output[sizeof f.output];
+        uint8_t avail[sizeof f.available], desc[sizeof f.descriptors];
+        memcpy(used, f.used, sizeof used);
+        memcpy(output, f.output, sizeof output);
+        memcpy(avail, f.available, sizeof avail);
+        memcpy(desc, f.descriptors, sizeof desc);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 3};
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request,
+                                         &state, NULL) == SKR_VIRTIO_SPLIT_RETRY);
+        state.disposition = (SkrVirtioSplitDisposition)127;
+        int irq = 1;
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request,
+                                         &state, &irq) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+        assert(!irq && state.calls == 2 && f.queue.completed == initial);
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request,
+                                         &state, NULL) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+        assert(state.calls == 3 && f.queue.completed == initial && !f.mmio_calls);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request,
+                                         &state, NULL) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 4 && f.queue.completed == completed);
+        put(used + 2, 2, completed);
+        put(used + 4 + 8 * slot, 4, 0);
+        put(used + 8 + 8 * slot, 4, 3);
+        memcpy(output + 2, "abc", 3);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request,
+                                         &state, NULL) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 4 && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_unknown_disposition_without_irq();
     check_invalid_service_preserves_blocked_head();
     check_failed_machine_replacement_preserves_retry();
     check_same_ring_reset_discards_blocked_head();
