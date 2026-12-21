@@ -702,6 +702,49 @@ static void check_invalid_feature_selectors(void) {
     assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0 && f.endpoint.resets == 1);
 }
 
+/* Malformed configuration accesses must not disturb pending queue/config IRQs
+ * or consume the second queued request. Exercise the public machine mapping. */
+static void check_config_access_boundaries(void) {
+    Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+    set(&f, 0x070, 15);
+    publish(&f, 0, RAM + 0x800);
+    set(&f, 0x050, 0);
+    publish(&f, 1, RAM + 0x900);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+    assert(read_value(&f, MMIO + 0x100, 1) == 3);
+    assert(read_value(&f, MMIO + 0x100, 2) == 3);
+    assert(read_value(&f, MMIO + 0x100, 4) == 3);
+    assert(read_value(&f, MMIO + 0x107, 1) == 0);
+    assert(read_value(&f, MMIO + 0x106, 2) == 0);
+    assert(read_value(&f, MMIO + 0x104, 4) == 0);
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    const struct { unsigned offset, width; } bad[] = {
+        {0x100, 8}, {0x101, 2}, {0x102, 4}, {0x107, 2},
+        {0x106, 4}, {0x108, 1}, {0x108, 4}
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
+        uint64_t unchanged = UINT64_C(0x1122334455667788);
+        assert(skr_machine_read_le(&f.machine, MMIO + bad[i].offset,
+                                  bad[i].width, &unchanged) == SKR_MACHINE_DEVICE_FAULT);
+        assert(unchanged == UINT64_C(0x1122334455667788));
+        assert(skr_machine_write_le(&f.machine, MMIO + bad[i].offset,
+                                   bad[i].width, UINT64_MAX) == SKR_MACHINE_DEVICE_FAULT);
+        assert(f.endpoint.events == 3 && f.endpoint.completed[0] == 1);
+        assert(f.endpoint.completed[1] == 0 && f.endpoint.resets == 0);
+        assert(reg(&f, 0x060) == 3 && reg(&f, 0x0fc) == 1 && reg(&f, 0x070) == 15);
+        assert(f.irq_count == 2 && !memcmp(before, f.ram, sizeof before));
+    }
+    set(&f, 0x104, 1);
+    assert(reg(&f, 0x100) == 2 && reg(&f, 0x060) == 3);
+    set(&f, 0x064, 3);
+    assert(f.irq_count == 3 && f.irq[2] == 0);
+    set(&f, 0x050, 1);
+    assert(f.endpoint.completed[1] == 1 && reg(&f, 0x060) == 1);
+    assert(f.irq_count == 4 && f.irq[3] == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -732,6 +775,7 @@ int main(void) {
     check_early_failed_negotiation();
     check_failed_rejected_features();
     check_invalid_feature_selectors();
+    check_config_access_boundaries();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
