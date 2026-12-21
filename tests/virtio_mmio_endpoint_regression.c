@@ -180,6 +180,42 @@ static void check_queues_retry_config_irq_reset(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* A malformed ACK must not clear even its valid bits or toggle the IRQ. */
+static void check_irq_ack_atomicity(void) {
+    for (unsigned first = 1; first <= 2; ++first) {
+        Fixture f; init(&f); negotiate(&f);
+        ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+        publish(&f, 0, RAM + 0x800);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x060) == 3 && f.irq_count == 2 && f.irq[1] == 1);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        const uint32_t invalid[] = {4, 5, 6, 7, UINT32_C(0x80000003)};
+        for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+            reject(&f, 0x064, invalid[i]);
+            assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+            assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x070) == 15);
+            assert(!memcmp(before, f.ram, sizeof before));
+        }
+        set(&f, 0x064, 0);
+        assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+        set(&f, 0x064, first);
+        assert(reg(&f, 0x060) == (3u ^ first) && f.irq_count == 2);
+        set(&f, 0x064, first); /* Already acknowledged: must be idempotent. */
+        assert(reg(&f, 0x060) == (3u ^ first) && f.irq_count == 2);
+        set(&f, 0x064, 3u ^ first);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x060) == 2 && reg(&f, 0x0fc) == 2);
+        assert(f.irq_count == 4 && f.irq[3] == 1);
+        set(&f, 0x064, 2);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -198,6 +234,7 @@ static void check_peer_ring_aliases(void) {
 int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
+    check_irq_ack_atomicity();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
