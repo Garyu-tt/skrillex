@@ -65,6 +65,11 @@ def pack(source, output, *, level=6, expected=None):
         raise FileExistsError(errno.EEXIST, "receipt already exists", str(record_path))
     parent_info = record_path.parent.stat()
     parent_identity = (parent_info.st_dev, parent_info.st_ino)
+    def verify_output_parent():
+        named = record_path.parent.stat()
+        if (named.st_dev, named.st_ino) != parent_identity:
+            raise ValueError("packed output directory changed before publication")
+
     pin = os.open(source, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         before = os.fstat(pin)
@@ -93,6 +98,7 @@ def pack(source, output, *, level=6, expected=None):
             omitted = 0
             try:
                 # O_EXCL refuses existing output files, including symlinks.
+                verify_output_parent()
                 out_fd = os.open(output, os.O_RDWR | os.O_CREAT | os.O_EXCL |
                                  os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
                 with os.fdopen(out_fd, "w+b") as out:
@@ -215,6 +221,7 @@ def pack(source, output, *, level=6, expected=None):
         # Write a complete receipt before exposing its final name. A hard link
         # publishes atomically without replacing an existing file or symlink.
         expected_record = (json.dumps(receipt, indent=2) + "\n").encode("ascii")
+        verify_output_parent()
         record_fd, temporary = tempfile.mkstemp(prefix=".pack-receipt-", dir=record_path.parent)
         try:
             with os.fdopen(record_fd, "w") as record:
@@ -249,6 +256,7 @@ def pack(source, output, *, level=6, expected=None):
                         or named_record.st_mode != sealed_record.st_mode
                         or identity(named_record) != identity(sealed_record)):
                     raise ValueError("temporary receipt changed before publication")
+                verify_output_parent()
                 os.link(temporary, record_path)
         finally:
             os.unlink(temporary)

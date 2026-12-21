@@ -16,6 +16,27 @@ SPEC.loader.exec_module(TOOL)
 
 
 class SourceIdentityTests(unittest.TestCase):
+    def test_output_parent_replacement_before_archive_creation_refuses_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "disk.img"
+            source.write_bytes(b"A" * 512)
+            parent = base / "out"
+            parent.mkdir()
+            output = parent / "packed"
+            library = TOOL.library
+            def replace_parent():
+                parent.rename(base / "preserved")
+                parent.mkdir()
+                return library()
+            with mock.patch.object(TOOL, "library", side_effect=replace_parent):
+                with self.assertRaisesRegex(ValueError, "directory changed"):
+                    TOOL.pack(source, output)
+            self.assertFalse(output.exists())
+            self.assertFalse(Path(str(output) + ".json").exists())
+            self.assertFalse((base / "preserved" / "packed.json").exists())
+            self.assertEqual(source.read_bytes(), b"A" * 512)
+
     def test_mode_change_during_receipt_sync_refuses_publication(self):
         for target in ('source', 'output'):
             with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
