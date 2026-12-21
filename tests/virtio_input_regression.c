@@ -768,13 +768,22 @@ static void reset_and_reconfigure_policy(unsigned suppress, unsigned ack_before_
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
     /* Driver owns ring initialization; leave old payload bytes intact. */
     memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
+    /* Poison only used elements; the driver initializes flags and idx to zero. */
+    uint8_t unused[8u * 8u];
+    memset(unused, 0x5a, sizeof unused);
+    memcpy(f.ram + RX_USED + 4, unused, sizeof unused);
+    memcpy(f.ram + TX_USED + 4, unused, sizeof unused);
     start(&f);
+    assert(!memcmp(f.ram + RX_USED + 4, unused, sizeof unused));
+    assert(!memcmp(f.ram + TX_USED + 4, unused, sizeof unused));
     assert(!reg(&f, 0x060) && f.irq_count == before_reset + pending_irq);
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
     descriptor(&f, 0, 5, RAM_BASE + DATA2, 8, 2, 0);
     offer(&f, 0, 1, 5);
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && used(&f, 0) == 0);
     assert(f.ram[DATA2] == 0xa5);
+    assert(!memcmp(f.ram + RX_USED + 4, unused, sizeof unused));
+    assert(!memcmp(f.ram + TX_USED + 4, unused, sizeof unused));
     assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
     memcpy(f.ram + DATA1, new_feedback, sizeof new_feedback);
     descriptor(&f, 1, 3, RAM_BASE + DATA1, 8, 0, 0);
@@ -787,6 +796,8 @@ static void reset_and_reconfigure_policy(unsigned suppress, unsigned ack_before_
     assert(read_value(&f, RAM_BASE + RX_USED + 8, 4) == 8);
     assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 3);
     assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+    assert(!memcmp(f.ram + RX_USED + 12, unused, sizeof unused - 8u));
+    assert(!memcmp(f.ram + TX_USED + 12, unused, sizeof unused - 8u));
     const unsigned fresh_irq = !(fresh_rx && fresh_tx);
     const unsigned before_fresh_ack = before_reset + pending_irq + fresh_irq;
     assert(reg(&f, 0x060) == fresh_irq && f.irq_count == before_fresh_ack);
@@ -815,6 +826,8 @@ static void reset_and_reconfigure_policy(unsigned suppress, unsigned ack_before_
     assert(read_value(&f, RAM_BASE + RX_USED + 16, 4) == 8);
     assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 3);
     assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
+    assert(!memcmp(f.ram + RX_USED + 20, unused, sizeof unused - 16u));
+    assert(!memcmp(f.ram + TX_USED + 12, unused, sizeof unused - 8u));
     const unsigned terminal_irq = !fresh_rx;
     const unsigned before_terminal_ack = f.irq_count;
     uint8_t terminal_ram[sizeof f.ram];
