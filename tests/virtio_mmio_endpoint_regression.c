@@ -495,9 +495,14 @@ static void check_fault_recovery_fresh_rings(void) {
                 set(&f, 0x044, 1);
                 assert(read_value(&f, base + 0x142, 2) == 0);
             }
+            /* Config changes after reset but before DRIVER_OK are visible
+             * in the generation register without asserting an IRQ. */
+            skr_virtio_mmio_config_changed(&f.transport);
+            assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 0);
+            assert(f.irq_count == 3);
             set(&f, 0x070, 15);
             assert(skr_virtio_mmio_poll(&f.transport) == 0);
-            assert(f.irq_count == 3);
+            assert(reg(&f, 0x060) == 0 && f.irq_count == 3);
             for (unsigned i = 0; i < 2; ++i) {
                 const uint64_t base = RAM + 0xa00 + 0x300 * i;
                 write_value(&f, base + 16, 8, RAM + 0x800);
@@ -511,8 +516,18 @@ static void check_fault_recovery_fresh_rings(void) {
             }
             assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
             assert(reg(&f, 0x060) == 1 && f.irq_count == 4 && f.irq[3] == 1);
-            set(&f, 0x064, 1);
-            assert(f.irq_count == 5 && f.irq[4] == 0);
+            /* The recovered device must raise configuration IRQs again,
+             * coalescing with the new queue completion, not old fault state. */
+            skr_virtio_mmio_config_changed(&f.transport);
+            assert(reg(&f, 0x0fc) == 2 && reg(&f, 0x060) == 3);
+            assert(f.irq_count == 4);
+            const unsigned first_ack = (ack & 1u) ? 1u : 2u;
+            set(&f, 0x064, first_ack);
+            assert(reg(&f, 0x060) == (3u ^ first_ack) && f.irq_count == 4);
+            assert(skr_virtio_mmio_irq_pending(&f.transport));
+            set(&f, 0x064, 3u ^ first_ack);
+            assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
+            assert(!skr_virtio_mmio_irq_pending(&f.transport));
             assert(skr_virtio_mmio_poll(&f.transport) == 0);
             assert(!memcmp(old, f.ram, sizeof old));
         }
