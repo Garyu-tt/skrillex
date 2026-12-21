@@ -1,0 +1,50 @@
+[
+  {
+    "ram_mib": 1216,
+    "mapped_bytes": 1275068416,
+    "e820_usable": 1274675200,
+    "reserved_tail": [
+      "0x4c400000",
+      "0x603fffff"
+    ],
+    "last_pfn": "0x4c400",
+    "initrd_page_start": "0x49f01000",
+    "initrd_page_end": "0x4c3fffff",
+    "node_data_start": "0x49ed6000",
+    "node_data_end": "0x49f00fff",
+    "guest_memory": [],
+    "memory_kib": null,
+    "samples": 16,
+    "retired": 64000000,
+    "calls": 7814,
+    "rip": "ffffffff8140bff5",
+    "zstd_library": "1.5.7",
+    "rc": 3,
+    "stdout_sha256": "72edbc6887e8f7b597bcb2c150455d71d5125810fdee5f54ac2e2640e5fa304e",
+    "stderr_sha256": "a00d061b6bc95014f2ace7f083e2d81bc162f8f2d6707125017b61366f781349"
+  },
+  {
+    "ram_mib": 1280,
+    "mapped_bytes": 1342177280,
+    "e820_usable": 1341784064,
+    "reserved_tail": [
+      "0x50400000",
+      "0x603fffff"
+    ],
+    "last_pfn": "0x50400",
+    "initrd_page_start": "0x4df01000",
+    "initrd_page_end": "0x503fffff",
+    "node_data_start": "0x4ded6000",
+    "node_data_end": "0x4df00fff",
+    "guest_memory": [],
+    "memory_kib": null,
+    "samples": 16,
+    "retired": 64000000,
+    "calls": 7814,
+    "rip": "ffffffff814a460f",
+    "zstd_library": "1.5.7",
+    "rc": 3,
+    "stdout_sha256": "d1ddc7e2698c332b05845a893234966787ae35351cf9335ea4527c0229b1b640",
+    "stderr_sha256": "92e7af6dc0282f2a1316dab17aca7dd6cd699574220eef6ac90fc81148d752e3"
+  }
+]

@@ -1,0 +1,62 @@
+[
+  {
+    "ram_mib": 1216,
+    "mapped_bytes": 1275068416,
+    "e820_usable": 1274675200,
+    "reserved_tail": [
+      "0x4c400000",
+      "0x603fffff"
+    ],
+    "last_pfn": "0x4c400",
+    "initrd_page_start": "0x49f01000",
+    "initrd_page_end": "0x4c3fffff",
+    "node_data_start": "0x49ed6000",
+    "node_data_end": "0x49f00fff",
+    "guest_memory": [
+      "Memory: 1126160K/1244796K available (22528K kernel code, 4444K rwdata, 14472K rodata, 4948K init, 4756K bss, 118380K reserved, 0K cma-reserved)"
+    ],
+    "memory_kib": {
+      "available": 1126160,
+      "total": 1244796,
+      "reserved": 118380
+    },
+    "samples": 64,
+    "retired": 256000000,
+    "calls": 31253,
+    "rip": "ffffffff8188f91b",
+    "zstd_library": "1.5.7",
+    "rc": 3,
+    "stdout_sha256": "9670fd98a054e91adce6dc0205b58cbcd6db5e0981603c65b82e552a7f55272f",
+    "stderr_sha256": "6342d0afb841551baa3ae12cff449f216259c7f4a8ef0ba92bd6c34d2b1edcf5"
+  },
+  {
+    "ram_mib": 1280,
+    "mapped_bytes": 1342177280,
+    "e820_usable": 1341784064,
+    "reserved_tail": [
+      "0x50400000",
+      "0x603fffff"
+    ],
+    "last_pfn": "0x50400",
+    "initrd_page_start": "0x4df01000",
+    "initrd_page_end": "0x503fffff",
+    "node_data_start": "0x4ded6000",
+    "node_data_end": "0x4df00fff",
+    "guest_memory": [
+      "Memory: 1189520K/1310332K available (22528K kernel code, 4444K rwdata, 14472K rodata, 4948K init, 4756K bss, 120556K reserved, 0K cma-reserved)"
+    ],
+    "memory_kib": {
+      "available": 1189520,
+      "total": 1310332,
+      "reserved": 120556
+    },
+    "samples": 64,
+    "retired": 256000000,
+    "calls": 31252,
+    "rip": "ffffffff8188fcfd",
+    "zstd_library": "1.5.7",
+    "rc": 3,
+    "stdout_sha256": "3d034359a9ad34e0ee3951f4ea1d55d51e7816abd9588096032b5973e83bb62e",
+    "stderr_sha256": "cdcf5cd1e5a559035f36f28748fc32d45b8ae455e6b7fae4c4a5605fdddaae59"
+  }
+]

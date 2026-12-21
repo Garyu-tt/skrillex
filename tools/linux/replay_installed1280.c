@@ -2,7 +2,7 @@
 #ifndef _GNU_SOURCE
 #define _GNU_SOURCE
 #endif
-#include "replay_installed1280.h"
+#include "replay_installed.h"
 #include "skrillex/linux_bzimage.h"
 #include "skrillex/linux_direct16.h"
 #include "replay_rng_seed.h"
@@ -10,14 +10,16 @@
 #include <sys/mman.h>
 
 enum {
-    MIB = 1024 * 1024, SIZE = 1280 * MIB, BANK = 512 * MIB,
+    MIB = 1024 * 1024, SIZE = REPLAY_INSTALLED_MIB * MIB, BANK = 512 * MIB,
     LEAF = SKR_LINUX_DIRECT16_ALIGNMENT, PAGE = SKR_LINUX_DIRECT16_PAGE_BYTES,
     KBASE = SKR_LINUX_DIRECT16_KERNEL_BASE,
     BIOS = 0xa0000, BIOS_END = 0x100000,
-    B1 = BANK + LEAF, B2 = B1 + BANK + LEAF, TOP = B2 + BANK / 2
+    B1 = BANK + LEAF, B2 = B1 + BANK + LEAF,
+    LAST = SIZE - 2 * BANK, TOP = B2 + LAST, RESERVED = BANK - LAST
 };
-_Static_assert(LEAF == 2 * MIB && PAGE == 4096 && SIZE == 2 * BANK + BANK / 2, "geometry");
-_Static_assert(TOP + BANK / 2 == 0x60400000 && TOP < SKR_LINUX_DIRECT16_GUEST_POLICY_LIMIT,
+_Static_assert(LEAF == 2 * MIB && PAGE == 4096, "geometry");
+_Static_assert(LAST > 0 && LAST < BANK && LAST % LEAF == 0, "last bank geometry");
+_Static_assert(TOP + RESERVED == 0x60400000 && TOP < SKR_LINUX_DIRECT16_GUEST_POLICY_LIMIT,
                "guest boundary");
 _Static_assert(KBASE >= BIOS_END && KBASE < BANK, "kernel placement");
 _Static_assert(REPLAY_RNG_SEED_ADDRESS + REPLAY_RNG_SEED_RECORD_BYTES < BIOS, "low setup_data");
@@ -27,7 +29,7 @@ _Static_assert(SKR_LINUX_DIRECT16_PD3 + PAGE <= SKR_LINUX_DIRECT16_STACK - PAGE,
 _Static_assert(SKR_LINUX_DIRECT16_STACK < SKR_LINUX_DIRECT16_BOOT_PARAMS, "stack top");
 
 typedef struct Bank { uint32_t base, bytes; } Bank;
-static const Bank banks[] = {{0, BANK}, {B1, BANK}, {B2, BANK / 2}};
+static const Bank banks[] = {{0, BANK}, {B1, BANK}, {B2, LAST}};
 static const SkrLinuxE820Entry e820[] = {
     {0, BIOS, SKR_LINUX_E820_RAM},
     {BIOS, BIOS_END - BIOS, SKR_LINUX_E820_RESERVED},
@@ -35,8 +37,8 @@ static const SkrLinuxE820Entry e820[] = {
     {BANK, LEAF, SKR_LINUX_E820_RESERVED},
     {B1, BANK, SKR_LINUX_E820_RAM},
     {B1 + BANK, LEAF, SKR_LINUX_E820_RESERVED},
-    {B2, BANK / 2, SKR_LINUX_E820_RAM},
-    {TOP, BANK / 2, SKR_LINUX_E820_RESERVED}
+    {B2, LAST, SKR_LINUX_E820_RAM},
+    {TOP, RESERVED, SKR_LINUX_E820_RESERVED}
 };
 
 static int overlaps(const void *p, size_t n, const void *q, size_t m) {
@@ -75,13 +77,13 @@ static void low_tables(uint8_t *ram) {
     skr_linux_direct16_store_le64(ram + SKR_LINUX_DIRECT16_GDT + 24, UINT64_C(0x00cf93000000ffff));
 }
 
-int replay_installed1280_prepare(ReplayInstalled1280 *out, SkrMachine *machine,
-                                unsigned requested_mib,
-                                const uint8_t *kernel, size_t kernel_bytes,
-                                const uint8_t *initrd, size_t initrd_bytes, const char *cmdline) {
+int replay_installed_prepare(ReplayInstalled *out, SkrMachine *machine,
+                             unsigned requested_mib,
+                             const uint8_t *kernel, size_t kernel_bytes,
+                             const uint8_t *initrd, size_t initrd_bytes, const char *cmdline) {
     if (!out || !machine || out->allocation || out->mapped_bytes || out->machine ||
         machine->region_count || overlaps(out, sizeof *out, machine, sizeof *machine) ||
-        requested_mib != 1280 || sizeof(size_t) < 8 || !kernel || !initrd || !cmdline ||
+        requested_mib != REPLAY_INSTALLED_MIB || sizeof(size_t) < 8 || !kernel || !initrd || !cmdline ||
         !kernel_bytes || kernel_bytes > 128 * MIB || !initrd_bytes || initrd_bytes > BANK ||
         overlaps(kernel, kernel_bytes, initrd, initrd_bytes) ||
         overlaps(machine, sizeof *machine, kernel, kernel_bytes) ||
@@ -110,9 +112,9 @@ int replay_installed1280_prepare(ReplayInstalled1280 *out, SkrMachine *machine,
     if (skr_linux_bzimage_build_zero_page_options(kernel, kernel_bytes, kernel_bytes,
             e820, sizeof e820 / sizeof e820[0], &options, page) != SKR_LINUX_BZIMAGE_OK) return 0;
 
-    /* No padded installer allocations. The full 1280 MiB must be admitted even
+    /* No padded installer allocations. Admit the full selected size even
      * when anonymous pages have not been touched. No host executable mapping. */
-    ReplayInstalled1280 tmp = {
+    ReplayInstalled tmp = {
         .mapped_bytes = SIZE, .e820_ram_bytes = SIZE - (BIOS_END - BIOS),
         .kernel_init_size = info.init_size, .initrd_at = at, .initrd_size = (uint32_t)initrd_bytes
     };
@@ -141,14 +143,14 @@ int replay_installed1280_prepare(ReplayInstalled1280 *out, SkrMachine *machine,
 fail:
     /* Leave only a cleanup owner if the kernel refuses to unmap. */
     if (munmap(ram, SIZE) != 0)
-        *out = (ReplayInstalled1280){.allocation = ram, .mapped_bytes = SIZE};
+        *out = (ReplayInstalled){.allocation = ram, .mapped_bytes = SIZE};
     return 0;
 }
 
-int replay_installed1280_close(ReplayInstalled1280 *owner) {
+int replay_installed_close(ReplayInstalled *owner) {
     if (!owner || !owner->allocation || owner->mapped_bytes != SIZE ||
         munmap(owner->allocation, owner->mapped_bytes)) return 0;
     if (owner->machine) *owner->machine = (SkrMachine){0};
-    *owner = (ReplayInstalled1280){0};
+    *owner = (ReplayInstalled){0};
     return 1;
 }
