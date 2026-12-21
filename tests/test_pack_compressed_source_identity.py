@@ -68,6 +68,32 @@ class SourceIdentityTests(unittest.TestCase):
             self.assertFalse((base / "preserved" / "packed.json").exists())
             self.assertEqual(source.read_bytes(), b"A" * 512)
 
+    def test_archive_creation_remains_in_original_directory_if_parent_moves(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "disk.img"
+            source.write_bytes(b"A" * 512)
+            parent = base / "out"
+            parent.mkdir()
+            moved = base / "preserved"
+            output = parent / "packed"
+            actual_open = os.open
+            replaced = []
+            def move_at_creation(path, flags, *args, **kwargs):
+                if flags & os.O_CREAT and Path(path).name == output.name and not replaced:
+                    parent.rename(moved)
+                    parent.mkdir()
+                    replaced.append(True)
+                return actual_open(path, flags, *args, **kwargs)
+            with mock.patch.object(TOOL.os, "open", side_effect=move_at_creation):
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    TOOL.pack(source, output)
+            self.assertEqual(replaced, [True])
+            self.assertFalse(output.exists())
+            self.assertFalse((parent / "packed.json").exists())
+            self.assertFalse((moved / "packed.json").exists())
+            self.assertEqual(source.read_bytes(), b"A" * 512)
+
     def test_mode_change_during_receipt_sync_refuses_publication(self):
         for target in ('source', 'output'):
             with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:

@@ -99,8 +99,15 @@ def pack(source, output, *, level=6, expected=None):
             try:
                 # O_EXCL refuses existing output files, including symlinks.
                 verify_output_parent()
-                out_fd = os.open(output, os.O_RDWR | os.O_CREAT | os.O_EXCL |
-                                 os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+                archive_parent_fd = os.open(output.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+                try:
+                    archive_parent = os.fstat(archive_parent_fd)
+                    if (archive_parent.st_dev, archive_parent.st_ino) != parent_identity:
+                        raise ValueError("packed output directory changed before archive creation")
+                    out_fd = os.open(output.name, os.O_RDWR | os.O_CREAT | os.O_EXCL |
+                                     os.O_NOFOLLOW | os.O_CLOEXEC, 0o600, dir_fd=archive_parent_fd)
+                finally:
+                    os.close(archive_parent_fd)
                 with os.fdopen(out_fd, "w+b") as out:
                     out.write(bytes(HEADER))
                     out.write(index)
