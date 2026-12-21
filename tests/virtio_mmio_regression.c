@@ -241,6 +241,40 @@ static void check_negotiation_and_transfer(void) {
     assert(!skr_virtio_mmio_irq_pending(&fixture.device));
 }
 
+/* A live ring must survive rejected status transitions and redundant status. */
+static void check_live_status_refusals(void) {
+    for (unsigned suppress = 0; suppress <= 1; ++suppress) {
+        Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+        request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+        ram_write(&f, AVAILABLE + 2, 2, 1);
+        reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15);
+        reg_write(&f, 0x050, 0);
+        assert(reg_read(&f, 0x060) == 1 && ram_read(&f, USED + 2, 2) == 1);
+        request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+        ram_write(&f, AVAILABLE, 2, suppress);
+        ram_write(&f, AVAILABLE + 6, 2, 3);
+        ram_write(&f, AVAILABLE + 2, 2, 2);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        const uint32_t refused[] = {1, 3, 7, 11, 13, 14, 15 | 16, 15 | 32,
+                                    15 | 64, 15 | 256, UINT32_MAX};
+        for (size_t i = 0; i < sizeof refused / sizeof refused[0]; ++i) {
+            rejected_reg_write(&f, 0x070, refused[i]);
+            reg_write(&f, 0x070, 15);
+            assert(reg_read(&f, 0x070) == 15 && reg_read(&f, 0x044) == 1);
+            assert(reg_read(&f, 0x060) == 1 && !memcmp(before, f.ram, sizeof before));
+        }
+        reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, USED + 2, 2) == 2);
+        assert(ram_read(&f, USED + 12, 4) == 3 && ram_read(&f, USED + 16, 4) == 513);
+        assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+        assert(f.ram[SECOND_STATUS] == 0 && reg_read(&f, 0x060) == (suppress ? 0u : 1u));
+        memcpy(before, f.ram, sizeof before);
+        reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(reg_read(&f, 0x060) == (suppress ? 0u : 1u));
+    }
+}
+
 static void check_malformed_chain_and_reset(void) {
     Fixture fixture;
     init(&fixture);
@@ -287,6 +321,7 @@ static void check_malformed_chain_and_reset(void) {
 int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
+    check_live_status_refusals();
     check_malformed_chain_and_reset();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
