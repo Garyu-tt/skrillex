@@ -1014,7 +1014,29 @@ static void check_high_short_write(void) {
     }
 }
 
+/* A request must not overwrite its own block state. */
+static void check_device_state_alias(void) {
+    for (unsigned offset = 0; offset < sizeof(SkrVirtioBlock); ++offset) {
+        Fixture f;
+        setup(&f);
+        uint8_t request_header[16] = {0};
+        put(request_header, 4, 99);
+        uint8_t before[sizeof f.block];
+        memcpy(before, &f.block, sizeof before);
+        SkrVirtioSplitSegment segments[] = {
+            {.readable = request_header, .length = sizeof request_header},
+            {.writable = (uint8_t *)&f.block + offset, .length = 1, .device_writable = 1}
+        };
+        uint32_t used = UINT32_C(0x12345678);
+        assert(skr_virtio_block_request(&f.block, segments, 2, &used) ==
+               SKR_VIRTIO_SPLIT_DEVICE_FAILED);
+        assert(used == UINT32_C(0x12345678));
+        assert(!memcmp(before, &f.block, sizeof before));
+    }
+}
+
 int main(void) {
+    check_device_state_alias();
     check_high_short_write();
     check_overreported_read();
     check_large_backend_read_pair();
