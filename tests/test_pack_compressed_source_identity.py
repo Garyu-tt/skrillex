@@ -290,6 +290,50 @@ class SourceIdentityTests(unittest.TestCase):
             self.assertFalse(Path(str(output) + ".json").exists())
             self.assertEqual(source.read_bytes(), b"A" * 512)
 
+    def test_temporary_receipt_rewrite_during_source_validation_is_not_published(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            fsync, identity, path_stat = os.fsync, TOOL.identity, Path.stat
+            sealed = []
+            changed = []
+
+            def sync(fd):
+                fsync(fd)
+                temporary = next(base.glob(".pack-receipt-*"), None)
+                if temporary is not None and not sealed:
+                    sealed.append((temporary, os.fstat(fd)))
+
+            def mutate(path, *args, **kwargs):
+                if path == source and sealed and not changed:
+                    temporary, info = sealed[0]
+                    data = temporary.read_bytes()
+                    replacement = data.replace(b'"guest_modified": false',
+                                               b'"guest_modified": true ', 1)
+                    self.assertNotEqual(data, replacement)
+                    self.assertEqual(len(data), len(replacement))
+                    temporary.write_bytes(replacement)
+                    os.utime(temporary, ns=(info.st_atime_ns, info.st_mtime_ns))
+                    changed.append(True)
+                return path_stat(path, *args, **kwargs)
+
+            def same_tick(info):
+                if sealed:
+                    old = sealed[0][1]
+                    if (info.st_dev, info.st_ino) == (old.st_dev, old.st_ino):
+                        return identity(old)
+                return identity(info)
+
+            with mock.patch.object(TOOL.os, "fsync", side_effect=sync), \
+                    mock.patch.object(Path, "stat", mutate), \
+                    mock.patch.object(TOOL, "identity", side_effect=same_tick):
+                with self.assertRaisesRegex(ValueError, "receipt changed"):
+                    TOOL.pack(source, output)
+            self.assertEqual(changed, [True])
+            self.assertFalse(Path(str(output) + ".json").exists())
+            self.assertEqual(source.read_bytes(), b"A" * 512)
+
     def test_source_lock_spans_receipt_publication(self):
         import fcntl
         with tempfile.TemporaryDirectory() as tmp:

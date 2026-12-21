@@ -223,27 +223,32 @@ def pack(source, output, *, level=6, expected=None):
                 record.flush()
                 sealed_record = os.fstat(record.fileno())
                 os.fsync(record.fileno())
-                # Detect same-tick content changes before exposing the receipt.
+                # Serialization and fsync can take time; do not publish a receipt
+                # for a source or packed file that changed during that interval.
+                for path, snapshot, label in ((source, before, "original source"),
+                                              (output, output_info, "packed output")):
+                    try:
+                        named = path.stat(follow_symlinks=False)
+                    except OSError as exc:
+                        raise ValueError(f"{label} changed before receipt publication") from exc
+                    if not stat.S_ISREG(named.st_mode) or identity(named) != identity(snapshot):
+                        raise ValueError(f"{label} changed before receipt publication")
+                if identity(os.fstat(fd)) != identity(before):
+                    raise ValueError("original changed before receipt publication")
+                # Source checks can block on I/O. Re-read the sealed receipt
+                # afterwards, keeping its original descriptor open until link.
                 if os.pread(record.fileno(), len(expected_record) + 1, 0) != expected_record:
                     raise ValueError("temporary receipt changed before publication")
-            # Serialization and fsync can take time; do not publish a receipt
-            # for a source or packed file that changed during that interval.
-            for path, snapshot, label in ((source, before, "original source"),
-                                          (output, output_info, "packed output")):
-                try:
-                    named = path.stat(follow_symlinks=False)
-                except OSError as exc:
-                    raise ValueError(f"{label} changed before receipt publication") from exc
-                if not stat.S_ISREG(named.st_mode) or identity(named) != identity(snapshot):
-                    raise ValueError(f"{label} changed before receipt publication")
-            named_record = os.lstat(temporary)
-            if (not stat.S_ISREG(named_record.st_mode)
-                    or named_record.st_mode != sealed_record.st_mode
-                    or identity(named_record) != identity(sealed_record)):
-                raise ValueError("temporary receipt changed before publication")
-            if identity(os.fstat(fd)) != identity(before):
-                raise ValueError("original changed before receipt publication")
-            os.link(temporary, record_path)
+                current_record = os.fstat(record.fileno())
+                if (current_record.st_mode != sealed_record.st_mode
+                        or identity(current_record) != identity(sealed_record)):
+                    raise ValueError("temporary receipt changed before publication")
+                named_record = os.lstat(temporary)
+                if (not stat.S_ISREG(named_record.st_mode)
+                        or named_record.st_mode != sealed_record.st_mode
+                        or identity(named_record) != identity(sealed_record)):
+                    raise ValueError("temporary receipt changed before publication")
+                os.link(temporary, record_path)
         finally:
             os.unlink(temporary)
         # File fsync alone does not persist directory entries. Both the
