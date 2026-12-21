@@ -169,6 +169,8 @@ def verify_layout(root, files):
 def build(args):
     require_x64_bzimage(args.kernel)
     require_initramfs(args.initramfs)
+    kernel_sha = digest(args.kernel)
+    initramfs_sha = digest(args.initramfs)
     output = args.output.resolve()
     if args.output.is_symlink() or output.exists():
         raise FileExistsError(f"refusing to overwrite {args.output}")
@@ -186,6 +188,11 @@ def build(args):
         require_initramfs(root / "initramfs-linux.img")
         payload = {path: digest(path) for path in (
             config, root / "skrillex-arch.tag", root / "vmlinuz-linux", root / "initramfs-linux.img")}
+        # Valid headers alone do not establish that the copy retained the
+        # bytes hashed at input intake.
+        if (payload[root / "vmlinuz-linux"] != kernel_sha or
+                payload[root / "initramfs-linux.img"] != initramfs_sha):
+            raise ValueError("staged input differs from source digest")
         subprocess.run([args.grub_script_check, str(config)], check=True)
         # Do not embed bytes changed by the checker, even if a later command
         # would restore the original staged files before publication.
