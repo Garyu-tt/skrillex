@@ -723,7 +723,8 @@ static void split_report_irq_policy(void) {
 
 /* Reset must discard an unfinished report and blocked feedback; reusing the
  * transport with freshly initialized rings must not replay either old event. */
-static void reset_and_reconfigure_policy(unsigned suppress, unsigned fresh_rx, unsigned fresh_tx) {
+static void reset_and_reconfigure_policy(unsigned suppress, unsigned ack_before_reset,
+                                         unsigned fresh_rx, unsigned fresh_tx) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent old[] = {{1, 30, 1}, {0, 0, 0}};
     const SkrVirtioInputEvent fresh[] = {{1, 31, 1}, {0, 0, 0}};
@@ -738,7 +739,17 @@ static void reset_and_reconfigure_policy(unsigned suppress, unsigned fresh_rx, u
     assert(skr_virtio_input_enqueue_report(&f.input, old, 2) == SKR_VIRTIO_INPUT_QUEUED);
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
     assert(f.input.pending_count == 1 && f.feedback_calls == 1 && f.feedback_accepted == 0);
-    const unsigned pending_irq = !suppress;
+    assert(reg(&f, 0x060) == !suppress);
+    if (ack_before_reset) {
+        const unsigned before_ack = f.irq_count;
+        uint8_t old_ram[sizeof f.ram];
+        memcpy(old_ram, f.ram, sizeof old_ram);
+        set(&f, 0x064, 1);
+        assert(!reg(&f, 0x060) && f.irq_count == before_ack + !suppress);
+        if (!suppress) assert(f.irq[f.irq_count - 1] == 0);
+        assert(!memcmp(old_ram, f.ram, sizeof old_ram));
+    }
+    const unsigned pending_irq = !suppress && !ack_before_reset;
     assert(reg(&f, 0x060) == pending_irq);
     const unsigned before_reset = f.irq_count;
     if (pending_irq) assert(before_reset > 0 && f.irq[before_reset - 1] == 1);
@@ -796,9 +807,10 @@ static void reset_and_reconfigure_policy(unsigned suppress, unsigned fresh_rx, u
 
 static void reset_and_reconfigure(void) {
     for (unsigned suppress = 0; suppress < 2; ++suppress)
-        for (unsigned rx = 0; rx < 2; ++rx)
-            for (unsigned tx = 0; tx < 2; ++tx)
-                reset_and_reconfigure_policy(suppress, rx, tx);
+        for (unsigned ack = 0; ack < 2; ++ack)
+            for (unsigned rx = 0; rx < 2; ++rx)
+                for (unsigned tx = 0; tx < 2; ++tx)
+                    reset_and_reconfigure_policy(suppress, ack, rx, tx);
 }
 
 /* A fatal feedback error must stop both queues until reset, then permit
