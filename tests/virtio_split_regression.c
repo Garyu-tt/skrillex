@@ -2074,7 +2074,77 @@ static void check_partial_writes_at_wrap(void) {
     }
 }
 
+/* Retrying a blocked request must resolve the current descriptor spans,
+ * rather than reusing pointers or data from the original dispatch. */
+static void check_relocated_payload_after_retry(void) {
+    const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
+    for (unsigned index = 0; index < sizeof starts / sizeof starts[0]; ++index)
+    for (unsigned suppress = 0; suppress < 2; ++suppress)
+    for (unsigned omit_irq = 0; omit_irq < 2; ++omit_irq) {
+        const uint16_t initial = starts[index];
+        const uint16_t completed = (uint16_t)(initial + 1);
+        const unsigned slot = initial % SIZE;
+        Fixture f;
+        setup(&f);
+        f.queue.completed = initial;
+        put(f.used + 2, 2, initial);
+        put(f.available + 2, 2, initial);
+        put(f.available, 2, suppress);
+        memcpy(f.input, "old", 3);
+        memcpy(f.input + 8, "new", 3);
+        descriptor(&f, 3, INPUT_ADDRESS, 3, NEXT, 1);
+        descriptor(&f, 1, OUTPUT_ADDRESS, 1, WRITE | NEXT, 0);
+        descriptor(&f, 0, OUTPUT_ADDRESS + 1, 2, WRITE, 0);
+        offer(&f, 3);
+        uint8_t used[sizeof f.used], input[sizeof f.input], output[sizeof f.output];
+        uint8_t desc[sizeof f.descriptors], avail[sizeof f.available];
+        memcpy(used, f.used, sizeof used);
+        memcpy(input, f.input, sizeof input);
+        memcpy(output, f.output, sizeof output);
+        memcpy(desc, f.descriptors, sizeof desc);
+        memcpy(avail, f.available, sizeof avail);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 0};
+        int irq = 1;
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state,
+                                         omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_RETRY);
+        assert(state.calls == 1 && irq == (int)omit_irq && f.queue.completed == initial);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(input, f.input, sizeof input));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        /* Repoint all spans; an unused terminal NEXT field must be ignored. */
+        descriptor(&f, 3, INPUT_ADDRESS + 8, 3, NEXT, 1);
+        descriptor(&f, 1, OUTPUT_ADDRESS + 5, 1, WRITE | NEXT, 0);
+        descriptor(&f, 0, OUTPUT_ADDRESS + 10, 2, WRITE, UINT16_MAX);
+        memcpy(desc, f.descriptors, sizeof desc);
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state,
+                                         omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 2 && irq == (omit_irq || !suppress) &&
+               f.queue.completed == completed);
+        put(used + 2, 2, completed);
+        put(used + 4 + 8 * slot, 4, 3);
+        put(used + 8 + 8 * slot, 4, 3);
+        output[5] = 'n';
+        memcpy(output + 10, "ew", 2);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(input, f.input, sizeof input));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state,
+                                         omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 2 && irq == (int)omit_irq && !f.mmio_calls);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+    }
+}
+
 int main(void) {
+    check_relocated_payload_after_retry();
     check_partial_writes_at_wrap();
     check_read_only_capacity_at_wrap();
     check_full_batch_arrives_during_retry();
