@@ -1,0 +1,29 @@
+{
+  "analogues": {
+    "G08": {
+      "estimated_remaining_s": {
+        "flat": 1447.549,
+        "matched": 1711.62,
+        "scaled": 1694.007
+      },
+      "historical_prompt_retired_minus_current": 1120540833
+    },
+    "G09": {
+      "estimated_remaining_s": {
+        "flat": 1426.232,
+        "matched": 1613.391,
+        "scaled": 1646.173
+      },
+      "historical_prompt_retired_minus_current": 1104514929
+    }
+  },
+  "anchor_pair": 128,
+  "confidence_bounds": false,
+  "observed": {
+    "calls": 133852,
+    "elapsed_ns": 1469539441575,
+    "pair": 134,
+    "retired": 1072506395
+  },
+  "prompt_verified": false
+}
