@@ -666,43 +666,40 @@ static void check_failed_rejected_features(void) {
     }
 }
 
-/* An out-of-range selector must never modify either configured queue,
- * even when all bits are set. Restore a real selector and service both. */
-static void check_invalid_selectors_preserve_live_queues(void) {
-    Fixture f; init(&f); negotiate(&f);
-    ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
-    publish(&f, 0, RAM + 0x800); publish(&f, 1, RAM + 0x900);
-    unsigned char before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
-    unsigned char queues[sizeof f.transport.queues];
-    memcpy(queues, f.transport.queues, sizeof queues);
+/* Feature selectors outside the two 32-bit words cannot alias a valid
+ * word or shift beyond uint64_t; zero writes are harmless in negotiation. */
+static void check_invalid_feature_selectors(void) {
+    Fixture f; init(&f);
+    set(&f, 0x070, 1); set(&f, 0x070, 3);
+    set(&f, 0x024, 1); set(&f, 0x020, 1);
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
     const uint32_t selectors[] = {2, 255, UINT32_MAX};
     for (size_t i = 0; i < sizeof selectors / sizeof selectors[0]; ++i) {
-        set(&f, 0x030, selectors[i]);
-        assert(reg(&f, 0x034) == 0 && reg(&f, 0x044) == 0);
-        reject(&f, 0x038, 8);
-        reject(&f, 0x044, 0); reject(&f, 0x044, 1);
-        const unsigned addresses[] = {0x080, 0x084, 0x090, 0x094, 0x0a0, 0x0a4};
-        for (size_t j = 0; j < sizeof addresses / sizeof addresses[0]; ++j)
-            reject(&f, addresses[j], UINT32_MAX);
-        set(&f, 0x014, selectors[i]);
-        assert(reg(&f, 0x010) == 0);
-        assert(!memcmp(queues, f.transport.queues, sizeof queues));
-        assert(!memcmp(before, f.ram, sizeof before));
-        assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 0);
-        assert(f.irq_count == 1 && !f.endpoint.completed[0] && !f.endpoint.completed[1]);
+        set(&f, 0x014, selectors[i]); assert(reg(&f, 0x010) == 0);
+        set(&f, 0x024, selectors[i]); set(&f, 0x020, 0);
+        reject(&f, 0x020, 1); reject(&f, 0x020, UINT32_MAX);
+        assert(f.transport.driver_features == SKR_VIRTIO_MMIO_F_VERSION_1);
+        assert(reg(&f, 0x070) == 3 && reg(&f, 0x060) == 0);
+        assert(f.irq_count == 1 && !memcmp(before, f.ram, sizeof before));
     }
+    set(&f, 0x014, 0); assert(reg(&f, 0x010) == 0);
     set(&f, 0x014, 1); assert(reg(&f, 0x010) == 1);
-    for (unsigned q = 0; q < 2; ++q) {
-        set(&f, 0x030, q);
-        assert(reg(&f, 0x034) == 256 && reg(&f, 0x044) == 1);
-        set(&f, 0x050, q);
-        assert(f.endpoint.completed[q] == 1);
-        assert(read_value(&f, RAM + used(q) + 2, 2) == 1);
+    set(&f, 0x070, 11); assert(reg(&f, 0x070) == 11);
+    for (size_t i = 0; i < sizeof selectors / sizeof selectors[0]; ++i) {
+        set(&f, 0x024, selectors[i]); reject(&f, 0x020, 0);
+        reject(&f, 0x020, 1);
+        assert(f.transport.driver_features == SKR_VIRTIO_MMIO_F_VERSION_1);
     }
+    ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    publish(&f, 0, RAM + 0x800); publish(&f, 1, RAM + 0x900);
+    assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
-    assert(reg(&f, 0x060) == 1 && f.irq_count == 2);
-    set(&f, 0x064, 1);
-    assert(reg(&f, 0x060) == 0 && f.irq_count == 3);
+    set(&f, 0x014, UINT32_MAX); set(&f, 0x024, UINT32_MAX);
+    set(&f, 0x070, 0);
+    assert(f.transport.driver_features == 0 && f.transport.driver_feature_selector == 0);
+    assert(f.transport.device_feature_selector == 0 && reg(&f, 0x010) == 0);
+    assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0 && f.endpoint.resets == 1);
 }
 
 static void check_peer_ring_aliases(void) {
@@ -734,7 +731,7 @@ int main(void) {
     check_driver_failed_fences_service();
     check_early_failed_negotiation();
     check_failed_rejected_features();
-    check_invalid_selectors_preserve_live_queues();
+    check_invalid_feature_selectors();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
