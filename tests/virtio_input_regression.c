@@ -415,6 +415,16 @@ static void fifo_wrap_distinct_reports(void) {
     assert(skr_virtio_input_enqueue_report(&f.input, early_sync, 2) == SKR_VIRTIO_INPUT_INVALID);
     assert(!memcmp(&before, &f.input, sizeof before));
     assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == before_irq);
+    /* Reject malformed reports before checking capacity, including aliases. */
+    const SkrVirtioInputEvent bad_terminal[] = {{1, 31, -9}, {0, 1, 0}};
+    const SkrVirtioInputEvent *invalid_reports[] = {NULL, fresh, f.input.pending + 3, bad_terminal};
+    const size_t invalid_counts[] = {2, 0, 1, 2};
+    for (unsigned i = 0; i < sizeof invalid_counts / sizeof invalid_counts[0]; ++i) {
+        assert(skr_virtio_input_enqueue_report(&f.input, invalid_reports[i], invalid_counts[i])
+               == SKR_VIRTIO_INPUT_INVALID);
+        assert(!memcmp(&before, &f.input, sizeof before));
+        assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == before_irq);
+    }
     assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
     for (unsigned i = 2; i < capacity + 2; ++i) {
         offer(&f, 0, (uint16_t)(i + 1), 0);
