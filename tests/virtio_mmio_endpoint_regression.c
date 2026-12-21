@@ -301,6 +301,53 @@ static void check_rollover_config_first_blocked_reset(void) {
     assert(!memcmp(before, f.ram, sizeof before));
 }
 
+/* A second negotiation must not reuse either old ring or an old IRQ cause. */
+static void check_relocated_queues_after_reset(void) {
+    Fixture f; init(&f); negotiate(&f);
+    ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    publish(&f, 0, RAM + 0x800);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    publish(&f, 1, RAM + 0x900);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+    uint8_t old[0xa00]; memcpy(old, f.ram, sizeof old);
+    set(&f, 0x070, 0);
+    assert(reg(&f, 0x060) == 0 && reg(&f, 0x0fc) == 0);
+    assert(f.irq_count == 3 && f.irq[2] == 0 && f.endpoint.resets == 1);
+    negotiate(&f);
+    for (unsigned q = 0; q < 2; ++q) {
+        const uint64_t base = RAM + 0xa00 + 0x300 * q;
+        const unsigned registers[] = {0x080, 0x090, 0x0a0};
+        const uint64_t addresses[] = {base, base + 0x100, base + 0x140};
+        set(&f, 0x030, q); set(&f, 0x038, 8);
+        for (unsigned i = 0; i < 3; ++i) {
+            set(&f, registers[i], (uint32_t)addresses[i]);
+            set(&f, registers[i] + 4, (uint32_t)(addresses[i] >> 32));
+        }
+        set(&f, 0x044, 1);
+    }
+    set(&f, 0x070, 15);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.irq_count == 3);
+    const uint64_t base = RAM + 0xd00;
+    write_value(&f, base + 3 * 16, 8, RAM + 0x900);
+    write_value(&f, base + 3 * 16 + 8, 4, 1);
+    write_value(&f, base + 0x104, 2, 3);
+    write_value(&f, base + 0x144, 4, UINT32_MAX);
+    write_value(&f, base + 0x148, 4, UINT32_MAX);
+    write_value(&f, base + 0x102, 2, 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+    assert(read_value(&f, base + 0x142, 2) == 1);
+    assert(read_value(&f, base + 0x144, 4) == 3);
+    assert(read_value(&f, base + 0x148, 4) == 0);
+    assert(reg(&f, 0x060) == 1 && reg(&f, 0x0fc) == 0);
+    assert(f.irq_count == 4 && f.irq[3] == 1);
+    set(&f, 0x064, 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(!memcmp(old, f.ram, sizeof old));
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -323,6 +370,7 @@ int main(void) {
     check_config_generation_rollover();
     check_config_rollover_with_queue_irq();
     check_rollover_config_first_blocked_reset();
+    check_relocated_queues_after_reset();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
