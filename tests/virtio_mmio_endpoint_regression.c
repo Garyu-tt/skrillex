@@ -633,6 +633,39 @@ static void check_early_failed_negotiation(void) {
     }
 }
 
+/* A rejected feature negotiation must not leave FEATURES_OK latched.
+ * FAILED then requires a complete reset, including feature selectors. */
+static void check_failed_rejected_features(void) {
+    for (unsigned unsupported = 0; unsupported < 2; ++unsupported) {
+        Fixture f; init(&f);
+        set(&f, 0x070, 1); set(&f, 0x070, 3);
+        set(&f, 0x024, 1); set(&f, 0x020, unsupported ? 3 : 0);
+        set(&f, 0x070, 11);
+        assert(reg(&f, 0x070) == 3);
+        reject(&f, 0x070, 15);
+        set(&f, 0x030, 0); reject(&f, 0x038, 8);
+        reject(&f, 0x044, 1);
+        set(&f, 0x070, 3 | 128);
+        reject(&f, 0x020, 1); reject(&f, 0x070, 11 | 128);
+        publish(&f, 0, RAM + 0x800);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        set(&f, 0x050, 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 1);
+        assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
+        set(&f, 0x070, 0);
+        assert(f.endpoint.resets == 1 && f.transport.driver_features == 0);
+        assert(f.transport.driver_feature_selector == 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+        negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(f.endpoint.completed[0] == 1 && !f.endpoint.completed[1]);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == 2 && f.irq[1] == 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -661,6 +694,7 @@ int main(void) {
     check_fault_recovery_fresh_rings();
     check_driver_failed_fences_service();
     check_early_failed_negotiation();
+    check_failed_rejected_features();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
