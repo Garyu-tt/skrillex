@@ -274,6 +274,53 @@ static void check_repeated_queue_ready_preserves_progress(void) {
     }
 }
 
+/* A bad QueueReady write cannot pause, resume or reset a live ring. */
+static void check_invalid_queue_ready_preserves_progress(void) {
+    for (unsigned paused = 0; paused <= 1; ++paused) {
+        for (unsigned suppress = 0; suppress <= 1; ++suppress) {
+            Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+            request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+            ram_write(&f, AVAILABLE + 2, 2, 1);
+            reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15);
+            reg_write(&f, 0x050, 0);
+            assert(ram_read(&f, USED + 2, 2) == 1 && reg_read(&f, 0x060) == 1);
+            request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+            ram_write(&f, AVAILABLE, 2, suppress);
+            ram_write(&f, AVAILABLE + 6, 2, 3);
+            ram_write(&f, AVAILABLE + 2, 2, 2);
+            if (paused) reg_write(&f, 0x044, 0);
+            uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+            for (unsigned bit = 1; bit < 32; ++bit) {
+                for (unsigned low = 0; low <= 1; ++low) {
+                    rejected_reg_write(&f, 0x044, (UINT32_C(1) << bit) | low);
+                    assert(reg_read(&f, 0x044) == !paused);
+                    assert(reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
+                    assert(!memcmp(before, f.ram, sizeof before));
+                }
+            }
+            reg_write(&f, 0x030, 1);
+            rejected_reg_write(&f, 0x044, 0); rejected_reg_write(&f, 0x044, 1);
+            reg_write(&f, 0x030, 0);
+            assert(reg_read(&f, 0x044) == !paused && reg_read(&f, 0x060) == 1);
+            assert(!memcmp(before, f.ram, sizeof before));
+            reg_write(&f, 0x064, 1);
+            if (paused) {
+                reg_write(&f, 0x050, 0);
+                assert(!memcmp(before, f.ram, sizeof before));
+                reg_write(&f, 0x044, 1);
+            }
+            reg_write(&f, 0x050, 0);
+            assert(ram_read(&f, USED + 2, 2) == 2);
+            assert(ram_read(&f, USED + 12, 4) == 3 && ram_read(&f, USED + 16, 4) == 513);
+            assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+            assert(f.ram[SECOND_STATUS] == 0 && reg_read(&f, 0x060) == (suppress ? 0u : 1u));
+            memcpy(before, f.ram, sizeof before);
+            reg_write(&f, 0x050, 0);
+            assert(!memcmp(before, f.ram, sizeof before));
+        }
+    }
+}
+
 static void check_malformed_chain_and_reset(void) {
     Fixture fixture;
     init(&fixture);
@@ -321,6 +368,7 @@ int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
     check_repeated_queue_ready_preserves_progress();
+    check_invalid_queue_ready_preserves_progress();
     check_malformed_chain_and_reset();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
