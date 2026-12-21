@@ -2143,7 +2143,109 @@ static void check_relocated_payload_after_retry(void) {
     }
 }
 
+/* Zero-length spans do not require a mapped address. On retry, a
+ * transition to a nonempty span must be checked before dispatch. */
+static SkrVirtioSplitDisposition mixed_empty_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    HandlerState *state = context;
+    ++state->calls;
+    assert(count == 4);
+    assert(!segments[0].length && !segments[0].device_writable &&
+           !segments[0].readable && !segments[0].writable);
+    assert(segments[1].length == 3 && !segments[1].device_writable &&
+           segments[1].readable && !segments[1].writable);
+    assert(!segments[2].length && segments[2].device_writable &&
+           !segments[2].readable && !segments[2].writable);
+    assert(segments[3].length == 3 && segments[3].device_writable &&
+           !segments[3].readable && segments[3].writable);
+    if (state->disposition != SKR_VIRTIO_SPLIT_COMPLETE)
+        return state->disposition;
+    memcpy(segments[3].writable, segments[1].readable, 3);
+    *used_length = 3;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
+static void check_empty_span_transition_after_retry(void) {
+    const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
+    for (unsigned i = 0; i < sizeof starts / sizeof starts[0]; ++i)
+    for (unsigned suppress = 0; suppress < 2; ++suppress)
+    for (unsigned omit_irq = 0; omit_irq < 2; ++omit_irq) {
+        Fixture f;
+        setup(&f);
+        uint16_t initial = starts[i], completed = (uint16_t)(initial + 1);
+        unsigned slot = initial % SIZE;
+        f.queue.completed = initial;
+        put(f.used + 2, 2, initial);
+        put(f.available + 2, 2, initial);
+        put(f.available, 2, suppress);
+        memcpy(f.input + 2, "abc", 3);
+        descriptor(&f, 3, DEVICE_ADDRESS, 0, NEXT, 1);
+        descriptor(&f, 1, INPUT_ADDRESS + 2, 3, NEXT, 0);
+        descriptor(&f, 0, UINT64_MAX, 0, WRITE | NEXT, 2);
+        descriptor(&f, 2, OUTPUT_ADDRESS + 5, 3, WRITE, 0);
+        offer(&f, 3);
+        uint8_t used[sizeof f.used], input[sizeof f.input], output[sizeof f.output];
+        uint8_t desc[sizeof f.descriptors], avail[sizeof f.available];
+        memcpy(used, f.used, sizeof used);
+        memcpy(input, f.input, sizeof input);
+        memcpy(output, f.output, sizeof output);
+        memcpy(desc, f.descriptors, sizeof desc);
+        memcpy(avail, f.available, sizeof avail);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 0};
+        int irq = 1;
+        assert(skr_virtio_split_service(&f.queue, mixed_empty_request, &state,
+                                         omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_RETRY);
+        assert(state.calls == 1 && irq == (int)omit_irq && f.queue.completed == initial);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(input, f.input, sizeof input));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        const unsigned empty_slots[] = {3, 0};
+        for (unsigned j = 0; j < 2; ++j) {
+            unsigned offset = empty_slots[j] * 16 + 8;
+            put(f.descriptors + offset, 4, 1);
+            put(desc + offset, 4, 1);
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, mixed_empty_request, &state,
+                                             omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+            assert(state.calls == 1 && irq == (int)omit_irq &&
+                   f.queue.completed == initial && !f.mmio_calls);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(input, f.input, sizeof input));
+            assert(!memcmp(output, f.output, sizeof output));
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+            assert(!memcmp(avail, f.available, sizeof avail));
+            put(f.descriptors + offset, 4, 0);
+            put(desc + offset, 4, 0);
+        }
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, mixed_empty_request, &state,
+                                         omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 2 && irq == (omit_irq || !suppress) &&
+               f.queue.completed == completed);
+        put(used + 2, 2, completed);
+        put(used + 4 + 8 * slot, 4, 3);
+        put(used + 8 + 8 * slot, 4, 3);
+        memcpy(output + 5, "abc", 3);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(input, f.input, sizeof input));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, mixed_empty_request, &state,
+                                         omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 2 && irq == (int)omit_irq && !f.mmio_calls);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+    }
+}
+
 int main(void) {
+    check_empty_span_transition_after_retry();
     check_relocated_payload_after_retry();
     check_partial_writes_at_wrap();
     check_read_only_capacity_at_wrap();
