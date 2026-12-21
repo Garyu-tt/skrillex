@@ -24,6 +24,7 @@ def efi_fixture(machine=0x8664, magic=0x20b, subsystem=10):
     image[0x94:0x96] = (0xf0).to_bytes(2, "little")
     image[0x98:0x9a] = magic.to_bytes(2, "little")
     image[0xdc:0xde] = subsystem.to_bytes(2, "little")
+    image[0xd0:0xd4] = (0x2000).to_bytes(4, "little")
     image[0xa8:0xac] = (0x1000).to_bytes(4, "little")
     image[0x190:0x194] = (0x40).to_bytes(4, "little")
     image[0x194:0x198] = (0x1000).to_bytes(4, "little")
@@ -83,6 +84,8 @@ class KernelInputTests(unittest.TestCase):
             image[0x19c:0x1a0] = (0x200).to_bytes(4, "little")
             second = 0x1b0
             image[second:second+8] = b".data\0\0\0"
+            image[second+8:second+12] = (0x40).to_bytes(4, "little")
+            image[second+12:second+16] = (0x1040).to_bytes(4, "little")
             image[second+16:second+20] = (0x40).to_bytes(4, "little")
             image[second+20:second+24] = (0x240).to_bytes(4, "little")
             path.write_bytes(image)
@@ -90,6 +93,31 @@ class KernelInputTests(unittest.TestCase):
             for offset in (0x200, 0x220):
                 with self.subTest(offset=offset):
                     image[second+20:second+24] = offset.to_bytes(4, "little")
+                    path.write_bytes(image)
+                    with self.assertRaisesRegex(ValueError, "GRUB output"):
+                        BUILDER.require_x64_efi_application(path)
+
+    def test_efi_virtual_ranges_must_fit_image_and_not_overlap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "boot.efi"
+            image = efi_fixture()
+            image.extend(bytes(0x100))
+            image[0x86:0x88] = (2).to_bytes(2, "little")
+            image[0x19c:0x1a0] = (0x200).to_bytes(4, "little")
+            second = 0x1b0
+            image[second:second+8] = b".data\0\0\0"
+            image[second+8:second+12] = (0x40).to_bytes(4, "little")
+            image[second+16:second+20] = (0x40).to_bytes(4, "little")
+            image[second+20:second+24] = (0x240).to_bytes(4, "little")
+            for address in (0x1040, 0x1fc0):
+                image[second+12:second+16] = address.to_bytes(4, "little")
+                path.write_bytes(image)
+                BUILDER.require_x64_efi_application(path)
+            for name, address in (("overlap", 0x1020), ("same_start", 0x1000),
+                                  ("past_image", 0x1ff0), ("zero_rva", 0),
+                                  ("wraparound", 0xfffffff0)):
+                with self.subTest(name=name):
+                    image[second+12:second+16] = address.to_bytes(4, "little")
                     path.write_bytes(image)
                     with self.assertRaisesRegex(ValueError, "GRUB output"):
                         BUILDER.require_x64_efi_application(path)
