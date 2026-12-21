@@ -543,6 +543,63 @@ static void fifo_max_report_at_wrap(void) {
     assert(used(&f, 0) == capacity - 1u + maximum && skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* Maximum report is one slot short at a physical wrap, then fits exactly. */
+static void fifo_max_report_backpressure_at_wrap(void) {
+    Fixture f; init(&f); start(&f);
+    const unsigned capacity = SKR_VIRTIO_INPUT_PENDING_EVENTS;
+    const unsigned maximum = SKR_VIRTIO_INPUT_REPORT_EVENTS;
+    assert(capacity > maximum && maximum >= 2 && capacity % 2 == 0);
+    const SkrVirtioInputEvent sync = {0, 0, 0};
+    for (unsigned i = 0; i < capacity / 2 - 1; ++i) {
+        const SkrVirtioInputEvent pair[] = {{1, 30, (int32_t)i}, {0, 0, 0}};
+        assert(skr_virtio_input_enqueue_report(&f.input, pair, 2) == SKR_VIRTIO_INPUT_QUEUED);
+    }
+    assert(skr_virtio_input_enqueue_report(&f.input, &sync, 1) == SKR_VIRTIO_INPUT_QUEUED);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    for (unsigned i = 0; i < maximum - 2; ++i) {
+        offer(&f, 0, (uint16_t)(i + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        expect_event(f.ram + DATA0, i % 2 ? 0 : 1, i % 2 ? 0 : 30,
+                     i % 2 ? 0 : (int32_t)(i / 2));
+    }
+    assert(f.input.pending_count == capacity - maximum + 1);
+    assert((f.input.pending_head + f.input.pending_count) % capacity == capacity - 1);
+    SkrVirtioInputEvent report[SKR_VIRTIO_INPUT_REPORT_EVENTS];
+    for (unsigned i = 0; i < maximum - 1; ++i)
+        report[i] = (SkrVirtioInputEvent){1, 31, -(int32_t)i - 1};
+    report[maximum - 1] = sync;
+    SkrVirtioInput before = f.input;
+    uint8_t before_ram[sizeof f.ram]; memcpy(before_ram, f.ram, sizeof f.ram);
+    const unsigned before_irq = f.irq_count;
+    assert(skr_virtio_input_enqueue_report(&f.input, report, maximum) == SKR_VIRTIO_INPUT_FULL);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == before_irq);
+    unsigned i = maximum - 2;
+    offer(&f, 0, (uint16_t)(i + 1), 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    expect_event(f.ram + DATA0, i % 2 ? 0 : 1, i % 2 ? 0 : 30,
+                 i % 2 ? 0 : (int32_t)(i / 2));
+    assert(f.input.pending_count == capacity - maximum);
+    assert(skr_virtio_input_enqueue_report(&f.input, report, maximum) == SKR_VIRTIO_INPUT_QUEUED);
+    assert(f.input.pending_count == capacity);
+    for (++i; i < capacity - 1 + maximum; ++i) {
+        offer(&f, 0, (uint16_t)(i + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        if (i >= capacity - 1) {
+            const SkrVirtioInputEvent *e = &report[i - (capacity - 1)];
+            expect_event(f.ram + DATA0, e->type, e->code, e->value);
+        } else if (i == capacity - 2 || i % 2) {
+            expect_event(f.ram + DATA0, 0, 0, 0);
+        } else {
+            expect_event(f.ram + DATA0, 1, 30, (int32_t)(i / 2));
+        }
+    }
+    assert(f.input.pending_count == 0 && f.input.pending_head == maximum - 1);
+    assert(f.input.reports_queued == capacity / 2 + 1);
+    assert(f.input.events_delivered == capacity - 1 + maximum);
+    assert(used(&f, 0) == capacity - 1 + maximum && skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 static void receive_failure_is_atomic(void) {
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
         Fixture f; init(&f); start(&f);
@@ -1416,6 +1473,7 @@ int main(void) {
     fifo_wrap_distinct_reports();
     fifo_report_straddles_wrap();
     fifo_max_report_at_wrap();
+    fifo_max_report_backpressure_at_wrap();
     receive_failure_is_atomic();
     feedback_retry_and_errors();
     independent_queue_progress();
