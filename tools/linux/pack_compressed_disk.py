@@ -222,44 +222,54 @@ def pack(source, output, *, level=6, expected=None):
         # publishes atomically without replacing an existing file or symlink.
         expected_record = (json.dumps(receipt, indent=2) + "\n").encode("ascii")
         verify_output_parent()
-        record_fd, temporary = tempfile.mkstemp(prefix=".pack-receipt-", dir=record_path.parent)
+        receipt_parent_fd = os.open(record_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
-            with os.fdopen(record_fd, "w") as record:
-                json.dump(receipt, record, indent=2)
-                record.write("\n")
-                record.flush()
-                sealed_record = os.fstat(record.fileno())
-                os.fsync(record.fileno())
-                # Serialization and fsync can take time; do not publish a receipt
-                # for a source or packed file that changed during that interval.
-                for path, snapshot, label in ((source, before, "original source"),
-                                              (output, output_info, "packed output")):
-                    try:
-                        named = path.stat(follow_symlinks=False)
-                    except OSError as exc:
-                        raise ValueError(f"{label} changed before receipt publication") from exc
-                    if named.st_mode != snapshot.st_mode or identity(named) != identity(snapshot):
-                        raise ValueError(f"{label} changed before receipt publication")
-                current_source = os.fstat(fd)
-                if current_source.st_mode != before.st_mode or identity(current_source) != identity(before):
-                    raise ValueError("original changed before receipt publication")
-                # Source checks can block on I/O. Re-read the sealed receipt
-                # afterwards, keeping its original descriptor open until link.
-                if os.pread(record.fileno(), len(expected_record) + 1, 0) != expected_record:
-                    raise ValueError("temporary receipt changed before publication")
-                current_record = os.fstat(record.fileno())
-                if (current_record.st_mode != sealed_record.st_mode
-                        or identity(current_record) != identity(sealed_record)):
-                    raise ValueError("temporary receipt changed before publication")
-                named_record = os.lstat(temporary)
-                if (not stat.S_ISREG(named_record.st_mode)
-                        or named_record.st_mode != sealed_record.st_mode
-                        or identity(named_record) != identity(sealed_record)):
-                    raise ValueError("temporary receipt changed before publication")
-                verify_output_parent()
-                os.link(temporary, record_path)
+            opened_parent = os.fstat(receipt_parent_fd)
+            if (opened_parent.st_dev, opened_parent.st_ino) != parent_identity:
+                raise ValueError("packed output directory changed before receipt creation")
+            # Keep creation, publication and cleanup anchored to the original
+            # directory even if its pathname is concurrently replaced.
+            pinned_parent = pathlib.Path(f"/proc/self/fd/{receipt_parent_fd}")
+            record_fd, temporary = tempfile.mkstemp(prefix=".pack-receipt-", dir=pinned_parent)
+            try:
+                with os.fdopen(record_fd, "w") as record:
+                    json.dump(receipt, record, indent=2)
+                    record.write("\n")
+                    record.flush()
+                    sealed_record = os.fstat(record.fileno())
+                    os.fsync(record.fileno())
+                    # Serialization and fsync can take time; do not publish a receipt
+                    # for a source or packed file that changed during that interval.
+                    for path, snapshot, label in ((source, before, "original source"),
+                                                  (output, output_info, "packed output")):
+                        try:
+                            named = path.stat(follow_symlinks=False)
+                        except OSError as exc:
+                            raise ValueError(f"{label} changed before receipt publication") from exc
+                        if named.st_mode != snapshot.st_mode or identity(named) != identity(snapshot):
+                            raise ValueError(f"{label} changed before receipt publication")
+                    current_source = os.fstat(fd)
+                    if current_source.st_mode != before.st_mode or identity(current_source) != identity(before):
+                        raise ValueError("original changed before receipt publication")
+                    # Source checks can block on I/O. Re-read the sealed receipt
+                    # afterwards, keeping its original descriptor open until link.
+                    if os.pread(record.fileno(), len(expected_record) + 1, 0) != expected_record:
+                        raise ValueError("temporary receipt changed before publication")
+                    current_record = os.fstat(record.fileno())
+                    if (current_record.st_mode != sealed_record.st_mode
+                            or identity(current_record) != identity(sealed_record)):
+                        raise ValueError("temporary receipt changed before publication")
+                    named_record = os.lstat(temporary)
+                    if (not stat.S_ISREG(named_record.st_mode)
+                            or named_record.st_mode != sealed_record.st_mode
+                            or identity(named_record) != identity(sealed_record)):
+                        raise ValueError("temporary receipt changed before publication")
+                    verify_output_parent()
+                    os.link(temporary, pinned_parent / record_path.name)
+            finally:
+                os.unlink(temporary)
         finally:
-            os.unlink(temporary)
+            os.close(receipt_parent_fd)
         # File fsync alone does not persist directory entries. Both the
         # archive and its receipt share this parent; sync their names before
         # reporting success, while the original is still locked.

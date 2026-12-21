@@ -16,6 +16,37 @@ SPEC.loader.exec_module(TOOL)
 
 
 class SourceIdentityTests(unittest.TestCase):
+    def test_receipt_cleanup_stays_in_original_directory_after_parent_replacement(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source = base / "disk.img"
+            source.write_bytes(b"A" * 512)
+            parent = base / "out"
+            parent.mkdir()
+            moved = base / "preserved"
+            output = parent / "packed"
+            fsync = os.fsync
+            decoy = []
+            def replace(fd):
+                fsync(fd)
+                pending = list(parent.glob(".pack-receipt-*"))
+                if pending and not decoy:
+                    name = pending[0].name
+                    parent.rename(moved)
+                    parent.mkdir()
+                    path = parent / name
+                    path.write_bytes(b"unrelated replacement")
+                    decoy.append(path)
+            with mock.patch.object(TOOL.os, "fsync", side_effect=replace):
+                with self.assertRaisesRegex(ValueError, "changed"):
+                    TOOL.pack(source, output)
+            self.assertEqual(len(decoy), 1)
+            self.assertEqual(decoy[0].read_bytes(), b"unrelated replacement")
+            self.assertFalse(list(moved.glob(".pack-receipt-*")))
+            self.assertFalse((parent / "packed.json").exists())
+            self.assertFalse((moved / "packed.json").exists())
+            self.assertEqual(source.read_bytes(), b"A" * 512)
+
     def test_output_parent_replacement_before_archive_creation_refuses_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
