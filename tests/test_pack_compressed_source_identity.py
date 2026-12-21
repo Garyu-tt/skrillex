@@ -297,6 +297,41 @@ class SourceIdentityTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "changed"):
                         TOOL.pack(source, output)
 
+    def test_same_metadata_receipt_rewrite_during_directory_sync_is_not_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            record = Path(str(output) + ".json")
+            fsync, identity = os.fsync, TOOL.identity
+            sealed = []
+
+            def mutate(fd):
+                fsync(fd)
+                if stat.S_ISDIR(os.fstat(fd).st_mode):
+                    before = record.stat()
+                    sealed.append(identity(before))
+                    data = record.read_bytes()
+                    changed = data.replace(b'"guest_modified": false',
+                                           b'"guest_modified": true ', 1)
+                    self.assertNotEqual(data, changed)
+                    self.assertEqual(len(data), len(changed))
+                    record.write_bytes(changed)
+                    os.utime(record, ns=(before.st_atime_ns, before.st_mtime_ns))
+
+            # Model filesystem timestamp granularity deterministically.
+            def same_tick(info):
+                if sealed and (info.st_dev, info.st_ino) == sealed[0][:2]:
+                    return sealed[0]
+                return identity(info)
+
+            with mock.patch.object(TOOL.os, "fsync", side_effect=mutate), \
+                    mock.patch.object(TOOL, "identity", side_effect=same_tick):
+                with self.assertRaisesRegex(ValueError, "receipt changed"):
+                    TOOL.pack(source, output)
+            self.assertEqual(source.read_bytes(), b"A" * 512)
+            self.assertEqual(len(sealed), 1)
+
     def test_wrong_directory_sync_descriptor_is_not_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

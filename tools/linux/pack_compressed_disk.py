@@ -249,15 +249,17 @@ def pack(source, output, *, level=6, expected=None):
         # distinguish an in-place rewrite during link/unlink. Read back the
         # exact bounded receipt through a non-redirecting descriptor.
         expected_record = (json.dumps(receipt, indent=2) + "\n").encode("ascii")
-        receipt_fd = os.open(record_path, os.O_RDONLY | os.O_NOFOLLOW |
-                             os.O_NONBLOCK | os.O_CLOEXEC)
-        with os.fdopen(receipt_fd, "rb") as stream:
-            opened = os.fstat(stream.fileno())
-            if (opened.st_mode != published.st_mode
-                    or identity(opened) != identity(published)
-                    or stream.read(len(expected_record) + 1) != expected_record
-                    or identity(os.fstat(stream.fileno())) != identity(published)):
-                raise ValueError("published receipt changed")
+        def verify_receipt_bytes():
+            receipt_fd = os.open(record_path, os.O_RDONLY | os.O_NOFOLLOW |
+                                 os.O_NONBLOCK | os.O_CLOEXEC)
+            with os.fdopen(receipt_fd, "rb") as stream:
+                opened = os.fstat(stream.fileno())
+                if (opened.st_mode != published.st_mode
+                        or identity(opened) != identity(published)
+                        or stream.read(len(expected_record) + 1) != expected_record
+                        or identity(os.fstat(stream.fileno())) != identity(published)):
+                    raise ValueError("published receipt changed")
+        verify_receipt_bytes()
         directory_fd = os.open(record_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
             directory_info = os.fstat(directory_fd)
@@ -280,6 +282,7 @@ def pack(source, output, *, level=6, expected=None):
                     raise ValueError(f"{label} changed during directory sync")
             if identity(os.fstat(fd)) != identity(before):
                 raise ValueError("original changed during directory sync")
+            verify_receipt_bytes()
         finally:
             os.close(directory_fd)
         return receipt
