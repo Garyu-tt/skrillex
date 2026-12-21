@@ -339,6 +339,29 @@ class SourceIdentityTests(unittest.TestCase):
             self.assertEqual(record.read_bytes(), b"concurrent record")
             self.assertFalse(list(base.glob(".pack-receipt-*")))
 
+    def test_replaced_temporary_receipt_is_not_deleted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            fsync = os.fsync
+            decoys = []
+            def replace(fd):
+                fsync(fd)
+                candidates = list(base.glob(".pack-receipt-*"))
+                if candidates and not decoys:
+                    temporary = candidates[0]
+                    temporary.rename(base / "moved-receipt")
+                    temporary.write_bytes(b"unrelated replacement")
+                    decoys.append(temporary)
+            with mock.patch.object(TOOL.os, "fsync", side_effect=replace):
+                with self.assertRaisesRegex(ValueError, "temporary receipt changed"):
+                    TOOL.pack(source, output)
+            self.assertEqual(len(decoys), 1)
+            self.assertEqual(decoys[0].read_bytes(), b"unrelated replacement")
+            self.assertFalse(Path(str(output) + ".json").exists())
+            self.assertEqual(source.read_bytes(), b"A" * 512)
+
     def test_changed_temporary_receipt_is_not_published(self):
         for change in ('replace', 'rewrite'):
             with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:

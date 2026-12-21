@@ -239,7 +239,7 @@ def pack(source, output, *, level=6, expected=None):
             pinned_parent = pathlib.Path(f"/proc/self/fd/{receipt_parent_fd}")
             record_fd, temporary = tempfile.mkstemp(prefix=".pack-receipt-", dir=pinned_parent)
             try:
-                with os.fdopen(record_fd, "w") as record:
+                with os.fdopen(record_fd, "w", closefd=False) as record:
                     json.dump(receipt, record, indent=2)
                     record.write("\n")
                     record.flush()
@@ -274,7 +274,22 @@ def pack(source, output, *, level=6, expected=None):
                     verify_output_parent()
                     os.link(temporary, pinned_parent / record_path.name)
             finally:
-                os.unlink(temporary)
+                # The name can be replaced even inside the pinned directory.
+                # Keep the original inode pinned until cleanup and never
+                # knowingly unlink an unrelated replacement.
+                try:
+                    owned = os.fstat(record_fd)
+                    try:
+                        named = os.lstat(temporary)
+                    except FileNotFoundError:
+                        pass
+                    else:
+                        if (named.st_dev, named.st_ino) == (owned.st_dev, owned.st_ino):
+                            os.unlink(temporary)
+                        else:
+                            raise ValueError("temporary receipt changed before cleanup")
+                finally:
+                    os.close(record_fd)
         finally:
             os.close(receipt_parent_fd)
         # File fsync alone does not persist directory entries. Both the
