@@ -351,6 +351,42 @@ static void whole_reports_and_scatter(void) {
     assert(skr_virtio_input_enqueue_report(&f.input, f.input.pending, 1) == SKR_VIRTIO_INPUT_INVALID);
     assert(!memcmp(&before, &f.input, sizeof before));
 }
+/* An otherwise well-formed report one event above the public limit
+ * is INVALID even when the entire FIFO is available.  The exact limit
+ * remains admissible and every event must reach the guest in order. */
+static void report_event_count_boundary(void) {
+    Fixture f; init(&f); start(&f);
+    const unsigned maximum = SKR_VIRTIO_INPUT_REPORT_EVENTS;
+    assert(maximum >= 2 && maximum + 1 <= SKR_VIRTIO_INPUT_PENDING_EVENTS);
+    SkrVirtioInputEvent report[SKR_VIRTIO_INPUT_REPORT_EVENTS + 1];
+    for (unsigned i = 0; i < maximum; ++i)
+        report[i] = (SkrVirtioInputEvent){1, 30, (int32_t)i};
+    report[maximum] = (SkrVirtioInputEvent){0, 0, 0};
+    SkrVirtioInput before = f.input;
+    uint8_t before_ram[sizeof f.ram];
+    memcpy(before_ram, f.ram, sizeof f.ram);
+    const unsigned before_irq = f.irq_count;
+    assert(skr_virtio_input_enqueue_report(&f.input, report, maximum + 1)
+           == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == before_irq);
+
+    report[maximum - 1] = (SkrVirtioInputEvent){0, 0, 0};
+    assert(skr_virtio_input_enqueue_report(&f.input, report, maximum)
+           == SKR_VIRTIO_INPUT_QUEUED);
+    assert(f.input.pending_count == maximum && f.input.reports_queued == 1);
+    assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == before_irq);
+    descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    for (unsigned i = 0; i < maximum; ++i) {
+        offer(&f, 0, (uint16_t)(i + 1), 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        expect_event(f.ram + DATA0, report[i].type, report[i].code, report[i].value);
+        assert(used(&f, 0) == i + 1);
+    }
+    assert(f.input.pending_count == 0 && f.input.events_delivered == maximum);
+    assert(f.input.reports_queued == 1 && skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 static void fifo_backpressure_and_reset(void) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent report[] = {{1, 30, 1}, {0, 0, 0}};
@@ -1331,6 +1367,7 @@ int main(void) {
     discovery_utf8_boundaries();
     discovery_bitmap_boundaries();
     whole_reports_and_scatter();
+    report_event_count_boundary();
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
     receive_failure_is_atomic();
