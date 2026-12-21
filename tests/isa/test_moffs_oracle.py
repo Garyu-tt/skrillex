@@ -1684,3 +1684,77 @@ class MoffsOracleTests(unittest.TestCase):
         self.assertEqual(len(paths), 1)
         self.assertFalse(paths[0].parent.exists())
         verify(forms())
+
+    def test_raw_in_place_metadata_changes_at_open_never_read(self):
+        import os
+        import stat
+        import subprocess
+        from pathlib import Path
+        if os.name != "posix":
+            self.skipTest("POSIX inode identity required")
+        real_run, real_open, real_read, real_close = subprocess.run, os.open, os.read, os.close
+        for kind in ("mode", "size", "same-size-content", "mtime"):
+            with self.subTest(kind=kind):
+                commands, paths, opened, closed, reads = [], [], [], [], []
+
+                def run(args, **kwargs):
+                    commands.append(args[0])
+                    if args[0] == "objcopy":
+                        paths.append(Path(args[-1]))
+                    return real_run(args, **kwargs)
+
+                def open_raw(path, flags, *args, **kwargs):
+                    if not paths or Path(path) != paths[-1]:
+                        return real_open(path, flags, *args, **kwargs)
+                    path = Path(path)
+                    before = path.lstat()
+                    if kind == "mode":
+                        path.chmod(stat.S_IMODE(before.st_mode) ^ stat.S_IXUSR)
+                    elif kind == "size":
+                        with path.open("ab") as stream:
+                            stream.write(b"\x00")
+                    elif kind == "same-size-content":
+                        payload = path.read_bytes()
+                        changed = bytes([payload[0] ^ 1]) + payload[1:]
+                        path.write_bytes(changed)
+                        os.utime(path, ns=(before.st_atime_ns, 1_000_000_000))
+                        self.assertEqual(path.read_bytes(), changed)
+                    else:
+                        os.utime(path, ns=(before.st_atime_ns, 1_000_000_000))
+                    fd = real_open(path, flags, *args, **kwargs)
+                    opened.append(fd)
+                    after = os.fstat(fd)
+                    self.assertTrue(stat.S_ISREG(after.st_mode))
+                    self.assertEqual((after.st_dev, after.st_ino, after.st_nlink),
+                                     (before.st_dev, before.st_ino, before.st_nlink))
+                    self.assertEqual(after.st_size, before.st_size + (kind == "size"))
+                    if kind == "mode":
+                        self.assertNotEqual(after.st_mode, before.st_mode)
+                    if kind in ("same-size-content", "mtime"):
+                        self.assertNotEqual(after.st_mtime_ns, before.st_mtime_ns)
+                    return fd
+
+                def read(fd, size):
+                    if opened and fd == opened[-1] and not closed:
+                        reads.append(fd)
+                    return real_read(fd, size)
+
+                def close(fd):
+                    result = real_close(fd)
+                    if opened and fd == opened[-1] and not closed:
+                        closed.append(fd)
+                    return result
+
+                with patch("check_moffs_bytes.subprocess.run", side_effect=run), \
+                     patch("check_moffs_bytes.os.open", side_effect=open_raw), \
+                     patch("check_moffs_bytes.os.read", side_effect=read), \
+                     patch("check_moffs_bytes.os.close", side_effect=close):
+                    with self.assertRaisesRegex(ValueError, "raw output changed or could not be opened"):
+                        verify(forms())
+                self.assertEqual(commands, ["as", "objcopy"])
+                self.assertEqual(len(opened), 1)
+                self.assertEqual(closed, opened)
+                self.assertEqual(reads, [])
+                self.assertEqual(len(paths), 1)
+                self.assertFalse(paths[0].parent.exists())
+                verify(forms())
