@@ -269,6 +269,38 @@ static void check_config_rollover_with_queue_irq(void) {
     }
 }
 
+/* A config IRQ may already be pending when a blocked queue becomes ready.
+ * Reset must clear both causes without consuming another descriptor. */
+static void check_rollover_config_first_blocked_reset(void) {
+    Fixture f; init(&f); negotiate(&f);
+    ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    f.transport.config_generation = UINT32_MAX;
+    publish(&f, 0, RAM + 0x800);
+    f.endpoint.blocked = 1;
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 0 && reg(&f, 0x060) == 2);
+    assert(f.irq_count == 2 && f.irq[1] == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+    assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
+    assert(reg(&f, 0x060) == 2 && f.irq_count == 2);
+    f.endpoint.blocked = 0;
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+    assert(read_value(&f, RAM + used(0) + 2, 2) == 1);
+    assert(f.endpoint.completed[0] == 1 && !f.endpoint.completed[1]);
+    publish(&f, 1, RAM + 0x900);
+    memcpy(before, f.ram, sizeof before);
+    set(&f, 0x070, 0);
+    assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0 && reg(&f, 0x0fc) == 0);
+    assert(f.irq_count == 3 && f.irq[2] == 0 && f.endpoint.resets == 1);
+    assert(!skr_virtio_mmio_irq_pending(&f.transport));
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(f.endpoint.completed[0] == 1 && !f.endpoint.completed[1]);
+    assert(!memcmp(before, f.ram, sizeof before));
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -290,6 +322,7 @@ int main(void) {
     check_irq_ack_atomicity();
     check_config_generation_rollover();
     check_config_rollover_with_queue_irq();
+    check_rollover_config_first_blocked_reset();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
