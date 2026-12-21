@@ -216,6 +216,35 @@ static void check_irq_ack_atomicity(void) {
     }
 }
 
+/* Invalid configuration accesses must not consume pending events or IRQs. */
+static void check_config_access_atomicity(void) {
+    Fixture f; init(&f); negotiate(&f);
+    ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    skr_virtio_mmio_config_changed(&f.transport);
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    const struct { unsigned offset, width; } invalid[] = {
+        {0x104, 1}, {0x104, 2}, {0x100, 4}, {0x102, 4},
+        {0x105, 2}, {0x106, 4}, {0x108, 1}, {0x100, 8}
+    };
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        assert(skr_machine_write_le(&f.machine, MMIO + invalid[i].offset,
+                                    invalid[i].width, 3) != SKR_MACHINE_OK);
+        assert(reg(&f, 0x100) == 3 && reg(&f, 0x070) == 15);
+        assert(reg(&f, 0x060) == 2 && reg(&f, 0x0fc) == 1);
+        assert(f.irq_count == 2 && f.irq[1] == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+    assert(read_value(&f, MMIO + 0x100, 1) == 3);
+    assert(read_value(&f, MMIO + 0x100, 2) == 3);
+    set(&f, 0x104, 1);
+    assert(reg(&f, 0x100) == 2 && reg(&f, 0x060) == 2);
+    set(&f, 0x104, 2);
+    assert(reg(&f, 0x100) == 0 && reg(&f, 0x060) == 2);
+    set(&f, 0x064, 2);
+    assert(f.irq_count == 3 && f.irq[2] == 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -235,6 +264,7 @@ int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
     check_irq_ack_atomicity();
+    check_config_access_atomicity();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
