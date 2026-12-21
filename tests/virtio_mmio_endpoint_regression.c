@@ -216,6 +216,33 @@ static void check_irq_ack_atomicity(void) {
     }
 }
 
+/* Seed the generation counter to exercise 32-bit rollover without 2^32 calls. */
+static void check_config_generation_rollover(void) {
+    Fixture f; init(&f); negotiate(&f);
+    ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    f.transport.config_generation = UINT32_MAX - 1;
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == UINT32_MAX && reg(&f, 0x060) == 2);
+    assert(f.irq_count == 2 && f.irq[1] == 1);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 0 && reg(&f, 0x060) == 2);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 2);
+    assert(f.irq_count == 2 && skr_virtio_mmio_irq_pending(&f.transport));
+    assert(!memcmp(before, f.ram, sizeof before));
+    assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
+    set(&f, 0x064, 2);
+    assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 0);
+    assert(f.irq_count == 3 && f.irq[2] == 0);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 2 && reg(&f, 0x060) == 2);
+    assert(f.irq_count == 4 && f.irq[3] == 1);
+    set(&f, 0x064, 2);
+    assert(f.irq_count == 5 && f.irq[4] == 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -235,6 +262,7 @@ int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
     check_irq_ack_atomicity();
+    check_config_generation_rollover();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
