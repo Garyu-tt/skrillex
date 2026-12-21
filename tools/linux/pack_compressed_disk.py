@@ -172,48 +172,51 @@ def pack(source, output, *, level=6, expected=None):
                         raise ValueError("original source path changed during sealing")
             finally:
                 lib.ZSTD_freeCCtx(context)
+        # Keep the shared source lock until the receipt has been published.
+        receipt = dict(schema="skrillex-compressed-block-v1", original=str(source),
+                       original_bytes=before.st_size, original_allocated_bytes=before.st_blocks * 512,
+                       original_sha256=original_hash, original_open="O_RDONLY",
+                       original_identity=list(identity(before)), output=str(output),
+                       bytes=output_info.st_size, sha256=archive_hash.hexdigest(),
+                       chunk_bytes=CHUNK, chunk_count=count, zero_chunks=omitted,
+                       index_bytes=len(index), level=level,
+                       zstd_version=lib.ZSTD_versionString().decode(),
+                       all_nonzero_chunks_roundtrip_equal=True,
+                       elapsed_seconds=time.monotonic() - started,
+                       guest_modified=False, physical_execution=False)
+        # Write a complete receipt before exposing its final name. A hard link
+        # publishes atomically without replacing an existing file or symlink.
+        record_fd, temporary = tempfile.mkstemp(prefix=".pack-receipt-", dir=record_path.parent)
+        try:
+            with os.fdopen(record_fd, "w") as record:
+                json.dump(receipt, record, indent=2)
+                record.write("\n")
+                record.flush()
+                sealed_record = os.fstat(record.fileno())
+                os.fsync(record.fileno())
+            # Serialization and fsync can take time; do not publish a receipt
+            # for a source or packed file that changed during that interval.
+            for path, snapshot, label in ((source, before, "original source"),
+                                          (output, output_info, "packed output")):
+                try:
+                    named = path.stat(follow_symlinks=False)
+                except OSError as exc:
+                    raise ValueError(f"{label} changed before receipt publication") from exc
+                if not stat.S_ISREG(named.st_mode) or identity(named) != identity(snapshot):
+                    raise ValueError(f"{label} changed before receipt publication")
+            named_record = os.lstat(temporary)
+            if (not stat.S_ISREG(named_record.st_mode)
+                    or named_record.st_mode != sealed_record.st_mode
+                    or identity(named_record) != identity(sealed_record)):
+                raise ValueError("temporary receipt changed before publication")
+            if identity(os.fstat(fd)) != identity(before):
+                raise ValueError("original changed before receipt publication")
+            os.link(temporary, record_path)
+        finally:
+            os.unlink(temporary)
+        return receipt
     finally:
         os.close(fd)
-    receipt = dict(schema="skrillex-compressed-block-v1", original=str(source),
-                   original_bytes=before.st_size, original_allocated_bytes=before.st_blocks * 512,
-                   original_sha256=original_hash, original_open="O_RDONLY",
-                   original_identity=list(identity(before)), output=str(output),
-                   bytes=output_info.st_size, sha256=archive_hash.hexdigest(),
-                   chunk_bytes=CHUNK, chunk_count=count, zero_chunks=omitted,
-                   index_bytes=len(index), level=level,
-                   zstd_version=lib.ZSTD_versionString().decode(),
-                   all_nonzero_chunks_roundtrip_equal=True,
-                   elapsed_seconds=time.monotonic() - started,
-                   guest_modified=False, physical_execution=False)
-    # Write a complete receipt before exposing its final name. A hard link
-    # publishes atomically without replacing an existing file or symlink.
-    record_fd, temporary = tempfile.mkstemp(prefix=".pack-receipt-", dir=record_path.parent)
-    try:
-        with os.fdopen(record_fd, "w") as record:
-            json.dump(receipt, record, indent=2)
-            record.write("\n")
-            record.flush()
-            sealed_record = os.fstat(record.fileno())
-            os.fsync(record.fileno())
-        # Serialization and fsync can take time; do not publish a receipt
-        # for a source or packed file that changed during that interval.
-        for path, snapshot, label in ((source, before, "original source"),
-                                      (output, output_info, "packed output")):
-            try:
-                named = path.stat(follow_symlinks=False)
-            except OSError as exc:
-                raise ValueError(f"{label} changed before receipt publication") from exc
-            if not stat.S_ISREG(named.st_mode) or identity(named) != identity(snapshot):
-                raise ValueError(f"{label} changed before receipt publication")
-        named_record = os.lstat(temporary)
-        if (not stat.S_ISREG(named_record.st_mode)
-                or named_record.st_mode != sealed_record.st_mode
-                or identity(named_record) != identity(sealed_record)):
-            raise ValueError("temporary receipt changed before publication")
-        os.link(temporary, record_path)
-    finally:
-        os.unlink(temporary)
-    return receipt
 
 
 def main():

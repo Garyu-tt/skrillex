@@ -178,6 +178,29 @@ class SourceIdentityTests(unittest.TestCase):
                 self.assertFalse(Path(str(output) + ".json").exists())
                 self.assertEqual(source.read_bytes(), b"A" * 512)
 
+    def test_source_lock_spans_receipt_publication(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            link = os.link
+            checked = []
+
+            def publish(*args, **kwargs):
+                with source.open("r+b") as writer:
+                    with self.assertRaises(BlockingIOError):
+                        fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                checked.append(True)
+                return link(*args, **kwargs)
+
+            with mock.patch.object(TOOL.os, "link", side_effect=publish):
+                TOOL.pack(source, output)
+            self.assertEqual(checked, [True])
+            with source.open("r+b") as writer:
+                fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            self.assertTrue(Path(str(output) + ".json").is_file())
+
     def test_unchanged_source_completes(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
