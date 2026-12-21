@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import tempfile
+import struct
 import unittest
 
 spec = importlib.util.spec_from_file_location("packer", Path(__file__).resolve().parents[1] / "tools/linux/pack_compressed_disk.py")
@@ -26,6 +27,35 @@ class PackContract(unittest.TestCase):
             self.assertEqual(a["sha256"], b["sha256"])
             self.assertEqual(a["original_sha256"], hashlib.sha256(data).hexdigest())
             self.assertEqual(raw.read_bytes(), data)
+
+    def test_index_layout_for_sparse_and_partial_chunks(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw, out = root / "original.raw", root / "packed.skrz"
+            chunks = (b"A" * 65536, bytes(65536), b"B" * 512)
+            original = b"".join(chunks)
+            raw.write_bytes(original)
+            receipt = packer.pack(raw, out)
+            archive = out.read_bytes()
+            header = struct.unpack_from("<8sIIIIQQQQQ32s32s", archive)
+            self.assertEqual(header[:10], (b"SKRZBLK1", 1, 160, 65536, 0,
+                len(original), 3, 144, 304, len(archive)))
+            self.assertEqual(header[10], hashlib.sha256(original).digest())
+            index = archive[160:304]
+            self.assertEqual(header[11], hashlib.sha256(index).digest())
+            self.assertEqual(archive[128:160], hashlib.sha256(archive[:128]).digest())
+            entries = [struct.unpack_from("<QII32s", index, i * 48) for i in range(3)]
+            self.assertEqual([e[2] for e in entries], [65536, 65536, 512])
+            self.assertEqual([e[3] for e in entries],
+                             [hashlib.sha256(chunk).digest() for chunk in chunks])
+            self.assertEqual(entries[1][:2], (0, 0))
+            self.assertEqual(entries[0][0], 304)
+            self.assertGreater(entries[0][1], 0)
+            self.assertGreater(entries[2][1], 0)
+            self.assertEqual(entries[2][0], entries[0][0] + entries[0][1])
+            self.assertEqual(len(archive), entries[2][0] + entries[2][1])
+            self.assertEqual(receipt["sha256"], hashlib.sha256(archive).hexdigest())
+            self.assertEqual(raw.read_bytes(), original)
 
     def test_invalid_parameters_leave_no_output(self):
         with tempfile.TemporaryDirectory() as directory:
