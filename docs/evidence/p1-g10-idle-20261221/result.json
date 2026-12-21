@@ -1,0 +1,170 @@
+{
+  "address": {
+    "kernel_elf_offset": 21423419,
+    "offset": 11,
+    "prior_instructions": [
+      "sti",
+      "hlt"
+    ],
+    "rip": "0xffffffff8226e53b",
+    "symbol": "pv_native_safe_halt"
+  },
+  "after": {
+    "at_safe_halt": 121,
+    "budget_samples": 46,
+    "delta": {
+      "cache-hits": 300608390,
+      "calls": 285105,
+      "elapsed-ns": 2806170989242,
+      "emit_success": 316788626,
+      "emitter_calls": 317331752,
+      "lookups": 617397016,
+      "miss_pc": 316234293,
+      "misses": 316788626,
+      "native-blocks": 617397016,
+      "overflow_retries": 543126,
+      "prefix_probes": 183587749,
+      "retired": 1328455090
+    },
+    "first_retired": 8027874707,
+    "halted_samples": 121,
+    "last_retired": 9356329797,
+    "max_consecutive_halted": 9,
+    "misses_per_million_lookups": 513103,
+    "most_frequent_sample_bytes": [
+      [
+        264,
+        3336
+      ],
+      [
+        80,
+        3280
+      ],
+      [
+        64,
+        2107
+      ],
+      [
+        240,
+        1446
+      ],
+      [
+        472,
+        1246
+      ]
+    ],
+    "pc_misses_per_million_misses": 998250,
+    "retired_per_second": 473404,
+    "sample_every_n_syncs": 10000,
+    "sample_mean_bytes_milli": 400501,
+    "sample_size_count": 31679,
+    "samples": 167
+  },
+  "before": {
+    "at_safe_halt": 2,
+    "budget_samples": 165,
+    "delta": {
+      "cache-hits": 304191986,
+      "calls": 166796,
+      "elapsed-ns": 2721641624848,
+      "emit_success": 300062841,
+      "emitter_calls": 302185781,
+      "lookups": 604266300,
+      "miss_pc": 297911655,
+      "misses": 300073618,
+      "native-blocks": 604254827,
+      "overflow_retries": 2122940,
+      "prefix_probes": 210354536,
+      "retired": 1328670734
+    },
+    "first_retired": 6691199579,
+    "halted_samples": 2,
+    "last_retired": 8019870313,
+    "max_consecutive_halted": 1,
+    "misses_per_million_lookups": 496591,
+    "most_frequent_sample_bytes": [
+      [
+        264,
+        3649
+      ],
+      [
+        80,
+        2894
+      ],
+      [
+        64,
+        1817
+      ],
+      [
+        240,
+        1274
+      ],
+      [
+        276,
+        1130
+      ]
+    ],
+    "pc_misses_per_million_misses": 992795,
+    "retired_per_second": 488187,
+    "sample_every_n_syncs": 10000,
+    "sample_mean_bytes_milli": 443685,
+    "sample_size_count": 30006,
+    "samples": 167
+  },
+  "last_frame": 1659,
+  "runner_prefix_sha256": "0bc9aaa165dce8658702f13f82b0f0f67aef9d04b76e8a8b50b0212b1a0f0fa8",
+  "schema": "p1-g10-halt-samples-v1",
+  "snapshot_sha256": "089116471b6b1c0905b873c7e5c7a508681a9b6e03e698cc83adcbc2959ddcbc",
+  "whole_prefix": {
+    "at_safe_halt": 134,
+    "budget_samples": 1035,
+    "delta": {
+      "cache-hits": 2381401592,
+      "calls": 1286873,
+      "elapsed-ns": 17470591329585,
+      "emit_success": 1808240572,
+      "emitter_calls": 1822032613,
+      "lookups": 4189686088,
+      "miss_pc": 1794240539,
+      "misses": 1808276791,
+      "native-blocks": 4189642164,
+      "overflow_retries": 13792041,
+      "prefix_probes": 1619045229,
+      "retired": 9348326218
+    },
+    "first_retired": 8003579,
+    "halted_samples": 134,
+    "last_retired": 9356329797,
+    "max_consecutive_halted": 9,
+    "misses_per_million_lookups": 431601,
+    "most_frequent_sample_bytes": [
+      [
+        264,
+        21917
+      ],
+      [
+        80,
+        18065
+      ],
+      [
+        64,
+        11127
+      ],
+      [
+        240,
+        7445
+      ],
+      [
+        472,
+        6431
+      ]
+    ],
+    "pc_misses_per_million_misses": 992237,
+    "retired_per_second": 535089,
+    "sample_every_n_syncs": 10000,
+    "sample_mean_bytes_milli": 444741,
+    "sample_size_count": 180824,
+    "samples": 1169
+  },
+  "whole_prefix_samples": 1169
+}
