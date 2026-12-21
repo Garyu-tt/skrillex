@@ -511,9 +511,23 @@ static void check_fault_recovery_fresh_rings(void) {
             }
             assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
             assert(reg(&f, 0x060) == 1 && f.irq_count == 4 && f.irq[3] == 1);
-            set(&f, 0x064, 1);
-            assert(f.irq_count == 5 && f.irq[4] == 0);
+            /* Fresh service must restore config IRQs as well as queue IRQs.
+             * ACK of the absent config cause cannot clear a fresh queue IRQ. */
+            uint8_t fresh[sizeof f.ram]; memcpy(fresh, f.ram, sizeof fresh);
+            set(&f, 0x064, 2);
+            assert(reg(&f, 0x060) == 1 && f.irq_count == 4);
+            skr_virtio_mmio_config_changed(&f.transport);
+            assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 3 && f.irq_count == 4);
+            const unsigned first = (ack & 1) ? 1u : 2u;
+            set(&f, 0x064, first);
+            assert(reg(&f, 0x060) == (3u ^ first) && f.irq_count == 4);
+            set(&f, 0x064, first);
+            assert(reg(&f, 0x060) == (3u ^ first) && f.irq_count == 4);
+            set(&f, 0x064, 3u ^ first);
+            assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
             assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
+            assert(!memcmp(fresh, f.ram, sizeof fresh));
             assert(!memcmp(old, f.ram, sizeof old));
         }
     }
