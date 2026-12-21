@@ -2540,7 +2540,8 @@ static void check_reinit_replaces_blocked_machine(void) {
 static void check_same_ring_reset_discards_blocked_head(void) {
     const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
     for (unsigned i = 0; i < sizeof starts / sizeof starts[0]; ++i)
-    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress)
+    for (unsigned size = 1; size <= SIZE; size *= 2) {
         Fixture f;
         setup(&f);
         f.queue.completed = starts[i];
@@ -2561,10 +2562,13 @@ static void check_same_ring_reset_discards_blocked_head(void) {
         memset(f.available, 0, sizeof f.available);
         put(f.available, 2, suppress);
         memcpy(avail, f.available, sizeof avail);
-        assert(skr_virtio_split_init(&f.queue, &f.machine, f.queue.layout) ==
+        SkrVirtioSplitLayout layout = f.queue.layout;
+        layout.size = size;
+        assert(skr_virtio_split_init(&f.queue, &f.machine, layout) ==
                SKR_VIRTIO_SPLIT_OK);
         memset(used, 0, 4);
-        assert(f.queue.completed == 0 && !memcmp(used, f.used, sizeof used));
+        assert(f.queue.layout.size == size && f.queue.completed == 0 &&
+               !memcmp(used, f.used, sizeof used));
         assert(!memcmp(desc, f.descriptors, sizeof desc));
         assert(!memcmp(avail, f.available, sizeof avail));
         state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
@@ -2573,13 +2577,14 @@ static void check_same_ring_reset_discards_blocked_head(void) {
         assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
                                          &irq) == SKR_VIRTIO_SPLIT_EMPTY);
         assert(state.calls == 1 && !irq && !memcmp(output, f.output, sizeof output));
-        descriptor(&f, 1, OUTPUT_ADDRESS + 5, 3, WRITE, 0);
-        offer(&f, 1);
+        const unsigned new_head = size == 1 ? 0 : 1;
+        descriptor(&f, new_head, OUTPUT_ADDRESS + 5, 3, WRITE, 0);
+        offer(&f, new_head);
         assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
                                          &irq) == SKR_VIRTIO_SPLIT_OK);
         assert(state.calls == 2 && irq == !suppress && f.queue.completed == 1);
         put(used + 2, 2, 1);
-        put(used + 4, 4, 1);
+        put(used + 4, 4, new_head);
         put(used + 8, 4, 3);
         memcpy(output + 5, "abc", 3);
         assert(!memcmp(used, f.used, sizeof used));
