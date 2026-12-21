@@ -837,35 +837,42 @@ static void check_queue_pause_resume(void) {
 static void check_paused_queue_alias_retry(void) {
     for (unsigned q = 0; q < 2; ++q) {
         const unsigned peer = 1 - q;
-        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
-        set(&f, 0x070, 15);
-        publish(&f, q, RAM + 0x800);
-        set(&f, 0x050, q);
-        assert(f.endpoint.completed[q] == 1);
-        set(&f, 0x030, q); set(&f, 0x044, 0);
-        write_value(&f, RAM + avail(q) + 6, 2, 0);
-        write_value(&f, RAM + avail(q) + 2, 2, 2);
-        publish(&f, peer, RAM + 0x900);
-        skr_virtio_mmio_config_changed(&f.transport);
-        assert(reg(&f, 0x060) == 3);
-        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
-        layout(&f, q, RAM + used(peer));
-        reject(&f, 0x044, 1);
-        assert(reg(&f, 0x044) == 0 && reg(&f, 0x070) == 15);
-        assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
-        assert(!memcmp(before, f.ram, sizeof before));
-        assert(f.endpoint.completed[q] == 1 && f.endpoint.completed[peer] == 0);
-        assert(skr_virtio_mmio_poll(&f.transport) == 1);
-        assert(f.endpoint.completed[peer] == 1 && f.endpoint.completed[q] == 1);
-        set(&f, 0x064, 3);
-        layout(&f, q, RAM + used(q)); set(&f, 0x044, 1);
-        assert(reg(&f, 0x044) == 1);
-        set(&f, 0x050, q);
-        assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
-        assert(read_value(&f, RAM + used(q) + 2, 2) == 2);
-        assert(read_value(&f, RAM + used(peer) + 2, 2) == 1);
-        assert(reg(&f, 0x060) == 1 && f.irq_count == 4 && f.irq[3] == 1);
-        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        for (unsigned alias = 0; alias < 2; ++alias) {
+            Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+            set(&f, 0x070, 15);
+            publish(&f, q, RAM + 0x800);
+            set(&f, 0x050, q);
+            assert(f.endpoint.completed[q] == 1);
+            set(&f, 0x030, q); set(&f, 0x044, 0);
+            write_value(&f, RAM + avail(q) + 6, 2, 0);
+            write_value(&f, RAM + avail(q) + 2, 2, 2);
+            publish(&f, peer, RAM + 0x900);
+            skr_virtio_mmio_config_changed(&f.transport);
+            assert(reg(&f, 0x060) == 3);
+            uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+            assert(skr_machine_map_ram(&f.machine, ALIAS, f.ram, sizeof f.ram,
+                                       SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+            const unsigned peer_rings[] = {desc(peer), avail(peer), used(peer)};
+            for (unsigned ring = 0; ring < 3; ++ring) {
+                layout(&f, q, (alias ? ALIAS : RAM) + peer_rings[ring]);
+                reject(&f, 0x044, 1);
+                assert(reg(&f, 0x044) == 0 && reg(&f, 0x070) == 15);
+                assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+                assert(!memcmp(before, f.ram, sizeof before));
+                assert(f.endpoint.completed[q] == 1 && f.endpoint.completed[peer] == 0);
+            }
+            assert(skr_virtio_mmio_poll(&f.transport) == 1);
+            assert(f.endpoint.completed[peer] == 1 && f.endpoint.completed[q] == 1);
+            set(&f, 0x064, 3);
+            layout(&f, q, RAM + used(q)); set(&f, 0x044, 1);
+            assert(reg(&f, 0x044) == 1);
+            set(&f, 0x050, q);
+            assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
+            assert(read_value(&f, RAM + used(q) + 2, 2) == 2);
+            assert(read_value(&f, RAM + used(peer) + 2, 2) == 1);
+            assert(reg(&f, 0x060) == 1 && f.irq_count == 4 && f.irq[3] == 1);
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        }
     }
 }
 
