@@ -1240,6 +1240,90 @@ static void check_high_short_write(void) {
     }
 }
 
+static void check_disjoint_high_short_write(void) {
+    const uint64_t size = UINT64_MAX - (SECTOR - 1);
+    const uint64_t capacity = size / SECTOR;
+    const uint64_t starts[] = {UINT64_C(1) << 32, capacity - 2, capacity - 1};
+    const size_t first = 333, second = 2 * SECTOR - first;
+    const size_t responses[][2] = {
+        {0, 0}, {first - 1, 0}, {first, 0}, {first, 1},
+        {first, second - 1}, {first, second},
+        /* A callback must never claim more bytes than requested. */
+        {first + 1, 0}, {SIZE_MAX, 0},
+        {first, second + 1}, {first, SIZE_MAX}
+    };
+    for (unsigned cut = 0; cut <= 16; ++cut) {
+        for (size_t i = 0; i < sizeof starts / sizeof starts[0]; ++i) {
+            for (size_t j = 0; j < sizeof responses / sizeof responses[0]; ++j) {
+                for (unsigned mode = 0; mode < 3; ++mode) {
+                    Fixture f;
+                    setup(&f);
+                    uint8_t payload[2 * SECTOR], snapshot[2 * SECTOR];
+                    for (size_t k = 0; k < sizeof payload; ++k)
+                        payload[k] = (uint8_t)(k * 29u + k / SECTOR);
+                    memcpy(snapshot, payload, sizeof payload);
+                    assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, payload,
+                                               sizeof payload, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+                    HighShortWrite io = {.offset = starts[i] * SECTOR,
+                        .responses = {responses[j][0], responses[j][1]},
+                        .flush_ok = mode != 2, .data = snapshot};
+                    SkrVirtioBlockIo backend = {.context = &io, .read = high_short_write_read,
+                        .write = high_short_write, .flush = high_short_write_flush};
+                    assert(skr_virtio_block_init_io(&f.block, backend, size));
+                    uint8_t hdr[16] = {0}, part_a[16], part_b[16];
+                    uint8_t status[3] = {0x91, 0x7d, 0x92};
+                    put(hdr, 4, 1);
+                    put(hdr + 8, 8, starts[i]);
+                    memset(part_a, 0xa1, sizeof part_a);
+                    memset(part_b, 0xa2, sizeof part_b);
+                    memcpy(part_a, hdr, cut);
+                    memcpy(part_b, hdr + cut, 16 - cut);
+                    assert(skr_machine_map_ram(&f.machine, DISK_ALIAS + 0x1000,
+                                               part_a, sizeof part_a, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+                    assert(skr_machine_map_ram(&f.machine, DISK_ALIAS + 0x2000,
+                                               part_b, sizeof part_b, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+                    assert(skr_machine_map_ram(&f.machine, DISK_ALIAS + 0x3000,
+                                               status, sizeof status, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+                    descriptor(&f, 0, DISK_ALIAS + 0x1000, cut, NEXT, 1);
+                    descriptor(&f, 1, DISK_ALIAS + 0x2000, 16 - cut, NEXT, 2);
+                    descriptor(&f, 2, DISK_ALIAS, first, NEXT, 3);
+                    descriptor(&f, 3, DISK_ALIAS + first, second, NEXT, 4);
+                    descriptor(&f, 4, DISK_ALIAS + 0x3001, 1, WRITE, 0);
+                    const unsigned calls = i == 2 ? 0 : (responses[j][0] == first ? 2 : 1);
+                    const int full = i != 2 && responses[j][0] == first &&
+                                     responses[j][1] == second;
+                    const unsigned flushes = full && mode != 0;
+                    const int success = full && mode != 2;
+                    uint8_t expected[sizeof f.data_b], used[sizeof f.used];
+                    memcpy(expected, f.data_b, sizeof expected);
+                    memcpy(used, f.used, sizeof used);
+                    put(used + 2, 2, 1);
+                    put(used + 8, 4, 1);
+                    int irq = 0;
+                    assert(skr_virtio_split_service(&f.queue,
+                        mode == 0 ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+                        &f.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+                    assert(irq == 1 && io.calls == calls && io.flushes == flushes);
+                    assert(f.queue.completed == 1 && !memcmp(used, f.used, sizeof used));
+                    assert(!memcmp(expected, f.data_b, sizeof expected));
+                    assert(!memcmp(payload, snapshot, sizeof payload));
+                    assert(status[0] == 0x91 && status[1] == (success ? 0 : 1) && status[2] == 0x92);
+                    assert(!memcmp(part_a, hdr, cut));
+                    assert(!memcmp(part_b, hdr + cut, 16 - cut));
+                    for (unsigned k = cut; k < 16; ++k) assert(part_a[k] == 0xa1);
+                    for (unsigned k = 16 - cut; k < 16; ++k) assert(part_b[k] == 0xa2);
+                    assert(skr_virtio_split_service(&f.queue,
+                        mode == 0 ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+                        &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+                    assert(irq == 0 && io.calls == calls && io.flushes == flushes);
+                    assert(!memcmp(used, f.used, sizeof used));
+                    assert(status[0] == 0x91 && status[1] == (success ? 0 : 1) && status[2] == 0x92);
+                }
+            }
+        }
+    }
+}
+
 /* A request must not overwrite its own block state. */
 static void check_device_state_alias(void) {
     for (unsigned offset = 0; offset < sizeof(SkrVirtioBlock); ++offset) {
@@ -1709,6 +1793,7 @@ int main(void) {
     check_device_state_alias();
     check_late_device_alias();
     check_high_short_write();
+    check_disjoint_high_short_write();
     check_overreported_read();
     check_fragmented_overreported_read();
     check_disjoint_overreported_read();
