@@ -421,6 +421,36 @@ static void check_notify_partial_peer_fault(void) {
             set(&f, 0x070, 0);
             assert(f.endpoint.resets == 1 && f.irq_count == 3);
             assert(!memcmp(expected, f.ram, sizeof expected));
+            /* After the fault reset, fresh rings must work without touching
+             * either old ring, including the offending and pending entries. */
+            negotiate(&f);
+            for (unsigned n = 0; n < 2; ++n) {
+                uint64_t base = RAM + 0xa00 + 0x300 * n;
+                const unsigned regs[] = {0x080, 0x090, 0x0a0};
+                const uint64_t addresses[] = {base, base + 0x100, base + 0x140};
+                set(&f, 0x030, n); set(&f, 0x038, 8);
+                for (unsigned i = 0; i < 3; ++i) {
+                    set(&f, regs[i], (uint32_t)addresses[i]);
+                    set(&f, regs[i] + 4, (uint32_t)(addresses[i] >> 32));
+                }
+                set(&f, 0x044, 1);
+                write_value(&f, base, 8, RAM + 0x800 + n * 0x100);
+                write_value(&f, base + 8, 4, 1);
+                write_value(&f, base + 0x102, 2, 1);
+            }
+            set(&f, 0x070, 15);
+            memcpy(expected + 0xa00, f.ram + 0xa00, sizeof f.ram - 0xa00);
+            expected[0xb42] = 1;
+            expected[0xe42] = 1;
+            assert(skr_virtio_mmio_poll(&f.transport) == 2);
+            assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
+            assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 1);
+            assert(f.irq_count == 4 && f.irq[3] == 1);
+            assert(!memcmp(expected, f.ram, sizeof expected));
+            set(&f, 0x064, 1);
+            assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(!memcmp(expected, f.ram, sizeof expected));
         }
     }
 }
