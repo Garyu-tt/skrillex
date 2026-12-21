@@ -638,6 +638,51 @@ static void input_guest_index_rollover(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* Exercise real TX index rollover, including a retry at the wrap itself. */
+static void status_guest_index_rollover(void) {
+    Fixture f; init(&f); start(&f);
+    const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
+    memcpy(f.ram + DATA1, wire, sizeof wire);
+    descriptor(&f, 1, 3, RAM_BASE + DATA1, 8, 0, 0);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, 1);
+    const unsigned irq_before = f.irq_count;
+    for (uint32_t i = 1; i <= UINT16_MAX; ++i) {
+        offer(&f, 1, (uint16_t)i, 3);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 1) == i && f.input.status_events == i);
+    }
+    assert(f.feedback_calls == UINT16_MAX && f.feedback_accepted == UINT16_MAX);
+    offer(&f, 1, 0, 3);
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
+    SkrVirtioInput before = f.input;
+    uint8_t ram_before[sizeof f.ram]; memcpy(ram_before, f.ram, sizeof f.ram);
+    for (unsigned i = 0; i < 2; ++i) {
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(!memcmp(&before, &f.input, sizeof before));
+        assert(!memcmp(ram_before, f.ram, sizeof f.ram));
+        assert(f.feedback_calls == UINT32_C(65536) + i);
+        assert(f.feedback_accepted == UINT16_MAX);
+        assert(f.irq_count == irq_before && reg(&f, 0x060) == 0);
+    }
+    f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ACCEPTED;
+    for (unsigned i = 0; i < 2; ++i) {
+        if (i) offer(&f, 1, 1, 3);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(used(&f, 1) == i);
+        const unsigned slot = (i - 1u) & 7u;
+        assert(read_value(&f, RAM_BASE + TX_USED + 4 + 8u * slot, 4) == 3);
+        assert(read_value(&f, RAM_BASE + TX_USED + 8 + 8u * slot, 4) == 0);
+        assert(f.feedback.type == 0x11 && f.feedback.code == 2 && f.feedback.value == 1);
+        assert(f.feedback_accepted == UINT32_C(65536) + i);
+        assert(f.input.status_events == UINT32_C(65536) + i);
+        assert(!memcmp(f.ram + DATA1, wire, sizeof wire));
+        assert(f.irq_count == irq_before && reg(&f, 0x060) == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+    assert(f.feedback_calls == UINT32_C(65539));
+    assert(used(&f, 0) == 0 && f.input.events_delivered == 0);
+}
+
 static void receive_failure_is_atomic(void) {
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
         Fixture f; init(&f); start(&f);
@@ -1513,6 +1558,7 @@ int main(void) {
     fifo_max_report_at_wrap();
     fifo_max_report_backpressure_at_wrap();
     input_guest_index_rollover();
+    status_guest_index_rollover();
     receive_failure_is_atomic();
     feedback_retry_and_errors();
     independent_queue_progress();
