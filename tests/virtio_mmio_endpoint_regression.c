@@ -346,6 +346,35 @@ static void check_relocated_queues_after_reset(void) {
     assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
     assert(!memcmp(old, f.ram, sizeof old));
+
+    /* Exercise the other relocated queue and prove only the new used entry
+       and index may change, even across acknowledgement and retry. */
+    const uint64_t other = RAM + 0xa00;
+    write_value(&f, other + 5 * 16, 8, RAM + 0x800);
+    write_value(&f, other + 5 * 16 + 8, 4, 1);
+    write_value(&f, other + 0x104, 2, 5);
+    write_value(&f, other + 0x144, 4, UINT32_MAX);
+    write_value(&f, other + 0x148, 4, UINT32_MAX);
+    write_value(&f, other + 0x102, 2, 1);
+    uint8_t blocked[sizeof f.ram]; memcpy(blocked, f.ram, sizeof blocked);
+    uint8_t expected[sizeof f.ram]; memcpy(expected, blocked, sizeof expected);
+    expected[0xb42] = 1; expected[0xb43] = 0;
+    memset(expected + 0xb44, 0, 8); expected[0xb44] = 5;
+    f.endpoint.blocked = 1;
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.irq_count == 5);
+    assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+    assert(read_value(&f, other + 0x142, 2) == 0);
+    assert(read_value(&f, other + 0x144, 4) == UINT32_MAX);
+    assert(!memcmp(blocked, f.ram, sizeof blocked));
+    f.endpoint.blocked = 0;
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(f.endpoint.completed[0] == 2 && f.endpoint.completed[1] == 1);
+    assert(reg(&f, 0x060) == 1 && f.irq_count == 6 && f.irq[5] == 1);
+    assert(!memcmp(expected, f.ram, sizeof expected));
+    set(&f, 0x064, 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == 7 && f.irq[6] == 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(!memcmp(expected, f.ram, sizeof expected));
 }
 
 static void check_peer_ring_aliases(void) {
