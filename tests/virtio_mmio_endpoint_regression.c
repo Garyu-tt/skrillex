@@ -745,6 +745,60 @@ static void check_config_access_boundaries(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* The generation register is read-only, including accesses straddling
+ * the boundary with device configuration. Only an explicit device change
+ * may advance generation or raise its interrupt. */
+static void check_config_generation_is_read_only(void) {
+    for (unsigned q = 0; q < 2; ++q) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        f.transport.config_generation = UINT32_MAX - 1;
+        publish(&f, q, RAM + 0x800); set(&f, 0x050, q);
+        publish(&f, 1u - q, RAM + 0x900);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x0fc) == UINT32_MAX && reg(&f, 0x060) == 3);
+        assert(f.irq_count == 2);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        const struct { unsigned offset, width; } invalid[] = {
+            {0x0fc, 1}, {0x0fc, 2}, {0x0fc, 8}, {0x0fd, 1},
+            {0x0fe, 2}, {0x0fe, 4}, {0x0ff, 2}
+        };
+        const uint32_t values[] = {0, 1, UINT32_MAX};
+        for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+            uint64_t value = UINT64_C(0x123456789abcdef0);
+            assert(skr_machine_read_le(&f.machine, MMIO + invalid[i].offset,
+                                      invalid[i].width, &value) == SKR_MACHINE_DEVICE_FAULT);
+            assert(value == UINT64_C(0x123456789abcdef0));
+            for (size_t j = 0; j < sizeof values / sizeof values[0]; ++j) {
+                assert(skr_machine_write_le(&f.machine, MMIO + invalid[i].offset,
+                                           invalid[i].width, values[j]) == SKR_MACHINE_DEVICE_FAULT);
+            }
+            assert(reg(&f, 0x0fc) == UINT32_MAX && reg(&f, 0x060) == 3);
+            assert(f.endpoint.events == 3 && f.irq_count == 2);
+            assert(f.endpoint.completed[q] == 1 && f.endpoint.completed[1u - q] == 0);
+            assert(!memcmp(before, f.ram, sizeof before));
+        }
+        for (size_t j = 0; j < sizeof values / sizeof values[0]; ++j) {
+            reject(&f, 0x0fc, values[j]);
+            assert(reg(&f, 0x0fc) == UINT32_MAX && reg(&f, 0x060) == 3);
+        }
+        set(&f, 0x104, 1);
+        assert(reg(&f, 0x100) == 2 && reg(&f, 0x0fc) == UINT32_MAX);
+        assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+        assert(!memcmp(before, f.ram, sizeof before));
+        set(&f, 0x064, 2);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == 2);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x0fc) == 0 && reg(&f, 0x060) == 3 && f.irq_count == 2);
+        set(&f, 0x064, 3);
+        assert(f.irq_count == 3 && f.irq[2] == 0);
+        set(&f, 0x050, 1u - q);
+        assert(f.endpoint.completed[1u - q] == 1 && reg(&f, 0x060) == 1);
+        assert(f.irq_count == 4 && f.irq[3] == 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -776,6 +830,7 @@ int main(void) {
     check_failed_rejected_features();
     check_invalid_feature_selectors();
     check_config_access_boundaries();
+    check_config_generation_is_read_only();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
