@@ -665,6 +665,31 @@ static void check_detached_fault_reset(void) {
         assert(reg(&f, 0x0fc) == initial_generation);
         assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
         assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
+        /* Queue layout and feature writes cannot change a faulted device,
+         * including when the driver changes the queue selector. */
+        unsigned char queues_before[sizeof f.transport.queues];
+        memcpy(queues_before, f.transport.queues, sizeof queues_before);
+        uint64_t features_before = f.transport.driver_features;
+        for (unsigned q = 0; q < 3; ++q) {
+            set(&f, 0x030, q);
+            reject(&f, 0x038, 4);
+            reject(&f, 0x080, 0x1234);
+            reject(&f, 0x084, 0x5678);
+            reject(&f, 0x090, 0x1234);
+            reject(&f, 0x094, 0x5678);
+            reject(&f, 0x0a0, 0x1234);
+            reject(&f, 0x0a4, 0x5678);
+            assert(!memcmp(queues_before, f.transport.queues, sizeof queues_before));
+        }
+        for (unsigned word = 0; word < 3; ++word) {
+            set(&f, 0x024, word);
+            reject(&f, 0x020, 0);
+            assert(f.transport.driver_features == features_before);
+        }
+        assert(reg(&f, 0x060) == (3u & ~ack));
+        assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+        assert(reg(&f, 0x0fc) == initial_generation);
+        assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
         /* Configuration changes during a detached fatal IRQ still advance
          * generation, but must neither reassert cleared causes nor survive reset. */
         skr_virtio_mmio_config_changed(&f.transport);
