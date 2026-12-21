@@ -794,6 +794,42 @@ static void check_transport_register_access(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* Every pair of peer ring types must be disjoint, including distinct guest
+ * addresses backed by the same host RAM. Refusal must permit corrected setup. */
+static void check_peer_ring_layout_matrix(void) {
+    const unsigned offsets[] = {0x080, 0x090, 0x0a0};
+    for (unsigned active = 0; active < 2; ++active) {
+        unsigned other = 1u - active;
+        const unsigned locations[] = {desc(active), avail(active), used(active)};
+        for (unsigned alias = 0; alias < 2; ++alias) {
+            for (unsigned candidate = 0; candidate < 3; ++candidate) {
+                for (unsigned ring = 0; ring < 3; ++ring) {
+                    Fixture f; init(&f); negotiate(&f); ready(&f, active);
+                    if (alias)
+                        assert(skr_machine_map_ram(&f.machine, ALIAS, f.ram, sizeof f.ram,
+                                   SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+                    layout(&f, other, RAM + used(other));
+                    uint64_t address = (alias ? ALIAS : RAM) + locations[ring];
+                    set(&f, offsets[candidate], (uint32_t)address);
+                    set(&f, offsets[candidate] + 4, (uint32_t)(address >> 32));
+                    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+                    reject(&f, 0x044, 1);
+                    assert(reg(&f, 0x044) == 0 && reg(&f, 0x070) == 11);
+                    assert(reg(&f, 0x060) == 0 && f.irq_count == 1);
+                    assert(!memcmp(before, f.ram, sizeof before));
+                    set(&f, 0x030, active); assert(reg(&f, 0x044) == 1);
+                    ready(&f, other); set(&f, 0x070, 15);
+                    publish(&f, active, RAM + 0x800);
+                    publish(&f, other, RAM + 0x900);
+                    assert(skr_virtio_mmio_poll(&f.transport) == 2);
+                    assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+                    assert(reg(&f, 0x060) == 1 && skr_virtio_mmio_poll(&f.transport) == 0);
+                }
+            }
+        }
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -826,6 +862,7 @@ int main(void) {
     check_invalid_feature_selectors();
     check_config_access_boundaries();
     check_transport_register_access();
+    check_peer_ring_layout_matrix();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
