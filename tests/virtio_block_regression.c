@@ -1186,7 +1186,57 @@ static void check_fragmented_write_header(void) {
     }
 }
 
+/* The explicit flush header can straddle descriptors, including empty
+ * fragments. Qualify the same status and callback contract via the ring. */
+static void check_fragmented_flush_header(void) {
+    for (unsigned cut = 0; cut <= 16; ++cut) {
+        for (unsigned i = 0; i < 5; ++i) {
+            Fixture f;
+            setup(&f);
+            WriteIo io = {.image = f.image, .flush_ok = i != 1};
+            SkrVirtioBlockIo backend = {.context = &io, .read = write_test_read};
+            if (i != 4) {
+                backend.write = write_test_write;
+                backend.flush = explicit_flush;
+            }
+            assert(skr_virtio_block_init_io(&f.block, backend, sizeof f.image));
+            uint8_t hdr[16] = {0}, hdr_before[16];
+            put(hdr, 4, 4);
+            put(hdr + 8, 8, i == 2 ? 1 : 0);
+            memcpy(hdr_before, hdr, sizeof hdr);
+            assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, hdr, sizeof hdr,
+                                       SKR_MACHINE_READ) == SKR_MACHINE_OK);
+            descriptor(&f, 0, DISK_ALIAS, cut, NEXT, 1);
+            descriptor(&f, 1, DISK_ALIAS + cut, 16 - cut, NEXT, 2);
+            descriptor(&f, 2, DATA_B + 19, 1, WRITE, 0);
+            uint8_t image[sizeof f.image], data[sizeof f.data_b], used[sizeof f.used];
+            memcpy(image, f.image, sizeof image);
+            memcpy(data, f.data_b, sizeof data);
+            memcpy(used, f.used, sizeof used);
+            data[19] = i == 0 ? 0 : i < 3 ? 1 : 2;
+            put(used + 2, 2, 1);
+            put(used + 8, 4, 1);
+            int irq = 0;
+            assert(skr_virtio_split_service(&f.queue,
+                i == 3 ? skr_virtio_block_request : skr_virtio_block_request_writeback,
+                &f.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+            assert(irq == 1 && f.queue.completed == 1);
+            assert(io.flushes == (i < 2) && !io.writes && !io.reads);
+            assert(!memcmp(image, f.image, sizeof image));
+            assert(!memcmp(data, f.data_b, sizeof data));
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(hdr, hdr_before, sizeof hdr));
+            assert(skr_virtio_split_service(&f.queue,
+                i == 3 ? skr_virtio_block_request : skr_virtio_block_request_writeback,
+                &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+            assert(irq == 0 && f.queue.completed == 1);
+            assert(io.flushes == (i < 2) && !io.writes && !io.reads);
+        }
+    }
+}
+
 int main(void) {
+    check_fragmented_flush_header();
     check_fragmented_write_header();
     check_fragmented_header();
     check_writable_adjacency();
