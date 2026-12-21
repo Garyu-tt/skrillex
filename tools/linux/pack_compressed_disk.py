@@ -231,9 +231,10 @@ def pack(source, output, *, level=6, expected=None):
                         named = path.stat(follow_symlinks=False)
                     except OSError as exc:
                         raise ValueError(f"{label} changed before receipt publication") from exc
-                    if not stat.S_ISREG(named.st_mode) or identity(named) != identity(snapshot):
+                    if named.st_mode != snapshot.st_mode or identity(named) != identity(snapshot):
                         raise ValueError(f"{label} changed before receipt publication")
-                if identity(os.fstat(fd)) != identity(before):
+                current_source = os.fstat(fd)
+                if current_source.st_mode != before.st_mode or identity(current_source) != identity(before):
                     raise ValueError("original changed before receipt publication")
                 # Source checks can block on I/O. Re-read the sealed receipt
                 # afterwards, keeping its original descriptor open until link.

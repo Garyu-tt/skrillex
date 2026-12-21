@@ -16,6 +16,33 @@ SPEC.loader.exec_module(TOOL)
 
 
 class SourceIdentityTests(unittest.TestCase):
+    def test_mode_change_during_receipt_sync_refuses_publication(self):
+        for target in ('source', 'output'):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                source, output = base / "disk.img", base / "packed"
+                source.write_bytes(b"A" * 512)
+                fsync = os.fsync
+                changed = []
+                def change_mode(fd):
+                    fsync(fd)
+                    info = os.fstat(fd)
+                    if stat.S_ISREG(info.st_mode) and info.st_ino not in (source.stat().st_ino, output.stat().st_ino):
+                        path = source if target == 'source' else output
+                        path.chmod(stat.S_IMODE(path.stat().st_mode) ^ 0o100)
+                        changed.append(True)
+                # Even coarse metadata clocks must not hide a changed mode.
+                actual_identity = TOOL.identity
+                def coarse_identity(info):
+                    return actual_identity(info)[:-1] + (0,)
+                with mock.patch.object(TOOL.os, "fsync", side_effect=change_mode), \
+                        mock.patch.object(TOOL, "identity", side_effect=coarse_identity):
+                    with self.assertRaisesRegex(ValueError, "changed"):
+                        TOOL.pack(source, output)
+                self.assertEqual(changed, [True])
+                self.assertFalse(Path(str(output) + ".json").exists())
+                self.assertEqual(source.read_bytes(), b"A" * 512)
+
     def test_archive_readback_respects_sealed_length(self):
         from contextlib import contextmanager
         with tempfile.TemporaryDirectory() as tmp:
