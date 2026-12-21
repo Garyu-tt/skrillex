@@ -216,6 +216,44 @@ static void check_irq_ack_atomicity(void) {
     }
 }
 
+/* A queue notification services only its target, including after backpressure. */
+static void check_notify_isolation(void) {
+    for (unsigned first = 0; first < 2; ++first) {
+        Fixture f; init(&f); negotiate(&f);
+        ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+        publish(&f, 0, RAM + 0x800); publish(&f, 1, RAM + 0x900);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        const uint32_t invalid[] = {2, 3, 256, UINT32_MAX};
+        for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i)
+            reject(&f, 0x050, invalid[i]);
+        f.endpoint.blocked = 1;
+        set(&f, 0x050, first); set(&f, 0x050, first ^ 1u);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 1);
+        f.endpoint.blocked = 0;
+        set(&f, 0x050, first);
+        assert(f.endpoint.completed[first] == 1 && f.endpoint.completed[first ^ 1u] == 0);
+        assert(read_value(&f, RAM + used(first) + 2, 2) == 1);
+        assert(read_value(&f, RAM + used(first ^ 1u) + 2, 2) == 0);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == 2 && f.irq[1] == 1);
+        memcpy(before, f.ram, sizeof before);
+        set(&f, 0x050, first);
+        for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i)
+            reject(&f, 0x050, invalid[i]);
+        assert(!memcmp(before, f.ram, sizeof before) && f.irq_count == 2);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+        set(&f, 0x050, first ^ 1u);
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+        assert(read_value(&f, RAM + used(first ^ 1u) + 2, 2) == 1);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == 4 && f.irq[3] == 1);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -235,6 +273,7 @@ int main(void) {
     check_endpoint_validation();
     check_queues_retry_config_irq_reset();
     check_irq_ack_atomicity();
+    check_notify_isolation();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
