@@ -83,6 +83,7 @@ def require_x64_efi_application(boot):
         if (len(coff) != 24 or coff[:4] != b"PE\0\0"
                 or int.from_bytes(coff[4:6], "little") != 0x8664):
             raise ValueError(message)
+        sections = int.from_bytes(coff[6:8], "little")
         optional_size = int.from_bytes(coff[20:22], "little")
         if optional_size < 112 or offset + 24 + optional_size > size:
             raise ValueError(message)
@@ -90,6 +91,19 @@ def require_x64_efi_application(boot):
         if (len(optional) != 112 or optional[:2] != b"\x0b\x02"
                 or int.from_bytes(optional[68:70], "little") != 10):
             raise ValueError(message)
+        table = offset + 24 + optional_size
+        table_end = table + sections * 40
+        if not sections or table_end > size:
+            raise ValueError(message)
+        stream.seek(table)
+        for _ in range(sections):
+            section = stream.read(40)
+            if len(section) != 40:
+                raise ValueError(message)
+            raw_size = int.from_bytes(section[16:20], "little")
+            raw_offset = int.from_bytes(section[20:24], "little")
+            if raw_size and (raw_offset < table_end or raw_offset + raw_size > size):
+                raise ValueError(message)
 
 
 def build(args):

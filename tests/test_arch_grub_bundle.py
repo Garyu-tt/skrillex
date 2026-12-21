@@ -20,13 +20,34 @@ def efi_fixture(machine=0x8664, magic=0x20b, subsystem=10):
     image[0x3c:0x40] = (0x80).to_bytes(4, "little")
     image[0x80:0x84] = b"PE\0\0"
     image[0x84:0x86] = machine.to_bytes(2, "little")
+    image[0x86:0x88] = (1).to_bytes(2, "little")
     image[0x94:0x96] = (0xf0).to_bytes(2, "little")
     image[0x98:0x9a] = magic.to_bytes(2, "little")
     image[0xdc:0xde] = subsystem.to_bytes(2, "little")
+    image[0x188:0x190] = b".text\0\0\0"
+    image[0x198:0x19c] = (0x40).to_bytes(4, "little")
+    image[0x19c:0x1a0] = (0x1c0).to_bytes(4, "little")
     return image
 
 
 class KernelInputTests(unittest.TestCase):
+    def test_efi_section_table_and_raw_data_must_fit_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "boot.efi"
+            path.write_bytes(efi_fixture())
+            BUILDER.require_x64_efi_application(path)
+            for name, offset, value, width in (
+                    ("no_sections", 0x86, 0, 2),
+                    ("truncated_table", 0x86, 4, 2),
+                    ("section_past_eof", 0x198, 0x41, 4),
+                    ("section_overlaps_headers", 0x19c, 0x80, 4)):
+                with self.subTest(name=name):
+                    image = efi_fixture()
+                    image[offset:offset+width] = value.to_bytes(width, "little")
+                    path.write_bytes(image)
+                    with self.assertRaisesRegex(ValueError, "GRUB output"):
+                        BUILDER.require_x64_efi_application(path)
+
     def test_nonregular_input_rejected_before_open(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
