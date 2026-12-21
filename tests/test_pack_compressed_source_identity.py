@@ -332,6 +332,35 @@ class SourceIdentityTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), b"A" * 512)
             self.assertEqual(len(sealed), 1)
 
+    def test_source_change_during_final_receipt_read_is_not_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            record = Path(str(output) + ".json")
+            actual_open, actual_fsync = os.open, os.fsync
+            synced = False
+            changed = []
+
+            def sync(fd):
+                nonlocal synced
+                actual_fsync(fd)
+                if stat.S_ISDIR(os.fstat(fd).st_mode):
+                    synced = True
+
+            def open_receipt(path, flags, *args, **kwargs):
+                fd = actual_open(path, flags, *args, **kwargs)
+                if synced and str(path) == str(record):
+                    source.write_bytes(b"B" * 1024)
+                    changed.append(True)
+                return fd
+
+            with mock.patch.object(TOOL.os, "fsync", side_effect=sync), \
+                    mock.patch.object(TOOL.os, "open", side_effect=open_receipt):
+                with self.assertRaisesRegex(ValueError, "original source changed"):
+                    TOOL.pack(source, output)
+            self.assertEqual(changed, [True])
+
     def test_wrong_directory_sync_descriptor_is_not_success(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

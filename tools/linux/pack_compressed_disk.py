@@ -269,8 +269,11 @@ def pack(source, output, *, level=6, expected=None):
             named_directory = record_path.parent.stat()
             if (named_directory.st_dev, named_directory.st_ino) != parent_identity:
                 raise ValueError("packed output directory changed during sync")
+            # Verify receipt contents before the final pathname/source checks:
+            # this read can itself take time or race a pathname replacement.
+            verify_receipt_bytes()
             # Do not report success for files changed while the final
-            # durability barrier was in flight.
+            # durability barrier or receipt verification was in flight.
             for path, snapshot, label in ((source, before, "original source"),
                                           (output, output_info, "packed output"),
                                           (record_path, published, "published receipt")):
@@ -282,7 +285,6 @@ def pack(source, output, *, level=6, expected=None):
                     raise ValueError(f"{label} changed during directory sync")
             if identity(os.fstat(fd)) != identity(before):
                 raise ValueError("original changed during directory sync")
-            verify_receipt_bytes()
         finally:
             os.close(directory_fd)
         return receipt
