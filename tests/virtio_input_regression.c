@@ -723,7 +723,7 @@ static void split_report_irq_policy(void) {
 
 /* Reset must discard an unfinished report and blocked feedback; reusing the
  * transport with freshly initialized rings must not replay either old event. */
-static void reset_and_reconfigure_policy(unsigned suppress) {
+static void reset_and_reconfigure_policy(unsigned suppress, unsigned fresh_rx, unsigned fresh_tx) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent old[] = {{1, 30, 1}, {0, 0, 0}};
     const SkrVirtioInputEvent fresh[] = {{1, 31, 1}, {0, 0, 0}};
@@ -758,6 +758,8 @@ static void reset_and_reconfigure_policy(unsigned suppress) {
     /* Driver owns ring initialization; leave old payload bytes intact. */
     memset(f.ram + RX_DESC, 0, DATA0 - RX_DESC);
     start(&f);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, fresh_rx);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, fresh_tx);
     assert(!reg(&f, 0x060) && f.irq_count == before_reset + pending_irq);
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 1);
     descriptor(&f, 0, 0, RAM_BASE + DATA2, 8, 2, 0);
@@ -770,20 +772,34 @@ static void reset_and_reconfigure_policy(unsigned suppress) {
     offer(&f, 1, 1, 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 2);
     assert(used(&f, 0) == 1 && used(&f, 1) == 1);
-    assert(reg(&f, 0x060) == 1 && f.irq_count == before_reset + pending_irq + 1);
-    assert(f.irq[f.irq_count - 1] == 1);
+    const unsigned fresh_irq = !fresh_rx || !fresh_tx;
+    const unsigned fresh_edges = before_reset + pending_irq + fresh_irq;
+    assert(reg(&f, 0x060) == fresh_irq && f.irq_count == fresh_edges);
+    if (fresh_irq) assert(f.irq[f.irq_count - 1] == 1);
+    uint8_t completed_ram[sizeof f.ram];
+    memcpy(completed_ram, f.ram, sizeof f.ram);
+    set(&f, 0x064, 2);
+    assert(reg(&f, 0x060) == fresh_irq && f.irq_count == fresh_edges);
+    set(&f, 0x064, 1);
+    assert(!reg(&f, 0x060) && f.irq_count == fresh_edges + fresh_irq);
+    if (fresh_irq) assert(f.irq[f.irq_count - 1] == 0);
+    assert(!memcmp(completed_ram, f.ram, sizeof f.ram));
     expect_event(f.ram + DATA2, 1, 31, 1);
     assert(f.feedback_calls == 2 && f.feedback_accepted == 1 && f.feedback.code == 3);
     offer(&f, 0, 2, 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
     expect_event(f.ram + DATA2, 0, 0, 0);
+    assert(reg(&f, 0x060) == !fresh_rx);
+    assert(f.irq_count == fresh_edges + fresh_irq + !fresh_rx);
     assert(f.input.pending_count == 0 && f.input.events_delivered == 3 && f.input.status_events == 1);
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
 }
 
 static void reset_and_reconfigure(void) {
     for (unsigned suppress = 0; suppress < 2; ++suppress)
-        reset_and_reconfigure_policy(suppress);
+        for (unsigned rx = 0; rx < 2; ++rx)
+            for (unsigned tx = 0; tx < 2; ++tx)
+                reset_and_reconfigure_policy(suppress, rx, tx);
 }
 
 /* A fatal feedback error must stop both queues until reset, then permit
