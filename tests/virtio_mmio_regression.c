@@ -279,6 +279,51 @@ static void check_shm_selector_preserves_live_queue(void) {
     assert(!memcmp(before, f.ram, sizeof before));
 }
 
+/* QueueSel chooses configuration registers, not the target of QueueNotify. */
+static void check_nonexistent_queue_selection_preserves_live_io(void) {
+    static const uint32_t selectors[] = {1, 7, UINT32_MAX};
+    for (size_t i = 0; i < sizeof selectors / sizeof selectors[0]; ++i) {
+        Fixture f;
+        init(&f);
+        negotiate(&f);
+        setup_queue(&f, USED);
+        request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+        ram_write(&f, AVAILABLE + 2, 2, 1);
+        reg_write(&f, 0x044, 1);
+        reg_write(&f, 0x070, 15);
+        reg_write(&f, 0x050, 0);
+        assert(f.ram[FIRST_STATUS] == 0 && reg_read(&f, 0x060) == 1);
+        request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+        ram_write(&f, AVAILABLE + 6, 2, 3);
+        ram_write(&f, AVAILABLE + 2, 2, 2);
+        uint8_t before[sizeof f.ram];
+        memcpy(before, f.ram, sizeof before);
+        reg_write(&f, 0x030, selectors[i]);
+        assert(reg_read(&f, 0x034) == 0 && reg_read(&f, 0x044) == 0);
+        rejected_reg_write(&f, 0x044, 0);
+        rejected_reg_write(&f, 0x044, 1);
+        rejected_reg_write(&f, 0x038, 4);
+        rejected_reg_write(&f, 0x0a0, 0);
+        rejected_reg_write(&f, 0x050, selectors[i]);
+        assert(reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+        reg_write(&f, 0x064, 1);
+        reg_write(&f, 0x050, 0);
+        assert(reg_read(&f, 0x044) == 0);
+        assert(reg_read(&f, 0x060) == 1);
+        assert(ram_read(&f, USED + 2, 2) == 2);
+        assert(ram_read(&f, USED + 12, 4) == 3);
+        assert(ram_read(&f, USED + 16, 4) == 513);
+        assert(f.ram[SECOND_STATUS] == 0);
+        assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+        reg_write(&f, 0x030, 0);
+        assert(reg_read(&f, 0x044) == 1 && reg_read(&f, 0x034) == 256);
+        memcpy(before, f.ram, sizeof before);
+        reg_write(&f, 0x050, 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+}
+
 static void check_malformed_chain_and_reset(void) {
     Fixture fixture;
     init(&fixture);
@@ -326,6 +371,7 @@ int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
     check_shm_selector_preserves_live_queue();
+    check_nonexistent_queue_selection_preserves_live_io();
     check_malformed_chain_and_reset();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
