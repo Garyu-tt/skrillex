@@ -348,6 +348,40 @@ static void check_relocated_queues_after_reset(void) {
     assert(!memcmp(old, f.ram, sizeof old));
 }
 
+/* A valid completion before a peer-alias fault must remain committed.
+ * Neither the offending descriptor nor the pending peer may be consumed. */
+static void check_partial_completion_then_peer_fault(void) {
+    for (unsigned suppressed = 0; suppressed < 2; ++suppressed) {
+        Fixture f; init(&f); negotiate(&f);
+        ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+        publish(&f, 1, RAM + 0x900);
+        publish(&f, 0, RAM + 0x800);
+        write_value(&f, RAM + desc(0) + 16, 8, RAM + desc(1));
+        write_value(&f, RAM + desc(0) + 24, 4, 1);
+        write_value(&f, RAM + avail(0), 2, suppressed);
+        write_value(&f, RAM + avail(0) + 6, 2, 1);
+        write_value(&f, RAM + avail(0) + 2, 2, 2);
+        write_value(&f, RAM + used(0) + 4, 4, UINT32_MAX);
+        write_value(&f, RAM + used(0) + 8, 4, UINT32_MAX);
+        uint8_t expected[sizeof f.ram]; memcpy(expected, f.ram, sizeof expected);
+        expected[used(0) + 2] = 1;
+        memset(expected + used(0) + 4, 0, 8);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
+        assert(reg(&f, 0x070) == (15 | 64));
+        assert(reg(&f, 0x060) == (suppressed ? 2u : 3u));
+        assert(f.irq_count == 2 && f.irq[1] == 1);
+        assert(!memcmp(expected, f.ram, sizeof expected));
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        set(&f, 0x050, 1);
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
+        assert(!memcmp(expected, f.ram, sizeof expected));
+        set(&f, 0x070, 0);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+        assert(f.endpoint.resets == 1 && !memcmp(expected, f.ram, sizeof expected));
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -371,6 +405,7 @@ int main(void) {
     check_config_rollover_with_queue_irq();
     check_rollover_config_first_blocked_reset();
     check_relocated_queues_after_reset();
+    check_partial_completion_then_peer_fault();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
