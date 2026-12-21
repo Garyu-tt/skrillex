@@ -960,7 +960,10 @@ static void check_high_short_write(void) {
     const size_t first = 333, second = 2 * SECTOR - first;
     const size_t responses[][2] = {
         {0, 0}, {first - 1, 0}, {first, 0}, {first, 1},
-        {first, second - 1}, {first, second}
+        {first, second - 1}, {first, second},
+        /* A callback must never claim more bytes than requested. */
+        {first + 1, 0}, {SIZE_MAX, 0},
+        {first, second + 1}, {first, SIZE_MAX}
     };
     for (size_t i = 0; i < sizeof starts / sizeof starts[0]; ++i) {
         for (size_t j = 0; j < sizeof responses / sizeof responses[0]; ++j) {
