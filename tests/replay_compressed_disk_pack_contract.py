@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Standalone packer contract; no guest execution or compiler required."""
+import ctypes
+import ctypes.util
 import hashlib
 import importlib.util
 from pathlib import Path
@@ -77,6 +79,53 @@ class PackContract(unittest.TestCase):
                                  (0, 0, size, hashlib.sha256(bytes(size)).digest()))
             self.assertEqual(receipt["sha256"], hashlib.sha256(archive).hexdigest())
             self.assertEqual(raw.read_bytes(), original)
+
+    def test_extreme_levels_decode_incompressible_and_partial_frames(self):
+        # Independent reader: use the public Zstd decoder, not packer's wrapper.
+        lib = ctypes.CDLL(ctypes.util.find_library("zstd") or "libzstd.so.1")
+        lib.ZSTD_decompress.argtypes = [ctypes.c_void_p, ctypes.c_size_t,
+                                        ctypes.c_void_p, ctypes.c_size_t]
+        lib.ZSTD_decompress.restype = ctypes.c_size_t
+        lib.ZSTD_isError.argtypes = [ctypes.c_size_t]
+        lib.ZSTD_isError.restype = ctypes.c_uint
+        chunks = (hashlib.shake_256(b"disk fixture").digest(65536),
+                  bytes(65536), hashlib.shake_256(b"tail").digest(512))
+        original = b"".join(chunks)
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw = root / "original.raw"
+            raw.write_bytes(original)
+            for level in (1, 19):
+                with self.subTest(level=level):
+                    out = root / f"level-{level}.skrz"
+                    receipt = packer.pack(raw, out, level=level,
+                                          expected=hashlib.sha256(original).hexdigest())
+                    archive = out.read_bytes()
+                    cursor = 160 + 3 * 48
+                    restored = bytearray()
+                    for i, chunk in enumerate(chunks):
+                        offset, size, length, digest = struct.unpack_from(
+                            "<QII32s", archive, 160 + i * 48)
+                        self.assertEqual(length, len(chunk))
+                        self.assertEqual(digest, hashlib.sha256(chunk).digest())
+                        if i == 1:
+                            self.assertEqual((offset, size), (0, 0))
+                            restored.extend(bytes(length))
+                            continue
+                        self.assertEqual(offset, cursor)
+                        self.assertGreater(size, 0)
+                        self.assertLessEqual(offset + size, len(archive))
+                        frame = archive[offset:offset + size]
+                        buf = ctypes.create_string_buffer(length)
+                        count = lib.ZSTD_decompress(buf, length, frame, len(frame))
+                        self.assertFalse(lib.ZSTD_isError(count))
+                        self.assertEqual(count, length)
+                        restored.extend(buf.raw)
+                        cursor += size
+                    self.assertEqual(cursor, len(archive))
+                    self.assertEqual(restored, original)
+                    self.assertEqual(receipt["sha256"], hashlib.sha256(archive).hexdigest())
+                    self.assertEqual(raw.read_bytes(), original)
 
     def test_invalid_parameters_leave_no_output(self):
         with tempfile.TemporaryDirectory() as directory:
