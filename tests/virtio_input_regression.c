@@ -399,6 +399,15 @@ static void fifo_wrap_distinct_reports(void) {
     SkrVirtioInput before = f.input;
     assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_FULL);
     assert(!memcmp(&before, &f.input, sizeof before));
+    /* Even with only one free slot, invalid syntax takes precedence over
+     * backpressure; a refused valid report and invalid report are both atomic. */
+    const SkrVirtioInputEvent malformed[] = {{1, 31, -9}, {1, 31, -8}};
+    uint8_t full_ram[sizeof f.ram];
+    memcpy(full_ram, f.ram, sizeof f.ram);
+    const unsigned full_irq = f.irq_count;
+    assert(skr_virtio_input_enqueue_report(&f.input, malformed, 2) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(!memcmp(full_ram, f.ram, sizeof f.ram) && f.irq_count == full_irq);
     offer(&f, 0, 2, 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
     expect_event(f.ram + DATA0, 0, 0, 0);
