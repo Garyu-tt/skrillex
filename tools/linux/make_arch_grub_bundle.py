@@ -66,6 +66,32 @@ def require_initramfs(path):
         raise ValueError("the initramfs must be a nonempty regular file")
 
 
+def require_x64_efi_application(boot):
+    message = "GRUB output must be an x86-64 PE32+ EFI application"
+    if boot.is_symlink() or not boot.is_file():
+        raise ValueError(message)
+    size = boot.stat().st_size
+    with boot.open("rb") as stream:
+        dos = stream.read(64)
+        if len(dos) != 64 or dos[:2] != b"MZ":
+            raise ValueError(message)
+        offset = int.from_bytes(dos[60:64], "little")
+        if offset < 64 or offset + 24 + 112 > size:
+            raise ValueError(message)
+        stream.seek(offset)
+        coff = stream.read(24)
+        if (len(coff) != 24 or coff[:4] != b"PE\0\0"
+                or int.from_bytes(coff[4:6], "little") != 0x8664):
+            raise ValueError(message)
+        optional_size = int.from_bytes(coff[20:22], "little")
+        if optional_size < 112 or offset + 24 + optional_size > size:
+            raise ValueError(message)
+        optional = stream.read(112)
+        if (len(optional) != 112 or optional[:2] != b"\x0b\x02"
+                or int.from_bytes(optional[68:70], "little") != 10):
+            raise ValueError(message)
+
+
 def build(args):
     require_x64_bzimage(args.kernel)
     require_initramfs(args.initramfs)
@@ -93,8 +119,7 @@ def build(args):
             command.append("--directory=" + str(args.grub_directory))
         command.append("boot/grub/grub.cfg=" + str(config))
         subprocess.run(command, check=True)
-        if boot.is_symlink() or not boot.is_file() or not boot.stat().st_size:
-            raise ValueError("GRUB output must be a nonempty regular BOOTX64.EFI file")
+        require_x64_efi_application(boot)
         files = sorted(path for path in root.rglob("*") if path.is_file())
         (root / "SHA256SUMS").write_text("".join(
             f"{digest(path)}  {path.relative_to(root).as_posix()}\n" for path in files),

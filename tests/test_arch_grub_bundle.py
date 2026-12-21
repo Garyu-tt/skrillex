@@ -14,6 +14,18 @@ BUILDER = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(BUILDER)
 
 
+def efi_fixture(machine=0x8664, magic=0x20b, subsystem=10):
+    image = bytearray(0x200)
+    image[:2] = b"MZ"
+    image[0x3c:0x40] = (0x80).to_bytes(4, "little")
+    image[0x80:0x84] = b"PE\0\0"
+    image[0x84:0x86] = machine.to_bytes(2, "little")
+    image[0x94:0x96] = (0xf0).to_bytes(2, "little")
+    image[0x98:0x9a] = magic.to_bytes(2, "little")
+    image[0xdc:0xde] = subsystem.to_bytes(2, "little")
+    return image
+
+
 class KernelInputTests(unittest.TestCase):
     def test_nonregular_input_rejected_before_open(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -84,7 +96,7 @@ class KernelInputTests(unittest.TestCase):
             def build_boot(command, **kwargs):
                 for item in command:
                     if item.startswith("--output="):
-                        Path(item.split("=", 1)[1]).write_bytes(b"fixture EFI")
+                        Path(item.split("=", 1)[1]).write_bytes(efi_fixture())
             with patch.object(BUILDER.subprocess, "run", side_effect=build_boot) as run:
                 BUILDER.build(args)
                 self.assertEqual(run.call_count, 2)
@@ -107,7 +119,7 @@ class KernelInputTests(unittest.TestCase):
                                    root_partuuid="12345678-1234-1234-1234-123456789abc",
                                    archiso_search_uuid=None, grub_script_check="check",
                                    grub_mkstandalone="build", grub_directory=None)
-            for kind in ("missing", "empty", "directory", "symlink"):
+            for kind in ("missing", "empty", "directory", "symlink", "garbage", "wrong_machine", "wrong_magic", "wrong_subsystem", "truncated"):
                 with self.subTest(kind=kind):
                     args.output = root / ("rejected-" + kind)
                     def build_boot(command, **kwargs):
@@ -123,6 +135,16 @@ class KernelInputTests(unittest.TestCase):
                                         boot.symlink_to(kernel)
                                     except OSError as error:
                                         self.skipTest(f"Symlinks not available: {error}")
+                                elif kind == "garbage":
+                                    boot.write_bytes(b"not PE")
+                                elif kind == "wrong_machine":
+                                    boot.write_bytes(efi_fixture(machine=0xaa64))
+                                elif kind == "wrong_magic":
+                                    boot.write_bytes(efi_fixture(magic=0x10b))
+                                elif kind == "wrong_subsystem":
+                                    boot.write_bytes(efi_fixture(subsystem=3))
+                                elif kind == "truncated":
+                                    boot.write_bytes(efi_fixture()[:0xa0])
                     with patch.object(BUILDER.subprocess, "run", side_effect=build_boot):
                         with self.assertRaisesRegex(ValueError, "GRUB output"):
                             BUILDER.build(args)
