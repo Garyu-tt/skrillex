@@ -441,8 +441,27 @@ static void check_fault_recovery_fresh_rings(void) {
             assert(reg(&f, 0x070) == (15 | 64));
             assert(reg(&f, 0x060) == 3);
             assert(f.endpoint.completed[peer] == 0);
-            uint8_t old[0xa00]; memcpy(old, f.ram, sizeof old);
+            /* Repair the faulty descriptor and publish more valid work on
+             * the other queue. Neither notify nor poll may resume service
+             * while NEEDS_RESET is latched, even after IRQ acknowledgement. */
+            write_value(&f, RAM + desc(peer), 8, RAM + 0x800);
+            write_value(&f, RAM + desc(q) + 16, 8, RAM + 0x801);
+            write_value(&f, RAM + desc(q) + 24, 4, 1);
+            write_value(&f, RAM + avail(q) + 6, 2, 1);
+            write_value(&f, RAM + avail(q) + 2, 2, 2);
+            uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
             if (ack) set(&f, 0x064, 3);
+            const unsigned irq_count = f.irq_count;
+            for (unsigned retry = 0; retry < 2; ++retry) {
+                set(&f, 0x050, q); set(&f, 0x050, peer);
+                assert(skr_virtio_mmio_poll(&f.transport) == 0);
+                assert(reg(&f, 0x070) == (15 | 64));
+                assert(reg(&f, 0x060) == (ack ? 0u : 3u));
+                assert(f.irq_count == irq_count && f.endpoint.resets == 0);
+                assert(f.endpoint.completed[q] == 1 && f.endpoint.completed[peer] == 0);
+                assert(!memcmp(before, f.ram, sizeof before));
+            }
+            uint8_t old[0xa00]; memcpy(old, f.ram, sizeof old);
             set(&f, 0x070, 0);
             assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0);
             assert(f.endpoint.resets == 1 && f.irq_count == 3 && f.irq[2] == 0);
