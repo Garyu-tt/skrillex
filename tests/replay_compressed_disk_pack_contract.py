@@ -13,6 +13,20 @@ spec.loader.exec_module(packer)
 
 
 class PackContract(unittest.TestCase):
+    def test_repeat_packing_produces_identical_archive_bytes(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw = root / "original.raw"
+            data = b"A" * 512 + bytes(512)
+            raw.write_bytes(data)
+            first, second = root / "first.skrz", root / "second.skrz"
+            a = packer.pack(raw, first)
+            b = packer.pack(raw, second)
+            self.assertEqual(first.read_bytes(), second.read_bytes())
+            self.assertEqual(a["sha256"], b["sha256"])
+            self.assertEqual(a["original_sha256"], hashlib.sha256(data).hexdigest())
+            self.assertEqual(raw.read_bytes(), data)
+
     def test_invalid_parameters_leave_no_output(self):
         with tempfile.TemporaryDirectory() as directory:
             raw = Path(directory) / "original.raw"
