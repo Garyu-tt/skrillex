@@ -776,12 +776,19 @@ static void reset_and_reconfigure_policy(unsigned suppress, unsigned ack_before_
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && used(&f, 0) == 0);
     assert(f.ram[DATA2] == 0xa5);
     assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
-    memcpy(f.ram + DATA1, new_feedback, sizeof new_feedback);
-    descriptor(&f, 1, 3, RAM_BASE + DATA1, 8, 0, 0);
+    /* Keep old TX payload, fresh prefix and fresh suffix disjoint. */
+    const unsigned fresh_tx_data = DATA1 + 32, fresh_suffix = DATA2 + 32;
+    memcpy(f.ram + fresh_tx_data, new_feedback, sizeof new_feedback);
+    descriptor(&f, 1, 3, RAM_BASE + fresh_tx_data, 8, 0, 0);
     write_value(&f, RAM_BASE + RX_AVAIL, 2, fresh_rx);
     write_value(&f, RAM_BASE + TX_AVAIL, 2, fresh_tx);
     offer(&f, 1, 1, 3);
+    uint8_t expected_payload[sizeof f.ram - DATA0];
+    memcpy(expected_payload, f.ram + DATA0, sizeof expected_payload);
+    const uint8_t prefix_bytes[] = {1, 0, 31, 0, 1, 0, 0, 0};
+    memcpy(expected_payload + DATA2 - DATA0, prefix_bytes, sizeof prefix_bytes);
     assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    assert(!memcmp(expected_payload, f.ram + DATA0, sizeof expected_payload));
     assert(used(&f, 0) == 1 && used(&f, 1) == 1);
     assert(read_value(&f, RAM_BASE + RX_USED + 4, 4) == 5);
     assert(read_value(&f, RAM_BASE + RX_USED + 8, 4) == 8);
@@ -799,10 +806,14 @@ static void reset_and_reconfigure_policy(unsigned suppress, unsigned ack_before_
     assert(!memcmp(fresh_ram, f.ram, sizeof f.ram));
     expect_event(f.ram + DATA2, 1, 31, 1);
     assert(f.feedback_calls == 2 && f.feedback_accepted == 1 && f.feedback.code == 3);
-    descriptor(&f, 0, 6, RAM_BASE + DATA2, 8, 2, 0);
+    /* Oversized writable suffix: only the eight event bytes may change. */
+    descriptor(&f, 0, 6, RAM_BASE + fresh_suffix, 16, 2, 0);
     offer(&f, 0, 2, 6);
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
-    expect_event(f.ram + DATA2, 0, 0, 0);
+    memset(expected_payload + fresh_suffix - DATA0, 0, 8);
+    assert(!memcmp(expected_payload, f.ram + DATA0, sizeof expected_payload));
+    expect_event(f.ram + DATA2, 1, 31, 1);
+    expect_event(f.ram + fresh_suffix, 0, 0, 0);
     assert(reg(&f, 0x060) == !fresh_rx);
     assert(f.irq_count == before_fresh_ack + fresh_irq + !fresh_rx);
     if (!fresh_rx) assert(f.irq[f.irq_count - 1] == 1);
