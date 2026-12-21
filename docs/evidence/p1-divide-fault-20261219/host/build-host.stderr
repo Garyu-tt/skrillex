@@ -1,0 +1,103 @@
+tests/x64_divide_fault_regression.c: In function ‘verify_native_oracle’:
+tests/x64_divide_fault_regression.c:112:5: error: this ‘else’ clause does not guard... [-Werror=misleading-indentation]
+  112 |     else HOST_OP("div" suffix, reg); break
+      |     ^~~~
+tests/x64_divide_fault_regression.c:114:17: note: in expansion of macro ‘HOST_WIDTH’
+  114 |                 HOST_WIDTH(8, "b", "%%cl");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘else’
+  112 |     else HOST_OP("div" suffix, reg); break
+      |                                      ^~~~~
+tests/x64_divide_fault_regression.c:114:17: note: in expansion of macro ‘HOST_WIDTH’
+  114 |                 HOST_WIDTH(8, "b", "%%cl");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:5: error: this ‘else’ clause does not guard... [-Werror=misleading-indentation]
+  112 |     else HOST_OP("div" suffix, reg); break
+      |     ^~~~
+tests/x64_divide_fault_regression.c:115:17: note: in expansion of macro ‘HOST_WIDTH’
+  115 |                 HOST_WIDTH(16, "w", "%%cx");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘else’
+  112 |     else HOST_OP("div" suffix, reg); break
+      |                                      ^~~~~
+tests/x64_divide_fault_regression.c:115:17: note: in expansion of macro ‘HOST_WIDTH’
+  115 |                 HOST_WIDTH(16, "w", "%%cx");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:5: error: this ‘else’ clause does not guard... [-Werror=misleading-indentation]
+  112 |     else HOST_OP("div" suffix, reg); break
+      |     ^~~~
+tests/x64_divide_fault_regression.c:116:17: note: in expansion of macro ‘HOST_WIDTH’
+  116 |                 HOST_WIDTH(32, "l", "%%ecx");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘else’
+  112 |     else HOST_OP("div" suffix, reg); break
+      |                                      ^~~~~
+tests/x64_divide_fault_regression.c:116:17: note: in expansion of macro ‘HOST_WIDTH’
+  116 |                 HOST_WIDTH(32, "l", "%%ecx");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:5: error: this ‘else’ clause does not guard... [-Werror=misleading-indentation]
+  112 |     else HOST_OP("div" suffix, reg); break
+      |     ^~~~
+tests/x64_divide_fault_regression.c:117:17: note: in expansion of macro ‘HOST_WIDTH’
+  117 |                 HOST_WIDTH(64, "q", "%%rcx");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘else’
+  112 |     else HOST_OP("div" suffix, reg); break
+      |                                      ^~~~~
+tests/x64_divide_fault_regression.c:117:17: note: in expansion of macro ‘HOST_WIDTH’
+  117 |                 HOST_WIDTH(64, "q", "%%rcx");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c: In function ‘verify_native_oracle’:
+tests/x64_divide_fault_regression.c:112:5: error: this ‘else’ clause does not guard... [-Werror=misleading-indentation]
+  112 |     else HOST_OP("div" suffix, reg); break
+      |     ^~~~
+tests/x64_divide_fault_regression.c:114:17: note: in expansion of macro ‘HOST_WIDTH’
+  114 |                 HOST_WIDTH(8, "b", "%%cl");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘else’
+  112 |     else HOST_OP("div" suffix, reg); break
+      |                                      ^~~~~
+tests/x64_divide_fault_regression.c:114:17: note: in expansion of macro ‘HOST_WIDTH’
+  114 |                 HOST_WIDTH(8, "b", "%%cl");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:5: error: this ‘else’ clause does not guard... [-Werror=misleading-indentation]
+  112 |     else HOST_OP("div" suffix, reg); break
+      |     ^~~~
+tests/x64_divide_fault_regression.c:115:17: note: in expansion of macro ‘HOST_WIDTH’
+  115 |                 HOST_WIDTH(16, "w", "%%cx");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘else’
+  112 |     else HOST_OP("div" suffix, reg); break
+      |                                      ^~~~~
+tests/x64_divide_fault_regression.c:115:17: note: in expansion of macro ‘HOST_WIDTH’
+  115 |                 HOST_WIDTH(16, "w", "%%cx");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:5: error: this ‘else’ clause does not guard... [-Werror=misleading-indentation]
+  112 |     else HOST_OP("div" suffix, reg); break
+      |     ^~~~
+tests/x64_divide_fault_regression.c:116:17: note: in expansion of macro ‘HOST_WIDTH’
+  116 |                 HOST_WIDTH(32, "l", "%%ecx");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘else’
+  112 |     else HOST_OP("div" suffix, reg); break
+      |                                      ^~~~~
+tests/x64_divide_fault_regression.c:116:17: note: in expansion of macro ‘HOST_WIDTH’
+  116 |                 HOST_WIDTH(32, "l", "%%ecx");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:5: error: this ‘else’ clause does not guard... [-Werror=misleading-indentation]
+  112 |     else HOST_OP("div" suffix, reg); break
+      |     ^~~~
+tests/x64_divide_fault_regression.c:117:17: note: in expansion of macro ‘HOST_WIDTH’
+  117 |                 HOST_WIDTH(64, "q", "%%rcx");
+      |                 ^~~~~~~~~~
+tests/x64_divide_fault_regression.c:112:38: note: ...this statement, but the latter is misleadingly indented as if it were guarded by the ‘else’
+  112 |     else HOST_OP("div" suffix, reg); break
+      |                                      ^~~~~
+tests/x64_divide_fault_regression.c:117:17: note: in expansion of macro ‘HOST_WIDTH’
+  117 |                 HOST_WIDTH(64, "q", "%%rcx");
+      |                 ^~~~~~~~~~
+cc1: all warnings being treated as errors
+cc1: all warnings being treated as errors
+make: *** [tools/build/divide_fault.mk:9: /workspace/scratch/643a1bdca0ea/divide-build/x64-divide-fault-default] Error 1
+make: *** Waiting for unfinished jobs....
+make: *** [tools/build/divide_fault.mk:6: /workspace/scratch/643a1bdca0ea/divide-build/x64-divide-fault] Error 1

@@ -1,0 +1,9 @@
+{
+  "result": {
+    "bytes": 60077,
+    "sha256": "e9569c920291b1dab56668be7ee784d6b52a0513a65030c2ef18afe395ab5d6b"
+  },
+  "exact_commands": 20,
+  "expected_cli_hlt_status": 3,
+  "physical_execution": false
+}

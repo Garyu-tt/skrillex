@@ -1,0 +1,10 @@
+x86-64 register, flags, isolated memory and high-PC dispatch: PASS
+AMD64 System Mode FS/GS memory overrides and SWAPGS decode: PASS
+AMD64 System Mode MOVS and REP decode, prefix limits and incomplete fetch: PASS
+AMD64 System Mode qword POP register decoding: PASS
+AMD64 immediate MOV to registers and memory, including RIP-relative: PASS
+AMD64 immediate byte MOV register lanes and preserved flags: PASS
+AMD64 word accumulator AND preserves upper bits and updates logical flags: PASS
+AMD64 word immediate OR preserves extended register upper bits: PASS
+AMD64 register BSWAP widths, banks, prefixes and preserved flags: PASS
+AMD64 System ROL/ROR CL register decoding, truncated and excluded forms: PASS

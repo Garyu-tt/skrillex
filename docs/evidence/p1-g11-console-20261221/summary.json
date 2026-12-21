@@ -1,0 +1,294 @@
+{
+  "causal_attribution": false,
+  "g10": {
+    "equal_pair_window": {
+      "delta": {
+        "cache-hits": 30732731,
+        "calls": 12652,
+        "elapsed-ns": 185602295971,
+        "emit_success": 19562816,
+        "emitter_calls": 19585908,
+        "lookups": 50296214,
+        "miss_pc": 19537700,
+        "misses": 19563457,
+        "native-blocks": 50295547,
+        "overflow_retries": 23092,
+        "prefix_probes": 21813146,
+        "producer": 44,
+        "retired": 96047222
+      },
+      "first_pair_exclusive": 261,
+      "halted": 1,
+      "kernel_positions": 12,
+      "last_pair_inclusive": 273,
+      "pfn_valid_positions": 0,
+      "samples": 12
+    },
+    "first_primary_after_pair": 261,
+    "prefix": {
+      "manifests": {
+        "bytes": 2644908,
+        "last_frame": 1016,
+        "paired_frame": 1015,
+        "pairs": 455,
+        "retired": 3641733042,
+        "sha256": "be1a337c28f8ee90a9ef18c763aa0191b4346644c68d0fadf0f1115d7b98e28c"
+      },
+      "prompt": {
+        "bytes": 1260675,
+        "last_frame": 64,
+        "paired_frame": 45,
+        "pairs": 273,
+        "retired": 2185051763,
+        "sha256": "dbe67c8ccc11df2f184a942959830f13f7cc3c210e358735889d33e19418da05"
+      },
+      "readiness": {
+        "bytes": 2407485,
+        "last_frame": 786,
+        "paired_frame": 786,
+        "pairs": 430,
+        "retired": 3441634784,
+        "sha256": "4032026c53fd076f5dd915f8cfb90d7030be9b95934bd115b1c978023833149b"
+      }
+    },
+    "primary_to_manifests": {
+      "delta": {
+        "cache-hits": 359531914,
+        "calls": 193116,
+        "elapsed-ns": 2989052307141,
+        "emit_success": 306787939,
+        "emitter_calls": 311288511,
+        "lookups": 666329975,
+        "miss_pc": 302247316,
+        "misses": 306797666,
+        "native-blocks": 666319853,
+        "overflow_retries": 4500572,
+        "prefix_probes": 245665386,
+        "producer": 1014,
+        "retired": 1552728501
+      },
+      "first_pair_exclusive": 261,
+      "halted": 5,
+      "kernel_positions": 120,
+      "last_pair_inclusive": 455,
+      "pfn_valid_positions": 10,
+      "samples": 194
+    },
+    "primary_to_prompt": {
+      "delta": {
+        "cache-hits": 30732731,
+        "calls": 12652,
+        "elapsed-ns": 185602295971,
+        "emit_success": 19562816,
+        "emitter_calls": 19585908,
+        "lookups": 50296214,
+        "miss_pc": 19537700,
+        "misses": 19563457,
+        "native-blocks": 50295547,
+        "overflow_retries": 23092,
+        "prefix_probes": 21813146,
+        "producer": 44,
+        "retired": 96047222
+      },
+      "first_pair_exclusive": 261,
+      "halted": 1,
+      "kernel_positions": 12,
+      "last_pair_inclusive": 273,
+      "pfn_valid_positions": 0,
+      "samples": 12
+    },
+    "prompt_to_readiness": {
+      "delta": {
+        "cache-hits": 282525320,
+        "calls": 155269,
+        "elapsed-ns": 2387113697787,
+        "emit_success": 239877654,
+        "emitter_calls": 244195637,
+        "lookups": 522410757,
+        "miss_pc": 235524752,
+        "misses": 239885125,
+        "native-blocks": 522402974,
+        "overflow_retries": 4317983,
+        "prefix_probes": 192287378,
+        "producer": 741,
+        "retired": 1256583021
+      },
+      "first_pair_exclusive": 273,
+      "halted": 2,
+      "kernel_positions": 84,
+      "last_pair_inclusive": 430,
+      "pfn_valid_positions": 8,
+      "samples": 157
+    },
+    "readiness_to_manifests": {
+      "delta": {
+        "cache-hits": 46273863,
+        "calls": 25195,
+        "elapsed-ns": 416336313383,
+        "emit_success": 47347469,
+        "emitter_calls": 47506966,
+        "lookups": 93623004,
+        "miss_pc": 47184864,
+        "misses": 47349084,
+        "native-blocks": 93621332,
+        "overflow_retries": 159497,
+        "prefix_probes": 31564862,
+        "producer": 229,
+        "retired": 200098258
+      },
+      "first_pair_exclusive": 430,
+      "halted": 2,
+      "kernel_positions": 24,
+      "last_pair_inclusive": 455,
+      "pfn_valid_positions": 2,
+      "samples": 25
+    }
+  },
+  "g11": {
+    "equal_pair_window": {
+      "delta": {
+        "cache-hits": 30873442,
+        "calls": 12625,
+        "elapsed-ns": 184914416440,
+        "emit_success": 19424639,
+        "emitter_calls": 19447718,
+        "lookups": 50298737,
+        "miss_pc": 19399564,
+        "misses": 19425267,
+        "native-blocks": 50298081,
+        "overflow_retries": 23079,
+        "prefix_probes": 21916685,
+        "producer": 47,
+        "retired": 96046696
+      },
+      "first_pair_exclusive": 261,
+      "halted": 0,
+      "kernel_positions": 12,
+      "last_pair_inclusive": 273,
+      "pfn_valid_positions": 0,
+      "samples": 12
+    },
+    "first_primary_after_pair": 261,
+    "prefix": {
+      "manifests": {
+        "bytes": 8509077,
+        "last_frame": 15464,
+        "paired_frame": 15462,
+        "pairs": 968,
+        "retired": 7747800843,
+        "sha256": "f71a555f887dd560c37afc2928ed40d42f85180f006b599bf9cafe857f992851"
+      },
+      "prompt": {
+        "bytes": 3499187,
+        "last_frame": 5668,
+        "paired_frame": 5651,
+        "pairs": 471,
+        "retired": 3769859051,
+        "sha256": "cb7d148d5320b3442c8cb4819ff4e81393a0c5cc29464c587fbac03872f79a9d"
+      },
+      "readiness": {
+        "bytes": 7701637,
+        "last_frame": 13942,
+        "paired_frame": 13923,
+        "pairs": 893,
+        "retired": 7147544041,
+        "sha256": "20db8b3eecfabb43cb41d9b612c0b184bf0b390a9ce917f285bb61f754167a60"
+      }
+    },
+    "primary_to_manifests": {
+      "delta": {
+        "cache-hits": 1586233082,
+        "calls": 760849,
+        "elapsed-ns": 10685872862121,
+        "emit_success": 1101596973,
+        "emitter_calls": 1106999607,
+        "lookups": 2687887327,
+        "miss_pc": 1096143175,
+        "misses": 1101653837,
+        "native-blocks": 2687830055,
+        "overflow_retries": 5402634,
+        "prefix_probes": 1116747398,
+        "producer": 15461,
+        "retired": 5658806217
+      },
+      "first_pair_exclusive": 261,
+      "halted": 58,
+      "kernel_positions": 630,
+      "last_pair_inclusive": 968,
+      "pfn_valid_positions": 165,
+      "samples": 707
+    },
+    "primary_to_prompt": {
+      "delta": {
+        "cache-hits": 504492470,
+        "calls": 231847,
+        "elapsed-ns": 3154819769005,
+        "emit_success": 326084725,
+        "emitter_calls": 326456555,
+        "lookups": 830596080,
+        "miss_pc": 325701948,
+        "misses": 326103582,
+        "native-blocks": 830577195,
+        "overflow_retries": 371830,
+        "prefix_probes": 358181645,
+        "producer": 5650,
+        "retired": 1680864425
+      },
+      "first_pair_exclusive": 261,
+      "halted": 21,
+      "kernel_positions": 210,
+      "last_pair_inclusive": 471,
+      "pfn_valid_positions": 63,
+      "samples": 210
+    },
+    "prompt_to_readiness": {
+      "delta": {
+        "cache-hits": 917433422,
+        "calls": 448915,
+        "elapsed-ns": 6360256448198,
+        "emit_success": 649218452,
+        "emitter_calls": 654002961,
+        "lookups": 1566684204,
+        "miss_pc": 644399220,
+        "misses": 649250460,
+        "native-blocks": 1566651874,
+        "overflow_retries": 4784509,
+        "prefix_probes": 643055928,
+        "producer": 8272,
+        "retired": 3377684990
+      },
+      "first_pair_exclusive": 471,
+      "halted": 33,
+      "kernel_positions": 348,
+      "last_pair_inclusive": 893,
+      "pfn_valid_positions": 92,
+      "samples": 422
+    },
+    "readiness_to_manifests": {
+      "delta": {
+        "cache-hits": 164307190,
+        "calls": 80087,
+        "elapsed-ns": 1170796644918,
+        "emit_success": 126293796,
+        "emitter_calls": 126540091,
+        "lookups": 290607043,
+        "miss_pc": 126042007,
+        "misses": 126299795,
+        "native-blocks": 290600986,
+        "overflow_retries": 246295,
+        "prefix_probes": 115509825,
+        "producer": 1539,
+        "retired": 600256802
+      },
+      "first_pair_exclusive": 893,
+      "halted": 4,
+      "kernel_positions": 72,
+      "last_pair_inclusive": 968,
+      "pfn_valid_positions": 10,
+      "samples": 75
+    }
+  },
+  "same_workload_claimed": false,
+  "schema": "g11-console-intervals-v1",
+  "symbol_map_sha256": "7b739b3017a687a719ae89ad5d43974d97e5d99fedaf0ed85015faa66eb54b50"
+}

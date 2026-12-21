@@ -1,0 +1,62 @@
+{
+  "builds": [
+    {
+      "cc": "gcc",
+      "emulator": [],
+      "instrumented_sha256": "c0e146e03724e18805b364443fc6f59237ff9bfd0c06a1c8c19de120a1b438dd",
+      "options": [],
+      "reference_sha256": "7f32031a5460c8a955c771b5d8b5287e6607237bf607d996342be73252192805",
+      "same_off_object": true
+    },
+    {
+      "cc": "clang",
+      "emulator": [],
+      "instrumented_sha256": "c0e146e03724e18805b364443fc6f59237ff9bfd0c06a1c8c19de120a1b438dd",
+      "options": [
+        "-fsanitize=undefined",
+        "-fno-sanitize-recover=all"
+      ],
+      "reference_sha256": "7f32031a5460c8a955c771b5d8b5287e6607237bf607d996342be73252192805",
+      "same_off_object": true
+    },
+    {
+      "cc": "aarch64-linux-gnu-gcc",
+      "emulator": [
+        "qemu-aarch64",
+        "-cpu",
+        "cortex-a57"
+      ],
+      "instrumented_sha256": "c0e146e03724e18805b364443fc6f59237ff9bfd0c06a1c8c19de120a1b438dd",
+      "options": [
+        "-mcpu=cortex-a57",
+        "-mno-outline-atomics",
+        "-static"
+      ],
+      "reference_sha256": "7f32031a5460c8a955c771b5d8b5287e6607237bf607d996342be73252192805",
+      "same_off_object": true
+    }
+  ],
+  "cases_per_run": 22,
+  "counters": {
+    "error-ns": 120,
+    "error-timed": 4,
+    "errors": 5,
+    "overflow": 0,
+    "restore-skipped": 1,
+    "success": 13,
+    "success-ns": 81111,
+    "success-timed": 5,
+    "timeout-ns": 5000002000,
+    "timeout-timed": 1,
+    "timeouts": 3
+  },
+  "extra_clock_reads_off": 0,
+  "extra_clock_reads_on": 42,
+  "patch_sha256": "1ed264c8ab9aa851f867bd440f142d60718db1d1c7fb4222a9a4af4d9dffb259",
+  "patched_sha256": "ae52d89f44d6243736d7b77fbe75a1de195c1dd9fa4a403b7396b7b1c158eeb8",
+  "revision": "c84b347c01184a3dbbba8d80ca5927938fd53df8",
+  "runs": 12,
+  "source_sha256": "d46f573dfa7da32b2a8e5d29465c70220ed0b9d6a0b7d709b080bfcff28dbe0b",
+  "status": "synthetic-only",
+  "target": "tools/linux/replay_gpu.c"
+}

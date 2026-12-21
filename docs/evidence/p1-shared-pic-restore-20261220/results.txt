@@ -1,0 +1,14 @@
+a154bea0010cdfc2bf380d9b26be031b8ab70366933a8da388f7bed9819aa686  source.sha256
+d996d0448b7b2631bfa8c202bab9453f1af2f23e0eded32dd6f624ad40e76b25  shared_pic.c
+937b6b72b642519d5f880a1f67cdcbff0a39dc9a1f6b3adb16801ad29d5c8570  run.sh
+cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+mode=regular fad511fdf81dca0608baa22dbea295a6ce4814494ead4887f6a4ebde2fa15ee7  -
+mode=sanitized fad511fdf81dca0608baa22dbea295a6ce4814494ead4887f6a4ebde2fa15ee7  -
+wire=366 RAM=8192 IRQ=4,5,6,8 cascade=2
+cut=0 master_irr=70 master_isr=00 slave_irr=01 lines=0170 orders=24 matched_pic_points=16 accepts=8 restored_reads=0,1/0,1
+cut=1 master_irr=00 master_isr=70 slave_irr=01 lines=0170 orders=24 matched_pic_points=16 accepts=8 restored_reads=0,1/0,1
+cut=2 master_irr=60 master_isr=00 slave_irr=00 lines=0020 orders=24 matched_pic_points=15 accepts=8 restored_reads=0,1/0,1
+cut=3 master_irr=70 master_isr=04 slave_irr=00 lines=0070 orders=24 matched_pic_points=14 accepts=8 restored_reads=0,1/0,1
+refused=33 full_destination_unchanged=1
+wrong_order=extra_COM1_edge,lost_disk_level,lost_media_latch destructive_IIR_probe=1
+PASS

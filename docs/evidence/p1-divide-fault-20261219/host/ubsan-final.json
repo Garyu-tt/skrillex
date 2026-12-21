@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "/workspace/scratch/643a1bdca0ea/divide-ubsan/x64-divide-fault"
+  ],
+  "rc": 0,
+  "seconds": 0.006566851006937213,
+  "binary_bytes": 1637392,
+  "binary_sha256": "5d719ffff314de46bc477e922a7d30d59fbb275a02cedb056d30f3acb0300f04"
+}

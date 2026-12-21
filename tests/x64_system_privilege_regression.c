@@ -417,7 +417,15 @@ static void verify_denied_cli(Fixture *fixture, SkrX64SystemState *state, SkrX64
     uint64_t registers[16];
     memcpy(registers, state->registers, sizeof registers);
     SkrX64RunResult result;
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    /* This fixture deliberately has no #GP gate. Delivery must fail
+     * atomically, without retiring the original CLI or changing IF. */
+    assert(run(fixture, state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(result.interrupt_vector == 13 &&
+           result.interrupt_status == SKR_X64_INTERRUPT_INVALID_GATE);
+#else
     assert(run(fixture, state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+#endif
     assert(!result.instructions && !result.exception_entries && !result.mmio_accesses);
     assert(state->rip == cli && result.guest_pc == cli);
     assert(state->cs == USER_CS && state->ss == USER_SS && state->rflags == USER_RFLAGS);

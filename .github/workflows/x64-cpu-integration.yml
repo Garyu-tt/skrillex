@@ -7,6 +7,7 @@ on:
       - 'source/**'
       - 'include/skrillex/**'
       - 'tests/**'
+      - 'tools/build/**'
       - 'tools/exoboot/build_linux_direct_runtime.sh'
   push:
     branches: ['p1/continuation-*']
@@ -16,6 +17,7 @@ on:
       - 'source/**'
       - 'include/skrillex/**'
       - 'tests/**'
+      - 'tools/build/**'
       - 'tools/exoboot/build_linux_direct_runtime.sh'
 permissions:
   contents: read
@@ -51,7 +53,12 @@ jobs:
                  x64-mmx-lock x64-mmx-lock-default
                  x64-fx-controls x64-fx-controls-default x64-pminub x64-pminub-default
                  x64-stock-isa-gate x64-stock-isa-gate-diagnostic x64-cmpxchg8b
-                 x64-system-cpuid x64-system-sse-move)
+                 x64-system-cpuid x64-system-sse-move
+                 x64-user-gp x64-user-gp-default x64-movs-page x64-stos-page
+                 x64-privileged-gp x64-privileged-gp-default
+                 x64-divide-fault x64-divide-fault-default x64-system-mmu-controls
+                 x64-user-io x64-user-io-default x64-system-port-io
+                 x64-pf-continuation x64-lea-address)
           targets=()
           for test_name in "${tests[@]}"; do targets+=("build/$test_name"); done
           make -s -j2 "${targets[@]}"
@@ -62,6 +69,8 @@ jobs:
           if [[ "$EXPECTED_ARCH" == x86_64 ]]; then
             make -s build/x64-x87-memory-native-oracle
             ./build/x64-x87-memory-native-oracle
+            grep -Fxq 'Native AMD64 DIV/IDIV oracle: cases=80 faults=56 vector=0 error=0 preserved operands PASS' "$RUNNER_TEMP/x64-divide-fault.log"
+            grep -Fxq 'LEA native AMD64 oracle cases=2361 refusal/length controls=7 PASS' "$RUNNER_TEMP/x64-lea-address.log"
           fi
           make -s build/ld16-reference
           python3 -B tests/test_linux_direct16_build_tools.py
@@ -76,4 +85,40 @@ jobs:
             grep -Fq 'MMX shift/multiply guest native PASS' "$RUNNER_TEMP/x64-mmx-shift-multiply.log"
             grep -Fq 'MMX shift/multiply guest native PASS' "$RUNNER_TEMP/x64-mmx-shift-multiply-sse.log"
             grep -Fq 'MMX LOCK guest native PASS' "$RUNNER_TEMP/x64-mmx-lock.log"
+            grep -Fxq 'CPL3 CLI/STI/HLT native: precise #GP recovery, atomic refusal, fetch priority PASS' "$RUNNER_TEMP/x64-user-gp.log"
+            grep -Fxq 'CPL3 privileged native: MOV CR/INVLPG #GP recovery, MSR controls, atomic refusal, fetch priority PASS' "$RUNNER_TEMP/x64-privileged-gp.log"
+            grep -Fxq 'DIV/IDIV #DE mode=1 cases=552: CPL0/CPL3 TSS IRET, precise frame, unchanged operands, PF priority PASS' "$RUNNER_TEMP/x64-divide-fault.log"
+            grep -Fxq 'IN/OUT diagnostic absent-map #GP mode=1 cases=228: precise IRET, no user port effects, present-map refusal, fetch priority, CPL0 PASS' "$RUNNER_TEMP/x64-user-io.log"
+            grep -Fxq 'IN/OUT default refusal mode=1 cases=228: precise IRET, no user port effects, present-map refusal, fetch priority, CPL0 PASS' "$RUNNER_TEMP/x64-user-io-default.log"
+            grep -Fxq 'MOVS page semantics: mode=1 checkpoints=1082 native=0 digest=ab80888ce08fb07c PASS' "$RUNNER_TEMP/x64-movs-page.log"
+            grep -Fxq 'LEA address32/64 mode=1 cases=2361 fetch=45: widths16/32/64, aliases, REX/SIB/EIP, ignored segments, no memory effects PASS' "$RUNNER_TEMP/x64-lea-address.log"
+          fi
+      - name: Execute continuation controls with the full experimental CPU profile
+        shell: bash
+        env:
+          EXPECTED_ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          flags='-Iinclude -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -DSKR_DIAGNOSTIC_X87_SOFTFLOAT -DSKR_DIAGNOSTIC_SSE_SOFTFLOAT -DSKR_DIAGNOSTIC_SSE_UNMASKED -DSKR_DIAGNOSTIC_PROBE_AMD64_V1'
+          libs='build-continuation/libskrillex-x87-softfloat.a build-continuation/libskrillex-softfloat.a'
+          make -s -j2 BUILD_DIR=build-continuation CPPFLAGS="$flags" $libs
+          targets=(x64-user-gp x64-privileged-gp x64-divide-fault
+                   x64-user-io x64-system-port-io x64-system-mmu-controls x64-system-cpuid
+                   x64-movs-page x64-stos-page x64-pf-continuation x64-lea-address)
+          paths=()
+          for target in "${targets[@]}"; do paths+=("build-continuation/$target"); done
+          make -s -j2 BUILD_DIR=build-continuation CPPFLAGS="$flags" LDFLAGS="$libs" "${paths[@]}"
+          for target in "${targets[@]}"; do
+            "./build-continuation/$target" | tee "$RUNNER_TEMP/full-$target.log"
+          done
+          if [[ "$EXPECTED_ARCH" == aarch64 ]]; then
+            grep -Fxq 'CPL3 CLI/STI/HLT native: precise #GP recovery, atomic refusal, fetch priority PASS' "$RUNNER_TEMP/full-x64-user-gp.log"
+            grep -Fxq 'CPL3 privileged native: MOV CR/INVLPG #GP recovery, MSR controls, atomic refusal, fetch priority PASS' "$RUNNER_TEMP/full-x64-privileged-gp.log"
+            grep -Fxq 'DIV/IDIV #DE mode=1 cases=552: CPL0/CPL3 TSS IRET, precise frame, unchanged operands, PF priority PASS' "$RUNNER_TEMP/full-x64-divide-fault.log"
+            grep -Fxq 'IN/OUT diagnostic absent-map #GP mode=1 cases=228: precise IRET, no user port effects, present-map refusal, fetch priority, CPL0 PASS' "$RUNNER_TEMP/full-x64-user-io.log"
+            grep -Fxq 'MOVS page semantics: mode=1 checkpoints=1082 native=0 digest=ab80888ce08fb07c PASS' "$RUNNER_TEMP/full-x64-movs-page.log"
+            grep -Fxq 'Page-fault continuation native: recovery and precise retry guards PASS' "$RUNNER_TEMP/full-x64-pf-continuation.log"
+            grep -Fxq 'LEA address32/64 mode=1 cases=2361 fetch=45: widths16/32/64, aliases, REX/SIB/EIP, ignored segments, no memory effects PASS' "$RUNNER_TEMP/full-x64-lea-address.log"
+          else
+            grep -Fxq 'LEA native AMD64 oracle cases=2361 refusal/length controls=7 PASS' "$RUNNER_TEMP/full-x64-lea-address.log"
           fi

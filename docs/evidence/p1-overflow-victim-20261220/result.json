@@ -1,0 +1,111 @@
+{
+  "commit": "c84b347c01184a3dbbba8d80ca5927938fd53df8",
+  "compiler": "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "disabled_object_sha256": "fade44c5367f1b163325ef7b5e0156b1b61508211f43a159f8b351f424a341ec",
+  "disabled_same_as_stock": true,
+  "fixture_sha256": "66b533e1f6491be4b151139c39a31f4881a673214be5905ae39750e4b211c25b",
+  "flags": [
+    "-Iinclude",
+    "-Isource",
+    "-Itests",
+    "-O2",
+    "-UNDEBUG",
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-Wpedantic",
+    "-Werror",
+    "-D_GNU_SOURCE",
+    "-DSKR_DIAGNOSTIC_TRACK_OS_XMM",
+    "-DSKR_DIAGNOSTIC_FIXED_CACHE",
+    "-DSKR_X64_FIXED_CACHE_2WAY=1",
+    "-DSKR_X64_FIXED_CACHE_DENSE=1",
+    "-DSKR_X64_SYSTEM_CANONICAL_PAIR",
+    "-include",
+    "tests/x64_native_fixed_cache_config.h",
+    "-mcpu=cortex-a57",
+    "-mno-outline-atomics",
+    "-mgeneral-regs-only",
+    "-mstrict-align",
+    "-ffreestanding",
+    "-fno-builtin",
+    "-ffunction-sections",
+    "-fdata-sections"
+  ],
+  "guest_os_booted": false,
+  "keep": {
+    "cold": {
+      "emits": 98,
+      "emitter_calls": 130,
+      "empty": 2,
+      "hits": 0,
+      "misses": 98,
+      "overflow_retries": 32,
+      "retired": 450,
+      "syncs": 98
+    },
+    "refusals": 5,
+    "reserve_bytes": 4952,
+    "reused": {
+      "emits": 34,
+      "emitter_calls": 66,
+      "empty": 2,
+      "hits": 64,
+      "misses": 34,
+      "overflow_retries": 32,
+      "retired": 450,
+      "syncs": 34
+    },
+    "semantics_controls": 5,
+    "slot_untouched_on_too_small": 73,
+    "sync_total": 170,
+    "victim_bytes": 200
+  },
+  "new_code": {
+    "bytes": 200,
+    "sha256": "7211f9ae659d3a79e26a9afb41fb19289fa5b72cfaaf6a019a573eab7d635159"
+  },
+  "old_code": {
+    "bytes": 200,
+    "sha256": "294210ac6a3f18e6cc26de94c92fe413163c51124bb5c7e1ad9e3b4133389633"
+  },
+  "option": "-DSKR_X64_FIXED_CACHE_KEEP_OVERFLOW_VICTIM=1",
+  "overflow_code": {
+    "bytes": 4952,
+    "sha256": "1ae9dfc4f5dad5a2337193e96d75ef753491f706fac53382b5e266e872f526d2"
+  },
+  "patch_sha256": "ad3f7b76dcb51508fc82c9e178e34540d3aa8a96a8f53473f4227d6b38cc91dd",
+  "physical_execution": false,
+  "qemu": "qemu-aarch64 version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu4.3)",
+  "sources_sha256": "168d4ae82c50bbff245c1b2e4d006536b4a86781cc6ffc913e2fd6145adb3850",
+  "stock": {
+    "cold": {
+      "emits": 98,
+      "emitter_calls": 130,
+      "empty": 34,
+      "hits": 0,
+      "misses": 98,
+      "overflow_retries": 32,
+      "retired": 450,
+      "syncs": 98
+    },
+    "refusals": 5,
+    "reserve_bytes": 4952,
+    "reused": {
+      "emits": 66,
+      "emitter_calls": 98,
+      "empty": 34,
+      "hits": 32,
+      "misses": 66,
+      "overflow_retries": 32,
+      "retired": 450,
+      "syncs": 66
+    },
+    "semantics_controls": 5,
+    "slot_untouched_on_too_small": 73,
+    "sync_total": 203,
+    "victim_bytes": 200
+  },
+  "timing": false,
+  "tree": "4d8f8d3e77996feb57293fb7e82d51b2f4163dee"
+}

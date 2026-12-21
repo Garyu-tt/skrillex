@@ -1,0 +1,171 @@
+{
+  "commit": "19768100914f53e569cf37faef57a68dd1af2186",
+  "tree": "01722923785318ffa17320880594a278dbf4f7df",
+  "fixture_sha256": "7ee181b3127a6a5363d32727ac176a74b14f00990980c95d28b3482b2bd4fd70",
+  "core_only": true,
+  "executed": true,
+  "syntax": true,
+  "timed_pairs": 8,
+  "checked": [
+    [
+      {
+        "ahead": 0,
+        "clear_A": 0,
+        "calls": 128,
+        "retired": 512,
+        "native_blocks": 256,
+        "executed_hits": 256,
+        "hit_prefix": 128,
+        "hit_full": 128,
+        "full_fetches": 384,
+        "fetch_ad_commits": 0,
+        "fetch_ad_retries": 0,
+        "exec_bytes": 368896,
+        "exec_spans": 640,
+        "thread_ns": 0
+      },
+      {
+        "ahead": 0,
+        "clear_A": 1,
+        "calls": 128,
+        "retired": 512,
+        "native_blocks": 256,
+        "executed_hits": 256,
+        "hit_prefix": 128,
+        "hit_full": 128,
+        "full_fetches": 384,
+        "fetch_ad_commits": 128,
+        "fetch_ad_retries": 0,
+        "exec_bytes": 491776,
+        "exec_spans": 896,
+        "thread_ns": 0
+      }
+    ],
+    [
+      {
+        "ahead": 1,
+        "clear_A": 0,
+        "calls": 128,
+        "retired": 512,
+        "native_blocks": 256,
+        "executed_hits": 256,
+        "hit_prefix": 256,
+        "hit_full": 0,
+        "full_fetches": 256,
+        "fetch_ad_commits": 0,
+        "fetch_ad_retries": 0,
+        "exec_bytes": 248192,
+        "exec_spans": 640,
+        "thread_ns": 0
+      },
+      {
+        "ahead": 1,
+        "clear_A": 1,
+        "calls": 128,
+        "retired": 512,
+        "native_blocks": 256,
+        "executed_hits": 256,
+        "hit_prefix": 256,
+        "hit_full": 0,
+        "full_fetches": 256,
+        "fetch_ad_commits": 128,
+        "fetch_ad_retries": 0,
+        "exec_bytes": 493952,
+        "exec_spans": 1152,
+        "thread_ns": 0
+      }
+    ]
+  ],
+  "tools": [
+    "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "qemu-aarch64 version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu4.3)"
+  ],
+  "order": "alternating AB/BA, rows always [off,on] x [A set,A cleared]",
+  "timed_raw_ns": [
+    [
+      [
+        285049787,
+        335193851
+      ],
+      [
+        158001030,
+        223853394
+      ]
+    ],
+    [
+      [
+        175152591,
+        260234992
+      ],
+      [
+        161861419,
+        234172471
+      ]
+    ],
+    [
+      [
+        177894322,
+        262936711
+      ],
+      [
+        110947292,
+        218825287
+      ]
+    ],
+    [
+      [
+        152392064,
+        176605650
+      ],
+      [
+        144661853,
+        155540514
+      ]
+    ],
+    [
+      [
+        151909398,
+        238973227
+      ],
+      [
+        116972154,
+        167884535
+      ]
+    ],
+    [
+      [
+        115364232,
+        150591024
+      ],
+      [
+        129454712,
+        157496381
+      ]
+    ],
+    [
+      [
+        169783818,
+        287757253
+      ],
+      [
+        123857767,
+        213425565
+      ]
+    ],
+    [
+      [
+        127257486,
+        175439023
+      ],
+      [
+        130912276,
+        224678605
+      ]
+    ]
+  ],
+  "retired_per_measurement": 32768,
+  "median_change_pct": [
+    -15.294,
+    -14.352
+  ]
+}

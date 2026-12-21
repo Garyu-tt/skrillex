@@ -9,7 +9,8 @@ enum {
     DESC_NEXT = 1,
     DESC_WRITE = 2,
     DESC_INDIRECT = 4,
-    AVAIL_NO_INTERRUPT = 1
+    AVAIL_NO_INTERRUPT = 1,
+    USED_NO_NOTIFY = 1
 };
 
 typedef struct RingSpan {
@@ -96,6 +97,33 @@ SkrVirtioSplitStatus skr_virtio_split_init(SkrVirtioSplit *queue,
 
     write_le(rings.used_bytes, RING_HEADER_BYTES, 0);
     *queue = (SkrVirtioSplit){machine, layout, 0};
+    return SKR_VIRTIO_SPLIT_OK;
+}
+
+SkrVirtioSplitStatus skr_virtio_split_rebind_idle(SkrVirtioSplit *queue,
+                                                  const SkrMachine *machine,
+                                                  SkrVirtioSplitLayout layout,
+                                                  uint16_t completed) {
+    if (!queue || !machine) return SKR_VIRTIO_SPLIT_INVALID_ARGUMENT;
+    RingSpans rings;
+    SkrVirtioSplitStatus status = get_rings(machine, layout, &rings);
+    if (status != SKR_VIRTIO_SPLIT_OK) return status;
+
+    const uint8_t *used;
+    if (skr_machine_ram_span(machine, layout.used, RING_HEADER_BYTES,
+                             SKR_MACHINE_READ, &used) != SKR_MACHINE_OK ||
+        used != rings.used.bytes)
+        return SKR_VIRTIO_SPLIT_MEMORY_FAULT;
+    const uint8_t *avail = rings.available.bytes;
+    if ((read_le(used, 2) & ~(uint64_t)USED_NO_NOTIFY) ||
+        (read_le(avail, 2) & ~(uint64_t)AVAIL_NO_INTERRUPT) ||
+        read_le(used + 2, 2) != completed)
+        return SKR_VIRTIO_SPLIT_MALFORMED;
+    uint16_t pending = (uint16_t)(read_le(avail + 2, 2) - completed);
+    if (pending > layout.size) return SKR_VIRTIO_SPLIT_MALFORMED;
+    if (pending) return SKR_VIRTIO_SPLIT_RETRY;
+
+    *queue = (SkrVirtioSplit){machine, layout, completed};
     return SKR_VIRTIO_SPLIT_OK;
 }
 

@@ -1,0 +1,37 @@
+{
+  "schema": "g04-stock-movlps-v1",
+  "rip": "00007a22bce1a990",
+  "fingerprint_sha256": "1212c1a720fc14bb521b66eaf0644b2f206c3983cf1c2961753e229880545143",
+  "window_bytes": 15,
+  "disk_sha256": "32cf6249beec88a14072c836c8da97bfd145e6f7ecbd71a21310e3988010b202",
+  "initramfs_sha256": "4b73e7e01cb10f5cb97404595df34eda785f2cd8ed673e85ed40cfae93b465b3",
+  "page_candidates": 786432,
+  "raw_hit_offset": "0x2c6c0990",
+  "disk_elfs": 2748,
+  "initramfs_elfs": 20,
+  "exact_elf_hits": 1,
+  "inode": 7196,
+  "guest_execution": false,
+  "runtime_maps_supplied": false,
+  "match": {
+    "path": "/usr/lib/x86_64-linux-gnu/libgallium-25.2.8-0ubuntu0.24.04.5.so",
+    "file_sha256": "74a08df4f8e63b67f7500e996072a0d8f6c16359d0c04b10de765f8c6acb87dc",
+    "file_bytes": 43554640,
+    "build_id": "9835b73002b47f6085da575073c232b8a6d94d9d",
+    "section": ".text",
+    "file_offset": "0xc1a990",
+    "elf_vaddr": "0xc1a990",
+    "inferred_load_bias": "0x7a22bc200000",
+    "window_hex": "0f13833c020000488b054ae5e700f3",
+    "rx_pt_load": {
+      "flags": 5,
+      "offset": "0xcf000",
+      "vaddr": "0xcf000",
+      "filesz": "0x18323c1"
+    },
+    "first_instruction": "movlps [rbx+0x23c], xmm0",
+    "fallthrough": "0x7a22bce1a997",
+    "second_store_file_offset": "0xc1a9b0",
+    "second_execution_observed": false
+  }
+}

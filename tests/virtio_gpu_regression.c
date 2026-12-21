@@ -10,13 +10,18 @@ typedef struct Mock {
     size_t sizes[16];
     uint8_t uploaded[16];
     unsigned creates, attaches, submits, finishes, resets, cursors, scanouts;
+    unsigned capset_reads;
+    uint32_t requested_version;
     int timeout, mutate_query, check_private, fail_create;
 } Mock;
 static SkrVirtioGpuResult info(void *p, uint32_t i, SkrVirtioGpuCapset *c) {
-    (void)p; assert(i < 2); *c = (SkrVirtioGpuCapset){i + 1, i + 1, 16}; return SKR_VIRTIO_GPU_OK;
+    (void)p; assert(i < 3); *c = (SkrVirtioGpuCapset){i + 1, i + 1, 16}; return SKR_VIRTIO_GPU_OK;
 }
 static SkrVirtioGpuResult caps(void *p, uint32_t id, uint32_t v, uint8_t *b, size_t n) {
-    (void)p; assert(v && id <= 2 && n == 16); memset(b, (int)id, n); return SKR_VIRTIO_GPU_OK;
+    Mock *m = p;
+    assert(id && id <= 2 && v <= id && n == 16);
+    ++m->capset_reads; m->requested_version = v;
+    memset(b, (int)id, n); return SKR_VIRTIO_GPU_OK;
 }
 static SkrVirtioGpuResult ctx_create(void *p, uint32_t id, const char *name, uint32_t n) {
     (void)p; assert(id && n == 7 && !memcmp(name, "fixture", 7)); return SKR_VIRTIO_GPU_OK;
@@ -111,6 +116,35 @@ static void negotiation_and_caps(void) {
     gpu_negotiate(f, 0); gpu_header(p, 96, 0x200, 1); gpu_put(p + 24, 4, 7);
     assert(gpu_send(f, p, 96, 24) == 0x1200); assert(!m.creates);
     teardown(f); puts("virtio-gpu: standard negotiation, split header, actual-capset boundary PASS");
+}
+static void legacy_capset_versions(void) {
+    Mock m = {0};
+    GpuFixture *f = malloc(sizeof(*f)); assert(f); m.fixture = f;
+    SkrVirtioGpuBackend b = backend(&m);
+    b.num_capsets = 3; /* Also advertise a non-legacy ID as a negative control. */
+    gpu_fixture_init(f, b, skr_virtio_gpu_default_limits());
+    uint8_t cmd[32];
+    gpu_header(cmd, sizeof(cmd), 0x109, 0);
+    unsigned reads = 0;
+    for (uint32_t id = 1; id <= 2; ++id) {
+        gpu_put(cmd + 24, 4, id);
+        for (uint32_t v = 0; v <= id; ++v) {
+            gpu_put(cmd + 28, 4, v);
+            gpu_prepare(f, 0, cmd, sizeof(cmd), 40);
+            assert(gpu_complete(f, 0) == 40 && gpu_get(f->ram + GPU_RESPONSE, 4) == 0x1103);
+            ++reads;
+            assert(m.capset_reads == reads && m.requested_version == v);
+            for (unsigned j = 24; j < 40; ++j) assert(f->ram[GPU_RESPONSE + j] == id);
+        }
+        gpu_put(cmd + 28, 4, id + 1);
+        assert(gpu_send(f, cmd, sizeof(cmd), 40) == 0x1205);
+        gpu_put(cmd + 28, 4, 0);
+        assert(gpu_send(f, cmd, sizeof(cmd), 39) == 0x1205);
+        assert(f->ram[GPU_RESPONSE + 24] == 0xa5 && m.capset_reads == reads);
+    }
+    gpu_put(cmd + 24, 4, 3);
+    assert(gpu_send(f, cmd, sizeof(cmd), 40) == 0x1205 && m.capset_reads == reads);
+    teardown(f); puts("virtio-gpu: legacy capset version zero and strict response bounds PASS");
 }
 static void backing_and_lifetime(void) {
     Mock m = {0}; GpuFixture *f = setup(&m); uint8_t p[96];
@@ -223,8 +257,70 @@ static void display_cursor_and_descriptor_rejection(void) {
     assert(f->ram[GPU_RESPONSE] == 0xa5);
     teardown(f); puts("virtio-gpu: config events, stock output-only cursor queue, descriptor rejection PASS");
 }
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+static SkrVirtioGpuResult probe_submit(void *p, uint32_t ctx, const uint32_t *words, size_t n) {
+    Mock *m = p;
+    assert(ctx == 1 && n <= 3);
+    ++m->submits;
+    return n && words[0] ? SKR_VIRTIO_GPU_ERROR : SKR_VIRTIO_GPU_OK;
+}
+static SkrVirtioGpuSubmitStats counts(const GpuFixture *f, uint64_t completed,
+                                     uint64_t nonempty, uint64_t bytes) {
+    SkrVirtioGpuSubmitStats s;
+    assert(skr_virtio_gpu_submit_stats(&f->gpu, &s));
+    assert(!s.overflow && s.completed == completed && s.nonempty == nonempty &&
+           s.payload_bytes == bytes);
+    return s;
+}
+static void submit_statistics(void) {
+    Mock m = {0}, other = {0};
+    GpuFixture *f = setup(&m), *separate = setup(&other);
+    f->gpu.backend.submit = probe_submit;
+    uint64_t resets = counts(f, 0, 0, 0).resets;
+    uint8_t p[44];
+    gpu_header(p, sizeof(p), 0x207, 1);
+    assert(gpu_send(f, p, 32, 24) == 0x1204); /* unknown context */
+    gpu_create_context(f, 1);
+    gpu_put(p + 24, 4, 3);
+    assert(gpu_send(f, p, 35, 24) == 0x1205); /* not word aligned */
+    gpu_put(p + 24, 4, 12);
+    assert(gpu_send(f, p, 36, 24) == 0x1205); /* truncated payload */
+    assert(!m.submits);
+    counts(f, 0, 0, 0);
+    assert(gpu_send(f, p, 44, 24) == 0x1100);
+    gpu_put(p + 24, 4, 0);
+    assert(gpu_send(f, p, 32, 24) == 0x1100); /* successful empty submit */
+    gpu_put(p + 24, 4, 4);
+    gpu_put(p + 4, 4, 1);
+    assert(gpu_send(f, p, 36, 24) == 0x1100); /* fenced */
+    counts(f, 3, 2, 16);
+    m.timeout = 1;
+    assert(gpu_send(f, p, 36, 24) == 0x1200); /* submitted, finish timeout */
+    assert(gpu_send(f, p, 36, 24) == 0x1200 && m.submits == 4); /* quarantine */
+    counts(f, 3, 2, 16);
+    gpu_negotiate(f, 0);
+    assert(gpu_send(f, p, 36, 24) == 0x1200); /* feature disabled */
+    gpu_negotiate(f, 1);
+    gpu_create_context(f, 1);
+    assert(counts(f, 3, 2, 16).resets == resets + 2);
+    assert(gpu_send(f, p, 36, 24) == 0x1100);
+    p[32] = 1;
+    assert(gpu_send(f, p, 36, 24) == 0x1200 && m.submits == 6); /* backend rejected */
+    counts(f, 4, 3, 20);
+    counts(separate, 0, 0, 0);
+    SkrVirtioGpuSubmitStats s;
+    assert(!skr_virtio_gpu_submit_stats(NULL, &s) && !skr_virtio_gpu_submit_stats(&f->gpu, NULL));
+    skr_virtio_gpu_cleanup(&f->gpu);
+    assert(!skr_virtio_gpu_submit_stats(&f->gpu, &s));
+    free(f); teardown(separate);
+    puts("virtio-gpu: successful SUBMIT_3D counts, bytes, reset, isolation and failure exclusion PASS");
+}
+#endif
 int main(void) {
-    negotiation_and_caps(); backing_and_lifetime(); malformed_backing();
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+    submit_statistics();
+#endif
+    negotiation_and_caps(); legacy_capset_versions(); backing_and_lifetime(); malformed_backing();
     timeout_once(); partial_backend_failure(); display_cursor_and_descriptor_rejection();
     puts("virtio-gpu regression: PASS (contract double; no physical/guest rendering claim)");
     return 0;

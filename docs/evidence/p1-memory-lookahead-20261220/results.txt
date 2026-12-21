@@ -1,0 +1,49 @@
+ways=2 enabled=False diagnostics=True
+lookahead=0 ways=2 warm_pairs=128 reused=256 requested_execute_bytes=123136
+trial=0 native_polls=3 reference_polls=3 retired=2 hits=0 commits=1 retries=1
+trial=1 native_polls=2 reference_polls=2 retired=2 hits=2 commits=0 retries=0
+trial=2 native_polls=3 reference_polls=3 retired=2 hits=2 commits=1 retries=1
+Memory boundary, changed ModR/M, exact span, tighter budget and page edges PASS
+Fixed native cache prefix revalidation PASS
+Dense observer: exact-fit, uncached overflow, refusal and regeneration parity PASS
+ways=2 enabled=True diagnostics=True
+lookahead=1 ways=2 warm_pairs=128 reused=256 requested_execute_bytes=2432
+trial=0 native_polls=3 reference_polls=3 retired=2 hits=0 commits=1 retries=1
+trial=1 native_polls=2 reference_polls=2 retired=2 hits=2 commits=0 retries=0
+trial=2 native_polls=3 reference_polls=3 retired=2 hits=2 commits=1 retries=1
+Memory boundary, changed ModR/M, exact span, tighter budget and page edges PASS
+Fixed native cache prefix revalidation PASS
+Dense observer: exact-fit, uncached overflow, refusal and regeneration parity PASS
+ways=2 enabled=True diagnostics=False
+lookahead=1 ways=2 warm_pairs=128 reused=256 requested_execute_bytes=2432
+trial=0 native_polls=3 reference_polls=3 retired=2 hits=0
+trial=1 native_polls=2 reference_polls=2 retired=2 hits=2
+trial=2 native_polls=3 reference_polls=3 retired=2 hits=2
+Memory boundary, changed ModR/M, exact span, tighter budget and page edges PASS
+Fixed native cache prefix revalidation PASS
+Dense observer: exact-fit, uncached overflow, refusal and regeneration parity PASS
+ways=4 enabled=False diagnostics=True
+lookahead=0 ways=4 warm_pairs=128 reused=256 requested_execute_bytes=123136
+trial=0 native_polls=3 reference_polls=3 retired=2 hits=0 commits=1 retries=1
+trial=1 native_polls=2 reference_polls=2 retired=2 hits=2 commits=0 retries=0
+trial=2 native_polls=3 reference_polls=3 retired=2 hits=2 commits=1 retries=1
+Memory boundary, changed ModR/M, exact span, tighter budget and page edges PASS
+Fixed native cache prefix revalidation PASS
+Dense observer: exact-fit, uncached overflow, refusal and regeneration parity PASS
+ways=4 enabled=True diagnostics=True
+lookahead=1 ways=4 warm_pairs=128 reused=256 requested_execute_bytes=2432
+trial=0 native_polls=3 reference_polls=3 retired=2 hits=0 commits=1 retries=1
+trial=1 native_polls=2 reference_polls=2 retired=2 hits=2 commits=0 retries=0
+trial=2 native_polls=3 reference_polls=3 retired=2 hits=2 commits=1 retries=1
+Memory boundary, changed ModR/M, exact span, tighter budget and page edges PASS
+Fixed native cache prefix revalidation PASS
+Dense observer: exact-fit, uncached overflow, refusal and regeneration parity PASS
+ways=4 enabled=True diagnostics=False
+lookahead=1 ways=4 warm_pairs=128 reused=256 requested_execute_bytes=2432
+trial=0 native_polls=3 reference_polls=3 retired=2 hits=0
+trial=1 native_polls=2 reference_polls=2 retired=2 hits=2
+trial=2 native_polls=3 reference_polls=3 retired=2 hits=2
+Memory boundary, changed ModR/M, exact span, tighter budget and page edges PASS
+Fixed native cache prefix revalidation PASS
+Dense observer: exact-fit, uncached overflow, refusal and regeneration parity PASS
+Memory lookahead matrix PASS

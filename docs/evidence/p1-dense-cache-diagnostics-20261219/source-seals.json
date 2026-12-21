@@ -1,0 +1,57 @@
+[
+  {
+    "path": "include/skrillex/x64_fixed_cache_stats.h",
+    "bytes": 2358,
+    "sha256": "cba679d2fe996bd080aa48b634d01fdf67270268e10fa2d339c07582e9edb07a"
+  },
+  {
+    "path": "include/skrillex/x64_run.h",
+    "bytes": 17318,
+    "sha256": "f16be046732886b62ae1cf7fc536e6d76882db0613544a2a753c77ac1ed2a6f0"
+  },
+  {
+    "path": "source/x64_native_fixed_cache.h",
+    "bytes": 8039,
+    "sha256": "5d45f529a69e4f1274748669975cdf240d17b1202085dff4f1b53c73ff75e464"
+  },
+  {
+    "path": "source/x64_native_fixed_cache_dense.h",
+    "bytes": 4959,
+    "sha256": "cdda204c08bcf7d3022eb9559825abd4dfe055697f174f35360d6801f579c5a1"
+  },
+  {
+    "path": "source/x64_run.c",
+    "bytes": 240030,
+    "sha256": "b56aeeed4eb8dcfd325974e6ed12fda512ef9d4c5e2efc9088832b5e0e567b8b"
+  },
+  {
+    "path": "tools/linux/replay.c",
+    "bytes": 43010,
+    "sha256": "d51eb7a2cece38e3e8746d1463226c6492c6b4a7d5a0897a8b12a634bfcc1bdc"
+  },
+  {
+    "path": "tools/linux/replay_stats.h",
+    "bytes": 2772,
+    "sha256": "0402ae1b065167de6309f09b5456da7dcae6e5d3d7439bd8f5e0946a8055da1b"
+  },
+  {
+    "path": "tests/x64_native_fixed_cache_prefix.c",
+    "bytes": 16597,
+    "sha256": "fd7a9fadf96defbf472f9cbb6e5173392a54d80948a9d37925e7bb837916d92c"
+  },
+  {
+    "path": "tests/x64_native_fixed_cache_diagnostics.c",
+    "bytes": 21694,
+    "sha256": "911be23cab623161b6eed3d2db9c10e0c2b10494576ba53a97e9d27dc299cbf7"
+  },
+  {
+    "path": "tests/x64_dense_cache_stats.c",
+    "bytes": 2258,
+    "sha256": "6a0bfbb7dc8c40ac05b4544185d027bebe285530f3268c2c1dcb333f9ea013c8"
+  },
+  {
+    "path": "tests/check_x64_dense_cache_diagnostics.py",
+    "bytes": 12370,
+    "sha256": "11f332694fcab33a3564a0530a93b623772f6f8da7fc6f7200f26ee2e8504eb4"
+  }
+]

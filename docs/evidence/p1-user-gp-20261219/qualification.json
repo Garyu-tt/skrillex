@@ -1,0 +1,29 @@
+{
+  "baseline": "ac1dd1c592bb4586727509f2f79e8b28d7e1bdc7",
+  "before_witness_commit": "89e4038cc2006fe0a82f8da7d00dae7bd1604839",
+  "before_diagnostic_returncode": -6,
+  "before_default_returncode": 0,
+  "compiler": "cc (Debian 14.2.0-19) 14.2.0",
+  "diagnostic_cases_per_backend": 21,
+  "default_cases_per_backend": 18,
+  "native_host_oracle_instructions": 3,
+  "tested_guest_backend": [
+    "reference"
+  ],
+  "aarch64_tested": false,
+  "physical_switch_tested": false,
+  "default_text_before_sha256": "fc7318039d97d39793669e277e4de83a5c849160ff5360b080b5295ff79bab1f",
+  "default_text_after_sha256": "fc7318039d97d39793669e277e4de83a5c849160ff5360b080b5295ff79bab1f",
+  "files": {
+    "build-final.log": "ec3b96f9eef632668cdc38c8ccdc18af23b53ed88f32fde22a7c8828d125fba8",
+    "build-user-gp-diagnostic-x64-system-privilege.stdout": "da816c99a26e7bd04edc12ed4c3f1bbf346c9ddf7941c0bd017848ab2a54669e",
+    "build-user-gp-diagnostic-x64-system-syscall.stdout": "edd2a5287f188bbe0d2ee9ac52852d99815cf8c5dcb331790696f25dcaae9413",
+    "build-user-gp-x64-system-syscall.stdout": "edd2a5287f188bbe0d2ee9ac52852d99815cf8c5dcb331790696f25dcaae9413",
+    "ubsan.log": "3b76cd062966f2ee5038923d5393b32be5af395d472e2ba9449f6b8ed89e17b0",
+    "x64-pf-continuation-after.stdout": "7039aab6beaf441320fb940ad4526dd4494faf7857ab8ccd44b4bcec2e4828a1",
+    "x64-system-privilege-after.stdout": "da816c99a26e7bd04edc12ed4c3f1bbf346c9ddf7941c0bd017848ab2a54669e",
+    "x64-user-gp-before.stderr": "2e5d35cf7e9ad916d88ea75bbf1aaf649300947d7401d5c90b9fd256cdc2aa26",
+    "x64-user-gp-before.stdout": "8ccbde5243ec2336c95b20e8b26b3be101b8d83e2c79977879eb615a63c2ca89",
+    "x64-user-gp-default-before.stdout": "50fd44118ed878e7102257b9f5cf25d4f4a2ea055af6c8006cfa9c4984953f92"
+  }
+}

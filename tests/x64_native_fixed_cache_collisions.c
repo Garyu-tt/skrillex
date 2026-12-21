@@ -120,8 +120,8 @@ static void workload(const char *name, const uint64_t *pcs, size_t count,
     /* Count actual emitter calls. Sync requests are independent because a
      * PE change may also require synchronization on a cache hit. */
     assert(emission_calls == native_result.native_blocks - native_result.cache_hits);
-#ifdef SKR_X64_FIXED_CACHE_2WAY
-    const unsigned ways = 2;
+#if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
+    const unsigned ways = SKR_X64_FIXED_CACHE_WAYS;
 #else
     const unsigned ways = 1;
 #endif
@@ -133,6 +133,7 @@ static void workload(const char *name, const uint64_t *pcs, size_t count,
         (unsigned long long)native_state.registers[0]);
 }
 
+#ifndef SKR_FIXED_CACHE_COLLISIONS_NO_MAIN
 int main(void) {
     setvbuf(stdout, NULL, _IONBF, 0);
     const size_t target = skr_x64_fixed_cache_index(CODE_VA);
@@ -162,3 +163,4 @@ int main(void) {
     puts("Fixed cache native collision counts and reference parity: PASS");
     return 0;
 }
+#endif

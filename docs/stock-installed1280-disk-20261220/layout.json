@@ -1,0 +1,120 @@
+{
+  "abi": {
+    "arm64": {
+      "adapter": 936,
+      "base_header": 160,
+      "cache": 65536,
+      "chunk": 65536,
+      "compressed": 66560,
+      "cow_header": 192,
+      "decoder_max": 524288,
+      "disk": 197992,
+      "index_entry": 48,
+      "info": 128,
+      "map_entry": 4,
+      "map_header": 64,
+      "scratch": 65536,
+      "sector": 512,
+      "segment": 24,
+      "segments": 6144,
+      "stat": 128,
+      "visited": 32
+    },
+    "compiler": "aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "header_sha256": "9b4bc8245565c98ccfc61c07749928b57e7c0f6fddb0530c4f6aa1971893d88b",
+    "host_disk_struct": 198008,
+    "stack_frame_sums": {
+      "abi_probe": 2992,
+      "replay_disk": 1168,
+      "virtio_block": 224,
+      "virtio_mmio": 1104,
+      "virtio_split": 6832
+    }
+  },
+  "base": {
+    "compressed_bytes": 682305938,
+    "guest_pages": 786432,
+    "index_pages": 576,
+    "logical_bytes": 3221225472,
+    "omitted_zero_chunks": 20461,
+    "resident_pages": 166579,
+    "sectors": 6291456,
+    "stored_chunks": 28691,
+    "stored_payload_bytes": 679946482
+  },
+  "cow": {
+    "chunks": 49152,
+    "cow_cap": 134217728,
+    "cow_file_bytes": 134164480,
+    "data_offset": 405504,
+    "data_pages": 32656,
+    "file_pages": 32755,
+    "free_pages_in_empty_mount": 13,
+    "header_and_first_snapshot_pages": 204800,
+    "index": 2359296,
+    "map_in_memory": 196608,
+    "map_wire": 200704,
+    "metadata_pages": 99,
+    "one_4k_write_per_slot_bytes": 8359936,
+    "one_sector_per_slot_bytes": 1044992,
+    "prefix_padding": 3904,
+    "slot_payload_bytes": 133758976,
+    "slots": 2041,
+    "snapshot_padding": 4032
+  },
+  "desktop_write_demand_known": false,
+  "fresh": {
+    "arm64_persistent_except_decoder": 2954600,
+    "arm64_persistent_with_max_decoder": 3478888,
+    "heap_payload": {
+      "decoder": 524288,
+      "disk": 197992,
+      "index": 2359296,
+      "map": 196608,
+      "wire": 200704
+    },
+    "modeled_stack_bytes": 14320,
+    "selected_page_span_bytes": 3522560,
+    "separate_page_spans": {
+      "decoder": 129,
+      "disk": 50,
+      "index": 577,
+      "map": 49,
+      "stack": 5,
+      "wire": 50
+    },
+    "unused_of_backend_8mib_bytes": 4866048
+  },
+  "physical_peak_proved": false,
+  "pinned_sources": "90aa35d101ad02d82e9fa441ab98b83db0c23789d1232f18b9cbf3caa58e73ab",
+  "published_host_check": {
+    "inferred_decoder_bytes": 95992,
+    "predicted_3gib_cow_heap": 3050608,
+    "reproduced_8gib_cow_heap": 7638128
+  },
+  "scope": "stock 3 GiB disk only, installed1280, no live sample or launch",
+  "validation_only": {
+    "arm64_persistent_except_decoder": 2954600,
+    "arm64_persistent_with_max_decoder": 3478888,
+    "heap_payload": {
+      "decoder": 524288,
+      "disk": 197992,
+      "index": 2359296,
+      "map": 196608,
+      "seen": 2041,
+      "wire": 200704
+    },
+    "modeled_stack_bytes": 14320,
+    "selected_page_span_bytes": 3530752,
+    "separate_page_spans": {
+      "decoder": 129,
+      "disk": 50,
+      "index": 577,
+      "map": 49,
+      "seen": 2,
+      "stack": 5,
+      "wire": 50
+    },
+    "unused_of_backend_8mib_bytes": 4857856
+  }
+}

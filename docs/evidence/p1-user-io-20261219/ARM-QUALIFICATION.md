@@ -1,0 +1,13 @@
+# Independent AArch64 I/O qualification
+
+The frozen code candidate `c8922ce2e2adadd9c93ea6cbebea66f9bc0ad47b` passed all 14 commands in a fresh isolated WSL directory, from 2026-12-19 01:36:34 UTC to 01:37:48 UTC. The process was confirmed exited before receipt collection. No physical Nintendo Switch operation or full runtime build was performed.
+
+The new `x64-user-io` test passed 228 cases in the reference backend and 228 cases in the generated AArch64 backend, for both the five-flag experimental profile and ordinary default refusal profile. Existing scalar port/PCI controls also passed both backends in both profiles. Generated code executed under QEMU Cortex-A57; this is not a claim of hardware qualification.
+
+Two fresh SoftFloat libraries and four static AArch64 executables were built with installed tools, nice 19, two build jobs, and a 4 GiB address-space ceiling. The audit checked every command result and all 28 raw stdout/stderr hashes, four actual compiler command lines, exact reference/native markers, six independently re-read binary/library hashes, and ELF64 AArch64 executable headers without dynamic interpreter or dynamic segment. The full profile used TRACK_OS_XMM, X87_SOFTFLOAT, SSE_SOFTFLOAT, SSE_UNMASKED, and PROBE_AMD64_V1. Default executables contained none of these compiler definitions.
+
+The source was materialized by sparse checkout from the already preserved native07 source plus a pinned indexed patch. All six build-input tree IDs match the frozen candidate. Of 567 materialized source files, 561 build-input files were independently compared to the local candidate, and the complete remote source manifest remained unchanged after execution. Unselected documentation is not presented as having the candidate's complete tree identity.
+
+Read-only architectural review found no concrete blocker within the absent-bitmap-only scope: cached TR semantics, inclusive limit boundary, supervisor metadata fetch, page-fault priority, Accessed-bit alias overlay, and no port callbacks before denial were checked. The review does not claim zero cold page-walk Accessed-bit effects before a later missing exception gate. It does not add general bitmap permission support.
+
+`arm-qualification.json` contains exact source pins, owner identity, timestamps, artifact hashes, and a per-member manifest for `qualification-records-02-arm.tar.gz`. The archive preserves the driver, pinned patch, source file manifest, all raw logs, local and remote audits, and review findings. The earlier host/native-oracle evidence remains in `qualification-records-01.tar.gz`; the host I/O oracle was not executed again by this ARM lane.

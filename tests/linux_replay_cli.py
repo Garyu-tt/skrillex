@@ -48,6 +48,7 @@ def main():
     assert command
     usage = subprocess.run(command, capture_output=True, timeout=30)
     assert usage.returncode == 2 and not usage.stdout, usage
+    assert b"--graphics-boot-budget" in usage.stderr, usage
     with tempfile.TemporaryDirectory() as temp:
         kernel = pathlib.Path(temp) / "synthetic"
         initrd = pathlib.Path(temp) / "initrd"
@@ -123,17 +124,21 @@ def main():
                 capture_output=True, timeout=30)
             assert accepted.returncode == 3 and accepted.stdout == b"cI", accepted
             assert b"stop=guest halted until an eligible interrupt" in accepted.stderr, accepted
-        # The larger budget is an explicit finite host-runner mode. Both option
-        # orders execute the real serial/boot-parameter probe, then normal HLT.
-        for options in (["--extended-boot-budget"],
-                        ["--max-calls=1100000", "--extended-boot-budget"],
-                        ["--extended-boot-budget", "--max-calls=1100000"]):
-            extended = subprocess.run(
-                command + [str(kernel), str(initrd), "32", "8000000000", "reference"] + options,
-                capture_output=True, timeout=30)
-            assert extended.returncode == 3 and extended.stdout == b"cI", extended
-            assert b"requested=8000000000 max-calls=1100000" in extended.stderr, extended
-            assert b"stop=guest halted until an eligible interrupt" in extended.stderr, extended
+            assert b"-boot-budget retired-limit=" not in accepted.stderr, accepted
+        # Both larger ceilings are explicit. Exercise the default call count
+        # and both option orders with the real serial probe and normal HLT.
+        for flag, limit, calls in (("--extended-boot-budget", 8000000000, 1100000),
+                                   ("--graphics-boot-budget", 12000000000, 1650000)):
+            cap = f"--max-calls={calls}"
+            expected = (f"{flag[2:]} retired-limit={limit} call-limit={calls} "
+                        f"requested={limit} max-calls={calls}").encode()
+            for options in ([flag], [cap, flag], [flag, cap]):
+                run = subprocess.run(
+                    command + [str(kernel), str(initrd), "32", str(limit), "reference"] + options,
+                    capture_output=True, timeout=30)
+                assert run.returncode == 3 and run.stdout == b"cI", run
+                assert run.stderr.splitlines().count(expected) == 1, run
+                assert b"stop=guest halted until an eligible interrupt" in run.stderr, run
         for rejected_args in (
                 ["3200000001", "reference"],
                 ["18446744073709551616", "reference"],
@@ -143,6 +148,18 @@ def main():
                 ["8000000001", "reference", "--extended-boot-budget"],
                 ["100", "reference", "--extended-boot-budget", "--max-calls=1100001"],
                 ["100", "reference", "--extended-boot-budget", "--extended-boot-budget"],
+                ["12000000000", "reference"],
+                ["12000000000", "reference", "--extended-boot-budget"],
+                ["12000000001", "reference", "--graphics-boot-budget"],
+                ["100", "reference", "--max-calls=1650000"],
+                ["100", "reference", "--max-calls=1650000", "--extended-boot-budget"],
+                ["100", "reference", "--graphics-boot-budget", "--max-calls=1650001"],
+                ["100", "reference", "--max-calls=1650001", "--graphics-boot-budget"],
+                ["100", "reference", "--graphics-boot-budget", "--max-calls=0"],
+                ["100", "reference", "--max-calls=1", "--graphics-boot-budget", "--max-calls=1"],
+                ["100", "reference", "--graphics-boot-budget", "--graphics-boot-budget"],
+                ["100", "reference", "--graphics-boot-budget", "--extended-boot-budget"],
+                ["100", "reference", "--extended-boot-budget", "--graphics-boot-budget"],
                 ["100", "reference", "--progress=0"],
                 ["100", "reference", "--progress=101"],
                 ["100", "reference", "--max-calls=1", "--max-calls=2"],
@@ -171,13 +188,14 @@ def main():
         assert b"runner-call limit reached" in call_limited.stderr, call_limited
         # Selecting the larger ceiling must not bypass an explicitly smaller
         # call or retirement budget, including a yielded REP instruction.
-        extended_limited = subprocess.run(
-            command + [str(kernel), str(initrd), "32", "20000", "reference",
-                       "--extended-boot-budget", "--max-calls=1"],
-            capture_output=True, timeout=30)
-        assert extended_limited.returncode == 3 and not extended_limited.stdout, extended_limited
-        assert b"retired=3 " in extended_limited.stderr and b"calls=1 " in extended_limited.stderr, extended_limited
-        assert b"runner-call limit reached" in extended_limited.stderr, extended_limited
+        for flag in ("--extended-boot-budget", "--graphics-boot-budget"):
+            for options in ([flag, "--max-calls=1"], ["--max-calls=1", flag]):
+                capped = subprocess.run(
+                    command + [str(kernel), str(initrd), "32", "20000", "reference"] + options,
+                    capture_output=True, timeout=30)
+                assert capped.returncode == 3 and not capped.stdout, capped
+                assert b"retired=3 " in capped.stderr and b"calls=1 " in capped.stderr, capped
+                assert b"runner-call limit reached" in capped.stderr, capped
         progress = subprocess.run(
             command + [str(kernel), str(initrd), "32", "20000", "reference",
                        "--max-calls=440000", "--progress=1"],
@@ -190,10 +208,12 @@ def main():
             b"progress retired=8195 calls=4 rip=0000000001000222",
             b"progress retired=15380 calls=5 rip=000000000100023e",
         ], progress.stderr
-        limited = subprocess.run(command + [str(kernel), str(initrd), "32", "4", "reference"],
-                                 capture_output=True, timeout=30)
-        assert limited.returncode == 3 and not limited.stdout, limited
-        assert b"retired=4 " in limited.stderr and b"rcx=0000000000000000" in limited.stderr, limited
+        for options in ([], ["--extended-boot-budget"], ["--graphics-boot-budget"]):
+            limited = subprocess.run(
+                command + [str(kernel), str(initrd), "32", "4", "reference"] + options,
+                capture_output=True, timeout=30)
+            assert limited.returncode == 3 and not limited.stdout, limited
+            assert b"retired=4 " in limited.stderr and b"rcx=0000000000000000" in limited.stderr, limited
         unknown = image()
         unknown[3072:3075] = bytes.fromhex("49 0f 0b")
         kernel.write_bytes(unknown)

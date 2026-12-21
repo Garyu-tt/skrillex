@@ -72,7 +72,7 @@ static int read_mmio(void *context, uint64_t offset, uint8_t *data, size_t size)
     return 0;
 }
 
-static void setup(Fixture *fixture) {
+static void setup_permissions(Fixture *fixture, unsigned used_permissions) {
     memset(fixture, 0, sizeof *fixture);
     memset(fixture->used, 0x7d, sizeof fixture->used);
     memset(fixture->output, 0x5a, sizeof fixture->output);
@@ -83,7 +83,7 @@ static void setup(Fixture *fixture) {
                                sizeof fixture->available, SKR_MACHINE_READ) ==
            SKR_MACHINE_OK);
     assert(skr_machine_map_ram(&fixture->machine, USED_ADDRESS, fixture->used,
-                               sizeof fixture->used, SKR_MACHINE_WRITE) ==
+                               sizeof fixture->used, used_permissions) ==
            SKR_MACHINE_OK);
     assert(skr_machine_map_ram(&fixture->machine, INPUT_ADDRESS, fixture->input,
                                sizeof fixture->input, SKR_MACHINE_READ) ==
@@ -98,6 +98,10 @@ static void setup(Fixture *fixture) {
     assert(skr_virtio_split_init(&fixture->queue, &fixture->machine, layout) ==
            SKR_VIRTIO_SPLIT_OK);
     assert(get(fixture->used, 4) == 0 && fixture->used[4] == 0x7d);
+}
+
+static void setup(Fixture *fixture) {
+    setup_permissions(fixture, SKR_MACHINE_WRITE);
 }
 
 static SkrVirtioSplitDisposition copy_request(
@@ -281,6 +285,100 @@ static void check_malformed_chain(void) {
     assert(!calls && !interrupt && get(fixture.used + 2, 2) == 0);
 }
 
+static void check_idle_rebind(void) {
+    Fixture saved, restored;
+    setup(&saved);
+    setup_permissions(&restored, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    SkrVirtioSplitLayout l = saved.queue.layout;
+    unsigned calls = 0;
+    int interrupt = 1;
+    for (unsigned head = 0; head < SIZE; ++head)
+        descriptor(&saved, head, UINT64_MAX, 0, 0, 0);
+    /* Finish one request in the old machine and retain both flags. */
+    put(saved.available, 2, 1);
+    put(saved.used, 2, 1);
+    offer(&saved, 3);
+    assert(skr_virtio_split_service(&saved.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && !interrupt && saved.queue.completed == 1);
+    memcpy(restored.descriptors, saved.descriptors, sizeof saved.descriptors);
+    memcpy(restored.available, saved.available, sizeof saved.available);
+    memcpy(restored.used, saved.used, sizeof saved.used);
+    assert(skr_virtio_split_rebind_idle(&restored.queue, &restored.machine,
+                                        l, saved.queue.completed) == SKR_VIRTIO_SPLIT_OK);
+    assert(restored.queue.machine == &restored.machine && restored.queue.completed == 1);
+    assert(memcmp(restored.used, saved.used, sizeof saved.used) == 0);
+    assert(memcmp(restored.available, saved.available, sizeof saved.available) == 0);
+    assert(memcmp(restored.descriptors, saved.descriptors, sizeof saved.descriptors) == 0);
+    assert(skr_virtio_split_service(&restored.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 1 && !interrupt);
+    offer(&restored, 2);
+    assert(skr_virtio_split_service(&restored.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && !interrupt && get(restored.used, 2) == 1);
+    assert(get(restored.used + 2, 2) == 2 && get(restored.used + 4, 4) == 3 &&
+           get(restored.used + 12, 4) == 2 && get(saved.used + 2, 2) == 1);
+
+    put(restored.available, 2, 0);
+    put(restored.available + 2, 2, UINT16_MAX);
+    put(restored.used + 2, 2, UINT16_MAX);
+    assert(skr_virtio_split_rebind_idle(&restored.queue, &restored.machine, l,
+                                        UINT16_MAX) == SKR_VIRTIO_SPLIT_OK);
+    offer(&restored, 1);
+    assert(skr_virtio_split_service(&restored.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 3 && interrupt && restored.queue.completed == 0 &&
+           get(restored.used + 2, 2) == 0 && get(restored.used + 4 + 8 * (SIZE - 1), 4) == 1);
+}
+
+static void check_rebind_rejected(void) {
+    Fixture target, prior;
+    setup_permissions(&target, SKR_MACHINE_READ | SKR_MACHINE_WRITE);
+    setup(&prior);
+    SkrVirtioSplitLayout l = target.queue.layout;
+    assert(skr_virtio_split_rebind_idle(NULL, &target.machine, l, 0) ==
+           SKR_VIRTIO_SPLIT_INVALID_ARGUMENT);
+    assert(skr_virtio_split_rebind_idle(&prior.queue, NULL, l, 0) ==
+           SKR_VIRTIO_SPLIT_INVALID_ARGUMENT);
+    assert(skr_virtio_split_rebind_idle(&target.queue, &prior.machine, l, 0) ==
+           SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+    SkrVirtioSplitLayout invalid = l;
+    invalid.used++;
+    assert(skr_virtio_split_rebind_idle(&prior.queue, &target.machine, invalid, 0) ==
+           SKR_VIRTIO_SPLIT_INVALID_LAYOUT);
+    invalid = l;
+    invalid.available = DEVICE_ADDRESS;
+    assert(skr_virtio_split_rebind_idle(&prior.queue, &target.machine, invalid, 0) ==
+           SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+    assert(target.mmio_calls == 0);
+    const struct {
+        uint16_t flags, used_flags, available, used, completed;
+        SkrVirtioSplitStatus status;
+    } cases[] = {
+        {0, 0, 3, 3, 2, SKR_VIRTIO_SPLIT_MALFORMED},
+        {2, 0, 3, 3, 3, SKR_VIRTIO_SPLIT_MALFORMED},
+        {0, 2, 3, 3, 3, SKR_VIRTIO_SPLIT_MALFORMED},
+        {0, 0, 3, 4, 4, SKR_VIRTIO_SPLIT_MALFORMED},
+        {0, 0, 5, 0, 0, SKR_VIRTIO_SPLIT_MALFORMED},
+        {0, 0, 4, 0, 0, SKR_VIRTIO_SPLIT_RETRY},
+        {0, 0, 0, UINT16_MAX, UINT16_MAX, SKR_VIRTIO_SPLIT_RETRY}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        put(target.available, 2, cases[i].flags);
+        put(target.available + 2, 2, cases[i].available);
+        put(target.used, 2, cases[i].used_flags);
+        put(target.used + 2, 2, cases[i].used);
+        unsigned char before[sizeof target], old[sizeof prior.queue];
+        memcpy(before, &target, sizeof target);
+        memcpy(old, &prior.queue, sizeof prior.queue);
+        assert(skr_virtio_split_rebind_idle(&prior.queue, &target.machine, l,
+                                            cases[i].completed) == cases[i].status);
+        assert(memcmp(before, &target, sizeof target) == 0);
+        assert(memcmp(old, &prior.queue, sizeof prior.queue) == 0);
+    }
+}
+
 static void check_index_rollover(void) {
     Fixture fixture;
     setup(&fixture);
@@ -308,6 +406,8 @@ int main(void) {
     check_layout();
     check_malformed_chain();
     check_index_rollover();
+    check_idle_rebind();
+    check_rebind_rejected();
     puts("VirtIO split ring bounds, permissions, backpressure and rollover: PASS");
     return 0;
 }

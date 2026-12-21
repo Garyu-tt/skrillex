@@ -1,0 +1,135 @@
+{
+  "scope": "AMD64 host emission only, QEMU AArch64 state and sync counts only",
+  "source_sha256": {
+    "source/aarch64_emit.c": "cbc2a4144418c70833f876d34bd10e8608e79a99215da23c00c8c35a02e81a27",
+    "source/native_code.c": "36886fca486f88e96c417398407bf6320d472e475e28ed795fd0177f13e2a7ff",
+    "source/usir.c": "f88857f897c7597916a6f78d934d034156271776d91768b367cd0180131cf307",
+    "source/x64_lift.c": "2a42aeb1f19f1251dc1e2ce900b58579c5e45b8426f0e9eec9943d80172327bd",
+    "source/native_code_fixed_internal.h": "0e057905ecd04dde459297125376514e33e60c7ab068cd6d1871d18166e5330e",
+    "include/skrillex/aarch64_emit.h": "b384960dc4ccfca2a4c65e54b6c92360ab2f1df9b1e69008900a970f668d81ea",
+    "include/skrillex/native_code.h": "93f4fe3122b4251b82bcc4e2580d06b2878da02f42943a5c51facad73cce13de",
+    "include/skrillex/usir.h": "951836de1dc57ec33fd344d1aa1b53b228279ef897a61deca150d5d24b853ddd",
+    "include/skrillex/x64_fixed_cache_stats.h": "cba679d2fe996bd080aa48b634d01fdf67270268e10fa2d339c07582e9edb07a",
+    "source/x64_native_fixed_cache.h": "dcc1d84b26359768b4bc59e201bcfda12034499a2007b1bdf95acb10618d9e53",
+    "source/x64_native_fixed_cache_dense.h": "f4af67d6cd9e2ceb315183a2d045866b2c3fab64b47c955c49fc4d00c3d615db",
+    "tests/x64_native_fixed_cache_config.h": "52dbc323d36c4a67a6e8fbefa304389ca05e5eae6b533c563a02db94a3794b18",
+    "tests/x64_native_fixed_cache_arena.c": "daacdf9f9e322f6462b3188a318a4e2f3e5647d0c4f0c1e5361ec4ac4e7469df",
+    "tests/x64_native_fixed_cache_diagnostics.c": "0247430d5d18f487aca41fdb308461d90d9356974fdfcd908e2a412ea828f71a"
+  },
+  "temporary_aggregate_emitter_sha256": "17e2bc2820a7996744d2044093aab135923e9b4181fcb1d2e864af641a37c85e",
+  "probe_sha256": "80e6b76e9ff984c6adf9caf78792760392c9730af4c01ac30c4c47347f94a497",
+  "cases": [
+    {
+      "kind": 0,
+      "status": 0,
+      "emitted_or_needed": 72,
+      "usir_ops": 4,
+      "validation_calls": [
+        1,
+        1
+      ],
+      "amd64_thread_ns_median": {
+        "stock_dense": 106.07,
+        "single_plan": 106.74,
+        "preflight_only": 63.23,
+        "validate_usir_only": 23.31,
+        "guard_only": 2.88
+      },
+      "paired_reduction_pct_min_median_max": [
+        -7.166,
+        2.191,
+        4.693
+      ]
+    },
+    {
+      "kind": 1,
+      "status": 0,
+      "emitted_or_needed": 4096,
+      "usir_ops": 199,
+      "validation_calls": [
+        1,
+        1
+      ],
+      "amd64_thread_ns_median": {
+        "stock_dense": 5017.89,
+        "single_plan": 5121.21,
+        "preflight_only": 2837.38,
+        "validate_usir_only": 1499.9,
+        "guard_only": 3.06
+      },
+      "paired_reduction_pct_min_median_max": [
+        -6.575,
+        -2.588,
+        9.442
+      ]
+    },
+    {
+      "kind": 2,
+      "status": 0,
+      "emitted_or_needed": 4112,
+      "usir_ops": 201,
+      "validation_calls": [
+        2,
+        1
+      ],
+      "amd64_thread_ns_median": {
+        "stock_dense": 8010.54,
+        "single_plan": 5051.82,
+        "preflight_only": 2913.09,
+        "validate_usir_only": 1403.99,
+        "guard_only": 3.01
+      },
+      "paired_reduction_pct_min_median_max": [
+        22.661,
+        36.924,
+        53.062
+      ]
+    },
+    {
+      "kind": 3,
+      "status": 0,
+      "emitted_or_needed": 9848,
+      "usir_ops": 410,
+      "validation_calls": [
+        2,
+        1
+      ],
+      "amd64_thread_ns_median": {
+        "stock_dense": 18376.61,
+        "single_plan": 12480.53,
+        "preflight_only": 6652.94,
+        "validate_usir_only": 3497.95,
+        "guard_only": 3.09
+      },
+      "paired_reduction_pct_min_median_max": [
+        14.56,
+        33.003,
+        45.521
+      ]
+    },
+    {
+      "kind": 4,
+      "status": 7,
+      "emitted_or_needed": 74072,
+      "usir_ops": 503,
+      "validation_calls": [
+        1,
+        1
+      ]
+    },
+    {
+      "kind": 5,
+      "status": 2,
+      "emitted_or_needed": 0,
+      "usir_ops": 201,
+      "validation_calls": [
+        1,
+        1
+      ]
+    }
+  ],
+  "qemu": "qemu syncs=12 fresh=8 same_pe_hits=128 mismatched_pe=4 invalid_hits=4",
+  "fixed_hit_isb_present": true,
+  "arm_clear_cache_instructions_present": true,
+  "bytes_status_guards_and_usir_equivalent": true
+}

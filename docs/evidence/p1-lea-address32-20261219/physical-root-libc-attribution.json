@@ -1,0 +1,26 @@
+{
+  "utc": "2026-12-19T12:23:21.183394+00:00",
+  "disk": "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-stock-ubuntu-desktop-a6a743-v1/ubuntu-desktop.ext4",
+  "disk_identity_before_after": [
+    69,
+    5629499535220377,
+    3221225472,
+    1797580339269179600,
+    1797580358932477200
+  ],
+  "read_only_debugfs_argv": [
+    "/usr/sbin/debugfs",
+    "-R",
+    "dump /usr/lib/x86_64-linux-gnu/libc.so.6 /mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-s34-final-643a-01/root-attribution-01/libc.so.6",
+    "/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-stock-ubuntu-desktop-a6a743-v1/ubuntu-desktop.ext4"
+  ],
+  "debugfs_rc": 0,
+  "debugfs_stderr": "debugfs 1.47.2 (1-Jan-2025)\n",
+  "libc_bytes": 2125328,
+  "libc_sha256": "8db37cf3f2169f59a0f07ef1fea308c35656668c64c8ff294e1860f4121eb161",
+  "fault_offset": "0xc7aaf",
+  "fault_window": "678d51ff31d121c874ac0fbdc04801",
+  "fault_fingerprint": "cd09d8be73d9611ac1ade7f1663008ca33bc5ba9a35140c7b65c9a3fc2783e3d",
+  "disassembly": "\n/mnt/c/Users/mIrbI/Documents/Exoboot-Skrillex-Continuation/cab492c50379/p0/p1-s34-final-643a-01/root-attribution-01/libc.so.6:     file format elf64-x86-64\n\n\nDisassembly of section .text:\n\n00000000000c7a80 <memcpy@GLIBC_2.2.5+0xd110>:\n   c7a80:\t09 c8                \tor     eax,ecx\n   c7a82:\t0f bd c0             \tbsr    eax,eax\n   c7a85:\t48 01 f0             \tadd    rax,rsi\n   c7a88:\tc3                   \tret\n   c7a89:\t0f 1f 80 00 00 00 00 \tnop    DWORD PTR [rax+0x0]\n   c7a90:\t66 0f ef f6          \tpxor   xmm6,xmm6\n   c7a94:\t66 41 0f 74 f1       \tpcmpeqb xmm6,xmm9\n   c7a99:\t66 0f d7 c6          \tpmovmskb eax,xmm6\n   c7a9d:\tc1 e1 10             \tshl    ecx,0x10\n   c7aa0:\t09 c1                \tor     ecx,eax\n   c7aa2:\t66 0f d7 c4          \tpmovmskb eax,xmm4\n   c7aa6:\t66 0f d7 d7          \tpmovmskb edx,xmm7\n   c7aaa:\tc1 e2 10             \tshl    edx,0x10\n   c7aad:\t09 d0                \tor     eax,edx\n   c7aaf:\t67 8d 51 ff          \tlea    edx,[ecx-0x1]\n   c7ab3:\t31 d1                \txor    ecx,edx\n   c7ab5:\t21 c8                \tand    eax,ecx\n   c7ab7:\t74 ac                \tje     c7a65 <memcpy@GLIBC_2.2.5+0xd0f5>\n   c7ab9:\t0f bd c0             \tbsr    eax,eax\n   c7abc:\t48 01 f8             \tadd    rax,rdi\n   c7abf:\tc3                   \tret\n   c7ac0:\t48 89 fe             \tmov    rsi,rdi\n   c7ac3:\t0f 28 d4             \tmovaps xmm2,xmm4\n   c7ac6:\t0f 28 df             \tmovaps xmm3,xmm7\n   c7ac9:\t0f 1f 80 00 00 00 00 \tnop    DWORD PTR [rax+0x0]\n   c7ad0:\t0f 28 67 20          \tmovaps xmm4,XMMWORD PTR [rdi+0x20]\n   c7ad4:\t0f 28 6f 30          \tmovaps xmm5,XMMWORD PTR [rdi+0x30]\n   c7ad8:\t0f 28 f5             \tmovaps xmm6,xmm5\n   c7adb:\t66 0f da ec          \tpminub xmm5,xmm4\n   c7adf:\t44 0f 28 cc          \tmovaps xmm9,xmm4\n   c7ae3:\t66 0f 74 e0          \tpcmpeqb xmm4,xmm0\n   c7ae7:\t66 0f 74 f0          \tpcmpeqb xmm6,xmm0\n   c7aeb:\t0f 28 fe             \tmovaps xmm7,xmm6\n   c7aee:\t66 0f eb f4          \tpor    xmm6,xmm4\n   c7af2:\t66 45 0f ef c0       \tpxor   xmm8,xmm8\n   c7af7:\t66 44 0f 74 c5       \tpcmpeqb xmm8,xmm5\n   c7afc:\t66 41 0f d7 c8       \tpmovmskb ecx,xmm8\n   c7b01:\t66 0f d7 c6          \tpmovmskb eax,xmm6\n   c7b05:\t48 83 c7 20          \tadd    rdi,0x20\n   c7b09:\t01 c8                \tadd    eax,ecx\n   c7b0b:\t74 c3                \tje     c7ad0 <memcpy@GLIBC_2.2.5+0xd160>\n   c7b0d:\t85 c9                \ttest   ecx,ecx\n   c7b0f:\t74                   \t.byte 0x74\n",
+  "scope": "Unmodified original root-image member matches earlier initramfs member and physical/hosted code fingerprint. Image hash provenance is the closed hosted run receipt; no current full-image rehash claimed."
+}

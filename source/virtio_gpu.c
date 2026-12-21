@@ -32,18 +32,111 @@ typedef struct GpuState {
     Resource *resources;
     uint32_t *contexts;
     size_t backing_size, estimated_size;
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+    SkrVirtioGpuSubmitStats submits;
+#endif
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+    SkrVirtioGpuBackingStats backing;
+#endif
 } GpuState;
 typedef struct Request {
     const SkrVirtioSplitSegment *segments;
     size_t count, read_size, write_size;
     uint8_t *bytes;
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+    SkrVirtioGpuBackingReject rejection;
+#endif
 } Request;
+
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+#if SKR_VIRTIO_GPU_SG_LIMIT_BYTES <= 0 || SKR_VIRTIO_GPU_SG_LIMIT_BYTES > SIZE_MAX
+#error SKR_VIRTIO_GPU_SG_LIMIT_BYTES must be a positive size_t byte count
+#endif
+_Static_assert(SKR_VIRTIO_GPU_SG_LIMIT_BYTES >= sizeof(BackingEntry),
+               "SG limit must hold at least one backing entry");
+/* Serialized, non-reentrant endpoint. Charge the one pending array before
+ * allocation, then every live array including those pinned on failure.
+ * The owner records return quota automatically on free_backing(). */
+static int sg_fits(const SkrVirtioGpu *d, uint32_t pending) {
+    const GpuState *state = d->state;
+    size_t left = (size_t)(SKR_VIRTIO_GPU_SG_LIMIT_BYTES) / sizeof(BackingEntry);
+    if (pending > left) return 0;
+    left -= pending;
+    for (uint32_t i = 0; i < d->limits.resources; ++i) {
+        const uint32_t count = state->resources[i].entry_count;
+        if (count > left) return 0;
+        left -= count;
+    }
+    return 1;
+}
+#endif
 
 static uint64_t get(const uint8_t *p, unsigned n) {
     uint64_t value = 0;
     for (unsigned i = 0; i < n; ++i) value |= (uint64_t)p[i] << (8u * i);
     return value;
 }
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+_Static_assert(sizeof(size_t) <= sizeof(uint64_t), "GPU diagnostic byte counter width");
+#define BACKING_REJECT(request, reason) ((request)->rejection = SKR_GPU_BACKING_##reason)
+static uint64_t backing_sum(SkrVirtioGpuBackingStats *s, uint64_t a, uint64_t b) {
+    if (b <= UINT64_MAX - a) return a + b;
+    s->overflow = 1;
+    return UINT64_MAX;
+}
+static void backing_max(uint64_t *field, uint64_t n) {
+    if (*field < n) *field = n;
+}
+static void backing_request(GpuState *state, size_t bytes, int shadow) {
+    SkrVirtioGpuBackingStats *s = &state->backing;
+    backing_max(shadow ? &s->max_shadow_request : &s->max_sg_request, bytes);
+    backing_max(&s->peak_requested_bytes, backing_sum(s, s->total_bytes, bytes));
+}
+static void backing_change(GpuState *state, size_t bytes, int shadow, int add) {
+    SkrVirtioGpuBackingStats *s = &state->backing;
+    uint64_t *field = shadow ? &s->shadow_bytes : &s->sg_bytes;
+    if (add) *field = backing_sum(s, *field, bytes);
+    else if (*field >= bytes) *field -= bytes;
+    else { *field = 0; s->overflow = 1; }
+    s->total_bytes = backing_sum(s, s->shadow_bytes, s->sg_bytes);
+    backing_max(&s->peak_shadow_bytes, s->shadow_bytes);
+    backing_max(&s->peak_sg_bytes, s->sg_bytes);
+    backing_max(&s->peak_total_bytes, s->total_bytes);
+}
+/* Count the complete declared length also on quota rejection. Bound this
+ * diagnostic scan to a copied, exact-size list within the entry limit. */
+static void backing_shape(const SkrVirtioGpu *d, const Request *r) {
+    if (r->read_size < 32) return;
+    const uint64_t count = get(r->bytes + 28, 4);
+    if (count > d->limits.backing_entries || r->read_size != 32 + count * 16) return;
+    GpuState *state = d->state;
+    uint64_t total = 0;
+    for (size_t i = 0; i < count; ++i)
+        total = backing_sum(&state->backing, total, get(r->bytes + 40 + i * 16, 4));
+    backing_max(&state->backing.max_attach_bytes, total);
+}
+static void backing_response(SkrVirtioGpuBackingStats *s, SkrVirtioGpuBackingReject reason) {
+    s->attempts = backing_sum(s, s->attempts, 1);
+    if (reason == SKR_GPU_BACKING_NONE) s->completed = backing_sum(s, s->completed, 1);
+    else {
+        s->rejected[reason] = backing_sum(s, s->rejected[reason], 1);
+        s->last_rejection = reason;
+    }
+}
+int skr_virtio_gpu_backing_stats(const SkrVirtioGpu *d, SkrVirtioGpuBackingStats *out) {
+    if (!d || !d->state || !out) return 0;
+    const GpuState *state = d->state;
+    *out = state->backing;
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+    out->sg_limit_bytes = SKR_VIRTIO_GPU_SG_LIMIT_BYTES;
+#endif
+    out->quarantined = !!d->failed;
+    out->backend_error = d->last_backend_error;
+    return 1;
+}
+#else
+#define BACKING_REJECT(request, reason) ((void)0)
+#endif
 static void put(uint8_t *p, unsigned n, uint64_t value) {
     for (unsigned i = 0; i < n; ++i) { p[i] = (uint8_t)value; value >>= 8; }
 }
@@ -200,19 +293,46 @@ static void free_backing(SkrVirtioGpu *d, Resource *res) {
     GpuState *state = d->state;
     state->backing_size -= res->backing_size;
     free(res->entries); free(res->shadow);
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+    backing_change(state, res->entry_count * sizeof(BackingEntry), 0, 0);
+    backing_change(state, res->backing_size, 1, 0);
+#endif
     res->entries = NULL; res->shadow = NULL;
     res->entry_count = 0; res->backing_size = 0;
 }
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+static void add_submit_stat(uint64_t *field, uint64_t n, unsigned *overflow) {
+    if (n > UINT64_MAX - *field) {
+        *field = UINT64_MAX;
+        *overflow = 1;
+    } else *field += n;
+}
+int skr_virtio_gpu_submit_stats(const SkrVirtioGpu *d, SkrVirtioGpuSubmitStats *out) {
+    if (!d || !d->state || !out) return 0;
+    const GpuState *state = d->state;
+    *out = state->submits;
+    return 1;
+}
+#endif
 static void reset(void *context) {
     SkrVirtioGpu *d = context;
     GpuState *state = d->state;
     d->backend.reset(d->backend.context);
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+    add_submit_stat(&state->submits.resets, 1, &state->submits.overflow);
+#endif
     for (uint32_t i = 0; i < d->limits.resources; ++i) {
         free_backing(d, &state->resources[i]);
         state->resources[i] = (Resource){0};
     }
     memset(state->contexts, 0, d->limits.contexts * sizeof(*state->contexts));
     state->estimated_size = 0;
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+    SkrVirtioGpuBackingStats *s = &state->backing;
+    if (s->shadow_bytes || s->sg_bytes || s->total_bytes) s->overflow = 1;
+    s->shadow_bytes = s->sg_bytes = s->total_bytes = 0;
+    s->resets = backing_sum(s, s->resets, 1);
+#endif
     d->events = 0; d->failed = 0; d->last_backend_error = SKR_VIRTIO_GPU_OK;
 }
 
@@ -371,22 +491,42 @@ static uint32_t create_resource(SkrVirtioGpu *d, const Request *r, int is_3d) {
     state->estimated_size += estimated;
     return end(d, d->backend.resource_create(d->backend.context, &c), 0);
 }
-static uint32_t attach(SkrVirtioGpu *d, const Request *r, Resource *res) {
+static uint32_t attach(SkrVirtioGpu *d, Request *r, Resource *res) {
     uint32_t count = (uint32_t)get(r->bytes + 28, 4);
-    if (res->shadow || !count || count > d->limits.backing_entries ||
-        r->read_size != 32u + (uint64_t)count * 16u) return ERR_PARAMETER;
+    if (res->shadow || !count) return ERR_PARAMETER;
+    if (count > d->limits.backing_entries) {
+        BACKING_REJECT(r, ENTRY_LIMIT);
+        return ERR_PARAMETER;
+    }
+    if (r->read_size != 32u + (uint64_t)count * 16u) return ERR_PARAMETER;
+    GpuState *state = d->state;
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+    if (!sg_fits(d, count)) {
+        BACKING_REJECT(r, SG_LIMIT);
+        return ERR_MEMORY;
+    }
+#endif
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+    const size_t sg_bytes = count * sizeof(BackingEntry);
+    backing_request(state, sg_bytes, 0);
+#endif
     BackingEntry *entries = calloc(count, sizeof(*entries));
-    if (!entries) return ERR_MEMORY;
+    if (!entries) { BACKING_REJECT(r, SG_OOM); return ERR_MEMORY; }
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+    backing_change(state, sg_bytes, 0, 1);
+#endif
     size_t size = 0;
     uint32_t error = ERR_PARAMETER;
-    GpuState *state = d->state;
     for (uint32_t i = 0; i < count; ++i) {
         const uint8_t *p = r->bytes + 32u + (size_t)i * 16u;
         entries[i] = (BackingEntry){get(p, 8), (uint32_t)get(p + 8, 4)};
         const uint8_t *bytes = NULL;
         if (!zero(p + 12, 4) || !resolve(d, entries[i], &bytes) ||
-            !safe_pointer(d, r, bytes, entries[i].length) ||
-            entries[i].length > d->limits.backing_bytes - size) goto fail;
+            !safe_pointer(d, r, bytes, entries[i].length)) goto fail;
+        if (entries[i].length > d->limits.backing_bytes - size) {
+            BACKING_REJECT(r, RESOURCE_LIMIT);
+            goto fail;
+        }
         size += entries[i].length;
         for (uint32_t j = 0; j < i; ++j) {
             const uint8_t *other = NULL;
@@ -404,18 +544,40 @@ static uint32_t attach(SkrVirtioGpu *d, const Request *r, Resource *res) {
             }
         }
     }
-    if (size > d->limits.total_backing_bytes - state->backing_size) { error = ERR_MEMORY; goto fail; }
+    if (size > d->limits.total_backing_bytes - state->backing_size) {
+        BACKING_REJECT(r, TOTAL_LIMIT);
+        error = ERR_MEMORY; goto fail;
+    }
     if (!all_backing_valid(d, r)) goto fail;
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+    backing_request(state, size, 1);
+#endif
     uint8_t *shadow = malloc(size);
-    if (!shadow) { error = ERR_MEMORY; goto fail; }
+    if (!shadow) { BACKING_REJECT(r, SHADOW_OOM); error = ERR_MEMORY; goto fail; }
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+    backing_change(state, size, 1, 1);
+#endif
     error = begin(d, r);
-    if (error) { free(shadow); goto fail; }
+    if (error) {
+        free(shadow);
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+        backing_change(state, size, 1, 0);
+#endif
+        goto fail;
+    }
     res->entries = entries; res->entry_count = count; res->shadow = shadow;
     res->backing_size = size; state->backing_size += size;
     copy_backing(d, res, 0);
-    return end(d, d->backend.attach_backing(d->backend.context, res->create.id, shadow, size), 0);
+    SkrVirtioGpuResult result = d->backend.attach_backing(d->backend.context, res->create.id, shadow, size);
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+    r->rejection = result == SKR_VIRTIO_GPU_OK ? SKR_GPU_BACKING_FINISH : SKR_GPU_BACKING_BACKEND;
+#endif
+    return end(d, result, 0);
 fail:
     free(entries);
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+    backing_change(state, sg_bytes, 0, 0);
+#endif
     return error;
 }
 
@@ -428,7 +590,7 @@ static uint32_t control(SkrVirtioGpu *d, Request *r, uint64_t features,
     if ((get(p + 4, 4) & ~((uint64_t)FENCE)) || !zero(p + 20, 4)) return ERR_PARAMETER;
     if (type >= CTX_CREATE && type <= SUBMIT_3D && !(features & SKR_VIRTIO_GPU_F_VIRGL))
         return ERR_UNSPEC;
-    if (d->failed) return ERR_UNSPEC;
+    if (d->failed) { BACKING_REJECT(r, QUARANTINE); return ERR_UNSPEC; }
     if (type == GET_DISPLAY) {
         if (r->read_size != HEADER || r->write_size < 408) return ERR_PARAMETER;
         for (uint32_t i = 0; i < d->num_scanouts; ++i) {
@@ -453,7 +615,9 @@ static uint32_t control(SkrVirtioGpu *d, Request *r, uint64_t features,
         const SkrVirtioGpuCapset *cap = NULL;
         for (uint32_t i = 0; i < d->backend.num_capsets; ++i)
             if (d->capsets[i].id == id) cap = &d->capsets[i];
-        if (!cap || !version || version > cap->max_version ||
+        /* virglrenderer 1.3.0 accepts version 0 for both legacy capsets.
+         * Forward the requested version and require the complete response. */
+        if (!cap || (!version && id != 1 && id != 2) || version > cap->max_version ||
             r->write_size < HEADER + (size_t)cap->max_size) return ERR_PARAMETER;
         SkrVirtioGpuResult result = d->backend.capset(cookie, id, version,
                                                       response + HEADER, cap->max_size);
@@ -496,6 +660,14 @@ static uint32_t control(SkrVirtioGpu *d, Request *r, uint64_t features,
             for (uint32_t i = 0; i < size / 4; ++i) words[i] = (uint32_t)get(p + 32 + 4u * i, 4);
             uint32_t error = begin(d, r);
             if (!error) error = end(d, d->backend.submit(cookie, ctx, words, size / 4), ctx);
+#ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
+            if (error == OK_NODATA) {
+                SkrVirtioGpuSubmitStats *s = &state->submits;
+                add_submit_stat(&s->completed, 1, &s->overflow);
+                add_submit_stat(&s->nonempty, size != 0, &s->overflow);
+                add_submit_stat(&s->payload_bytes, size, &s->overflow);
+            }
+#endif
             free(words); return error;
         }
         if (r->read_size != 32) return ERR_PARAMETER;
@@ -624,10 +796,18 @@ static SkrVirtioSplitDisposition request(void *context, unsigned queue, uint64_t
         }
         return SKR_VIRTIO_SPLIT_COMPLETE;
     }
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+    SkrVirtioGpuBackingStats *backing = &((GpuState *)d->state)->backing;
+    backing_max(&backing->max_control_bytes, r.read_size);
+    r.rejection = SKR_GPU_BACKING_INVALID;
+#endif
     size_t response_capacity = HEADER + d->limits.capset_bytes;
     if (response_capacity < 408) response_capacity = 408;
     uint8_t *response = calloc(1, response_capacity);
     if (!response) {
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+        if (type == ATTACH_BACKING) backing_response(backing, SKR_GPU_BACKING_REQUEST_OOM);
+#endif
         uint8_t error[HEADER] = {0};
         put(error, 4, ERR_MEMORY);
         if (get(header + 4, 4) & FENCE) { put(error + 4, 4, FENCE); memcpy(error + 8, header + 8, 12); }
@@ -640,9 +820,16 @@ static SkrVirtioSplitDisposition request(void *context, unsigned queue, uint64_t
         r.bytes = malloc(r.read_size);
         if (r.bytes) {
             read_request(&r, r.bytes, r.read_size);
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+            if (type == ATTACH_BACKING) backing_shape(d, &r);
+#endif
             result = control(d, &r, features, response, &response_size);
-        } else result = ERR_MEMORY;
-    }
+        } else { BACKING_REJECT(&r, REQUEST_OOM); result = ERR_MEMORY; }
+    } else BACKING_REJECT(&r, COMMAND_LIMIT);
+#ifdef SKR_DIAGNOSTIC_GPU_BACKING
+    if (type == ATTACH_BACKING)
+        backing_response(backing, result == OK_NODATA ? SKR_GPU_BACKING_NONE : r.rejection);
+#endif
     ++d->stats.commands;
     if (result >= ERR_UNSPEC) { ++d->stats.rejected; response_size = HEADER; }
     put(response, 4, result);

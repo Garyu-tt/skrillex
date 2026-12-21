@@ -1,0 +1,106 @@
+{
+  "scope": "Native AMD64 BusyBox user-mode instructions only. No Switch or guest kernel.",
+  "kernel": "6.18.33.2-microsoft-standard-WSL2",
+  "busybox_sha256": "3ea1250fe9c1b8f11a9e5ca133d0c1b7820d0247566787d6c91ec02a8c19c21b",
+  "musl_sha256": "cc3e02006173e4d7c11c5d37deded8749cfe7786f71a70a5c87fa6f509714647",
+  "zeros_mib": {
+    "0": {
+      "bytes": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "samples": [
+        180193,
+        180194,
+        180194
+      ],
+      "median": 180194
+    },
+    "1": {
+      "bytes": 1048576,
+      "sha256": "30e14955ebf1352266dc2ff8067e68104607e750abb9d3b36582b8af909fcb58",
+      "samples": [
+        72419412,
+        72419413,
+        72419414
+      ],
+      "median": 72419413
+    },
+    "2": {
+      "bytes": 2097152,
+      "sha256": "5647f05ec18958947d32874eeb788fa396a05d0bab7c1b71f112ceb7e9b31eee",
+      "samples": [
+        144658631,
+        144658633,
+        144658628
+      ],
+      "median": 144658631
+    }
+  },
+  "instructions_per_mib": [
+    72239219,
+    72239218
+  ],
+  "files": {
+    "Xorg": {
+      "bytes": 2535552,
+      "sha256": "f90b527b655f1cd38311e42360e3131d6b034ddac14129427063a9f1c1c6a705",
+      "samples": [
+        174861564,
+        174861562,
+        174861562
+      ],
+      "median": 174861562
+    },
+    "modesetting_drv.so": {
+      "bytes": 123752,
+      "sha256": "134469c79c4db6fac706906878f9ee6da3404cf3d4e3fc68bf9d25cb0a7ebde7",
+      "samples": [
+        8703545,
+        8703545,
+        8703545
+      ],
+      "median": 8703545
+    },
+    "libglamoregl.so": {
+      "bytes": 221600,
+      "sha256": "404127fbf1c686b60f8218177b873fba8d110b284c7d84fd8fed5e4a1e276f39",
+      "samples": [
+        15445121,
+        15445121,
+        15445123
+      ],
+      "median": 15445121
+    },
+    "xauth": {
+      "bytes": 56280,
+      "sha256": "ffcb5f569bf9fce94cbf37f5d61790d463508c6122511a5f4c6e280d3633086e",
+      "samples": [
+        4056278,
+        4056276,
+        4056276
+      ],
+      "median": 4056276
+    },
+    "xdpyinfo": {
+      "bytes": 39992,
+      "sha256": "0d6934a0a06afe4dce863fc5f5990c4455ba8cfcb7f84359ce1c34777884a3b1",
+      "samples": [
+        2936263,
+        2936265,
+        2936264
+      ],
+      "median": 2936264
+    },
+    "xmessage": {
+      "bytes": 23744,
+      "sha256": "ca83b8076654a9022a76a598bdbb23d30f6a02963b62cddf051aefe5d4a11bc4",
+      "samples": [
+        1816393,
+        1816390,
+        1816393
+      ],
+      "median": 1816393
+    }
+  },
+  "bytes_per_pass": 3000920,
+  "sum_of_median_counts": 207819161
+}

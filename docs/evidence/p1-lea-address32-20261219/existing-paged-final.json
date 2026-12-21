@@ -1,0 +1,12 @@
+{
+  "argv": [
+    "build-lea-address/x64-paged"
+  ],
+  "exit_code": 0,
+  "elapsed_seconds": 0.06386300999974992,
+  "source_sha256": "278cca6e7fb1b5fcb93db05ec47a5e272cf7300442301f97ddc930240b21cd81",
+  "test_sha256": "41249ccd313d2a41307dbc3b2c05cf116c5d9cdd0ec945d3a9babe153ad0e3bf",
+  "stdout_sha256": "7c63c623d5911049822aa9f16c469452b7b64c5de2ef7b04f0980852943e2391",
+  "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+  "binary_sha256": "30cbc3723cdfa0f819564b7ec23a52e6552ab9c837d155c923584480667fc691"
+}

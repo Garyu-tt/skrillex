@@ -1,0 +1,2 @@
+CPL3 native x86-64 CLI/STI/HLT: vector 13, error 0 PASS
+CPL3 CLI/STI/HLT reference: default refusal and fetch priority unchanged PASS

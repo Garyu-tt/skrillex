@@ -1,0 +1,17 @@
+[
+  {
+    "mutant": "missing-source-dependency",
+    "returncode": -6,
+    "failure": "missing-source-dependency: tests/x64_movs_page_regression.c:354: code_and_table_aliases: Assertion `state.registers[1] == 1 && state.registers[6] == SOURCE_VA + 1' failed."
+  },
+  {
+    "mutant": "missing-source-ad",
+    "returncode": -6,
+    "failure": "missing-source-ad: tests/x64_movs_page_regression.c:381: ad_alias_reads: Assertion `fixture.destination[0] == (uint8_t)(STACK_LEAF | PTE_ACCESSED | PTE_DIRTY)' failed."
+  },
+  {
+    "mutant": "missing-overlap",
+    "returncode": -6,
+    "failure": "missing-overlap: tests/x64_movs_page_regression.c:188: overlaps_and_physical_aliases: Assertion `!memcmp(expected, fixture.source, sizeof expected)' failed."
+  }
+]

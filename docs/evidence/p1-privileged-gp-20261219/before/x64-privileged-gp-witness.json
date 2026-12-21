@@ -1,0 +1,8 @@
+{
+  "argv": [
+    "/workspace/scratch/643a1bdca0ea/runtime-privileged-gp/build-privileged-before/x64-privileged-gp",
+    "--witness"
+  ],
+  "exit_code": 1,
+  "expected_exit": 1
+}

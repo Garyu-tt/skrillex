@@ -2496,6 +2496,9 @@ static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
         unsigned length, dest;
         uint64_t prior, value, flags, defined;
     } cases[] = {
+        {{0xd0, 0xc0}, 2, 0, upper | 0xa581, upper | 0xa503, 0x801, defined_rotate},
+        {{0xd0, 0xc8}, 2, 0, upper | 0xa581, upper | 0xa5c0, 0x001, defined_rotate},
+        {{0xc0, 0xc8, 0x06}, 3, 0, upper | 0xa581, upper | 0xa506, 0x000, CMP_CF},
         {{0x66, 0xc1, 0xc0, 0x08}, 4, 0, upper | 0x3030, upper | 0x3030, 0x000, CMP_CF}, /* Linux */
         {{0x66, 0x41, 0xc1, 0xc0, 0x08}, 5, 8, upper | 0x01a5, upper | 0xa501, 0x001, CMP_CF},
         {{0x66, 0xc1, 0xc0, 0x00}, 4, 0, upper | 0x8001, upper | 0x8001, 0x801, 0},
@@ -2569,7 +2572,7 @@ static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
     static const struct { uint8_t bytes[5]; unsigned length; } rejected[] = {
         {{0x66, 0xc1, 0x00, 0x08}, 4},       /* Memory ROL. */
         {{0x66, 0xc1, 0x08, 0x08}, 4},       /* Memory ROR. */
-        {{0xd0, 0xc0}, 2},                   /* Byte implicit count. */
+        {{0xd0, 0x00}, 2},                   /* Memory byte implicit count. */
         {{0x66, 0xd3, 0xc0}, 3},             /* Word CL count. */
         {{0x66, 0xc1, 0xd0, 0x08}, 4},       /* Word RCL. */
         {{0xf0, 0x66, 0xc1, 0xc0, 0x08}, 5} /* LOCK with register destination. */
@@ -2690,8 +2693,12 @@ static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
 
     static const struct { uint8_t bytes[4]; unsigned length; } rejected[] = {
         {{0xf0, 0xc0, 0x2b, 0x06}, 4}, /* LOCK memory SHR. */
-        {{0xc0, 0xc8, 0x06}, 3},       /* ROR. */
-        {{0xd0, 0xc8}, 2},             /* D0 ROR. */
+        {{0xc0, 0x0b, 0x06}, 3},       /* Memory ROR. */
+        {{0xd0, 0x0b}, 2},             /* D0 memory ROR. */
+        {{0xd2, 0x03}, 2},             /* D2 memory ROL. */
+        {{0xd2, 0xd0}, 2},             /* RCL CL. */
+        {{0xf0, 0xd2, 0xc0}, 3},       /* LOCK ROL. */
+        {{0x64, 0xd2, 0xc0}, 3},       /* FS ROL outside flat profile. */
         {{0xd2, 0xd8}, 2},             /* RCR CL. */
         {{0xf0, 0xd0, 0xe8}, 3},       /* LOCK D0. */
         {{0x64, 0xd0, 0xe8}, 3},       /* FS D0. */

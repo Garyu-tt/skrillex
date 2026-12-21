@@ -1,0 +1,2 @@
+imul16 AMD64 PASS forms=8 total=4261504 memory=1106176 reg=3155328 alias=1051776 overflow=4223320 fit=38184
+G09 bytes=66410faf1404 cases=553088 overflow=539544 fit=13544 alignments=16 cross_page=1 guarded_end=1 flag_pairs=4

@@ -145,7 +145,8 @@ static SkrVirtioGpuResult capset(void *cookie, uint32_t id, uint32_t version, ui
     if (adapter->restore_error) return adapter->restore_error;
     uint32_t max_version = 0, max_size = 0;
     virgl_renderer_get_cap_set(id, &max_version, &max_size);
-    if (!max_size || !version || version > max_version || size != max_size)
+    if (!max_size || !max_version || (!version && id != 1 && id != 2) ||
+        version > max_version || size != max_size)
         return SKR_VIRTIO_GPU_INVALID;
     memset(bytes, 0, size);
     virgl_renderer_fill_caps(id, version, bytes);

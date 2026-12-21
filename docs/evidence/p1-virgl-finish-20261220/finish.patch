@@ -1,0 +1,137 @@
+--- a/tools/linux/replay_gpu.c
++++ b/tools/linux/replay_gpu.c
+@@ -1,17 +1,102 @@
+ /* SPDX-License-Identifier: GPL-3.0-or-later */
++#if defined(SKR_DIAGNOSTIC_VIRGL_FINISH) && !defined(_POSIX_C_SOURCE)
++#define _POSIX_C_SOURCE 200809L
++#endif
+ #include "replay_gpu.h"
+ #include "../virgl/egl_device.h"
+ #include <errno.h>
+ #include <inttypes.h>
+ #include <stdlib.h>
+
++#ifdef SKR_DIAGNOSTIC_VIRGL_FINISH
++#if SKR_DIAGNOSTIC_VIRGL_FINISH != 1
++#error SKR_DIAGNOSTIC_VIRGL_FINISH must be 1 when enabled
++#endif
++#include <stddef.h>
++#include <time.h>
++
++typedef struct FinishGroup {
++    uint64_t calls, timed, ns;
++} FinishGroup;
++typedef struct FinishStats {
++    FinishGroup success, timeout, error;
++    uint64_t restore_skipped;
++    unsigned overflow;
++} FinishStats;
++#endif
++
+ typedef struct HostGpu {
++#ifdef SKR_DIAGNOSTIC_VIRGL_FINISH
++    /* The adapter is the original backend cookie. Keep it first in this
++     * private structure so its address converts back to the owner in C. */
++    SkrVirglAdapter adapter;
++    FinishStats finish;
++    SkrVirtioGpuResult (*native_finish)(void *, uint32_t);
++#endif
+     SkrEglDevice egl;
++#ifndef SKR_DIAGNOSTIC_VIRGL_FINISH
+     SkrVirglAdapter adapter;
++#endif
+     struct virgl_renderer_callbacks callbacks;
+     int renderer_initialized;
+ } HostGpu;
+
++#ifdef SKR_DIAGNOSTIC_VIRGL_FINISH
++_Static_assert(offsetof(HostGpu, adapter) == 0, "VirGL finish cookie");
++
++static int finish_stamp(uint64_t *ns) {
++    struct timespec t;
++    int saved = errno;
++    int rc = clock_gettime(CLOCK_MONOTONIC, &t);
++    errno = saved;
++    if (rc || t.tv_sec < 0 || t.tv_nsec < 0 || t.tv_nsec >= 1000000000L) return 0;
++    uint64_t seconds = (uint64_t)t.tv_sec, nanos = (uint64_t)t.tv_nsec;
++    if (seconds > (UINT64_MAX - nanos) / UINT64_C(1000000000)) return 0;
++    *ns = seconds * UINT64_C(1000000000) + nanos;
++    return 1;
++}
++static void finish_add(FinishStats *s, uint64_t *dst, uint64_t amount) {
++    if (amount > UINT64_MAX - *dst) {
++        *dst = UINT64_MAX;
++        s->overflow = 1;
++    } else *dst += amount;
++}
++static SkrVirtioGpuResult measured_finish(void *cookie, uint32_t ctx) {
++    HostGpu *host = cookie;
++    FinishStats *s = &host->finish;
++    /* A latched renderer-restore error can itself be TIMEOUT. The native
++     * function returns immediately in this case without attempting a fence. */
++    if (host->adapter.restore_error) {
++        finish_add(s, &s->restore_skipped, 1);
++        return host->native_finish(cookie, ctx);
++    }
++    uint64_t start = 0, end = 0;
++    int first = finish_stamp(&start);
++    SkrVirtioGpuResult result = host->native_finish(cookie, ctx);
++    int last = finish_stamp(&end);
++    FinishGroup *g = result == SKR_VIRTIO_GPU_OK ? &s->success :
++                     result == SKR_VIRTIO_GPU_TIMEOUT ? &s->timeout : &s->error;
++    finish_add(s, &g->calls, 1);
++    if (first && last && end >= start) {
++        finish_add(s, &g->timed, 1);
++        finish_add(s, &g->ns, end - start);
++    }
++    return result;
++}
++static void log_finish(FILE *log, const FinishStats *s) {
++    int saved = errno;
++    fprintf(log, "gpu-finish-stats version=1"
++            " success=%" PRIu64 " success-timed=%" PRIu64 " success-ns=%" PRIu64
++            " timeouts=%" PRIu64 " timeout-timed=%" PRIu64 " timeout-ns=%" PRIu64
++            " errors=%" PRIu64 " error-timed=%" PRIu64 " error-ns=%" PRIu64
++            " restore-skipped=%" PRIu64 " overflow=%u\n",
++            s->success.calls, s->success.timed, s->success.ns,
++            s->timeout.calls, s->timeout.timed, s->timeout.ns,
++            s->error.calls, s->error.timed, s->error.ns, s->restore_skipped, s->overflow);
++    errno = saved;
++}
++#endif
++
+ /* Upstream's non-threaded renderer is process-global. This is a serialized
+  * ownership check, not a claim that multiple concurrent callers are safe. */
+ static ReplayGpu *owner;
+@@ -42,6 +127,11 @@
+     if (!skr_virgl_adapter_init(&host->adapter, 5000, &backend)) goto failed;
+     if (options.presenter && !skr_virgl_adapter_set_presenter(&host->adapter,
+         &backend, options.presenter, skr_egl_device_resume, &host->egl)) goto failed;
++#ifdef SKR_DIAGNOSTIC_VIRGL_FINISH
++    if (backend.context != &host->adapter || !backend.finish) goto failed;
++    host->native_finish = backend.finish;
++    backend.finish = measured_finish;
++#endif
+     int initialized = options.egl_display ?
+         skr_egl_device_init_on_display(&host->egl, &host->adapter,
+             (EGLDisplay)options.egl_display, options.gles, options.software_test, options.log) :
+@@ -102,6 +192,9 @@
+     if (!gpu->backend) return 1;
+     HostGpu *host = gpu->backend;
+     SkrVirtioGpuStats stats = gpu->device.stats;
++#ifdef SKR_DIAGNOSTIC_VIRGL_FINISH
++    int attached = gpu->pic != NULL;
++#endif
+     /* No further queue callbacks can run. Drop IRQ before clearing its PIC. */
+     if (gpu->pic) {
+         skr_virtio_mmio_connect_irq(&gpu->transport, NULL, NULL);
+@@ -120,6 +213,9 @@
+                 host->egl.fences, stats.commands, stats.rejected,
+                 stats.backend_failures, stats.fence_waits, gpu->polls,
+                 stats.copied_from_guest, stats.copied_to_guest);
++#ifdef SKR_DIAGNOSTIC_VIRGL_FINISH
++    if (attached && host->egl.log) log_finish(host->egl.log, &host->finish);
++#endif
+     free(host); gpu->backend = NULL;
+     if (owner == gpu) owner = NULL;
+     return ok;

@@ -1,0 +1,156 @@
+{
+  "actual_default_objects": {
+    "dense-runner": {
+      "byte_identical": true,
+      "bytes": 98880,
+      "elf_class": 64,
+      "elf_data": "little-endian",
+      "elf_machine": 183,
+      "elf_type": 1,
+      "sha256": "deebb78bbc07be5f44cf857cb320380d0a50872ad17aa067ad6c91d6cbba17e1"
+    },
+    "ordinary-runner": {
+      "byte_identical": true,
+      "bytes": 84800,
+      "elf_class": 64,
+      "elf_data": "little-endian",
+      "elf_machine": 183,
+      "elf_type": 1,
+      "sha256": "3b35f6938981f69b3678a73cc339457bdcebd8082de17040dd69d3392e3e2305"
+    },
+    "replay-output": {
+      "byte_identical": true,
+      "bytes": 35080,
+      "elf_class": 64,
+      "elf_data": "little-endian",
+      "elf_machine": 183,
+      "elf_type": 1,
+      "sha256": "d796da02f832c3c9243605a6c9e483982f554466893363a874341e8f831cd244"
+    },
+    "replay-system": {
+      "byte_identical": true,
+      "bytes": 13120,
+      "elf_class": 64,
+      "elf_data": "little-endian",
+      "elf_machine": 183,
+      "elf_type": 1,
+      "sha256": "d77d4635f114a3f84d9694ed83aac13ea2caa9b9fa2d9afe0d38057f04a5c6b7"
+    }
+  },
+  "baseline_tree": "c96942e46fef49eeeed87a64275fe843457df393",
+  "boundaries": {
+    "current_s35_runtime_modified": false,
+    "four_final_executable_hashes": "Recorded in export manifest; executable bytes were not included and were not independently rehashed here.",
+    "full_runtime_build_or_ubuntu_boot_qualification": false,
+    "numeric_library_and_tool_hashes": "Recorded remote seals only; their binary bytes were not supplied to this audit.",
+    "performance_or_kde_claim": false,
+    "physical_execution": false
+  },
+  "candidate_commit": "722b66b0ba7c14528c519c1f19290fd97ad850e4",
+  "cli": {
+    "counter_fields": 28,
+    "default_statistics_silent": true,
+    "final": {
+      "calls": 5,
+      "emit_attempts": 11,
+      "emit_failures": 0,
+      "emit_success": 11,
+      "emitter_calls": 11,
+      "hit_full": 0,
+      "hit_prefix": 6143,
+      "lookups": 6154,
+      "misses": 11,
+      "overflow": 0,
+      "overflow_executions": 0,
+      "overflow_retries": 0,
+      "retired": 15380
+    },
+    "guest_stdout": {
+      "bytes": 3075,
+      "sha256": "0d61a952c2b21a434e02d79c5065f323cc6abce4d7b51bae0db380e1b2b2b174"
+    },
+    "matched_runtime_diagnostic_rows": 4,
+    "unique_exact_schema_uint64_monotonic_partitions_checked": true,
+    "version": 2
+  },
+  "commands": {
+    "canonical_pair_flags_and_shared_cli_abi_define_checked": true,
+    "compiler_version_first_line": "aarch64-linux-gnu-gcc-15 (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+    "exact_order_argv_cwd_and_expected_exit_codes_checked": 20,
+    "expected_nonzero": {
+      "cli-plain": 3,
+      "cli-stats": 3
+    },
+    "qemu_cpu": "cortex-a57",
+    "qemu_version_first_line": "qemu-aarch64 version 10.2.1 (Debian 1:10.2.1+ds-1ubuntu4.3)",
+    "raw_stdout_stderr_hashes_checked": 40
+  },
+  "driver_sha256": "11f332694fcab33a3564a0530a93b623772f6f8da7fc6f7200f26ee2e8504eb4",
+  "generated_aarch64_execution_evidence": {
+    "exact_fit_4096_reuse_sequence": [
+      0,
+      1,
+      1
+    ],
+    "native_reference_case_rows": 34,
+    "numeric_three_units_aggregation_saturation_sticky_overflow_marker": true,
+    "off_on_stdout_and_stderr_byte_identical": true,
+    "overflow_4112_reuse_sequence": [
+      0,
+      0,
+      0
+    ],
+    "overflow_retry_and_invocation_refusal_zero_retirement_then_regeneration": true,
+    "preflight_74072_refusal_preserved_arena": true,
+    "stderr": {
+      "bytes": 29,
+      "sha256": "b7a069ddd864752ca0c122df68ecadf1c6b94b8a77e4d67888b588b698b9dca6"
+    },
+    "stdout": {
+      "bytes": 3268,
+      "sha256": "7688f99f0975d627047e6f28f4a3040cb46550e515839c495ee0e76dc9098516"
+    }
+  },
+  "inputs": {
+    "arm-records-01.tar.gz": {
+      "bytes": 57200,
+      "sha256": "daa7f0777d57885403f80fb6f1e4e1438d7c3ec6dd7e9c1938e6e21dab4f8503"
+    },
+    "arm-records-01/arm-01/result.json": {
+      "bytes": 60077,
+      "sha256": "e9569c920291b1dab56668be7ee784d6b52a0513a65030c2ef18afe395ab5d6b"
+    },
+    "arm-records-01/export-manifest.json": {
+      "bytes": 24995,
+      "sha256": "c4a46710b918ae7d135a83441064631a5c39eb1ac3ad8153c4ddedd2493f84a5"
+    },
+    "default-objects-01.tar.gz": {
+      "bytes": 201146,
+      "sha256": "4097de0b5c6d9bcebf5c2b885d0732e912e0c47c9c44bcdf31a96079ae3b65e6"
+    },
+    "default-objects-01/object-manifest.json": {
+      "bytes": 1923,
+      "sha256": "9722a0750d22bf428ed0222b20328f252332b1171bb3e79ef1d0b22940ccd159"
+    }
+  },
+  "method": "Local read-only audit of completed records and actual default objects; no rebuild, test execution, remote call, or repository mutation.",
+  "patch_sha256": "7edce13250c9a69061b314a38770f005fdd73f20b1fddc5490f0280717e4e4cd",
+  "provenance": {
+    "archive_members_checked": 168,
+    "before_after_baseline_candidate_tool_seals_equal": true,
+    "owner_absence": "Recorded by root export; not independently observed through /proc by this offline audit.",
+    "record_manifest_hashes_checked": 158,
+    "recorded_completion_utc": "2026-12-19T14:42:17.944918+00:00",
+    "recorded_owner_pid": 59646,
+    "recorded_owner_startticks": 8467335,
+    "recorded_wsl_boot": "099d7ab4-fe97-48db-b7f3-46d2128d2af7",
+    "source_hashes_matched_both_source_tree_and_reviewed_commit": 264,
+    "wrapper_stage_records_and_streams_checked": 21
+  },
+  "published_baseline_commit": "df4adc4b074d9fbe96ec29cff298e11bec175c58",
+  "reviewer": "/root/recover_native09_build",
+  "schema": "independent-dense-cache-arm-evidence-review-v1",
+  "source_only_tree": "bd8afd84e1f35be86e66fc74745d6c4ee9393efa",
+  "verdict": "PASS",
+  "wrapper_sha256": "18824f2e03bea426d842fb29108f0e30242a1fe62e1ea296b5bf496fe2c77310"
+}

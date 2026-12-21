@@ -24,6 +24,12 @@
 #include "replay_host_output.h"
 #endif
 #include "replay_profile16.h"
+#if defined(SKR_REPLAY_INSTALLED1280) || defined(SKR_REPLAY_INSTALLED1216)
+#if !defined(SKR_X64_SYSTEM_CANONICAL_PAIR) || defined(SKR_LD16_HOST_MEASURE)
+#error "installed replay requires hosted canonical windows and excludes installer measurement"
+#endif
+#include "replay_installed.h"
+#endif
 #include "replay_rng_seed.h"
 #ifdef SKR_REPLAY_KERNEL_ZSTD
 #include "replay_kernel_zstd.h"
@@ -100,6 +106,9 @@ typedef struct ReplayHostStatistics {
     struct timespec start;
     const char *mode;
     int clock_valid;
+#if defined(SKR_REPLAY_GPU_VIRGL) && (defined(SKR_DIAGNOSTIC_GPU_SUBMITS) || defined(SKR_DIAGNOSTIC_GPU_BACKING))
+    const SkrVirtioGpu *gpu;
+#endif
 } ReplayHostStatistics;
 
 static void start_statistics(ReplayHostStatistics *host) {
@@ -126,6 +135,59 @@ static void show_statistics(void *context, const ReplayStatistics *stats) {
         stats->calls, stats->rip, stats->results, stats->native_blocks,
         stats->cache_hits, stats->overflow, (unsigned)stats->status,
         stats->accounting_fault);
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+    /* No new clock read or guest data. Emitted only with --runtime-stats. */
+    fprintf(stderr, "fixed-cache-stats version=2 final=%u retired=%" PRIu64
+                    " calls=%" PRIu64, stats->final, stats->retired, stats->calls);
+#define SHOW_FIXED_STAT(name) fprintf(stderr, " " #name "=%" PRIu64, stats->fixed_cache.name);
+    SKR_X64_FIXED_STATS_FIELDS(SHOW_FIXED_STAT)
+#undef SHOW_FIXED_STAT
+    fprintf(stderr, " overflow=%u\n", stats->fixed_cache.overflow);
+#endif
+#if defined(SKR_DIAGNOSTIC_GPU_SUBMITS) && defined(SKR_REPLAY_GPU_VIRGL)
+    SkrVirtioGpuSubmitStats submits;
+    if (skr_virtio_gpu_submit_stats(host->gpu, &submits))
+        fprintf(stderr, "gpu-submit-stats version=1 final=%u retired=%" PRIu64 " calls=%" PRIu64
+                " completed=%" PRIu64 " nonempty=%" PRIu64 " payload-bytes=%" PRIu64
+                " resets=%" PRIu64 " overflow=%u\n",
+                stats->final, stats->retired, stats->calls, submits.completed,
+                submits.nonempty, submits.payload_bytes, submits.resets, submits.overflow);
+#endif
+#if defined(SKR_DIAGNOSTIC_GPU_BACKING) && defined(SKR_REPLAY_GPU_VIRGL)
+    SkrVirtioGpuBackingStats b;
+    if (skr_virtio_gpu_backing_stats(host->gpu, &b)) {
+        static const char *const reason[] = {
+            "none", "invalid", "command-limit", "request-oom", "entry-limit", "resource-limit",
+            "total-limit", "sg-oom", "shadow-oom", "backend", "finish", "quarantine",
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+            "sg-limit",
+#endif
+        };
+        _Static_assert(sizeof(reason) / sizeof(*reason) == SKR_GPU_BACKING_REJECT_COUNT,
+                       "GPU backing rejection names");
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+        fprintf(stderr, "gpu-backing-stats version=2 final=%u retired=%" PRIu64 " calls=%" PRIu64
+#else
+        fprintf(stderr, "gpu-backing-stats version=1 final=%u retired=%" PRIu64 " calls=%" PRIu64
+#endif
+                " shadow-bytes=%" PRIu64 " sg-bytes=%" PRIu64 " total-bytes=%" PRIu64
+                " peak-shadow-bytes=%" PRIu64 " peak-sg-bytes=%" PRIu64 " peak-total-bytes=%" PRIu64
+                " peak-requested-bytes=%" PRIu64 " max-control-bytes=%" PRIu64
+                " max-attach-bytes=%" PRIu64 " max-shadow-request=%" PRIu64 " max-sg-request=%" PRIu64
+                " attempts=%" PRIu64 " completed=%" PRIu64 " resets=%" PRIu64,
+                stats->final, stats->retired, stats->calls, b.shadow_bytes, b.sg_bytes, b.total_bytes,
+                b.peak_shadow_bytes, b.peak_sg_bytes, b.peak_total_bytes, b.peak_requested_bytes,
+                b.max_control_bytes, b.max_attach_bytes, b.max_shadow_request, b.max_sg_request,
+                b.attempts, b.completed, b.resets);
+        for (unsigned i = 1; i < SKR_GPU_BACKING_REJECT_COUNT; ++i)
+            fprintf(stderr, " reject-%s=%" PRIu64, reason[i], b.rejected[i]);
+#ifdef SKR_VIRTIO_GPU_SG_LIMIT_BYTES
+        fprintf(stderr, " sg-limit-bytes=%" PRIu64, b.sg_limit_bytes);
+#endif
+        fprintf(stderr, " last-rejection=%s quarantined=%u backend-error=%u overflow=%u\n",
+                reason[b.last_rejection], b.quarantined, (unsigned)b.backend_error, b.overflow);
+    }
+#endif
 }
 
 /* Guest time uses a separate, explicitly selected provider. Runtime statistics
@@ -245,10 +307,10 @@ int main(int argc, char **argv) {
 #else
     uint64_t retired_limit = SKR_LINUX_REPLAY_MAX_RETIRED;
 #endif
-    uint64_t mib, budget, max_calls = SKR_LINUX_REPLAY_MAX_CALLS;
+    uint64_t mib, budget, max_calls = 0, call_limit = SKR_LINUX_REPLAY_MAX_CALLS;
     uint64_t progress_interval = 0;
-    int seen_max_calls = 0, seen_progress = 0, invalid_option = 0;
-    int extended_boot_budget = 0;
+    int seen_progress = 0, invalid_option = 0;
+    const char *boot_budget = NULL;
     ReplayDisk disk = {0}, media = {0};
 #ifdef SKR_REPLAY_NET_USER
     ReplayNet network = {0};
@@ -268,6 +330,10 @@ int main(int argc, char **argv) {
     uint64_t cow_limit = 0;
     int disk_zstd = 0;
     ReplayProfile16 profile = {0};
+#ifdef REPLAY_INSTALLED_MIB
+    ReplayInstalled installed = {0};
+    int installed_mode = 0;
+#endif
 #ifdef SKR_REPLAY_KERNEL_ZSTD
     ReplayKernelZstd native_image = {0};
 #endif
@@ -301,11 +367,23 @@ int main(int argc, char **argv) {
     for (int i = 6; !invalid_option && i < argc; ++i) {
         uint64_t value;
         if (!strcmp(argv[i], "--extended-boot-budget")) {
-            if (extended_boot_budget) invalid_option = 1;
-            extended_boot_budget = 1;
+            if (boot_budget) invalid_option = 1;
+            boot_budget = "extended-boot-budget";
+            retired_limit = SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED;
+            call_limit = SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS;
+        } else if (!strcmp(argv[i], "--graphics-boot-budget")) {
+            if (boot_budget) invalid_option = 1;
+            boot_budget = "graphics-boot-budget";
+            retired_limit = SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED;
+            call_limit = SKR_LINUX_REPLAY_GRAPHICS_MAX_CALLS;
         } else if (!strcmp(argv[i], "--profile16")) {
             if (profile16) invalid_option = 1;
             profile16 = 1;
+#ifdef REPLAY_INSTALLED_MIB
+        } else if (!strcmp(argv[i], "--" REPLAY_INSTALLED_NAME)) {
+            if (installed_mode) invalid_option = 1;
+            installed_mode = 1;
+#endif
         } else if (!strcmp(argv[i], "--native-kernel-zstd")) {
 #ifdef SKR_REPLAY_KERNEL_ZSTD
             if (native_kernel) invalid_option = 1;
@@ -416,13 +494,9 @@ int main(int argc, char **argv) {
             disk_path = argv[i] + 10;
             writable = argv[i][8] == 'w';
         } else if (!strncmp(argv[i], "--max-calls=", 12)) {
-            if (seen_max_calls || !number(argv[i] + 12, &value) || !value ||
-                value > SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS)
+            if (max_calls || !number(argv[i] + 12, &value) || !value)
                 invalid_option = 1;
-            else {
-                max_calls = value;
-                seen_max_calls = 1;
-            }
+            else max_calls = value;
         } else if (!strncmp(argv[i], "--progress=", 11)) {
             if (seen_progress || !number(argv[i] + 11, &value) || !value ||
                 value > budget)
@@ -435,13 +509,10 @@ int main(int argc, char **argv) {
             invalid_option = 1;
         }
     }
-    if (extended_boot_budget) {
-        retired_limit = SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED;
-        if (!seen_max_calls) max_calls = SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS;
-    }
-    if (!invalid_option && (budget > retired_limit || max_calls >
-            (extended_boot_budget ? SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS :
-                                    SKR_LINUX_REPLAY_MAX_CALLS))) invalid_option = 1;
+    /* A positive --max-calls may precede the option selecting its ceiling. */
+    if (!max_calls) max_calls = call_limit;
+    if (!invalid_option && (budget > retired_limit || max_calls > call_limit))
+        invalid_option = 1;
     if (!gpu_api && (gpu_software_test || seen_gpu_device || output_options)) invalid_option = 1;
     if (output_options && gpu_device) invalid_option = 1;
     if ((!disk_zstd && (cow_path || cow_limit)) || (!!cow_path != !!cow_limit)) invalid_option = 1;
@@ -449,19 +520,29 @@ int main(int argc, char **argv) {
 #ifndef SKR_REPLAY_GPU_VIRGL
     (void)gpu_device;
 #endif
+#ifdef REPLAY_INSTALLED_MIB
+    if (!invalid_option && installed_mode) {
+        if (profile16 || mib != REPLAY_INSTALLED_MIB || strcmp(argv[3], REPLAY_INSTALLED_ARG) ||
+            !strcmp(argv[2], "-") || (writable && !disk_zstd)) invalid_option = 1;
+    } else
+#endif
     if (!invalid_option && (profile16 ? ((mib != 1536 && mib != 3072) || !strcmp(argv[2], "-"))
                                       : mib > 1024)) invalid_option = 1;
 #ifdef SKR_LD16_HOST_MEASURE
     if (!invalid_option && (!profile16 || strcmp(argv[5], "reference") ||
         serial_input || custom || disk_path || media_path || net_user || rtc_host || gpu_api ||
-        extended_boot_budget || input_count || native_kernel || rng_seed_host || code_fingerprint || clock_host))
+        boot_budget || input_count || native_kernel || rng_seed_host || code_fingerprint || clock_host))
         invalid_option = 1;
 #endif
     if (invalid_option) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
                         "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--clock-host-monotonic] "
-                        "[--extended-boot-budget] [--rng-seed-host] [--runtime-stats] [--code-fingerprint]"
+#ifdef REPLAY_INSTALLED_MIB
+                        "[--" REPLAY_INSTALLED_NAME "] "
+#endif
+                        "[--extended-boot-budget|--graphics-boot-budget] "
+                        "[--rng-seed-host] [--runtime-stats] [--code-fingerprint]"
 #ifdef SKR_REPLAY_NET_USER
                         " [--net-user]"
 #endif
@@ -482,10 +563,17 @@ int main(int argc, char **argv) {
         return 2;
     }
     const size_t ram_size = (size_t)mib * MIB;
-    if (extended_boot_budget)
-        fprintf(stderr, "extended-boot-budget retired-limit=%" PRIu64
+    /* The hosted ReplayConfig selector controls the low boot addresses,
+     * canonical pair and divided device clock. It grants no installer ABI. */
+#ifdef REPLAY_INSTALLED_MIB
+    const int paired_boot = profile16 || installed_mode;
+#else
+    const int paired_boot = profile16;
+#endif
+    if (boot_budget)
+        fprintf(stderr, "%s retired-limit=%" PRIu64
                         " call-limit=%" PRIu64 " requested=%" PRIu64 " max-calls=%" PRIu64 "\n",
-                retired_limit, SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS, budget, max_calls);
+                boot_budget, retired_limit, call_limit, budget, max_calls);
 #ifdef SKR_LD16_HOST_MEASURE
     fprintf(stderr, "host-measurement-only budget=%" PRIu64 " max-calls=%" PRIu64 "\n",
             budget, max_calls);
@@ -493,7 +581,7 @@ int main(int argc, char **argv) {
     size_t kernel_size = 0, initrd_size = 0;
     uint8_t *kernel = read_input(argv[1], &kernel_size, 128u * MIB);
     uint8_t *initrd = strcmp(argv[2], "-") ?
-        read_input(argv[2], &initrd_size, profile16 ? 512u * MIB : ram_size) : NULL;
+        read_input(argv[2], &initrd_size, paired_boot ? 512u * MIB : ram_size) : NULL;
     uint8_t *ram = NULL;
     int rc = 2;
     SkrLinuxBzImage info;
@@ -535,7 +623,7 @@ int main(int argc, char **argv) {
     }
 #ifdef SKR_REPLAY_KERNEL_ZSTD
     if (native_kernel &&
-        ((profile16 && info.preferred_address != SKR_LINUX_DIRECT16_KERNEL_BASE) ||
+        ((paired_boot && info.preferred_address != SKR_LINUX_DIRECT16_KERNEL_BASE) ||
          !replay_kernel_zstd_prepare(&native_image, kernel, kernel_size, cmdline))) {
         fprintf(stderr, "Cannot prepare native decompressed original kernel\n");
         goto done;
@@ -553,6 +641,20 @@ int main(int argc, char **argv) {
         initrd_at = profile.layout.initrd_address;
         fprintf(stderr, "profile=16 ram-mib=%" PRIu64 " kernel=%zu initrd=%zu\n",
                 mib, kernel_size, initrd_size);
+#ifdef REPLAY_INSTALLED_MIB
+    } else if (installed_mode) {
+        if (!replay_installed_prepare(&installed, &machine, (unsigned)mib,
+                kernel, kernel_size, initrd, initrd_size, cmdline)) {
+            fprintf(stderr, "Cannot prepare " REPLAY_INSTALLED_NAME " guest memory\n");
+            goto done;
+        }
+        load = SKR_LINUX_DIRECT16_KERNEL_BASE;
+        initrd_at = installed.initrd_at;
+        fprintf(stderr, "hosted-layout=" REPLAY_INSTALLED_NAME " installer-capable=0 ram-mib=" REPLAY_INSTALLED_ARG
+                        " mapped=%zu e820-ram=%" PRIu64 " kernel=%zu initrd=%zu initrd-at=%08" PRIx32 "\n",
+                installed.mapped_bytes, installed.e820_ram_bytes, kernel_size, initrd_size,
+                installed.initrd_at);
+#endif
     } else {
         const uint64_t align = info.kernel_alignment;
         load = info.preferred_address;
@@ -721,6 +823,9 @@ int main(int argc, char **argv) {
 #endif
 #endif
     ReplayHostStatistics statistics = {.mode = argv[5]};
+#if defined(SKR_REPLAY_GPU_VIRGL) && (defined(SKR_DIAGNOSTIC_GPU_SUBMITS) || defined(SKR_DIAGNOSTIC_GPU_BACKING))
+    if (services.gpu) statistics.gpu = &services.gpu->device;
+#endif
     const SkrLinuxReplayHostTimeSource time_source = {
         .now_ns = host_monotonic_now, .wait_ns = host_monotonic_wait
     };
@@ -733,7 +838,7 @@ int main(int argc, char **argv) {
 #endif
         .budget = budget, .max_calls = max_calls, .interval = progress_interval,
         .mode = !strcmp(argv[5], "native") ? SKR_X64_RUN_NATIVE : SKR_X64_RUN_REFERENCE,
-        .profile16 = profile16, .receive = receive_input, .context = &serial_input,
+        .profile16 = paired_boot, .receive = receive_input, .context = &serial_input,
         .progress = show_progress,
         .statistics = runtime_stats ? show_statistics : NULL,
         .statistics_context = &statistics,
@@ -778,7 +883,7 @@ int main(int argc, char **argv) {
     if (runtime_stats) start_statistics(&statistics);
     if (clock_host)
         fprintf(stderr, "clock-host-monotonic tsc-hz=%u device-hz=%u idle-wait-max-ns=%u\n",
-                SKR_X64_RTC_HZ * (profile16 ? SKR_LD16_CYCLES_PER_TICK : 1u),
+                SKR_X64_RTC_HZ * (paired_boot ? SKR_LD16_CYCLES_PER_TICK : 1u),
                 SKR_X64_RTC_HZ, SKR_REPLAY_HOST_IDLE_MAX_NS);
     ReplayExecution execution;
     if (!replay_execute(&machine, &serial, &config, &execution)) {
@@ -803,7 +908,7 @@ int main(int argc, char **argv) {
     if (!rng_seed_host) fprintf(stderr, " rcx=%016" PRIx64, state.registers[1]);
     fputc('\n', stderr);
     if (!accounting_fault && code_fingerprint) {
-        const SkrX64MmuConfig initial_paging = replay_paging(profile16);
+        const SkrX64MmuConfig initial_paging = replay_paging(paired_boot);
         replay_report_code_fingerprint(stderr, status, &machine, &initial_paging, &state);
     }
     /* Explicit final-fault context remains useful with host entropy enabled.
@@ -854,7 +959,7 @@ int main(int argc, char **argv) {
             }
         }
 #endif
-        SkrX64MmuConfig active = replay_paging(profile16);
+        SkrX64MmuConfig active = replay_paging(paired_boot);
         if (state.cr3_loaded) active.cr3 = state.cr3;
         if (state.cr4_loaded) active.cr4 = state.cr4;
         if (state.mmu_controls_loaded) {
@@ -948,6 +1053,12 @@ done:
         rc = 2;
     }
     replay_profile16_close(&profile);
+#ifdef REPLAY_INSTALLED_MIB
+    if (installed.allocation && !replay_installed_close(&installed)) {
+        fprintf(stderr, REPLAY_INSTALLED_NAME " memory release failed\n");
+        rc = 2;
+    }
+#endif
 #ifdef SKR_REPLAY_KERNEL_ZSTD
     replay_kernel_zstd_close(&native_image);
 #endif

@@ -1,0 +1,20 @@
+SKRILLEX_EXPERIMENTAL_AMD64_V1: unqualified CPUID probe; uncovered instructions may stop execution; not a release profile
+clock-host-monotonic tsc-hz=1193182 device-hz=1193182 idle-wait-max-ns=10000000
+progress retired=3 calls=1 rip=000000000100020c
+runtime-stats final=0 mode=native elapsed-ns=14130821 clock-valid=1 retired=3 calls=1 rip=000000000100020c results=1 native-blocks=1 cache-hits=0 counter-overflow=0 status=6 accounting-fault=0
+fixed-cache-stats version=2 final=0 retired=3 calls=1 lookups=1 hit_prefix=0 hit_full=0 misses=1 miss_empty=1 miss_pc=0 miss_span=0 miss_budget=0 miss_system=0 miss_bytes=0 prefix_skip_key=6 prefix_skip_tail=0 prefix_probes=0 prefix_matches=0 prefix_short=0 prefix_changed=0 full_fetches=3 full_fetch_short=0 fetch_ad_commits=1 fetch_ad_retries=0 lift_attempts=1 lift_failures=0 emit_attempts=1 emit_success=1 emit_failures=0 emitter_calls=1 overflow_retries=0 overflow_executions=0 overflow=0
+progress retired=8195 calls=4 rip=0000000001000222
+runtime-stats final=0 mode=native elapsed-ns=53131225 clock-valid=1 retired=8195 calls=4 rip=0000000001000222 results=4 native-blocks=3278 cache-hits=3273 counter-overflow=0 status=6 accounting-fault=0
+fixed-cache-stats version=2 final=0 retired=8195 calls=4 lookups=3278 hit_prefix=3273 hit_full=0 misses=5 miss_empty=5 miss_pc=0 miss_span=0 miss_budget=0 miss_system=0 miss_bytes=0 prefix_skip_key=3296 prefix_skip_tail=0 prefix_probes=3273 prefix_matches=3273 prefix_short=0 prefix_changed=0 full_fetches=1648 full_fetch_short=0 fetch_ad_commits=1 fetch_ad_retries=0 lift_attempts=5 lift_failures=0 emit_attempts=5 emit_success=5 emit_failures=0 emitter_calls=5 overflow_retries=0 overflow_executions=0 overflow=0
+progress retired=15380 calls=5 rip=000000000100023e
+runtime-stats final=0 mode=native elapsed-ns=86749805 clock-valid=1 retired=15380 calls=5 rip=000000000100023e results=5 native-blocks=6154 cache-hits=6143 counter-overflow=0 status=12 accounting-fault=0
+fixed-cache-stats version=2 final=0 retired=15380 calls=5 lookups=6154 hit_prefix=6143 hit_full=0 misses=11 miss_empty=11 miss_pc=0 miss_span=0 miss_budget=0 miss_system=0 miss_bytes=0 prefix_skip_key=6184 prefix_skip_tail=0 prefix_probes=6143 prefix_matches=6143 prefix_short=0 prefix_changed=0 full_fetches=3092 full_fetch_short=0 fetch_ad_commits=1 fetch_ad_retries=0 lift_attempts=11 lift_failures=0 emit_attempts=11 emit_success=11 emit_failures=0 emitter_calls=11 overflow_retries=0 overflow_executions=0 overflow=0
+runtime-stats final=1 mode=native elapsed-ns=87452250 clock-valid=1 retired=15380 calls=5 rip=000000000100023e results=5 native-blocks=6154 cache-hits=6143 counter-overflow=0 status=12 accounting-fault=0
+fixed-cache-stats version=2 final=1 retired=15380 calls=5 lookups=6154 hit_prefix=6143 hit_full=0 misses=11 miss_empty=11 miss_pc=0 miss_span=0 miss_budget=0 miss_system=0 miss_bytes=0 prefix_skip_key=6184 prefix_skip_tail=0 prefix_probes=6143 prefix_matches=6143 prefix_short=0 prefix_changed=0 full_fetches=3092 full_fetch_short=0 fetch_ad_commits=1 fetch_ad_retries=0 lift_attempts=11 lift_failures=0 emit_attempts=11 emit_success=11 emit_failures=0 emitter_calls=11 overflow_retries=0 overflow_executions=0 overflow=0
+clock-host-monotonic error=none waits=0 requested-wait-ns=0
+stop=guest halted until an eligible interrupt rip=000000000100023e retired=15380 opcode=0 memory=0000000001fff000 port=03f8 calls=5 rcx=0000000000000000
+guest-gpr rax=0000000001fff049 rcx=0000000000000000 rdx=00000000000003f8 rbx=0000000000000000
+guest-gpr rsp=000000000008f000 rbp=0000000000000000 rsi=0000000000090000 rdi=0000000000200c01
+guest-gpr r8=0000000000000000 r9=0000000000000000 r10=0000000000000000 r11=0000000000000000
+guest-gpr r12=0000000000000000 r13=0000000000000000 r14=0000000000000000 r15=0000000000000000
+native replay total syncs=11

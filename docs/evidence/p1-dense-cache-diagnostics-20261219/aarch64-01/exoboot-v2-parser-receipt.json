@@ -1,0 +1,115 @@
+{
+  "schema": "exoboot-fixed-cache-v2-parser-acceptance-v1",
+  "pass": true,
+  "scope": "read-only stricter parsing of existing AArch64 source-gate evidence; not an integrated runtime build",
+  "source_candidate": "722b66b0ba7c14528c519c1f19290fd97ad850e4",
+  "source_only_tree": "bd8afd84e1f35be86e66fc74745d6c4ee9393efa",
+  "arm_result_sha256": "e9569c920291b1dab56668be7ee784d6b52a0513a65030c2ef18afe395ab5d6b",
+  "source_archive_receipt": {
+    "path": "C:\\Users\\mIrbI\\Documents\\Exoboot-Skrillex-Continuation\\cab492c50379\\p0\\p1-native09-dense-observer-2645-01\\arm-records-01.tar.gz",
+    "bytes": 57200,
+    "sha256": "daa7f0777d57885403f80fb6f1e4e1438d7c3ec6dd7e9c1938e6e21dab4f8503",
+    "members": 159,
+    "owner_absent_same_boot": true
+  },
+  "helper_path": "/workspace/scratch/2645b378ad15/exoboot-dense-diagnostics/tools/p1/fixed_cache_diagnostics.py",
+  "helper_sha256": "7056d8bde9f990eaf17eec03d50ab73470bbe85adb57a78718f5dc31d1876eea",
+  "validator_function_sha256": {
+    "aggregate_output": "276e34c6060ed32c375ea9c8c708ee1de2d4a6363e02c21ca1d4ae671602b656",
+    "control_outputs": "52a99d91f982348767807ccfa1b1b6a5f192348924d005fb5a59122760f33172",
+    "tokens": "9544826e9bbb5f7e4ad20ba4d85a424e8ecb5168853ed4f90c5a8fff1f544853",
+    "decimal": "5573100e1b4cb5b7742973359a698f2e422ed4806840e1ab02d50f54aaa93686"
+  },
+  "raw_records": {
+    "numeric": {
+      "exit_code": 0,
+      "expected": 0,
+      "stdout_sha256": "86ef5c79705ceb669103004c5c657766d86125ece343d5261a81243b76db6008",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "dense-off": {
+      "exit_code": 0,
+      "expected": 0,
+      "stdout_sha256": "7688f99f0975d627047e6f28f4a3040cb46550e515839c495ee0e76dc9098516",
+      "stderr_sha256": "b7a069ddd864752ca0c122df68ecadf1c6b94b8a77e4d67888b588b698b9dca6"
+    },
+    "dense-on": {
+      "exit_code": 0,
+      "expected": 0,
+      "stdout_sha256": "7688f99f0975d627047e6f28f4a3040cb46550e515839c495ee0e76dc9098516",
+      "stderr_sha256": "b7a069ddd864752ca0c122df68ecadf1c6b94b8a77e4d67888b588b698b9dca6"
+    },
+    "cli-plain": {
+      "exit_code": 3,
+      "expected": 3,
+      "stdout_sha256": "0d61a952c2b21a434e02d79c5065f323cc6abce4d7b51bae0db380e1b2b2b174",
+      "stderr_sha256": "508f295554568ce1e26ed1ab81293faae1e351118ef42c90f1efc456df164d42"
+    },
+    "cli-stats": {
+      "exit_code": 3,
+      "expected": 3,
+      "stdout_sha256": "0d61a952c2b21a434e02d79c5065f323cc6abce4d7b51bae0db380e1b2b2b174",
+      "stderr_sha256": "fae72eaa7e79705cd2fc3bad6fe790adb59a4e89d527e10843563fc8ac078580"
+    }
+  },
+  "control_outputs": {
+    "numeric_new_units": 3,
+    "numeric_marker": "Dense statistics: 3 independent units, aggregate, UINT64 saturation and sticky overflow PASS",
+    "off_on_stdout_sha256": "7688f99f0975d627047e6f28f4a3040cb46550e515839c495ee0e76dc9098516",
+    "off_on_stderr_sha256": "b7a069ddd864752ca0c122df68ecadf1c6b94b8a77e4d67888b588b698b9dca6",
+    "native_markers": [
+      "Fixed-cache observations: native/reference state, faults and memory parity PASS",
+      "Dense observer: exact-fit, uncached overflow, refusal and regeneration parity PASS",
+      "dense-boundary bytes=4096 emitter_calls=1 byte-parity=PASS",
+      "dense-boundary bytes=4112 emitter_calls=2 byte-parity=PASS",
+      "dense-refusal bytes=74072 emitter_calls=1 unchanged-arena=PASS",
+      "case=overflow-retry-refusal retired=0 parity=PASS",
+      "case=overflow-invocation-refusal retired=0 parity=PASS"
+    ]
+  },
+  "aggregate": {
+    "version": 2,
+    "snapshots": 4,
+    "final": {
+      "version": 2,
+      "final": 1,
+      "retired": 15380,
+      "calls": 5,
+      "lookups": 6154,
+      "hit_prefix": 6143,
+      "hit_full": 0,
+      "misses": 11,
+      "miss_empty": 11,
+      "miss_pc": 0,
+      "miss_span": 0,
+      "miss_budget": 0,
+      "miss_system": 0,
+      "miss_bytes": 0,
+      "prefix_skip_key": 6184,
+      "prefix_skip_tail": 0,
+      "prefix_probes": 6143,
+      "prefix_matches": 6143,
+      "prefix_short": 0,
+      "prefix_changed": 0,
+      "full_fetches": 3092,
+      "full_fetch_short": 0,
+      "fetch_ad_commits": 1,
+      "fetch_ad_retries": 0,
+      "lift_attempts": 11,
+      "lift_failures": 0,
+      "emit_attempts": 11,
+      "emit_success": 11,
+      "emit_failures": 0,
+      "emitter_calls": 11,
+      "overflow_retries": 0,
+      "overflow_executions": 0,
+      "overflow": 0
+    }
+  },
+  "plain_stdout_sha256": "0d61a952c2b21a434e02d79c5065f323cc6abce4d7b51bae0db380e1b2b2b174",
+  "default_silence": true,
+  "new_compilation": false,
+  "integrated_runtime_qualified": false,
+  "physical_execution": false,
+  "whole_guest_boot": false
+}

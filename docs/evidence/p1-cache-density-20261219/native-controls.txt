@@ -1,0 +1,67 @@
+=== cache-density-layout-wide ===
+Fixed cache wide layout: 128 x 65536, unchanged 8 MiB: PASS
+{"host_model":"wide","blocks":6144,"hits":0,"emitter_calls":6144,"resident":128,"elapsed_ns":59354539}
+Fixed cache density host model wide: emitted-byte identity and capacity: PASS
+
+=== cache-density-layout-dense ===
+Fixed cache dense layout: 8041216 bytes total, 1536 x 4096, 65536 overflow, disjoint bounds: PASS
+{"host_model":"dense","blocks":6144,"hits":5760,"emitter_calls":384,"resident":384,"elapsed_ns":6392886}
+Fixed cache density host model dense: emitted-byte identity and capacity: PASS
+
+=== cache-density-wide ===
+Fixed cache density session wide: ownership, invalid bases, reset, caller field mutation: PASS
+{"native_all_slots":"wide","slots":128,"hits":256,"emitter_calls":128,"syncs":128}
+{"case":"384-block-capacity-wide","ways":2,"distinct_pcs":384,"iterations":64,"retired":49153,"native_blocks":24576,"hits":0,"emissions":24576,"sync_calls":24576,"sync_bytes":11408896,"largest_emission":552,"rax":24512}
+{"native_overflow":"wide","retired":113,"blocks":8,"hits":7,"emitter_calls":1,"syncs":1,"code_bytes":5448}
+Fixed cache density native wide: capacity, overflow, sessions, reference equivalence: PASS
+
+=== cache-density-dense ===
+Fixed cache density session dense: ownership, invalid bases, reset, caller field mutation: PASS
+{"native_all_slots":"dense","slots":1536,"hits":3072,"emitter_calls":1536,"syncs":1536}
+{"case":"384-block-capacity-dense","ways":2,"distinct_pcs":384,"iterations":64,"retired":49153,"native_blocks":24576,"hits":24192,"emissions":384,"sync_calls":384,"sync_bytes":178264,"largest_emission":552,"rax":24512}
+{"native_overflow":"dense","retired":113,"blocks":8,"hits":0,"emitter_calls":16,"syncs":8,"code_bytes":5448}
+Fixed cache density native dense: capacity, overflow, sessions, reference equivalence: PASS
+
+=== wide-regression ===
+loop PASS hits=8
+SMC ref=0 native=0 rax=10/10 hits=6
+self-modifying immediate PASS
+
+=== wide-prefix ===
+Prefix: 2-byte hits, tail independence, A-bit reset, code mutation, PTE remap and NX PASS
+Prefix: warm executable PTE alias revalidates ADD-to-AND A-bit mutation PASS
+Prefix: consumed versus speculative cross-page NX/non-present faults PASS
+Prefix: MEMORY_BOUNDARY, UNSUPPORTED and INPUT_END keep complete-window revalidation PASS
+Prefix: reduced instruction budget and interrupt shadow match Reference PASS
+Fixed native cache prefix revalidation PASS
+
+=== wide-concurrent ===
+outer result=32 mmio=32 hits=61
+256 concurrent Native refusals + 256 Reference runs + lease reacquire PASS
+
+=== wide-bounds ===
+null, misaligned and 2 overflowing arena bases rejected before code execution
+valid run after all rejections PASS
+32 cached hits without sync, simulated PE mismatch forces sync, 4 invalid hit requests refused
+
+=== dense-regression ===
+loop PASS hits=8
+SMC ref=0 native=0 rax=10/10 hits=6
+self-modifying immediate PASS
+
+=== dense-prefix ===
+Prefix: 2-byte hits, tail independence, A-bit reset, code mutation, PTE remap and NX PASS
+Prefix: warm executable PTE alias revalidates ADD-to-AND A-bit mutation PASS
+Prefix: consumed versus speculative cross-page NX/non-present faults PASS
+Prefix: MEMORY_BOUNDARY, UNSUPPORTED and INPUT_END keep complete-window revalidation PASS
+Prefix: reduced instruction budget and interrupt shadow match Reference PASS
+Fixed native cache prefix revalidation PASS
+
+=== dense-concurrent ===
+outer result=32 mmio=32 hits=61
+256 concurrent Native refusals + 256 Reference runs + lease reacquire PASS
+
+=== dense-bounds ===
+null, misaligned and 2 overflowing arena bases rejected before code execution
+valid run after all rejections PASS
+32 cached hits without sync, simulated PE mismatch forces sync, 4 invalid hit requests refused

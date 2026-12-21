@@ -1,0 +1,30 @@
+compiler=cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0 ubsan=False qemu=False
+dependencies=67 sha256=5b096b021b9f537112365f0af3894d630a5505b25b25b573456edb2e1d37aa8e
+fixture=4f89c125c59ee542396024d96030b198c14909efc30e21f8cd4d24a35ef39c0e runner=2ff070f930765fc8ae87dc38f78b344d38fddc539c24587a071a010eb11c0df2
+continuous=a8747342476ba9cce0a2375e12375584deb0cfe60586b36eb246acbb314b6942 reads=1,1 levels=01010
+cut=15 sha256=0f1556ee7d6b2086c9fb3c6c2843a52e063f1c00fc2460a767fa4f058772ce3a restored_reads=0,1
+cut=17 sha256=3262cfd7f2479b2964d30d7f59a245a6a570f8299bf81d1e1873877e7761ca52 restored_reads=0,1
+cut=19 sha256=6ef20643a0f92eb574acb31cff03d0580d9c703e102c732c627a354d5d08575f restored_reads=0,1
+resumed=ef193b2764ffadb6c52f77c39605aecdab4dd39b7812549364d9446982ca9c9f accepted_irqs=2 used=2 retired=35 differing_byte=56
+rejected=19 fresh_restore_syncs=[]
+PASS synthetic cold CPU + RAM + PIC + drained MMIO block
+compiler=cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0 ubsan=True qemu=False
+dependencies=67 sha256=5b096b021b9f537112365f0af3894d630a5505b25b25b573456edb2e1d37aa8e
+fixture=4f89c125c59ee542396024d96030b198c14909efc30e21f8cd4d24a35ef39c0e runner=2ff070f930765fc8ae87dc38f78b344d38fddc539c24587a071a010eb11c0df2
+continuous=a8747342476ba9cce0a2375e12375584deb0cfe60586b36eb246acbb314b6942 reads=1,1 levels=01010
+cut=15 sha256=0f1556ee7d6b2086c9fb3c6c2843a52e063f1c00fc2460a767fa4f058772ce3a restored_reads=0,1
+cut=17 sha256=3262cfd7f2479b2964d30d7f59a245a6a570f8299bf81d1e1873877e7761ca52 restored_reads=0,1
+cut=19 sha256=6ef20643a0f92eb574acb31cff03d0580d9c703e102c732c627a354d5d08575f restored_reads=0,1
+resumed=ef193b2764ffadb6c52f77c39605aecdab4dd39b7812549364d9446982ca9c9f accepted_irqs=2 used=2 retired=35 differing_byte=56
+rejected=19 fresh_restore_syncs=[]
+PASS synthetic cold CPU + RAM + PIC + drained MMIO block
+compiler=aarch64-linux-gnu-gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0 ubsan=False qemu=True
+dependencies=71 sha256=ae1613a6c8674ee25e51492753ac176492ac38217c2e3138408d3b9ecc0a247f
+fixture=4f89c125c59ee542396024d96030b198c14909efc30e21f8cd4d24a35ef39c0e runner=2ff070f930765fc8ae87dc38f78b344d38fddc539c24587a071a010eb11c0df2
+continuous=a8747342476ba9cce0a2375e12375584deb0cfe60586b36eb246acbb314b6942 reads=1,1 levels=01010
+cut=15 sha256=0f1556ee7d6b2086c9fb3c6c2843a52e063f1c00fc2460a767fa4f058772ce3a restored_reads=0,1
+cut=17 sha256=3262cfd7f2479b2964d30d7f59a245a6a570f8299bf81d1e1873877e7761ca52 restored_reads=0,1
+cut=19 sha256=6ef20643a0f92eb574acb31cff03d0580d9c703e102c732c627a354d5d08575f restored_reads=0,1
+resumed=ef193b2764ffadb6c52f77c39605aecdab4dd39b7812549364d9446982ca9c9f accepted_irqs=2 used=2 retired=35 differing_byte=56
+rejected=19 fresh_restore_syncs=[6, 5, 5]
+PASS synthetic cold CPU + RAM + PIC + drained MMIO block

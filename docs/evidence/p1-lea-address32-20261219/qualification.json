@@ -1,0 +1,60 @@
+{
+  "source_base_local": "b304d1e774c1c68144f74b5a873c45eee559697a",
+  "source_base_published": "64c5419c45cda6601aad7460e52143e2310769e9",
+  "source_sha256": "278cca6e7fb1b5fcb93db05ec47a5e272cf7300442301f97ddc930240b21cd81",
+  "test_sha256": "41249ccd313d2a41307dbc3b2c05cf116c5d9cdd0ec945d3a9babe153ad0e3bf",
+  "checks": {
+    "host-default-final": {
+      "argv": [
+        "build-lea-address/x64-lea-address"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.03247535299988158,
+      "source_sha256": "278cca6e7fb1b5fcb93db05ec47a5e272cf7300442301f97ddc930240b21cd81",
+      "test_sha256": "41249ccd313d2a41307dbc3b2c05cf116c5d9cdd0ec945d3a9babe153ad0e3bf",
+      "stdout_sha256": "90a05c9b16d502466542cb129114589009d21b13da8641747dc1e41d6769c1d9",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "5c78f9545ed23112884ffa26e2dbe752cc8bc34f611c99d6e9f4d63922daf193"
+    },
+    "host-full-final": {
+      "argv": [
+        "build-lea-address/x64-lea-address-full"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.032118840999828535,
+      "source_sha256": "278cca6e7fb1b5fcb93db05ec47a5e272cf7300442301f97ddc930240b21cd81",
+      "test_sha256": "41249ccd313d2a41307dbc3b2c05cf116c5d9cdd0ec945d3a9babe153ad0e3bf",
+      "stdout_sha256": "90a05c9b16d502466542cb129114589009d21b13da8641747dc1e41d6769c1d9",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "5152f3bd694d6f9e8a1c9537250e9a62f99ce60867909ecfa537d7c618f941c1"
+    },
+    "existing-lift-final": {
+      "argv": [
+        "build-lea-address/x64-lift"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.0036544300000969088,
+      "source_sha256": "278cca6e7fb1b5fcb93db05ec47a5e272cf7300442301f97ddc930240b21cd81",
+      "test_sha256": "41249ccd313d2a41307dbc3b2c05cf116c5d9cdd0ec945d3a9babe153ad0e3bf",
+      "stdout_sha256": "259e80dbe523f182846791fd71fadc0363f890a19b82857624be6b5241b18e2e",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "45754237e7453abdb4c02f234cd5df4feb007fe512add9ae2ac57ae0ec32c8c6"
+    },
+    "existing-paged-final": {
+      "argv": [
+        "build-lea-address/x64-paged"
+      ],
+      "exit_code": 0,
+      "elapsed_seconds": 0.06386300999974992,
+      "source_sha256": "278cca6e7fb1b5fcb93db05ec47a5e272cf7300442301f97ddc930240b21cd81",
+      "test_sha256": "41249ccd313d2a41307dbc3b2c05cf116c5d9cdd0ec945d3a9babe153ad0e3bf",
+      "stdout_sha256": "7c63c623d5911049822aa9f16c469452b7b64c5de2ef7b04f0980852943e2391",
+      "stderr_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "binary_sha256": "30cbc3723cdfa0f819564b7ec23a52e6552ab9c837d155c923584480667fc691"
+    }
+  },
+  "independent_review_sha256": "1cf267ed70cbf1b6ee343aa9c219a222ddb761394a950028109cb4c903884267",
+  "physical_correction_tested": false,
+  "aarch64_correction_tested": false,
+  "scope": "Actual AMD64 oracle and host reference tests plus independent review; AArch64/native physical gates are next."
+}

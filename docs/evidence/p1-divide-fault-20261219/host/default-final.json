@@ -1,0 +1,9 @@
+{
+  "argv": [
+    "/workspace/scratch/643a1bdca0ea/divide-build/x64-divide-fault-default"
+  ],
+  "rc": 0,
+  "seconds": 0.0035773979980149306,
+  "binary_bytes": 250728,
+  "binary_sha256": "b827b24282d590a60bc786f0fd61e775d143656828a9dd228103e08c056fb86c"
+}

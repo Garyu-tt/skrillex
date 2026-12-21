@@ -1,0 +1,22 @@
+{
+  "schema": "native09-dense-source-only-tree-v1",
+  "base_tree": "c96942e46fef49eeeed87a64275fe843457df393",
+  "patch_bytes": 56063,
+  "patch_sha256": "7edce13250c9a69061b314a38770f005fdd73f20b1fddc5490f0280717e4e4cd",
+  "source_only_tree": "bd8afd84e1f35be86e66fc74745d6c4ee9393efa",
+  "changed_paths": [
+    "include/skrillex/x64_fixed_cache_stats.h",
+    "include/skrillex/x64_run.h",
+    "source/x64_native_fixed_cache.h",
+    "source/x64_native_fixed_cache_dense.h",
+    "source/x64_run.c",
+    "tests/check_x64_dense_cache_diagnostics.py",
+    "tests/x64_dense_cache_stats.c",
+    "tests/x64_native_fixed_cache_diagnostics.c",
+    "tests/x64_native_fixed_cache_prefix.c",
+    "tools/linux/replay.c",
+    "tools/linux/replay_stats.h"
+  ],
+  "separate_documented_commit_tree": "68c80f90dea9d33dd7471b3db8a4b3acb72760dc",
+  "method": "fresh temporary GIT_INDEX_FILE; read-tree base, apply --cached --check, apply --cached, write-tree; no worktree/index mutation"
+}

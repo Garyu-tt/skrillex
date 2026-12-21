@@ -1,0 +1,55 @@
+{
+  "controls": {
+    "reference": {
+      "runtime_rows": 64,
+      "retired": 67108864,
+      "calls": 8194,
+      "native_blocks": 27709611,
+      "hits": 27581834,
+      "synchronizations": 127777,
+      "overflow_executions": 32,
+      "emitter_calls": 127809,
+      "retries": 32,
+      "raw_sha256": "dad921fd66586907877f4b42f6bd3c0f25f9bbf8fa8ca788e54d1bed30976f53"
+    },
+    "counter": {
+      "runtime_rows": 64,
+      "retired": 67108864,
+      "calls": 8194,
+      "native_blocks": 27709611,
+      "hits": 27581834,
+      "synchronizations": 127777,
+      "overflow_executions": 32,
+      "emitter_calls": 127809,
+      "retries": 32,
+      "raw_sha256": "2adbcd437f9f0518b836b5ecd551169d58ebbcf38afb571a519b7b0f4e69a04d",
+      "preflights": 127809,
+      "usir_instructions": 1829101,
+      "bytes": 49749716,
+      "large_bytes": 147072,
+      "sequence_sha256": "1814ba8a6f43d914aa9bd888d07c8bc95b69a9eafca55056e8904acae8fba4df"
+    },
+    "plan": {
+      "runtime_rows": 64,
+      "retired": 67108864,
+      "calls": 8194,
+      "native_blocks": 27709611,
+      "hits": 27581834,
+      "synchronizations": 127777,
+      "overflow_executions": 32,
+      "emitter_calls": 127777,
+      "retries": 0,
+      "raw_sha256": "6cea9602600707ff6c64c831bb32d35329bda15ac5a23d2414c651952e616957",
+      "preflights": 127777,
+      "usir_instructions": 1822029,
+      "bytes": 49749716,
+      "large_bytes": 147072,
+      "sequence_sha256": "1814ba8a6f43d914aa9bd888d07c8bc95b69a9eafca55056e8904acae8fba4df"
+    }
+  },
+  "normalized_sha256": "da6c014f11f07efb56d37c187d14f2c894c0fde6671cb70479d3b2b9ce8e8d77",
+  "saved_preflights": 32,
+  "saved_usir_instructions": 7072,
+  "physical_speedup_measured": false,
+  "guest_sha256": "c3a3fbf8751296281807ea5141f938d8c457a189a746766679fd21187f7beb34"
+}

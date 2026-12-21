@@ -1,0 +1,9 @@
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -D_GNU_SOURCE -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM tests/x64_user_gp_regression.c source/usir.c source/usir_opt.c source/aarch64_emit.c source/native_code.c source/block_cache.c source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c source/x64_interrupt.c source/x64_lapic.c source/x64_mmu.c source/machine.c source/x64_syscall.c source/x64_cpuid.c  -o "build-user-gp/x64-user-gp"
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -D_GNU_SOURCE -UNDEBUG tests/x64_user_gp_regression.c source/usir.c source/usir_opt.c source/aarch64_emit.c source/native_code.c source/block_cache.c source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c source/x64_interrupt.c source/x64_lapic.c source/x64_mmu.c source/machine.c source/x64_syscall.c source/x64_cpuid.c  -o "build-user-gp/x64-user-gp-default"
+cc -Iinclude -O2 -std=c11 -Wall -Wextra -Werror -Wpedantic -DSKR_X64_SYSTEM_CANONICAL_PAIR tests/x64_system_syscall_regression.c source/usir.c source/usir_opt.c source/aarch64_emit.c source/native_code.c source/block_cache.c source/x64_lift.c source/x64_run.c source/x64_aot.c source/pe64_image.c source/elf64_image.c source/x64_interrupt.c source/x64_lapic.c source/x64_mmu.c source/machine.c source/x64_syscall.c source/x64_cpuid.c  -o "build-user-gp/x64-system-syscall"
+build-user-gp/x64-user-gp
+CPL3 native x86-64 CLI/STI/HLT: vector 13, error 0 PASS
+CPL3 CLI/STI/HLT reference: precise #GP recovery, atomic refusal, fetch priority PASS
+build-user-gp/x64-user-gp-default
+CPL3 native x86-64 CLI/STI/HLT: vector 13, error 0 PASS
+CPL3 CLI/STI/HLT reference: default refusal and fetch priority unchanged PASS

@@ -318,7 +318,14 @@ static void verify_invlpg(Fixture *fixture, SkrX64RunMode mode) {
     state.registers[3] = DATA_VA;
     SkrX64SystemState before = state;
     SkrX64RunResult result;
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+    /* IDTR has a zero limit: privilege delivery must fail atomically. */
+    assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(result.interrupt_vector == 13 &&
+           result.interrupt_status == SKR_X64_INTERRUPT_IDT_LIMIT);
+#else
     assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_PRIVILEGE_FAULT);
+#endif
     assert(!result.instructions && !result.invalidated_blocks && !result.exception_entries);
     assert(state.rip == before.rip && !memcmp(before.registers, state.registers, sizeof before.registers));
     verify_control_state(&before, &state);
@@ -373,7 +380,14 @@ static void verify_tsc(Fixture *fixture, SkrX64RunMode mode) {
             assert(result.instructions == 2 && state.tsc == starts[i] + 3);
             assert(state.registers[0] == (uint32_t)second && state.registers[2] == second >> 32);
             verify_control_state(&before, &state);
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+            /* The sentinel is INT3, already decoded in this profile. Its
+             * missing IDT entry must refuse delivery without retirement. */
+            assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(result.interrupt_vector == 3 && result.interrupt_status == SKR_X64_INTERRUPT_IDT_LIMIT);
+#else
             assert(run(fixture, &full_paging, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+#endif
             assert(!result.instructions && state.tsc == starts[i] + 3);
             /* Same sequence must be independent of the instruction budget partition. */
             SkrX64SystemState combined = before;

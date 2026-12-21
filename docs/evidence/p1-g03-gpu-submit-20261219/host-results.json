@@ -1,0 +1,52 @@
+{
+  "schema": "portable-gpu-submit-diagnostic-check-v1",
+  "physical_run": false,
+  "guest_run": false,
+  "full_runner_build": false,
+  "compiler": "cc (Ubuntu 15.2.0-16ubuntu1) 15.2.0",
+  "patch_sha256": "555b5ecb823dd381a2c994deb3dfebda601c470cea294d0d083cacb161094d28",
+  "base_files": {
+    "include/skrillex/virtio_gpu.h": "5a1b372a033ae6cfc241117c9b6e70815fe737c1f6a84ea84280198cb35035c8",
+    "source/virtio_gpu.c": "cfacf38d95db8f211651d4a6e5df9a1fc601073685563f913e3240f5c8ab273c",
+    "tools/linux/replay.c": "d51eb7a2cece38e3e8746d1463226c6492c6b4a7d5a0897a8b12a634bfcc1bdc",
+    "tests/virtio_gpu_regression.c": "2a66aa3b564ab26f0237f3a841f3f775e3ddf63da9579ab1936a800cbb5fa9dc"
+  },
+  "default_endpoint_equal_sha256": "76c48e62d82565647b22f516188a8cae2771c07d4df9752309fc366ba5021039",
+  "default_preprocessed_replay_unchanged": true,
+  "diagnostic_replay_syntax": [
+    "no virgl",
+    "virgl",
+    "virgl with cache diagnostics"
+  ],
+  "abi_sizes_device_stats_backend_offsets_stats_state": [
+    744,
+    48,
+    144,
+    680,
+    736
+  ],
+  "on": [
+    "virtio-gpu: successful SUBMIT_3D counts, bytes, reset, isolation and failure exclusion PASS",
+    "virtio-gpu: standard negotiation, split header, actual-capset boundary PASS",
+    "virtio-gpu: resource lifetime, transfer, query shadow and 64-bit fence PASS",
+    "virtio-gpu: address wrap, rings, host aliases, permissions, SG overlap and padding PASS",
+    "virtio-gpu: timeout consumes once, quarantines, retains backing through reset PASS",
+    "virtio-gpu: failed backend creation consumes once and requires reset PASS",
+    "virtio-gpu: config events, stock output-only cursor queue, descriptor rejection PASS",
+    "virtio-gpu regression: PASS (contract double; no physical/guest rendering claim)"
+  ],
+  "san": [
+    "virtio-gpu: successful SUBMIT_3D counts, bytes, reset, isolation and failure exclusion PASS",
+    "virtio-gpu: standard negotiation, split header, actual-capset boundary PASS",
+    "virtio-gpu: resource lifetime, transfer, query shadow and 64-bit fence PASS",
+    "virtio-gpu: address wrap, rings, host aliases, permissions, SG overlap and padding PASS",
+    "virtio-gpu: timeout consumes once, quarantines, retains backing through reset PASS",
+    "virtio-gpu: failed backend creation consumes once and requires reset PASS",
+    "virtio-gpu: config events, stock output-only cursor queue, descriptor rejection PASS",
+    "virtio-gpu regression: PASS (contract double; no physical/guest rendering claim)"
+  ],
+  "synthetic_report_and_saturation": [
+    "gpu-submit-stats version=1 final=0 retired=41 calls=5 completed=3 nonempty=2 payload-bytes=16 resets=1 overflow=0",
+    "gpu-submit-stats version=1 final=1 retired=41 calls=5 completed=3 nonempty=2 payload-bytes=18446744073709551615 resets=1 overflow=1"
+  ]
+}

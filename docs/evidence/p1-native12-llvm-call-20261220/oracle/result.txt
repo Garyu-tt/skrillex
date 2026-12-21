@@ -1,0 +1,15 @@
+Linux 6.18.33.2-microsoft-standard-WSL2 x86_64
+model name	: 11th Gen Intel(R) Core(TM) i5-11300H @ 3.10GHz
+gcc (Ubuntu 15.2.0-16ubuntu1) 15.2.0
+33be77402b71d7ec180b5b49583f7493e054045db6a4bcb6b21ae84885dcb95d  call_oracle.c
+6423a48403757bfa6689474c7182a3c98bf4b540065e66142bc42ff369c8512d  run.sh
+vendor=GenuineIntel signature=0x806c1 hypervisor=1
+form=exact bytes=666648e8ad105afc site=0x48bf65b size=8 disp=-61206355 target=0xe60710 pushed=0x48bf663 stack_push=8 stack_restored=1 flags=0xa92/0xa92/0xa92 PASS
+form=exact bytes=666648e8ad105afc site=0x48bf65b size=8 disp=-61206355 target=0xe60710 pushed=0x48bf663 stack_push=8 stack_restored=1 flags=0x257/0x257/0x257 PASS
+form=single bytes=66e899105afc site=0x48bf671 size=6 disp=-61206375 target=0xe60710 pushed=0x48bf677 stack_push=8 stack_restored=1 flags=0xa92/0xa92/0xa92 PASS
+form=single bytes=66e899105afc site=0x48bf671 size=6 disp=-61206375 target=0xe60710 pushed=0x48bf677 stack_push=8 stack_restored=1 flags=0x257/0x257/0x257 PASS
+form=rex_last bytes=6648e884105afc site=0x48bf685 size=7 disp=-61206396 target=0xe60710 pushed=0x48bf68c stack_push=8 stack_restored=1 flags=0xa92/0xa92/0xa92 PASS
+form=rex_last bytes=6648e884105afc site=0x48bf685 size=7 disp=-61206396 target=0xe60710 pushed=0x48bf68c stack_push=8 stack_restored=1 flags=0x257/0x257/0x257 PASS
+form=rex_first bytes=4866e86f105afc site=0x48bf69a size=7 disp=-61206417 target=0xe60710 pushed=0x48bf6a1 stack_push=8 stack_restored=1 flags=0xa92/0xa92/0xa92 PASS
+form=rex_first bytes=4866e86f105afc site=0x48bf69a size=7 disp=-61206417 target=0xe60710 pushed=0x48bf6a1 stack_push=8 stack_restored=1 flags=0x257/0x257/0x257 PASS
+Intel near CALL oracle PASS cases=8

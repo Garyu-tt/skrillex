@@ -92,6 +92,16 @@
 #endif
 #endif
 
+#if defined(SKR_X64_FIXED_CACHE_4WAY) && !defined(SKR_X64_FIXED_CACHE_DENSE)
+#error four-way comparison requires the hosted dense cache
+#endif
+#if defined(SKR_X64_FIXED_CACHE_DENSE) && \
+    (!defined(SKR_X64_NATIVE_FIXED_CACHE) || \
+     (!defined(SKR_X64_FIXED_CACHE_2WAY) && !defined(SKR_X64_FIXED_CACHE_4WAY)) || \
+     !defined(SKR_NATIVE_CODE_BARE_METAL_TEST))
+#error dense fixed cache requires a hosted-test fixed associative profile
+#endif
+
 enum {
     X64_DECODE_WINDOW = SKR_X64_MAX_BLOCK_INSTRUCTIONS * 15,
     X64_CACHE_ENTRIES = SKR_X64_CACHE_ENTRIES,
@@ -115,17 +125,36 @@ _Static_assert((size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES) >= X64_CODE_CAPACITY,
 #endif
 #include "x64_native_fixed_cache.h"
 #include "native_code_fixed_internal.h"
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+#include "x64_native_fixed_cache_dense.h"
+#else
 _Static_assert(SKR_NATIVE_CODE_BARE_METAL_BYTES >=
     SKR_X64_FIXED_CACHE_SLOTS * X64_CODE_CAPACITY, "fixed cache arena too small");
 _Static_assert(SKR_X64_FIXED_CACHE_SLOTS == 128, "fixed cache geometry mismatch");
+#endif
 _Static_assert((int)X64_DECODE_WINDOW == (int)SKR_X64_FIXED_CACHE_WINDOW,
     "fixed cache decode window mismatch");
 static SkrX64FixedCacheLease borrowed_arena_busy;
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+/* Kept privately so a caller-modified session.arena cannot redirect reset. */
+static uintptr_t borrowed_storage_base;
+#else
 static SkrX64FixedCacheEntry borrowed_slots[SKR_X64_FIXED_CACHE_SLOTS];
 #ifdef SKR_X64_FIXED_CACHE_2WAY
 static uint8_t borrowed_victim[SKR_X64_FIXED_CACHE_SETS];
 #endif
+#endif
 static SkrX64FixedCacheSession *borrowed_owner;
+
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+#define FIXED_DIAG_INC(field) do { \
+    if (mode == SKR_X64_RUN_NATIVE) \
+        skr_x64_fixed_stats_add(&result->fixed_cache.field, 1, \
+                                &result->fixed_cache.overflow); \
+} while (0)
+#else
+#define FIXED_DIAG_INC(field) ((void)0)
+#endif
 
 int skr_x64_fixed_session_begin(SkrX64FixedCacheSession *session)
 {
@@ -137,7 +166,12 @@ int skr_x64_fixed_session_begin(SkrX64FixedCacheSession *session)
         skr_x64_fixed_cache_release(&borrowed_arena_busy);
         return 0;
     }
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+    borrowed_storage_base = arena;
+    skr_x64_dense_reset((uint8_t *)arena);
+#else
     memset(borrowed_slots, 0, sizeof borrowed_slots);
+#endif
     session->arena = arena;
     session->call.busy = 0;
     __atomic_store_n(&borrowed_owner, session, __ATOMIC_RELEASE);
@@ -153,7 +187,12 @@ int skr_x64_fixed_session_end(SkrX64FixedCacheSession *session)
         skr_x64_fixed_cache_release(&session->call);
         return 0;
     }
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+    skr_x64_dense_reset((uint8_t *)borrowed_storage_base);
+    borrowed_storage_base = 0;
+#else
     memset(borrowed_slots, 0, sizeof borrowed_slots);
+#endif
     __atomic_store_n(&borrowed_owner, NULL, __ATOMIC_RELEASE);
     session->arena = 0;
     skr_x64_fixed_cache_release(&session->call);
@@ -192,7 +231,7 @@ typedef struct SystemCpu {
     uint64_t page_fault_return_rsp;
     size_t last_page_fault_retirement;
     size_t last_divide_error_retirement;
-    size_t last_msr_fault_retirement;
+    size_t last_general_protection_retirement;
     unsigned page_fault_active;
     unsigned interrupt_enabled;
     unsigned shadow;
@@ -641,22 +680,54 @@ static SkrX64RunStatus deliver_page_fault(const AddressSpace *space, SystemCpu *
     return SKR_X64_RUN_OK;
 }
 
-static SkrX64RunStatus deliver_msr_general_protection(
+static SkrX64RunStatus deliver_general_protection(
     const AddressSpace *space, SystemCpu *cpu, SkrBlockCache *cache,
     SkrX64RunResult *result) {
     result->interrupt_vector = 13u;
-    if (cpu->last_msr_fault_retirement == result->instructions)
+    if (cpu->last_general_protection_retirement == result->instructions)
         return SKR_X64_RUN_INTERRUPT_FAULT;
     SkrX64InterruptState arch = interrupt_state(result, cpu);
     result->interrupt_status = skr_x64_interrupt_enter_general_protection(
         space->machine, space->paging, &cpu->idt, &arch, &result->interrupt);
     if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
         return SKR_X64_RUN_INTERRUPT_FAULT;
-    cpu->last_msr_fault_retirement = result->instructions;
+    cpu->last_general_protection_retirement = result->instructions;
     commit_interrupt(&arch, cpu, cache, result);
     ++result->exception_entries;
     return SKR_X64_RUN_OK;
 }
+
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+static SkrX64RunStatus handle_user_port_io(const AddressSpace *space, SystemCpu *cpu,
+                                          SkrBlockCache *cache, SkrX64RunResult *result) {
+    /* IOPL is fixed at zero. Only a provably absent I/O bitmap is admitted
+     * here; an in-limit bitmap still requires unsupported user port rights.
+     * LTR validates the 64-bit TSS and sets Busy. Use its cached TR rather
+     * than re-reading a GDT descriptor that the guest may since have edited. */
+    const SkrX64TaskRegister *tr = &cpu->idt.tr;
+    const unsigned io_base_offset = 0x66u;
+    if (!cpu->idt.gdtr_loaded || !(tr->selector & (uint16_t)~3u) ||
+        (tr->selector & 4u) || tr->limit < io_base_offset + 1u ||
+        tr->base > UINT64_MAX - io_base_offset ||
+        !canonical_span(tr->base + io_base_offset, 2))
+        return SKR_X64_RUN_PRIVILEGE_FAULT;
+
+    AddressSpace supervisor = *space;
+    supervisor.cpl = 0; /* TSS metadata is an implicit supervisor read. */
+    supervisor.allow_mmio = 0;
+    DataStage metadata = {0};
+    AccessFault fault = {0};
+    if (!stage_data(&supervisor, tr->base + io_base_offset, 2, DATA_READ, &metadata, &fault))
+        return report_access_fault(result, &fault, 2, SKR_X64_RUN_MEMORY_FAULT);
+    copy_staged_data(&metadata, 1);
+    const unsigned io_base = metadata.bytes[0] | ((unsigned)metadata.bytes[1] << 8);
+    /* The effective TSS limit is inclusive. Even io_base == limit leaves
+     * no complete two-byte permission window, so all ports are denied. */
+    if (io_base < tr->limit) return SKR_X64_RUN_PRIVILEGE_FAULT;
+    skr_x64_mmu_apply_ad(&metadata.updates);
+    return deliver_general_protection(space, cpu, cache, result);
+}
+#endif
 
 static SkrX64RunStatus deliver_divide_error(const AddressSpace *space, SystemCpu *cpu,
                                             SkrBlockCache *cache, SkrX64RunResult *result) {
@@ -1018,14 +1089,16 @@ static int is_string_opcode(SkrX64SystemOpcode opcode) {
            opcode == SKR_X64_SYSTEM_COMPARE_STRING || opcode == SKR_X64_SYSTEM_SCAN_STRING;
 }
 
-/* No callback or interrupt can interleave these writes. A successful window
- * stays inside one base page and is discarded before the next outer loop.
+/* No callback or interrupt can interleave these writes. Each operand stays
+ * inside one base page; no pointer survives the next outer loop. MOVS also
+ * requires disjoint host backing, preserving element order for all aliases.
  * Unsafe windows fall back without publishing A/D bits or touching data. */
-static size_t execute_stos_page(const AddressSpace *space,
+static size_t execute_string_page(const AddressSpace *space,
                                 const SkrX64SystemInstruction *instruction,
                                 const SystemCpu *cpu, SkrBlockCache *cache,
                                 SkrX64RunResult *result, size_t limit) {
-    if (instruction->opcode != SKR_X64_SYSTEM_STORE_STRING || !instruction->repeat ||
+    const int copy = instruction->opcode == SKR_X64_SYSTEM_MOVE_STRING;
+    if ((!copy && instruction->opcode != SKR_X64_SYSTEM_STORE_STRING) || !instruction->repeat ||
         cpu->interrupt_enabled || !space->system || space->system->route_interrupts)
         return 0;
 #ifdef SKR_LINUX_DIRECT_PROGRESS
@@ -1039,21 +1112,46 @@ static size_t execute_stos_page(const AddressSpace *space,
     const int backward = (result->machine.flags &
                           (UINT64_C(1) << USIR_FLAG_DIRECTION)) != 0;
     size_t count = backward ? offset / width + 1 : (4096 - offset) / width;
+    uint64_t source_address = registers[6];
+    if (copy) {
+        if (instruction->source_segment == SKR_X64_ADDRESS_FS)
+            source_address += cpu->segment_bases.fs;
+        else if (instruction->source_segment == SKR_X64_ADDRESS_GS)
+            source_address += cpu->segment_bases.gs;
+        const size_t source_offset = (size_t)(source_address & 4095);
+        if (width > 4096 - source_offset) return 0;
+        const size_t source_count = backward ? source_offset / width + 1 :
+                                               (4096 - source_offset) / width;
+        if (count > source_count) count = source_count;
+    }
     if (count > limit) count = limit;
     if (count > registers[1]) count = (size_t)registers[1];
     if (count < 2) return 0;
     const size_t bytes = count * width;
     const uint64_t low = backward ? address - (count - 1) * width : address;
+    const uint64_t source_low = backward ? source_address - (count - 1) * width : source_address;
     AddressSpace ram = *space;
     ram.allow_mmio = 0;
-    DataStage destination = {0};
     AccessFault fault = {0};
+    const uint8_t *input = NULL;
+    if (copy) {
+        DataStage source = {0};
+        if (!stage_data(&ram, source_low, bytes, DATA_READ, &source, &fault) ||
+            source.part_count != 1 || source.updates.count)
+            return 0;
+        input = source.parts[0].source;
+    }
+    DataStage destination = {0};
     if (!stage_data(&ram, low, bytes, DATA_WRITE, &destination, &fault) ||
         destination.part_count != 1 || destination.updates.count)
         return 0;
-    /* A/D updates can themselves alias executable bytes. Requiring them to
-     * be already set lets the original element path publish the first update. */
+    /* A/D updates can alias code or source data. The original element path
+     * publishes any first update, in its original read-before-write order. */
     uint8_t *target = destination.parts[0].destination;
+    if (copy) {
+        const uintptr_t dst = (uintptr_t)target, src = (uintptr_t)input;
+        if (dst <= src ? src - dst < bytes : dst - src < bytes) return 0;
+    }
     const uint64_t pc = result->guest_pc;
     if (instruction->length > 4096 - (pc & 4095)) return 0;
     uint64_t physical;
@@ -1070,20 +1168,27 @@ static size_t execute_stos_page(const AddressSpace *space,
         (!skr_x64_mmu_tables_disjoint(space->machine, space->paging, low,
                                       SKR_X64_MMU_WRITE, space->cpl, target, bytes) ||
          !skr_x64_mmu_tables_disjoint(space->machine, space->paging, pc,
-                                      SKR_X64_MMU_EXECUTE, space->cpl, target, bytes)))
+                                      SKR_X64_MMU_EXECUTE, space->cpl, target, bytes) ||
+         (copy && !skr_x64_mmu_tables_disjoint(space->machine, space->paging, source_low,
+                                      SKR_X64_MMU_READ, space->cpl, target, bytes))))
         return 0;
 
-    uint8_t pattern[8];
-    for (size_t byte = 0; byte < width; ++byte)
-        pattern[byte] = (uint8_t)(registers[0] >> (8 * byte));
-    if (width == 1) memset(target, pattern[0], bytes);
-    else {
-        memcpy(target, pattern, width);
-        for (size_t filled = width; filled < bytes;) {
-            const size_t remaining = bytes - filled;
-            const size_t next = remaining < filled ? remaining : filled;
-            memcpy(target + filled, target, next);
-            filled += next;
+    if (copy) {
+        memcpy(target, input, bytes);
+        registers[6] += backward ? UINT64_C(0) - bytes : bytes;
+    } else {
+        uint8_t pattern[8];
+        for (size_t byte = 0; byte < width; ++byte)
+            pattern[byte] = (uint8_t)(registers[0] >> (8 * byte));
+        if (width == 1) memset(target, pattern[0], bytes);
+        else {
+            memcpy(target, pattern, width);
+            for (size_t filled = width; filled < bytes;) {
+                const size_t remaining = bytes - filled;
+                const size_t next = remaining < filled ? remaining : filled;
+                memcpy(target + filled, target, next);
+                filled += next;
+            }
         }
     }
     registers[7] += backward ? UINT64_C(0) - bytes : bytes;
@@ -1107,7 +1212,7 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
         return SKR_X64_RUN_EXECUTION_FAILED;
     }
 
-    const size_t completed = execute_stos_page(space, instruction, cpu, cache, result, limit);
+    const size_t completed = execute_string_page(space, instruction, cpu, cache, result, limit);
     if (completed) {
         *again = registers[1] != 0;
         *unfinished = completed - !*again;
@@ -1486,9 +1591,33 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     SkrX64InterruptState arch = interrupt_state(result, cpu);
     if (space->cpl != 0 &&
         (opcode == SKR_X64_SYSTEM_RDMSR || opcode == SKR_X64_SYSTEM_WRMSR))
-        return deliver_msr_general_protection(space, cpu, cache, result);
+        return deliver_general_protection(space, cpu, cache, result);
     if (space->cpl == 3) {
         switch (opcode) {
+#ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        case SKR_X64_SYSTEM_PORT_IN:
+        case SKR_X64_SYSTEM_PORT_OUT:
+            return handle_user_port_io(space, cpu, cache, result);
+        case SKR_X64_SYSTEM_READ_CR0:
+        case SKR_X64_SYSTEM_READ_CR2:
+        case SKR_X64_SYSTEM_READ_CR3:
+        case SKR_X64_SYSTEM_READ_CR4:
+        case SKR_X64_SYSTEM_WRITE_CR0:
+        case SKR_X64_SYSTEM_WRITE_CR3:
+        case SKR_X64_SYSTEM_WRITE_CR4:
+        case SKR_X64_SYSTEM_INVLPG:
+            /* Check privilege before reading/writing a control register or
+             * evaluating INVLPG's address. Instruction fetch has completed;
+             * the faulting instruction itself must not retire. */
+            return deliver_general_protection(space, cpu, cache, result);
+        case SKR_X64_SYSTEM_CLI:
+        case SKR_X64_SYSTEM_STI:
+        case SKR_X64_SYSTEM_HLT:
+            /* This long-mode profile fixes IOPL=0 and does not admit PVI.
+             * A forbidden user instruction faults before retirement; let
+             * the original guest kernel handle it through its #GP gate. */
+            return deliver_general_protection(space, cpu, cache, result);
+#endif
         case SKR_X64_SYSTEM_READ_SEGMENT:
         case SKR_X64_SYSTEM_WRITE_DATA_SEGMENT:
         case SKR_X64_SYSTEM_READ_TR:
@@ -1610,6 +1739,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVLPS_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVHLPS_REGISTER:
+        case SKR_X64_SYSTEM_MOVLHPS_REGISTER:
         case SKR_X64_SYSTEM_PSUBB_REGISTER:
         case SKR_X64_SYSTEM_PSLLDQ_REGISTER:
         case SKR_X64_SYSTEM_MOVDQA_REGISTER:
@@ -1799,7 +1929,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                     opcode == SKR_X64_SYSTEM_WRMSR, registers);
             }
             if (result->syscall_status != SKR_X64_SYSCALL_OK)
-                return deliver_msr_general_protection(space, cpu, cache, result);
+                return deliver_general_protection(space, cpu, cache, result);
             if (space->paging->nx_enabled != previous_nx) invalidate_all_blocks(cache, result);
         } else if (opcode == SKR_X64_SYSTEM_SWAPGS) {
             uint64_t previous_gs = cpu->segment_bases.gs;
@@ -1936,7 +2066,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                     /* MOVNTDQ's cache policy is a hint. This single-vCPU
                      * RAM backend uses the same completed store; guest
                      * SFENCE/MFENCE retain the conservative host barrier. */
-                    memcpy(stage.bytes, cpu->fx.xmm[instruction->register_index], width);
+                    const unsigned offset = width == 8 && instruction->immediate == 8 ? 8 : 0;
+                    memcpy(stage.bytes, cpu->fx.xmm[instruction->register_index] + offset, width);
                     write_staged_data(&stage);invalidate_all_blocks(cache, result);
                 } else {
                     read_staged_data(&stage);memcpy(value, stage.bytes, width);
@@ -2235,11 +2366,12 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint8_t value[16];
             memcpy(value, cpu->fx.xmm[instruction->immediate], sizeof value);
             memcpy(cpu->fx.xmm[instruction->register_index], value, sizeof value);
-        } else if (opcode == SKR_X64_SYSTEM_MOVHLPS_REGISTER) {
-            /* Legacy high-to-low move preserves the destination high half.
-             * These eight-byte ranges do not overlap even for a self-copy. */
-            memcpy(cpu->fx.xmm[instruction->register_index],
-                   cpu->fx.xmm[instruction->immediate] + 8, 8);
+        } else if (opcode == SKR_X64_SYSTEM_MOVHLPS_REGISTER ||
+                   opcode == SKR_X64_SYSTEM_MOVLHPS_REGISTER) {
+            /* Opposite halves never overlap, including when src == dst. */
+            const unsigned dst = opcode == SKR_X64_SYSTEM_MOVLHPS_REGISTER ? 8u : 0u;
+            memcpy(cpu->fx.xmm[instruction->register_index] + dst,
+                   cpu->fx.xmm[instruction->immediate] + (8u - dst), 8);
         } else if (opcode == SKR_X64_SYSTEM_PMINUB_REGISTER) {
             uint8_t *destination = cpu->fx.xmm[instruction->register_index];
             const uint8_t *source = cpu->fx.xmm[instruction->immediate];
@@ -3505,7 +3637,12 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
     SkrBlockCache cache = SKR_BLOCK_CACHE_INITIALIZER;
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+    SkrX64FixedCacheEntry *borrowed = NULL;
+    uint8_t *borrowed_victim = NULL;
+#else
     SkrX64FixedCacheEntry *borrowed = borrowed_slots;
+#endif
     int borrowed_lease = 0, session_call = 0;
 #endif
 #if defined(SKR_X64_REFERENCE_ONLY) || defined(SKR_X64_NATIVE_BORROWED)
@@ -3548,7 +3685,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 goto done;
             }
             borrowed_lease = 1;
+#ifndef SKR_X64_FIXED_CACHE_DENSE
             memset(borrowed_slots, 0, sizeof borrowed_slots);
+#endif
         }
 #endif
         const uintptr_t arena =
@@ -3557,6 +3696,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             (arena & (SKR_X64_NATIVE_EMITTER_ARENA_ALIGNMENT - 1u)) != 0 ||
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
             arena > UINTPTR_MAX - (size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES) ||
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+            (space->fixed_session && arena != borrowed_storage_base) ||
+#endif
             (space->fixed_session && arena != space->fixed_session->arena)) {
 #else
             arena > UINTPTR_MAX - X64_CODE_CAPACITY) {
@@ -3566,6 +3708,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             goto done;
         }
         scratch = (uint8_t *)arena;
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+        borrowed = skr_x64_dense_entries(scratch);
+        borrowed_victim = skr_x64_dense_victims(scratch);
+        if (borrowed_lease) skr_x64_dense_reset(scratch);
+#endif
 #else
         scratch = malloc(X64_CODE_CAPACITY);
         if (!scratch || !cache_ready) {
@@ -3582,7 +3729,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     result->machine.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
     SystemCpu cpu = {.last_divide_error_retirement = SIZE_MAX,
                      .last_page_fault_retirement = SIZE_MAX,
-                     .last_msr_fault_retirement = SIZE_MAX};
+                     .last_general_protection_retirement = SIZE_MAX};
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     cpu.last_fp_fault_retirement = SIZE_MAX;
 #endif
@@ -3686,9 +3833,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         SkrX64FixedCacheEntry *prefix_entry = NULL;
         if (space->paging && mode == SKR_X64_RUN_NATIVE) {
             size_t first = skr_x64_fixed_cache_index(pc);
-#ifdef SKR_X64_FIXED_CACHE_2WAY
-            first = (first % SKR_X64_FIXED_CACHE_SETS) * 2;
-            const unsigned ways = 2;
+#if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
+            const unsigned ways = SKR_X64_FIXED_CACHE_WAYS;
+            first = (first % SKR_X64_FIXED_CACHE_SETS) * ways;
 #else
             const unsigned ways = 1;
 #endif
@@ -3696,13 +3843,29 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 SkrX64FixedCacheEntry *candidate = borrowed + first + way;
                 size_t prefix_size = skr_x64_fixed_cache_prefix_size(candidate,
                     pc, available, limit, space->system != NULL);
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+                if (!prefix_size)
+                    skr_x64_fixed_cache_count_prefix_skip(&result->fixed_cache,
+                        candidate, pc, available, limit, space->system != NULL);
+#endif
                 if (!prefix_size) continue;
                 /* This is still a fresh execute-permission-checked page walk,
                  * never a cached host pointer or a guest physical identity.
                  * Failed or changed prefixes fall back to the original fetch
                  * so partial-instruction and page-fault reporting stay intact. */
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+                FIXED_DIAG_INC(prefix_probes);
+                const size_t prefix_copied = fetch_paged(space, pc, prefix_size, fetched, &fetch_fault);
+                const int prefix_equal = prefix_copied == prefix_size &&
+                    !memcmp(candidate->bytes, fetched, prefix_size);
+                if (prefix_copied != prefix_size) FIXED_DIAG_INC(prefix_short);
+                else if (!prefix_equal) FIXED_DIAG_INC(prefix_changed);
+                else FIXED_DIAG_INC(prefix_matches);
+                if (prefix_equal) {
+#else
                 if (fetch_paged(space, pc, prefix_size, fetched, &fetch_fault) == prefix_size &&
                     !memcmp(candidate->bytes, fetched, prefix_size)) {
+#endif
                     prefix_entry = candidate;
                     available = prefix_size;
                     break;
@@ -3717,6 +3880,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 fetch_fault = (AccessFault){0};
 #endif
                 copied = fetch_paged(space, pc, available, fetched, &fetch_fault);
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
+                FIXED_DIAG_INC(full_fetches);
+                if (copied < available) FIXED_DIAG_INC(full_fetch_short);
+#endif
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
             }
 #endif
@@ -3765,7 +3932,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         SkrX64FixedCacheEntry *be = prefix_entry;
         int borrowed_hit = prefix_entry != NULL;
         if (!prefix_entry) {
-#ifdef SKR_X64_FIXED_CACHE_2WAY
+#if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
             if (mode == SKR_X64_RUN_NATIVE && !system_opcode)
                 be = skr_x64_fixed_cache_select(borrowed, borrowed_victim,
                     pc, guest_bytes, available, limit, space->system != NULL,
@@ -3778,6 +3945,19 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
         }
         if (borrowed_hit) lift = be->lift;
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+        if (mode == SKR_X64_RUN_NATIVE && !system_opcode) {
+            FIXED_DIAG_INC(lookups);
+            if (borrowed_hit) {
+                if (prefix_entry) FIXED_DIAG_INC(hit_prefix);
+                else FIXED_DIAG_INC(hit_full);
+            } else {
+                FIXED_DIAG_INC(misses);
+                skr_x64_fixed_cache_count_miss(&result->fixed_cache, be,
+                    pc, available, limit, space->system != NULL);
+            }
+        }
+#endif
 #endif
         if (system_opcode) {
             lift = (SkrX64LiftResult){
@@ -3789,10 +3969,16 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                    && !borrowed_hit
 #endif
         ) {
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
+            FIXED_DIAG_INC(lift_attempts);
+#endif
             result->ir_status = space->system
                 ? skr_x64_lift_system_block(key.source, key.source_size, pc, limit, &program, &lift)
                 : skr_x64_lift_block_limit(key.source, key.source_size, pc, limit, &program, &lift);
             if (result->ir_status != USIR_STATUS_OK) {
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
+                FIXED_DIAG_INC(lift_failures);
+#endif
                 result->stop_opcode = lift.stop_opcode;
                 if (fetch_short && lift.needs_more) {
                     status = report_access_fault(result, &fetch_fault, 1, SKR_X64_RUN_INVALID_PC);
@@ -3819,12 +4005,34 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 goto memory_fault;
             }
             if (updates.count) {
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD)
+                /* A page-table alias can change an unconsumed tail byte.
+                 * Preserve the full path's retry (and interrupt poll) in
+                 * this rare case. Stage A bits only for consumed bytes. */
+                if (prefix_entry && lift.end == SKR_X64_LIFT_MEMORY_BOUNDARY) {
+                    size_t span = code_size - offset;
+                    if (span > X64_DECODE_WINDOW) span = X64_DECODE_WINDOW;
+                    if (span > available) {
+                        size_t full = fetch_paged(space, pc, span, fetched, &update_fault);
+                        if (full < available || memcmp(prefix_entry->bytes, fetched, available))
+                            continue;
+                        available = full;
+                    }
+                }
+#endif
                 skr_x64_mmu_apply_ad(&updates);
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
+                FIXED_DIAG_INC(fetch_ad_commits);
+#endif
                 /* An executable alias of a page table can expose the new A bits. */
                 uint8_t refreshed[X64_DECODE_WINDOW];
                 if (fetch_paged(space, pc, available, refreshed, &update_fault) != available ||
-                    memcmp(refreshed, fetched, available) != 0)
+                    memcmp(refreshed, fetched, available) != 0) {
+#if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
+                    FIXED_DIAG_INC(fetch_ad_retries);
+#endif
                     continue;
+                }
             }
         }
         if (system_opcode) {
@@ -3932,23 +4140,49 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
             SkrAarch64EmitResult emission;
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+            uint8_t *slot = scratch +
+                (size_t)(be - borrowed) * SKR_X64_FIXED_CACHE_SLOT_BYTES;
+#else
             uint8_t *slot = scratch + (size_t)(be - borrowed) * X64_CODE_CAPACITY;
+#endif
             if (!borrowed_hit) {
                 be->code_size = 0;
+                FIXED_DIAG_INC(emit_attempts);
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+                if (skr_x64_dense_emit_observed(&program, scratch, (size_t)(be - borrowed),
+                        &slot, &emission, &result->fixed_cache) != SKR_AARCH64_EMIT_OK) {
+#else
+                if (skr_x64_dense_emit(&program, scratch, (size_t)(be - borrowed),
+                                       &slot, &emission) != SKR_AARCH64_EMIT_OK) {
+#endif
+#else
+                FIXED_DIAG_INC(emitter_calls);
                 if (skr_aarch64_emit_machine(&program, slot, X64_CODE_CAPACITY,
                                              &emission) != SKR_AARCH64_EMIT_OK) {
+#endif
+                    FIXED_DIAG_INC(emit_failures);
                     status = SKR_X64_RUN_TRANSLATION_FAILED;
                     goto finish;
                 }
+                FIXED_DIAG_INC(emit_success);
                 const uint64_t pe = skr_native_code_fixed_pe();
                 result->native_status = skr_native_code_execute_machine(
                     slot, emission.code_size, &next, &execution);
+#if defined(SKR_X64_FIXED_CACHE_DENSE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
+                if (emission.code_size > SKR_X64_FIXED_CACHE_SLOT_BYTES && execution.executed)
+                    FIXED_DIAG_INC(overflow_executions);
+#endif
                 if (result->native_status == SKR_NATIVE_CODE_OK &&
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+                    emission.code_size <= SKR_X64_FIXED_CACHE_SLOT_BYTES &&
+#endif
                     execution.executed && pe == skr_native_code_fixed_pe()) {
                     skr_x64_fixed_cache_publish(be, pc, guest_bytes, available,
                         limit, space->system != NULL, &lift, emission.code_size);
                     be->published_pe = pe;
-#ifdef SKR_X64_FIXED_CACHE_2WAY
+#if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
                     if (be->code_size)
                         skr_x64_fixed_cache_touch(borrowed, borrowed_victim, be);
 #endif
@@ -3958,7 +4192,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     slot, be->code_size, be->published_pe, &next, &execution);
                 if (result->native_status == SKR_NATIVE_CODE_OK)
                     ++result->cache_hits;
-#ifdef SKR_X64_FIXED_CACHE_2WAY
+#if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
                 if (result->native_status == SKR_NATIVE_CODE_OK && execution.executed)
                     skr_x64_fixed_cache_touch(borrowed, borrowed_victim, be);
 #endif

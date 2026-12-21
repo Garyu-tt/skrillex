@@ -1,0 +1,4 @@
+dense-boundary bytes=4096 emitter_calls=1 byte-parity=PASS
+dense-boundary bytes=4112 emitter_calls=2 byte-parity=PASS
+dense-refusal bytes=74072 emitter_calls=1 unchanged-arena=PASS
+Dense observer host emission only; generated execution not claimed

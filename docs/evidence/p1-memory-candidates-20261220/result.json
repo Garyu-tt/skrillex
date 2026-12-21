@@ -1,0 +1,39 @@
+{
+  "amd64_ubsan_traces": 8,
+  "arm_syntax_profiles": 6,
+  "patch_sha256": "742beaab0912579a1d01b01ad0526360ad08fb73311f90dad21fdd3b05944d6f",
+  "rejected_profiles": 4,
+  "results": [
+    {
+      "ad_restores": 2,
+      "earlier_way": 3,
+      "eligible_full": 9,
+      "extra_probe_bytes": 34,
+      "extra_stats_bytes": 64,
+      "measured_subset_model_bytes_avoided": 932,
+      "paged_full": 14,
+      "paged_full_bytes": 8747,
+      "shorter_bytes": 966,
+      "staged": 5,
+      "stats_bytes": 232,
+      "synthetic_cases": 17,
+      "ways": 2
+    },
+    {
+      "ad_restores": 2,
+      "earlier_way": 3,
+      "eligible_full": 9,
+      "extra_probe_bytes": 34,
+      "extra_stats_bytes": 64,
+      "measured_subset_model_bytes_avoided": 932,
+      "paged_full": 14,
+      "paged_full_bytes": 8747,
+      "shorter_bytes": 966,
+      "staged": 5,
+      "stats_bytes": 232,
+      "synthetic_cases": 17,
+      "ways": 4
+    }
+  ],
+  "synthetic_only": true
+}

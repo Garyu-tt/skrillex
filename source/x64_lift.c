@@ -203,7 +203,22 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
     /* A CS override does not change a direct near call in long mode.
      * Count it in the return PC and in the relative target calculation. */
     const int cs_call = code[0] == 0x2e && (size == 1 || code[1] == 0xe8);
+    /* A direct rel32 CALL with a final REX.W uses a 64-bit return slot
+     * even after operand-size padding (ELF TLS general-dynamic sequence).
+     * Consume that prefix train only for E8. Keep the ordinary prefix
+     * policy for every other instruction, including PUSH and FF /2. */
     size_t position = notrack || cs_call ? 1 : 0;
+    if (code[0] == 0x66 || (code[0] & 0xf8u) == 0x48u) {
+        size_t padding = 0;
+        while (padding < size && code[padding] == 0x66) {
+            if (++padding > X64_MAX_INSTRUCTION_BYTES - 6) return decoded;
+        }
+        if (padding == size) goto incomplete;
+        if ((code[padding] & 0xf8u) == 0x48u) {
+            if (padding + 1 == size) goto incomplete;
+            if (code[padding + 1] == 0xe8) position = padding + 1;
+        }
+    }
     if (position == size) goto incomplete;
     unsigned operand16 = 0;
     unsigned address32 = 0;
@@ -607,16 +622,15 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
         decoded.length = position;
         return decoded;
     }
-    /* Observed startup uses these data movement forms. NP 0F 12 selects
-     * MOVHLPS for a register source, MOVLPS for memory; 66 0F 12 is MOVLPD. */
+    /* Memory half loads stay here. Register half moves are handled by
+     * decode_sse_move with the full legacy prefix scan. */
     if ((((opcode == 0x10 || opcode == 0x11 || opcode == 0x12 || opcode == 0x16 || opcode == 0x28 || opcode == 0x29) && !operand16) ||
          ((opcode == 0x6f || opcode == 0x7f || opcode == 0x12 || opcode == 0x16) && operand16)) &&
         (!(rex & 8u) || opcode == 0x28 || opcode == 0x29 || opcode == 0x7f)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         if ((modrm >> 6) == 3u) {
-            if (opcode != 0x6f && opcode != 0x28 && opcode != 0x29 &&
-                !(opcode == 0x12 && !operand16)) return decoded;
+            if (opcode != 0x6f && opcode != 0x28 && opcode != 0x29) return decoded;
             decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
             decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
             /* MOVAPS 0F 29 reverses the register direction; REX.W is ignored. */
@@ -625,7 +639,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                 decoded.register_index = (unsigned)decoded.immediate;
                 decoded.immediate = source;
             }
-            decoded.opcode = opcode == 0x12 ? SKR_X64_SYSTEM_MOVHLPS_REGISTER : SKR_X64_SYSTEM_MOVDQA_REGISTER;
+            decoded.opcode = SKR_X64_SYSTEM_MOVDQA_REGISTER;
             decoded.length = position;
             return decoded;
         }
@@ -1259,7 +1273,8 @@ incomplete:
 }
 
 /* Legacy scalar/packed moves are bit transfers, independent of SoftFloat.
- * One mandatory-prefix kind selects the form; REX.W is ignored. */
+ * The low/high m64 stores accept NP (PS) or 66 (PD). REX.W selects
+ * the 64-bit width only for MOVD/MOVQ from XMM to memory. */
 static SkrX64SystemInstruction decode_sse_move(const uint8_t *code, size_t size,
                                                uint64_t pc) {
     SkrX64SystemInstruction decoded = {0};
@@ -1288,7 +1303,10 @@ static SkrX64SystemInstruction decode_sse_move(const uint8_t *code, size_t size,
         ++position;
     }
 opcode:
-    if (!mandatory || position + 3 > X64_MAX_INSTRUCTION_BYTES) return decoded;
+    if (position + 3 > X64_MAX_INSTRUCTION_BYTES) return decoded;
+    /* Preserve other decoders' truncation rules until the operation is
+     * known. NP 0F 10/11 (MOVUPS) also needs the full FS/GS and 67 path. */
+    if (!mandatory && bounded - position < 2) return decoded;
     if (position == bounded) goto incomplete;
     if (code[position++] != 0x0f) return decoded;
     if (position == bounded) goto incomplete;
@@ -1297,17 +1315,33 @@ opcode:
     const unsigned non_temporal = mandatory == 0x66 && operation == 0xe7;
     const unsigned aligned = mandatory == 0x66 && (operation == 0x28 || operation == 0x29 || non_temporal);
     const unsigned integer_unaligned = mandatory == 0xf3 && (operation == 0x6f || operation == 0x7f);
-    if (!scalar_or_unaligned && !aligned && !integer_unaligned) return decoded;
-    const unsigned store = operation == 0x11 || operation == 0x29 || operation == 0x7f || non_temporal;
+    const unsigned xmm_extract = mandatory == 0x66 && operation == 0x7e;
+    const unsigned half_store = (!mandatory || mandatory == 0x66) &&
+                                (operation == 0x13 || operation == 0x17);
+    /* NP 0F 12/16 with mod=3 transfer opposite halves between XMMs.
+     * REX.W and REX.X have no effect. Leave memory forms to the existing
+     * MOVLPS/MOVHPS decoder and keep mandatory-prefix aliases separate. */
+    const unsigned half_register = !mandatory && (operation == 0x12 || operation == 0x16);
+    if (!scalar_or_unaligned && !aligned && !integer_unaligned && !xmm_extract &&
+        !half_store && !half_register)
+        return decoded;
+    const unsigned store = operation == 0x11 || operation == 0x29 || operation == 0x7f ||
+                           non_temporal || xmm_extract || half_store;
     if (position == bounded) goto incomplete;
     const unsigned modrm = code[position++];
+    if (half_register && (modrm >> 6) != 3u) return decoded;
     decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
-    decoded.width = !scalar_or_unaligned || mandatory == 0x66 ? 16 : mandatory == 0xf2 ? 8 : 4;
+    decoded.width = half_store || half_register ? 8 : xmm_extract ? ((rex & 8u) ? 8 : 4) :
+                    !scalar_or_unaligned || !mandatory || mandatory == 0x66 ? 16 :
+                    mandatory == 0xf2 ? 8 : 4;
     decoded.alignment = aligned ? 16 : 0;
     if ((modrm >> 6) == 3u) {
-        /* MOVNTDQ has no register form. Reuse the no-operand #UD dispatch,
+        /* 66 0F 7E mod=3 names a GPR, not a second XMM. Keep its
+         * existing decoder and register semantics (including refusals). */
+        if (xmm_extract) return (SkrX64SystemInstruction){0};
+        /* These stores have no register form. Reuse the no-operand #UD dispatch,
          * which must precede CR0/CR4 checks just as an illegal LOCK does. */
-        if (non_temporal) {
+        if (non_temporal || half_store) {
             decoded.opcode = SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD;
             decoded.length = position;
             return decoded;
@@ -1318,12 +1352,17 @@ opcode:
             decoded.register_index = (unsigned)decoded.immediate;
             decoded.immediate = source;
         }
-        decoded.opcode = SKR_X64_SYSTEM_SSE_MOVE_REGISTER;
+        decoded.opcode = !half_register ? SKR_X64_SYSTEM_SSE_MOVE_REGISTER :
+                         operation == 0x16 ? SKR_X64_SYSTEM_MOVLHPS_REGISTER :
+                                             SKR_X64_SYSTEM_MOVHLPS_REGISTER;
     } else {
         if (!decode_memory_address(code, bounded, &position, modrm, rex, pc, 0,
                                    &decoded.address)) goto incomplete;
         decoded.address.address32 = (uint8_t)address32;
         decoded.source_segment = segment;
+        /* For m64 stores immediate is the source byte offset within XMM.
+         * No encoded immediate follows the address. */
+        if (half_store && operation == 0x17) decoded.immediate = 8;
         decoded.opcode = store ? SKR_X64_SYSTEM_SSE_MOVE_STORE : SKR_X64_SYSTEM_SSE_MOVE_LOAD;
     }
     if (locked) decoded.opcode = SKR_X64_SYSTEM_SSE_MOVE_LOCK_UD;
@@ -1727,6 +1766,7 @@ static DecodeStatus decode_regular(const uint8_t *code, size_t size, uint64_t in
          !sign_accumulator_pair && !(byte_swap && (rex & 8u)) &&
          !(opcode == 0x90 && !rex) && opcode != 0xc1 && opcode != 0xd1 &&
          !(system_mode && group2) && !double_shift &&
+         !(flat_system && multiply_register) &&
          !((multiply_immediate || multiply_register) && (rex & 8u))))
         return DECODE_UNSUPPORTED;
 
@@ -1950,11 +1990,13 @@ static DecodeStatus decode_regular(const uint8_t *code, size_t size, uint64_t in
         } else if (!(opcode & 1u)) decoded.width = 8;
         if (!memory && segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
         if (group <= 1) {
-            if (memory || decoded.width == 8 ||
-                (decoded.shift_from_cl && (!flat_system || operand16)))
+            if (memory || ((decoded.width == 8 || decoded.shift_from_cl) && !flat_system) ||
+                (decoded.width != 8 && decoded.shift_from_cl && operand16))
                 return DECODE_UNSUPPORTED;
             decoded.kind = group ? X64_ROTATE_RIGHT : X64_ROTATE_LEFT;
             decoded.destination = (modrm & 7u) | rm_extension;
+            if (decoded.width == 8)
+                decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
         } else {
             if (group != 4 && group != 5 && group != 7) return DECODE_UNSUPPORTED;
             /* Keep the existing non-system decoder's operand profile. */
@@ -2332,10 +2374,56 @@ opcode:
     return DECODE_SUPPORTED;
 }
 
+/* LEA consumes an address encoding but never accesses memory or adds a
+ * segment base. Keep its complete prefix handling scoped to this opcode. */
+static DecodeStatus decode_lea(const uint8_t *code, size_t size, uint64_t pc,
+                                DecodedInstruction *out) {
+    size_t position = 0;
+    unsigned rex = 0, operand16 = 0, address32 = 0, locked = 0;
+    const size_t bounded = size < X64_MAX_INSTRUCTION_BYTES ? size : X64_MAX_INSTRUCTION_BYTES;
+    while (position < bounded) {
+        const unsigned byte = code[position];
+        if ((byte & 0xf0u) == 0x40u) {
+            rex = byte;
+        } else {
+            switch (byte) {
+            case 0x66: operand16 = 1; break;
+            case 0x67: address32 = 1; break;
+            case 0xf0: locked = 1; break;
+            case 0x26: case 0x2e: case 0x36: case 0x3e: case 0x64: case 0x65:
+            case 0xf2: case 0xf3: break;
+            default: goto opcode;
+            }
+            /* A legacy prefix after REX makes that earlier REX ineffective. */
+            rex = 0;
+        }
+        ++position;
+    }
+opcode:
+    if (position + 2 > X64_MAX_INSTRUCTION_BYTES) return DECODE_UNSUPPORTED;
+    if (position == bounded) return DECODE_INCOMPLETE;
+    if (code[position++] != 0x8d) return DECODE_UNSUPPORTED;
+    if (position == bounded) return DECODE_INCOMPLETE;
+    const unsigned modrm = code[position++];
+    if (locked || (modrm >> 6) == 3u) return DECODE_UNSUPPORTED;
+    DecodedInstruction instruction = {.kind = X64_LEA,
+        .width = rex & 8u ? 64 : operand16 ? 16 : 32,
+        .destination = ((modrm >> 3) & 7u) | ((rex & 4u) << 1)};
+    if (!decode_memory_address(code, bounded, &position, modrm, rex, pc, 0,
+                               &instruction.memory_access))
+        return bounded == X64_MAX_INSTRUCTION_BYTES ? DECODE_UNSUPPORTED : DECODE_INCOMPLETE;
+    instruction.length = position;
+    instruction.memory_access.address32 = (uint8_t)address32;
+    *out = instruction;
+    return DECODE_SUPPORTED;
+}
+
 static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t pc,
                             int system_mode, DecodedInstruction *out) {
     const DecodeStatus status = decode_regular(code, size, pc, system_mode, out);
     if (status != DECODE_UNSUPPORTED || !system_mode) return status;
+    const DecodeStatus lea = decode_lea(code, size, pc, out);
+    if (lea != DECODE_UNSUPPORTED) return lea;
     return decode_compare_exchange_pair(code, size, pc, out);
 }
 
@@ -2405,12 +2493,12 @@ static UsirValue emit_effective_address(UsirProgram *program,
                                         const SkrX64MemoryAccess *access, unsigned width) {
     UsirValue sum = 0;
     if (access->base_register != SKR_X64_NO_ADDRESS_REGISTER) {
-        sum = read_register(program, width, access->base_register);
+        sum = read_move_register(program, width, access->base_register, 0);
         if (!sum) return 0;
     }
     if (access->index_register != SKR_X64_NO_ADDRESS_REGISTER) {
         UsirValue index = access->base_register == access->index_register
-                              ? sum : read_register(program, width, access->index_register);
+                              ? sum : read_move_register(program, width, access->index_register, 0);
         if (!index) return 0;
         for (unsigned shift = 0; shift < access->scale_shift; ++shift) {
             index = binary(program, USIR_OP_IADD, width, index, index);
@@ -2829,7 +2917,7 @@ static UsirValue multiply_register_overflow(UsirProgram *program, unsigned width
                                             UsirValue left, UsirValue right, UsirValue product) {
     UsirValue full_or_high;
     UsirValue sign_extension;
-    if (width == 32) {
+    if (width == 16 || width == 32) {
         const UsirType i64 = usir_type_integer(64);
         const UsirValue wide_left = usir_emit_value(program, USIR_OP_SIGN_EXTEND, i64, &left, 1, 0, 0);
         const UsirValue wide_right = usir_emit_value(program, USIR_OP_SIGN_EXTEND, i64, &right, 1, 0, 0);
@@ -2851,7 +2939,7 @@ static int lift_multiply(UsirProgram *program, const DecodedInstruction *instruc
                               instruction->destination == instruction->source;
     const UsirValue factor = immediate
         ? constant(program, width, instruction->immediate & (UINT64_MAX >> (64 - width)))
-        : same_register ? source : read_register(program, width, instruction->destination);
+        : same_register ? source : read_move_register(program, width, instruction->destination, 0);
     const UsirValue value = binary(program, USIR_OP_IMUL, width, source, factor);
     if (!value) return 0;
     const UsirValue overflow = immediate
@@ -2866,7 +2954,7 @@ static int lift_multiply(UsirProgram *program, const DecodedInstruction *instruc
         if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG,
                              NULL, 0, 0, undefined[i]) != USIR_STATUS_OK) return 0;
     }
-    return set_register(program, instruction->destination, value);
+    return write_move_register(program, width, instruction->destination, 0, value);
 }
 
 
@@ -3101,16 +3189,22 @@ static int lift_rotate_cl(UsirProgram *program, const DecodedInstruction *instru
     const unsigned width = instruction->width;
     const int rightward = instruction->kind == X64_ROTATE_RIGHT;
     const UsirType i1 = usir_type_integer(1);
-    const UsirValue old = read_register(program, width, instruction->destination);
+    const unsigned dest = instruction->destination, shift = instruction->destination_shift;
+    const UsirValue old = read_move_register(program, width, dest, shift);
     const UsirValue zero = constant(program, width, 0);
     const UsirValue one = constant(program, width, 1);
     const UsirValue mask = constant(program, width, width - 1);
-    const UsirValue count = binary(program, USIR_OP_IAND, width, read_register(program, width, 1), mask);
-    /* Both shifts must be in range even when (CL & mask) is zero. */
+    /* A byte rotation by 8, 16 or 24 still writes CF. Only the data
+     * movement uses a count modulo eight. Read CL before writing CL/CH. */
+    const UsirValue count_mask = width == 8 ? constant(program, width, 31) : mask;
+    const UsirValue count = binary(program, USIR_OP_IAND, width,
+                                   read_move_register(program, width, 1, 0), count_mask);
+    const UsirValue distance = width == 8 ? binary(program, USIR_OP_IAND, width, count, mask) : count;
+    /* Both shifts must be in range even when distance is zero. */
     const UsirValue reverse = binary(program, USIR_OP_IAND, width,
-                                     binary(program, USIR_OP_ISUB, width, zero, count), mask);
-    const UsirValue left = binary(program, USIR_OP_SHL, width, old, rightward ? reverse : count);
-    const UsirValue right = binary(program, USIR_OP_LSHR, width, old, rightward ? count : reverse);
+                                     binary(program, USIR_OP_ISUB, width, zero, distance), mask);
+    const UsirValue left = binary(program, USIR_OP_SHL, width, old, rightward ? reverse : distance);
+    const UsirValue right = binary(program, USIR_OP_LSHR, width, old, rightward ? distance : reverse);
     const UsirValue value = binary(program, USIR_OP_IOR, width, left, right);
     const UsirValue nonzero = binary(program, USIR_OP_ICMP_ULT, 1, zero, count);
     const UsirValue single = binary(program, USIR_OP_ICMP_EQ, 1, count, one);
@@ -3126,7 +3220,7 @@ static int lift_rotate_cl(UsirProgram *program, const DecodedInstruction *instru
            set_flag_when(program, single, USIR_FLAG_OVERFLOW, overflow) &&
            usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG_IF, &multiple, 1,
                             0, USIR_FLAG_OVERFLOW) == USIR_STATUS_OK &&
-           set_register(program, instruction->destination, value);
+           write_move_register(program, width, dest, shift, value);
 }
 
 static int lift_rotate_immediate(UsirProgram *program, const DecodedInstruction *instruction) {
@@ -3135,11 +3229,11 @@ static int lift_rotate_immediate(UsirProgram *program, const DecodedInstruction 
     const unsigned value_width = width == 16 ? 64 : width;
     const unsigned dest = instruction->destination;
     const unsigned count = (unsigned)instruction->immediate;
-    const UsirValue old = read_register(program, value_width, dest);
+    const UsirValue old = read_move_register(program, value_width, dest, instruction->destination_shift);
     if (!old) return 0;
     if (!count) return width != 32 || set_register(program, dest, old);
 
-    /* A full word rotation retains the operand and still updates CF. */
+    /* A full byte or word rotation retains the operand and still updates CF. */
     const unsigned distance = count & (width - 1);
     const UsirType i1 = usir_type_integer(1);
     const unsigned carry_bit = rightward ? (distance + width - 1) & (width - 1)
@@ -3171,7 +3265,7 @@ static int lift_rotate_immediate(UsirProgram *program, const DecodedInstruction 
         const UsirValue word = binary(program, USIR_OP_IAND, value_width, value, word_mask);
         value = binary(program, USIR_OP_IOR, value_width, upper, word);
     }
-    return set_register(program, dest, value);
+    return write_move_register(program, value_width, dest, instruction->destination_shift, value);
 }
 
 static int lift_register_effect(UsirProgram *program,
@@ -3209,10 +3303,18 @@ static int lift_register_effect(UsirProgram *program,
                                                         instruction->source, 0));
     case X64_SETCC:
         return lift_setcc(program, instruction);
-    case X64_LEA:
-        return set_register(program, instruction->destination,
-                            emit_effective_address(program, &instruction->memory_access,
-                                                   instruction->width));
+    case X64_LEA: {
+        /* EA32 wraps before a 64-bit destination is zero-extended. A word
+         * destination needs only the low 16 bits of the sum and preserves
+         * every other destination bit. LEA never dereferences that sum. */
+        const unsigned width = instruction->memory_access.address32 && instruction->width == 64
+                                   ? 32 : instruction->width;
+        UsirValue address = emit_effective_address(program, &instruction->memory_access, width);
+        if (address && width != instruction->width)
+            address = usir_emit_value(program, USIR_OP_ZERO_EXTEND,
+                usir_type_integer(instruction->width), &address, 1, 0, 0);
+        return write_move_register(program, instruction->width, instruction->destination, 0, address);
+    }
     case X64_ALU_REGISTER:
     case X64_ALU_IMMEDIATE:
     case X64_NEGATE:
@@ -3220,7 +3322,7 @@ static int lift_register_effect(UsirProgram *program,
     case X64_MULTIPLY_IMMEDIATE:
     case X64_MULTIPLY_REGISTER:
         return lift_multiply(program, instruction,
-                             read_register(program, instruction->width, instruction->source));
+                             read_move_register(program, instruction->width, instruction->source, 0));
     case X64_BIT_TEST_REGISTER:
     case X64_BIT_TEST_IMMEDIATE:
         return lift_bit_test(program, 0, 0, instruction);

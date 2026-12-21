@@ -1,0 +1,18 @@
+{
+  "scope": "ARM-only CLI compiler flag alignment after host-02; host branch and all C sources unchanged",
+  "before_driver_sha256": "d4423f55ec02963570e017645690c5a9482626d71b04cfe5f2e106645833ffec",
+  "after_driver_sha256": "11f332694fcab33a3564a0530a93b623772f6f8da7fc6f7200f26ee2e8504eb4",
+  "host02_sha256": "233a74b220050be3e1c5a52f155c2d56abed9195dfad5640533d261d49535064",
+  "added_cli_cflags": [
+    "-mcpu=cortex-a57",
+    "-mno-outline-atomics",
+    "-mgeneral-regs-only",
+    "-mstrict-align",
+    "-ffreestanding",
+    "-fno-builtin",
+    "-ffunction-sections",
+    "-fdata-sections"
+  ],
+  "native_gate_rerun_needed": true,
+  "native_execution_performed": false
+}

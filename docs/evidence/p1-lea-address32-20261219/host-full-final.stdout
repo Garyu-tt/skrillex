@@ -1,0 +1,2 @@
+LEA address32/64 mode=0 cases=2361 fetch=45: widths16/32/64, aliases, REX/SIB/EIP, ignored segments, no memory effects PASS
+LEA native AMD64 oracle cases=2361 refusal/length controls=7 PASS
