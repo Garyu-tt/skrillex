@@ -425,6 +425,49 @@ static void check_notify_partial_peer_fault(void) {
     }
 }
 
+/* Reset directly with an unacknowledged fault: the line must fall once,
+ * the peer request must not execute, and fresh negotiation must work. */
+static void check_reset_pending_notify_fault(void) {
+    for (unsigned q = 0; q < 2; ++q) {
+        for (unsigned suppressed = 0; suppressed < 2; ++suppressed) {
+            Fixture f; init(&f); negotiate(&f);
+            ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+            unsigned peer = 1 - q;
+            publish(&f, peer, RAM + 0x900);
+            publish(&f, q, RAM + 0x800);
+            write_value(&f, RAM + desc(q) + 16, 8, RAM + desc(peer));
+            write_value(&f, RAM + desc(q) + 24, 4, 1);
+            write_value(&f, RAM + avail(q), 2, suppressed);
+            write_value(&f, RAM + avail(q) + 6, 2, 1);
+            write_value(&f, RAM + avail(q) + 2, 2, 2);
+            set(&f, 0x050, q);
+            assert(f.endpoint.completed[q] == 1 && !f.endpoint.completed[peer]);
+            assert(reg(&f, 0x070) == (15 | 64));
+            assert(reg(&f, 0x060) == (suppressed ? 2u : 3u));
+            assert(f.irq_count == 2 && f.irq[1] == 1);
+            uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+            skr_virtio_mmio_config_changed(&f.transport);
+            assert(reg(&f, 0x0fc) == 1 && f.irq_count == 2);
+            set(&f, 0x070, 0);
+            assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0 && reg(&f, 0x0fc) == 0);
+            assert(f.endpoint.resets == 1 && f.irq_count == 3 && f.irq[2] == 0);
+            assert(!memcmp(before, f.ram, sizeof before));
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            /* Guest owns ring initialization, not the device reset. */
+            memset(f.ram, 0, sizeof f.ram);
+            negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+            publish(&f, peer, RAM + 0x900);
+            set(&f, 0x050, peer);
+            assert(f.endpoint.completed[q] == 1 && f.endpoint.completed[peer] == 1);
+            assert(reg(&f, 0x060) == 1 && f.irq_count == 4 && f.irq[3] == 1);
+            assert(read_value(&f, RAM + used(peer) + 2, 2) == 1);
+            set(&f, 0x064, 1);
+            assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        }
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -450,6 +493,7 @@ int main(void) {
     check_relocated_queues_after_reset();
     check_partial_completion_then_peer_fault();
     check_notify_partial_peer_fault();
+    check_reset_pending_notify_fault();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
