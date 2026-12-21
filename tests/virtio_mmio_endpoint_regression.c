@@ -794,6 +794,44 @@ static void check_transport_register_access(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* Every reserved ACK bit is rejected for every pending-cause mask.
+ * Keep an unconsumed peer request so accidental notifications are visible. */
+static void check_irq_ack_reserved_bits(void) {
+    for (unsigned pending = 0; pending < 4; ++pending) {
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        publish(&f, 0, RAM + 0x800);
+        set(&f, 0x050, 0);
+        publish(&f, 1, RAM + 0x900);
+        skr_virtio_mmio_config_changed(&f.transport);
+        set(&f, 0x064, 3u ^ pending);
+        assert(reg(&f, 0x060) == pending);
+        const unsigned irq_count = f.irq_count;
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        uint8_t transport_before[sizeof f.transport];
+        memcpy(transport_before, &f.transport, sizeof transport_before);
+        for (unsigned bit = 2; bit < 32; ++bit) {
+            for (unsigned mask = 0; mask < 4; ++mask) {
+                reject(&f, 0x064, (UINT32_C(1) << bit) | mask);
+                assert(!memcmp(transport_before, &f.transport, sizeof transport_before));
+                assert(!memcmp(before, f.ram, sizeof before));
+                assert(f.irq_count == irq_count && reg(&f, 0x060) == pending);
+                assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
+                assert(f.endpoint.events == 3 && f.endpoint.resets == 0);
+            }
+        }
+        set(&f, 0x064, 3);
+        assert(reg(&f, 0x060) == 0);
+        const unsigned cleared_count = irq_count + (pending != 0);
+        assert(f.irq_count == cleared_count);
+        assert(f.irq[cleared_count - 1] == 0);
+        set(&f, 0x050, 1);
+        assert(f.endpoint.completed[1] == 1 && reg(&f, 0x060) == 1);
+        assert(f.irq_count == cleared_count + 1 && f.irq[cleared_count] == 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -826,6 +864,7 @@ int main(void) {
     check_invalid_feature_selectors();
     check_config_access_boundaries();
     check_transport_register_access();
+    check_irq_ack_reserved_bits();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
