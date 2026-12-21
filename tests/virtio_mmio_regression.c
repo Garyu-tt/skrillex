@@ -274,6 +274,41 @@ static void check_repeated_queue_ready_preserves_progress(void) {
     }
 }
 
+/* Status writes must not implicitly service, reset or replay a live block ring. */
+static void check_live_status_fencing(void) {
+    for (unsigned suppress = 0; suppress <= 1; ++suppress) {
+        Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+        request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+        ram_write(&f, AVAILABLE + 2, 2, 1);
+        reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15);
+        reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, USED + 2, 2) == 1 && reg_read(&f, 0x060) == 1);
+        request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+        ram_write(&f, AVAILABLE, 2, suppress);
+        ram_write(&f, AVAILABLE + 6, 2, 3);
+        ram_write(&f, AVAILABLE + 2, 2, 2);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        const uint32_t invalid[] = {1, 3, 7, 11, 15 | 16, 15 | 64, UINT32_MAX};
+        for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+            rejected_reg_write(&f, 0x070, invalid[i]);
+            assert(reg_read(&f, 0x070) == 15 && reg_read(&f, 0x044) == 1);
+            assert(reg_read(&f, 0x060) == 1 && !memcmp(before, f.ram, sizeof before));
+            reg_write(&f, 0x070, 15);
+            assert(reg_read(&f, 0x070) == 15 && reg_read(&f, 0x044) == 1);
+            assert(reg_read(&f, 0x060) == 1 && !memcmp(before, f.ram, sizeof before));
+        }
+        reg_write(&f, 0x064, 1);
+        reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, USED + 2, 2) == 2);
+        assert(ram_read(&f, USED + 12, 4) == 3 && ram_read(&f, USED + 16, 4) == 513);
+        assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+        assert(f.ram[SECOND_STATUS] == 0 && reg_read(&f, 0x060) == (suppress ? 0u : 1u));
+        memcpy(before, f.ram, sizeof before);
+        reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+}
+
 static void check_malformed_chain_and_reset(void) {
     Fixture fixture;
     init(&fixture);
@@ -321,6 +356,7 @@ int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
     check_repeated_queue_ready_preserves_progress();
+    check_live_status_fencing();
     check_malformed_chain_and_reset();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
