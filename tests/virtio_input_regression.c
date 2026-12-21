@@ -415,6 +415,15 @@ static void fifo_wrap_distinct_reports(void) {
     assert(skr_virtio_input_enqueue_report(&f.input, early_sync, 2) == SKR_VIRTIO_INPUT_INVALID);
     assert(!memcmp(&before, &f.input, sizeof before));
     assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == before_irq);
+    /* A well-formed three-event report exceeds the two free slots.
+     * In-place input also remains invalid at the wrap boundary. */
+    const SkrVirtioInputEvent too_large[] = {{1, 32, 9}, {1, 32, 8}, {0, 0, 0}};
+    assert(skr_virtio_input_enqueue_report(&f.input, too_large, 3) == SKR_VIRTIO_INPUT_FULL);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == before_irq);
+    assert(skr_virtio_input_enqueue_report(&f.input, f.input.pending + 1, 1) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == before_irq);
     assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
     for (unsigned i = 2; i < capacity + 2; ++i) {
         offer(&f, 0, (uint16_t)(i + 1), 0);
