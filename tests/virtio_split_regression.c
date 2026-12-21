@@ -2325,7 +2325,87 @@ static void check_ring_permissions_after_retry(void) {
     }
 }
 
+/* Remapping all ring backings between service calls must not write to
+ * retired host spans or reuse the old available head. */
+static void check_ring_relocation_after_retry(void) {
+    const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
+    for (unsigned i = 0; i < sizeof starts / sizeof starts[0]; ++i)
+    for (unsigned suppress = 0; suppress < 2; ++suppress)
+    for (unsigned omit_irq = 0; omit_irq < 2; ++omit_irq) {
+        Fixture f;
+        setup(&f);
+        uint16_t initial = starts[i], completed = (uint16_t)(initial + 1);
+        unsigned slot = initial % SIZE;
+        f.queue.completed = initial;
+        put(f.used + 2, 2, initial);
+        put(f.available + 2, 2, initial);
+        put(f.available, 2, !suppress);
+        descriptor(&f, 3, OUTPUT_ADDRESS, 3, WRITE, 0);
+        offer(&f, 3);
+        uint8_t old_desc[sizeof f.descriptors], old_avail[sizeof f.available];
+        uint8_t old_used[sizeof f.used], expected_output[sizeof f.output];
+        memcpy(old_desc, f.descriptors, sizeof old_desc);
+        memcpy(old_avail, f.available, sizeof old_avail);
+        memcpy(old_used, f.used, sizeof old_used);
+        memcpy(expected_output, f.output, sizeof expected_output);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 0};
+        int irq = 1;
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
+                                         omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_RETRY);
+        assert(state.calls == 1 && irq == (int)omit_irq && f.queue.completed == initial);
+        assert(!memcmp(old_used, f.used, sizeof old_used));
+        assert(!memcmp(expected_output, f.output, sizeof expected_output));
+
+        uint8_t desc[sizeof f.descriptors], avail[sizeof f.available];
+        uint8_t used[sizeof f.used], expected_used[sizeof f.used];
+        memset(desc, 0, sizeof desc);
+        memcpy(avail, old_avail, sizeof avail);
+        memset(used, 0x6b, sizeof used);
+        put(used, 2, 0);
+        put(used + 2, 2, initial);
+        memcpy(expected_used, used, sizeof used);
+        put(desc + 16, 8, OUTPUT_ADDRESS + 5);
+        put(desc + 24, 4, 3);
+        put(desc + 28, 2, WRITE);
+        put(avail, 2, suppress);
+        put(avail + 4 + 2 * slot, 2, 1);
+        SkrMachine replacement = {0};
+        assert(skr_machine_map_ram(&replacement, DESC_ADDRESS, desc, sizeof desc,
+                                   SKR_MACHINE_READ) == SKR_MACHINE_OK);
+        assert(skr_machine_map_ram(&replacement, AVAIL_ADDRESS, avail, sizeof avail,
+                                   SKR_MACHINE_READ) == SKR_MACHINE_OK);
+        assert(skr_machine_map_ram(&replacement, USED_ADDRESS, used, sizeof used,
+                                   SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        assert(skr_machine_map_ram(&replacement, OUTPUT_ADDRESS, f.output, sizeof f.output,
+                                   SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        f.machine = replacement;
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+        state.reported = 3;
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
+                                         omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 2 && irq == (omit_irq || !suppress) &&
+               f.queue.completed == completed);
+        put(expected_used + 2, 2, completed);
+        put(expected_used + 4 + 8 * slot, 4, 1);
+        put(expected_used + 8 + 8 * slot, 4, 3);
+        memcpy(expected_output + 5, "abc", 3);
+        assert(!memcmp(expected_used, used, sizeof used));
+        assert(!memcmp(expected_output, f.output, sizeof expected_output));
+        assert(!memcmp(old_desc, f.descriptors, sizeof old_desc));
+        assert(!memcmp(old_avail, f.available, sizeof old_avail));
+        assert(!memcmp(old_used, f.used, sizeof old_used));
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
+                                         omit_irq ? NULL : &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 2 && irq == (int)omit_irq && !f.mmio_calls);
+        assert(!memcmp(expected_used, used, sizeof used));
+        assert(!memcmp(expected_output, f.output, sizeof expected_output));
+    }
+}
+
 int main(void) {
+    check_ring_relocation_after_retry();
     check_ring_permissions_after_retry();
     check_empty_span_transition_after_retry();
     check_relocated_payload_after_retry();
