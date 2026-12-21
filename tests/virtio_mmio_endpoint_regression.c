@@ -702,6 +702,45 @@ static void check_invalid_feature_selectors(void) {
     assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0 && f.endpoint.resets == 1);
 }
 
+/* Exercise both feature words with actual endpoint-specific bits rather
+ * than the VERSION_1-only fixture used by the other selector regressions. */
+static void check_feature_word_replacement(void) {
+    Fixture f; prepare(&f);
+    const uint64_t low = UINT64_C(1) << 7;
+    const uint64_t high = UINT64_C(1) << 50;
+    const uint64_t expected = low | high | SKR_VIRTIO_MMIO_F_VERSION_1;
+    SkrVirtioMmioEndpoint e = endpoint(&f);
+    e.offered_features = low | high;
+    e.required_features = low | high;
+    assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_OK);
+    skr_virtio_mmio_connect_irq(&f.transport, set_irq, &f);
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    set(&f, 0x014, 0); assert(reg(&f, 0x010) == (uint32_t)expected);
+    set(&f, 0x014, 1); assert(reg(&f, 0x010) == (uint32_t)(expected >> 32));
+    set(&f, 0x070, 1); set(&f, 0x070, 3);
+    set(&f, 0x024, 1); set(&f, 0x020, (uint32_t)(expected >> 32));
+    set(&f, 0x070, 11); assert(reg(&f, 0x070) == 3); /* missing low */
+    set(&f, 0x024, 0); set(&f, 0x020, (uint32_t)low);
+    assert(f.transport.driver_features == expected);
+    set(&f, 0x024, 1); set(&f, 0x020, 1); /* clear only high device bit */
+    assert(f.transport.driver_features == (low | SKR_VIRTIO_MMIO_F_VERSION_1));
+    set(&f, 0x070, 11); assert(reg(&f, 0x070) == 3);
+    set(&f, 0x020, (uint32_t)(expected >> 32));
+    set(&f, 0x024, 0); set(&f, 0x020, 0); /* clear only low word */
+    assert(f.transport.driver_features == (high | SKR_VIRTIO_MMIO_F_VERSION_1));
+    set(&f, 0x020, (uint32_t)low);
+    set(&f, 0x070, 11); assert(reg(&f, 0x070) == 11);
+    reject(&f, 0x020, 0);
+    set(&f, 0x024, 1); reject(&f, 0x020, 0);
+    assert(f.transport.driver_features == expected);
+    assert(!memcmp(before, f.ram, sizeof before) && reg(&f, 0x060) == 0 && f.irq_count == 1);
+    set(&f, 0x070, 0);
+    assert(f.transport.driver_features == 0 && f.endpoint.resets == 1);
+    assert(reg(&f, 0x010) == (uint32_t)low);
+    set(&f, 0x014, 1); assert(reg(&f, 0x010) == (uint32_t)(expected >> 32));
+    assert(!memcmp(before, f.ram, sizeof before) && f.irq_count == 1);
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -732,6 +771,7 @@ int main(void) {
     check_early_failed_negotiation();
     check_failed_rejected_features();
     check_invalid_feature_selectors();
+    check_feature_word_replacement();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
