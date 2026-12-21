@@ -745,6 +745,55 @@ static void check_config_access_boundaries(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* Standard transport registers require aligned 32-bit accesses. Invalid
+ * accesses must not alias a reset, IRQ ACK, selector or queue notification. */
+static void check_transport_register_access(void) {
+    Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+    set(&f, 0x070, 15);
+    publish(&f, 0, RAM + 0x800);
+    set(&f, 0x050, 0);
+    publish(&f, 1, RAM + 0x900);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    uint8_t transport_before[sizeof f.transport];
+    memcpy(transport_before, &f.transport, sizeof transport_before);
+    const struct { unsigned offset, width; } bad[] = {
+        {0x070, 1}, {0x070, 2}, {0x070, 8}, {0x071, 4},
+        {0x064, 1}, {0x064, 2}, {0x064, 8}, {0x065, 4},
+        {0x050, 1}, {0x050, 2}, {0x050, 8}, {0x051, 4},
+        {0x030, 1}, {0x030, 2}, {0x030, 8}, {0x031, 4},
+        {0x078, 4}
+    };
+    for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
+        uint64_t unchanged = UINT64_C(0x1122334455667788);
+        assert(skr_machine_read_le(&f.machine, MMIO + bad[i].offset,
+                                  bad[i].width, &unchanged) == SKR_MACHINE_DEVICE_FAULT);
+        assert(unchanged == UINT64_C(0x1122334455667788));
+        uint64_t value = bad[i].offset == 0x070 ? 0 : 1;
+        assert(skr_machine_write_le(&f.machine, MMIO + bad[i].offset,
+                                   bad[i].width, value) == SKR_MACHINE_DEVICE_FAULT);
+        assert(!memcmp(transport_before, &f.transport, sizeof transport_before));
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
+        assert(f.endpoint.events == 3 && f.endpoint.resets == 0 && f.irq_count == 2);
+    }
+    /* Neither read-only nor write-only registers silently accept the opposite operation. */
+    reject(&f, 0x060, 0);
+    reject(&f, 0x0fc, 0);
+    uint64_t unchanged = UINT64_MAX;
+    assert(skr_machine_read_le(&f.machine, MMIO + 0x064, 4, &unchanged) == SKR_MACHINE_DEVICE_FAULT);
+    assert(unchanged == UINT64_MAX);
+    assert(!memcmp(transport_before, &f.transport, sizeof transport_before));
+    assert(!memcmp(before, f.ram, sizeof before));
+    set(&f, 0x064, 3);
+    assert(f.irq_count == 3 && f.irq[2] == 0);
+    set(&f, 0x050, 1);
+    assert(f.endpoint.completed[1] == 1 && reg(&f, 0x060) == 1);
+    assert(f.irq_count == 4 && f.irq[3] == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -776,6 +825,7 @@ int main(void) {
     check_failed_rejected_features();
     check_invalid_feature_selectors();
     check_config_access_boundaries();
+    check_transport_register_access();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
