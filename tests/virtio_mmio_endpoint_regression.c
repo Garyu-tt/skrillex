@@ -229,6 +229,29 @@ static void check_peer_ring_aliases(void) {
     assert(!memcmp(before, f.ram, sizeof before));
     assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 2);
     assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
+    /* A failed device must not generate a fresh interrupt after ACK, even
+     * if its configuration changes. Only reset can restore queue service. */
+    assert(reg(&f, 0x0fc) == 0 && f.irq_count == 2 && f.irq[1] == 1);
+    set(&f, 0x064, 2);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+    skr_virtio_mmio_config_changed(&f.transport);
+    assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 0 && f.irq_count == 3);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+    set(&f, 0x070, 0);
+    assert(reg(&f, 0x070) == 0 && reg(&f, 0x0fc) == 0);
+    assert(f.endpoint.resets == 1 && f.irq_count == 3);
+    assert(!memcmp(before, f.ram, sizeof before));
+    memset(f.ram, 0, sizeof f.ram); /* Guest reinitializes both rings. */
+    negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    publish(&f, 1, RAM + 0x900);
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(f.endpoint.completed[0] == 0 && f.endpoint.completed[1] == 1);
+    assert(read_value(&f, RAM + used(1) + 2, 2) == 1);
+    assert(reg(&f, 0x060) == 1 && f.irq_count == 4 && f.irq[3] == 1);
+    set(&f, 0x064, 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
 int main(void) {
