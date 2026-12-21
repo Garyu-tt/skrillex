@@ -1,0 +1,32 @@
+name: VirtIO host regression
+on:
+  push:
+    paths:
+      - 'source/virtio_*.c'
+      - 'source/machine.c'
+      - 'include/skrillex/**'
+      - 'tests/virtio_*_regression.c'
+      - 'Makefile'
+      - 'tools/check_virtio_host.sh'
+      - '.github/workflows/virtio-host-check.yml'
+  pull_request:
+    paths:
+      - 'source/virtio_*.c'
+      - 'source/machine.c'
+      - 'include/skrillex/**'
+      - 'tests/virtio_*_regression.c'
+      - 'Makefile'
+      - 'tools/check_virtio_host.sh'
+      - '.github/workflows/virtio-host-check.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  virtio:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: tools/check_virtio_host.sh

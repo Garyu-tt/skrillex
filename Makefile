@@ -974,6 +974,11 @@ $(BUILD_DIR)/exoboot-machine-draft: tests/exoboot_machine_draft_regression.c inc
 $(BUILD_DIR)/aarch64/exoboot-machine-draft: tests/exoboot_machine_draft_regression.c include/skrillex/exoboot_machine_draft.h | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $< $(LDFLAGS) -o "$@"
 
+VIRTIO_HOST_TESTS = virtio-split virtio-block virtio-mmio virtio-mmio-endpoint virtio-input
+.PHONY: check-virtio-host
+check-virtio-host: $(addprefix $(BUILD_DIR)/,$(VIRTIO_HOST_TESTS))
+	@set -e; for test in $(VIRTIO_HOST_TESTS); do "$(BUILD_DIR)/$$test"; done
+
 check: host $(addprefix $(BUILD_DIR)/,$(HOST_TESTS)) \
 	check-x64-native-borrowed-contracts check-x64-cpp-linkage \
 	check-linux-direct16-cpp-linkage check-linux-direct16-build-tools check-x64-cli check-linux-replay
