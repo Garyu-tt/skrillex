@@ -127,6 +127,40 @@ class PackContract(unittest.TestCase):
                     self.assertEqual(receipt["sha256"], hashlib.sha256(archive).hexdigest())
                     self.assertEqual(raw.read_bytes(), original)
 
+    def test_sector_and_exact_chunk_boundaries(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for number, chunks in enumerate(((b"A" * 512,),
+                                              (bytes(65536), b"B" * 65536))):
+                with self.subTest(lengths=tuple(map(len, chunks))):
+                    raw = root / f"original-{number}.raw"
+                    out = root / f"packed-{number}.skrz"
+                    original = b"".join(chunks)
+                    raw.write_bytes(original)
+                    receipt = packer.pack(raw, out)
+                    archive = out.read_bytes()
+                    start = 160 + 48 * len(chunks)
+                    header = struct.unpack_from("<8sIIIIQQQQQ32s32s", archive)
+                    self.assertEqual(header[:10], (b"SKRZBLK1", 1, 160, 65536, 0,
+                        len(original), len(chunks), 48 * len(chunks), start, len(archive)))
+                    self.assertEqual(header[10], hashlib.sha256(original).digest())
+                    self.assertEqual(header[11], hashlib.sha256(archive[160:start]).digest())
+                    cursor = start
+                    for i, chunk in enumerate(chunks):
+                        offset, size, length, digest = struct.unpack_from(
+                            "<QII32s", archive, 160 + i * 48)
+                        self.assertEqual((length, digest),
+                                         (len(chunk), hashlib.sha256(chunk).digest()))
+                        if not any(chunk):
+                            self.assertEqual((offset, size), (0, 0))
+                        else:
+                            self.assertEqual(offset, cursor)
+                            self.assertGreater(size, 0)
+                            cursor += size
+                    self.assertEqual(cursor, len(archive))
+                    self.assertEqual(receipt["sha256"], hashlib.sha256(archive).hexdigest())
+                    self.assertEqual(raw.read_bytes(), original)
+
     def test_invalid_parameters_leave_no_output(self):
         with tempfile.TemporaryDirectory() as directory:
             raw = Path(directory) / "original.raw"
