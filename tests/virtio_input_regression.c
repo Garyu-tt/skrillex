@@ -380,6 +380,28 @@ static void fifo_backpressure_and_reset(void) {
     assert(select_config(&f, 1, 0) == 22);
 }
 
+/* Malformation takes precedence over capacity even when a valid report
+ * of the same length would be refused as FULL. */
+static void assert_full_fifo_refusals(Fixture *f) {
+    const SkrVirtioInputEvent valid[] = {{1, 31, -7}, {0, 0, 0}};
+    const SkrVirtioInputEvent bad_terminal[] = {{1, 31, -7}, {0, 1, 0}};
+    const SkrVirtioInputEvent early_sync[] = {{0, 0, 0}, {0, 0, 0}};
+    SkrVirtioInput before = f->input;
+    uint8_t before_ram[sizeof f->ram];
+    memcpy(before_ram, f->ram, sizeof f->ram);
+    const unsigned before_irq = f->irq_count;
+    const SkrVirtioInputEvent *cases[] = {bad_terminal, early_sync, f->input.pending + 2};
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        assert(skr_virtio_input_enqueue_report(&f->input, cases[i], 2)
+               == SKR_VIRTIO_INPUT_INVALID);
+        assert(!memcmp(&before, &f->input, sizeof before));
+        assert(!memcmp(before_ram, f->ram, sizeof f->ram) && f->irq_count == before_irq);
+    }
+    assert(skr_virtio_input_enqueue_report(&f->input, valid, 2) == SKR_VIRTIO_INPUT_FULL);
+    assert(!memcmp(&before, &f->input, sizeof before));
+    assert(!memcmp(before_ram, f->ram, sizeof f->ram) && f->irq_count == before_irq);
+}
+
 /* Distinct reports cross the physical FIFO boundary without overwriting
  * queued events. An oversized enqueue must be atomic even at wraparound. */
 static void fifo_wrap_distinct_reports(void) {
@@ -391,10 +413,12 @@ static void fifo_wrap_distinct_reports(void) {
         assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
     }
     descriptor(&f, 0, 0, RAM_BASE + DATA0, 8, 2, 0);
+    assert_full_fifo_refusals(&f);
     /* Free one slot: a two-event report must not enqueue partially. */
     offer(&f, 0, 1, 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
     expect_event(f.ram + DATA0, 1, 30, 0);
+    assert_full_fifo_refusals(&f);
     const SkrVirtioInputEvent fresh[] = {{1, 31, -7}, {0, 0, 0}};
     SkrVirtioInput before = f.input;
     assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_FULL);
