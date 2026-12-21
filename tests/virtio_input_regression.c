@@ -402,6 +402,19 @@ static void fifo_wrap_distinct_reports(void) {
     offer(&f, 0, 2, 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
     expect_event(f.ram + DATA0, 0, 0, 0);
+    /* Invalid reports at the wrap boundary must not consume the two freed slots. */
+    const SkrVirtioInputEvent no_sync[] = {{1, 31, -9}, {1, 31, -8}};
+    const SkrVirtioInputEvent early_sync[] = {{0, 0, 0}, {0, 0, 0}};
+    before = f.input;
+    uint8_t before_ram[sizeof f.ram];
+    memcpy(before_ram, f.ram, sizeof f.ram);
+    const unsigned before_irq = f.irq_count;
+    assert(skr_virtio_input_enqueue_report(&f.input, no_sync, 2) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == before_irq);
+    assert(skr_virtio_input_enqueue_report(&f.input, early_sync, 2) == SKR_VIRTIO_INPUT_INVALID);
+    assert(!memcmp(&before, &f.input, sizeof before));
+    assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == before_irq);
     assert(skr_virtio_input_enqueue_report(&f.input, fresh, 2) == SKR_VIRTIO_INPUT_QUEUED);
     for (unsigned i = 2; i < capacity + 2; ++i) {
         offer(&f, 0, (uint16_t)(i + 1), 0);
