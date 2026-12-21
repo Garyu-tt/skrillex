@@ -1,0 +1,328 @@
+{
+  "commit": "8725ef5df3d32e8d699586880e7f425cba21dd72",
+  "controls": {
+    "boundaries": [
+      6,
+      24656,
+      389
+    ],
+    "fallback": [
+      1,
+      200,
+      4
+    ]
+  },
+  "emulator": "qemu-aarch64 cortex-a57",
+  "geometry_bytes": 64,
+  "intervals": {
+    "full": {
+      "control": {
+        "original": {
+          "bytes": 1632,
+          "distinct_bytes": 1632,
+          "distinct_lines": 28,
+          "lines": 28,
+          "revisits": 0,
+          "slots": 4,
+          "syncs": 4
+        },
+        "paired": {
+          "common": [
+            4,
+            1632,
+            28
+          ],
+          "lost": [
+            0,
+            0,
+            0
+          ],
+          "saved": [
+            0,
+            0,
+            0
+          ]
+        },
+        "reverse": {
+          "bytes": 1632,
+          "distinct_bytes": 1632,
+          "distinct_lines": 28,
+          "lines": 28,
+          "revisits": 0,
+          "slots": 4,
+          "syncs": 4
+        }
+      },
+      "mixed_conflict": {
+        "original": {
+          "bytes": 1632,
+          "distinct_bytes": 1632,
+          "distinct_lines": 28,
+          "lines": 28,
+          "revisits": 0,
+          "slots": 4,
+          "syncs": 4
+        },
+        "paired": {
+          "common": [
+            4,
+            1632,
+            28
+          ],
+          "lost": [
+            63,
+            25704,
+            441
+          ],
+          "saved": [
+            0,
+            0,
+            0
+          ]
+        },
+        "reverse": {
+          "bytes": 27336,
+          "distinct_bytes": 1224,
+          "distinct_lines": 21,
+          "lines": 469,
+          "revisits": 448,
+          "slots": 3,
+          "syncs": 67
+        }
+      },
+      "same_pc_versions": {
+        "original": {
+          "bytes": 816,
+          "distinct_bytes": 816,
+          "distinct_lines": 14,
+          "lines": 14,
+          "revisits": 0,
+          "slots": 2,
+          "syncs": 2
+        },
+        "paired": {
+          "common": [
+            2,
+            816,
+            14
+          ],
+          "lost": [
+            0,
+            0,
+            0
+          ],
+          "saved": [
+            0,
+            0,
+            0
+          ]
+        },
+        "reverse": {
+          "bytes": 816,
+          "distinct_bytes": 816,
+          "distinct_lines": 14,
+          "lines": 14,
+          "revisits": 0,
+          "slots": 2,
+          "syncs": 2
+        }
+      },
+      "stock_conflict": {
+        "original": {
+          "bytes": 65280,
+          "distinct_bytes": 816,
+          "distinct_lines": 14,
+          "lines": 1120,
+          "revisits": 1106,
+          "slots": 2,
+          "syncs": 160
+        },
+        "paired": {
+          "common": [
+            5,
+            2040,
+            35
+          ],
+          "lost": [
+            0,
+            0,
+            0
+          ],
+          "saved": [
+            155,
+            63240,
+            1085
+          ]
+        },
+        "reverse": {
+          "bytes": 2040,
+          "distinct_bytes": 2040,
+          "distinct_lines": 35,
+          "lines": 35,
+          "revisits": 0,
+          "slots": 5,
+          "syncs": 5
+        }
+      }
+    },
+    "prefix": {
+      "control": {
+        "original": {
+          "bytes": 800,
+          "distinct_bytes": 800,
+          "distinct_lines": 16,
+          "lines": 16,
+          "revisits": 0,
+          "slots": 4,
+          "syncs": 4
+        },
+        "paired": {
+          "common": [
+            4,
+            800,
+            16
+          ],
+          "lost": [
+            0,
+            0,
+            0
+          ],
+          "saved": [
+            0,
+            0,
+            0
+          ]
+        },
+        "reverse": {
+          "bytes": 800,
+          "distinct_bytes": 800,
+          "distinct_lines": 16,
+          "lines": 16,
+          "revisits": 0,
+          "slots": 4,
+          "syncs": 4
+        }
+      },
+      "mixed_conflict": {
+        "original": {
+          "bytes": 800,
+          "distinct_bytes": 800,
+          "distinct_lines": 16,
+          "lines": 16,
+          "revisits": 0,
+          "slots": 4,
+          "syncs": 4
+        },
+        "paired": {
+          "common": [
+            4,
+            800,
+            16
+          ],
+          "lost": [
+            63,
+            12600,
+            252
+          ],
+          "saved": [
+            0,
+            0,
+            0
+          ]
+        },
+        "reverse": {
+          "bytes": 13400,
+          "distinct_bytes": 600,
+          "distinct_lines": 12,
+          "lines": 268,
+          "revisits": 256,
+          "slots": 3,
+          "syncs": 67
+        }
+      },
+      "same_pc_versions": {
+        "original": {
+          "bytes": 400,
+          "distinct_bytes": 400,
+          "distinct_lines": 8,
+          "lines": 8,
+          "revisits": 0,
+          "slots": 2,
+          "syncs": 2
+        },
+        "paired": {
+          "common": [
+            2,
+            400,
+            8
+          ],
+          "lost": [
+            0,
+            0,
+            0
+          ],
+          "saved": [
+            0,
+            0,
+            0
+          ]
+        },
+        "reverse": {
+          "bytes": 400,
+          "distinct_bytes": 400,
+          "distinct_lines": 8,
+          "lines": 8,
+          "revisits": 0,
+          "slots": 2,
+          "syncs": 2
+        }
+      },
+      "stock_conflict": {
+        "original": {
+          "bytes": 32000,
+          "distinct_bytes": 400,
+          "distinct_lines": 8,
+          "lines": 640,
+          "revisits": 632,
+          "slots": 2,
+          "syncs": 160
+        },
+        "paired": {
+          "common": [
+            5,
+            1000,
+            20
+          ],
+          "lost": [
+            0,
+            0,
+            0
+          ],
+          "saved": [
+            155,
+            31000,
+            620
+          ]
+        },
+        "reverse": {
+          "bytes": 1000,
+          "distinct_bytes": 1000,
+          "distinct_lines": 20,
+          "lines": 20,
+          "revisits": 0,
+          "slots": 5,
+          "syncs": 5
+        }
+      }
+    }
+  },
+  "paired_columns": [
+    "syncs",
+    "bytes",
+    "lines_per_cache"
+  ],
+  "previous_sha256": "bf86a3d4d0406a1e8f261c956b705399e80607625983bf7f06373cf2b0c07ab6",
+  "synthetic": true,
+  "timing": false,
+  "workload_calls_per_configuration": 1088
+}
