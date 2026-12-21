@@ -619,7 +619,9 @@ static void check_completion_then_fault_detached(void) {
 /* Reset during detached completion+fatal IRQ must clear both causes and
  * queue state irrespective of the driver's preceding partial ACK. */
 static void check_detached_fault_reset(void) {
-    for (unsigned ack = 0; ack <= 3; ++ack) {
+    for (unsigned scenario = 0; scenario < 8; ++scenario) {
+        unsigned ack = scenario & 3u;
+        uint32_t initial_generation = scenario & 4u ? UINT32_MAX - 1u : 0u;
         Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
         set(&f, 0x070, 15);
         publish(&f, 0, RAM + 0x800);
@@ -632,6 +634,7 @@ static void check_detached_fault_reset(void) {
         assert(reg(&f, 0x060) == 3);
         set(&f, 0x064, ack);
         assert(reg(&f, 0x060) == (3u & ~ack));
+        f.transport.config_generation = initial_generation;
         uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
         /* Invalid ACKs must be atomic even while the IRQ sink is detached
          * and the device is in NEEDS_RESET, with zero or more pending causes. */
@@ -640,7 +643,7 @@ static void check_detached_fault_reset(void) {
                 reject(&f, 0x064, (UINT32_C(1) << bit) | valid);
                 assert(reg(&f, 0x060) == (3u & ~ack));
                 assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
-                assert(f.irq_count == count && reg(&f, 0x0fc) == 0);
+                assert(f.irq_count == count && reg(&f, 0x0fc) == initial_generation);
                 assert(!memcmp(before, f.ram, sizeof before));
                 assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
             }
@@ -648,8 +651,12 @@ static void check_detached_fault_reset(void) {
         /* Configuration changes during a detached fatal IRQ still advance
          * generation, but must neither reassert cleared causes nor survive reset. */
         skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x0fc) == initial_generation + UINT32_C(1));
+        assert(reg(&f, 0x060) == (3u & ~ack));
+        assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
         skr_virtio_mmio_config_changed(&f.transport);
-        assert(reg(&f, 0x0fc) == 2 && reg(&f, 0x060) == (3u & ~ack));
+        assert(reg(&f, 0x0fc) == initial_generation + UINT32_C(2));
+        assert(reg(&f, 0x060) == (3u & ~ack));
         assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
         set(&f, 0x070, 0);
         assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0);
