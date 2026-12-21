@@ -1343,7 +1343,72 @@ static void check_fragmented_write_high_sector(void) {
     }
 }
 
+/* Two-sector span must be checked before the first backend write. */
+static void check_fragmented_two_sector_write(void) {
+    const uint64_t size = UINT64_MAX - (SECTOR - 1);
+    const uint64_t capacity = size / SECTOR;
+    const uint64_t sectors[] = {0, (UINT64_C(1) << 32) - 1, capacity - 2, capacity - 1, capacity, UINT64_MAX};
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        for (unsigned cut = 0; cut <= 16; ++cut) {
+            for (size_t i = 0; i < sizeof sectors / sizeof sectors[0]; ++i) {
+                Fixture f;
+                setup(&f);
+                const int valid = i < 3;
+                LargeWrite io = {.expected_offset = valid ? sectors[i] * SECTOR : 0,
+                                 .expected_writes = valid ? 2u : 0u};
+                for (size_t j = 0; j < SECTOR; ++j)
+                    f.write_source[j] = (uint8_t)(j * 29u + cut);
+                memcpy(io.expected[0], f.write_source, SECTOR);
+                uint8_t second[SECTOR];
+                for (size_t j = 0; j < SECTOR; ++j)
+                    second[j] = (uint8_t)(f.write_source[j] ^ 0xffu);
+                memcpy(io.expected[1], second, SECTOR);
+                assert(skr_machine_map_ram(&f.machine, DISK_ALIAS + 0x1000, second,
+                                           sizeof second, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+                SkrVirtioBlockIo backend = {.context = &io, .read = large_write_read,
+                                            .write = large_write, .flush = large_write_flush};
+                assert(skr_virtio_block_init_io(&f.block, backend, size));
+                uint8_t hdr[16] = {0}, hdr_before[16];
+                put(hdr, 4, 1);
+                put(hdr + 8, 8, sectors[i]);
+                memcpy(hdr_before, hdr, sizeof hdr);
+                assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, hdr, sizeof hdr,
+                                           SKR_MACHINE_READ) == SKR_MACHINE_OK);
+                descriptor(&f, 0, DISK_ALIAS, cut, NEXT, 1);
+                descriptor(&f, 1, DISK_ALIAS + cut, 16 - cut, NEXT, 2);
+                descriptor(&f, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+                descriptor(&f, 3, DISK_ALIAS + 0x1000, SECTOR, NEXT, 4);
+                descriptor(&f, 4, DATA_B + 19, 1, WRITE, 0);
+                uint8_t expected[sizeof f.data_b], used[sizeof f.used];
+                memcpy(expected, f.data_b, sizeof expected);
+                memcpy(used, f.used, sizeof used);
+                expected[19] = valid ? 0 : 1;
+                put(used + 2, 2, 1);
+                put(used + 8, 4, 1);
+                int irq = 0;
+                assert(skr_virtio_split_service(&f.queue,
+                    mode ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+                    &f.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+                assert(irq == 1 && f.queue.completed == 1);
+                assert(io.reads == 0 && io.writes == io.expected_writes &&
+                       io.flushes == (unsigned)(valid && !mode));
+                assert(!memcmp(expected, f.data_b, sizeof expected));
+                assert(!memcmp(used, f.used, sizeof used));
+                assert(!memcmp(hdr, hdr_before, sizeof hdr));
+                assert(!memcmp(io.expected[0], f.write_source, SECTOR));
+                assert(!memcmp(io.expected[1], second, SECTOR));
+                assert(skr_virtio_split_service(&f.queue,
+                    mode ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+                    &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+                assert(irq == 0 && f.queue.completed == 1 &&
+                       io.writes == io.expected_writes && io.flushes == (unsigned)(valid && !mode));
+            }
+        }
+    }
+}
+
 int main(void) {
+    check_fragmented_two_sector_write();
     check_fragmented_write_high_sector();
     check_fragmented_read_high_sector();
     check_fragmented_flush_header();
