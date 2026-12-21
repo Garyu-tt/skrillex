@@ -572,11 +572,24 @@ static void check_driver_failed_fences_service(void) {
                 write_value(&f, base + 24, 4, 1);
                 write_value(&f, base + 0x104, 2, 1);
                 write_value(&f, base + 0x102, 2, 1);
+                /* Poison used elements, but keep the initial index zero. */
+                write_value(&f, base + 0x144, 8, UINT64_C(0xa55aa55aa55aa55a));
             }
+            uint8_t expected[sizeof f.ram]; memcpy(expected, f.ram, sizeof expected);
             assert(skr_virtio_mmio_poll(&f.transport) == 0);
             assert(f.irq_count == 3);
+            assert(!memcmp(expected, f.ram, sizeof expected));
             set(&f, 0x070, 15);
-            set(&f, 0x050, peer); set(&f, 0x050, q);
+            assert(!memcmp(expected, f.ram, sizeof expected));
+            for (unsigned i = 0; i < 2; ++i) {
+                const unsigned selected = i ? q : peer;
+                const unsigned offset = 0xa00 + 0x300 * selected + 0x140;
+                expected[offset + 2] = 1;
+                memset(expected + offset + 4, 0, 8);
+                expected[offset + 4] = 1;
+                set(&f, 0x050, selected);
+                assert(!memcmp(expected, f.ram, sizeof expected));
+            }
             for (unsigned i = 0; i < 2; ++i) {
                 const uint64_t base = RAM + 0xa00 + 0x300 * i;
                 assert(read_value(&f, base + 0x142, 2) == 1);
@@ -591,6 +604,7 @@ static void check_driver_failed_fences_service(void) {
             assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
             assert(skr_virtio_mmio_poll(&f.transport) == 0);
             assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
+            assert(!memcmp(expected, f.ram, sizeof expected));
             assert(!memcmp(before, f.ram, 0xa00));
         }
     }
