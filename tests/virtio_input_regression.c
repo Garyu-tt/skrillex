@@ -639,7 +639,7 @@ static void input_guest_index_rollover(void) {
 }
 
 /* Exercise real TX index rollover, including a retry at the wrap itself. */
-static void status_guest_index_rollover(void) {
+static void status_guest_index_rollover(unsigned enable_irq) {
     Fixture f; init(&f); start(&f);
     const uint8_t wire[] = {0x11, 0, 2, 0, 1, 0, 0, 0};
     memcpy(f.ram + DATA1, wire, sizeof wire);
@@ -650,8 +650,13 @@ static void status_guest_index_rollover(void) {
         offer(&f, 1, (uint16_t)i, 3);
         assert(skr_virtio_mmio_poll(&f.transport) == 1);
         assert(used(&f, 1) == i && f.input.status_events == i);
+        const unsigned slot = (i - 1u) & 7u;
+        assert(read_value(&f, RAM_BASE + TX_USED + 4 + 8u * slot, 4) == 3);
+        assert(read_value(&f, RAM_BASE + TX_USED + 8 + 8u * slot, 4) == 0);
+        assert(f.irq_count == irq_before && reg(&f, 0x060) == 0);
     }
     assert(f.feedback_calls == UINT16_MAX && f.feedback_accepted == UINT16_MAX);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, enable_irq ? 0 : 1);
     offer(&f, 1, 0, 3);
     f.feedback_result = SKR_VIRTIO_INPUT_STATUS_RETRY;
     SkrVirtioInput before = f.input;
@@ -676,8 +681,17 @@ static void status_guest_index_rollover(void) {
         assert(f.feedback_accepted == UINT32_C(65536) + i);
         assert(f.input.status_events == UINT32_C(65536) + i);
         assert(!memcmp(f.ram + DATA1, wire, sizeof wire));
-        assert(f.irq_count == irq_before && reg(&f, 0x060) == 0);
+        assert(reg(&f, 0x060) == enable_irq);
+        assert(f.irq_count == irq_before + enable_irq * (2u * i + 1u));
+        if (enable_irq) assert(f.irq[f.irq_count - 1] == 1);
         assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(reg(&f, 0x060) == enable_irq);
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0);
+        assert(f.irq_count == irq_before + enable_irq * (2u * i + 2u));
+        if (enable_irq) assert(f.irq[f.irq_count - 1] == 0);
+        set(&f, 0x064, 1);
+        assert(f.irq_count == irq_before + enable_irq * (2u * i + 2u));
     }
     assert(f.feedback_calls == UINT32_C(65539));
     assert(used(&f, 0) == 0 && f.input.events_delivered == 0);
@@ -1558,7 +1572,8 @@ int main(void) {
     fifo_max_report_at_wrap();
     fifo_max_report_backpressure_at_wrap();
     input_guest_index_rollover();
-    status_guest_index_rollover();
+    status_guest_index_rollover(0);
+    status_guest_index_rollover(1);
     receive_failure_is_atomic();
     feedback_retry_and_errors();
     independent_queue_progress();
