@@ -461,7 +461,14 @@ static void check_fault_recovery_fresh_rings(void) {
             set(&f, 0x070, 15);
             assert(reg(&f, 0x070) == (15 | 64));
             const unsigned irq_count = f.irq_count;
+            /* A faulted endpoint can change configuration generation, but
+             * must not raise a fresh config IRQ or resume queue service. */
+            const uint32_t generation = reg(&f, 0x0fc);
             for (unsigned retry = 0; retry < 2; ++retry) {
+                skr_virtio_mmio_config_changed(&f.transport);
+                assert(reg(&f, 0x0fc) == generation + retry + 1);
+                assert(reg(&f, 0x060) == (3u & ~ack));
+                assert(f.irq_count == irq_count);
                 set(&f, 0x050, q); set(&f, 0x050, peer);
                 assert(skr_virtio_mmio_poll(&f.transport) == 0);
                 assert(reg(&f, 0x070) == (15 | 64));
@@ -473,6 +480,7 @@ static void check_fault_recovery_fresh_rings(void) {
             uint8_t old[0xa00]; memcpy(old, f.ram, sizeof old);
             set(&f, 0x070, 0);
             assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0);
+            assert(reg(&f, 0x0fc) == 0);
             assert(f.endpoint.resets == 1 && f.irq_count == 3 && f.irq[2] == 0);
             negotiate(&f);
             for (unsigned i = 0; i < 2; ++i) {
