@@ -226,6 +226,19 @@ def pack(source, output, *, level=6, expected=None):
                 or published.st_mode != sealed_record.st_mode
                 or identity(published)[:-1] != identity(sealed_record)[:-1]):
             raise ValueError("published receipt changed")
+        # Publication necessarily changes ctime, so metadata alone cannot
+        # distinguish an in-place rewrite during link/unlink. Read back the
+        # exact bounded receipt through a non-redirecting descriptor.
+        expected_record = (json.dumps(receipt, indent=2) + "\n").encode("ascii")
+        receipt_fd = os.open(record_path, os.O_RDONLY | os.O_NOFOLLOW |
+                             os.O_NONBLOCK | os.O_CLOEXEC)
+        with os.fdopen(receipt_fd, "rb") as stream:
+            opened = os.fstat(stream.fileno())
+            if (opened.st_mode != published.st_mode
+                    or identity(opened) != identity(published)
+                    or stream.read(len(expected_record) + 1) != expected_record
+                    or identity(os.fstat(stream.fileno())) != identity(published)):
+                raise ValueError("published receipt changed")
         directory_fd = os.open(record_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
             directory_info = os.fstat(directory_fd)

@@ -287,6 +287,32 @@ class SourceIdentityTests(unittest.TestCase):
             self.assertEqual(source.read_bytes(), b"A" * 512)
             self.assertFalse(list(base.glob(".pack-receipt-*")))
 
+    def test_receipt_rewrite_during_link_is_not_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            record = Path(str(output) + ".json")
+            actual_link = os.link
+
+            def rewrite_then_link(temporary, destination, *args, **kwargs):
+                snapshot = os.stat(temporary)
+                data = Path(temporary).read_bytes()
+                changed = data.replace(b'"guest_modified": false',
+                                       b'"guest_modified": true ', 1)
+                self.assertNotEqual(data, changed)
+                self.assertEqual(len(data), len(changed))
+                Path(temporary).write_bytes(changed)
+                os.utime(temporary, ns=(snapshot.st_atime_ns, snapshot.st_mtime_ns))
+                return actual_link(temporary, destination, *args, **kwargs)
+
+            with mock.patch.object(TOOL.os, "link", side_effect=rewrite_then_link):
+                with self.assertRaisesRegex(ValueError, "receipt changed"):
+                    TOOL.pack(source, output)
+            self.assertEqual(source.read_bytes(), b"A" * 512)
+            self.assertTrue(record.is_file())
+            self.assertFalse(list(base.glob(".pack-receipt-*")))
+
     def test_unchanged_source_completes(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
