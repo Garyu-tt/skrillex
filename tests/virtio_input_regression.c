@@ -499,6 +499,38 @@ static void fifo_report_straddles_wrap(void) {
     assert(used(&f, 0) == capacity + 2 && skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* Drive the actual 16-bit avail/used indices through rollover, not a
+ * seeded internal cursor. Keep the IRQ latched or suppressed throughout. */
+static void input_guest_ring_index_rollover(void) {
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f; init(&f); start(&f);
+        write_value(&f, RAM_BASE + RX_AVAIL, 2, suppress);
+        descriptor(&f, 0, 0, RAM_BASE + DATA0, 16, 2, 0);
+        const unsigned total = (unsigned)UINT16_MAX + 3u;
+        for (unsigned i = 0; i < total; ++i) {
+            const SkrVirtioInputEvent report[] = {{1, 30, (int32_t)(i / 2)}, {0, 0, 0}};
+            if (i % 2 == 0)
+                assert(skr_virtio_input_enqueue_report(&f.input, report, 2) == SKR_VIRTIO_INPUT_QUEUED);
+            offer(&f, 0, (uint16_t)(i + 1u), 0);
+            assert(skr_virtio_mmio_poll(&f.transport) == 1);
+            expect_event(f.ram + DATA0, report[i % 2].type,
+                         report[i % 2].code, report[i % 2].value);
+            assert(used(&f, 0) == (uint16_t)(i + 1u));
+            assert(read_value(&f, RAM_BASE + RX_USED + 4u + 8u * (i & 7u), 4) == 0);
+            assert(read_value(&f, RAM_BASE + RX_USED + 8u + 8u * (i & 7u), 4) == 8);
+            assert(f.input.pending_count == (i % 2 == 0 ? 1u : 0u));
+        }
+        assert(f.input.events_delivered == total && f.input.reports_queued == total / 2u);
+        assert(f.input.pending_head == total % SKR_VIRTIO_INPUT_PENDING_EVENTS);
+        assert(used(&f, 0) == 2 && skr_virtio_mmio_poll(&f.transport) == 0);
+        for (unsigned i = 8; i < 16; ++i) assert(f.ram[DATA0 + i] == 0xa5);
+        assert(reg(&f, 0x060) == (suppress ? 0u : 1u));
+        assert(f.irq_count == (suppress ? 1u : 2u));
+        set(&f, 0x064, 1);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == (suppress ? 1u : 3u));
+    }
+}
+
 static void receive_failure_is_atomic(void) {
     for (unsigned scenario = 0; scenario < 6; ++scenario) {
         Fixture f; init(&f); start(&f);
@@ -1371,6 +1403,7 @@ int main(void) {
     fifo_backpressure_and_reset();
     fifo_wrap_distinct_reports();
     fifo_report_straddles_wrap();
+    input_guest_ring_index_rollover();
     receive_failure_is_atomic();
     feedback_retry_and_errors();
     independent_queue_progress();
