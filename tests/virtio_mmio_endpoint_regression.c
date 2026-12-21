@@ -519,6 +519,46 @@ static void check_fault_recovery_fresh_rings(void) {
     }
 }
 
+/* A driver-declared FAILED status fences both queues and configuration
+ * IRQs until reset, even when a completion was already pending. */
+static void check_driver_failed_fences_service(void) {
+    for (unsigned q = 0; q < 2; ++q) {
+        for (unsigned ack = 0; ack < 4; ++ack) {
+            Fixture f; init(&f); negotiate(&f);
+            ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+            unsigned peer = 1 - q;
+            publish(&f, q, RAM + 0x800);
+            set(&f, 0x050, q);
+            publish(&f, peer, RAM + 0x900);
+            skr_virtio_mmio_config_changed(&f.transport);
+            assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+            set(&f, 0x070, 15 | 128);
+            assert(reg(&f, 0x070) == (15 | 128));
+            reject(&f, 0x070, 15);
+            set(&f, 0x064, ack);
+            unsigned irq_count = f.irq_count;
+            uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+            for (unsigned retry = 0; retry < 2; ++retry) {
+                skr_virtio_mmio_config_changed(&f.transport);
+                set(&f, 0x050, peer); set(&f, 0x050, q);
+                assert(skr_virtio_mmio_poll(&f.transport) == 0);
+                assert(reg(&f, 0x070) == (15 | 128));
+                assert(reg(&f, 0x060) == (3u & ~ack));
+                assert(reg(&f, 0x0fc) == retry + 2);
+                assert(f.irq_count == irq_count);
+                assert(f.endpoint.completed[q] == 1 && f.endpoint.completed[peer] == 0);
+                assert(!memcmp(before, f.ram, sizeof before));
+            }
+            set(&f, 0x070, 0);
+            assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0);
+            assert(reg(&f, 0x0fc) == 0 && f.endpoint.resets == 1);
+            assert(f.irq_count == 3 && f.irq[2] == 0);
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(!memcmp(before, f.ram, sizeof before));
+        }
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -545,6 +585,7 @@ int main(void) {
     check_partial_completion_then_peer_fault();
     check_notify_partial_peer_fault();
     check_fault_recovery_fresh_rings();
+    check_driver_failed_fences_service();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
