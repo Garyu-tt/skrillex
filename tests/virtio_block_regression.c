@@ -1035,8 +1035,36 @@ static void check_device_state_alias(void) {
     }
 }
 
+/* Validate all writable destinations before transferring any data. */
+static void check_late_device_alias(void) {
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        for (unsigned offset = 0; offset < sizeof(SkrVirtioBlock); ++offset) {
+            Fixture f;
+            setup(&f);
+            uint8_t header_bytes[16] = {0};
+            uint8_t before[sizeof f.block];
+            uint8_t status = 0xa5;
+            memcpy(before, &f.block, sizeof before);
+            SkrVirtioSplitSegment segments[] = {
+                {.readable = header_bytes, .length = sizeof header_bytes},
+                {.writable = f.data_b, .length = SECTOR - 1, .device_writable = 1},
+                {.writable = (uint8_t *)&f.block + offset, .length = 1, .device_writable = 1},
+                {.writable = &status, .length = 1, .device_writable = 1}
+            };
+            uint32_t used = UINT32_C(0x12345678);
+            assert((mode ? skr_virtio_block_request_writeback : skr_virtio_block_request)(
+                &f.block, segments, 4, &used) == SKR_VIRTIO_SPLIT_DEVICE_FAILED);
+            assert(used == UINT32_C(0x12345678) && status == 0xa5);
+            assert(!memcmp(before, &f.block, sizeof before));
+            for (size_t i = 0; i < sizeof f.data_b; ++i)
+                assert(f.data_b[i] == 0x7d);
+        }
+    }
+}
+
 int main(void) {
     check_device_state_alias();
+    check_late_device_alias();
     check_high_short_write();
     check_overreported_read();
     check_large_backend_read_pair();
