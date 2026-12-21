@@ -666,6 +666,45 @@ static void check_failed_rejected_features(void) {
     }
 }
 
+/* An out-of-range selector must never modify either configured queue,
+ * even when all bits are set. Restore a real selector and service both. */
+static void check_invalid_selectors_preserve_live_queues(void) {
+    Fixture f; init(&f); negotiate(&f);
+    ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    publish(&f, 0, RAM + 0x800); publish(&f, 1, RAM + 0x900);
+    unsigned char before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    unsigned char queues[sizeof f.transport.queues];
+    memcpy(queues, f.transport.queues, sizeof queues);
+    const uint32_t selectors[] = {2, 255, UINT32_MAX};
+    for (size_t i = 0; i < sizeof selectors / sizeof selectors[0]; ++i) {
+        set(&f, 0x030, selectors[i]);
+        assert(reg(&f, 0x034) == 0 && reg(&f, 0x044) == 0);
+        reject(&f, 0x038, 8);
+        reject(&f, 0x044, 0); reject(&f, 0x044, 1);
+        const unsigned addresses[] = {0x080, 0x084, 0x090, 0x094, 0x0a0, 0x0a4};
+        for (size_t j = 0; j < sizeof addresses / sizeof addresses[0]; ++j)
+            reject(&f, addresses[j], UINT32_MAX);
+        set(&f, 0x014, selectors[i]);
+        assert(reg(&f, 0x010) == 0);
+        assert(!memcmp(queues, f.transport.queues, sizeof queues));
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(reg(&f, 0x070) == 15 && reg(&f, 0x060) == 0);
+        assert(f.irq_count == 1 && !f.endpoint.completed[0] && !f.endpoint.completed[1]);
+    }
+    set(&f, 0x014, 1); assert(reg(&f, 0x010) == 1);
+    for (unsigned q = 0; q < 2; ++q) {
+        set(&f, 0x030, q);
+        assert(reg(&f, 0x034) == 256 && reg(&f, 0x044) == 1);
+        set(&f, 0x050, q);
+        assert(f.endpoint.completed[q] == 1);
+        assert(read_value(&f, RAM + used(q) + 2, 2) == 1);
+    }
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(reg(&f, 0x060) == 1 && f.irq_count == 2);
+    set(&f, 0x064, 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == 3);
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -695,6 +734,7 @@ int main(void) {
     check_driver_failed_fences_service();
     check_early_failed_negotiation();
     check_failed_rejected_features();
+    check_invalid_selectors_preserve_live_queues();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
