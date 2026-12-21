@@ -263,6 +263,18 @@ static void check_shm_selector_preserves_live_queue(void) {
         reg_write(&f, 0x0ac, selectors[i]);
         assert(reg_read(&f, 0x0b0) == UINT32_MAX);
         assert(reg_read(&f, 0x0b4) == UINT32_MAX);
+        /* SHMLen is read-only even when a request and IRQ are pending. */
+        const unsigned lengths[] = {0x0b0, 0x0b4};
+        const uint32_t values[] = {0, 1, UINT32_MAX};
+        for (size_t j = 0; j < sizeof lengths / sizeof lengths[0]; ++j) {
+            for (size_t k = 0; k < sizeof values / sizeof values[0]; ++k) {
+                rejected_reg_write(&f, lengths[j], values[k]);
+                assert(reg_read(&f, lengths[j]) == UINT32_MAX);
+                assert(reg_read(&f, 0x044) == 1 && reg_read(&f, 0x070) == 15);
+                assert(reg_read(&f, 0x060) == 1 && skr_virtio_mmio_irq_pending(&f.device));
+                assert(!memcmp(before, f.ram, sizeof before));
+            }
+        }
         assert(reg_read(&f, 0x044) == 1 && reg_read(&f, 0x070) == 15);
         assert(reg_read(&f, 0x060) == 1 && skr_virtio_mmio_irq_pending(&f.device));
         assert(!memcmp(before, f.ram, sizeof before));
