@@ -645,6 +645,12 @@ static void check_detached_fault_reset(void) {
                 assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
             }
         }
+        /* Configuration changes during a detached fatal IRQ still advance
+         * generation, but must neither reassert cleared causes nor survive reset. */
+        skr_virtio_mmio_config_changed(&f.transport);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x0fc) == 2 && reg(&f, 0x060) == (3u & ~ack));
+        assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
         set(&f, 0x070, 0);
         assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0);
         assert(reg(&f, 0x0fc) == 0 && f.endpoint.resets == 1);
@@ -669,6 +675,18 @@ static void check_detached_fault_reset(void) {
         set(&f, 0x064, 1);
         assert(reg(&f, 0x060) == 0 && f.irq_count == count + 3);
         assert(f.irq[count + 2] == 0);
+        /* First config notification in the new generation is independent
+         * of the old fault and of the recovered used-buffer completion. */
+        memcpy(before, f.ram, sizeof before);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 2);
+        assert(f.irq_count == count + 4 && f.irq[count + 3] == 1);
+        set(&f, 0x064, 2);
+        assert(reg(&f, 0x060) == 0 && f.irq_count == count + 5);
+        assert(f.irq[count + 4] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
     }
 }
 
