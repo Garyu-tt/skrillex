@@ -2987,7 +2987,73 @@ static void check_direction_reversal_after_retry(void) {
     }
 }
 
+static void check_reserved_avail_after_retry(void) {
+    const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
+    for (unsigned i = 0; i < sizeof starts / sizeof starts[0]; ++i)
+    for (unsigned suppress = 0; suppress < 2; ++suppress)
+    for (unsigned bit = 1; bit < 16; ++bit) {
+        Fixture f;
+        setup(&f);
+        uint16_t initial = starts[i], completed = (uint16_t)(initial + 1);
+        unsigned slot = initial % SIZE;
+        f.queue.completed = initial;
+        put(f.used + 2, 2, initial);
+        put(f.available + 2, 2, initial);
+        put(f.available, 2, suppress);
+        memcpy(f.input, "abc", 3);
+        descriptor(&f, 3, INPUT_ADDRESS, 3, NEXT, 0);
+        descriptor(&f, 0, OUTPUT_ADDRESS, 1, WRITE | NEXT, 1);
+        descriptor(&f, 1, OUTPUT_ADDRESS + 1, 2, WRITE, 0);
+        offer(&f, 3);
+        uint8_t used[sizeof f.used], output[sizeof f.output];
+        uint8_t input[sizeof f.input], avail[sizeof f.available];
+        uint8_t desc[sizeof f.descriptors];
+        memcpy(used, f.used, sizeof used);
+        memcpy(output, f.output, sizeof output);
+        memcpy(input, f.input, sizeof input);
+        memcpy(avail, f.available, sizeof avail);
+        memcpy(desc, f.descriptors, sizeof desc);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 0};
+        int irq = 1;
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq)
+               == SKR_VIRTIO_SPLIT_RETRY);
+        assert(state.calls == 1 && !irq && f.queue.completed == initial);
+        put(f.available, 2, suppress | (1u << bit));
+        uint8_t malformed[sizeof f.available];
+        memcpy(malformed, f.available, sizeof malformed);
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq)
+                   == SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(state.calls == 1 && !irq && f.queue.completed == initial);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+            assert(!memcmp(input, f.input, sizeof input));
+            assert(!memcmp(malformed, f.available, sizeof malformed));
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+        }
+        put(f.available, 2, suppress);
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq)
+               == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 2 && irq == !suppress && f.queue.completed == completed);
+        put(used + 2, 2, completed);
+        put(used + 4 + 8 * slot, 4, 3);
+        put(used + 8 + 8 * slot, 4, 3);
+        memcpy(output, "abc", 3);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(!memcmp(input, f.input, sizeof input));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq)
+               == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 2 && !irq && !f.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_reserved_avail_after_retry();
     check_direction_reversal_after_retry();
     check_cycle_introduced_after_retry();
     check_head_revalidation_after_retry();
