@@ -214,6 +214,14 @@ def pack(source, output, *, level=6, expected=None):
             os.link(temporary, record_path)
         finally:
             os.unlink(temporary)
+        # File fsync alone does not persist directory entries. Both the
+        # archive and its receipt share this parent; sync their names before
+        # reporting success, while the original is still locked.
+        directory_fd = os.open(record_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
+        try:
+            os.fsync(directory_fd)
+        finally:
+            os.close(directory_fd)
         return receipt
     finally:
         os.close(fd)

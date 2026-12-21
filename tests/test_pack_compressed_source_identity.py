@@ -2,6 +2,8 @@
 import hashlib
 import importlib.util
 import os
+import stat
+import json
 from pathlib import Path
 import tempfile
 import unittest
@@ -200,6 +202,55 @@ class SourceIdentityTests(unittest.TestCase):
             with source.open("r+b") as writer:
                 fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
             self.assertTrue(Path(str(output) + ".json").is_file())
+
+    def test_receipt_publication_syncs_directory_while_source_is_locked(self):
+        import fcntl
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            record = Path(str(output) + ".json")
+            fsync = os.fsync
+            synced = []
+
+            def observe(fd):
+                if stat.S_ISDIR(os.fstat(fd).st_mode):
+                    self.assertEqual(os.fstat(fd).st_ino, base.stat().st_ino)
+                    self.assertTrue(output.is_file())
+                    self.assertTrue(record.is_file())
+                    self.assertFalse(list(base.glob(".pack-receipt-*")))
+                    with source.open("r+b") as writer:
+                        with self.assertRaises(BlockingIOError):
+                            fcntl.flock(writer, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                    synced.append(True)
+                fsync(fd)
+
+            with mock.patch.object(TOOL.os, "fsync", side_effect=observe):
+                result = TOOL.pack(source, output)
+            self.assertEqual(synced, [True])
+            self.assertEqual(json.loads(record.read_text()), result)
+
+    def test_directory_sync_failure_is_not_reported_as_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            record = Path(str(output) + ".json")
+            fsync = os.fsync
+
+            def fail_directory(fd):
+                if stat.S_ISDIR(os.fstat(fd).st_mode):
+                    raise OSError("synthetic directory sync failure")
+                fsync(fd)
+
+            with mock.patch.object(TOOL.os, "fsync", side_effect=fail_directory):
+                with self.assertRaisesRegex(OSError, "directory sync failure"):
+                    TOOL.pack(source, output)
+            # Publication already happened: leave the complete receipt for
+            # explicit recovery rather than unlinking a public pathname.
+            self.assertEqual(json.loads(record.read_text())["sha256"],
+                             hashlib.sha256(output.read_bytes()).hexdigest())
+            self.assertFalse(list(base.glob(".pack-receipt-*")))
 
     def test_unchanged_source_completes(self):
         with tempfile.TemporaryDirectory() as tmp:
