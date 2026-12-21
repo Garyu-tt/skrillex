@@ -107,7 +107,7 @@ class SourceIdentityTests(unittest.TestCase):
                 dump = TOOL.json.dump
                 def mutate_during_dump(value, stream, **kwargs):
                     dump(value, stream, **kwargs)
-                    (source if changed == 'source' else output).write_bytes(b"B" * 65536)
+                    (source if changed == 'source' else output).write_bytes(b"B" * 66048)
                 with mock.patch.object(TOOL.json, "dump", side_effect=mutate_during_dump):
                     with self.assertRaisesRegex(ValueError, "changed"):
                         TOOL.pack(source, output)
@@ -156,6 +156,27 @@ class SourceIdentityTests(unittest.TestCase):
                     TOOL.pack(source, output)
             self.assertEqual(record.read_bytes(), b"concurrent record")
             self.assertFalse(list(base.glob(".pack-receipt-*")))
+
+    def test_changed_temporary_receipt_is_not_published(self):
+        for change in ('replace', 'rewrite'):
+            with self.subTest(change=change), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                source, output = base / "disk.img", base / "packed"
+                source.write_bytes(b"A" * 512)
+                fsync = os.fsync
+                def mutate(fd):
+                    fsync(fd)
+                    candidates = list(base.glob(".pack-receipt-*"))
+                    if candidates:
+                        temporary = candidates[0]
+                        if change == 'replace':
+                            temporary.unlink()
+                        temporary.write_bytes(b'{}')
+                with mock.patch.object(TOOL.os, "fsync", side_effect=mutate):
+                    with self.assertRaisesRegex(ValueError, "temporary receipt changed"):
+                        TOOL.pack(source, output)
+                self.assertFalse(Path(str(output) + ".json").exists())
+                self.assertEqual(source.read_bytes(), b"A" * 512)
 
     def test_unchanged_source_completes(self):
         with tempfile.TemporaryDirectory() as tmp:

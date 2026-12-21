@@ -188,6 +188,7 @@ def pack(source, output, *, level=6, expected=None):
             json.dump(receipt, record, indent=2)
             record.write("\n")
             record.flush()
+            sealed_record = os.fstat(record.fileno())
             os.fsync(record.fileno())
         # Serialization and fsync can take time; do not publish a receipt
         # for a source or packed file that changed during that interval.
@@ -199,6 +200,11 @@ def pack(source, output, *, level=6, expected=None):
                 raise ValueError(f"{label} changed before receipt publication") from exc
             if not stat.S_ISREG(named.st_mode) or identity(named) != identity(snapshot):
                 raise ValueError(f"{label} changed before receipt publication")
+        named_record = os.lstat(temporary)
+        if (not stat.S_ISREG(named_record.st_mode)
+                or named_record.st_mode != sealed_record.st_mode
+                or identity(named_record) != identity(sealed_record)):
+            raise ValueError("temporary receipt changed before publication")
         os.link(temporary, record_path)
     finally:
         os.unlink(temporary)
