@@ -302,7 +302,7 @@ static void check_rollover_config_first_blocked_reset(void) {
 }
 
 /* A second negotiation must not reuse either old ring or an old IRQ cause. */
-static void check_relocated_queues_after_reset(void) {
+static void check_relocated_queues_after_reset(unsigned q_new) {
     Fixture f; init(&f); negotiate(&f);
     ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
     publish(&f, 0, RAM + 0x800);
@@ -328,15 +328,25 @@ static void check_relocated_queues_after_reset(void) {
     }
     set(&f, 0x070, 15);
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.irq_count == 3);
-    const uint64_t base = RAM + 0xd00;
+    const uint64_t base = RAM + 0xa00 + 0x300 * q_new;
     write_value(&f, base + 3 * 16, 8, RAM + 0x900);
     write_value(&f, base + 3 * 16 + 8, 4, 1);
     write_value(&f, base + 0x104, 2, 3);
     write_value(&f, base + 0x144, 4, UINT32_MAX);
     write_value(&f, base + 0x148, 4, UINT32_MAX);
     write_value(&f, base + 0x102, 2, 1);
+    uint8_t blocked[sizeof f.ram]; memcpy(blocked, f.ram, sizeof blocked);
+    f.endpoint.blocked = 1;
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(!memcmp(blocked, f.ram, sizeof blocked));
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
+        assert(reg(&f, 0x060) == 0 && reg(&f, 0x0fc) == 0 && f.irq_count == 3);
+    }
+    f.endpoint.blocked = 0;
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
-    assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+    assert(f.endpoint.completed[0] == 1u + (q_new == 0));
+    assert(f.endpoint.completed[1] == (unsigned)(q_new == 1));
     assert(read_value(&f, base + 0x142, 2) == 1);
     assert(read_value(&f, base + 0x144, 4) == 3);
     assert(read_value(&f, base + 0x148, 4) == 0);
@@ -346,6 +356,8 @@ static void check_relocated_queues_after_reset(void) {
     assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
     assert(!memcmp(old, f.ram, sizeof old));
+    const unsigned peer = 0xa00 + 0x300 * (1u - q_new);
+    assert(!memcmp(blocked + peer, f.ram + peer, 0x300));
 }
 
 static void check_peer_ring_aliases(void) {
@@ -370,7 +382,8 @@ int main(void) {
     check_config_generation_rollover();
     check_config_rollover_with_queue_irq();
     check_rollover_config_first_blocked_reset();
-    check_relocated_queues_after_reset();
+    check_relocated_queues_after_reset(0);
+    check_relocated_queues_after_reset(1);
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
