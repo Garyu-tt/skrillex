@@ -223,9 +223,15 @@ def build(args):
         files = dict(payload)
         files[boot] = digest(boot)
         verify_layout(root, files)
-        (root / "SHA256SUMS").write_text("".join(
-            f"{files[path]}  {path.relative_to(root).as_posix()}\n" for path in sorted(files)),
-            encoding="ascii")
+        sums = root / "SHA256SUMS"
+        manifest = "".join(
+            f"{files[path]}  {path.relative_to(root).as_posix()}\n" for path in sorted(files))
+        sums.write_text(manifest, encoding="ascii", newline="\n")
+        # Bind the final manifest and every listed file before publishing.
+        # This catches observable late changes, not arbitrary concurrent writes.
+        files[sums] = hashlib.sha256(manifest.encode("ascii")).hexdigest()
+        verify_layout(root, files)
+        verify_payload(files)
         root.rename(output)
 
 
