@@ -429,7 +429,7 @@ static void check_notify_partial_peer_fault(void) {
  * old queue cursors, pending peer, or interrupt causes. */
 static void check_fault_recovery_fresh_rings(void) {
     for (unsigned q = 0; q < 2; ++q) {
-        for (unsigned ack = 0; ack < 2; ++ack) {
+        for (unsigned ack = 0; ack < 4; ++ack) {
             Fixture f; init(&f); negotiate(&f);
             ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
             unsigned peer = 1 - q;
@@ -450,13 +450,19 @@ static void check_fault_recovery_fresh_rings(void) {
             write_value(&f, RAM + avail(q) + 6, 2, 1);
             write_value(&f, RAM + avail(q) + 2, 2, 2);
             uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
-            if (ack) set(&f, 0x064, 3);
+            /* ACK exactly the selected causes, including either partial ACK.
+             * Acknowledging IRQ is not recovery from a device fault. */
+            set(&f, 0x064, ack);
+            assert(reg(&f, 0x060) == (3u & ~ack));
+            assert(f.irq_count == (ack == 3 ? 3u : 2u));
             const unsigned irq_count = f.irq_count;
             for (unsigned retry = 0; retry < 2; ++retry) {
                 set(&f, 0x050, q); set(&f, 0x050, peer);
                 assert(skr_virtio_mmio_poll(&f.transport) == 0);
                 assert(reg(&f, 0x070) == (15 | 64));
-                assert(reg(&f, 0x060) == (ack ? 0u : 3u));
+                assert(reg(&f, 0x060) == (3u & ~ack));
+                set(&f, 0x064, ack); /* Repeating a partial ACK is idempotent. */
+                assert(reg(&f, 0x060) == (3u & ~ack));
                 assert(f.irq_count == irq_count && f.endpoint.resets == 0);
                 assert(f.endpoint.completed[q] == 1 && f.endpoint.completed[peer] == 0);
                 assert(!memcmp(before, f.ram, sizeof before));
