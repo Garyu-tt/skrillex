@@ -576,6 +576,21 @@ static void check_driver_failed_fences_service(void) {
             assert(skr_virtio_mmio_poll(&f.transport) == 0);
             assert(f.irq_count == 3);
             set(&f, 0x070, 15);
+            /* A fresh endpoint may initially refuse service. Keep the
+             * configuration IRQ independent of both blocked requests. */
+            skr_virtio_mmio_config_changed(&f.transport);
+            assert(reg(&f, 0x060) == 2 && reg(&f, 0x0fc) == 1);
+            assert(f.irq_count == 4 && f.irq[3] == 1);
+            uint8_t fresh[sizeof f.ram]; memcpy(fresh, f.ram, sizeof fresh);
+            f.endpoint.blocked = 1;
+            for (unsigned attempt = 0; attempt < 2; ++attempt) {
+                set(&f, 0x050, peer); set(&f, 0x050, q);
+                assert(skr_virtio_mmio_poll(&f.transport) == 0);
+                assert(f.endpoint.completed[q] == 1 && f.endpoint.completed[peer] == 0);
+                assert(reg(&f, 0x060) == 2 && f.irq_count == 4);
+                assert(!memcmp(fresh, f.ram, sizeof fresh));
+            }
+            f.endpoint.blocked = 0;
             set(&f, 0x050, peer); set(&f, 0x050, q);
             for (unsigned i = 0; i < 2; ++i) {
                 const uint64_t base = RAM + 0xa00 + 0x300 * i;
@@ -584,10 +599,10 @@ static void check_driver_failed_fences_service(void) {
                 assert(read_value(&f, base + 0x148, 4) == 0);
             }
             assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
-            assert(reg(&f, 0x060) == 1 && f.irq_count == 4 && f.irq[3] == 1);
-            skr_virtio_mmio_config_changed(&f.transport);
             assert(reg(&f, 0x060) == 3 && reg(&f, 0x0fc) == 1 && f.irq_count == 4);
-            set(&f, 0x064, 3);
+            set(&f, 0x064, 2);
+            assert(reg(&f, 0x060) == 1 && f.irq_count == 4);
+            set(&f, 0x064, 1);
             assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
             assert(skr_virtio_mmio_poll(&f.transport) == 0);
             assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
