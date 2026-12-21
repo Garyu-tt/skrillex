@@ -1097,7 +1097,41 @@ static void check_writable_adjacency(void) {
     }
 }
 
+/* Header fragmentation must not change request decoding or boundary checks. */
+static void check_fragmented_header(void) {
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        for (unsigned cut = 0; cut <= 16; ++cut) {
+            for (unsigned sector = 0; sector <= 3; ++sector) {
+                Fixture f;
+                setup(&f);
+                uint8_t hdr[16] = {0};
+                uint8_t output[SECTOR + 3];
+                memset(output, 0x7d, sizeof output);
+                put(hdr + 8, 8, sector);
+                SkrVirtioSplitSegment segs[] = {
+                    {.readable = hdr, .length = cut},
+                    {.readable = hdr + cut, .length = 16 - cut},
+                    {.writable = output + 1, .length = SECTOR, .device_writable = 1},
+                    {.writable = output + SECTOR + 1, .length = 1, .device_writable = 1}
+                };
+                uint32_t used = UINT32_C(0x12345678);
+                assert((mode ? skr_virtio_block_request_writeback : skr_virtio_block_request)(
+                    &f.block, segs, 4, &used) == SKR_VIRTIO_SPLIT_COMPLETE);
+                if (sector < 3) {
+                    assert(used == SECTOR + 1 && output[SECTOR + 1] == 0);
+                    assert(!memcmp(output + 1, f.image + sector * SECTOR, SECTOR));
+                } else {
+                    assert(used == 0 && output[SECTOR + 1] == 1);
+                    for (size_t i = 1; i <= SECTOR; ++i) assert(output[i] == 0x7d);
+                }
+                assert(output[0] == 0x7d && output[SECTOR + 2] == 0x7d);
+            }
+        }
+    }
+}
+
 int main(void) {
+    check_fragmented_header();
     check_writable_adjacency();
     check_device_state_alias();
     check_late_device_alias();
