@@ -558,6 +558,7 @@ static void check_driver_failed_fences_service(void) {
             /* Renegotiate with clean rings after driver FAILED, without
              * consuming the old pending peer descriptor. */
             negotiate(&f);
+            uint8_t expected[sizeof f.ram];
             for (unsigned i = 0; i < 2; ++i) {
                 const uint64_t base = RAM + 0xa00 + 0x300 * i;
                 const unsigned regs[] = {0x080, 0x090, 0x0a0};
@@ -575,6 +576,13 @@ static void check_driver_failed_fences_service(void) {
             }
             assert(skr_virtio_mmio_poll(&f.transport) == 0);
             assert(f.irq_count == 3);
+            memcpy(expected, f.ram, sizeof expected);
+            /* Only used.idx and the first used element ID may change. */
+            for (unsigned i = 0; i < 2; ++i) {
+                unsigned base = 0xa00 + 0x300 * i;
+                expected[base + 0x142] = 1;
+                expected[base + 0x144] = 1;
+            }
             set(&f, 0x070, 15);
             set(&f, 0x050, peer); set(&f, 0x050, q);
             for (unsigned i = 0; i < 2; ++i) {
@@ -592,6 +600,7 @@ static void check_driver_failed_fences_service(void) {
             assert(skr_virtio_mmio_poll(&f.transport) == 0);
             assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
             assert(!memcmp(before, f.ram, 0xa00));
+            assert(!memcmp(expected, f.ram, sizeof expected));
         }
     }
 }
