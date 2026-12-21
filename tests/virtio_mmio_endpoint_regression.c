@@ -723,6 +723,21 @@ static void check_detached_fault_reset(void) {
         assert(reg(&f, 0x0fc) == initial_generation + UINT32_C(2));
         assert(reg(&f, 0x060) == (3u & ~ack));
         assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
+        /* Escalating a device-reported fatal error to driver FAILED must
+         * preserve the pending interrupt causes until ACK or reset. Neither
+         * failure bit may be cleared by a nonzero driver status write. */
+        set(&f, 0x070, 15 | SKR_VIRTIO_MMIO_FAILED);
+        assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_FAILED | SKR_VIRTIO_MMIO_NEEDS_RESET));
+        reject(&f, 0x070, 15);
+        reject(&f, 0x070, 15 | SKR_VIRTIO_MMIO_NEEDS_RESET);
+        set(&f, 0x070, 15 | SKR_VIRTIO_MMIO_FAILED);
+        assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_FAILED | SKR_VIRTIO_MMIO_NEEDS_RESET));
+        assert(reg(&f, 0x060) == (3u & ~ack));
+        assert(reg(&f, 0x0fc) == initial_generation + UINT32_C(2));
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
+        assert(!memcmp(queues_before, f.transport.queues, sizeof queues_before));
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
         set(&f, 0x070, 0);
         assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0);
         assert(reg(&f, 0x0fc) == 0 && f.endpoint.resets == 1);
