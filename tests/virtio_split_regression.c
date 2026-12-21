@@ -3052,14 +3052,14 @@ static void check_reserved_avail_after_retry(void) {
     }
 }
 
-/* Revalidate reserved flag bits on the readable and first writable
- * descriptors of a previously blocked mixed chain. */
-static void check_prefix_descriptor_flags_after_retry(void) {
+/* Revalidate reserved and unsupported indirect flags on every descriptor
+ * of a previously blocked mixed chain. */
+static void check_descriptor_flags_after_retry(void) {
     const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
     for (unsigned i = 0; i < sizeof starts / sizeof starts[0]; ++i)
     for (unsigned suppress = 0; suppress < 2; ++suppress)
-    for (unsigned pos = 0; pos < 2; ++pos)
-    for (unsigned bit = 3; bit < 16; ++bit) {
+    for (unsigned pos = 0; pos < 3; ++pos)
+    for (unsigned bit = 2; bit < 16; ++bit) {
         Fixture f;
         setup(&f);
         uint16_t initial = starts[i], completed = (uint16_t)(initial + 1);
@@ -3086,8 +3086,8 @@ static void check_prefix_descriptor_flags_after_retry(void) {
         assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq)
                == SKR_VIRTIO_SPLIT_RETRY);
         assert(state.calls == 1 && !irq && f.queue.completed == initial);
-        unsigned idx = pos == 0 ? 3 : 0;
-        unsigned flags = pos == 0 ? NEXT : WRITE | NEXT;
+        unsigned idx = pos == 0 ? 3 : pos - 1;
+        unsigned flags = pos == 0 ? NEXT : pos == 1 ? WRITE | NEXT : WRITE;
         put(f.descriptors + 16 * idx + 12, 2, flags | (1u << bit));
         uint8_t malformed[sizeof f.descriptors];
         memcpy(malformed, f.descriptors, sizeof malformed);
@@ -3095,7 +3095,7 @@ static void check_prefix_descriptor_flags_after_retry(void) {
         for (unsigned attempt = 0; attempt < 2; ++attempt) {
             irq = 1;
             assert(skr_virtio_split_service(&f.queue, copy_request, &state, &irq)
-                   == SKR_VIRTIO_SPLIT_MALFORMED);
+                   == (bit == 2 ? SKR_VIRTIO_SPLIT_UNSUPPORTED : SKR_VIRTIO_SPLIT_MALFORMED));
             assert(state.calls == 1 && !irq && f.queue.completed == initial);
             assert(!memcmp(used, f.used, sizeof used));
             assert(!memcmp(output, f.output, sizeof output));
@@ -3123,7 +3123,7 @@ static void check_prefix_descriptor_flags_after_retry(void) {
 }
 
 int main(void) {
-    check_prefix_descriptor_flags_after_retry();
+    check_descriptor_flags_after_retry();
     check_reserved_avail_after_retry();
     check_direction_reversal_after_retry();
     check_cycle_introduced_after_retry();
