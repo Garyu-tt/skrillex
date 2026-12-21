@@ -46,6 +46,11 @@ def library():
 
 
 def pack(source, output, *, level=6, expected=None):
+    if type(level) is not int or not 1 <= level <= 19:
+        raise ValueError("compression level must be an integer from 1 to 19")
+    if expected is not None and (not isinstance(expected, str) or len(expected) != 64 or
+                                 any(c not in "0123456789abcdefABCDEF" for c in expected)):
+        raise ValueError("expected SHA256 must contain exactly 64 hexadecimal digits")
     started = time.monotonic()
     source, output = pathlib.Path(source), pathlib.Path(output)
     record_path = pathlib.Path(str(output) + ".json")
@@ -218,7 +223,7 @@ def main():
     parser.add_argument("--level", type=int, default=6, choices=range(1, 20))
     parser.add_argument("--expect-sha256")
     args = parser.parse_args()
-    if args.expect_sha256 and (len(args.expect_sha256) != 64 or
+    if args.expect_sha256 is not None and (len(args.expect_sha256) != 64 or
                               any(c not in "0123456789abcdefABCDEF" for c in args.expect_sha256)):
         parser.error("--expect-sha256 requires exactly 64 hexadecimal digits")
     print(json.dumps(pack(args.original, args.output, level=args.level,

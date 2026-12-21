@@ -231,6 +231,7 @@ $(BUILD_DIR)/replay-compressed-disk: tests/replay_compressed_disk.c tests/replay
 
 .PHONY: check-replay-compressed-disk
 check-replay-compressed-disk: $(BUILD_DIR)/replay-compressed-disk $(BUILD_DIR)/ld16-reference-kernel-zstd
+	$(PYTHON) -B tests/replay_compressed_disk_pack_contract.py
 	$(PYTHON) -B tests/replay_compressed_disk.py --replay "$(BUILD_DIR)/ld16-reference-kernel-zstd" "$(BUILD_DIR)/replay-compressed-disk"
 
 $(BUILD_DIR)/verify-compressed-disk: tools/linux/verify_compressed_disk.c $(REPLAY_COMPRESSED_BLOCK) | $(BUILD_DIR)

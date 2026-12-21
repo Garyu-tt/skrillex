@@ -15,6 +15,7 @@ on:
       - 'tests/test_stock_initramfs_evidence.py'
       - 'tools/linux/pack_compressed_disk.py'
       - 'tests/test_pack_compressed_source_identity.py'
+      - 'tests/replay_compressed_disk_pack_contract.py'
       - 'docs/evidence/p1-host-initramfs-expansion-20261218/**'
   push:
     branches: [main]
@@ -31,6 +32,7 @@ on:
       - 'tests/test_stock_initramfs_evidence.py'
       - 'tools/linux/pack_compressed_disk.py'
       - 'tests/test_pack_compressed_source_identity.py'
+      - 'tests/replay_compressed_disk_pack_contract.py'
       - 'docs/evidence/p1-host-initramfs-expansion-20261218/**'
   workflow_dispatch:
 
@@ -57,3 +59,5 @@ jobs:
         run: |
           python3 -B -m unittest discover -s tests -p 'test_pack_compressed_source_identity.py' -v
           python3 -B -O -m unittest discover -s tests -p 'test_pack_compressed_source_identity.py' -v
+          python3 -B tests/replay_compressed_disk_pack_contract.py
+          python3 -B -O tests/replay_compressed_disk_pack_contract.py
