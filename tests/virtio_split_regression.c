@@ -1843,6 +1843,9 @@ static void check_partial_writes_at_wrap(void) {
         unsigned final_suppress = suppress ^ ((scenario / 24) % 2);
         Fixture f;
         setup(&f);
+        /* Distinct guest addresses can share backing RAM with ring metadata. */
+        assert(skr_machine_map_ram(&f.machine, SPLIT_ADDRESS, f.used,
+                                   sizeof f.used, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
         f.queue.completed = initial;
         put(f.used + 2, 2, initial);
         put(f.available + 2, 2, initial);
@@ -1963,7 +1966,8 @@ static void check_partial_writes_at_wrap(void) {
                  * without calling the handler or touching earlier spans. */
                 const uint64_t bad_addresses[] = {
                     OUTPUT_ADDRESS + sizeof f.output - 2, INPUT_ADDRESS,
-                    DEVICE_ADDRESS, ALIAS_ADDRESS, USED_ADDRESS + 4
+                    DEVICE_ADDRESS, ALIAS_ADDRESS, USED_ADDRESS + 4,
+                    SPLIT_ADDRESS + 2, SPLIT_ADDRESS + 12
                 };
                 for (unsigned i = 0; i < sizeof bad_addresses / sizeof bad_addresses[0]; ++i) {
                     put(f.descriptors, 8, bad_addresses[i]);
@@ -1971,7 +1975,7 @@ static void check_partial_writes_at_wrap(void) {
                     irq = 1;
                     assert(skr_virtio_split_service(&f.queue, partial_write_request,
                                                      &state, omit_irq ? NULL : &irq) ==
-                           (i == 4 ? SKR_VIRTIO_SPLIT_MALFORMED :
+                           (i >= 4 ? SKR_VIRTIO_SPLIT_MALFORMED :
                                      SKR_VIRTIO_SPLIT_MEMORY_FAULT));
                     assert(state.calls == 1 && irq == (int)omit_irq &&
                            f.queue.completed == initial && !f.mmio_calls);
