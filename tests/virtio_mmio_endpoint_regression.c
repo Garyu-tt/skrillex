@@ -794,6 +794,44 @@ static void check_transport_register_access(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* Disabling a queue must pause it, not replay previously used descriptors
+ * when the unchanged layout is made ready again. The peer remains live. */
+static void check_queue_pause_resume(void) {
+    for (unsigned q = 0; q < 2; ++q) {
+        const unsigned peer = 1 - q;
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        publish(&f, q, RAM + 0x800);
+        set(&f, 0x050, q);
+        assert(f.endpoint.completed[q] == 1 && reg(&f, 0x060) == 1);
+        set(&f, 0x030, q); set(&f, 0x044, 0);
+        assert(reg(&f, 0x044) == 0);
+        /* Post the next available entry while the queue is paused. */
+        write_value(&f, RAM + avail(q) + 6, 2, 0);
+        write_value(&f, RAM + avail(q) + 2, 2, 2);
+        publish(&f, peer, RAM + 0x900);
+        skr_virtio_mmio_config_changed(&f.transport);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        set(&f, 0x050, q);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(f.endpoint.completed[q] == 1 && f.endpoint.completed[peer] == 0);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(f.endpoint.completed[q] == 1 && f.endpoint.completed[peer] == 1);
+        assert(read_value(&f, RAM + used(q) + 2, 2) == 1);
+        assert(reg(&f, 0x060) == 3 && reg(&f, 0x070) == 15);
+        set(&f, 0x064, 3);
+        assert(f.irq_count == 3 && f.irq[2] == 0);
+        set(&f, 0x044, 1);
+        assert(reg(&f, 0x044) == 1 && reg(&f, 0x060) == 0);
+        set(&f, 0x050, q);
+        assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
+        assert(read_value(&f, RAM + used(q) + 2, 2) == 2);
+        assert(read_value(&f, RAM + used(peer) + 2, 2) == 1);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == 4 && f.irq[3] == 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -826,6 +864,7 @@ int main(void) {
     check_invalid_feature_selectors();
     check_config_access_boundaries();
     check_transport_register_access();
+    check_queue_pause_resume();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
