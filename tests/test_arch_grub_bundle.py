@@ -159,6 +159,30 @@ class KernelInputTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "GRUB output"):
                             BUILDER.require_x64_efi_application(path)
 
+    def test_efi_directory_ranges_must_fit_image_or_certificate_file(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "boot.efi"
+            for index, address, length, valid in (
+                    (5, 0x1000, 0x40, True),
+                    (5, 0x1ff0, 0x10, True),
+                    (5, 0x1ff0, 0x11, False),
+                    (5, 0xfffffff0, 0x40, False),
+                    (4, 0x1f0, 0x10, True),
+                    (4, 0x1f0, 0x11, False),
+                    (4, 0x1000, 0x10, False)):
+                with self.subTest(index=index, address=address, length=length):
+                    image = efi_fixture()
+                    image[0x104:0x108] = (16).to_bytes(4, "little")
+                    start = 0x108 + index * 8
+                    image[start:start+4] = address.to_bytes(4, "little")
+                    image[start+4:start+8] = length.to_bytes(4, "little")
+                    path.write_bytes(image)
+                    if valid:
+                        BUILDER.require_x64_efi_application(path)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "GRUB output"):
+                            BUILDER.require_x64_efi_application(path)
+
     def test_nonregular_input_rejected_before_open(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -103,6 +103,17 @@ def require_x64_efi_application(boot):
         table_end = table + sections * 40
         if not sections or not table_end <= headers_size <= min(size, image_size):
             raise ValueError(message)
+        # The certificate directory uses a file offset; all other data
+        # directories use RVAs. Check the declared extent in its own space.
+        for index in range(directory_count):
+            directory = stream.read(8)
+            if len(directory) != 8:
+                raise ValueError(message)
+            address = int.from_bytes(directory[:4], "little")
+            length = int.from_bytes(directory[4:], "little")
+            limit = size if index == 4 else image_size
+            if address + length > limit:
+                raise ValueError(message)
         stream.seek(table)
         raw_ranges = []
         virtual_ranges = []
