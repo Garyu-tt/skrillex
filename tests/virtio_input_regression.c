@@ -803,7 +803,7 @@ static void reset_and_reconfigure(void) {
 
 /* A fatal feedback error must stop both queues until reset, then permit
  * delivery on freshly initialized rings without repeating failed feedback. */
-static void reset_after_feedback_fault(void) {
+static void reset_after_feedback_fault_policy(unsigned old_suppress, unsigned fresh_rx, unsigned fresh_tx) {
     Fixture f; init(&f); start(&f);
     const SkrVirtioInputEvent old[] = {{1, 30, 1}, {0, 0, 0}};
     const SkrVirtioInputEvent fresh[] = {{1, 31, 1}, {0, 0, 0}};
@@ -813,6 +813,8 @@ static void reset_after_feedback_fault(void) {
     memcpy(f.ram + DATA1, failed, sizeof failed);
     descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
     offer(&f, 1, 1, 0);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, old_suppress);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, old_suppress);
     f.feedback_result = SKR_VIRTIO_INPUT_STATUS_ERROR;
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
     assert(reg(&f, 0x070) == (15 | 64) && reg(&f, 0x060) == 2);
@@ -846,22 +848,48 @@ static void reset_after_feedback_fault(void) {
     offer(&f, 0, 1, 0);
     memcpy(f.ram + DATA1, accepted, sizeof accepted);
     descriptor(&f, 1, 0, RAM_BASE + DATA1, 8, 0, 0);
+    write_value(&f, RAM_BASE + RX_AVAIL, 2, fresh_rx);
+    write_value(&f, RAM_BASE + TX_AVAIL, 2, fresh_tx);
     offer(&f, 1, 1, 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 2);
-    assert(reg(&f, 0x060) == 1 && f.irq_count == fault_irq + 2 &&
-           f.irq[fault_irq + 1] == 1);
+    assert(used(&f, 0) == 1 && used(&f, 1) == 1);
+    const unsigned active = !(fresh_rx && fresh_tx);
+    const unsigned before_ack = fault_irq + 1 + active;
+    assert(reg(&f, 0x060) == active && f.irq_count == before_ack);
+    if (active) assert(f.irq[before_ack - 1] == 1);
+    uint8_t fresh_ram[sizeof f.ram];
+    memcpy(fresh_ram, f.ram, sizeof fresh_ram);
     set(&f, 0x064, 2); /* Stale config ACK cannot clear the fresh used IRQ. */
-    assert(reg(&f, 0x060) == 1 && f.irq_count == fault_irq + 2);
+    assert(reg(&f, 0x060) == active && f.irq_count == before_ack);
     set(&f, 0x064, 1);
-    assert(!reg(&f, 0x060) && f.irq_count == fault_irq + 3 &&
-           f.irq[fault_irq + 2] == 0);
+    assert(!reg(&f, 0x060) && f.irq_count == before_ack + active);
+    if (active) assert(f.irq[before_ack] == 0);
+    assert(!memcmp(fresh_ram, f.ram, sizeof f.ram));
     expect_event(f.ram + DATA0, 1, 31, 1);
     assert(f.feedback_calls == 2 && f.feedback_accepted == 1 && f.feedback.code == 3);
     offer(&f, 0, 2, 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
     expect_event(f.ram + DATA0, 0, 0, 0);
+    assert(used(&f, 0) == 2 && used(&f, 1) == 1);
+    assert(reg(&f, 0x060) == !fresh_rx);
+    assert(f.irq_count == before_ack + active + !fresh_rx);
+    if (!fresh_rx) assert(f.irq[f.irq_count - 1] == 1);
     assert(f.input.pending_count == 0 && f.input.events_delivered == 2 && f.input.status_events == 1);
+    memcpy(fresh_ram, f.ram, sizeof fresh_ram);
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+    assert(!memcmp(fresh_ram, f.ram, sizeof f.ram));
+    assert(f.irq_count == before_ack + active + !fresh_rx);
+    set(&f, 0x064, 1);
+    assert(!reg(&f, 0x060) && f.irq_count == before_ack + active + 2 * !fresh_rx);
+    if (!fresh_rx) assert(f.irq[f.irq_count - 1] == 0);
+    assert(!memcmp(fresh_ram, f.ram, sizeof f.ram));
+}
+
+static void reset_after_feedback_fault(void) {
+    for (unsigned old = 0; old < 2; ++old)
+        for (unsigned rx = 0; rx < 2; ++rx)
+            for (unsigned tx = 0; tx < 2; ++tx)
+                reset_after_feedback_fault_policy(old, rx, tx);
 }
 
 /* Each split ring controls notification independently. Suppressing a used
