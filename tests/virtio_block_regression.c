@@ -1407,7 +1407,72 @@ static void check_fragmented_two_sector_write(void) {
     }
 }
 
+/* Two-sector scatter reads with fragmented headers: exact 64-bit span
+ * validation before backend calls and correct short-read accounting. */
+static void check_fragmented_two_sector_read(void) {
+    const uint64_t size = UINT64_MAX - (SECTOR - 1);
+    const uint64_t capacity = size / SECTOR;
+    const uint64_t sectors[] = {0, (UINT64_C(1) << 32) - 1, capacity - 2,
+                                capacity - 1, capacity, UINT64_MAX};
+    const size_t first = sizeof(((Fixture *)0)->data_a);
+    const size_t second = 2 * SECTOR - first;
+    const size_t responses[][2] = {{first, second}, {first - 1, 0},
+                                   {first, second - 1}};
+    for (unsigned mode = 0; mode < 2; ++mode) {
+        for (unsigned cut = 0; cut <= 16; ++cut) {
+            for (size_t i = 0; i < sizeof sectors / sizeof sectors[0]; ++i) {
+                for (size_t j = 0; j < sizeof responses / sizeof responses[0]; ++j) {
+                    Fixture f;
+                    setup(&f);
+                    const int valid = i < 3;
+                    const size_t n0 = valid ? responses[j][0] : 0;
+                    const size_t n1 = valid ? responses[j][1] : 0;
+                    const unsigned calls = valid ? (n0 == first ? 2u : 1u) : 0u;
+                    const int success = valid && j == 0;
+                    LargeReadPair io = {.first_offset = valid ? sectors[i] * SECTOR : 0,
+                                        .responses = {n0, n1}};
+                    SkrVirtioBlockIo backend = {.context = &io, .read = large_read_pair};
+                    assert(skr_virtio_block_init_io(&f.block, backend, size));
+                    uint8_t hdr[16] = {0}, original[16];
+                    put(hdr + 8, 8, sectors[i]);
+                    memcpy(original, hdr, sizeof hdr);
+                    assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, hdr, sizeof hdr,
+                                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+                    descriptor(&f, 0, DISK_ALIAS, cut, NEXT, 1);
+                    descriptor(&f, 1, DISK_ALIAS + cut, 16 - cut, NEXT, 2);
+                    descriptor(&f, 2, DATA_A, first, WRITE | NEXT, 3);
+                    descriptor(&f, 3, DATA_B, second, WRITE | NEXT, 4);
+                    descriptor(&f, 4, DATA_B + second, 1, WRITE, 0);
+                    uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
+                    memcpy(a, f.data_a, sizeof a);
+                    memcpy(b, f.data_b, sizeof b);
+                    memcpy(used, f.used, sizeof used);
+                    memset(a, 0x39, n0);
+                    for (size_t k = 0; k < n1; ++k)
+                        b[k] = first + k < SECTOR ? 0x39 : 0xc6;
+                    b[second] = success ? 0 : 1;
+                    put(used + 2, 2, 1);
+                    put(used + 8, 4, success ? 2 * SECTOR + 1 : n0 + n1);
+                    int irq = 0;
+                    assert(skr_virtio_split_service(&f.queue,
+                        mode ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+                        &f.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+                    assert(irq == 1 && f.queue.completed == 1 && io.calls == calls);
+                    assert(!memcmp(a, f.data_a, sizeof a) && !memcmp(b, f.data_b, sizeof b));
+                    assert(!memcmp(used, f.used, sizeof used));
+                    assert(!memcmp(original, hdr, sizeof hdr));
+                    assert(skr_virtio_split_service(&f.queue,
+                        mode ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+                        &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+                    assert(irq == 0 && f.queue.completed == 1 && io.calls == calls);
+                }
+            }
+        }
+    }
+}
+
 int main(void) {
+    check_fragmented_two_sector_read();
     check_fragmented_two_sector_write();
     check_fragmented_write_high_sector();
     check_fragmented_read_high_sector();
