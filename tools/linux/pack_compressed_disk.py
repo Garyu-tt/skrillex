@@ -207,6 +207,7 @@ def pack(source, output, *, level=6, expected=None):
                        guest_modified=False, physical_execution=False)
         # Write a complete receipt before exposing its final name. A hard link
         # publishes atomically without replacing an existing file or symlink.
+        expected_record = (json.dumps(receipt, indent=2) + "\n").encode("ascii")
         record_fd, temporary = tempfile.mkstemp(prefix=".pack-receipt-", dir=record_path.parent)
         try:
             with os.fdopen(record_fd, "w") as record:
@@ -215,6 +216,9 @@ def pack(source, output, *, level=6, expected=None):
                 record.flush()
                 sealed_record = os.fstat(record.fileno())
                 os.fsync(record.fileno())
+                # Detect same-tick content changes before exposing the receipt.
+                if os.pread(record.fileno(), len(expected_record) + 1, 0) != expected_record:
+                    raise ValueError("temporary receipt changed before publication")
             # Serialization and fsync can take time; do not publish a receipt
             # for a source or packed file that changed during that interval.
             for path, snapshot, label in ((source, before, "original source"),
@@ -248,7 +252,6 @@ def pack(source, output, *, level=6, expected=None):
         # Publication necessarily changes ctime, so metadata alone cannot
         # distinguish an in-place rewrite during link/unlink. Read back the
         # exact bounded receipt through a non-redirecting descriptor.
-        expected_record = (json.dumps(receipt, indent=2) + "\n").encode("ascii")
         def verify_receipt_bytes():
             receipt_fd = os.open(record_path, os.O_RDONLY | os.O_NOFOLLOW |
                                  os.O_NONBLOCK | os.O_CLOEXEC)

@@ -208,6 +208,41 @@ class SourceIdentityTests(unittest.TestCase):
                 self.assertFalse(Path(str(output) + ".json").exists())
                 self.assertEqual(source.read_bytes(), b"A" * 512)
 
+    def test_same_tick_temporary_receipt_rewrite_is_not_published(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            fsync, identity = os.fsync, TOOL.identity
+            sealed = []
+
+            def mutate(fd):
+                fsync(fd)
+                temporary = next(base.glob(".pack-receipt-*"), None)
+                if temporary is not None and not sealed:
+                    info = os.fstat(fd)
+                    sealed.append(identity(info))
+                    data = temporary.read_bytes()
+                    changed = data.replace(b'"guest_modified": false',
+                                           b'"guest_modified": true ', 1)
+                    self.assertNotEqual(data, changed)
+                    self.assertEqual(len(data), len(changed))
+                    temporary.write_bytes(changed)
+                    os.utime(temporary, ns=(info.st_atime_ns, info.st_mtime_ns))
+
+            def same_tick(info):
+                if sealed and (info.st_dev, info.st_ino) == sealed[0][:2]:
+                    return sealed[0]
+                return identity(info)
+
+            with mock.patch.object(TOOL.os, "fsync", side_effect=mutate), \
+                    mock.patch.object(TOOL, "identity", side_effect=same_tick):
+                with self.assertRaisesRegex(ValueError, "receipt changed"):
+                    TOOL.pack(source, output)
+            self.assertEqual(len(sealed), 1)
+            self.assertFalse(Path(str(output) + ".json").exists())
+            self.assertEqual(source.read_bytes(), b"A" * 512)
+
     def test_source_lock_spans_receipt_publication(self):
         import fcntl
         with tempfile.TemporaryDirectory() as tmp:
