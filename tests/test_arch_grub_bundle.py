@@ -443,5 +443,44 @@ class KernelInputTests(unittest.TestCase):
                     self.assertFalse(args.output.exists())
                     self.assertFalse(list(root.glob(".skrillex-grub-*")))
 
+
+    def test_generated_payload_cannot_change_during_input_copy(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kernel, initramfs = root / "kernel", root / "initramfs"
+            header = bytearray(0x238)
+            header[0x1fe:0x200] = bytes.fromhex("55aa")
+            header[0x202:0x206] = b"HdrS"
+            header[0x206:0x208] = bytes.fromhex("0c02")
+            header[0x211] = header[0x236] = 1
+            kernel.write_bytes(header)
+            initramfs.write_bytes(b"fixture")
+            args = SimpleNamespace(kernel=kernel, initramfs=initramfs,
+                                   root_partuuid="12345678-1234-1234-1234-123456789abc",
+                                   archiso_search_uuid=None, grub_script_check="check",
+                                   grub_mkstandalone="build", grub_directory=None)
+            real_copy = BUILDER.shutil.copyfile
+            for name in ("skrillex-grub.cfg", "skrillex-arch.tag"):
+                with self.subTest(name=name):
+                    args.output = root / ("rejected-" + name)
+                    def copy(source, destination):
+                        result = real_copy(source, destination)
+                        if source == kernel:
+                            target = destination.parent / name
+                            target.write_bytes(target.read_bytes() + b"\n# changed\n")
+                        return result
+                    def runner(command, **kwargs):
+                        for item in command:
+                            if item.startswith("--output="):
+                                Path(item.split("=", 1)[1]).write_bytes(efi_fixture())
+                    with patch.object(BUILDER.shutil, "copyfile", side_effect=copy), patch.object(
+                            BUILDER.subprocess, "run", side_effect=runner) as run:
+                        with self.assertRaisesRegex(ValueError, "staged payload changed"):
+                            BUILDER.build(args)
+                        run.assert_not_called()
+                    self.assertFalse(args.output.exists())
+                    self.assertFalse(list(root.glob(".skrillex-grub-*")))
+
+
 if __name__ == "__main__":
     unittest.main()

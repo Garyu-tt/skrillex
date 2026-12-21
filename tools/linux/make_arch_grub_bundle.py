@@ -179,8 +179,14 @@ def build(args):
         efi = root / "EFI/BOOT"
         efi.mkdir(parents=True)
         config = root / "skrillex-grub.cfg"
-        config.write_text(grub_config(args.root_partuuid, args.archiso_search_uuid), encoding="ascii")
-        (root / "skrillex-arch.tag").write_text("Skrillex Arch guest ESP\n", encoding="ascii")
+        generated = {
+            config: grub_config(args.root_partuuid, args.archiso_search_uuid).encode("ascii"),
+            root / "skrillex-arch.tag": b"Skrillex Arch guest ESP\n",
+        }
+        for path, content in generated.items():
+            path.write_bytes(content)
+        generated_digests = {path: hashlib.sha256(content).hexdigest()
+                             for path, content in generated.items()}
         shutil.copyfile(args.kernel, root / "vmlinuz-linux")
         shutil.copyfile(args.initramfs, root / "initramfs-linux.img")
         # Check the actual staged bytes, not only the source paths before copy.
@@ -193,6 +199,9 @@ def build(args):
         if (payload[root / "vmlinuz-linux"] != kernel_sha or
                 payload[root / "initramfs-linux.img"] != initramfs_sha):
             raise ValueError("staged input differs from source digest")
+        # Bind generated files to the original bytes, not bytes that may have
+        # been changed during the kernel/initramfs copy.
+        verify_payload(generated_digests)
         subprocess.run([args.grub_script_check, str(config)], check=True)
         # Do not embed bytes changed by the checker, even if a later command
         # would restore the original staged files before publication.
