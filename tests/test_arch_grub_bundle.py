@@ -145,6 +145,20 @@ class KernelInputTests(unittest.TestCase):
             path.write_bytes(efi_fixture())
             BUILDER.require_x64_efi_application(path)
 
+    def test_efi_directory_count_must_fit_optional_header(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "boot.efi"
+            for count in (0, 16, 17, 0xffffffff):
+                with self.subTest(count=count):
+                    image = efi_fixture()
+                    image[0x104:0x108] = count.to_bytes(4, "little")
+                    path.write_bytes(image)
+                    if count <= 16:
+                        BUILDER.require_x64_efi_application(path)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "GRUB output"):
+                            BUILDER.require_x64_efi_application(path)
+
     def test_nonregular_input_rejected_before_open(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

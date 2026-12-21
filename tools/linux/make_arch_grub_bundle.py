@@ -91,6 +91,11 @@ def require_x64_efi_application(boot):
         if (len(optional) != 112 or optional[:2] != b"\x0b\x02"
                 or int.from_bytes(optional[68:70], "little") != 10):
             raise ValueError(message)
+        directory_count = int.from_bytes(optional[108:112], "little")
+        # Each data directory occupies eight bytes inside the optional header.
+        # Do not let a declared array run into the section table.
+        if directory_count > (optional_size - 112) // 8:
+            raise ValueError(message)
         entry = int.from_bytes(optional[16:20], "little")
         image_size = int.from_bytes(optional[56:60], "little")
         headers_size = int.from_bytes(optional[60:64], "little")
