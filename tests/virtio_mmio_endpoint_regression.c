@@ -745,6 +745,63 @@ static void check_config_access_boundaries(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+static int refuse_config_read(void *context, uint64_t offset, uint8_t *bytes, size_t width) {
+    (void)context; (void)offset; (void)bytes; (void)width;
+    return 0;
+}
+
+/* Valid transport accesses can still be refused by the endpoint.  Neither
+ * an absent callback nor a read-only field may disturb pending work. */
+static void check_config_callback_refusal(void) {
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        Fixture f; prepare(&f);
+        SkrVirtioMmioEndpoint e = endpoint(&f);
+        if (mode == 1) e.write_config = NULL;
+        if (mode == 2) {
+            e.read_config = NULL;
+            assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_INVALID_ARGUMENT);
+            assert(!f.transport.machine);
+            e.read_config = refuse_config_read;
+        }
+        assert(skr_virtio_mmio_map_device(&f.transport, &f.machine, MMIO, e) == SKR_MACHINE_OK);
+        skr_virtio_mmio_connect_irq(&f.transport, set_irq, &f);
+        negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+        publish(&f, 0, RAM + 0x800); set(&f, 0x050, 0);
+        publish(&f, 1, RAM + 0x900); skr_virtio_mmio_config_changed(&f.transport);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        const struct { unsigned offset, width; } accesses[] = {
+            {0x100, 1}, {0x100, 2}, {0x100, 4}, {0x104, 1},
+            {0x104, 2}, {0x106, 2}, {0x107, 1}
+        };
+        for (size_t i = 0; i < sizeof accesses / sizeof accesses[0]; ++i) {
+            unsigned offset = accesses[i].offset, width = accesses[i].width;
+            uint64_t value = UINT64_C(0x123456789abcdef0);
+            SkrMachineStatus result = skr_machine_read_le(&f.machine, MMIO + offset, width, &value);
+            if (mode == 2) {
+                assert(result == SKR_MACHINE_DEVICE_FAULT);
+                assert(value == UINT64_C(0x123456789abcdef0));
+            } else {
+                assert(result == SKR_MACHINE_OK);
+                assert(value == (offset == 0x100 ? 3u : 0u));
+            }
+            assert(skr_machine_write_le(&f.machine, MMIO + offset, width,
+                                       UINT64_MAX) == SKR_MACHINE_DEVICE_FAULT);
+            assert(f.endpoint.events == 3 && f.endpoint.completed[0] == 1);
+            assert(f.endpoint.completed[1] == 0 && f.endpoint.resets == 0);
+            assert(reg(&f, 0x060) == 3 && reg(&f, 0x0fc) == 1 && reg(&f, 0x070) == 15);
+            assert(f.irq_count == 2 && !memcmp(before, f.ram, sizeof before));
+        }
+        if (mode == 1) reject(&f, 0x104, 1);
+        else { set(&f, 0x104, 1); assert(f.endpoint.events == 2); }
+        set(&f, 0x064, 3);
+        assert(f.irq_count == 3 && f.irq[2] == 0);
+        set(&f, 0x050, 1);
+        assert(f.endpoint.completed[1] == 1 && reg(&f, 0x060) == 1);
+        assert(f.irq_count == 4 && f.irq[3] == 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -776,6 +833,7 @@ int main(void) {
     check_failed_rejected_features();
     check_invalid_feature_selectors();
     check_config_access_boundaries();
+    check_config_callback_refusal();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
