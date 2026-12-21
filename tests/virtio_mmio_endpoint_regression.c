@@ -690,6 +690,29 @@ static void check_detached_fault_reset(void) {
         assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
         assert(reg(&f, 0x0fc) == initial_generation);
         assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
+        /* Driver status writes cannot clear established progress or forge
+         * reserved bits, and omitting NEEDS_RESET must not clear the fault. */
+        for (unsigned bit = 0; bit < 32; ++bit) {
+            uint32_t mask = UINT32_C(1) << bit;
+            if (mask & (15u | SKR_VIRTIO_MMIO_NEEDS_RESET | SKR_VIRTIO_MMIO_FAILED))
+                continue;
+            reject(&f, 0x070, 15u | mask);
+            assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+            assert(reg(&f, 0x060) == (3u & ~ack));
+        }
+        for (unsigned bit = 0; bit < 4; ++bit) {
+            reject(&f, 0x070, 15u & ~(UINT32_C(1) << bit));
+            assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+            assert(reg(&f, 0x060) == (3u & ~ack));
+        }
+        set(&f, 0x070, 15);
+        set(&f, 0x070, 15 | SKR_VIRTIO_MMIO_NEEDS_RESET);
+        assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+        assert(reg(&f, 0x060) == (3u & ~ack));
+        assert(reg(&f, 0x0fc) == initial_generation);
+        assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
+        assert(!memcmp(queues_before, f.transport.queues, sizeof queues_before));
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
         /* Configuration changes during a detached fatal IRQ still advance
          * generation, but must neither reassert cleared causes nor survive reset. */
         skr_virtio_mmio_config_changed(&f.transport);
