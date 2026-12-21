@@ -2535,7 +2535,66 @@ static void check_reinit_replaces_blocked_machine(void) {
     }
 }
 
+/* Reset the same ring after backpressure, including a wrapped pending
+ * head. Driver clears avail before reset; stale descriptors remain inert. */
+static void check_same_ring_reset_discards_blocked_head(void) {
+    const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
+    for (unsigned i = 0; i < sizeof starts / sizeof starts[0]; ++i)
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f;
+        setup(&f);
+        f.queue.completed = starts[i];
+        put(f.used + 2, 2, starts[i]);
+        put(f.available + 2, 2, starts[i]);
+        descriptor(&f, 3, OUTPUT_ADDRESS + 5, 3, WRITE, 0);
+        offer(&f, 3);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 0};
+        int irq = 1;
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
+                                         &irq) == SKR_VIRTIO_SPLIT_RETRY);
+        assert(state.calls == 1 && !irq && f.queue.completed == starts[i]);
+        uint8_t desc[sizeof f.descriptors], used[sizeof f.used];
+        uint8_t output[sizeof f.output], avail[sizeof f.available];
+        memcpy(desc, f.descriptors, sizeof desc);
+        memcpy(used, f.used, sizeof used);
+        memcpy(output, f.output, sizeof output);
+        memset(f.available, 0, sizeof f.available);
+        put(f.available, 2, suppress);
+        memcpy(avail, f.available, sizeof avail);
+        assert(skr_virtio_split_init(&f.queue, &f.machine, f.queue.layout) ==
+               SKR_VIRTIO_SPLIT_OK);
+        memset(used, 0, 4);
+        assert(f.queue.completed == 0 && !memcmp(used, f.used, sizeof used));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+        state.reported = 3;
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
+                                         &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 1 && !irq && !memcmp(output, f.output, sizeof output));
+        descriptor(&f, 1, OUTPUT_ADDRESS + 5, 3, WRITE, 0);
+        offer(&f, 1);
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
+                                         &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 2 && irq == !suppress && f.queue.completed == 1);
+        put(used + 2, 2, 1);
+        put(used + 4, 4, 1);
+        put(used + 8, 4, 3);
+        memcpy(output + 5, "abc", 3);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
+                                         &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 2 && !irq && !f.mmio_calls);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+    }
+}
+
 int main(void) {
+    check_same_ring_reset_discards_blocked_head();
     check_reinit_replaces_blocked_machine();
     check_failed_reinit_preserves_blocked_request();
     check_ring_relocation_after_retry();
