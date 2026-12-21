@@ -216,12 +216,18 @@ def build(args):
             command.append("--directory=" + str(args.grub_directory))
         command.append("boot/grub/grub.cfg=" + str(config))
         subprocess.run(command, check=True)
+        # Bind the validated PE to a digest sampled before validation, not
+        # a replacement hashed afterwards.
+        if boot.is_symlink() or not boot.is_file():
+            raise ValueError("GRUB output must be an x86-64 PE32+ EFI application")
+        boot_sha = digest(boot)
         require_x64_efi_application(boot)
+        verify_payload({boot: boot_sha})
         # Bind the original staged payload to the validated EFI result.
         # Reuse the verified digests rather than hashing changed files anew.
         verify_payload(payload)
         files = dict(payload)
-        files[boot] = digest(boot)
+        files[boot] = boot_sha
         verify_layout(root, files)
         sums = root / "SHA256SUMS"
         manifest = "".join(
