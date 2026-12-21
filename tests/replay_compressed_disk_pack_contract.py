@@ -57,6 +57,27 @@ class PackContract(unittest.TestCase):
             self.assertEqual(receipt["sha256"], hashlib.sha256(archive).hexdigest())
             self.assertEqual(raw.read_bytes(), original)
 
+    def test_all_zero_partial_final_chunk_has_no_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw, out = root / "original.raw", root / "packed.skrz"
+            original = bytes(65536 + 512)
+            raw.write_bytes(original)
+            receipt = packer.pack(raw, out)
+            archive = out.read_bytes()
+            header = struct.unpack_from("<8sIIIIQQQQQ32s32s", archive)
+            self.assertEqual(header[:10], (b"SKRZBLK1", 1, 160, 65536, 0,
+                len(original), 2, 96, 256, 256))
+            self.assertEqual(len(archive), 256)
+            self.assertEqual(header[10], hashlib.sha256(original).digest())
+            self.assertEqual(header[11], hashlib.sha256(archive[160:]).digest())
+            self.assertEqual(archive[128:160], hashlib.sha256(archive[:128]).digest())
+            for i, size in enumerate((65536, 512)):
+                self.assertEqual(struct.unpack_from("<QII32s", archive, 160 + i * 48),
+                                 (0, 0, size, hashlib.sha256(bytes(size)).digest()))
+            self.assertEqual(receipt["sha256"], hashlib.sha256(archive).hexdigest())
+            self.assertEqual(raw.read_bytes(), original)
+
     def test_invalid_parameters_leave_no_output(self):
         with tempfile.TemporaryDirectory() as directory:
             raw = Path(directory) / "original.raw"
