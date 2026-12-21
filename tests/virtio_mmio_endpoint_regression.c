@@ -596,6 +596,43 @@ static void check_driver_failed_fences_service(void) {
     }
 }
 
+/* A driver may declare FAILED during negotiation, before any queue runs. */
+static void check_early_failed_negotiation(void) {
+    for (unsigned phase = 0; phase < 2; ++phase) {
+        Fixture f; init(&f);
+        if (phase) { negotiate(&f); ready(&f, 0); }
+        else { set(&f, 0x070, 1); set(&f, 0x070, 3); }
+        unsigned status = phase ? 11 : 3;
+        set(&f, 0x070, status | 128);
+        reject(&f, 0x070, status);
+        reject(&f, 0x070, 15 | 128);
+        set(&f, 0x024, 1); reject(&f, 0x020, 1);
+        set(&f, 0x030, 1);
+        reject(&f, 0x038, 8);
+        reject(&f, 0x080, 0x400);
+        reject(&f, 0x084, 1);
+        reject(&f, 0x044, 1);
+        publish(&f, 0, RAM + 0x800);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        set(&f, 0x050, 0); set(&f, 0x050, 1);
+        skr_virtio_mmio_config_changed(&f.transport);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+        assert(reg(&f, 0x070) == (status | 128));
+        assert(reg(&f, 0x060) == 0 && reg(&f, 0x0fc) == 1);
+        assert(f.irq_count == 1 && f.irq[0] == 0);
+        assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
+        assert(!memcmp(before, f.ram, sizeof before));
+        set(&f, 0x070, 0);
+        assert(f.endpoint.resets == 1 && reg(&f, 0x0fc) == 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+        negotiate(&f); ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+        assert(skr_virtio_mmio_poll(&f.transport) == 1);
+        assert(f.endpoint.completed[0] == 1 && !f.endpoint.completed[1]);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == 2 && f.irq[1] == 1);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -623,6 +660,7 @@ int main(void) {
     check_notify_partial_peer_fault();
     check_fault_recovery_fresh_rings();
     check_driver_failed_fences_service();
+    check_early_failed_negotiation();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
