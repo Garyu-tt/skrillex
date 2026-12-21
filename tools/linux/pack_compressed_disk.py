@@ -63,6 +63,8 @@ def pack(source, output, *, level=6, expected=None):
         pass
     else:
         raise FileExistsError(errno.EEXIST, "receipt already exists", str(record_path))
+    parent_info = record_path.parent.stat()
+    parent_identity = (parent_info.st_dev, parent_info.st_ino)
     pin = os.open(source, os.O_PATH | os.O_NOFOLLOW | os.O_CLOEXEC)
     try:
         before = os.fstat(pin)
@@ -226,7 +228,13 @@ def pack(source, output, *, level=6, expected=None):
             raise ValueError("published receipt changed")
         directory_fd = os.open(record_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
+            directory_info = os.fstat(directory_fd)
+            if (directory_info.st_dev, directory_info.st_ino) != parent_identity:
+                raise ValueError("packed output directory changed before sync")
             os.fsync(directory_fd)
+            named_directory = record_path.parent.stat()
+            if (named_directory.st_dev, named_directory.st_ino) != parent_identity:
+                raise ValueError("packed output directory changed during sync")
             # Do not report success for files changed while the final
             # durability barrier was in flight.
             for path, snapshot, label in ((source, before, "original source"),

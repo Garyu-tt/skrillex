@@ -269,6 +269,24 @@ class SourceIdentityTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "changed"):
                         TOOL.pack(source, output)
 
+    def test_wrong_directory_sync_descriptor_is_not_success(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            unrelated = base / "unrelated"
+            unrelated.mkdir()
+            actual_open = os.open
+            def redirect_open(path, flags, *args, **kwargs):
+                if Path(path) == base and flags & os.O_DIRECTORY:
+                    return actual_open(unrelated, flags, *args, **kwargs)
+                return actual_open(path, flags, *args, **kwargs)
+            with mock.patch.object(TOOL.os, "open", side_effect=redirect_open):
+                with self.assertRaisesRegex(ValueError, "directory"):
+                    TOOL.pack(source, output)
+            self.assertEqual(source.read_bytes(), b"A" * 512)
+            self.assertFalse(list(base.glob(".pack-receipt-*")))
+
     def test_unchanged_source_completes(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)
