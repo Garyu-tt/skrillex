@@ -2404,7 +2404,84 @@ static void check_ring_relocation_after_retry(void) {
     }
 }
 
+/* Rejected reinitialization must leave a blocked request and its live
+ * queue intact, including the completed index across rollover. */
+static void check_failed_reinit_preserves_blocked_request(void) {
+    const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
+    for (unsigned i = 0; i < sizeof starts / sizeof starts[0]; ++i)
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture f;
+        setup(&f);
+        uint16_t initial = starts[i], completed = (uint16_t)(initial + 1);
+        unsigned slot = initial % SIZE;
+        f.queue.completed = initial;
+        put(f.used + 2, 2, initial);
+        put(f.available + 2, 2, initial);
+        put(f.available, 2, suppress);
+        descriptor(&f, 3, OUTPUT_ADDRESS + 5, 3, WRITE, 0);
+        offer(&f, 3);
+        uint8_t desc[sizeof f.descriptors], avail[sizeof f.available];
+        uint8_t used[sizeof f.used], output[sizeof f.output];
+        memcpy(desc, f.descriptors, sizeof desc);
+        memcpy(avail, f.available, sizeof avail);
+        memcpy(used, f.used, sizeof used);
+        memcpy(output, f.output, sizeof output);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 0};
+        int irq = 1;
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
+                                         &irq) == SKR_VIRTIO_SPLIT_RETRY);
+        assert(state.calls == 1 && !irq);
+        const SkrVirtioSplitLayout bad[] = {
+            {DESC_ADDRESS, AVAIL_ADDRESS, USED_ADDRESS, 0},
+            {DESC_ADDRESS, AVAIL_ADDRESS + 1, USED_ADDRESS, SIZE},
+            {DESC_ADDRESS, AVAIL_ADDRESS, ALIAS_ADDRESS, SIZE}
+        };
+        const SkrVirtioSplitStatus status[] = {
+            SKR_VIRTIO_SPLIT_INVALID_LAYOUT, SKR_VIRTIO_SPLIT_INVALID_LAYOUT,
+            SKR_VIRTIO_SPLIT_MEMORY_FAULT
+        };
+        for (unsigned j = 0; j < sizeof bad / sizeof bad[0]; ++j) {
+            assert(skr_virtio_split_init(&f.queue, &f.machine, bad[j]) == status[j]);
+            assert(f.queue.machine == &f.machine &&
+                   f.queue.layout.descriptors == DESC_ADDRESS &&
+                   f.queue.layout.available == AVAIL_ADDRESS &&
+                   f.queue.layout.used == USED_ADDRESS &&
+                   f.queue.layout.size == SIZE && f.queue.completed == initial);
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+            assert(!memcmp(avail, f.available, sizeof avail));
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+            irq = 1;
+            assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
+                                             &irq) == SKR_VIRTIO_SPLIT_RETRY);
+            assert(state.calls == j + 2 && !irq && f.queue.completed == initial);
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(output, f.output, sizeof output));
+        }
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+        state.reported = 3;
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
+                                         &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 5 && irq == !suppress && f.queue.completed == completed);
+        put(used + 2, 2, completed);
+        put(used + 4 + slot * 8, 4, 3);
+        put(used + 8 + slot * 8, 4, 3);
+        memcpy(output + 5, "abc", 3);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+        assert(!memcmp(desc, f.descriptors, sizeof desc));
+        assert(!memcmp(avail, f.available, sizeof avail));
+        irq = 1;
+        assert(skr_virtio_split_service(&f.queue, singleton_write_request, &state,
+                                         &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 5 && !irq && !f.mmio_calls);
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(output, f.output, sizeof output));
+    }
+}
+
 int main(void) {
+    check_failed_reinit_preserves_blocked_request();
     check_ring_relocation_after_retry();
     check_ring_permissions_after_retry();
     check_empty_span_transition_after_retry();
