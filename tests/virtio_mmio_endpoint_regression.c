@@ -269,6 +269,51 @@ static void check_config_rollover_with_queue_irq(void) {
     }
 }
 
+/* A blocked queue must not invent a completion while config IRQ is pending. */
+static void check_config_rollover_blocked_retry(void) {
+    for (unsigned q = 0; q < 2; ++q) {
+        for (unsigned ack_before_retry = 0; ack_before_retry < 2; ++ack_before_retry) {
+            Fixture f; init(&f); negotiate(&f);
+            ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+            f.transport.config_generation = UINT32_MAX;
+            publish(&f, q, RAM + 0x900);
+            f.endpoint.blocked = 1;
+            uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+            skr_virtio_mmio_config_changed(&f.transport);
+            assert(reg(&f, 0x0fc) == 0 && reg(&f, 0x060) == 2);
+            assert(f.irq_count == 2 && f.irq[1] == 1);
+            for (unsigned attempt = 0; attempt < 3; ++attempt) {
+                assert(skr_virtio_mmio_poll(&f.transport) == 0);
+                assert(!memcmp(before, f.ram, sizeof before));
+                assert(!f.endpoint.completed[0] && !f.endpoint.completed[1]);
+                assert(reg(&f, 0x060) == 2 && f.irq_count == 2);
+            }
+            if (ack_before_retry) {
+                set(&f, 0x064, 2);
+                assert(reg(&f, 0x060) == 0 && f.irq_count == 3 && f.irq[2] == 0);
+            }
+            f.endpoint.blocked = 0;
+            assert(skr_virtio_mmio_poll(&f.transport) == 1);
+            assert(f.endpoint.completed[q] == 1 && !f.endpoint.completed[q ^ 1]);
+            assert(read_value(&f, RAM + used(q) + 2, 2) == 1);
+            assert(read_value(&f, RAM + used(q ^ 1) + 2, 2) == 0);
+            assert(reg(&f, 0x060) == (ack_before_retry ? 1u : 3u));
+            assert(f.irq_count == (ack_before_retry ? 4u : 2u));
+            if (ack_before_retry) assert(f.irq[3] == 1);
+            memcpy(before, f.ram, sizeof before);
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(!memcmp(before, f.ram, sizeof before));
+            set(&f, 0x064, ack_before_retry ? 1 : 3);
+            assert(reg(&f, 0x060) == 0 && reg(&f, 0x0fc) == 0);
+            assert(f.irq_count == (ack_before_retry ? 5u : 3u));
+            assert(f.irq[f.irq_count - 1] == 0);
+            assert(!skr_virtio_mmio_irq_pending(&f.transport));
+            assert(f.endpoint.completed[q] == 1 && !f.endpoint.completed[q ^ 1]);
+            assert(!memcmp(before, f.ram, sizeof before));
+        }
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -290,6 +335,7 @@ int main(void) {
     check_irq_ack_atomicity();
     check_config_generation_rollover();
     check_config_rollover_with_queue_irq();
+    check_config_rollover_blocked_retry();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
