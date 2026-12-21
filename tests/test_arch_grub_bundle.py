@@ -48,6 +48,26 @@ class KernelInputTests(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "GRUB output"):
                         BUILDER.require_x64_efi_application(path)
 
+    def test_efi_section_raw_ranges_do_not_overlap(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "boot.efi"
+            image = efi_fixture()
+            image.extend(bytes(0x100))
+            image[0x86:0x88] = (2).to_bytes(2, "little")
+            image[0x19c:0x1a0] = (0x200).to_bytes(4, "little")
+            second = 0x1b0
+            image[second:second+8] = b".data\0\0\0"
+            image[second+16:second+20] = (0x40).to_bytes(4, "little")
+            image[second+20:second+24] = (0x240).to_bytes(4, "little")
+            path.write_bytes(image)
+            BUILDER.require_x64_efi_application(path)
+            for offset in (0x200, 0x220):
+                with self.subTest(offset=offset):
+                    image[second+20:second+24] = offset.to_bytes(4, "little")
+                    path.write_bytes(image)
+                    with self.assertRaisesRegex(ValueError, "GRUB output"):
+                        BUILDER.require_x64_efi_application(path)
+
     def test_nonregular_input_rejected_before_open(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

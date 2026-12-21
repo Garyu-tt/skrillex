@@ -96,6 +96,7 @@ def require_x64_efi_application(boot):
         if not sections or table_end > size:
             raise ValueError(message)
         stream.seek(table)
+        raw_ranges = []
         for _ in range(sections):
             section = stream.read(40)
             if len(section) != 40:
@@ -104,6 +105,11 @@ def require_x64_efi_application(boot):
             raw_offset = int.from_bytes(section[20:24], "little")
             if raw_size and (raw_offset < table_end or raw_offset + raw_size > size):
                 raise ValueError(message)
+            if raw_size:
+                raw_ranges.append((raw_offset, raw_offset + raw_size))
+        raw_ranges.sort()
+        if any(end > next_start for (_, end), (next_start, _) in zip(raw_ranges, raw_ranges[1:])):
+            raise ValueError(message)
 
 
 def build(args):
