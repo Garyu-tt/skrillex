@@ -799,10 +799,20 @@ static void reset_and_reconfigure_policy(unsigned suppress, unsigned ack_before_
     assert(!memcmp(fresh_ram, f.ram, sizeof f.ram));
     expect_event(f.ram + DATA2, 1, 31, 1);
     assert(f.feedback_calls == 2 && f.feedback_accepted == 1 && f.feedback.code == 3);
-    descriptor(&f, 0, 6, RAM_BASE + DATA2, 8, 2, 0);
+    /* A distinct destination exposes stale descriptor reuse and overruns. */
+    for (unsigned i = 8; i < 25; ++i) assert(f.ram[DATA2 + i] == 0xa5);
+    descriptor(&f, 0, 6, RAM_BASE + DATA2 + 16, 8, 2, 0);
     offer(&f, 0, 2, 6);
+    uint8_t before_second[sizeof f.ram];
+    memcpy(before_second, f.ram, sizeof f.ram);
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
-    expect_event(f.ram + DATA2, 0, 0, 0);
+    expect_event(f.ram + DATA2, 1, 31, 1);
+    expect_event(f.ram + DATA2 + 16, 0, 0, 0);
+    /* Only the second payload and its used element/index may change. */
+    memcpy(before_second + DATA2 + 16, f.ram + DATA2 + 16, 8);
+    memcpy(before_second + RX_USED + 2, f.ram + RX_USED + 2, 2);
+    memcpy(before_second + RX_USED + 12, f.ram + RX_USED + 12, 8);
+    assert(!memcmp(before_second, f.ram, sizeof f.ram));
     assert(reg(&f, 0x060) == !fresh_rx);
     assert(f.irq_count == before_fresh_ack + fresh_irq + !fresh_rx);
     if (!fresh_rx) assert(f.irq[f.irq_count - 1] == 1);
