@@ -648,6 +648,23 @@ static void check_detached_fault_reset(void) {
                 assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
             }
         }
+        /* Valid notifications must not execute either queue after a fatal
+         * error. Invalid queue indices must not alter the pending causes. */
+        for (unsigned q = 0; q < 2; ++q) {
+            set(&f, 0x050, q);
+            assert(reg(&f, 0x060) == (3u & ~ack));
+            assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+            assert(reg(&f, 0x0fc) == initial_generation);
+            assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
+            assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
+        }
+        reject(&f, 0x050, 2);
+        reject(&f, 0x050, UINT32_MAX);
+        assert(reg(&f, 0x060) == (3u & ~ack));
+        assert(reg(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+        assert(reg(&f, 0x0fc) == initial_generation);
+        assert(f.irq_count == count && !memcmp(before, f.ram, sizeof before));
+        assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 0);
         /* Configuration changes during a detached fatal IRQ still advance
          * generation, but must neither reassert cleared causes nor survive reset. */
         skr_virtio_mmio_config_changed(&f.transport);
