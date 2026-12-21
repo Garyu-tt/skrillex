@@ -1983,6 +1983,29 @@ static void check_partial_writes_at_wrap(void) {
                 }
                 put(f.descriptors, 8, OUTPUT_ADDRESS + 9);
                 put(desc, 8, OUTPUT_ADDRESS + 9);
+                /* A changed final length must be validated afresh, including
+                 * aggregate 32-bit length overflow, before device dispatch. */
+                const uint32_t bad_lengths[] = {
+                    (uint32_t)sizeof f.output, UINT32_MAX
+                };
+                for (unsigned i = 0; i < sizeof bad_lengths / sizeof bad_lengths[0]; ++i) {
+                    put(f.descriptors + 8, 4, bad_lengths[i]);
+                    put(desc + 8, 4, bad_lengths[i]);
+                    irq = 1;
+                    assert(skr_virtio_split_service(&f.queue, partial_write_request,
+                                                     &state, omit_irq ? NULL : &irq) ==
+                           (i == 0 ? SKR_VIRTIO_SPLIT_MEMORY_FAULT :
+                                     SKR_VIRTIO_SPLIT_MALFORMED));
+                    assert(state.calls == 1 && irq == (int)omit_irq &&
+                           f.queue.completed == initial && !f.mmio_calls);
+                    assert(!memcmp(used, f.used, sizeof used));
+                    assert(!memcmp(output, f.output, sizeof output));
+                    assert(!memcmp(input, f.input, sizeof input));
+                    assert(!memcmp(desc, f.descriptors, sizeof desc));
+                    assert(!memcmp(avail, f.available, sizeof avail));
+                }
+                put(f.descriptors + 8, 4, 3);
+                put(desc + 8, 4, 3);
                 /* Revalidate an interior NEXT link on every retry. */
                 const uint16_t invalid_next[] = {1, 3, SIZE, UINT16_MAX};
                 for (unsigned i = 0; i < sizeof invalid_next / sizeof invalid_next[0]; ++i) {
