@@ -571,6 +571,17 @@ static void fifo_max_report_backpressure_at_wrap(void) {
     SkrVirtioInput before = f.input;
     uint8_t before_ram[sizeof f.ram]; memcpy(before_ram, f.ram, sizeof f.ram);
     const unsigned before_irq = f.irq_count;
+    /* Every possible premature SYN_REPORT must be rejected before capacity
+     * checking, without writing any FIFO, guest-memory or IRQ state. */
+    for (unsigned pos = 0; pos < maximum - 1; ++pos) {
+        const SkrVirtioInputEvent saved = report[pos];
+        report[pos] = sync;
+        assert(skr_virtio_input_enqueue_report(&f.input, report, maximum)
+               == SKR_VIRTIO_INPUT_INVALID);
+        assert(!memcmp(&before, &f.input, sizeof before));
+        assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == before_irq);
+        report[pos] = saved;
+    }
     assert(skr_virtio_input_enqueue_report(&f.input, report, maximum) == SKR_VIRTIO_INPUT_FULL);
     assert(!memcmp(&before, &f.input, sizeof before));
     assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == before_irq);
@@ -580,6 +591,20 @@ static void fifo_max_report_backpressure_at_wrap(void) {
     expect_event(f.ram + DATA0, i % 2 ? 0 : 1, i % 2 ? 0 : 30,
                  i % 2 ? 0 : (int32_t)(i / 2));
     assert(f.input.pending_count == capacity - maximum);
+    /* The same malformed maximum-size reports must also be rejected when
+     * there is enough space; a valid retry then fills the FIFO exactly. */
+    before = f.input;
+    memcpy(before_ram, f.ram, sizeof f.ram);
+    const unsigned retry_irq = f.irq_count;
+    for (unsigned pos = 0; pos < maximum - 1; ++pos) {
+        const SkrVirtioInputEvent saved = report[pos];
+        report[pos] = sync;
+        assert(skr_virtio_input_enqueue_report(&f.input, report, maximum)
+               == SKR_VIRTIO_INPUT_INVALID);
+        assert(!memcmp(&before, &f.input, sizeof before));
+        assert(!memcmp(before_ram, f.ram, sizeof f.ram) && f.irq_count == retry_irq);
+        report[pos] = saved;
+    }
     assert(skr_virtio_input_enqueue_report(&f.input, report, maximum) == SKR_VIRTIO_INPUT_QUEUED);
     assert(f.input.pending_count == capacity);
     for (++i; i < capacity - 1 + maximum; ++i) {
