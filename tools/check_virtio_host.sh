@@ -4,6 +4,10 @@
 set -eu
 root=$(CDPATH='' cd -- "$(dirname -- "$0")/.." && pwd)
 cd "$root"
+# This is a standalone qualification, not a recursive make invocation.
+# Inherited dry-run, touch or ignore-errors flags can otherwise report success
+# without executing a single regression. Do not inherit injected makefiles.
+unset MAKEFLAGS MFLAGS GNUMAKEFLAGS MAKEOVERRIDES MAKEFILES
 build=$(mktemp -d "${TMPDIR:-/tmp}/skrillex-virtio.XXXXXXXX")
 trap 'rm -rf -- "$build"' EXIT
 trap 'exit 1' HUP INT TERM
