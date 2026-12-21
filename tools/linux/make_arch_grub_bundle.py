@@ -93,9 +93,10 @@ def require_x64_efi_application(boot):
             raise ValueError(message)
         entry = int.from_bytes(optional[16:20], "little")
         image_size = int.from_bytes(optional[56:60], "little")
+        headers_size = int.from_bytes(optional[60:64], "little")
         table = offset + 24 + optional_size
         table_end = table + sections * 40
-        if not sections or not image_size or table_end > size:
+        if not sections or not table_end <= headers_size <= min(size, image_size):
             raise ValueError(message)
         stream.seek(table)
         raw_ranges = []
@@ -115,10 +116,10 @@ def require_x64_efi_application(boot):
             mapped_size = max(virtual_size, raw_size)
             if mapped_size:
                 virtual_end = virtual_address + mapped_size
-                if not virtual_address or virtual_end > image_size:
+                if virtual_address < headers_size or virtual_end > image_size:
                     raise ValueError(message)
                 virtual_ranges.append((virtual_address, virtual_end))
-            if raw_size and (raw_offset < table_end or raw_offset + raw_size > size):
+            if raw_size and (raw_offset < headers_size or raw_offset + raw_size > size):
                 raise ValueError(message)
             if raw_size:
                 raw_ranges.append((raw_offset, raw_offset + raw_size))
