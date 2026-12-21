@@ -794,6 +794,44 @@ static void check_transport_register_access(void) {
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
 }
 
+/* A ready queue's layout cannot be rewritten under pending IRQs or peer work. */
+static void check_ready_queue_layout_isolation(void) {
+    const struct { unsigned offset; uint32_t value; } bad[] = {
+        {0x038, 16}, {0x038, 0}, {0x080, 0x700}, {0x084, 0},
+        {0x090, 0x780}, {0x094, 0}, {0x0a0, 0x7c0}, {0x0a4, 0},
+        {0x044, 2}, {0x044, UINT32_MAX}
+    };
+    for (unsigned selected = 0; selected < 2; ++selected) {
+        unsigned peer = selected ^ 1;
+        Fixture f; init(&f); negotiate(&f); ready(&f, 0); ready(&f, 1);
+        set(&f, 0x070, 15);
+        publish(&f, selected, RAM + 0x800);
+        set(&f, 0x050, selected);
+        publish(&f, peer, RAM + 0x900);
+        skr_virtio_mmio_config_changed(&f.transport);
+        set(&f, 0x030, selected);
+        assert(reg(&f, 0x060) == 3 && f.irq_count == 2);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        uint8_t transport_before[sizeof f.transport];
+        memcpy(transport_before, &f.transport, sizeof transport_before);
+        for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
+            reject(&f, bad[i].offset, bad[i].value);
+            assert(!memcmp(transport_before, &f.transport, sizeof transport_before));
+            assert(!memcmp(before, f.ram, sizeof before));
+            assert(f.endpoint.completed[selected] == 1 && f.endpoint.completed[peer] == 0);
+            assert(f.endpoint.events == 3 && f.endpoint.resets == 0 && f.irq_count == 2);
+        }
+        assert(reg(&f, 0x044) == 1);
+        set(&f, 0x064, 3);
+        set(&f, 0x050, peer);
+        assert(f.endpoint.completed[selected] == 1 && f.endpoint.completed[peer] == 1);
+        assert(read_value(&f, RAM + used(selected) + 2, 2) == 1);
+        assert(read_value(&f, RAM + used(peer) + 2, 2) == 1);
+        assert(reg(&f, 0x060) == 1 && f.irq_count == 4);
+        assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    }
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -826,6 +864,7 @@ int main(void) {
     check_invalid_feature_selectors();
     check_config_access_boundaries();
     check_transport_register_access();
+    check_ready_queue_layout_isolation();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
