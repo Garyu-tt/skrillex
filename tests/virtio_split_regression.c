@@ -1906,6 +1906,25 @@ static void check_partial_writes_at_wrap(void) {
                 }
                 put(f.available, 2, suppress);
                 put(avail, 2, suppress);
+                /* Re-read avail.idx after backpressure, including wraparound. */
+                const uint16_t bad_pending[] = {SIZE + 1, UINT16_MAX};
+                for (unsigned i = 0; i < sizeof bad_pending / sizeof bad_pending[0]; ++i) {
+                    put(f.available + 2, 2, (uint16_t)(initial + bad_pending[i]));
+                    put(avail + 2, 2, (uint16_t)(initial + bad_pending[i]));
+                    irq = 1;
+                    assert(skr_virtio_split_service(&f.queue, partial_write_request,
+                                                     &state, omit_irq ? NULL : &irq) ==
+                           SKR_VIRTIO_SPLIT_MALFORMED);
+                    assert(state.calls == 1 && irq == (int)omit_irq &&
+                           f.queue.completed == initial && !f.mmio_calls);
+                    assert(!memcmp(used, f.used, sizeof used));
+                    assert(!memcmp(output, f.output, sizeof output));
+                    assert(!memcmp(input, f.input, sizeof input));
+                    assert(!memcmp(desc, f.descriptors, sizeof desc));
+                    assert(!memcmp(avail, f.available, sizeof avail));
+                }
+                put(f.available + 2, 2, completed);
+                put(avail + 2, 2, completed);
                 /* A corrupt head must not dispatch the previously blocked
                  * mixed chain or publish a completion. */
                 const uint16_t invalid_heads[] = {SIZE, UINT16_MAX};
