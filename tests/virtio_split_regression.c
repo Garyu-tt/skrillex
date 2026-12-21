@@ -1959,6 +1959,30 @@ static void check_partial_writes_at_wrap(void) {
                 }
                 put(f.descriptors + 12, 2, WRITE);
                 put(desc + 12, 2, WRITE);
+                /* Revalidate the final writable span after backpressure,
+                 * without calling the handler or touching earlier spans. */
+                const uint64_t bad_addresses[] = {
+                    OUTPUT_ADDRESS + sizeof f.output - 2, INPUT_ADDRESS,
+                    DEVICE_ADDRESS, ALIAS_ADDRESS, USED_ADDRESS + 4
+                };
+                for (unsigned i = 0; i < sizeof bad_addresses / sizeof bad_addresses[0]; ++i) {
+                    put(f.descriptors, 8, bad_addresses[i]);
+                    put(desc, 8, bad_addresses[i]);
+                    irq = 1;
+                    assert(skr_virtio_split_service(&f.queue, partial_write_request,
+                                                     &state, omit_irq ? NULL : &irq) ==
+                           (i == 4 ? SKR_VIRTIO_SPLIT_MALFORMED :
+                                     SKR_VIRTIO_SPLIT_MEMORY_FAULT));
+                    assert(state.calls == 1 && irq == (int)omit_irq &&
+                           f.queue.completed == initial && !f.mmio_calls);
+                    assert(!memcmp(used, f.used, sizeof used));
+                    assert(!memcmp(output, f.output, sizeof output));
+                    assert(!memcmp(input, f.input, sizeof input));
+                    assert(!memcmp(desc, f.descriptors, sizeof desc));
+                    assert(!memcmp(avail, f.available, sizeof avail));
+                }
+                put(f.descriptors, 8, OUTPUT_ADDRESS + 9);
+                put(desc, 8, OUTPUT_ADDRESS + 9);
                 /* Revalidate an interior NEXT link on every retry. */
                 const uint16_t invalid_next[] = {1, 3, SIZE, UINT16_MAX};
                 for (unsigned i = 0; i < sizeof invalid_next / sizeof invalid_next[0]; ++i) {
