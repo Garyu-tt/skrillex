@@ -772,6 +772,10 @@ static void reset_and_reconfigure_policy(unsigned suppress, unsigned fresh_rx, u
     offer(&f, 1, 1, 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 2);
     assert(used(&f, 0) == 1 && used(&f, 1) == 1);
+    assert(read_value(&f, RAM_BASE + RX_USED + 4, 4) == 0);
+    assert(read_value(&f, RAM_BASE + RX_USED + 8, 4) == 8);
+    assert(read_value(&f, RAM_BASE + TX_USED + 4, 4) == 0);
+    assert(read_value(&f, RAM_BASE + TX_USED + 8, 4) == 0);
     const unsigned fresh_irq = !(fresh_rx && fresh_tx);
     const unsigned before_fresh_ack = before_reset + pending_irq + fresh_irq;
     assert(reg(&f, 0x060) == fresh_irq && f.irq_count == before_fresh_ack);
@@ -786,12 +790,23 @@ static void reset_and_reconfigure_policy(unsigned suppress, unsigned fresh_rx, u
     assert(f.feedback_calls == 2 && f.feedback_accepted == 1 && f.feedback.code == 3);
     offer(&f, 0, 2, 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(used(&f, 0) == 2 && used(&f, 1) == 1);
+    assert(read_value(&f, RAM_BASE + RX_USED + 12, 4) == 0);
+    assert(read_value(&f, RAM_BASE + RX_USED + 16, 4) == 8);
     expect_event(f.ram + DATA2, 0, 0, 0);
     assert(reg(&f, 0x060) == !fresh_rx);
     assert(f.irq_count == before_fresh_ack + fresh_irq + !fresh_rx);
     if (!fresh_rx) assert(f.irq[f.irq_count - 1] == 1);
     assert(f.input.pending_count == 0 && f.input.events_delivered == 3 && f.input.status_events == 1);
     assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+    memcpy(fresh_ram, f.ram, sizeof f.ram);
+    set(&f, 0x064, 1);
+    set(&f, 0x064, 1);
+    assert(!reg(&f, 0x060));
+    assert(f.irq_count == before_fresh_ack + fresh_irq + 2 * !fresh_rx);
+    if (!fresh_rx) assert(f.irq[f.irq_count - 1] == 0);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.feedback_calls == 2);
+    assert(!memcmp(fresh_ram, f.ram, sizeof f.ram));
 }
 
 static void reset_and_reconfigure(void) {
