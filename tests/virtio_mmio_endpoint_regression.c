@@ -314,6 +314,12 @@ static void check_relocated_queues_after_reset(void) {
     set(&f, 0x070, 0);
     assert(reg(&f, 0x060) == 0 && reg(&f, 0x0fc) == 0);
     assert(f.irq_count == 3 && f.irq[2] == 0 && f.endpoint.resets == 1);
+    for (unsigned q = 0; q < 2; ++q) {
+        set(&f, 0x030, q);
+        assert(reg(&f, 0x044) == 0);
+    }
+    assert(skr_virtio_mmio_poll(&f.transport) == 0 && f.irq_count == 3);
+    assert(!memcmp(old, f.ram, sizeof old));
     negotiate(&f);
     for (unsigned q = 0; q < 2; ++q) {
         const uint64_t base = RAM + 0xa00 + 0x300 * q;
@@ -346,6 +352,28 @@ static void check_relocated_queues_after_reset(void) {
     assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
     assert(skr_virtio_mmio_poll(&f.transport) == 0);
     assert(!memcmp(old, f.ram, sizeof old));
+
+    /* Queue 0 is independently usable at its new address, with IRQ suppressed. */
+    const uint64_t peer = RAM + 0xa00;
+    write_value(&f, peer + 5 * 16, 8, RAM + 0x800);
+    write_value(&f, peer + 5 * 16 + 8, 4, 1);
+    write_value(&f, peer + 0x100, 2, 1);
+    write_value(&f, peer + 0x104, 2, 5);
+    write_value(&f, peer + 0x144, 4, UINT32_MAX);
+    write_value(&f, peer + 0x148, 4, UINT32_MAX);
+    write_value(&f, peer + 0x102, 2, 1);
+    uint8_t expected[sizeof f.ram]; memcpy(expected, f.ram, sizeof expected);
+    expected[0xb42] = 1;
+    memset(expected + 0xb44, 0, 8);
+    expected[0xb44] = 5;
+    assert(skr_virtio_mmio_poll(&f.transport) == 1);
+    assert(f.endpoint.completed[0] == 2 && f.endpoint.completed[1] == 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == 5);
+    assert(!memcmp(expected, f.ram, sizeof expected));
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    assert(!memcmp(expected, f.ram, sizeof expected));
+    assert(f.endpoint.completed[0] == 2 && f.endpoint.completed[1] == 1);
+    assert(reg(&f, 0x060) == 0 && f.irq_count == 5);
 }
 
 static void check_peer_ring_aliases(void) {
