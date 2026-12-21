@@ -666,6 +666,42 @@ static void check_failed_rejected_features(void) {
     }
 }
 
+/* Feature selectors outside the two 32-bit words cannot alias a valid
+ * word or shift beyond uint64_t; zero writes are harmless in negotiation. */
+static void check_invalid_feature_selectors(void) {
+    Fixture f; init(&f);
+    set(&f, 0x070, 1); set(&f, 0x070, 3);
+    set(&f, 0x024, 1); set(&f, 0x020, 1);
+    uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+    const uint32_t selectors[] = {2, 255, UINT32_MAX};
+    for (size_t i = 0; i < sizeof selectors / sizeof selectors[0]; ++i) {
+        set(&f, 0x014, selectors[i]); assert(reg(&f, 0x010) == 0);
+        set(&f, 0x024, selectors[i]); set(&f, 0x020, 0);
+        reject(&f, 0x020, 1); reject(&f, 0x020, UINT32_MAX);
+        assert(f.transport.driver_features == SKR_VIRTIO_MMIO_F_VERSION_1);
+        assert(reg(&f, 0x070) == 3 && reg(&f, 0x060) == 0);
+        assert(f.irq_count == 1 && !memcmp(before, f.ram, sizeof before));
+    }
+    set(&f, 0x014, 0); assert(reg(&f, 0x010) == 0);
+    set(&f, 0x014, 1); assert(reg(&f, 0x010) == 1);
+    set(&f, 0x070, 11); assert(reg(&f, 0x070) == 11);
+    for (size_t i = 0; i < sizeof selectors / sizeof selectors[0]; ++i) {
+        set(&f, 0x024, selectors[i]); reject(&f, 0x020, 0);
+        reject(&f, 0x020, 1);
+        assert(f.transport.driver_features == SKR_VIRTIO_MMIO_F_VERSION_1);
+    }
+    ready(&f, 0); ready(&f, 1); set(&f, 0x070, 15);
+    publish(&f, 0, RAM + 0x800); publish(&f, 1, RAM + 0x900);
+    assert(skr_virtio_mmio_poll(&f.transport) == 2);
+    assert(f.endpoint.completed[0] == 1 && f.endpoint.completed[1] == 1);
+    assert(skr_virtio_mmio_poll(&f.transport) == 0);
+    set(&f, 0x014, UINT32_MAX); set(&f, 0x024, UINT32_MAX);
+    set(&f, 0x070, 0);
+    assert(f.transport.driver_features == 0 && f.transport.driver_feature_selector == 0);
+    assert(f.transport.device_feature_selector == 0 && reg(&f, 0x010) == 0);
+    assert(reg(&f, 0x070) == 0 && reg(&f, 0x060) == 0 && f.endpoint.resets == 1);
+}
+
 static void check_peer_ring_aliases(void) {
     Fixture f; init(&f); negotiate(&f); ready(&f, 0);
     layout(&f, 1, RAM + desc(0)); reject(&f, 0x044, 1);
@@ -695,6 +731,7 @@ int main(void) {
     check_driver_failed_fences_service();
     check_early_failed_negotiation();
     check_failed_rejected_features();
+    check_invalid_feature_selectors();
     check_peer_ring_aliases();
     puts("Generic VirtIO-MMIO endpoint queues, config generation, IRQ/reset, retry and peer aliases: PASS");
     return 0;
