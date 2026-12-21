@@ -61,10 +61,14 @@ def digest(path):
         return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
+def require_initramfs(path):
+    if not path.is_file() or not path.stat().st_size:
+        raise ValueError("the initramfs must be a nonempty regular file")
+
+
 def build(args):
     require_x64_bzimage(args.kernel)
-    if not args.initramfs.is_file() or not args.initramfs.stat().st_size:
-        raise ValueError("the initramfs must be a nonempty regular file")
+    require_initramfs(args.initramfs)
     output = args.output.resolve()
     if args.output.is_symlink() or output.exists():
         raise FileExistsError(f"refusing to overwrite {args.output}")
@@ -77,6 +81,9 @@ def build(args):
         (root / "skrillex-arch.tag").write_text("Skrillex Arch guest ESP\n", encoding="ascii")
         shutil.copyfile(args.kernel, root / "vmlinuz-linux")
         shutil.copyfile(args.initramfs, root / "initramfs-linux.img")
+        # Check the actual staged bytes, not only the source paths before copy.
+        require_x64_bzimage(root / "vmlinuz-linux")
+        require_initramfs(root / "initramfs-linux.img")
         subprocess.run([args.grub_script_check, str(config)], check=True)
         boot = efi / "BOOTX64.EFI"
         command = [args.grub_mkstandalone, "--format=x86_64-efi", "--output=" + str(boot),

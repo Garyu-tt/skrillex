@@ -6,6 +6,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 import os
+from types import SimpleNamespace
 
 SCRIPT = Path(__file__).resolve().parents[1] / "tools/linux/make_arch_grub_bundle.py"
 SPEC = importlib.util.spec_from_file_location("arch_grub_bundle", SCRIPT)
@@ -43,6 +44,53 @@ class KernelInputTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "bzImage"):
                 BUILDER.require_x64_bzimage(path)
 
+
+    def test_staged_inputs_checked_before_grub(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kernel, initramfs = root / "kernel", root / "initramfs"
+            output = root / "output"
+            header = bytearray(0x238)
+            header[0x1fe:0x200] = bytes.fromhex("55aa")
+            header[0x202:0x206] = b"HdrS"
+            header[0x206:0x208] = bytes.fromhex("0c02")
+            header[0x211] = header[0x236] = 1
+            args = SimpleNamespace(kernel=kernel, initramfs=initramfs, output=output,
+                                   root_partuuid="12345678-1234-1234-1234-123456789abc",
+                                   archiso_search_uuid=None, grub_script_check="check",
+                                   grub_mkstandalone="build", grub_directory=None)
+            real_copy = BUILDER.shutil.copyfile
+            for kind in ("kernel", "initramfs"):
+                with self.subTest(kind=kind):
+                    args.output = root / ("rejected-" + kind)
+                    kernel.write_bytes(header)
+                    initramfs.write_bytes(b"fixture")
+                    def copy(source, destination):
+                        if kind == "kernel" and source == kernel:
+                            kernel.write_bytes(b"invalid kernel")
+                        if kind == "initramfs" and source == initramfs:
+                            initramfs.write_bytes(b"")
+                        return real_copy(source, destination)
+                    with patch.object(BUILDER.shutil, "copyfile", side_effect=copy), patch.object(
+                            BUILDER.subprocess, "run") as run:
+                        with self.assertRaisesRegex(ValueError, "bzImage|nonempty"):
+                            BUILDER.build(args)
+                        run.assert_not_called()
+                    self.assertFalse(args.output.exists())
+                    self.assertFalse(list(root.glob(".skrillex-grub-*")))
+            args.output = output
+            kernel.write_bytes(header)
+            initramfs.write_bytes(b"fixture")
+            def build_boot(command, **kwargs):
+                for item in command:
+                    if item.startswith("--output="):
+                        Path(item.split("=", 1)[1]).write_bytes(b"fixture EFI")
+            with patch.object(BUILDER.subprocess, "run", side_effect=build_boot) as run:
+                BUILDER.build(args)
+                self.assertEqual(run.call_count, 2)
+            self.assertEqual((output / "vmlinuz-linux").read_bytes(), header)
+            self.assertEqual((output / "initramfs-linux.img").read_bytes(), b"fixture")
+            self.assertTrue((output / "SHA256SUMS").is_file())
 
 if __name__ == "__main__":
     unittest.main()
