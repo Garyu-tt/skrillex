@@ -159,6 +159,13 @@ def verify_payload(payload):
             raise ValueError(f"staged payload changed: {path.name}")
 
 
+def verify_layout(root, files):
+    directories = {root / "EFI", root / "EFI/BOOT"}
+    if (any(path.is_symlink() or not path.is_dir() for path in directories | {root})
+            or set(root.rglob("*")) != set(files) | directories):
+        raise ValueError("unexpected staged bundle entries")
+
+
 def build(args):
     require_x64_bzimage(args.kernel)
     require_initramfs(args.initramfs)
@@ -183,6 +190,8 @@ def build(args):
         # Do not embed bytes changed by the checker, even if a later command
         # would restore the original staged files before publication.
         verify_payload(payload)
+        # The checker must not supply the output or introduce extra entries.
+        verify_layout(root, payload)
         boot = efi / "BOOTX64.EFI"
         command = [args.grub_mkstandalone, "--format=x86_64-efi", "--output=" + str(boot),
                    "--modules=part_gpt fat normal linux search search_fs_file",
@@ -197,8 +206,7 @@ def build(args):
         verify_payload(payload)
         files = dict(payload)
         files[boot] = digest(boot)
-        if set(root.rglob("*")) != set(files) | {root / "EFI", efi}:
-            raise ValueError("unexpected staged bundle entries")
+        verify_layout(root, files)
         (root / "SHA256SUMS").write_text("".join(
             f"{files[path]}  {path.relative_to(root).as_posix()}\n" for path in sorted(files)),
             encoding="ascii")

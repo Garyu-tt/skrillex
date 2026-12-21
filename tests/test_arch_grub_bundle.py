@@ -327,6 +327,35 @@ class KernelInputTests(unittest.TestCase):
                         self.assertEqual(run.call_count, 1)
                     self.assertFalse(args.output.exists())
 
+    def test_checker_cannot_prepopulate_grub_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kernel, initramfs = root / "kernel", root / "initramfs"
+            header = bytearray(0x238)
+            header[0x1fe:0x200] = bytes.fromhex("55aa")
+            header[0x202:0x206] = b"HdrS"
+            header[0x206:0x208] = bytes.fromhex("0c02")
+            header[0x211] = header[0x236] = 1
+            kernel.write_bytes(header)
+            initramfs.write_bytes(b"fixture")
+            args = SimpleNamespace(kernel=kernel, initramfs=initramfs,
+                                   root_partuuid="12345678-1234-1234-1234-123456789abc",
+                                   archiso_search_uuid=None, grub_script_check="check",
+                                   grub_mkstandalone="build", grub_directory=None)
+            for relative in ("EFI/BOOT/BOOTX64.EFI", "unexpected"):
+                with self.subTest(relative=relative):
+                    args.output = root / ("rejected-" + Path(relative).name)
+                    def runner(command, **kwargs):
+                        if command[0] == "check":
+                            (Path(command[1]).parent / relative).write_bytes(efi_fixture())
+                        # Build returns success without writing a boot file.
+                    with patch.object(BUILDER.subprocess, "run", side_effect=runner) as run:
+                        with self.assertRaisesRegex(ValueError, "unexpected staged bundle"):
+                            BUILDER.build(args)
+                        self.assertEqual(run.call_count, 1)
+                    self.assertFalse(args.output.exists())
+                    self.assertFalse(list(root.glob(".skrillex-grub-*")))
+
     def test_successful_grub_command_must_produce_nonempty_regular_boot_file(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
