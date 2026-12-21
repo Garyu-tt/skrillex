@@ -16,6 +16,53 @@ SPEC.loader.exec_module(TOOL)
 
 
 class SourceIdentityTests(unittest.TestCase):
+    def test_archive_readback_respects_sealed_length(self):
+        from contextlib import contextmanager
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            actual_fdopen = os.fdopen
+            requests = []
+
+            @contextmanager
+            def checked_fdopen(fd, mode, *args, **kwargs):
+                with actual_fdopen(fd, mode, *args, **kwargs) as stream:
+                    if mode != "w+b":
+                        yield stream
+                        return
+                    read = stream.read
+                    def bounded(size=-1):
+                        remaining = os.fstat(fd).st_size - stream.tell()
+                        requests.append((size, remaining))
+                        if not 0 <= size <= remaining + 1:
+                            raise AssertionError("readback exceeded sealed extent")
+                        return read(size)
+                    with mock.patch.object(stream, "read", side_effect=bounded):
+                        yield stream
+
+            with mock.patch.object(TOOL.os, "fdopen", side_effect=checked_fdopen):
+                receipt = TOOL.pack(source, output)
+            self.assertTrue(requests)
+            self.assertEqual(receipt["sha256"], hashlib.sha256(output.read_bytes()).hexdigest())
+
+    def test_appended_archive_is_not_certified(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            source, output = base / "disk.img", base / "packed"
+            source.write_bytes(b"A" * 512)
+            actual_fsync = os.fsync
+            def append_during_sync(fd):
+                actual_fsync(fd)
+                if os.fstat(fd).st_ino == output.stat().st_ino:
+                    with output.open("ab") as stream:
+                        stream.write(b"unexpected trailer")
+            with mock.patch.object(TOOL.os, "fsync", side_effect=append_during_sync):
+                with self.assertRaisesRegex(ValueError, "output changed"):
+                    TOOL.pack(source, output)
+            self.assertFalse(Path(str(output) + ".json").exists())
+            self.assertEqual(source.read_bytes(), b"A" * 512)
+
     def test_parent_replacement_refuses_stale_source_path(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

@@ -162,10 +162,17 @@ def pack(source, output, *, level=6, expected=None):
                     archive_hash.update(read_header)
                     archive_hash.update(read_index)
                     read_payload = hashlib.sha256()
-                    for data in iter(lambda: out.read(1024 * 1024), b""):
+                    # Bound the readback by the extent originally written;
+                    # a concurrently growing file must not prolong hashing.
+                    remaining = length - payload
+                    while remaining:
+                        data = out.read(min(1024 * 1024, remaining))
+                        if not data:
+                            raise ValueError("packed output changed during file sync")
+                        remaining -= len(data)
                         archive_hash.update(data)
                         read_payload.update(data)
-                    if read_payload.digest() != payload_digest.digest():
+                    if out.read(1) or read_payload.digest() != payload_digest.digest():
                         raise ValueError("packed output changed during file sync")
                     if identity(os.fstat(out.fileno())) != identity(output_info):
                         raise ValueError("packed output changed during hashing")
