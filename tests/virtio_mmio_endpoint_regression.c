@@ -555,6 +555,43 @@ static void check_driver_failed_fences_service(void) {
             assert(f.irq_count == 3 && f.irq[2] == 0);
             assert(skr_virtio_mmio_poll(&f.transport) == 0);
             assert(!memcmp(before, f.ram, sizeof before));
+            /* Renegotiate with clean rings after driver FAILED, without
+             * consuming the old pending peer descriptor. */
+            negotiate(&f);
+            for (unsigned i = 0; i < 2; ++i) {
+                const uint64_t base = RAM + 0xa00 + 0x300 * i;
+                const unsigned regs[] = {0x080, 0x090, 0x0a0};
+                const uint64_t addrs[] = {base, base + 0x100, base + 0x140};
+                set(&f, 0x030, i); set(&f, 0x038, 8);
+                for (unsigned j = 0; j < 3; ++j) {
+                    set(&f, regs[j], (uint32_t)addrs[j]);
+                    set(&f, regs[j] + 4, (uint32_t)(addrs[j] >> 32));
+                }
+                set(&f, 0x044, 1);
+                write_value(&f, base + 16, 8, RAM + 0x800);
+                write_value(&f, base + 24, 4, 1);
+                write_value(&f, base + 0x104, 2, 1);
+                write_value(&f, base + 0x102, 2, 1);
+            }
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(f.irq_count == 3);
+            set(&f, 0x070, 15);
+            set(&f, 0x050, peer); set(&f, 0x050, q);
+            for (unsigned i = 0; i < 2; ++i) {
+                const uint64_t base = RAM + 0xa00 + 0x300 * i;
+                assert(read_value(&f, base + 0x142, 2) == 1);
+                assert(read_value(&f, base + 0x144, 4) == 1);
+                assert(read_value(&f, base + 0x148, 4) == 0);
+            }
+            assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
+            assert(reg(&f, 0x060) == 1 && f.irq_count == 4 && f.irq[3] == 1);
+            skr_virtio_mmio_config_changed(&f.transport);
+            assert(reg(&f, 0x060) == 3 && reg(&f, 0x0fc) == 1 && f.irq_count == 4);
+            set(&f, 0x064, 3);
+            assert(reg(&f, 0x060) == 0 && f.irq_count == 5 && f.irq[4] == 0);
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
+            assert(!memcmp(before, f.ram, 0xa00));
         }
     }
 }
