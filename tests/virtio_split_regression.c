@@ -2598,7 +2598,64 @@ static void check_same_ring_reset_discards_blocked_head(void) {
     }
 }
 
+/* Failed replacement with another machine must not change the old binding
+ * or initialize the candidate's used ring. */
+static void check_failed_machine_replacement_preserves_retry(void) {
+    const uint16_t starts[] = {0, 1, 2, 3, UINT16_MAX - 1, UINT16_MAX};
+    for (unsigned i = 0; i < sizeof starts / sizeof starts[0]; ++i)
+    for (unsigned suppress = 0; suppress < 2; ++suppress) {
+        Fixture old, candidate;
+        setup(&old);
+        setup(&candidate);
+        old.queue.completed = starts[i];
+        put(old.used + 2, 2, starts[i]);
+        put(old.available + 2, 2, starts[i]);
+        put(old.available, 2, suppress);
+        descriptor(&old, 3, OUTPUT_ADDRESS + 5, 3, WRITE, 0);
+        offer(&old, 3);
+        HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 0};
+        int irq = 1;
+        assert(skr_virtio_split_service(&old.queue, singleton_write_request, &state,
+                                         &irq) == SKR_VIRTIO_SPLIT_RETRY);
+        assert(state.calls == 1 && !irq);
+        uint8_t old_used[sizeof old.used], old_output[sizeof old.output];
+        uint8_t candidate_used[sizeof candidate.used];
+        memcpy(old_used, old.used, sizeof old_used);
+        memcpy(old_output, old.output, sizeof old_output);
+        memset(candidate.used, 0xa5, sizeof candidate.used);
+        memcpy(candidate_used, candidate.used, sizeof candidate_used);
+        SkrVirtioSplitLayout bad = candidate.queue.layout;
+        bad.available = ALIAS_ADDRESS; /* not mapped in candidate */
+        assert(skr_virtio_split_init(&old.queue, &candidate.machine, bad) ==
+               SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+        assert(old.queue.machine == &old.machine &&
+               old.queue.completed == starts[i] && old.queue.layout.size == SIZE &&
+               old.queue.layout.available == AVAIL_ADDRESS);
+        assert(!memcmp(candidate_used, candidate.used, sizeof candidate_used));
+        assert(!memcmp(old_used, old.used, sizeof old_used));
+        assert(!memcmp(old_output, old.output, sizeof old_output));
+        state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+        state.reported = 3;
+        assert(skr_virtio_split_service(&old.queue, singleton_write_request, &state,
+                                         &irq) == SKR_VIRTIO_SPLIT_OK);
+        assert(state.calls == 2 && irq == !suppress &&
+               old.queue.completed == (uint16_t)(starts[i] + 1));
+        put(old_used + 2, 2, (uint16_t)(starts[i] + 1));
+        put(old_used + 4 + (starts[i] % SIZE) * 8, 4, 3);
+        put(old_used + 8 + (starts[i] % SIZE) * 8, 4, 3);
+        memcpy(old_output + 5, "abc", 3);
+        assert(!memcmp(old_used, old.used, sizeof old_used));
+        assert(!memcmp(old_output, old.output, sizeof old_output));
+        assert(!memcmp(candidate_used, candidate.used, sizeof candidate_used));
+        irq = 1;
+        assert(skr_virtio_split_service(&old.queue, singleton_write_request, &state,
+                                         &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(state.calls == 2 && !irq && !old.mmio_calls && !candidate.mmio_calls);
+    }
+}
+
 int main(void) {
+    check_failed_machine_replacement_preserves_retry();
     check_same_ring_reset_discards_blocked_head();
     check_reinit_replaces_blocked_machine();
     check_failed_reinit_preserves_blocked_request();
