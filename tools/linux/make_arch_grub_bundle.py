@@ -153,6 +153,12 @@ def require_x64_efi_application(boot):
                 raise ValueError(message)
 
 
+def verify_payload(payload):
+    for path, checksum in payload.items():
+        if path.is_symlink() or not path.is_file() or digest(path) != checksum:
+            raise ValueError(f"staged payload changed: {path.name}")
+
+
 def build(args):
     require_x64_bzimage(args.kernel)
     require_initramfs(args.initramfs)
@@ -174,6 +180,9 @@ def build(args):
         payload = {path: digest(path) for path in (
             config, root / "skrillex-arch.tag", root / "vmlinuz-linux", root / "initramfs-linux.img")}
         subprocess.run([args.grub_script_check, str(config)], check=True)
+        # Do not embed bytes changed by the checker, even if a later command
+        # would restore the original staged files before publication.
+        verify_payload(payload)
         boot = efi / "BOOTX64.EFI"
         command = [args.grub_mkstandalone, "--format=x86_64-efi", "--output=" + str(boot),
                    "--modules=part_gpt fat normal linux search search_fs_file",
@@ -185,9 +194,7 @@ def build(args):
         require_x64_efi_application(boot)
         # Bind the original staged payload to the validated EFI result.
         # Reuse the verified digests rather than hashing changed files anew.
-        for path, checksum in payload.items():
-            if path.is_symlink() or not path.is_file() or digest(path) != checksum:
-                raise ValueError(f"staged payload changed: {path.name}")
+        verify_payload(payload)
         files = dict(payload)
         files[boot] = digest(boot)
         if set(root.rglob("*")) != set(files) | {root / "EFI", efi}:

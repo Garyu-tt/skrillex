@@ -290,6 +290,43 @@ class KernelInputTests(unittest.TestCase):
                             BUILDER.build(args)
                     self.assertFalse(args.output.exists())
 
+    def test_script_check_must_not_change_payload_before_grub_build(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kernel, initramfs = root / "kernel", root / "initramfs"
+            header = bytearray(0x238)
+            header[0x1fe:0x200] = bytes.fromhex("55aa")
+            header[0x202:0x206] = b"HdrS"
+            header[0x206:0x208] = bytes.fromhex("0c02")
+            header[0x211] = header[0x236] = 1
+            kernel.write_bytes(header)
+            initramfs.write_bytes(b"fixture")
+            args = SimpleNamespace(kernel=kernel, initramfs=initramfs,
+                                   root_partuuid="12345678-1234-1234-1234-123456789abc",
+                                   archiso_search_uuid=None, grub_script_check="check",
+                                   grub_mkstandalone="build", grub_directory=None)
+            for name in ("skrillex-grub.cfg", "vmlinuz-linux", "initramfs-linux.img", "skrillex-arch.tag"):
+                with self.subTest(name=name):
+                    args.output = root / ("rejected-" + name)
+                    saved = {}
+                    def command_runner(command, **kwargs):
+                        if command[0] == "check":
+                            path = Path(command[1]).parent / name
+                            saved[path] = path.read_bytes()
+                            path.write_bytes(saved[path] + b"x")
+                        else:
+                            # Restoring after embedding would evade a final-only check.
+                            boot = Path(next(item.split("=", 1)[1] for item in command
+                                             if item.startswith("--output=")))
+                            boot.write_bytes(efi_fixture())
+                            for path, content in saved.items():
+                                path.write_bytes(content)
+                    with patch.object(BUILDER.subprocess, "run", side_effect=command_runner) as run:
+                        with self.assertRaisesRegex(ValueError, "staged payload changed"):
+                            BUILDER.build(args)
+                        self.assertEqual(run.call_count, 1)
+                    self.assertFalse(args.output.exists())
+
     def test_successful_grub_command_must_produce_nonempty_regular_boot_file(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
