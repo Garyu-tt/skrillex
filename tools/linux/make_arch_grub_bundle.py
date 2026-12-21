@@ -91,22 +91,35 @@ def require_x64_efi_application(boot):
         if (len(optional) != 112 or optional[:2] != b"\x0b\x02"
                 or int.from_bytes(optional[68:70], "little") != 10):
             raise ValueError(message)
+        entry = int.from_bytes(optional[16:20], "little")
         table = offset + 24 + optional_size
         table_end = table + sections * 40
         if not sections or table_end > size:
             raise ValueError(message)
         stream.seek(table)
         raw_ranges = []
+        entry_backed = False
         for _ in range(sections):
             section = stream.read(40)
             if len(section) != 40:
                 raise ValueError(message)
+            virtual_size = int.from_bytes(section[8:12], "little")
+            virtual_address = int.from_bytes(section[12:16], "little")
+            characteristics = int.from_bytes(section[36:40], "little")
             raw_size = int.from_bytes(section[16:20], "little")
             raw_offset = int.from_bytes(section[20:24], "little")
             if raw_size and (raw_offset < table_end or raw_offset + raw_size > size):
                 raise ValueError(message)
             if raw_size:
                 raw_ranges.append((raw_offset, raw_offset + raw_size))
+                # The entry point must address actual executable bytes, not
+                # a zero-filled virtual tail or raw alignment padding.
+                backed = min(raw_size, virtual_size or raw_size)
+                if (entry and characteristics & 0x20000000 and
+                        virtual_address <= entry < virtual_address + backed):
+                    entry_backed = True
+        if not entry_backed:
+            raise ValueError(message)
         raw_ranges.sort()
         if any(end > next_start for (_, end), (next_start, _) in zip(raw_ranges, raw_ranges[1:])):
             raise ValueError(message)

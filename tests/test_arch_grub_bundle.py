@@ -24,6 +24,10 @@ def efi_fixture(machine=0x8664, magic=0x20b, subsystem=10):
     image[0x94:0x96] = (0xf0).to_bytes(2, "little")
     image[0x98:0x9a] = magic.to_bytes(2, "little")
     image[0xdc:0xde] = subsystem.to_bytes(2, "little")
+    image[0xa8:0xac] = (0x1000).to_bytes(4, "little")
+    image[0x190:0x194] = (0x40).to_bytes(4, "little")
+    image[0x194:0x198] = (0x1000).to_bytes(4, "little")
+    image[0x1ac:0x1b0] = (0x60000020).to_bytes(4, "little")
     image[0x188:0x190] = b".text\0\0\0"
     image[0x198:0x19c] = (0x40).to_bytes(4, "little")
     image[0x19c:0x1a0] = (0x1c0).to_bytes(4, "little")
@@ -31,6 +35,28 @@ def efi_fixture(machine=0x8664, magic=0x20b, subsystem=10):
 
 
 class KernelInputTests(unittest.TestCase):
+    def test_efi_entrypoint_requires_executable_file_backed_section(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "boot.efi"
+            for name, offset, value in (
+                    ("zero_entry", 0xa8, 0),
+                    ("outside_section", 0xa8, 0x1040),
+                    ("not_executable", 0x1ac, 0x40000020),
+                    ("zero_raw_data", 0x198, 0),
+                    ("virtual_padding", 0x190, 0x10)):
+                with self.subTest(name=name):
+                    image = efi_fixture()
+                    if name == "virtual_padding":
+                        image[0xa8:0xac] = (0x1010).to_bytes(4, "little")
+                    image[offset:offset+4] = value.to_bytes(4, "little")
+                    path.write_bytes(image)
+                    with self.assertRaisesRegex(ValueError, "GRUB output"):
+                        BUILDER.require_x64_efi_application(path)
+            image = efi_fixture()
+            image[0xa8:0xac] = (0x103f).to_bytes(4, "little")
+            path.write_bytes(image)
+            BUILDER.require_x64_efi_application(path)
+
     def test_efi_section_table_and_raw_data_must_fit_file(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "boot.efi"
