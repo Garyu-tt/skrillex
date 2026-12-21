@@ -252,6 +252,23 @@ class SourceIdentityTests(unittest.TestCase):
                              hashlib.sha256(output.read_bytes()).hexdigest())
             self.assertFalse(list(base.glob(".pack-receipt-*")))
 
+    def test_mutation_during_directory_sync_is_not_success(self):
+        for changed in ('source', 'output', 'receipt'):
+            with self.subTest(changed=changed), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                source, output = base / "disk.img", base / "packed"
+                source.write_bytes(b"A" * 512)
+                record = Path(str(output) + ".json")
+                fsync = os.fsync
+                def mutate(fd):
+                    fsync(fd)
+                    if stat.S_ISDIR(os.fstat(fd).st_mode):
+                        target = {'source': source, 'output': output, 'receipt': record}[changed]
+                        target.write_bytes(b"changed")
+                with mock.patch.object(TOOL.os, "fsync", side_effect=mutate):
+                    with self.assertRaisesRegex(ValueError, "changed"):
+                        TOOL.pack(source, output)
+
     def test_unchanged_source_completes(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

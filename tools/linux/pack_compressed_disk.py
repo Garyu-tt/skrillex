@@ -217,9 +217,29 @@ def pack(source, output, *, level=6, expected=None):
         # File fsync alone does not persist directory entries. Both the
         # archive and its receipt share this parent; sync their names before
         # reporting success, while the original is still locked.
+        published = record_path.lstat()
+        # link/unlink legitimately change ctime, but must preserve the inode,
+        # mode, size and mtime of the sealed receipt.
+        if (not stat.S_ISREG(published.st_mode)
+                or published.st_mode != sealed_record.st_mode
+                or identity(published)[:-1] != identity(sealed_record)[:-1]):
+            raise ValueError("published receipt changed")
         directory_fd = os.open(record_path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_CLOEXEC)
         try:
             os.fsync(directory_fd)
+            # Do not report success for files changed while the final
+            # durability barrier was in flight.
+            for path, snapshot, label in ((source, before, "original source"),
+                                          (output, output_info, "packed output"),
+                                          (record_path, published, "published receipt")):
+                try:
+                    named = path.lstat()
+                except OSError as exc:
+                    raise ValueError(f"{label} changed during directory sync") from exc
+                if named.st_mode != snapshot.st_mode or identity(named) != identity(snapshot):
+                    raise ValueError(f"{label} changed during directory sync")
+            if identity(os.fstat(fd)) != identity(before):
+                raise ValueError("original changed during directory sync")
         finally:
             os.close(directory_fd)
         return receipt
