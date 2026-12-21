@@ -319,14 +319,16 @@ static void check_index_rollover(void) {
 static SkrVirtioSplitDisposition maximum_chain_request(
     void *context, const SkrVirtioSplitSegment *segments, size_t count,
     uint32_t *used_length) {
-    unsigned *calls = context;
-    ++*calls;
+    HandlerState *state = context;
+    ++state->calls;
     assert(count == SKR_VIRTIO_SPLIT_MAX_SIZE);
     for (size_t i = 0; i + 1 < count; ++i)
         assert(!segments[i].length && !segments[i].device_writable &&
                !segments[i].readable && !segments[i].writable);
     assert(segments[count - 1].device_writable && segments[count - 1].length == 1 &&
            segments[count - 1].writable && !segments[count - 1].readable);
+    if (state->disposition != SKR_VIRTIO_SPLIT_COMPLETE)
+        return state->disposition;
     segments[count - 1].writable[0] = 0xa5;
     *used_length = 1;
     return SKR_VIRTIO_SPLIT_COMPLETE;
@@ -352,24 +354,56 @@ static void check_maximum_direct_chain(void) {
         put(d + 14, 2, (i + 1) % N);
     }
     put(avail + 2, 2, 1);
-    unsigned calls = 0;
+    HandlerState state = {0, SKR_VIRTIO_SPLIT_BLOCKED, 0};
     int irq = 1;
-    assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
+    assert(skr_virtio_split_service(&queue, maximum_chain_request, &state, &irq) ==
            SKR_VIRTIO_SPLIT_MALFORMED);
-    assert(!calls && !irq && !queue.completed && get(used, 4) == 0 &&
+    assert(!state.calls && !irq && !queue.completed && get(used, 4) == 0 &&
            used[4] == 0x7d && output == 0x5a);
     uint8_t *last = desc + (N - 1) * 16;
     put(last, 8, OUTPUT_ADDRESS);
     put(last + 8, 4, 1);
     put(last + 12, 2, WRITE);
-    assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
+    uint8_t before[sizeof used], original_desc[sizeof desc], original_avail[sizeof avail];
+    memcpy(before, used, sizeof used);
+    memcpy(original_desc, desc, sizeof desc);
+    memcpy(original_avail, avail, sizeof avail);
+    assert(skr_virtio_split_service(&queue, maximum_chain_request, &state, &irq) ==
+           SKR_VIRTIO_SPLIT_RETRY);
+    assert(state.calls == 1 && !irq && !queue.completed && output == 0x5a);
+    assert(!memcmp(before, used, sizeof used));
+    assert(!memcmp(original_desc, desc, sizeof desc));
+    assert(!memcmp(original_avail, avail, sizeof avail));
+    state.disposition = SKR_VIRTIO_SPLIT_COMPLETE;
+    /* A newly introduced cycle or out-of-range link at index 255 must
+     * be detected on every retry, not just on the first dispatch. */
+    put(last + 12, 2, WRITE | NEXT);
+    const uint16_t invalid[] = {0, N - 1, N, UINT16_MAX};
+    for (unsigned i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        put(last + 14, 2, invalid[i]);
+        uint8_t malformed[sizeof desc];
+        memcpy(malformed, desc, sizeof desc);
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            irq = 1;
+            assert(skr_virtio_split_service(&queue, maximum_chain_request, &state, &irq) ==
+                   SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(state.calls == 1 && !irq && !queue.completed && output == 0x5a);
+            assert(!memcmp(before, used, sizeof used));
+            assert(!memcmp(malformed, desc, sizeof desc));
+            assert(!memcmp(original_avail, avail, sizeof avail));
+        }
+    }
+    put(last + 12, 2, WRITE);
+    put(last + 14, 2, 0);
+    assert(!memcmp(original_desc, desc, sizeof desc));
+    assert(skr_virtio_split_service(&queue, maximum_chain_request, &state, &irq) ==
            SKR_VIRTIO_SPLIT_OK);
-    assert(calls == 1 && irq && queue.completed == 1 && get(used + 2, 2) == 1 &&
+    assert(state.calls == 2 && irq && queue.completed == 1 && get(used + 2, 2) == 1 &&
            get(used + 4, 4) == 0 && get(used + 8, 4) == 1 &&
            used[12] == 0x7d && output == 0xa5);
-    assert(skr_virtio_split_service(&queue, maximum_chain_request, &calls, &irq) ==
+    assert(skr_virtio_split_service(&queue, maximum_chain_request, &state, &irq) ==
            SKR_VIRTIO_SPLIT_EMPTY);
-    assert(calls == 1 && !irq);
+    assert(state.calls == 2 && !irq);
 }
 
 /* A full pending batch can straddle the 16-bit index wrap. A malformed
