@@ -260,6 +260,36 @@ class KernelInputTests(unittest.TestCase):
             self.assertEqual((output / "initramfs-linux.img").read_bytes(), b"fixture")
             self.assertTrue((output / "SHA256SUMS").is_file())
 
+    def test_grub_must_not_change_staged_payload(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kernel, initramfs = root / "kernel", root / "initramfs"
+            header = bytearray(0x238)
+            header[0x1fe:0x200] = bytes.fromhex("55aa")
+            header[0x202:0x206] = b"HdrS"
+            header[0x206:0x208] = bytes.fromhex("0c02")
+            header[0x211] = header[0x236] = 1
+            kernel.write_bytes(header)
+            initramfs.write_bytes(b"fixture")
+            args = SimpleNamespace(kernel=kernel, initramfs=initramfs,
+                                   root_partuuid="12345678-1234-1234-1234-123456789abc",
+                                   archiso_search_uuid=None, grub_script_check="check",
+                                   grub_mkstandalone="build", grub_directory=None)
+            for name in ("vmlinuz-linux", "initramfs-linux.img", "skrillex-grub.cfg", "skrillex-arch.tag", "unexpected"):
+                with self.subTest(name=name):
+                    args.output = root / ("rejected-" + name)
+                    def build_boot(command, **kwargs):
+                        for item in command:
+                            if item.startswith("--output="):
+                                boot = Path(item.split("=", 1)[1])
+                                boot.write_bytes(efi_fixture())
+                                payload = boot.parents[2] / name
+                                payload.write_bytes((payload.read_bytes() if payload.exists() else b"") + b"x")
+                    with patch.object(BUILDER.subprocess, "run", side_effect=build_boot):
+                        with self.assertRaisesRegex(ValueError, "staged payload changed|unexpected staged bundle"):
+                            BUILDER.build(args)
+                    self.assertFalse(args.output.exists())
+
     def test_successful_grub_command_must_produce_nonempty_regular_boot_file(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

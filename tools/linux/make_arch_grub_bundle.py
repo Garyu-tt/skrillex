@@ -171,6 +171,8 @@ def build(args):
         # Check the actual staged bytes, not only the source paths before copy.
         require_x64_bzimage(root / "vmlinuz-linux")
         require_initramfs(root / "initramfs-linux.img")
+        payload = {path: digest(path) for path in (
+            config, root / "skrillex-arch.tag", root / "vmlinuz-linux", root / "initramfs-linux.img")}
         subprocess.run([args.grub_script_check, str(config)], check=True)
         boot = efi / "BOOTX64.EFI"
         command = [args.grub_mkstandalone, "--format=x86_64-efi", "--output=" + str(boot),
@@ -181,9 +183,17 @@ def build(args):
         command.append("boot/grub/grub.cfg=" + str(config))
         subprocess.run(command, check=True)
         require_x64_efi_application(boot)
-        files = sorted(path for path in root.rglob("*") if path.is_file())
+        # Bind the original staged payload to the validated EFI result.
+        # Reuse the verified digests rather than hashing changed files anew.
+        for path, checksum in payload.items():
+            if path.is_symlink() or not path.is_file() or digest(path) != checksum:
+                raise ValueError(f"staged payload changed: {path.name}")
+        files = dict(payload)
+        files[boot] = digest(boot)
+        if set(root.rglob("*")) != set(files) | {root / "EFI", efi}:
+            raise ValueError("unexpected staged bundle entries")
         (root / "SHA256SUMS").write_text("".join(
-            f"{digest(path)}  {path.relative_to(root).as_posix()}\n" for path in files),
+            f"{files[path]}  {path.relative_to(root).as_posix()}\n" for path in sorted(files)),
             encoding="ascii")
         root.rename(output)
 
