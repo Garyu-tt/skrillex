@@ -781,6 +781,64 @@ static void check_overreported_read(void) {
     }
 }
 
+static void check_fragmented_overreported_read(void) {
+    const uint64_t size = UINT64_MAX - (SECTOR - 1);
+    const uint64_t capacity = size / SECTOR;
+    const uint64_t starts[] = {UINT64_C(1) << 32, capacity - 2};
+    const size_t first = sizeof(((Fixture *)0)->data_a);
+    const size_t second = 2 * SECTOR - first;
+    for (unsigned cut = 0; cut <= 16; ++cut) {
+        for (unsigned mode = 0; mode < 2; ++mode) {
+            for (size_t i = 0; i < sizeof starts / sizeof starts[0]; ++i) {
+                for (unsigned failing = 0; failing < 2; ++failing) {
+                    for (unsigned extreme = 0; extreme < 2; ++extreme) {
+                        Fixture f;
+                        setup(&f);
+                        LargeReadPair io = {.first_offset = starts[i] * SECTOR,
+                            .responses = {first, second}};
+                        io.responses[failing] = extreme ? SIZE_MAX :
+                            io.responses[failing] + 1;
+                        SkrVirtioBlockIo backend = {.context = &io,
+                                                   .read = overreported_read};
+                        assert(skr_virtio_block_init_io(&f.block, backend, size));
+                        uint8_t hdr[16] = {0}, original[16];
+                        put(hdr + 8, 8, starts[i]);
+                        memcpy(original, hdr, sizeof hdr);
+                        assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, hdr, sizeof hdr,
+                                                   SKR_MACHINE_READ) == SKR_MACHINE_OK);
+                        descriptor(&f, 0, DISK_ALIAS, cut, NEXT, 1);
+                        descriptor(&f, 1, DISK_ALIAS + cut, 16 - cut, NEXT, 2);
+                        descriptor(&f, 2, DATA_A, sizeof f.data_a, WRITE | NEXT, 3);
+                        descriptor(&f, 3, DATA_B, sizeof f.data_b, WRITE, 0);
+                        uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
+                        memcpy(a, f.data_a, sizeof a);
+                        memcpy(b, f.data_b, sizeof b);
+                        memcpy(used, f.used, sizeof used);
+                        if (failing) memset(a, 0x39, sizeof a);
+                        b[sizeof b - 1] = 1;
+                        put(used + 2, 2, 1);
+                        put(used + 8, 4, failing ? first : 0);
+                        int irq = 0;
+                        assert(skr_virtio_split_service(&f.queue,
+                            mode ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+                            &f.block, &irq) == SKR_VIRTIO_SPLIT_OK);
+                        assert(irq == 1 && !memcmp(hdr, original, sizeof hdr));
+                        assert(io.calls == failing + 1 && f.queue.completed == 1);
+                        assert(!memcmp(a, f.data_a, sizeof a));
+                        assert(!memcmp(b, f.data_b, sizeof b));
+                        assert(!memcmp(used, f.used, sizeof used));
+                        assert(skr_virtio_split_service(&f.queue,
+                            mode ? skr_virtio_block_request_writeback : skr_virtio_block_request,
+                            &f.block, &irq) == SKR_VIRTIO_SPLIT_EMPTY);
+                        assert(irq == 0);
+                        assert(io.calls == failing + 1);
+                    }
+                }
+            }
+        }
+    }
+}
+
 static void check_large_backend_read_pair(void) {
     const uint64_t size = UINT64_MAX - (SECTOR - 1);
     const uint64_t capacity = size / SECTOR;
@@ -1504,6 +1562,7 @@ int main(void) {
     check_late_device_alias();
     check_high_short_write();
     check_overreported_read();
+    check_fragmented_overreported_read();
     check_large_backend_read_pair();
     check_large_backend_writes();
     check_large_backend_offsets();
