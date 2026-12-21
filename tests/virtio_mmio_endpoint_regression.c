@@ -515,6 +515,20 @@ static void check_fault_recovery_fresh_rings(void) {
             assert(f.irq_count == 5 && f.irq[4] == 0);
             assert(skr_virtio_mmio_poll(&f.transport) == 0);
             assert(!memcmp(old, f.ram, sizeof old));
+            /* Fault-time configuration notifications must not leak through
+             * reset; a fresh change now raises only the configuration IRQ. */
+            assert(reg(&f, 0x0fc) == 0 && reg(&f, 0x060) == 0);
+            uint8_t recovered[sizeof f.ram]; memcpy(recovered, f.ram, sizeof recovered);
+            skr_virtio_mmio_config_changed(&f.transport);
+            assert(reg(&f, 0x0fc) == 1 && reg(&f, 0x060) == 2);
+            assert(f.irq_count == 6 && f.irq[5] == 1);
+            set(&f, 0x064, 1);
+            assert(reg(&f, 0x060) == 2 && f.irq_count == 6);
+            set(&f, 0x064, 2);
+            assert(reg(&f, 0x060) == 0 && f.irq_count == 7 && f.irq[6] == 0);
+            assert(skr_virtio_mmio_poll(&f.transport) == 0);
+            assert(f.endpoint.completed[q] == 2 && f.endpoint.completed[peer] == 1);
+            assert(!memcmp(recovered, f.ram, sizeof recovered));
         }
     }
 }
