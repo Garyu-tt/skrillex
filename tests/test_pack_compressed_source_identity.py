@@ -41,6 +41,34 @@ class SourceIdentityTests(unittest.TestCase):
             self.assertEqual((base / "preserved" / "disk.img").read_bytes(), data)
             self.assertEqual(source.read_bytes(), b"C" * len(data))
 
+    def test_in_place_archive_mutation_during_file_sync_refuses_receipt(self):
+        for offset in (0, TOOL.HEADER, TOOL.HEADER + TOOL.ENTRY):
+            with self.subTest(offset=offset), tempfile.TemporaryDirectory() as tmp:
+                base = Path(tmp)
+                source, output = base / "disk.img", base / "packed"
+                source.write_bytes(b"A" * 512)
+                fsync = os.fsync
+                changed = []
+
+                def mutate(fd):
+                    fsync(fd)
+                    if not changed and os.fstat(fd).st_ino == output.stat().st_ino:
+                        snapshot = output.stat()
+                        with output.open("r+b") as stream:
+                            stream.seek(offset)
+                            value = stream.read(1)
+                            stream.seek(offset)
+                            stream.write(bytes([value[0] ^ 1]))
+                        os.utime(output, ns=(snapshot.st_atime_ns, snapshot.st_mtime_ns))
+                        changed.append(True)
+
+                with mock.patch.object(TOOL.os, "fsync", side_effect=mutate):
+                    with self.assertRaisesRegex(ValueError, "output changed"):
+                        TOOL.pack(source, output)
+                self.assertEqual(changed, [True])
+                self.assertFalse(Path(str(output) + ".json").exists())
+                self.assertEqual(source.read_bytes(), b"A" * 512)
+
     def test_replaced_output_refuses_receipt(self):
         with tempfile.TemporaryDirectory() as tmp:
             base = Path(tmp)

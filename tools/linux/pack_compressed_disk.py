@@ -89,6 +89,7 @@ def pack(source, output, *, level=6, expected=None):
             decoded = ctypes.create_string_buffer(CHUNK)
             zeros = bytes(CHUNK)
             digest = hashlib.sha256()
+            payload_digest = hashlib.sha256()
             omitted = 0
             try:
                 # O_EXCL refuses existing output files, including symlinks.
@@ -116,7 +117,9 @@ def pack(source, output, *, level=6, expected=None):
                             if lib.ZSTD_isError(restored) or restored != len(raw) or decoded.raw[:restored] != raw:
                                 raise ValueError("Zstd round trip differs from original bytes")
                             offset = out.tell()
-                            out.write(compressed.raw[:size])
+                            encoded = compressed.raw[:size]
+                            out.write(encoded)
+                            payload_digest.update(encoded)
                         struct.pack_into("<QII32s", index, number * ENTRY,
                                          offset, size, len(raw), raw_hash)
                     original_hash = digest.hexdigest()
@@ -145,12 +148,25 @@ def pack(source, output, *, level=6, expected=None):
                     out.seek(0)
                     out.write(header)
                     out.flush()
+                    sealed_output = os.fstat(out.fileno())
                     os.fsync(out.fileno())
                     output_info = os.fstat(out.fileno())
                     archive_hash = hashlib.sha256()
                     out.seek(0)
+                    # A digest of the readback alone could certify corrupt
+                    # bytes written during fsync, including same-tick changes.
+                    read_header = out.read(HEADER)
+                    read_index = out.read(len(index))
+                    if read_header != header or read_index != index:
+                        raise ValueError("packed output changed during file sync")
+                    archive_hash.update(read_header)
+                    archive_hash.update(read_index)
+                    read_payload = hashlib.sha256()
                     for data in iter(lambda: out.read(1024 * 1024), b""):
                         archive_hash.update(data)
+                        read_payload.update(data)
+                    if read_payload.digest() != payload_digest.digest():
+                        raise ValueError("packed output changed during file sync")
                     if identity(os.fstat(out.fileno())) != identity(output_info):
                         raise ValueError("packed output changed during hashing")
                     try:
@@ -161,6 +177,9 @@ def pack(source, output, *, level=6, expected=None):
                             or identity(named_output) != identity(output_info)
                             or output_info.st_size != length):
                         raise ValueError("packed output path changed during packing")
+                    if (output_info.st_mode != sealed_output.st_mode
+                            or identity(output_info) != identity(sealed_output)):
+                        raise ValueError("packed output changed during file sync")
                     # Output sealing/hashing may take a substantial time.
                     # Revalidate both the pinned original and its pathname
                     # before releasing the source descriptor.
