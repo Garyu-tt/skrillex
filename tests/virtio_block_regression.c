@@ -206,11 +206,128 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+static void check_alias_repair_at_wrap(void) {
+    Fixture f;
+    setup(&f);
+    f.queue.completed = UINT16_MAX;
+    put(f.used + 2, 2, UINT16_MAX);
+    put(f.avail + 4 + (SIZE - 1) * 2, 2, 0);
+    put(f.avail + 2, 2, 0);
+    header(&f, 0, 2);
+    descriptor(&f, 2, DATA_A, 256, WRITE | NEXT, 3);
+    descriptor(&f, 3, DATA_A + 16, 257, WRITE, 0);
+    uint8_t used[sizeof f.used], a[sizeof f.data_a], b[sizeof f.data_b];
+    uint8_t image[sizeof f.image];
+    memcpy(used, f.used, sizeof used);
+    memcpy(a, f.data_a, sizeof a);
+    memcpy(b, f.data_b, sizeof b);
+    memcpy(image, f.image, sizeof image);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+    assert(f.queue.completed == UINT16_MAX);
+    assert(!memcmp(used, f.used, sizeof used));
+    assert(!memcmp(a, f.data_a, sizeof a) && !memcmp(b, f.data_b, sizeof b));
+    assert(!memcmp(image, f.image, sizeof image));
+
+    descriptor(&f, 3, DATA_B, 257, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(!f.queue.completed);
+    put(used + 2, 2, 0);
+    put(used + 4 + (SIZE - 1) * 8, 4, 0);
+    put(used + 8 + (SIZE - 1) * 8, 4, SECTOR + 1);
+    memcpy(a, image + 2 * SECTOR, 256);
+    memcpy(b, image + 2 * SECTOR + 256, 256);
+    b[256] = 0;
+    assert(!memcmp(used, f.used, sizeof used));
+    assert(!memcmp(a, f.data_a, sizeof a) && !memcmp(b, f.data_b, sizeof b));
+    assert(!memcmp(image, f.image, sizeof image));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+
+    put(f.avail + 4, 2, 0);
+    put(f.avail + 2, 2, 1);
+    header(&f, 0, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 1);
+    put(used + 2, 2, 1);
+    put(used + 4, 4, 0);
+    put(used + 8, 4, SECTOR + 1);
+    memcpy(a, image, 256);
+    memcpy(b, image + 256, 256);
+    assert(!memcmp(used, f.used, sizeof used));
+    assert(!memcmp(a, f.data_a, sizeof a) && !memcmp(b, f.data_b, sizeof b));
+    assert(!memcmp(image, f.image, sizeof image));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+}
+
+static void check_multisector_capacity_boundary(void) {
+    for (unsigned start = 1; start <= 2; ++start) {
+        Fixture f;
+        setup(&f);
+        uint8_t a[sizeof f.data_a], b[sizeof f.data_b], image[sizeof f.image];
+        uint8_t used[sizeof f.used];
+        memcpy(a, f.data_a, sizeof a);
+        memcpy(b, f.data_b, sizeof b);
+        memcpy(image, f.image, sizeof image);
+        memcpy(used, f.used, sizeof used);
+        header(&f, 0, start);
+        descriptor(&f, 2, DATA_A, sizeof f.data_a, WRITE | NEXT, 3);
+        descriptor(&f, 3, DATA_B, sizeof f.data_b, WRITE, 0);
+        assert(sizeof a + sizeof b == 2 * SECTOR + 1);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(f.queue.completed == 1);
+        put(used + 2, 2, 1);
+        put(used + 4, 4, 0);
+        put(used + 8, 4, start == 1 ? 2 * SECTOR + 1 : 0);
+        if (start == 1) {
+            memcpy(a, image + SECTOR, sizeof a);
+            memcpy(b, image + SECTOR + sizeof a, sizeof b - 1);
+        }
+        b[sizeof b - 1] = start == 1 ? 0 : 1;
+        assert(!memcmp(a, f.data_a, sizeof a));
+        assert(!memcmp(b, f.data_b, sizeof b));
+        assert(!memcmp(used, f.used, sizeof used));
+        assert(!memcmp(image, f.image, sizeof image));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+    }
+}
+
+static void check_fragmented_header(void) {
+    for (unsigned cut = 0; cut <= 16; ++cut) {
+        for (unsigned sector = 0; sector <= 3; ++sector) {
+            Fixture f;
+            setup(&f);
+            uint8_t hdr[16] = {0};
+            uint8_t output[SECTOR + 3];
+            memset(output, 0x7d, sizeof output);
+            put(hdr + 8, 8, sector);
+            SkrVirtioSplitSegment segs[] = {
+                {.readable = hdr, .length = cut},
+                {.readable = hdr + cut, .length = 16 - cut},
+                {.writable = output + 1, .length = SECTOR, .device_writable = 1},
+                {.writable = output + SECTOR + 1, .length = 1, .device_writable = 1}
+            };
+            uint32_t used = UINT32_C(0x12345678);
+            assert(skr_virtio_block_request(
+                &f.block, segs, 4, &used) == SKR_VIRTIO_SPLIT_COMPLETE);
+            if (sector < 3) {
+                assert(used == SECTOR + 1 && output[SECTOR + 1] == 0);
+                assert(!memcmp(output + 1, f.image + sector * SECTOR, SECTOR));
+            } else {
+                assert(used == 0 && output[SECTOR + 1] == 1);
+                for (size_t i = 1; i <= SECTOR; ++i) assert(output[i] == 0x7d);
+            }
+            assert(output[0] == 0x7d && output[SECTOR + 2] == 0x7d);
+        }
+    }
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
     check_command_rejection();
     check_invalid_destinations();
+    check_alias_repair_at_wrap();
+    check_multisector_capacity_boundary();
+    check_fragmented_header();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
 }
