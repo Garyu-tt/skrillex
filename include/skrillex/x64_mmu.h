@@ -49,6 +49,8 @@ typedef struct SkrX64MmuResult {
     uint64_t table_address;    /* Last paging entry read, or one that failed access. */
     uint32_t page_fault_error; /* Valid on PAGE_FAULT. */
     SkrMachineStatus machine_status; /* Valid on TABLE_ACCESS or AD_UPDATE_FAILED. */
+    uint64_t table_pages[4];   /* Physical page numbers of the tables walked. */
+    unsigned table_levels;
 } SkrX64MmuResult;
 
 #define SKR_X64_CR0_PE (UINT64_C(1) << 0)

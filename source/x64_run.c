@@ -9,6 +9,7 @@
 #include "skrillex/usir_opt.h"
 #endif
 #endif
+#include "x64_profile.h"
 #include "x64_lift_internal.h"
 #include "x64_mmu_internal.h"
 #ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
@@ -201,6 +202,83 @@ int skr_x64_fixed_session_end(SkrX64FixedCacheSession *session)
 }
 #endif
 
+/* Software TLB: linear page -> physical page for one run call. An entry is
+ * filled only by a walk that needed no A/D update, so a hit never has to set
+ * a bit and can never fault.
+ *
+ * The interpreter it replaces walked the live tables on every access, and the
+ * guest relies on that (verify_pte_remap), so stale entries are not allowed:
+ * - every physical page a cached walk read is marked in `tables`;
+ * - no write entry ever maps a marked page (marking a new one drops them all),
+ *   so any guest store into a live table takes the walking path, sets `dirty`,
+ *   and disables lookups until the flush at the next instruction boundary;
+ * - exception delivery and descriptor updates store outside this path and set
+ *   `dirty` themselves;
+ * - MOV to CR0/CR3/CR4, INVLPG and an EFER.NXE change drop the entries. */
+#ifndef SKR_X64_TLB_ENTRIES
+#define SKR_X64_TLB_ENTRIES 256u
+#endif
+#if SKR_X64_TLB_ENTRIES
+_Static_assert(!(SKR_X64_TLB_ENTRIES & (SKR_X64_TLB_ENTRIES - 1u)), "TLB geometry");
+/* One bit per physical page: exact up to 2 GiB; higher pages alias, which only
+ * costs extra flushes. */
+#define SKR_X64_TLB_TABLE_WORDS (1u << 13)
+typedef struct SkrX64Tlb {
+    struct { uint64_t tag, physical; } entry[3][SKR_X64_TLB_ENTRIES];
+    uint64_t tables[SKR_X64_TLB_TABLE_WORDS];
+    unsigned dirty;
+} SkrX64Tlb;
+static void tlb_flush(SkrX64Tlb *tlb) {
+    if (tlb) {
+        memset(tlb->entry, 0, sizeof tlb->entry);
+        tlb->dirty = 0;
+    }
+}
+static void tlb_reset(SkrX64Tlb *tlb) {
+    if (tlb) memset(tlb, 0, sizeof *tlb);
+}
+static void tlb_dirty(SkrX64Tlb *tlb) {
+    if (tlb) tlb->dirty = 1;
+}
+static int tlb_is_table(const SkrX64Tlb *tlb, uint64_t page) {
+    return (tlb->tables[(page >> 6) & (SKR_X64_TLB_TABLE_WORDS - 1u)] >> (page & 63)) & 1;
+}
+static void tlb_fill(SkrX64Tlb *tlb, const SkrX64MmuResult *walk, SkrX64MmuAccess access,
+                     size_t slot, uint64_t tag) {
+    int discovered = 0;
+    for (unsigned i = 0; i < walk->table_levels; ++i) {
+        const uint64_t page = walk->table_pages[i];
+        if (tlb_is_table(tlb, page)) continue;
+        tlb->tables[(page >> 6) & (SKR_X64_TLB_TABLE_WORDS - 1u)] |= UINT64_C(1) << (page & 63);
+        discovered = 1;
+    }
+    if (discovered) memset(tlb->entry, 0, sizeof tlb->entry);
+    if (access == SKR_X64_MMU_WRITE && tlb_is_table(tlb, walk->physical_address >> 12)) return;
+    tlb->entry[access][slot].physical = walk->physical_address & ~UINT64_C(0xfff);
+    tlb->entry[access][slot].tag = tag;
+}
+/* One static instance: the borrowed (production) build has no allocator, and
+ * 76 KiB does not belong on its stack. A concurrent or re-entrant run simply
+ * gets no TLB and walks. */
+static SkrX64Tlb tlb_storage;
+static unsigned char tlb_busy;
+/* Inline exclusives: freestanding images link no libgcc atomic helpers. */
+#if defined(__aarch64__)
+__attribute__((noinline, target("no-outline-atomics")))
+#endif
+static SkrX64Tlb *tlb_acquire(void) {
+    if (__atomic_exchange_n(&tlb_busy, 1, __ATOMIC_ACQUIRE)) return NULL;
+    tlb_reset(&tlb_storage);
+    return &tlb_storage;
+}
+static void tlb_release(SkrX64Tlb **tlb) {
+    if (*tlb) __atomic_store_n(&tlb_busy, 0, __ATOMIC_RELEASE);
+}
+#define SKR_X64_TLB_DIRTY(space) tlb_dirty((space)->tlb)
+#else
+#define SKR_X64_TLB_DIRTY(space) ((void)0)
+#endif
+
 typedef struct AddressSpace {
     const SkrMachine *machine;
     const SkrX64MmuConfig *paging;
@@ -210,6 +288,9 @@ typedef struct AddressSpace {
     SkrX64SystemState *state;
     SkrX64MmuConfig *active_paging;
     const SkrX64MmuConfig *paging_capabilities;
+#if SKR_X64_TLB_ENTRIES
+    SkrX64Tlb *tlb;
+#endif
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
     SkrX64FixedCacheSession *fixed_session;
 #endif
@@ -299,6 +380,22 @@ static size_t physical_span(const AddressSpace *space, uint64_t linear, size_t s
     fault->linear = linear;
     *physical = linear;
     if (!space->paging) return size;
+#if SKR_X64_TLB_ENTRIES
+    uint64_t tag = 0;
+    size_t slot = 0;
+    const size_t staged = updates ? updates->count : 0;
+    if (space->tlb && !space->tlb->dirty) {
+        tag = (linear & ~UINT64_C(0xfff)) | (space->cpl == 3 ? 2u : 0u) | 1u;
+        slot = (size_t)(linear >> 12) & (SKR_X64_TLB_ENTRIES - 1u);
+        if (space->tlb->entry[access][slot].tag == tag) {
+            *physical = space->tlb->entry[access][slot].physical | (linear & 0xfff);
+            SKR_PROF(++skr_prof.tlb_hit);
+            fault->paging = SKR_X64_MMU_OK;
+            const size_t left = 4096 - (size_t)(linear & 0xfff);
+            return left < size ? left : size;
+        }
+    }
+#endif
     if (updates)
         fault->paging = skr_x64_mmu_stage_ad(space->machine, space->paging,
                                            linear, access, space->cpl,
@@ -311,6 +408,15 @@ static size_t physical_span(const AddressSpace *space, uint64_t linear, size_t s
         return 0;
     }
     *physical = fault->walk.physical_address;
+#if SKR_X64_TLB_ENTRIES
+    SKR_PROF(++skr_prof.tlb_miss);
+    if (space->tlb) {
+        if (!space->tlb->dirty && updates && updates->count == staged)
+            tlb_fill(space->tlb, &fault->walk, access, slot, tag);
+        if (access == SKR_X64_MMU_WRITE && tlb_is_table(space->tlb, *physical >> 12))
+            space->tlb->dirty = 1;
+    }
+#endif
     uint64_t remaining = fault->walk.page_size -
                          (linear & (fault->walk.page_size - 1));
     return remaining < size ? (size_t)remaining : size;
@@ -638,6 +744,7 @@ static SkrX64RunStatus poll_interrupt(const AddressSpace *space, SystemCpu *cpu,
 
     SkrX64InterruptState arch = interrupt_state(result, cpu);
     result->interrupt_vector = vector;
+    SKR_X64_TLB_DIRTY(space);
     result->interrupt_status = system->interrupt_source
         ? skr_x64_interrupt_enter_source(space->machine, space->paging, &cpu->idt,
                                          system->interrupt_source, vector,
@@ -664,6 +771,7 @@ static SkrX64RunStatus deliver_page_fault(const AddressSpace *space, SystemCpu *
 
     SkrX64InterruptState arch = interrupt_state(result, cpu);
     result->interrupt_vector = SKR_X64_INTERRUPT_PAGE_FAULT_VECTOR;
+    SKR_X64_TLB_DIRTY(space);
     result->interrupt_status = skr_x64_interrupt_enter_page_fault(
         space->machine, space->paging, &cpu->idt, result->mmu.page_fault_error,
         &arch, &result->interrupt);
@@ -687,6 +795,7 @@ static SkrX64RunStatus deliver_general_protection(
     if (cpu->last_general_protection_retirement == result->instructions)
         return SKR_X64_RUN_INTERRUPT_FAULT;
     SkrX64InterruptState arch = interrupt_state(result, cpu);
+    SKR_X64_TLB_DIRTY(space);
     result->interrupt_status = skr_x64_interrupt_enter_general_protection(
         space->machine, space->paging, &cpu->idt, &arch, &result->interrupt);
     if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
@@ -736,6 +845,7 @@ static SkrX64RunStatus deliver_divide_error(const AddressSpace *space, SystemCpu
         return SKR_X64_RUN_DIVIDE_FAULT;
 
     SkrX64InterruptState arch = interrupt_state(result, cpu);
+    SKR_X64_TLB_DIRTY(space);
     result->interrupt_status = skr_x64_interrupt_enter_divide_error(
         space->machine, space->paging, &cpu->idt, &arch, &result->interrupt);
     if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
@@ -975,10 +1085,12 @@ static SkrX64RunStatus load_segment(const AddressSpace *space,
             result->interrupt = (SkrX64InterruptResult){.linear_address = target};
             return SKR_X64_RUN_INTERRUPT_FAULT;
         }
+        SKR_X64_TLB_DIRTY(space);
         result->interrupt_status = skr_x64_interrupt_load_cs(
             space->machine, space->paging, &cpu->idt, selector, &result->interrupt);
     } else {
         selector = (uint16_t)result->machine.registers[instruction->register_index];
+        SKR_X64_TLB_DIRTY(space);
         result->interrupt_status = skr_x64_interrupt_load_ss(
             space->machine, space->paging, &cpu->idt, selector, &result->interrupt);
     }
@@ -1527,6 +1639,7 @@ static SkrX64RunStatus deliver_x87_fault(const AddressSpace *space, SystemCpu *c
     if (cpu->last_fp_fault_retirement == result->instructions)
         return SKR_X64_RUN_INTERRUPT_FAULT;
     SkrX64InterruptState arch = interrupt_state(result, cpu);
+    SKR_X64_TLB_DIRTY(space);
     result->interrupt_status = skr_x64_interrupt_enter_x87_fault(
         space->machine, space->paging, &cpu->idt, vector, &arch, &result->interrupt);
     if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
@@ -1544,6 +1657,7 @@ static SkrX64RunStatus deliver_simd_fault(const AddressSpace *space, SystemCpu *
     if (cpu->last_fp_fault_retirement == result->instructions)
         return SKR_X64_RUN_INTERRUPT_FAULT;
     SkrX64InterruptState arch = interrupt_state(result, cpu);
+    SKR_X64_TLB_DIRTY(space);
     result->interrupt_status = skr_x64_interrupt_enter_simd_fault(
         space->machine, space->paging, &cpu->idt, vector, &arch, &result->interrupt);
     if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
@@ -1840,6 +1954,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         arch.rip += instruction->length;
         arch.rflags &= ~SKR_X64_INTERRUPT_RFLAGS_RF;
         result->interrupt_vector = 3u;
+        SKR_X64_TLB_DIRTY(space);
         result->interrupt_status = skr_x64_interrupt_enter_breakpoint(
             space->machine, space->paging, &cpu->idt, &arch, &result->interrupt);
         if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
@@ -1881,6 +1996,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         ++result->syscall_returns;
     } else if (opcode == SKR_X64_SYSTEM_IRETQ) {
         uint64_t frame = arch.rsp;
+        SKR_X64_TLB_DIRTY(space);
         result->interrupt_status = skr_x64_interrupt_iretq(
             space->machine, space->paging, &cpu->idt, &arch, &result->interrupt);
         if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
@@ -1937,7 +2053,12 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             }
             if (result->syscall_status != SKR_X64_SYSCALL_OK)
                 return deliver_general_protection(space, cpu, cache, result);
-            if (space->paging->nx_enabled != previous_nx) invalidate_all_blocks(cache, result);
+            if (space->paging->nx_enabled != previous_nx) {
+                invalidate_all_blocks(cache, result);
+#if SKR_X64_TLB_ENTRIES
+                tlb_flush(space->tlb);
+#endif
+            }
         } else if (opcode == SKR_X64_SYSTEM_SWAPGS) {
             uint64_t previous_gs = cpu->segment_bases.gs;
             cpu->segment_bases.gs = cpu->segment_bases.kernel_gs;
@@ -3419,7 +3540,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             ++result->port_io_accesses;
         } else if (opcode == SKR_X64_SYSTEM_INVLPG) {
             uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-            /* The operand identifies an address. Page walks are already uncached. */
+#if SKR_X64_TLB_ENTRIES
+            tlb_flush(space->tlb);
+#endif
             if (canonical_span(address, 1)) invalidate_all_blocks(cache, result);
         } else if (opcode == SKR_X64_SYSTEM_LIDT || opcode == SKR_X64_SYSTEM_LGDT) {
             uint64_t base = 0;
@@ -3439,6 +3562,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             SkrX64RunStatus status = store_gdtr(space, &instruction->address, cpu, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
         } else if (opcode == SKR_X64_SYSTEM_RETURN_FAR) {
+            SKR_X64_TLB_DIRTY(space);
             result->interrupt_status = skr_x64_interrupt_retfq(
                 space->machine, space->paging, &cpu->idt, &arch, &result->interrupt);
             if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
@@ -3505,6 +3629,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             const uint16_t selector = (uint16_t)result->machine.registers[instruction->register_index];
             const SkrX64SegmentRegister segment = instruction->segment_register;
             SkrX64DataDescriptor descriptor;
+            SKR_X64_TLB_DIRTY(space);
             result->interrupt_status = skr_x64_interrupt_load_data_segment(
                 space->machine, space->paging, &cpu->idt, selector, &descriptor, &result->interrupt);
             if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
@@ -3527,6 +3652,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         } else if (opcode == SKR_X64_SYSTEM_LOAD_TR) {
             uint16_t selector = (uint16_t)result->machine.registers[instruction->register_index];
             SkrX64TaskRegister tr;
+            SKR_X64_TLB_DIRTY(space);
             result->interrupt_status = skr_x64_interrupt_load_tr(
                 space->machine, space->paging, &cpu->idt, selector, &tr, &result->interrupt);
             if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
@@ -3580,6 +3706,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 return SKR_X64_RUN_EXECUTION_FAILED;
             result->machine.defined_flags &= UINT64_C(1) << USIR_FLAG_DIRECTION;
             invalidate_all_blocks(cache, result);
+#if SKR_X64_TLB_ENTRIES
+            tlb_reset(space->tlb);
+#endif
             if (opcode == SKR_X64_SYSTEM_WRITE_CR3) ++result->cr3_writes;
         }
         if (opcode != SKR_X64_SYSTEM_JUMP_FAR && opcode != SKR_X64_SYSTEM_RETURN_FAR &&
@@ -3611,6 +3740,12 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     if (!result) return SKR_X64_RUN_INVALID_ARGUMENT;
     AddressSpace active_space = *mapping;
     const AddressSpace *space = &active_space;
+#if SKR_X64_TLB_ENTRIES
+    /* Optional: without it every access simply walks. */
+    __attribute__((cleanup(tlb_release))) SkrX64Tlb *tlb = NULL;
+    if (active_space.paging) tlb = tlb_acquire();
+    active_space.tlb = tlb;
+#endif
     *result = (SkrX64RunResult){.guest_pc = entry};
     if ((!code && !space->paging) || !canonical_span(code_start, code_size) ||
         !instruction_budget)
@@ -3801,6 +3936,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     size_t progress_loops = 0;
     SkrX64ProgressSchedule progress_schedule = {0};
 #endif
+    SKR_PROF_START(prof_run);
     while (result->instructions < instruction_budget) {
 #ifdef SKR_LINUX_DIRECT_PROGRESS
         ++progress_loops;
@@ -3826,6 +3962,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             active_space.cpl = cpu.idt.cs & 3u;
         }
         uint64_t pc = result->guest_pc;
+#if SKR_X64_TLB_ENTRIES
+        if (space->tlb && space->tlb->dirty) tlb_flush(space->tlb);
+#endif
+        SKR_PROF_START(prof_fetch);
 #ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
         /* Select the window before calculating the decode limit. Keep
          * the complete linear PC for fetch, translation and cache keys.
@@ -3978,6 +4118,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         }
 #endif
 #endif
+        SKR_PROF_STOP(SKR_PROF_FETCH, prof_fetch);
         if (system_opcode) {
             lift = (SkrX64LiftResult){
                 .bytes_consumed = system_instruction.length,
@@ -3991,9 +4132,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
             FIXED_DIAG_INC(lift_attempts);
 #endif
+            SKR_PROF_START(prof_lift);
             result->ir_status = space->system
                 ? skr_x64_lift_system_block(key.source, key.source_size, pc, limit, &program, &lift)
                 : skr_x64_lift_block_limit(key.source, key.source_size, pc, limit, &program, &lift);
+            SKR_PROF_STOP(SKR_PROF_LIFT, prof_lift);
             if (result->ir_status != USIR_STATUS_OK) {
 #if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
                 FIXED_DIAG_INC(lift_failures);
@@ -4057,8 +4200,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         if (system_opcode) {
             result->stop_opcode = guest_bytes[0];
             size_t unfinished_string_steps = 0;
+            SKR_PROF(++skr_prof.system_opcode[(unsigned)system_instruction.opcode & 511u]);
+            SKR_PROF_START(prof_interp);
             status = execute_system(space, &system_instruction, &cpu, &cache, result,
                 X64_STRING_ITERATION_QUANTUM - pending_string_steps, &unfinished_string_steps);
+            SKR_PROF_STOP(SKR_PROF_INTERP, prof_interp);
             if (status != SKR_X64_RUN_OK) goto memory_fault;
             result->stop_opcode = 0;
             pending_string_steps += unfinished_string_steps;
@@ -4104,7 +4250,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             AccessFault data_fault = {0};
             DataAccess kind = access->is_read_modify_write ? DATA_READ_MODIFY_WRITE
                               : access->is_store ? DATA_WRITE : DATA_READ;
-            if (!stage_data(space, address, access->width, kind, &stage, &data_fault) ||
+            SKR_PROF_START(prof_data);
+            const int staged_ok = stage_data(space, address, access->width, kind, &stage, &data_fault);
+            SKR_PROF_STOP(SKR_PROF_DATA, prof_data);
+            if (!staged_ok ||
                 (stage.is_mmio && (access->is_read_only_alu || access->is_ram_only))) {
                 result->stop_opcode = lift.stop_opcode;
                 status = report_access_fault(result, &data_fault, access->width,
@@ -4168,6 +4317,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             if (!borrowed_hit) {
                 be->code_size = 0;
                 FIXED_DIAG_INC(emit_attempts);
+                SKR_PROF_START(prof_emit);
 #ifdef SKR_X64_FIXED_CACHE_DENSE
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
                 if (skr_x64_dense_emit_observed(&program, scratch, (size_t)(be - borrowed),
@@ -4186,9 +4336,15 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     goto finish;
                 }
                 FIXED_DIAG_INC(emit_success);
+                SKR_PROF(skr_prof_emitted(emission.code_size));
+                SKR_PROF_STOP(SKR_PROF_EMIT, prof_emit);
+                SKR_PROF(++skr_prof.end_kind[lift.end & 15];
+                         skr_prof.end_instructions[lift.end & 15] += lift.instruction_count);
                 const uint64_t pe = skr_native_code_fixed_pe();
+                SKR_PROF_START(prof_exec_new);
                 result->native_status = skr_native_code_execute_machine(
                     slot, emission.code_size, &next, &execution);
+                SKR_PROF_STOP(SKR_PROF_EXEC, prof_exec_new);
 #if defined(SKR_X64_FIXED_CACHE_DENSE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
                 if (emission.code_size > SKR_X64_FIXED_CACHE_SLOT_BYTES && execution.executed)
                     FIXED_DIAG_INC(overflow_executions);
@@ -4207,8 +4363,12 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
                 }
             } else {
+                SKR_PROF(++skr_prof.end_kind[lift.end & 15];
+                         skr_prof.end_instructions[lift.end & 15] += lift.instruction_count);
+                SKR_PROF_START(prof_exec);
                 result->native_status = skr_native_code_execute_fixed_hit(
                     slot, be->code_size, be->published_pe, &next, &execution);
+                SKR_PROF_STOP(SKR_PROF_EXEC, prof_exec);
                 if (result->native_status == SKR_NATIVE_CODE_OK)
                     ++result->cache_hits;
 #if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
@@ -4342,6 +4502,7 @@ memory_fault:
     status = cpu.halted ? SKR_X64_RUN_HALTED : SKR_X64_RUN_BUDGET_EXHAUSTED;
 
 finish:
+    SKR_PROF_STOP(SKR_PROF_RUN, prof_run);
     if (space->state) {
         if (space->system->tsc_clock && status != SKR_X64_RUN_CLOCK_FAULT) {
             uint64_t sampled;
