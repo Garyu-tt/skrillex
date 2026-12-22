@@ -3048,7 +3048,20 @@ static UsirValue rotate_value(UsirProgram *program, const DecodedInstruction *in
 static int lift_bit_scan(UsirProgram *program, const DecodedInstruction *instruction,
                          UsirValue memory_value);
 
-static int lift_memory(UsirProgram *program, const DecodedInstruction *instruction) {
+/* A memory instruction that only reads ordinary memory and then writes registers
+ * or flags: it may run inside a block and leave before itself on a TLB miss.
+ * FS/GS and bit-string operands need state the block does not hold. */
+static int guest_load_candidate(const DecodedInstruction *instruction) {
+    const SkrX64MemoryAccess *access = &instruction->memory_access;
+    return !access->is_store && !access->is_read_modify_write && !access->is_bit_string &&
+           access->segment == SKR_X64_ADDRESS_FLAT && !instruction->memory_bit_immediate &&
+           !instruction->memory_bit_scan && !instruction->compare_exchange &&
+           !instruction->compare_exchange_pair;
+}
+
+/* site_index nonzero selects USIR_OP_GUEST_LOAD for a candidate. */
+static int lift_memory(UsirProgram *program, const DecodedInstruction *instruction,
+                       uint64_t site_pc, uint32_t site_index) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     const unsigned width = instruction->width;
     /* The dispatcher projects a checked FS/GS or bit-string operand to offset zero. */
@@ -3060,8 +3073,9 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
     UsirValue prior = 0;
     if (!access->is_store || access->is_read_modify_write) {
         prior = usir_emit_value(
-            program, USIR_OP_LOAD, usir_type_integer(access->width * 8u),
-            &address, 1, 0, 0);
+            program, site_index ? USIR_OP_GUEST_LOAD : USIR_OP_LOAD,
+            usir_type_integer(access->width * 8u), &address, 1,
+            site_index ? site_pc : 0, site_index);
         if (instruction->memory_bit_scan)
             return prior && lift_bit_scan(program, instruction, prior);
         if (instruction->compare_exchange)
@@ -3887,8 +3901,8 @@ typedef enum LiftProfile {
 
 static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
                                    uint64_t guest_pc, size_t instruction_limit,
-                                   LiftProfile profile, UsirProgram *program,
-                                   SkrX64LiftResult *result) {
+                                   LiftProfile profile, int guest_loads,
+                                   UsirProgram *program, SkrX64LiftResult *result) {
     SkrX64LiftResult local_result;
     if (!result) result = &local_result;
     *result = (SkrX64LiftResult){.fallthrough_pc = guest_pc, .branch_pc = guest_pc};
@@ -3918,6 +3932,17 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
             }
             break;
         }
+        if (instruction.kind == X64_MEMORY && result->instruction_count && guest_loads &&
+            guest_load_candidate(&instruction)) {
+            if (!lift_memory(program, &instruction, guest_pc + (uint64_t)position,
+                             (uint32_t)result->instruction_count))
+                goto emit_failed;
+            position += instruction.length;
+            ++result->instruction_count;
+            result->fallthrough_pc = guest_pc + (uint64_t)position;
+            result->branch_pc = result->fallthrough_pc;
+            continue;
+        }
         if (instruction.kind == X64_MEMORY && result->instruction_count) {
             /* Publish the prefix independently of a possibly faulting operand. */
             result->end = SKR_X64_LIFT_MEMORY_BOUNDARY;
@@ -3928,7 +3953,7 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
         result->fallthrough_pc = guest_pc + (uint64_t)position;
         result->branch_pc = result->fallthrough_pc;
         if (instruction.kind == X64_MEMORY) {
-            if (!lift_memory(program, &instruction)) goto emit_failed;
+            if (!lift_memory(program, &instruction, 0, 0)) goto emit_failed;
             result->end = SKR_X64_LIFT_MEMORY_INSTRUCTION;
             result->memory_access = instruction.memory_access;
             break;
@@ -3982,14 +4007,22 @@ UsirStatus skr_x64_lift_block_limit(const uint8_t *code, size_t code_size,
                                     uint64_t guest_pc, size_t instruction_limit,
                                     UsirProgram *program, SkrX64LiftResult *result) {
     return lift_block_limit(code, code_size, guest_pc, instruction_limit,
-                            X64_FLAT, program, result);
+                            X64_FLAT, 0, program, result);
 }
 
 UsirStatus skr_x64_lift_system_block(const uint8_t *code, size_t code_size,
                                     uint64_t guest_pc, size_t instruction_limit,
                                     UsirProgram *program,
                                     SkrX64LiftResult *result) {
-    return lift_block_limit(code, code_size, guest_pc, instruction_limit, X64_SYSTEM, program, result);
+    return lift_block_limit(code, code_size, guest_pc, instruction_limit, X64_SYSTEM, 0, program, result);
+}
+
+UsirStatus skr_x64_lift_system_block_guest_loads(const uint8_t *code, size_t code_size,
+                                                uint64_t guest_pc, size_t instruction_limit,
+                                                UsirProgram *program,
+                                                SkrX64LiftResult *result) {
+    return lift_block_limit(code, code_size, guest_pc, instruction_limit, X64_SYSTEM, 1,
+                            program, result);
 }
 
 UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,

@@ -126,6 +126,10 @@ typedef enum UsirOpcode {
     USIR_OP_ZERO_EXTEND,
     USIR_OP_SIGN_EXTEND,
 
+    /* Load through UsirMachine.load_table from a guest linear address. On a miss
+     * the program ends before the instruction at guest address `immediate`,
+     * reporting `auxiliary` retired instructions in side_exit_retired. */
+    USIR_OP_GUEST_LOAD,
     USIR_OP_COUNT
 } UsirOpcode;
 
@@ -165,6 +169,10 @@ typedef struct UsirMachine {
     unsigned exited;
     /* Guest address corresponding to memory[0]. A zero base is the default. */
     uint64_t memory_base;
+    /* Used by USIR_OP_GUEST_LOAD only: 256 { tag, addend } pairs as described in
+     * source/aarch64_tlb_probe.h, and the count left by a side exit (else zero). */
+    const void *load_table;
+    uint64_t side_exit_retired;
 } UsirMachine;
 
 typedef struct UsirPreparedProgram UsirPreparedProgram;

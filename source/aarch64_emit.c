@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
+#include "aarch64_tlb_probe.h"
 #include "skrillex/aarch64_emit.h"
 
 #include <string.h>
@@ -12,6 +13,8 @@ enum {
     AARCH64_MACHINE_EXCEPTION_OFFSET = 296,
     AARCH64_MACHINE_EXITED_OFFSET = 300,
     AARCH64_MACHINE_MEMORY_BASE_OFFSET = 304,
+    AARCH64_MACHINE_LOAD_TABLE_OFFSET = 312,
+    AARCH64_MACHINE_SIDE_EXIT_OFFSET = 320,
     AARCH64_MACHINE_SET_FLAG_WORDS = 9,
     AARCH64_MACHINE_UNDEFINE_FLAG_WORDS = 4,
     AARCH64_MACHINE_FLAG_GUARD_WORDS = 2
@@ -163,6 +166,7 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_PARITY8:
     case USIR_OP_EXTRACT_BIT:
     case USIR_OP_LOAD:
+    case USIR_OP_GUEST_LOAD:
     case USIR_OP_STORE:
     case USIR_OP_DISPATCH:
     case USIR_OP_DISPATCH_IF:
@@ -348,6 +352,11 @@ typedef struct MachinePlan {
     int has_undefined_exit;
     int has_memory_fault_exit;
 } MachinePlan;
+
+_Static_assert(offsetof(UsirMachine, load_table) == AARCH64_MACHINE_LOAD_TABLE_OFFSET,
+               "UsirMachine.load_table offset");
+_Static_assert(offsetof(UsirMachine, side_exit_retired) == AARCH64_MACHINE_SIDE_EXIT_OFFSET,
+               "UsirMachine.side_exit_retired offset");
 
 static int machine_i1(UsirType type) {
     return usir_type_equal(type, usir_type_integer(1));
@@ -570,6 +579,21 @@ static SkrAarch64EmitStatus preflight_machine(
                     "stateful load requires i32/i64 address and i8/i16/i32/i64 value");
             emitted = 18 + 2 * bytes + (address.bits == 64 && bytes > 1 ? 3 : 0);
             plan->has_memory_fault_exit = 1;
+            break;
+        }
+        case USIR_OP_GUEST_LOAD: {
+            unsigned bytes = machine_memory_bytes(instruction->type);
+            UsirType address = value_type(program, instruction->inputs[0]);
+            if (!bytes || address.bits != 64 || !instruction->auxiliary ||
+                instruction->auxiliary > UINT16_MAX)
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "guest load requires i64 address and i8/i16/i32/i64 value");
+            /* address, table, probe, load, result, skip; then the side exit:
+             * pc, store pc, count, store count, exited, store, epilogue. */
+            emitted = 2 + (bytes > 1 ? 11 : 8) + 3 +
+                      constant_word_count(instruction->immediate, 64) + 5 +
+                      plan->adjust_words + 2;
             break;
         }
         case USIR_OP_STORE: {
@@ -1088,6 +1112,49 @@ static void emit_machine_success_epilogue(
     emit_word(output, offset, UINT32_C(0xd65f03c0)); /* ret */
 }
 
+static void emit_machine_guest_load(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction,
+    const MachinePlan *plan) {
+    const unsigned bytes = machine_memory_bytes(instruction->type);
+    /* x9 address, x10 table, x12 host address; x11 and x13 are probe scratch. */
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                   AARCH64_MACHINE_LOAD_TABLE_OFFSET, 3));
+    const size_t probe_words = bytes > 1 ? 11 : 8;
+    /* The miss target follows the load, the spill store and the skip branch. */
+    const size_t miss = probe_words + 3;
+    uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
+    const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
+                                                   bytes, 0, miss);
+    for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
+    const uint32_t load = bytes == 8 ? UINT32_C(0xf9400000)
+                        : bytes == 4 ? UINT32_C(0xb9400000)
+                        : bytes == 2 ? UINT32_C(0x79400000) : UINT32_C(0x39400000);
+    emit_word(output, offset, load | UINT32_C(12) << 5 | UINT32_C(11));
+    emit_spill_store(output, offset, 11, instruction->result);
+    const size_t stub_words =
+        constant_word_count(instruction->immediate, 64) + 5 + plan->adjust_words + 2;
+    emit_word(output, offset, branch_word(*offset, *offset + (stub_words + 1) * 4));
+    UsirInstruction pc = *instruction;
+    pc.result = 9;
+    pc.type = usir_type_integer(64);
+    emit_constant(output, offset, &pc);
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
+                                   AARCH64_MACHINE_NEXT_PC_OFFSET, 3));
+    emit_word(output, offset,
+              UINT32_C(0x5280000a) | (uint32_t)instruction->auxiliary << 5); /* movz w10,#n */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
+                                   AARCH64_MACHINE_SIDE_EXIT_OFFSET, 3));
+    emit_word(output, offset, UINT32_C(0x5280002a)); /* movz w10,#1 */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xb9000000), 10, 17,
+                                   AARCH64_MACHINE_EXITED_OFFSET, 2));
+    emit_machine_success_epilogue(output, offset, plan);
+}
+
 static void emit_machine_dispatch(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction,
     const MachinePlan *plan) {
@@ -1300,6 +1367,9 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_LOAD:
             emit_machine_load(output, &offset, program, instruction, &plan);
+            break;
+        case USIR_OP_GUEST_LOAD:
+            emit_machine_guest_load(output, &offset, instruction, &plan);
             break;
         case USIR_OP_STORE:
             emit_machine_store(output, &offset, program, instruction, &plan);
