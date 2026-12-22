@@ -216,6 +216,44 @@ static void check_command_rejection(void) {
     assert(fixture.data_b[0] == 1 && get(fixture.used + 8, 4) == 1);
 }
 
+/* Rejected commands must not poison a subsequent read on the same chain. */
+static void check_read_after_command_rejection(void) {
+    const uint32_t types[] = {1, 4, UINT32_MAX};
+    for (size_t i = 0; i < sizeof types / sizeof types[0]; ++i) {
+        Fixture f;
+        setup(&f);
+        uint8_t image_before[sizeof f.image], source_before[sizeof f.write_source];
+        memcpy(image_before, f.image, sizeof image_before);
+        memcpy(source_before, f.write_source, sizeof source_before);
+        header(&f, types[i], 0);
+        descriptor(&f, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+        descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(get(f.used + 2, 2) == 1 && get(f.used + 8, 4) == 1);
+        assert(f.data_a[9] == (types[i] == 1 ? 1 : 2));
+        for (size_t j = 0; j < sizeof f.data_b; ++j) assert(f.data_b[j] == 0x7d);
+        for (size_t j = 0; j < sizeof f.data_a; ++j)
+            if (j != 9) assert(f.data_a[j] == 0x7d);
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+        assert(!memcmp(f.write_source, source_before, sizeof source_before));
+        put(f.avail + 6, 2, 0);
+        put(f.avail + 2, 2, 2);
+        header(&f, 0, 1);
+        descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(get(f.used + 2, 2) == 2 && get(f.used + 12, 4) == 0 &&
+               get(f.used + 16, 4) == SECTOR + 1);
+        assert(!memcmp(f.data_b, f.image + SECTOR, SECTOR));
+        for (size_t j = SECTOR; j < sizeof f.data_b; ++j) assert(f.data_b[j] == 0x7d);
+        for (size_t j = 0; j < sizeof f.data_a; ++j)
+            assert(f.data_a[j] == (j == 9 ? 0 : 0x7d));
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+        assert(!memcmp(f.write_source, source_before, sizeof source_before));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(get(f.used + 2, 2) == 2);
+    }
+}
+
 static void check_invalid_destinations(void) {
     Fixture fixture;
     setup(&fixture);
@@ -310,6 +348,7 @@ int main(void) {
     check_invalid_reads();
     check_last_sector_after_range_error();
     check_command_rejection();
+    check_read_after_command_rejection();
     check_invalid_destinations();
     check_repair_after_destination_failure();
     check_repair_preserves_prior_completion();
