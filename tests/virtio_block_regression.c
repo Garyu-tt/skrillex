@@ -191,6 +191,36 @@ static void check_last_sector_after_range_error(void) {
     }
 }
 
+static void check_header_length_recovery(void) {
+    const uint32_t invalid[] = {0, 8};
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        Fixture f;
+        setup(&f);
+        uint8_t image_before[sizeof f.image];
+        memcpy(image_before, f.image, sizeof image_before);
+        header(&f, 0, 2);
+        descriptor(&f, 1, HEADER_B, invalid[i], NEXT, 2);
+        descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+        descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(get(f.used + 2, 2) == 1 && get(f.used + 8, 4) == 0);
+        for (size_t j = 0; j < sizeof f.data_b; ++j) assert(f.data_b[j] == 0x7d);
+        assert(f.data_a[9] == 1);
+        put(f.avail + 6, 2, 0);
+        put(f.avail + 2, 2, 2);
+        descriptor(&f, 1, HEADER_B, sizeof f.header_b, NEXT, 2);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(get(f.used + 2, 2) == 2 && get(f.used + 16, 4) == SECTOR + 1);
+        assert(!memcmp(f.data_b, f.image + 2 * SECTOR, SECTOR));
+        for (size_t j = SECTOR; j < sizeof f.data_b; ++j) assert(f.data_b[j] == 0x7d);
+        for (size_t j = 0; j < sizeof f.data_a; ++j)
+            assert(f.data_a[j] == (j == 9 ? 0 : 0x7d));
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(get(f.used + 2, 2) == 2);
+    }
+}
+
 static void check_command_rejection(void) {
     Fixture fixture;
     setup(&fixture);
@@ -454,6 +484,7 @@ static void check_empty_writable_spans(void) {
 int main(void) {
     check_reads();
     check_empty_writable_spans();
+    check_header_length_recovery();
     check_invalid_reads();
     check_last_sector_after_range_error();
     check_command_rejection();
