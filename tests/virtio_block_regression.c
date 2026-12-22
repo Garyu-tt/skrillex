@@ -206,11 +206,51 @@ static void check_invalid_destinations(void) {
     assert(get(fixture.used + 2, 2) == 0);
 }
 
+/* A device-level refusal must leave the same available entry retryable. */
+static void check_repair_after_destination_refusal(void) {
+    for (unsigned alias = 0; alias < 2; ++alias) {
+        Fixture f;
+        setup(&f);
+        header(&f, 0, 1);
+        if (alias) {
+            assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, f.image,
+                                       sizeof f.image, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+            descriptor(&f, 2, DISK_ALIAS, SECTOR + 1, WRITE, 0);
+        } else {
+            descriptor(&f, 2, DATA_A, 256, WRITE | NEXT, 3);
+            descriptor(&f, 3, DATA_A + 16, 257, WRITE, 0);
+        }
+        uint8_t before[sizeof f.image];
+        memcpy(before, f.image, sizeof before);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+        assert(f.queue.completed == 0);
+        for (size_t i = 0; i < sizeof f.used; ++i) assert(f.used[i] == 0);
+        for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+        for (size_t i = 0; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+        assert(!memcmp(f.image, before, sizeof before));
+
+        /* Repair only descriptors, without advancing the available index. */
+        descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+        descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1);
+        assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == SECTOR + 1);
+        assert(!memcmp(f.data_b, f.image + SECTOR, SECTOR));
+        for (size_t i = SECTOR; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+        for (size_t i = 0; i < sizeof f.data_a; ++i)
+            assert(f.data_a[i] == (i == 9 ? 0 : 0x7d));
+        assert(!memcmp(f.image, before, sizeof before));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1);
+    }
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
     check_command_rejection();
     check_invalid_destinations();
+    check_repair_after_destination_refusal();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
 }
