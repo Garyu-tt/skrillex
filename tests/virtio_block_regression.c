@@ -216,6 +216,46 @@ static void check_command_rejection(void) {
     assert(fixture.data_b[0] == 1 && get(fixture.used + 8, 4) == 1);
 }
 
+/* A refused write or unsupported command must not poison a later read. */
+static void check_read_after_refused_command(void) {
+    const uint32_t types[] = {1, 4, UINT32_MAX};
+    for (size_t i = 0; i < sizeof types / sizeof types[0]; ++i) {
+        Fixture f;
+        setup(&f);
+        uint8_t before[sizeof f.image];
+        memcpy(before, f.image, sizeof before);
+        header(&f, types[i], 0);
+        if (types[i] == 1) {
+            descriptor(&f, 2, WRITE_SOURCE, sizeof f.write_source, NEXT, 3);
+            descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+        } else {
+            descriptor(&f, 2, DATA_A + 9, 1, WRITE, 0);
+        }
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(get(f.used + 2, 2) == 1 && get(f.used + 8, 4) == 1);
+        assert(f.data_a[9] == (types[i] == 1 ? 1 : 2));
+        assert(!memcmp(f.image, before, sizeof before));
+        for (size_t j = 0; j < sizeof f.data_b; ++j)
+            assert(f.data_b[j] == 0x7d);
+
+        put(f.avail + 6, 2, 0);
+        put(f.avail + 2, 2, 2);
+        header(&f, 0, 1);
+        descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+        descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(get(f.used + 2, 2) == 2 && get(f.used + 16, 4) == SECTOR + 1);
+        assert(!memcmp(f.data_b, f.image + SECTOR, SECTOR));
+        for (size_t j = SECTOR; j < sizeof f.data_b; ++j)
+            assert(f.data_b[j] == 0x7d);
+        for (size_t j = 0; j < sizeof f.data_a; ++j)
+            assert(f.data_a[j] == (j == 9 ? 0 : 0x7d));
+        assert(!memcmp(f.image, before, sizeof before));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(get(f.used + 2, 2) == 2);
+    }
+}
+
 static void check_invalid_destinations(void) {
     Fixture fixture;
     setup(&fixture);
@@ -241,6 +281,7 @@ int main(void) {
     check_invalid_reads();
     check_last_sector_after_range_error();
     check_command_rejection();
+    check_read_after_refused_command();
     check_invalid_destinations();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
