@@ -72,7 +72,8 @@ typedef struct DecodedInstruction {
     unsigned memory_bit_immediate;
     unsigned shift_from_cl;
     unsigned memory_shift;
-    unsigned memory_rotate; /* 1 = ROL, 2 = ROR */
+    unsigned memory_rotate; /* 1 = ROL, 2 = ROR (RCL, RCR with through_carry) */
+    unsigned through_carry;
     unsigned memory_negate;
     unsigned double_shift;
     unsigned memory_bit_scan;
@@ -2136,14 +2137,15 @@ static DecodeStatus decode_regular(const uint8_t *code, size_t size, uint64_t in
             decoded.source = reg | reg_extension;
         } else if (!(opcode & 1u)) decoded.width = 8;
         if (!memory && segment != SKR_X64_ADDRESS_FLAT) return DECODE_UNSUPPORTED;
-        if (group <= 1) {
+        if (group <= 3 && (group <= 1 || system_mode)) {
+            decoded.through_carry = group >> 1;
             if (memory) {
                 if (!system_mode) return DECODE_UNSUPPORTED;
                 if (!decode_memory_address(code, size, &position, modrm, rex,
                                            instruction_pc, imm8, &decoded.memory_access))
                     return DECODE_INCOMPLETE;
                 decoded.kind = X64_MEMORY;
-                decoded.memory_rotate = group ? 2u : 1u;
+                decoded.memory_rotate = group & 1u ? 2u : 1u;
                 decoded.memory_access.segment = (uint8_t)segment;
                 decoded.memory_access.width = (uint8_t)(decoded.width / 8);
                 decoded.memory_access.is_store = 1;
@@ -2152,7 +2154,7 @@ static DecodeStatus decode_regular(const uint8_t *code, size_t size, uint64_t in
             } else {
                 if ((decoded.width == 8 || decoded.shift_from_cl) && !flat_system)
                     return DECODE_UNSUPPORTED;
-                decoded.kind = group ? X64_ROTATE_RIGHT : X64_ROTATE_LEFT;
+                decoded.kind = group & 1u ? X64_ROTATE_RIGHT : X64_ROTATE_LEFT;
                 decoded.destination = (modrm & 7u) | rm_extension;
                 if (decoded.width == 8)
                     decoded.destination_shift = byte_register_shift(&decoded.destination, rex);
@@ -3517,9 +3519,76 @@ static int lift_shift(UsirProgram *program, const DecodedInstruction *instructio
     const UsirValue value = shift_value(program, instruction, prior);
     return value && write_move_register(program, width, dest, shift, value);
 }
+static int set_flag_when(UsirProgram *program, UsirValue condition, UsirFlag flag, UsirValue value);
+
+/* RCL/RCR rotate the operand together with CF (width + 1 bits). Every shift
+ * amount stays below the operand width: USIR faults on larger amounts. */
+static UsirValue rotate_carry_value(UsirProgram *program, const DecodedInstruction *instruction,
+                                    int rightward, UsirValue old) {
+    const unsigned width = instruction->width;
+    const UsirType i1 = usir_type_integer(1), type = usir_type_integer(width);
+    const unsigned count_bits = width == 64 ? 63u : 31u;
+#define K(x) constant(program, width, (x))
+#define OP(o, a, b) binary(program, (o), width, (a), (b))
+#define PICK(c, a, b) usir_emit_value(program, USIR_OP_SELECT, type, (UsirValue[]){(c), (a), (b)}, 3, 0, 0)
+    UsirValue count;
+    if (instruction->shift_from_cl) {
+        const UsirValue cl = read_move_register(program, width, 1, 0);
+        count = OP(USIR_OP_IAND, cl, K(count_bits));
+    } else {
+        count = K(instruction->immediate & count_bits);
+    }
+    /* Byte and word counts wrap modulo width + 1. */
+    UsirValue distance = count;
+    if (width < 32) {
+        for (unsigned multiple = width == 8 ? 3u : 1u; multiple; --multiple) {
+            const UsirValue step = K(multiple * (width + 1u));
+            const UsirValue below = binary(program, USIR_OP_ICMP_ULT, 1, distance, step);
+            distance = PICK(below, distance, OP(USIR_OP_ISUB, distance, step));
+        }
+    }
+    const UsirValue carry_flag = usir_emit_value(program, USIR_OP_GET_FLAG, i1, NULL, 0, 0,
+                                                 USIR_FLAG_CARRY);
+    /* One-bit values cannot be zero-extended in USIR; select 1 or 0 instead. */
+    const UsirValue carry_in = PICK(carry_flag, K(1), K(0));
+    const UsirValue idle = binary(program, USIR_OP_ICMP_EQ, 1, distance, K(0));
+    const UsirValue minus_one = OP(USIR_OP_IAND, OP(USIR_OP_ISUB, distance, K(1)), K(width - 1u));
+    const UsirValue complement = OP(USIR_OP_IAND, OP(USIR_OP_ISUB, K(width), distance), K(width - 1u));
+    const UsirOpcode toward = rightward ? USIR_OP_LSHR : USIR_OP_SHL;
+    const UsirOpcode wrap = rightward ? USIR_OP_SHL : USIR_OP_LSHR;
+    /* Each two-step shift makes a total amount of `width` produce zero. */
+    const UsirValue near = OP(toward, OP(toward, old, minus_one), K(1));
+    const UsirValue carried = OP(USIR_OP_SHL, carry_in, rightward ? complement : minus_one);
+    const UsirValue far = OP(wrap, OP(wrap, old, complement), K(1));
+    const UsirValue joined = OP(USIR_OP_IOR, OP(USIR_OP_IOR, near, carried), far);
+    const UsirValue out = OP(USIR_OP_IAND,
+                             OP(USIR_OP_LSHR, old, rightward ? minus_one : complement), K(1));
+    const UsirValue value = PICK(idle, old, joined);
+    const UsirValue carry_value = PICK(idle, carry_in, out);
+    const UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &carry_value, 1, 0, 0);
+    const UsirValue nonzero = binary(program, USIR_OP_ICMP_ULT, 1, K(0), count);
+    const UsirValue single = binary(program, USIR_OP_ICMP_EQ, 1, count, K(1));
+    const UsirValue multiple = binary(program, USIR_OP_ICMP_ULT, 1, K(1), count);
+    const UsirValue top = usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &value, 1, width - 1, 0);
+    const UsirValue other = rightward
+        ? usir_emit_value(program, USIR_OP_EXTRACT_BIT, i1, &value, 1, width - 2, 0)
+        : carry;
+    const UsirValue overflow = binary(program, USIR_OP_IXOR, 1, top, other);
+#undef PICK
+#undef OP
+#undef K
+    return value && nonzero && single && multiple && carry && overflow &&
+           set_flag_when(program, nonzero, USIR_FLAG_CARRY, carry) &&
+           set_flag_when(program, single, USIR_FLAG_OVERFLOW, overflow) &&
+           usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG_IF, &multiple, 1,
+                            0, USIR_FLAG_OVERFLOW) == USIR_STATUS_OK ? value : 0;
+}
+
 static UsirValue rotate_value(UsirProgram *program, const DecodedInstruction *instruction,
                               int rightward, UsirValue old) {
     const unsigned width = instruction->width;
+    if (instruction->through_carry)
+        return rotate_carry_value(program, instruction, rightward, old);
     const UsirType i1 = usir_type_integer(1);
     const UsirValue zero = constant(program, width, 0);
     const UsirValue one = constant(program, width, 1);
@@ -3706,7 +3775,8 @@ static int lift_register_effect(UsirProgram *program,
         return lift_shift(program, instruction);
     case X64_ROTATE_LEFT:
     case X64_ROTATE_RIGHT:
-        return instruction->shift_from_cl ? lift_rotate_cl(program, instruction)
+        return instruction->shift_from_cl || instruction->through_carry
+                   ? lift_rotate_cl(program, instruction)
                                           : lift_rotate_immediate(program, instruction);
     case X64_CLEAR_CARRY:
         if (instruction->immediate == 2)

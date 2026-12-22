@@ -6,7 +6,7 @@ Skrillex reference runner matched a real x86-64 CPU on every input for that exac
 
 | Profile | forms | verified | faults only | accepted, not comparable | WRONG | CRASH | missing |
 |---|---|---|---|---|---|---|---|
-| x86-64-v1 | 1936 | 1729 | 1 | 12 | 1 | 0 | 193 |
+| x86-64-v1 | 1936 | 1777 | 1 | 12 | 1 | 0 | 145 |
 | x86-64-v2 | 211 | 0 | 0 | 0 | 0 | 0 | 211 |
 | x86-64-v3 | 2391 | 0 | 0 | 4 | 0 | 0 | 2387 |
 | x86-64-v4 | 3138 | 0 | 0 | 0 | 0 | 0 | 3138 |
@@ -17,20 +17,16 @@ Skrillex reference runner matched a real x86-64 CPU on every input for that exac
 
 | Variant | forms | verified | faults only | accepted, not comparable | WRONG | CRASH | missing |
 |---|---|---|---|---|---|---|---|
-| abs | 900 | 647 | 4 | 9 | 0 | 0 | 240 |
-| addr32 | 900 | 647 | 3 | 9 | 1 | 0 | 240 |
-| disp32 | 900 | 646 | 5 | 9 | 0 | 0 | 240 |
+| abs | 900 | 659 | 4 | 9 | 0 | 0 | 228 |
+| addr32 | 900 | 659 | 3 | 9 | 1 | 0 | 228 |
+| disp32 | 900 | 658 | 5 | 9 | 0 | 0 | 228 |
 | ext | 964 | 673 | 1 | 12 | 0 | 0 | 278 |
-| gs | 900 | 646 | 4 | 9 | 1 | 0 | 240 |
-| rip | 897 | 645 | 3 | 9 | 0 | 0 | 240 |
-| sib | 900 | 645 | 5 | 8 | 1 | 0 | 241 |
+| gs | 900 | 658 | 4 | 9 | 1 | 0 | 228 |
+| rip | 897 | 657 | 3 | 9 | 0 | 0 | 228 |
+| sib | 900 | 657 | 5 | 8 | 1 | 0 | 229 |
 | sib-ext | 524 | 361 | 4 | 6 | 0 | 0 | 153 |
 
 ## Backlog (base forms missing or wrong), by profile and family
-
-### x86-64-v1 / shift/rotate (48)
-
-rcl m8,imm; rcl r8,imm; rcr m8,imm; rcr r8,imm; rcl m32,imm; rcl r32,imm; rcr m32,imm; rcr r32,imm; rcl m64,imm; rcl r64,imm; rcr m64,imm; rcr r64,imm; rcl m16,imm; rcl r16,imm; rcr m16,imm; rcr r16,imm; rcl m8,imm; rcl r8,imm; rcr m8,imm; rcr r8,imm; rcl m32,imm; rcl r32,imm; rcr m32,imm; rcr r32,imm; rcl m64,imm; rcl r64,imm; rcr m64,imm; rcr r64,imm; rcl m16,imm; rcl r16,imm; rcr m16,imm; rcr r16,imm; rcl m8,r8; rcl r8,r8; rcr m8,r8; rcr r8,r8; rcl m32,r8; rcl r32,r8; rcr m32,r8; rcr r32,r8; rcl m64,r8; rcl r64,r8; rcr m64,r8; rcr r64,r8; rcl m16,r8; rcl r16,r8; rcr m16,r8; rcr r16,r8
 
 ### x86-64-v1 / control transfer (32)
 
