@@ -668,11 +668,26 @@ static void check_paused_readonly_used_ring(void) {
         assert(!memcmp(saved, read_only, sizeof saved));
     }
     /* Accessing an absent queue must not alter the paused queue or its IRQ. */
+    const SkrVirtioSplitLayout refused_layout = f.device.layout;
+    const SkrVirtioSplitLayout committed_layout = f.device.queue.layout;
     reg_write(&f, 0x030, 1);
     assert(reg_read(&f, 0x034) == 0 && reg_read(&f, 0x044) == 0);
     rejected_reg_write(&f, 0x044, 1);
     rejected_reg_write(&f, 0x044, 0);
     rejected_reg_write(&f, 0x050, 1);
+    /* Configuration writes to the absent queue must not leak into queue zero. */
+    rejected_reg_write(&f, 0x038, 16);
+    const unsigned address_registers[] = {0x080, 0x084, 0x090, 0x094, 0x0a0, 0x0a4};
+    for (unsigned i = 0; i < sizeof address_registers / sizeof address_registers[0]; ++i)
+        rejected_reg_write(&f, address_registers[i], UINT32_C(0xdeadbeef));
+    assert(f.device.layout.size == refused_layout.size &&
+           f.device.layout.descriptors == refused_layout.descriptors &&
+           f.device.layout.available == refused_layout.available &&
+           f.device.layout.used == refused_layout.used);
+    assert(f.device.queue.layout.size == committed_layout.size &&
+           f.device.queue.layout.descriptors == committed_layout.descriptors &&
+           f.device.queue.layout.available == committed_layout.available &&
+           f.device.queue.layout.used == committed_layout.used);
     assert(reg_read(&f, 0x060) == SKR_VIRTIO_MMIO_IRQ_USED);
     assert(f.device.queue.completed == 1);
     assert(!memcmp(before, f.ram, sizeof before));
