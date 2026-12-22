@@ -175,6 +175,10 @@ typedef struct UsirMachine {
     uint64_t side_exit_retired;
 } UsirMachine;
 
+/* USIR_OP_GUEST_LOAD auxiliary: low 16 bits are the retired count; this bit also
+ * leaves the block unless the loaded 64-bit value is a canonical address. */
+#define USIR_GUEST_LOAD_CANONICAL UINT32_C(0x80000000)
+
 typedef struct UsirPreparedProgram UsirPreparedProgram;
 
 UsirType usir_type_void(void);

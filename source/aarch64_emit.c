@@ -584,14 +584,14 @@ static SkrAarch64EmitStatus preflight_machine(
         case USIR_OP_GUEST_LOAD: {
             unsigned bytes = machine_memory_bytes(instruction->type);
             UsirType address = value_type(program, instruction->inputs[0]);
-            if (!bytes || address.bits != 64 || !instruction->auxiliary ||
-                instruction->auxiliary > UINT16_MAX)
+            if (!bytes || address.bits != 64 || !(instruction->auxiliary & 0xffffu))
                 return unsupported_machine_type(
                     result, index, opcode,
                     "guest load requires i64 address and i8/i16/i32/i64 value");
             /* address, table, probe, load, result, skip; then the side exit:
              * pc, store pc, count, store count, exited, store, epilogue. */
             emitted = 2 + (bytes > 1 ? 11 : 8) + 3 +
+                      (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL ? 3 : 0) +
                       constant_word_count(instruction->immediate, 64) + 5 +
                       plan->adjust_words + 2;
             break;
@@ -1122,8 +1122,10 @@ static void emit_machine_guest_load(
               memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
                                    AARCH64_MACHINE_LOAD_TABLE_OFFSET, 3));
     const size_t probe_words = bytes > 1 ? 11 : 8;
-    /* The miss target follows the load, the spill store and the skip branch. */
-    const size_t miss = probe_words + 3;
+    const int canonical = (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL) != 0;
+    /* The miss target follows the load, the optional address check, the spill
+     * store and the skip branch. */
+    const size_t miss = probe_words + 3 + (canonical ? 3 : 0);
     uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
     const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
                                                    bytes, 0, miss);
@@ -1132,6 +1134,13 @@ static void emit_machine_guest_load(
                         : bytes == 4 ? UINT32_C(0xb9400000)
                         : bytes == 2 ? UINT32_C(0x79400000) : UINT32_C(0x39400000);
     emit_word(output, offset, load | UINT32_C(12) << 5 | UINT32_C(11));
+    if (canonical) {
+        /* sbfx x13,x11,#0,#48 ; cmp x13,x11 ; b.ne stub (spill store, branch) */
+        emit_word(output, offset, UINT32_C(0x9340bc00) | UINT32_C(11) << 5 | UINT32_C(13));
+        emit_word(output, offset,
+                  UINT32_C(0xeb00001f) | UINT32_C(11) << 16 | UINT32_C(13) << 5);
+        emit_word(output, offset, skr_tlb_probe_branch(1u, 0, 3));
+    }
     emit_spill_store(output, offset, 11, instruction->result);
     const size_t stub_words =
         constant_word_count(instruction->immediate, 64) + 5 + plan->adjust_words + 2;
@@ -1144,7 +1153,8 @@ static void emit_machine_guest_load(
               memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
                                    AARCH64_MACHINE_NEXT_PC_OFFSET, 3));
     emit_word(output, offset,
-              UINT32_C(0x5280000a) | (uint32_t)instruction->auxiliary << 5); /* movz w10,#n */
+              UINT32_C(0x5280000a) |
+                  (instruction->auxiliary & 0xffffu) << 5); /* movz w10,#n */
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
                                    AARCH64_MACHINE_SIDE_EXIT_OFFSET, 3));

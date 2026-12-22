@@ -3059,6 +3059,37 @@ static int guest_load_candidate(const DecodedInstruction *instruction) {
            !instruction->compare_exchange_pair;
 }
 
+/* POP r64, LEAVE and near RET in 64-bit mode read only the stack. Returns the
+ * length of one of the plain encodings, or zero. */
+static size_t stack_load_length(const uint8_t *code, size_t size) {
+    if (size >= 1 && ((code[0] & 0xf8u) == 0x58u || code[0] == 0xc3 || code[0] == 0xc9))
+        return 1;
+    if (size >= 2 && (code[0] & 0xf0u) == 0x40u && (code[1] & 0xf8u) == 0x58u) return 2;
+    return 0;
+}
+
+static int lift_stack_load(UsirProgram *program, const uint8_t *code, size_t length,
+                           uint64_t site_pc, uint32_t site_index, UsirValue *target) {
+    const uint8_t opcode = code[length - 1];
+    const int leave = opcode == 0xc9, returning = opcode == 0xc3;
+    UsirValue base = read_move_register(program, 64, leave ? 5 : 4, 0);
+    if (!base) return 0;
+    UsirValue value = usir_emit_value(
+        program, USIR_OP_GUEST_LOAD, usir_type_integer(64), &base, 1, site_pc,
+        site_index | (returning ? USIR_GUEST_LOAD_CANONICAL : 0));
+    UsirValue eight = constant(program, 64, 8);
+    if (!value || !eight) return 0;
+    UsirValue next = binary(program, USIR_OP_IADD, 64, base, eight);
+    if (!next || !write_move_register(program, 64, 4, 0, next)) return 0;
+    if (returning) {
+        *target = value;
+        return 1;
+    }
+    const unsigned destination =
+        leave ? 5u : (opcode & 7u) | (length == 2 ? (code[0] & 1u) << 3 : 0);
+    return write_move_register(program, 64, destination, 0, value);
+}
+
 /* site_index nonzero selects USIR_OP_GUEST_LOAD for a candidate. */
 static int lift_memory(UsirProgram *program, const DecodedInstruction *instruction,
                        uint64_t site_pc, uint32_t site_index) {
@@ -3915,9 +3946,28 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
 
     size_t position = 0;
     UsirValue condition = 0;
+    UsirValue returned = 0;
     while (position < code_size && result->instruction_count < instruction_limit) {
         result->stop_offset = position;
         result->stop_opcode = code[position];
+        const size_t stack = guest_loads && result->instruction_count
+                                 ? stack_load_length(code + position, code_size - position)
+                                 : 0;
+        if (stack) {
+            if (!lift_stack_load(program, code + position, stack,
+                                 guest_pc + (uint64_t)position,
+                                 (uint32_t)result->instruction_count, &returned))
+                goto emit_failed;
+            position += stack;
+            ++result->instruction_count;
+            result->fallthrough_pc = guest_pc + (uint64_t)position;
+            result->branch_pc = result->fallthrough_pc;
+            if (returned) {
+                result->end = SKR_X64_LIFT_DIRECT_BRANCH;
+                break;
+            }
+            continue;
+        }
         DecodedInstruction instruction;
         DecodeStatus decoded = decode(code + position, code_size - position,
                                       guest_pc + (uint64_t)position, profile != X64_FLAT,
@@ -3980,7 +4030,7 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
         if (position < code_size) result->end = SKR_X64_LIFT_INSTRUCTION_LIMIT;
     }
     result->bytes_consumed = position;
-    UsirValue address = constant(program, 64, result->branch_pc);
+    UsirValue address = returned ? returned : constant(program, 64, result->branch_pc);
     if (!address) goto emit_failed;
     UsirStatus status;
     if (condition) {

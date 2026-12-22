@@ -26,11 +26,14 @@ static const uint8_t code[] = {
     0x66, 0x44, 0x8b, 0x46, 0x0c, /* mov r8w, [rsi+12] */
     0x44, 0x8a, 0x4e, 0x0f,       /* mov r9b, [rsi+15] */
     0x4c, 0x0f, 0xb6, 0x57, 0x01, /* movzx r10, byte [rdi+1] */
-    0x48, 0x63, 0x6f, 0x04,       /* movsxd rbp, [rdi+4] */
+    0x48, 0x63, 0x5f, 0x04,       /* movsxd rbx, [rdi+4] */
     0x48, 0x03, 0x47, 0x10,       /* add rax, [rdi+16] */
     0x4e, 0x8b, 0x5c, 0xe7, 0x08, /* mov r11, [rdi+r12*8+8] */
     0x48, 0x39, 0xd8,             /* cmp rax, rbx */
-    0xeb, 0x00,                   /* jmp next */
+    0x5a,                         /* pop rdx */
+    0x41, 0x5d,                   /* pop r13 */
+    0xc9,                         /* leave */
+    0xc3,                         /* ret */
 };
 
 static uint8_t memory[PAGES * 4096];
@@ -57,6 +60,8 @@ static void randomize(UsirMachine *machine) {
     machine->registers[6] = random_pointer(); /* rsi */
     machine->registers[7] = random_pointer(); /* rdi */
     machine->registers[12] = random64() % 8;
+    machine->registers[4] = random_pointer(); /* rsp */
+    machine->registers[5] = random_pointer(); /* rbp */
     machine->flags = random64() & 0x8d5;
     machine->defined_flags = 0x8d5;
     memset(table, 0, sizeof table);
@@ -83,7 +88,7 @@ int main(void) {
            USIR_STATUS_OK);
     assert(lift.bytes_consumed == sizeof code && lift.memory_access.width == 0);
     const size_t total = lift.instruction_count;
-    assert(total == 12);
+    assert(total == 15);
     /* A memory instruction that starts a block stays on the ordinary path. */
     assert(skr_x64_lift_system_block_guest_loads(code + 3, sizeof code - 3, PC + 3, 64, &prefix,
                                                  &part) == USIR_STATUS_OK);
@@ -103,8 +108,13 @@ int main(void) {
     UsirStatus (*run)(UsirMachine *) = (UsirStatus (*)(UsirMachine *))(uintptr_t)native;
 #endif
 
-    for (size_t i = 0; i < sizeof memory; ++i) memory[i] = (uint8_t)random64();
-    unsigned long exits[16] = {0};
+    /* Mostly canonical qwords, so RET both returns and leaves early. */
+    for (size_t i = 0; i < sizeof memory; i += 8) {
+        uint64_t word = random64();
+        if (random64() % 4) word = (uint64_t)((int64_t)(word << 17) >> 17);
+        memcpy(memory + i, &word, sizeof word);
+    }
+    unsigned long exits[32] = {0}, returned = 0, refused = 0;
     for (unsigned round = 0; round < 200000; ++round) {
         UsirMachine initial, whole;
         randomize(&initial);
@@ -113,6 +123,8 @@ int main(void) {
         const size_t retired = whole.side_exit_retired ? (size_t)whole.side_exit_retired : total;
         assert(retired >= 1 && retired <= total);
         ++exits[retired];
+        if (retired == total) ++returned;
+        if (retired == total - 1) ++refused;
 #if defined(__aarch64__)
         UsirMachine emitted = initial;
         assert(run(&emitted) == USIR_STATUS_OK);
@@ -131,10 +143,11 @@ int main(void) {
         assert(same_state(&expected, &whole));
     }
     /* Every load must have been the exit point, and whole blocks must occur. */
-    static const unsigned loads[] = {1, 3, 4, 5, 6, 7, 8, 9};
+    static const unsigned loads[] = {1, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14};
     for (unsigned i = 0; i < sizeof loads / sizeof *loads; ++i) assert(exits[loads[i]]);
     assert(exits[total]);
-    assert(!exits[2] && !exits[10] && !exits[11]);
+    assert(!exits[2] && !exits[10]);
+    assert(returned && refused);
     usir_program_free(&program);
     usir_program_free(&prefix);
     printf("x64 guest loads: passed (%lu whole, %lu left early)\n", exits[total],

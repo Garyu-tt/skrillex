@@ -559,7 +559,10 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
                     flat_address_type(input_type(program, instruction, 0));
             break;
         case USIR_OP_GUEST_LOAD:
-            valid = instruction->input_count == 1 && instruction->auxiliary &&
+            valid = instruction->input_count == 1 && (instruction->auxiliary & 0xffffu) &&
+                    !(instruction->auxiliary & ~(USIR_GUEST_LOAD_CANONICAL | 0xffffu)) &&
+                    (!(instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL) ||
+                     usir_type_equal(instruction->type, usir_type_integer(64))) &&
                     byte_integer_type(instruction->type) &&
                     usir_type_equal(input_type(program, instruction, 0),
                                     usir_type_integer(64));
@@ -879,16 +882,22 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
             const uint64_t address = input[0];
             const uint64_t *table = machine->load_table;
             const size_t slot = (size_t)(address >> 12) & 255;
-            if (!table || (address & 0xfff) > 0x1000u - bytes ||
-                table[2 * slot] != ((address & ~UINT64_C(0xfff)) | 1u)) {
+            int hit = table && (address & 0xfff) <= 0x1000u - bytes &&
+                      table[2 * slot] == ((address & ~UINT64_C(0xfff)) | 1u);
+            if (hit) {
+                const uint8_t *src =
+                    (const uint8_t *)(uintptr_t)(address + table[2 * slot + 1]);
+                for (unsigned byte = 0; byte < bytes; ++byte)
+                    result |= (uint64_t)src[byte] << (byte * 8);
+                if (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL)
+                    hit = (result >> 47) == 0 || (result >> 47) == 0x1ffff;
+            }
+            if (!hit) {
                 machine->next_pc = instruction->immediate;
-                machine->side_exit_retired = instruction->auxiliary;
+                machine->side_exit_retired = instruction->auxiliary & 0xffffu;
                 machine->exited = 1;
                 goto done;
             }
-            const uint8_t *src = (const uint8_t *)(uintptr_t)(address + table[2 * slot + 1]);
-            for (unsigned byte = 0; byte < bytes; ++byte)
-                result |= (uint64_t)src[byte] << (byte * 8);
             break;
         }
         case USIR_OP_STORE: {
