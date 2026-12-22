@@ -275,6 +275,40 @@ static void check_repair_preserves_prior_completion(void) {
     assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
 }
 
+/* Adjacent physical spans are legal even when their guest mappings differ. */
+static void check_adjacent_physical_destinations(void) {
+    Fixture f;
+    setup(&f);
+    header(&f, 0, 1);
+    const uint64_t alias = DISK_ALIAS + UINT64_C(0x1000);
+    const uint64_t touching = DISK_ALIAS + UINT64_C(0x2000);
+    assert(skr_machine_map_ram(&f.machine, alias, f.data_b + 255, 257,
+                               SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&f.machine, touching, f.data_b + 256, 257,
+                               SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    uint8_t image_before[sizeof f.image];
+    memcpy(image_before, f.image, sizeof image_before);
+    descriptor(&f, 2, DATA_B, 256, WRITE | NEXT, 3);
+    descriptor(&f, 3, alias, 257, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+    assert(f.queue.completed == 0 && get(f.used + 2, 2) == 0);
+    for (size_t i = 0; i < sizeof f.used; ++i) assert(f.used[i] == 0);
+    for (size_t i = 0; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+    assert(!memcmp(f.image, image_before, sizeof image_before));
+
+    descriptor(&f, 3, touching, 257, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1);
+    assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == SECTOR + 1);
+    assert(!memcmp(f.data_b, image_before + SECTOR, SECTOR));
+    assert(f.data_b[SECTOR] == 0);
+    for (size_t i = SECTOR + 1; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+    assert(!memcmp(f.image, image_before, sizeof image_before));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 1);
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
@@ -282,6 +316,7 @@ int main(void) {
     check_invalid_destinations();
     check_repair_after_destination_failure();
     check_repair_preserves_prior_completion();
+    check_adjacent_physical_destinations();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
 }
