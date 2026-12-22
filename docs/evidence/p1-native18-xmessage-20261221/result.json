@@ -1,0 +1,68 @@
+{
+  "baseline_stop_offset": "0x24c44",
+  "baseline_unsupported_blocks": 2,
+  "blocks": 14636,
+  "blocks_entered_with_word_imul": 32,
+  "candidate_unsupported_blocks": 0,
+  "entries": 2647426,
+  "first_block_entries": 1,
+  "first_block_instructions": 13,
+  "following_block_entries": 1,
+  "guest_pixels_captured": false,
+  "labeled_vdso_entries": 56,
+  "libraries": {
+    "ld-linux-x86-64.so.2": "cd4df4f3c7b83673d61189bf2eaebd33ca4f2853ab9772b8a25e025ef99b1e81",
+    "libICE.so.6": "899ff245d50d4f1a7bb114d13b6200f42f93696ad93f38020c6ed7c84a5a943e",
+    "libSM.so.6": "c9301f0ff852c0edcfc766f91c5df4f73b1b300c0303ac188524154588892fd0",
+    "libX11.so.6": "edd2ddf6e00a81c40b8645f7dbb6d6603c6a0a78d583bdbe7491d8a84de6e3b6",
+    "libXau.so.6": "8040da3f8516c1acfe39f04ff022480cdb273705ba5e7a4ca70bbdb1527cd67a",
+    "libXaw.so.7": "18e0e839eb69d2abe4f025c288582f88e6cc8264efd3d66a9cd51e8350833ac9",
+    "libXdmcp.so.6": "667d97d6da16016400ab10de9f83ef4ab209ceb6adf68ff9650225ec13e723b0",
+    "libXext.so.6": "2907e6a996465de5b32a0dd10534d4416b87f1dee5670aaa7b19301a1fc93f44",
+    "libXmu.so.6": "5dd17c27af809f60078aefd39bb89b763beeca5bbf30f204e6f1597f3cdf227f",
+    "libXpm.so.4": "1aeac465f86985fbeb48f47aa77ed5024126d30acc1c279eb418df63d7090e3d",
+    "libXt.so.6": "267143b6258b866a522e9cff8db1e11ed95acb4fe23c56d9224e71afe617b0b8",
+    "libbsd.so.0": "e86cd4f0019f42c2ba5e60602e0edc8694d2948377d98c3654d0f6bddb5254bb",
+    "libc.so.6": "8db37cf3f2169f59a0f07ef1fea308c35656668c64c8ff294e1860f4121eb161",
+    "libmd.so.0": "423e18586b6ea740f4465afd64f7a9a4cb7264ed979c8e7256f9085af5345fef",
+    "libuuid.so.1": "1f948265b4fb93282cf6cc720a61779cf14a6a063d1e275564589f15dc0bd33b",
+    "libxcb.so.1": "7958a0136b121bdc4c708968569ad152a9ed208ab026e2537b1005dde64ca440"
+  },
+  "loop_back_entries": 31,
+  "loop_body_instructions": 10,
+  "physical_execution": false,
+  "scope": "isolated Xvfb with synthetic label and 2 s client timeout",
+  "translated_instruction_positions": 70854,
+  "window_sha256": "6037eae269d3954b81fac982347932814075eb6511a59a9697cd911638f84038",
+  "windows": [
+    {
+      "mode": "amd64",
+      "status": 0,
+      "stderr_bytes": 0,
+      "windows": [
+        [
+          40,
+          40,
+          520,
+          140,
+          24
+        ]
+      ]
+    },
+    {
+      "mode": "qemu-user",
+      "status": 0,
+      "stderr_bytes": 0,
+      "windows": [
+        [
+          40,
+          40,
+          520,
+          140,
+          24
+        ]
+      ]
+    }
+  ],
+  "xaw_verified_blocks": 1199
+}

@@ -1,6 +1,16 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Synthetic loader data only. No kernel or guest instruction is executed. */
+#ifdef SKR_REPLAY_INSTALLED1216
+#include "replay_installed1216.h"
+typedef ReplayInstalled1216 ExpectedOwner;
+#define expected_prepare replay_installed1216_prepare
+#define expected_close replay_installed1216_close
+#else
 #include "replay_installed1280.h"
+typedef ReplayInstalled1280 ExpectedOwner;
+#define expected_prepare replay_installed1280_prepare
+#define expected_close replay_installed1280_close
+#endif
 #include "skrillex/virtio_split.h"
 #include "skrillex/linux_bzimage.h"
 #include "skrillex/linux_direct16.h"
@@ -33,8 +43,19 @@ static const uint64_t loads[4][5] = {
     {48959488, 0x03ab1000, 16052224, 16052224, 7}
 };
 
-enum { M = 1048576, LOW = 16 * M, PAGE = 4096, TOP = 0x50400000,
+/* The expected geometry is independent of the installed adapter. */
+#if defined(SKR_REPLAY_INSTALLED1216) && SKR_REPLAY_INSTALLED1216 == 1
+enum { HOSTED_MIB = 1216, OTHER_MIB = 1280, LAST_MIB = 192, TAIL_MIB = 320,
+       TOP = 0x4c400000, EXPECTED_INITRD = 0x49f01000, VALID_LEAVES = 608 };
+#else
+enum { HOSTED_MIB = 1280, OTHER_MIB = 1216, LAST_MIB = 256, TAIL_MIB = 256,
+       TOP = 0x50400000, EXPECTED_INITRD = 0x4df01000, VALID_LEAVES = 640 };
+#endif
+enum { M = 1048576, LOW = 16 * M, PAGE = 4096,
        BOOT = SKR_LINUX_DIRECT16_BOOT_PARAMS, PROTECTED = 2560 };
+_Static_assert(1024 + LAST_MIB == HOSTED_MIB && HOSTED_MIB == 2 * VALID_LEAVES, "RAM");
+_Static_assert(0x40400000 + LAST_MIB * M == TOP && TOP + TAIL_MIB * M == 0x60400000, "E820");
+_Static_assert(OLD_INITRD - TAIL_MIB * M == EXPECTED_INITRD, "initrd displacement");
 static const char command[] = "console=tty0 console=ttyS0,115200 nokaslr";
 static uint8_t *kernel, *disk;
 
@@ -68,8 +89,10 @@ static void original_contract(void) {
     SkrMachine m = {0};
     assert(!replay_profile16_prepare(&p, &m, kernel, KERNEL_BYTES, disk, INITRD_BYTES, 1280, command));
     assert(!m.region_count && !p.reservations[0]);
+    assert(!replay_profile16_prepare(&p, &m, kernel, KERNEL_BYTES, disk, INITRD_BYTES, 1216, command));
+    assert(!m.region_count && !p.reservations[0]);
     /* A real installer still rejects a shortened third descriptor. */
-    const SkrLinuxDirect16RamDescriptor banks[] = {
+    SkrLinuxDirect16RamDescriptor banks[] = {
         {0, UINT64_C(0x100000000), 512 * M, 0, 0},
         {0x20200000, UINT64_C(0x120000000), 512 * M, 0, 0},
         {0x40400000, UINT64_C(0x140000000), 256 * M, 0, 0}};
@@ -79,6 +102,9 @@ static void original_contract(void) {
         .initramfs_reservation_size = 38 * M, .ram = banks, .ram_count = 3, .generation = 1,
         .lease_generation = 1, .lease_digest = {1}};
     uint8_t mailbox[4096] = {0};
+    assert(skr_linux_direct16_encode_inputs(0x200000, &in, mailbox, sizeof mailbox)
+           == SKR_LINUX_DIRECT16_CAPACITY);
+    banks[2].bytes = 192 * M;
     assert(skr_linux_direct16_encode_inputs(0x200000, &in, mailbox, sizeof mailbox)
            == SKR_LINUX_DIRECT16_CAPACITY);
     for (unsigned mib = 1536; mib <= 3072; mib *= 2) {
@@ -94,11 +120,20 @@ static void original_contract(void) {
     }
 }
 
-static void validate_mapping(ReplayInstalled1280 *p, int cold) {
+static void validate_mapping(ReplayInstalled *p, int cold) {
     const uint8_t *boot = p->allocation + BOOT;
-    assert(p->mapped_bytes == 1280 * M && p->e820_ram_bytes == 1280 * M - 0x60000);
-    assert(p->machine->region_count == 3 && p->initrd_at == OLD_INITRD - 256 * M);
-    assert(p->initrd_at == 0x4df01000 && p->initrd_size == INITRD_BYTES);
+    assert(p->mapped_bytes == HOSTED_MIB * M && p->e820_ram_bytes == HOSTED_MIB * M - 0x60000);
+    assert(p->machine->region_count == 3 && p->initrd_at == OLD_INITRD - TAIL_MIB * M);
+    assert(p->initrd_at == EXPECTED_INITRD && p->initrd_size == INITRD_BYTES);
+    assert(p->initrd_at + ((INITRD_BYTES + PAGE - 1) & ~(PAGE - 1)) == TOP);
+    const uint32_t bases[] = {0, 0x20200000, 0x40400000};
+    for (size_t i = 0; i < 3; ++i) {
+        const SkrMachineRegion *r = &p->machine->regions[i];
+        const size_t size = (i == 2 ? LAST_MIB : 512) * M;
+        assert(r->base == bases[i] && r->last == bases[i] + size - 1);
+        assert(r->ram == p->allocation + i * 512 * M);
+        assert(r->permissions == (SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE));
+    }
     assert(!memcmp(p->allocation + SKR_LINUX_DIRECT16_COMMAND_LINE, command, sizeof command));
     assert(skr_linux_direct16_load_le32(boot + 0x218) == p->initrd_at);
     assert(skr_linux_direct16_load_le32(boot + 0x21c) == p->initrd_size);
@@ -116,8 +151,8 @@ static void validate_mapping(ReplayInstalled1280 *p, int cold) {
         end = base + len;
         if (type == 1) sum += len;
         if (i < 6) assert(base == old_e820[i][0] && end == old_e820[i][1]);
-        if (i == 6) assert(base == old_e820[i][0] && end == TOP);
-        if (i == 7) assert(base == TOP && end == old_e820[6][1]);
+        if (i == 6) assert(base == old_e820[i][0] && end == TOP && len == LAST_MIB * M);
+        if (i == 7) assert(base == TOP && end == old_e820[6][1] && len == TAIL_MIB * M);
     }
     assert(sum == p->e820_ram_bytes);
     uint8_t rejected[SKR_LINUX_BOOT_PARAMS_BYTES];
@@ -128,6 +163,15 @@ static void validate_mapping(ReplayInstalled1280 *p, int cold) {
     const uint8_t *span = NULL;
     assert(skr_machine_ram_span(p->machine, p->initrd_at, INITRD_BYTES, SKR_MACHINE_READ, &span) == SKR_MACHINE_OK);
     assert(!memcmp(span, disk, INITRD_BYTES));
+    /* Valid on 1280 only. Reject the old placement even though it remains
+     * within the original 1536 MiB guest address envelope. */
+    const SkrLinuxBzImageOptions prior = {.command_line_address = SKR_LINUX_DIRECT16_COMMAND_LINE,
+        .initrd_address = 0x4df01000, .initrd_size = INITRD_BYTES};
+    assert(skr_linux_bzimage_build_zero_page_options(kernel, KERNEL_BYTES, KERNEL_BYTES,
+               retained, 8, &prior, rejected) == (HOSTED_MIB == 1280 ?
+               SKR_LINUX_BZIMAGE_OK : SKR_LINUX_BZIMAGE_INVALID_ARGUMENT));
+    assert((skr_machine_ram_span(p->machine, prior.initrd_address, INITRD_BYTES,
+                                 SKR_MACHINE_READ, &span) == SKR_MACHINE_OK) == (HOSTED_MIB == 1280));
     assert(skr_machine_ram_span(p->machine, TOP - 1, 2, SKR_MACHINE_READ, &span) != SKR_MACHINE_OK);
     assert(skr_machine_ram_span(p->machine, OLD_INITRD, INITRD_BYTES, SKR_MACHINE_READ, &span) != SKR_MACHINE_OK);
     assert(skr_machine_read(p->machine, TOP, &sum, 1) == SKR_MACHINE_UNMAPPED);
@@ -160,7 +204,7 @@ static void validate_mapping(ReplayInstalled1280 *p, int cold) {
             assert(skr_linux_direct16_load_le64(leaf) == (ram ? (addr | 0xe3u) : 0));
         }
     }
-    assert(valid == 640);
+    assert(valid == VALID_LEAVES);
     assert(skr_linux_direct16_load_le64(p->allocation + SKR_LINUX_DIRECT16_GDT + 16) == UINT64_C(0x00af9b000000ffff));
     assert(skr_linux_direct16_load_le64(p->allocation + SKR_LINUX_DIRECT16_GDT + 24) == UINT64_C(0x00cf93000000ffff));
 }
@@ -181,7 +225,7 @@ static int unexpected_mmio(void *ctx, uint64_t off, const uint8_t *bytes, size_t
     return 0;
 }
 
-static void dma(ReplayInstalled1280 *p) {
+static void dma(ReplayInstalled *p) {
     assert(skr_machine_map_mmio(p->machine, 0xf0003000, 512, SKR_MACHINE_WRITE,
                                 NULL, NULL, unexpected_mmio) == SKR_MACHINE_OK);
     const SkrVirtioSplitLayout ring = {0x300000, 0x301000, 0x302000, 2};
@@ -193,7 +237,9 @@ static void dma(ReplayInstalled1280 *p) {
     put(avail + 2, 1, 2);
     put(desc + 12, 2, 2);
     /* A contiguous host allocation must not permit DMA across a guest hole. */
-    const uint64_t bad[] = {0x1fffffff, 0x20000000, 0x401fffff, 0x40200000, TOP - 1, TOP, OLD_INITRD, 0xf0003000};
+    const uint64_t bad[] = {0x1fffffff, 0x20000000, 0x401fffff, 0x40200000, TOP - 1, TOP,
+                            HOSTED_MIB == 1216 ? 0x4df01000 : 0x50401000,
+                            OLD_INITRD, 0x603ffffe, 0xf0003000};
     for (size_t i = 0; i < sizeof bad / sizeof bad[0]; ++i) {
         put(desc, bad[i], 8); put(desc + 8, 2, 4);
         assert(skr_virtio_split_service(&q, complete, &calls, NULL) == SKR_VIRTIO_SPLIT_MEMORY_FAULT);
@@ -209,7 +255,7 @@ static ssize_t fake_seed(void *ctx, void *bytes, size_t size, unsigned flags) {
     memset(bytes, 0x42, size); return (ssize_t)size;
 }
 
-static void loader_checks(ReplayInstalled1280 *p) {
+static void loader_checks(ReplayInstalled *p) {
     /* Non-executable artificial ELF fields with the archived physical LOAD
      * extents. Virtual addresses and content are deliberately synthetic. */
     uint8_t *elf = calloc(1, ELF_BYTES);
@@ -243,50 +289,85 @@ static void loader_checks(ReplayInstalled1280 *p) {
 }
 
 static void negatives(void) {
-    ReplayInstalled1280 p = {0};
+    ReplayInstalled p = {0};
     SkrMachine machine = {0};
     char long_cmd[PAGE + 1]; memset(long_cmd, 'a', PAGE); long_cmd[PAGE] = 0;
-    assert(!replay_installed1280_prepare(&p, &machine, 1536, kernel, KERNEL_BYTES, disk, INITRD_BYTES, command));
-    assert(!replay_installed1280_prepare(&p, &machine, 1280, kernel, KERNEL_BYTES, disk, INITRD_BYTES, long_cmd));
-    assert(!replay_installed1280_prepare(&p, &machine, 1280, kernel, 64, disk, INITRD_BYTES, command));
-    assert(!replay_installed1280_prepare(&p, &machine, 1280, kernel, KERNEL_BYTES, disk, 0, command));
-    assert(!replay_installed1280_prepare(&p, &machine, 1280, kernel, KERNEL_BYTES, kernel, 1, command));
-    assert(!replay_installed1280_prepare(&p, &machine, 1280, kernel, KERNEL_BYTES, disk, INITRD_BYTES,
-                                         (const char *)kernel));
-    assert(!replay_installed1280_prepare(&p, &machine, 1280, kernel, KERNEL_BYTES, disk, 512 * M + 1, command));
-    assert(!replay_installed1280_prepare(&p, &machine, 1280, kernel, 128 * M + 1, disk, INITRD_BYTES, command));
+    const unsigned mismatch[] = {0, 1536, 1248, OTHER_MIB, HOSTED_MIB - 1, HOSTED_MIB + 1};
+    for (size_t i = 0; i < sizeof mismatch / sizeof mismatch[0]; ++i) {
+        assert(!replay_installed_prepare(&p, &machine, mismatch[i], kernel, KERNEL_BYTES, disk, INITRD_BYTES, command));
+        assert(!p.allocation && !p.machine && !p.mapped_bytes && !machine.region_count);
+    }
+    assert(!replay_installed_prepare(&p, &machine, HOSTED_MIB, kernel, KERNEL_BYTES, disk, INITRD_BYTES, long_cmd));
+    assert(!replay_installed_prepare(&p, &machine, HOSTED_MIB, kernel, 64, disk, INITRD_BYTES, command));
+    assert(!replay_installed_prepare(&p, &machine, HOSTED_MIB, kernel, KERNEL_BYTES, disk, 0, command));
+    assert(!replay_installed_prepare(&p, &machine, HOSTED_MIB, kernel, KERNEL_BYTES, kernel, 1, command));
+    assert(!replay_installed_prepare(&p, &machine, HOSTED_MIB, kernel, KERNEL_BYTES, disk, INITRD_BYTES,
+                                     (const char *)kernel));
+    assert(!replay_installed_prepare(&p, &machine, HOSTED_MIB, kernel, KERNEL_BYTES, disk, 512 * M + 1, command));
+    assert(!replay_installed_prepare(&p, &machine, HOSTED_MIB, kernel, 128 * M + 1, disk, INITRD_BYTES, command));
     const uint32_t invalid[][2] = {{0x230, 3}, {0x238, 3}, {0x258, 0}, {0x260, 0xffffffff}, {0x22c, LOW - 1}};
     for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
         header(UINT32_MAX);
         put(kernel + invalid[i][0], invalid[i][1], 4);
-        assert(!replay_installed1280_prepare(&p, &machine, 1280, kernel, KERNEL_BYTES, disk, INITRD_BYTES, command));
+        assert(!replay_installed_prepare(&p, &machine, HOSTED_MIB, kernel, KERNEL_BYTES, disk, INITRD_BYTES, command));
         assert(!p.allocation && !p.machine && !machine.region_count);
     }
     header(0x37ffffff);
-    assert(replay_installed1280_prepare(&p, &machine, 1280, kernel, KERNEL_BYTES, disk, INITRD_BYTES, command));
+    assert(replay_installed_prepare(&p, &machine, HOSTED_MIB, kernel, KERNEL_BYTES, disk, INITRD_BYTES, command));
     assert(p.initrd_at == 0x35b01000);
-    assert(replay_installed1280_close(&p));
+    assert(replay_installed_close(&p));
+
+    /* A page plus one byte needs two full pages. Losing one byte below
+     * either inclusive ceiling must not straddle a gap or the kernel. */
+    const uint32_t edges[][2] = {
+        {TOP - 1, TOP - 2 * PAGE}, {TOP - 2, TOP - 3 * PAGE},
+        {0x40401fff, 0x40400000}, {0x40401ffe, 0x401fe000},
+        {LOW + 128 * M + 2 * PAGE - 1, LOW + 128 * M},
+        {LOW + 128 * M + 2 * PAGE - 2, 0}
+    };
+    disk[PAGE] = 0x37;
+    for (size_t i = 0; i < sizeof edges / sizeof edges[0]; ++i) {
+        header(edges[i][0]);
+        const uint32_t at = edges[i][1];
+        assert(replay_installed_prepare(&p, &machine, HOSTED_MIB, kernel, KERNEL_BYTES, disk, PAGE + 1,
+                                        command) == (at != 0));
+        if (at) {
+            const uint8_t *bytes = NULL;
+            assert(p.initrd_at == at && p.initrd_size == PAGE + 1);
+            assert(skr_machine_ram_span(&machine, at, 2 * PAGE, SKR_MACHINE_READ, &bytes) == SKR_MACHINE_OK);
+            assert(!memcmp(bytes, disk, PAGE + 1) && !bytes[PAGE + 1] && !bytes[2 * PAGE - 1]);
+            assert(replay_installed_close(&p));
+        }
+        assert(!p.allocation && !p.machine && !p.mapped_bytes && !machine.region_count);
+    }
 }
 
 int main(void) {
+    _Static_assert(_Generic((ReplayInstalled *)0, ExpectedOwner *: 1, default: 0), "owner ABI");
+    int (*volatile prepare_symbol)(ExpectedOwner *, SkrMachine *, unsigned, const uint8_t *,
+                                   size_t, const uint8_t *, size_t, const char *) = expected_prepare;
+    int (*volatile close_symbol)(ExpectedOwner *) = expected_close;
+    assert(replay_installed_prepare == prepare_symbol);
+    assert(replay_installed_close == close_symbol);
     kernel = calloc(1, KERNEL_BYTES); disk = calloc(1, INITRD_BYTES);
     assert(kernel && disk);
     disk[0] = 0x87; disk[INITRD_BYTES - 1] = 0xa1;
     header(0x7fffffff);
     original_contract();
-    ReplayInstalled1280 p = {0};
+    ReplayInstalled p = {0};
     SkrMachine machine = {0};
-    assert(replay_installed1280_prepare(&p, &machine, 1280, kernel, KERNEL_BYTES, disk, INITRD_BYTES, command));
-    assert(!replay_installed1280_prepare(&p, &machine, 1280, kernel, KERNEL_BYTES, disk, INITRD_BYTES, command));
+    assert(replay_installed_prepare(&p, &machine, HOSTED_MIB, kernel, KERNEL_BYTES, disk, INITRD_BYTES, command));
+    assert(!replay_installed_prepare(&p, &machine, HOSTED_MIB, kernel, KERNEL_BYTES, disk, INITRD_BYTES, command));
     validate_mapping(&p, 1);
     loader_checks(&p);
     dma(&p);
-    printf("host-only fixture: backing=%zu e820_ram=%llu initrd=%08x leaves=640/2048 installer_capable=false\n",
-           p.mapped_bytes, (unsigned long long)p.e820_ram_bytes, p.initrd_at);
-    assert(replay_installed1280_close(&p) && !p.allocation && !p.machine && !machine.region_count);
-    assert(!replay_installed1280_close(&p));
+    printf("host-only fixture: backing=%zu e820_ram=%llu initrd=%08x leaves=%u/2048 installer_capable=false\n",
+           p.mapped_bytes, (unsigned long long)p.e820_ram_bytes, p.initrd_at, (unsigned)VALID_LEAVES);
+    assert(replay_installed_close(&p) && !p.allocation && !p.machine && !machine.region_count);
+    assert(!replay_installed_close(&p));
     negatives();
     free(kernel); free(disk);
-    puts("PASS: original installer rejects 1280, accepts 1536/3072; hosted layout, MMU, ELF and setup_data");
+    printf("PASS: original installer rejects %u, accepts 1536/3072; hosted layout, MMU, ELF and setup_data\n",
+           (unsigned)HOSTED_MIB);
     return 0;
 }

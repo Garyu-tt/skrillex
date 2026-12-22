@@ -24,11 +24,11 @@
 #include "replay_host_output.h"
 #endif
 #include "replay_profile16.h"
-#ifdef SKR_REPLAY_INSTALLED1280
+#if defined(SKR_REPLAY_INSTALLED1280) || defined(SKR_REPLAY_INSTALLED1216)
 #if !defined(SKR_X64_SYSTEM_CANONICAL_PAIR) || defined(SKR_LD16_HOST_MEASURE)
-#error "installed1280 requires hosted canonical windows and excludes installer measurement"
+#error "installed replay requires hosted canonical windows and excludes installer measurement"
 #endif
-#include "replay_installed1280.h"
+#include "replay_installed.h"
 #endif
 #include "replay_rng_seed.h"
 #ifdef SKR_REPLAY_KERNEL_ZSTD
@@ -330,9 +330,9 @@ int main(int argc, char **argv) {
     uint64_t cow_limit = 0;
     int disk_zstd = 0;
     ReplayProfile16 profile = {0};
-#ifdef SKR_REPLAY_INSTALLED1280
-    ReplayInstalled1280 installed = {0};
-    int installed1280 = 0;
+#ifdef REPLAY_INSTALLED_MIB
+    ReplayInstalled installed = {0};
+    int installed_mode = 0;
 #endif
 #ifdef SKR_REPLAY_KERNEL_ZSTD
     ReplayKernelZstd native_image = {0};
@@ -379,10 +379,10 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--profile16")) {
             if (profile16) invalid_option = 1;
             profile16 = 1;
-#ifdef SKR_REPLAY_INSTALLED1280
-        } else if (!strcmp(argv[i], "--installed1280")) {
-            if (installed1280) invalid_option = 1;
-            installed1280 = 1;
+#ifdef REPLAY_INSTALLED_MIB
+        } else if (!strcmp(argv[i], "--" REPLAY_INSTALLED_NAME)) {
+            if (installed_mode) invalid_option = 1;
+            installed_mode = 1;
 #endif
         } else if (!strcmp(argv[i], "--native-kernel-zstd")) {
 #ifdef SKR_REPLAY_KERNEL_ZSTD
@@ -520,10 +520,10 @@ int main(int argc, char **argv) {
 #ifndef SKR_REPLAY_GPU_VIRGL
     (void)gpu_device;
 #endif
-#ifdef SKR_REPLAY_INSTALLED1280
-    if (!invalid_option && installed1280) {
-        if (profile16 || mib != 1280 || strcmp(argv[3], "1280") || !strcmp(argv[2], "-") ||
-            (writable && !disk_zstd)) invalid_option = 1;
+#ifdef REPLAY_INSTALLED_MIB
+    if (!invalid_option && installed_mode) {
+        if (profile16 || mib != REPLAY_INSTALLED_MIB || strcmp(argv[3], REPLAY_INSTALLED_ARG) ||
+            !strcmp(argv[2], "-") || (writable && !disk_zstd)) invalid_option = 1;
     } else
 #endif
     if (!invalid_option && (profile16 ? ((mib != 1536 && mib != 3072) || !strcmp(argv[2], "-"))
@@ -538,8 +538,8 @@ int main(int argc, char **argv) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
                         "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--clock-host-monotonic] "
-#ifdef SKR_REPLAY_INSTALLED1280
-                        "[--installed1280] "
+#ifdef REPLAY_INSTALLED_MIB
+                        "[--" REPLAY_INSTALLED_NAME "] "
 #endif
                         "[--extended-boot-budget|--graphics-boot-budget] "
                         "[--rng-seed-host] [--runtime-stats] [--code-fingerprint]"
@@ -565,8 +565,8 @@ int main(int argc, char **argv) {
     const size_t ram_size = (size_t)mib * MIB;
     /* The hosted ReplayConfig selector controls the low boot addresses,
      * canonical pair and divided device clock. It grants no installer ABI. */
-#ifdef SKR_REPLAY_INSTALLED1280
-    const int paired_boot = profile16 || installed1280;
+#ifdef REPLAY_INSTALLED_MIB
+    const int paired_boot = profile16 || installed_mode;
 #else
     const int paired_boot = profile16;
 #endif
@@ -641,16 +641,16 @@ int main(int argc, char **argv) {
         initrd_at = profile.layout.initrd_address;
         fprintf(stderr, "profile=16 ram-mib=%" PRIu64 " kernel=%zu initrd=%zu\n",
                 mib, kernel_size, initrd_size);
-#ifdef SKR_REPLAY_INSTALLED1280
-    } else if (installed1280) {
-        if (!replay_installed1280_prepare(&installed, &machine, (unsigned)mib,
+#ifdef REPLAY_INSTALLED_MIB
+    } else if (installed_mode) {
+        if (!replay_installed_prepare(&installed, &machine, (unsigned)mib,
                 kernel, kernel_size, initrd, initrd_size, cmdline)) {
-            fprintf(stderr, "Cannot prepare installed1280 guest memory\n");
+            fprintf(stderr, "Cannot prepare " REPLAY_INSTALLED_NAME " guest memory\n");
             goto done;
         }
         load = SKR_LINUX_DIRECT16_KERNEL_BASE;
         initrd_at = installed.initrd_at;
-        fprintf(stderr, "hosted-layout=installed1280 installer-capable=0 ram-mib=1280"
+        fprintf(stderr, "hosted-layout=" REPLAY_INSTALLED_NAME " installer-capable=0 ram-mib=" REPLAY_INSTALLED_ARG
                         " mapped=%zu e820-ram=%" PRIu64 " kernel=%zu initrd=%zu initrd-at=%08" PRIx32 "\n",
                 installed.mapped_bytes, installed.e820_ram_bytes, kernel_size, initrd_size,
                 installed.initrd_at);
@@ -1053,9 +1053,9 @@ done:
         rc = 2;
     }
     replay_profile16_close(&profile);
-#ifdef SKR_REPLAY_INSTALLED1280
-    if (installed.allocation && !replay_installed1280_close(&installed)) {
-        fprintf(stderr, "installed1280 memory release failed\n");
+#ifdef REPLAY_INSTALLED_MIB
+    if (installed.allocation && !replay_installed_close(&installed)) {
+        fprintf(stderr, REPLAY_INSTALLED_NAME " memory release failed\n");
         rc = 2;
     }
 #endif

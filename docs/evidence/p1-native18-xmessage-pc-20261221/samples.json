@@ -1,0 +1,137 @@
+[
+  {
+    "blocks": 14644,
+    "client_sha256": "955a3974377e53fdef82ac8b6c377590e4765c08c6904e5cef4e2519bc264e3a",
+    "distinct": 14644,
+    "entries": 2647806,
+    "pc_stream_sha256": "ea9fe9335dacbe0dd25f8ed7116f4a380f73a37eff78ce23fd913ecdcde165e5",
+    "policies": {
+      "mixed2": {
+        "lost": 38041,
+        "misses": 68338,
+        "saved": 38289,
+        "tag_checks": 3866730
+      },
+      "mixed4": {
+        "lost": 7981,
+        "misses": 34867,
+        "saved": 41700,
+        "tag_checks": 6853153
+      },
+      "reverse": {
+        "lost": 4305,
+        "misses": 32192,
+        "saved": 40699,
+        "tag_checks": 3932892
+      },
+      "skew": {
+        "lost": 4318,
+        "misses": 32194,
+        "saved": 40710,
+        "tag_checks": 4051802
+      },
+      "stock2": {
+        "lost": 0,
+        "misses": 68586,
+        "saved": 0,
+        "tag_checks": 4102183
+      },
+      "stock4": {
+        "lost": 4540,
+        "misses": 39897,
+        "saved": 33229,
+        "tag_checks": 7236385
+      }
+    }
+  },
+  {
+    "blocks": 14644,
+    "client_sha256": "955a3974377e53fdef82ac8b6c377590e4765c08c6904e5cef4e2519bc264e3a",
+    "distinct": 14644,
+    "entries": 2647806,
+    "pc_stream_sha256": "b5f59ed0badb208a95df02358c11cf0ddc474e278cd2272f15dc9bed8f560b0c",
+    "policies": {
+      "mixed2": {
+        "lost": 45446,
+        "misses": 75681,
+        "saved": 39779,
+        "tag_checks": 4043594
+      },
+      "mixed4": {
+        "lost": 15145,
+        "misses": 43390,
+        "saved": 41769,
+        "tag_checks": 6482824
+      },
+      "reverse": {
+        "lost": 6124,
+        "misses": 34169,
+        "saved": 41969,
+        "tag_checks": 3742401
+      },
+      "skew": {
+        "lost": 6107,
+        "misses": 34119,
+        "saved": 42002,
+        "tag_checks": 4243776
+      },
+      "stock2": {
+        "lost": 0,
+        "misses": 70014,
+        "saved": 0,
+        "tag_checks": 4010007
+      },
+      "stock4": {
+        "lost": 4328,
+        "misses": 36605,
+        "saved": 37737,
+        "tag_checks": 6867909
+      }
+    }
+  },
+  {
+    "blocks": 14644,
+    "client_sha256": "955a3974377e53fdef82ac8b6c377590e4765c08c6904e5cef4e2519bc264e3a",
+    "distinct": 14644,
+    "entries": 2647806,
+    "pc_stream_sha256": "0b94b2bd4ea4ddf725725c816a188780acf8fa491ee84ed1ca81a6e2ecf04017",
+    "policies": {
+      "mixed2": {
+        "lost": 36533,
+        "misses": 68140,
+        "saved": 44795,
+        "tag_checks": 3768145
+      },
+      "mixed4": {
+        "lost": 8404,
+        "misses": 36653,
+        "saved": 48153,
+        "tag_checks": 6647554
+      },
+      "reverse": {
+        "lost": 6387,
+        "misses": 34476,
+        "saved": 48313,
+        "tag_checks": 3969860
+      },
+      "skew": {
+        "lost": 6398,
+        "misses": 34458,
+        "saved": 48342,
+        "tag_checks": 4004015
+      },
+      "stock2": {
+        "lost": 0,
+        "misses": 76402,
+        "saved": 0,
+        "tag_checks": 4202637
+      },
+      "stock4": {
+        "lost": 4216,
+        "misses": 38137,
+        "saved": 42481,
+        "tag_checks": 6430679
+      }
+    }
+  }
+]

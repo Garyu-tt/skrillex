@@ -1,0 +1,206 @@
+{
+  "commit": "8725ef5df3d32e8d699586880e7f425cba21dd72",
+  "configurations": {
+    "original": {
+      "cases": {
+        "full": {
+          "control": {
+            "calls": 128,
+            "emissions": 4,
+            "execute_bytes": 246720,
+            "hits": 124,
+            "misses": 4,
+            "prefix_candidates": 512,
+            "prefix_changed": 0,
+            "syncs": 4
+          },
+          "mixed_conflict": {
+            "calls": 128,
+            "emissions": 4,
+            "execute_bytes": 246720,
+            "hits": 124,
+            "misses": 4,
+            "prefix_candidates": 512,
+            "prefix_changed": 0,
+            "syncs": 4
+          },
+          "same_pc_versions": {
+            "calls": 128,
+            "emissions": 2,
+            "execute_bytes": 246720,
+            "hits": 126,
+            "misses": 2,
+            "prefix_candidates": 512,
+            "prefix_changed": 0,
+            "syncs": 2
+          },
+          "stock_conflict": {
+            "calls": 160,
+            "emissions": 160,
+            "execute_bytes": 309120,
+            "hits": 0,
+            "misses": 160,
+            "prefix_candidates": 640,
+            "prefix_changed": 0,
+            "syncs": 160
+          }
+        },
+        "prefix": {
+          "control": {
+            "calls": 128,
+            "emissions": 4,
+            "execute_bytes": 5048,
+            "hits": 124,
+            "misses": 4,
+            "prefix_candidates": 132,
+            "prefix_changed": 0,
+            "syncs": 4
+          },
+          "mixed_conflict": {
+            "calls": 128,
+            "emissions": 4,
+            "execute_bytes": 5176,
+            "hits": 124,
+            "misses": 4,
+            "prefix_candidates": 194,
+            "prefix_changed": 64,
+            "syncs": 4
+          },
+          "same_pc_versions": {
+            "calls": 128,
+            "emissions": 2,
+            "execute_bytes": 3260,
+            "hits": 126,
+            "misses": 2,
+            "prefix_candidates": 193,
+            "prefix_changed": 64,
+            "syncs": 2
+          },
+          "stock_conflict": {
+            "calls": 160,
+            "emissions": 160,
+            "execute_bytes": 155520,
+            "hits": 0,
+            "misses": 160,
+            "prefix_candidates": 320,
+            "prefix_changed": 0,
+            "syncs": 160
+          }
+        }
+      },
+      "layout": {
+        "arena_free": 347392,
+        "arena_used": 8041216,
+        "entries_bytes": 1683456,
+        "replacement_bytes": 768,
+        "slot_bytes": 4096,
+        "slots": 1536
+      }
+    },
+    "reverse": {
+      "cases": {
+        "full": {
+          "control": {
+            "calls": 128,
+            "emissions": 4,
+            "execute_bytes": 246720,
+            "hits": 124,
+            "misses": 4,
+            "prefix_candidates": 512,
+            "prefix_changed": 0,
+            "syncs": 4
+          },
+          "mixed_conflict": {
+            "calls": 128,
+            "emissions": 67,
+            "execute_bytes": 246720,
+            "hits": 61,
+            "misses": 67,
+            "prefix_candidates": 512,
+            "prefix_changed": 0,
+            "syncs": 67
+          },
+          "same_pc_versions": {
+            "calls": 128,
+            "emissions": 2,
+            "execute_bytes": 246720,
+            "hits": 126,
+            "misses": 2,
+            "prefix_candidates": 512,
+            "prefix_changed": 0,
+            "syncs": 2
+          },
+          "stock_conflict": {
+            "calls": 160,
+            "emissions": 5,
+            "execute_bytes": 309120,
+            "hits": 155,
+            "misses": 5,
+            "prefix_candidates": 640,
+            "prefix_changed": 0,
+            "syncs": 5
+          }
+        },
+        "prefix": {
+          "control": {
+            "calls": 128,
+            "emissions": 4,
+            "execute_bytes": 5048,
+            "hits": 124,
+            "misses": 4,
+            "prefix_candidates": 163,
+            "prefix_changed": 0,
+            "syncs": 4
+          },
+          "mixed_conflict": {
+            "calls": 128,
+            "emissions": 67,
+            "execute_bytes": 65532,
+            "hits": 61,
+            "misses": 67,
+            "prefix_candidates": 256,
+            "prefix_changed": 65,
+            "syncs": 67
+          },
+          "same_pc_versions": {
+            "calls": 128,
+            "emissions": 2,
+            "execute_bytes": 3260,
+            "hits": 126,
+            "misses": 2,
+            "prefix_candidates": 193,
+            "prefix_changed": 64,
+            "syncs": 2
+          },
+          "stock_conflict": {
+            "calls": 160,
+            "emissions": 5,
+            "execute_bytes": 7030,
+            "hits": 155,
+            "misses": 5,
+            "prefix_candidates": 165,
+            "prefix_changed": 0,
+            "syncs": 5
+          }
+        }
+      },
+      "layout": {
+        "arena_free": 332792,
+        "arena_used": 8055816,
+        "entries_bytes": 1683456,
+        "replacement_bytes": 15368,
+        "slot_bytes": 4096,
+        "slots": 1536
+      }
+    }
+  },
+  "disabled_runner_objects_equal": [
+    "dense-2way",
+    "dense-4way"
+  ],
+  "elapsed_time_measured": false,
+  "emulator": "qemu-aarch64 cortex-a57",
+  "hardware_speedup_proved": false,
+  "rounds": 32,
+  "synthetic": true
+}

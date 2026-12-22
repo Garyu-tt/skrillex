@@ -475,41 +475,45 @@ $(BUILD_DIR)/aarch64/ld16-fixed-replay: tools/linux/replay.c tools/linux/replay_
 
 # Separate hosted memory owner. Existing installer and plain targets do not
 # link the adapter or accept its command-line selector.
-INSTALLED1280 = tools/linux/replay_installed1280.c tools/linux/replay_installed1280.h
-INSTALLED1280_REPLAY = $(INSTALLED1280) tools/linux/replay.c tools/linux/replay_budget.h \
+INSTALLED_RAM = 1280 1216
+INSTALLED_LAYOUT = tools/linux/replay_installed1280.c tools/linux/replay_installed.h
+# Exoboot v2 consumes INSTALLED1280 from an external makefile.
+INSTALLED1280 = $(INSTALLED_LAYOUT) tools/linux/replay_installed1280.h
+INSTALLED1216 = $(INSTALLED_LAYOUT) tools/linux/replay_installed1216.h
+INSTALLED_REPLAY = $(INSTALLED_LAYOUT) tools/linux/replay.c tools/linux/replay_budget.h \
 	tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(X64_TEST) $(HEADERS)
-INSTALLED1280_TEST = tests/replay_installed1280.c $(INSTALLED1280) $(LINUX_DIRECT16_SOURCES) \
+INSTALLED_TEST = tests/replay_installed1280.c $(INSTALLED_LAYOUT) $(LINUX_DIRECT16_SOURCES) \
 	$(REPLAY_RNG_SEED) $(LINUX_KERNEL_ELF) $(X64_MMU) $(VIRTIO_SPLIT) \
 	tools/linux/replay_profile16.c tools/linux/replay_profile16.h $(HEADERS)
 
-$(BUILD_DIR)/installed1280-layout: $(INSTALLED1280_TEST) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -Itools/linux -DSKR_REPLAY_INSTALLED1280=1 -UNDEBUG \
+$(foreach m,$(INSTALLED_RAM),$(BUILD_DIR)/installed$(m)-layout): $(BUILD_DIR)/installed%-layout: $(INSTALLED_TEST) tools/linux/replay_installed%.h | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -Itools/linux -DSKR_REPLAY_INSTALLED$*=1 -UNDEBUG \
 		$(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/installed1280-reference: $(INSTALLED1280_REPLAY) | $(BUILD_DIR)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_INSTALLED1280=1 \
+$(foreach m,$(INSTALLED_RAM),$(BUILD_DIR)/installed$(m)-reference): $(BUILD_DIR)/installed%-reference: $(INSTALLED_REPLAY) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) -DSKR_REPLAY_INSTALLED$*=1 \
 		$(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/installed1280-reference-zstd: $(INSTALLED1280_REPLAY) $(REPLAY_KERNEL_ZSTD) | $(BUILD_DIR)
+$(foreach m,$(INSTALLED_RAM),$(BUILD_DIR)/installed$(m)-reference-zstd): $(BUILD_DIR)/installed%-reference-zstd: $(INSTALLED_REPLAY) $(REPLAY_KERNEL_ZSTD) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(ZSTD_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_DIAGNOSTIC_FLAGS) \
-		-DSKR_REPLAY_INSTALLED1280=1 -DSKR_REPLAY_KERNEL_ZSTD \
+		-DSKR_REPLAY_INSTALLED$*=1 -DSKR_REPLAY_KERNEL_ZSTD \
 		$(filter %.c,$^) $(LDFLAGS) $(ZSTD_LIBS) -o "$@"
 
-$(BUILD_DIR)/aarch64/installed1280-fixed: $(INSTALLED1280_REPLAY) $(LD16_FIXED) | $(BUILD_DIR)/aarch64
-	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_REPLAY_INSTALLED1280=1 \
+$(foreach m,$(INSTALLED_RAM),$(BUILD_DIR)/aarch64/installed$(m)-fixed): $(BUILD_DIR)/aarch64/installed%-fixed: $(INSTALLED_REPLAY) $(LD16_FIXED) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_REPLAY_INSTALLED$*=1 \
 		-static $(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
 
-.PHONY: check-installed1280 check-installed1280-zstd check-installed1280-aarch64
-check-installed1280: $(BUILD_DIR)/installed1280-layout $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/installed1280-reference
-	"$(BUILD_DIR)/installed1280-layout"
-	$(PYTHON) -B tests/replay_installed1280.py reference "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/installed1280-reference"
+.PHONY: $(foreach m,$(INSTALLED_RAM),check-installed$(m) check-installed$(m)-zstd check-installed$(m)-aarch64)
+$(foreach m,$(INSTALLED_RAM),check-installed$(m)): check-installed%: $(BUILD_DIR)/installed%-layout $(BUILD_DIR)/ld16-reference $(BUILD_DIR)/installed%-reference
+	"$(BUILD_DIR)/installed$*-layout"
+	$(PYTHON) -B tests/replay_installed1280.py reference "$(BUILD_DIR)/ld16-reference" "$(BUILD_DIR)/installed$*-reference" $(if $(filter 1216,$*),1216)
 
-check-installed1280-zstd: $(BUILD_DIR)/ld16-reference-kernel-zstd $(BUILD_DIR)/installed1280-reference-zstd
-	$(PYTHON) -B tests/replay_installed1280.py zstd "$(BUILD_DIR)/ld16-reference-kernel-zstd" "$(BUILD_DIR)/installed1280-reference-zstd"
+$(foreach m,$(INSTALLED_RAM),check-installed$(m)-zstd): check-installed%-zstd: $(BUILD_DIR)/ld16-reference-kernel-zstd $(BUILD_DIR)/installed%-reference-zstd
+	$(PYTHON) -B tests/replay_installed1280.py zstd "$(BUILD_DIR)/ld16-reference-kernel-zstd" "$(BUILD_DIR)/installed$*-reference-zstd" $(if $(filter 1216,$*),1216)
 
-check-installed1280-aarch64: $(BUILD_DIR)/aarch64/ld16-fixed-replay $(BUILD_DIR)/aarch64/installed1280-fixed
+$(foreach m,$(INSTALLED_RAM),check-installed$(m)-aarch64): check-installed%-aarch64: $(BUILD_DIR)/aarch64/ld16-fixed-replay $(BUILD_DIR)/aarch64/installed%-fixed
 	$(PYTHON) -B tests/replay_installed1280.py native "$(BUILD_DIR)/aarch64/ld16-fixed-replay" \
-		"$(BUILD_DIR)/aarch64/installed1280-fixed" "$(QEMU_AARCH64)"
+		"$(BUILD_DIR)/aarch64/installed$*-fixed" "$(QEMU_AARCH64)" $(if $(filter 1216,$*),1216)
 
 $(BUILD_DIR)/aarch64/ld16-fixed-replay-net-user: tools/linux/replay.c tools/linux/replay_budget.h tools/linux/replay_clock.h tools/linux/replay_fault_report.h $(REPLAY_PLATFORM) $(REPLAY_NET) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(SLIRP_CFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_REPLAY_NET_USER \

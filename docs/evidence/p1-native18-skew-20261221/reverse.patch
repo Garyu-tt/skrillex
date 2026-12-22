@@ -1,0 +1,193 @@
+--- a/source/x64_native_fixed_cache.h
++++ b/source/x64_native_fixed_cache.h
+@@ -5,6 +5,13 @@
+ #include "skrillex/x64_lift.h"
+ #include "skrillex/x64_run.h"
+ #include <string.h>
++
++#if defined(SKR_X64_FIXED_CACHE_SKEW_REVERSE) && \
++    (SKR_X64_FIXED_CACHE_SKEW_REVERSE != 1 || SKR_X64_FIXED_CACHE_DENSE != 1 || \
++     SKR_X64_FIXED_CACHE_2WAY != 1 || defined(SKR_X64_FIXED_CACHE_4WAY) || \
++     SKR_NATIVE_CODE_BARE_METAL_TEST != 1 || SKR_X64_NATIVE_FIXED_CACHE != 1)
++#error reverse skew requires the hosted dense two-way fixed cache
++#endif
+
+ /* Internal, arena-leased metadata. A hit always compares a fresh executable
+  * view; neither guest physical addresses nor hashes establish identity.
+@@ -164,11 +171,70 @@
+ #endif
+ enum { SKR_X64_FIXED_CACHE_SETS = SKR_X64_FIXED_CACHE_SLOTS / SKR_X64_FIXED_CACHE_WAYS };
+ _Static_assert(SKR_X64_FIXED_CACHE_SLOTS % SKR_X64_FIXED_CACHE_WAYS == 0, "set geometry");
++#ifdef SKR_X64_FIXED_CACHE_SKEW_REVERSE
++/* Two disjoint banks. Replacement metadata lives under the existing arena
++ * lease. No timestamp, slot or hash can authorize an executable hit. */
++_Static_assert(SKR_X64_FIXED_CACHE_SETS == 768 && SKR_X64_FIXED_CACHE_WAYS == 2,
++               "reverse bank geometry");
++typedef struct SkrX64FixedCacheVictim {
++    uint64_t clock, last[SKR_X64_FIXED_CACHE_SLOTS];
++    uint16_t order[SKR_X64_FIXED_CACHE_SLOTS]; /* scratch on clock exhaustion */
++} SkrX64FixedCacheVictim;
++enum { SKR_X64_FIXED_CACHE_VICTIM_BYTES = sizeof(SkrX64FixedCacheVictim) };
++
++static inline size_t skr_x64_fixed_cache_skew(uint64_t pc, unsigned bank)
++{
++    if (bank)
++        return SKR_X64_FIXED_CACHE_SETS +
++               skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS;
++    pc = (pc ^ (pc >> 33)) * UINT64_C(0xff51afd7ed558ccd);
++    pc = (pc ^ (pc >> 33)) * UINT64_C(0xc4ceb9fe1a85ec53);
++    return (pc ^ (pc >> 33)) % SKR_X64_FIXED_CACHE_SETS;
++}
++
++/* Rank before renumbering. This cold path cannot evict a valid entry,
++ * disturb relative age or publish an old time for an empty slot. */
++static inline void skr_x64_fixed_cache_rebase(const SkrX64FixedCacheEntry *slots,
++                                               SkrX64FixedCacheVictim *v)
++{
++    size_t count = 0;
++    for (size_t i = 0; i < SKR_X64_FIXED_CACHE_SLOTS; ++i) {
++        if (!slots[i].code_size || !v->last[i]) {
++            v->last[i] = 0;
++            continue;
++        }
++        size_t at = count++;
++        while (at && v->last[v->order[at-1]] > v->last[i]) {
++            v->order[at] = v->order[at-1];
++            --at;
++        }
++        v->order[at] = (uint16_t)i;
++    }
++    for (size_t i = 0; i < count; ++i)
++        v->last[v->order[i]] = i + 1;
++    v->clock = count;
++}
++#else
++typedef uint8_t SkrX64FixedCacheVictim;
++enum { SKR_X64_FIXED_CACHE_VICTIM_BYTES = SKR_X64_FIXED_CACHE_SETS };
++#endif
+ static inline SkrX64FixedCacheEntry *skr_x64_fixed_cache_select(
+-    SkrX64FixedCacheEntry *slots, const uint8_t *victim,
++    SkrX64FixedCacheEntry *slots, const SkrX64FixedCacheVictim *victim,
+     uint64_t pc, const uint8_t *bytes, size_t available, size_t limit,
+     int system, int *hit)
+ {
++#ifdef SKR_X64_FIXED_CACHE_SKEW_REVERSE
++    size_t i = skr_x64_fixed_cache_skew(pc, 0), j = skr_x64_fixed_cache_skew(pc, 1);
++    *hit = 1;
++    if (skr_x64_fixed_cache_match(slots + i, pc, bytes, available, limit, system))
++        return slots + i;
++    if (skr_x64_fixed_cache_match(slots + j, pc, bytes, available, limit, system))
++        return slots + j;
++    *hit = 0;
++    if (!slots[i].code_size) return slots + i;
++    if (!slots[j].code_size) return slots + j;
++    return slots + (victim->last[i] <= victim->last[j] ? i : j);
++#else
+     size_t set = skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS;
+     SkrX64FixedCacheEntry *base = slots + SKR_X64_FIXED_CACHE_WAYS * set;
+     for (unsigned way = 0; way < SKR_X64_FIXED_CACHE_WAYS; ++way) {
+@@ -185,12 +251,18 @@
+     if (!base[3].code_size) return base + 3;
+ #endif
+     return base + (victim[set] & (SKR_X64_FIXED_CACHE_WAYS - 1u));
++#endif
+ }
+ static inline void skr_x64_fixed_cache_touch(
+-    SkrX64FixedCacheEntry *slots, uint8_t *victim, SkrX64FixedCacheEntry *entry)
++    SkrX64FixedCacheEntry *slots, SkrX64FixedCacheVictim *victim,
++    SkrX64FixedCacheEntry *entry)
+ {
+     size_t index = (size_t)(entry - slots);
+-#ifdef SKR_X64_FIXED_CACHE_4WAY
++#ifdef SKR_X64_FIXED_CACHE_SKEW_REVERSE
++    if (victim->clock == UINT64_MAX)
++        skr_x64_fixed_cache_rebase(slots, victim);
++    victim->last[index] = ++victim->clock;
++#elif defined(SKR_X64_FIXED_CACHE_4WAY)
+     /* One byte per set. Two-bit way IDs run from LRU (low) to MRU
+      * (high). Zero denotes a freshly reset set, initially 0,1,2,3.
+      * Keep older IDs, shift newer IDs down and append the touched way.
+--- a/source/x64_native_fixed_cache_dense.h
++++ b/source/x64_native_fixed_cache_dense.h
+@@ -27,7 +27,7 @@
+     SKR_X64_DENSE_VICTIM_OFFSET =
+         SKR_X64_DENSE_METADATA_OFFSET + SKR_X64_DENSE_METADATA_BYTES,
+     SKR_X64_DENSE_TOTAL_BYTES =
+-        SKR_X64_DENSE_VICTIM_OFFSET + SKR_X64_FIXED_CACHE_SETS
++        SKR_X64_DENSE_VICTIM_OFFSET + SKR_X64_FIXED_CACHE_VICTIM_BYTES
+ };
+ _Static_assert(SKR_NATIVE_CODE_BARE_METAL_BYTES == 8u * 1024u * 1024u,
+                "dense layout is qualified only for the existing 8 MiB arena");
+@@ -42,6 +42,9 @@
+                SKR_X64_NATIVE_EMITTER_ARENA_ALIGNMENT %
+                    _Alignof(SkrX64FixedCacheEntry) == 0,
+                "mapped metadata alignment");
++_Static_assert(SKR_X64_DENSE_VICTIM_OFFSET % _Alignof(SkrX64FixedCacheVictim) == 0 &&
++               SKR_X64_NATIVE_EMITTER_ARENA_ALIGNMENT % _Alignof(SkrX64FixedCacheVictim) == 0,
++               "replacement metadata alignment");
+ _Static_assert(SKR_X64_DENSE_TOTAL_BYTES <= SKR_NATIVE_CODE_BARE_METAL_BYTES,
+                "code, overflow, metadata and replacement bytes must fit");
+
+@@ -52,14 +55,14 @@
+     return (SkrX64FixedCacheEntry *)(void *)(
+         arena + SKR_X64_DENSE_METADATA_OFFSET);
+ }
+-static inline uint8_t *skr_x64_dense_victims(uint8_t *arena)
++static inline SkrX64FixedCacheVictim *skr_x64_dense_victims(uint8_t *arena)
+ {
+-    return arena + SKR_X64_DENSE_VICTIM_OFFSET;
++    return (SkrX64FixedCacheVictim *)(void *)(arena + SKR_X64_DENSE_VICTIM_OFFSET);
+ }
+ static inline void skr_x64_dense_reset(uint8_t *arena)
+ {
+     memset(skr_x64_dense_entries(arena), 0, SKR_X64_DENSE_METADATA_BYTES);
+-    memset(skr_x64_dense_victims(arena), 0, SKR_X64_FIXED_CACHE_SETS);
++    memset(skr_x64_dense_victims(arena), 0, SKR_X64_FIXED_CACHE_VICTIM_BYTES);
+ }
+
+ /* OUTPUT_TOO_SMALL is a preflight result: no output bytes have been written.
+--- a/source/x64_run.c
++++ b/source/x64_run.c
+@@ -92,6 +92,9 @@
+ #endif
+ #endif
+
++#if defined(SKR_X64_FIXED_CACHE_SKEW_REVERSE) && !defined(SKR_X64_NATIVE_FIXED_CACHE)
++#error reverse skew requires the native fixed cache
++#endif
+ #if defined(SKR_X64_FIXED_CACHE_4WAY) && !defined(SKR_X64_FIXED_CACHE_DENSE)
+ #error four-way comparison requires the hosted dense cache
+ #endif
+@@ -3639,7 +3642,7 @@
+ #ifdef SKR_X64_NATIVE_FIXED_CACHE
+ #ifdef SKR_X64_FIXED_CACHE_DENSE
+     SkrX64FixedCacheEntry *borrowed = NULL;
+-    uint8_t *borrowed_victim = NULL;
++    SkrX64FixedCacheVictim *borrowed_victim = NULL;
+ #else
+     SkrX64FixedCacheEntry *borrowed = borrowed_slots;
+ #endif
+@@ -3832,6 +3835,9 @@
+ #ifdef SKR_X64_NATIVE_FIXED_CACHE
+         SkrX64FixedCacheEntry *prefix_entry = NULL;
+         if (space->paging && mode == SKR_X64_RUN_NATIVE) {
++#ifdef SKR_X64_FIXED_CACHE_SKEW_REVERSE
++            const unsigned ways = SKR_X64_FIXED_CACHE_WAYS;
++#else
+             size_t first = skr_x64_fixed_cache_index(pc);
+ #if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
+             const unsigned ways = SKR_X64_FIXED_CACHE_WAYS;
+@@ -3839,8 +3845,13 @@
+ #else
+             const unsigned ways = 1;
+ #endif
++#endif
+             for (unsigned way = 0; way < ways; ++way) {
++#ifdef SKR_X64_FIXED_CACHE_SKEW_REVERSE
++                SkrX64FixedCacheEntry *candidate = borrowed + skr_x64_fixed_cache_skew(pc, way);
++#else
+                 SkrX64FixedCacheEntry *candidate = borrowed + first + way;
++#endif
+                 size_t prefix_size = skr_x64_fixed_cache_prefix_size(candidate,
+                     pc, available, limit, space->system != NULL);
+ #ifdef SKR_DIAGNOSTIC_FIXED_CACHE

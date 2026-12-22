@@ -1,0 +1,116 @@
+--- a/source/x64_run.c
++++ b/source/x64_run.c
+@@ -92,6 +92,12 @@
+ #endif
+ #endif
+
++#if defined(SKR_X64_FIXED_CACHE_OVERFLOW_LOOP) && \
++    (SKR_X64_FIXED_CACHE_OVERFLOW_LOOP != 1 || !defined(SKR_X64_FIXED_CACHE_DENSE) || \
++     !defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_DIAGNOSTIC_FIXED_CACHE))
++/* v2 readers require overflow_executions <= overflow_retries. */
++#error overflow loop experiment requires dense cache without v2 diagnostics
++#endif
+ #if defined(SKR_X64_FIXED_CACHE_4WAY) && !defined(SKR_X64_FIXED_CACHE_DENSE)
+ #error four-way comparison requires the hosted dense cache
+ #endif
+@@ -3640,6 +3646,12 @@
+ #ifdef SKR_X64_FIXED_CACHE_DENSE
+     SkrX64FixedCacheEntry *borrowed = NULL;
+     uint8_t *borrowed_victim = NULL;
++#ifdef SKR_X64_FIXED_CACHE_OVERFLOW_LOOP
++    /* One immediate self edge, private to this call under the arena lease.
++     * Never publish the reserve in the slot table. Discard the tag on return. */
++    SkrX64FixedCacheEntry loop;
++    loop.code_size = 0;
++#endif
+ #else
+     SkrX64FixedCacheEntry *borrowed = borrowed_slots;
+ #endif
+@@ -3944,6 +3956,18 @@
+                                           space->system != NULL);
+ #endif
+         }
++#ifdef SKR_X64_FIXED_CACHE_OVERFLOW_LOOP
++        /* No prefix shortcut. Compare the entire fresh, executable view.
++         * Clear the tag before any other lookup can write the reserve. */
++        if (loop.code_size && !borrowed_hit && !system_opcode &&
++            mode == SKR_X64_RUN_NATIVE && space->system && space->paging &&
++            skr_x64_fixed_cache_match(&loop, pc, guest_bytes, available, limit, 1)) {
++            be = &loop;
++            borrowed_hit = 1;
++        } else if (loop.code_size) {
++            loop.code_size = 0;
++        }
++#endif
+         if (borrowed_hit) lift = be->lift;
+ #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+         if (mode == SKR_X64_RUN_NATIVE && !system_opcode) {
+@@ -4141,8 +4165,11 @@
+             SkrAarch64EmitResult emission;
+ #ifdef SKR_X64_NATIVE_FIXED_CACHE
+ #ifdef SKR_X64_FIXED_CACHE_DENSE
+-            uint8_t *slot = scratch +
+-                (size_t)(be - borrowed) * SKR_X64_FIXED_CACHE_SLOT_BYTES;
++            uint8_t *slot =
++#ifdef SKR_X64_FIXED_CACHE_OVERFLOW_LOOP
++                be == &loop ? scratch + SKR_X64_DENSE_OVERFLOW_OFFSET :
++#endif
++                scratch + (size_t)(be - borrowed) * SKR_X64_FIXED_CACHE_SLOT_BYTES;
+ #else
+             uint8_t *slot = scratch + (size_t)(be - borrowed) * X64_CODE_CAPACITY;
+ #endif
+@@ -4174,6 +4201,30 @@
+                 if (emission.code_size > SKR_X64_FIXED_CACHE_SLOT_BYTES && execution.executed)
+                     FIXED_DIAG_INC(overflow_executions);
+ #endif
++#ifdef SKR_X64_FIXED_CACHE_OVERFLOW_LOOP
++                if (space->system && space->paging &&
++                    slot == scratch + SKR_X64_DENSE_OVERFLOW_OFFSET &&
++                    emission.code_size > SKR_X64_FIXED_CACHE_SLOT_BYTES &&
++                    emission.code_size <= SKR_X64_DENSE_OVERFLOW_BYTES &&
++                    !(emission.code_size & 3u) &&
++                    (lift.end == SKR_X64_LIFT_DIRECT_BRANCH ||
++                     lift.end == SKR_X64_LIFT_CONDITIONAL_BRANCH) &&
++                    !lift.memory_access.width && lift.branch_pc == pc &&
++                    next.next_pc == pc && next.exited && !next.exception &&
++                    result->native_status == SKR_NATIVE_CODE_OK &&
++                    execution.executed && execution.machine_status == USIR_STATUS_OK &&
++                    cache_cleanup == SKR_NATIVE_CODE_OK && pe == skr_native_code_fixed_pe() &&
++                    available && available <= sizeof loop.bytes) {
++                    loop.pc = pc;
++                    loop.available = available;
++                    loop.limit = limit;
++                    loop.system = 1;
++                    loop.lift = lift;
++                    loop.published_pe = pe;
++                    memcpy(loop.bytes, guest_bytes, available);
++                    loop.code_size = emission.code_size;
++                }
++#endif
+                 if (result->native_status == SKR_NATIVE_CODE_OK &&
+ #ifdef SKR_X64_FIXED_CACHE_DENSE
+                     emission.code_size <= SKR_X64_FIXED_CACHE_SLOT_BYTES &&
+@@ -4190,11 +4241,21 @@
+             } else {
+                 result->native_status = skr_native_code_execute_fixed_hit(
+                     slot, be->code_size, be->published_pe, &next, &execution);
++#ifdef SKR_X64_FIXED_CACHE_OVERFLOW_LOOP
++                if (be == &loop &&
++                    (result->native_status != SKR_NATIVE_CODE_OK || !execution.executed ||
++                     execution.machine_status != USIR_STATUS_OK || next.next_pc != pc ||
++                     !next.exited || next.exception))
++                    loop.code_size = 0;
++#endif
+                 if (result->native_status == SKR_NATIVE_CODE_OK)
+                     ++result->cache_hits;
+ #if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
+-                if (result->native_status == SKR_NATIVE_CODE_OK && execution.executed)
+-                    skr_x64_fixed_cache_touch(borrowed, borrowed_victim, be);
++                if (result->native_status == SKR_NATIVE_CODE_OK && execution.executed
++#ifdef SKR_X64_FIXED_CACHE_OVERFLOW_LOOP
++                    && be != &loop
++#endif
++                ) skr_x64_fixed_cache_touch(borrowed, borrowed_victim, be);
+ #endif
+             }
+ #else
