@@ -241,6 +241,77 @@ static void check_negotiation_and_transfer(void) {
     assert(!skr_virtio_mmio_irq_pending(&fixture.device));
 }
 
+/* Repeating QueueReady=1 must neither reset a live ring nor consume work. */
+static void check_repeated_queue_ready_preserves_progress(void) {
+    for (unsigned suppress = 0; suppress <= 1; ++suppress) {
+        Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+        request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+        ram_write(&f, AVAILABLE + 2, 2, 1);
+        reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15);
+        reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, USED + 2, 2) == 1 && f.ram[FIRST_STATUS] == 0);
+        assert(reg_read(&f, 0x060) == 1);
+        request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+        ram_write(&f, AVAILABLE, 2, suppress);
+        ram_write(&f, AVAILABLE + 6, 2, 3);
+        ram_write(&f, AVAILABLE + 2, 2, 2);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        for (unsigned repeat = 0; repeat < 3; ++repeat) {
+            reg_write(&f, 0x044, 1);
+            assert(reg_read(&f, 0x044) == 1 && reg_read(&f, 0x070) == 15);
+            assert(reg_read(&f, 0x060) == 1 && !memcmp(before, f.ram, sizeof before));
+        }
+        reg_write(&f, 0x064, 1);
+        reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, USED + 2, 2) == 2);
+        assert(ram_read(&f, USED + 12, 4) == 3 && ram_read(&f, USED + 16, 4) == 513);
+        assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+        assert(f.ram[SECOND_STATUS] == 0);
+        assert(reg_read(&f, 0x060) == (suppress ? 0u : 1u));
+        memcpy(before, f.ram, sizeof before);
+        reg_write(&f, 0x044, 1); reg_write(&f, 0x050, 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+}
+
+/* A device without shared-memory regions must not disturb live I/O on SHMSel. */
+static void check_shm_selector_preserves_live_queue(void) {
+    static const uint32_t selectors[] = {0, 1, 0x80000000u, UINT32_MAX};
+    Fixture f;
+    init(&f);
+    negotiate(&f);
+    setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1);
+    reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(f.ram[FIRST_STATUS] == 0 && reg_read(&f, 0x060) == 1);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 6, 2, 3);
+    ram_write(&f, AVAILABLE + 2, 2, 2);
+    uint8_t before[sizeof f.ram];
+    memcpy(before, f.ram, sizeof before);
+    for (size_t i = 0; i < sizeof selectors / sizeof selectors[0]; ++i) {
+        reg_write(&f, 0x0ac, selectors[i]);
+        assert(reg_read(&f, 0x0b0) == UINT32_MAX);
+        assert(reg_read(&f, 0x0b4) == UINT32_MAX);
+        assert(reg_read(&f, 0x044) == 1 && reg_read(&f, 0x070) == 15);
+        assert(reg_read(&f, 0x060) == 1 && skr_virtio_mmio_irq_pending(&f.device));
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+    reg_write(&f, 0x064, 1);
+    reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 2);
+    assert(ram_read(&f, USED + 12, 4) == 3 && ram_read(&f, USED + 16, 4) == 513);
+    assert(f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(reg_read(&f, 0x060) == 1);
+    memcpy(before, f.ram, sizeof before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+}
+
 static void check_malformed_chain_and_reset(void) {
     Fixture fixture;
     init(&fixture);
@@ -287,6 +358,8 @@ static void check_malformed_chain_and_reset(void) {
 int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
+    check_repeated_queue_ready_preserves_progress();
+    check_shm_selector_preserves_live_queue();
     check_malformed_chain_and_reset();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
