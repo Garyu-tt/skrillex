@@ -330,6 +330,25 @@ static void check_index_rollover(void) {
     for (uint32_t batch = 0; batch < UINT32_C(65536) / SIZE + 1; ++batch) {
         for (unsigned head = 0; head < SIZE; ++head)
             offer(&fixture, (uint16_t)head);
+        if (calls == UINT32_C(65536) - SIZE) {
+            /* A fully published batch crosses the 16-bit index boundary.
+             * Reject both an overrun and invalid flags without losing it. */
+            uint8_t before[sizeof fixture.used];
+            memcpy(before, fixture.used, sizeof before);
+            assert(get(fixture.available + 2, 2) == 0);
+            for (unsigned bad = 0; bad < 2; ++bad) {
+                put(fixture.available + 2, 2, bad ? 0 : 1);
+                put(fixture.available, 2, bad ? 2 : 0);
+                int irq = -1;
+                assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &irq) ==
+                       SKR_VIRTIO_SPLIT_MALFORMED);
+                assert(calls == UINT32_C(65536) - SIZE && !irq && !fixture.mmio_calls);
+                assert(fixture.queue.completed == UINT16_MAX - SIZE + 1);
+                assert(!memcmp(before, fixture.used, sizeof before));
+            }
+            put(fixture.available + 2, 2, 0);
+            put(fixture.available, 2, 0);
+        }
         for (unsigned head = 0; head < SIZE; ++head) {
             assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, NULL) ==
                    SKR_VIRTIO_SPLIT_OK);
