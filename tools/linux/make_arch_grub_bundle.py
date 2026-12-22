@@ -85,7 +85,8 @@ def require_x64_efi_application(boot):
         stream.seek(offset)
         coff = stream.read(24)
         if (len(coff) != 24 or coff[:4] != b"PE\0\0"
-                or int.from_bytes(coff[4:6], "little") != 0x8664):
+                or int.from_bytes(coff[4:6], "little") != 0x8664
+                or not int.from_bytes(coff[22:24], "little") & 0x0002):
             raise ValueError(message)
         sections = int.from_bytes(coff[6:8], "little")
         optional_size = int.from_bytes(coff[20:22], "little")

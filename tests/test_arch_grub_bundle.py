@@ -22,6 +22,7 @@ def efi_fixture(machine=0x8664, magic=0x20b, subsystem=10):
     image[0x84:0x86] = machine.to_bytes(2, "little")
     image[0x86:0x88] = (1).to_bytes(2, "little")
     image[0x94:0x96] = (0xf0).to_bytes(2, "little")
+    image[0x96:0x98] = (0x202).to_bytes(2, "little")
     image[0x98:0x9a] = magic.to_bytes(2, "little")
     image[0xdc:0xde] = subsystem.to_bytes(2, "little")
     image[0xd0:0xd4] = (0x2000).to_bytes(4, "little")
@@ -37,6 +38,22 @@ def efi_fixture(machine=0x8664, magic=0x20b, subsystem=10):
 
 
 class KernelInputTests(unittest.TestCase):
+    def test_efi_coff_header_requires_executable_image_flag(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "boot.efi"
+            for flags in (0, 0x200, 0x2000, 0xffff & ~2):
+                with self.subTest(flags=flags):
+                    image = efi_fixture()
+                    image[0x96:0x98] = flags.to_bytes(2, "little")
+                    path.write_bytes(image)
+                    with self.assertRaisesRegex(ValueError, "GRUB output"):
+                        BUILDER.require_x64_efi_application(path)
+            for flags in (2, 0x20e):
+                image = efi_fixture()
+                image[0x96:0x98] = flags.to_bytes(2, "little")
+                path.write_bytes(image)
+                BUILDER.require_x64_efi_application(path)
+
     def test_efi_entrypoint_requires_executable_file_backed_section(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "boot.efi"

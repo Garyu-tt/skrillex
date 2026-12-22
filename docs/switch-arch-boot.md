@@ -40,6 +40,9 @@ python3 tools/linux/make_arch_grub_bundle.py \
 (cd build/arch-guest-esp && sha256sum -c SHA256SUMS)
 ```
 
+The generated PE32+ EFI image must have the COFF executable-image flag set;
+this structural check is not a signature or firmware execution test.
+
 The builder publishes into a new directory atomically without replacing an existing
 destination (including an empty directory created during the build). On Linux,
 the filesystem and libc must support `renameat2(RENAME_NOREPLACE)`; unsupported
