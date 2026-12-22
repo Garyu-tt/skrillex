@@ -32,6 +32,12 @@
 #include <stdlib.h>
 #endif
 #include <string.h>
+#ifdef SKR_X64_DISK_CACHE
+#if defined(SKR_X64_REFERENCE_ONLY)
+#error SKR_X64_DISK_CACHE holds native code and needs a native build
+#endif
+#include "x64_disk_cache_internal.h"
+#endif
 
 #ifndef SKR_X64_CACHE_ENTRIES
 #define SKR_X64_CACHE_ENTRIES 64
@@ -188,6 +194,9 @@ int skr_x64_fixed_session_end(SkrX64FixedCacheSession *session)
         skr_x64_fixed_cache_release(&session->call);
         return 0;
     }
+#ifdef SKR_X64_DISK_CACHE
+    skr_x64_disk_cache_flush();
+#endif
 #ifdef SKR_X64_FIXED_CACHE_DENSE
     skr_x64_dense_reset((uint8_t *)borrowed_storage_base);
     borrowed_storage_base = 0;
@@ -4333,6 +4342,12 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
 #endif
         SKR_PROF_STOP(SKR_PROF_FETCH, prof_fetch);
+#ifdef SKR_X64_DISK_CACHE
+        const SkrX64DiskKey disk_key = {pc, guest_bytes, available, limit, space->system != NULL};
+        const uint8_t *disk_code = NULL;
+        size_t disk_size = 0;
+        int disk_hit = 0;
+#endif
         if (system_opcode) {
             lift = (SkrX64LiftResult){
                 .bytes_consumed = system_instruction.length,
@@ -4341,6 +4356,12 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         } else if (!found
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
                    && !borrowed_hit
+#endif
+#ifdef SKR_X64_DISK_CACHE
+                   /* RAM missed: the file is next, translation last. */
+                   && !(mode == SKR_X64_RUN_NATIVE &&
+                        (disk_hit = skr_x64_disk_cache_lookup(&disk_key, &lift,
+                                                              &disk_code, &disk_size)))
 #endif
         ) {
 #if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
@@ -4373,6 +4394,12 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
             key.source_size = lift.bytes_consumed;
         }
+#ifdef SKR_X64_DISK_CACHE
+        if (disk_hit) {
+            result->ir_status = USIR_STATUS_OK;
+            key.source_size = lift.bytes_consumed;
+        }
+#endif
         if (!lift.instruction_count || !lift.bytes_consumed ||
             lift.bytes_consumed > available || lift.instruction_count > limit) {
             status = SKR_X64_RUN_TRANSLATION_FAILED;
@@ -4555,8 +4582,27 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
             if (!borrowed_hit) {
                 be->code_size = 0;
-                FIXED_DIAG_INC(emit_attempts);
                 SKR_PROF_START(prof_emit);
+#ifdef SKR_X64_DISK_CACHE
+                if (disk_hit) {
+#if defined(SKR_X64_FIXED_CACHE_PACKED)
+                    if (!skr_x64_packed_place(scratch, disk_code, disk_size, &slot, &position)) {
+#elif defined(SKR_X64_FIXED_CACHE_DENSE)
+                    if (!skr_x64_dense_place(scratch, (size_t)(be - borrowed), disk_code,
+                                             disk_size, &slot)) {
+#else
+                    if (disk_size > X64_CODE_CAPACITY) {
+#endif
+                        status = SKR_X64_RUN_TRANSLATION_FAILED;
+                        goto finish;
+                    }
+#if !defined(SKR_X64_FIXED_CACHE_DENSE)
+                    memcpy(slot, disk_code, disk_size);
+#endif
+                    emission = (SkrAarch64EmitResult){.code_size = disk_size};
+                } else {
+#endif
+                FIXED_DIAG_INC(emit_attempts);
 #if defined(SKR_X64_FIXED_CACHE_PACKED)
                 FIXED_DIAG_INC(emitter_calls);
                 if (skr_x64_packed_emit(&program, scratch, &slot, &position, &emission) !=
@@ -4579,6 +4625,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     goto finish;
                 }
                 FIXED_DIAG_INC(emit_success);
+#ifdef SKR_X64_DISK_CACHE
+                skr_x64_disk_cache_store(&disk_key, &lift, slot, emission.code_size);
+                }
+#endif
                 SKR_PROF(skr_prof_emitted(emission.code_size));
                 SKR_PROF_STOP(SKR_PROF_EMIT, prof_emit);
                 SKR_PROF(++skr_prof.end_kind[lift.end & 15];
@@ -4645,12 +4695,25 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
             }
 #else
+#ifdef SKR_X64_DISK_CACHE
+            if (disk_hit) {
+                if (disk_size > X64_CODE_CAPACITY) {
+                    status = SKR_X64_RUN_TRANSLATION_FAILED;
+                    goto finish;
+                }
+                memcpy(scratch, disk_code, disk_size);
+                emission = (SkrAarch64EmitResult){.code_size = disk_size};
+            } else
+#endif
             if (skr_aarch64_emit_machine(&program, scratch,
                                          X64_CODE_CAPACITY, &emission) !=
                     SKR_AARCH64_EMIT_OK) {
                 status = SKR_X64_RUN_TRANSLATION_FAILED;
                 goto finish;
             }
+#ifdef SKR_X64_DISK_CACHE
+            else skr_x64_disk_cache_store(&disk_key, &lift, scratch, emission.code_size);
+#endif
             result->native_status = skr_native_code_execute_machine(
                 scratch, emission.code_size, &next, &execution);
 #endif
@@ -4659,31 +4722,46 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 result->native_status = skr_native_code_execute_prepared_machine(
                     view.resource, &next, &execution);
             } else {
-                result->ir_status = skr_usir_fold_constants(&program, NULL);
-                if (result->ir_status == USIR_STATUS_OK)
-                    result->ir_status = skr_usir_eliminate_dead_values(&program, NULL);
-                SkrAarch64EmitResult emission;
-                if (result->ir_status != USIR_STATUS_OK ||
-                    skr_aarch64_emit_machine(&program, scratch,
-                                             X64_CODE_CAPACITY, &emission) !=
-                        SKR_AARCH64_EMIT_OK) {
-                    status = SKR_X64_RUN_TRANSLATION_FAILED;
-                    goto finish;
+                const uint8_t *native = scratch;
+                size_t native_size = 0;
+#ifdef SKR_X64_DISK_CACHE
+                if (disk_hit) {
+                    /* Copied into an RW mapping that is then made RX. */
+                    native = disk_code;
+                    native_size = disk_size;
+                } else
+#endif
+                {
+                    result->ir_status = skr_usir_fold_constants(&program, NULL);
+                    if (result->ir_status == USIR_STATUS_OK)
+                        result->ir_status = skr_usir_eliminate_dead_values(&program, NULL);
+                    SkrAarch64EmitResult emission;
+                    if (result->ir_status != USIR_STATUS_OK ||
+                        skr_aarch64_emit_machine(&program, scratch,
+                                                 X64_CODE_CAPACITY, &emission) !=
+                            SKR_AARCH64_EMIT_OK) {
+                        status = SKR_X64_RUN_TRANSLATION_FAILED;
+                        goto finish;
+                    }
+                    native_size = emission.code_size;
+#ifdef SKR_X64_DISK_CACHE
+                    skr_x64_disk_cache_store(&disk_key, &lift, scratch, native_size);
+#endif
                 }
                 if (cacheable) {
                     result->native_status = execute_cacheable_native(
-                        &cache, &key, &lift, scratch, emission.code_size, &next, &execution,
+                        &cache, &key, &lift, native, native_size, &next, &execution,
                         &cache_cleanup);
                 } else {
                     result->native_status = skr_native_code_execute_machine(
-                        scratch, emission.code_size, &next, &execution);
+                        native, native_size, &next, &execution);
                 }
                 if (result->native_status == SKR_NATIVE_CODE_ALLOCATION_FAILED &&
                     !execution.executed && (cacheable || skr_block_cache_entry_count(&cache))) {
                     invalidate_all_blocks(&cache, result);
                     if (cache_cleanup == SKR_NATIVE_CODE_OK)
                         result->native_status = skr_native_code_execute_machine(
-                            scratch, emission.code_size, &next, &execution);
+                            native, native_size, &next, &execution);
                 }
             }
 #endif

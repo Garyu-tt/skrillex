@@ -137,6 +137,23 @@ static inline SkrAarch64EmitStatus skr_x64_packed_emit(
     *head += status == SKR_AARCH64_EMIT_OK ? (result->code_size + 63u) & ~(size_t)63u : room;
     return status;
 }
+/* As skr_x64_packed_emit, for code that already exists. */
+static inline int skr_x64_packed_place(uint8_t *arena, const uint8_t *source, size_t size,
+                                       uint8_t **code, uint64_t *position)
+{
+    uint64_t *head = skr_x64_packed_head(arena);
+    if (!size || size > SKR_X64_PACKED_BLOCK_BYTES) return 0;
+    size_t offset = (size_t)(*head % SKR_X64_PACKED_RING_BYTES);
+    if (offset + size > SKR_X64_PACKED_RING_BYTES) {
+        *head += SKR_X64_PACKED_RING_BYTES - offset;
+        offset = 0;
+    }
+    *code = arena + offset;
+    *position = *head;
+    *head += (size + 63u) & ~(size_t)63u;
+    memcpy(*code, source, size);
+    return 1;
+}
 /* Second chance: move a hot block's position-independent code to the head.
  * The caller must publish it (cache maintenance) before executing it. */
 static inline uint8_t *skr_x64_packed_promote(uint8_t *arena, SkrX64FixedCacheEntry *entry)
@@ -158,6 +175,17 @@ static inline uint8_t *skr_x64_packed_promote(uint8_t *arena, SkrX64FixedCacheEn
 #endif
 
 #ifndef SKR_X64_FIXED_CACHE_PACKED
+/* As skr_x64_dense_emit, for code that already exists. */
+static inline int skr_x64_dense_place(uint8_t *arena, size_t index, const uint8_t *source,
+                                      size_t size, uint8_t **code)
+{
+    if (!size || size > SKR_X64_DENSE_OVERFLOW_BYTES) return 0;
+    *code = arena + (size <= SKR_X64_FIXED_CACHE_SLOT_BYTES
+                         ? index * SKR_X64_FIXED_CACHE_SLOT_BYTES
+                         : SKR_X64_DENSE_OVERFLOW_OFFSET);
+    memcpy(*code, source, size);
+    return 1;
+}
 /* OUTPUT_TOO_SMALL is a preflight result: no output bytes have been written.
  * Retrying the same program preserves the old 64 KiB admission ceiling. The
  * overflow buffer is uncached; callers must never publish its address/size. */

@@ -4,6 +4,34 @@
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
 #include "x64_native_fixed_cache.h"
 #endif
+#ifdef SKR_X64_DISK_CACHE
+#include "skrillex/x64_disk_cache.h"
+#include <stdio.h>
+#include <stdlib.h>
+
+/* SKRILLEX_DBT_CACHE names the file; SKRILLEX_DBT_CACHE_MB bounds it. */
+static void dbt_cache_open(void) {
+    const char *path = getenv("SKRILLEX_DBT_CACHE"), *megabytes = getenv("SKRILLEX_DBT_CACHE_MB");
+    if (!path || !*path) return;
+    const unsigned long limit = megabytes ? strtoul(megabytes, NULL, 10) : 0;
+    const size_t bytes = limit && limit < 4096 ? (size_t)limit << 20
+                                               : SKR_X64_DISK_CACHE_DEFAULT_BYTES;
+    if (!skr_x64_disk_cache_open(path, bytes))
+        fprintf(stderr, "dbt-cache disabled: cannot use %s\n", path);
+}
+
+static void dbt_cache_close(void) {
+    SkrX64DiskCacheStats stats;
+    skr_x64_disk_cache_close();
+    skr_x64_disk_cache_stats(&stats);
+    if (getenv("SKRILLEX_DBT_CACHE"))
+        fprintf(stderr, "dbt-cache loaded=%llu hits=%llu misses=%llu stored=%llu rejected=%llu "
+                "full=%llu bytes=%llu\n", (unsigned long long)stats.loaded,
+                (unsigned long long)stats.hits, (unsigned long long)stats.misses,
+                (unsigned long long)stats.stored, (unsigned long long)stats.rejected,
+                (unsigned long long)stats.full, (unsigned long long)stats.bytes);
+}
+#endif
 
 enum { TABLE = 0x1000, GDT = 0x7000, STACK = 0x8f000, BOOT = 0x90000 };
 
@@ -154,6 +182,9 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
     if (config->mode != SKR_X64_RUN_NATIVE || !skr_x64_fixed_session_begin(&session))
         return 0;
 #endif
+#ifdef SKR_X64_DISK_CACHE
+    dbt_cache_open();
+#endif
     uint64_t total = 0;
     SkrX64RunStatus status = SKR_X64_RUN_INVALID_PC;
     /* Long REP operations yield after an internal iteration quantum, possibly
@@ -256,6 +287,9 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
     }
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
     if (!skr_x64_fixed_session_end(&session)) ok = 0;
+#endif
+#ifdef SKR_X64_DISK_CACHE
+    dbt_cache_close();
 #endif
     if (config->statistics) {
         replay_stats_snapshot(&statistics, total, calls, state.rip, status, 1,

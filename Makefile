@@ -117,6 +117,11 @@ AARCH64_TESTS += x64_g14_regression
 AARCH64_TESTS += aarch64-tlb-probe
 HOST_TESTS += x64-guest-memory
 AARCH64_TESTS += x64-guest-memory
+# Persistent translation cache (docs/perf/PERSISTENT-CACHE.md).
+X64_DISK_CACHE = source/x64_disk_cache.c source/x64_disk_cache_internal.h include/skrillex/x64_disk_cache.h
+X64_DISK_CACHE_FLAGS = -D_GNU_SOURCE -DSKR_X64_DISK_CACHE=1
+HOST_TESTS += x64-disk-cache
+AARCH64_TESTS += x64-disk-cache x64-disk-cache-fixed
 HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service replay-host-clock replay-stats virtio-gpu
 AARCH64_TESTS += virtio-mmio-endpoint virtio-net replay-stats virtio-gpu
 HOST_TESTS += linux-kernel-elf
@@ -336,6 +341,18 @@ LD16_NATIVE_FLAGS = -Isource -Itools/linux -D_GNU_SOURCE -include tests/x64_nati
 	$(LD16_DIAGNOSTIC_FLAGS) \
 	-mcpu=cortex-a57 -mno-outline-atomics -ffunction-sections -fdata-sections
 LD16_FIXED = tests/x64_native_fixed_cache_arena.c tests/x64_native_fixed_cache_config.h source/x64_native_fixed_cache.h
+
+$(BUILD_DIR)/x64-disk-cache: tests/x64_disk_cache_regression.c $(X64_TEST) $(X64_DISK_CACHE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(X64_DISK_CACHE_FLAGS) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-disk-cache: tests/x64_disk_cache_regression.c $(X64_TEST) $(X64_DISK_CACHE) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(X64_DISK_CACHE_FLAGS) -static -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+# The console's profile: fixed packed cache in one executable arena.
+$(BUILD_DIR)/aarch64/x64-disk-cache-fixed: tests/x64_disk_cache_regression.c $(X64_TEST) $(X64_DISK_CACHE) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) $(X64_DISK_CACHE_FLAGS) \
+		-DSKR_X64_FIXED_CACHE_DENSE=1 -DSKR_X64_FIXED_CACHE_2WAY=1 -DSKR_X64_FIXED_CACHE_PACKED=1 \
+		-static -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
 
 $(BUILD_DIR)/aarch64/replay-stats: tests/replay_stats.c $(REPLAY_PLATFORM) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static -UNDEBUG \
