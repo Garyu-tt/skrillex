@@ -759,7 +759,7 @@ static void check_disk_alias_reset_recovery(void) {
 }
 
 /* Driver FAILED must freeze pending work until a full device reset. */
-static void check_failed_queue_reset(void) {
+static void check_failed_queue_reset(int ack_before_reset) {
     Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
     request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
     ram_write(&f, AVAILABLE + 2, 2, 1);
@@ -776,8 +776,14 @@ static void check_failed_queue_reset(void) {
     reg_write(&f, 0x044, 0);
     rejected_reg_write(&f, 0x044, 1);
     rejected_reg_write(&f, 0x038, 16);
-    reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
-    assert(!skr_virtio_mmio_irq_pending(&f.device) && f.device.queue.completed == 1);
+    rejected_reg_write(&f, 0x064, 4);
+    rejected_reg_write(&f, 0x050, 1);
+    assert(reg_read(&f, 0x060) == 1);
+    if (ack_before_reset)
+        reg_write(&f, 0x064, 1);
+    reg_write(&f, 0x050, 0);
+    assert(skr_virtio_mmio_irq_pending(&f.device) == !ack_before_reset);
+    assert(f.device.queue.completed == 1);
     assert(f.ram[SECOND_STATUS] == 0xff && !memcmp(before, f.ram, sizeof before));
     assert(!memcmp(disk_before, f.disk, sizeof disk_before));
     reg_write(&f, 0x070, 0);
@@ -811,7 +817,8 @@ int main(void) {
     check_paused_truncated_ring();
     check_paused_readonly_used_ring();
     check_disk_alias_reset_recovery();
-    check_failed_queue_reset();
+    check_failed_queue_reset(0);
+    check_failed_queue_reset(1);
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
 }
