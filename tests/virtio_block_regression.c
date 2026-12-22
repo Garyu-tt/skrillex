@@ -343,6 +343,35 @@ static void check_repair_preserves_prior_completion(void) {
     assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
 }
 
+/* Distinct guest addresses can alias the same host output bytes.
+ * Refuse overlap, but accept adjacent spans after repairing the pending chain. */
+static void check_host_output_alias_and_adjacency(void) {
+    Fixture f;
+    setup(&f);
+    header(&f, 0, 1);
+    uint8_t image_before[sizeof f.image], used_before[sizeof f.used];
+    memcpy(image_before, f.image, sizeof image_before);
+    memcpy(used_before, f.used, sizeof used_before);
+    assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, f.data_b + 255,
+                               258, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    descriptor(&f, 2, DATA_B, 256, WRITE | NEXT, 3);
+    descriptor(&f, 3, DISK_ALIAS, 257, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+    assert(f.queue.completed == 0 && !memcmp(f.used, used_before, sizeof used_before));
+    for (size_t i = 0; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+    assert(!memcmp(f.image, image_before, sizeof image_before));
+    descriptor(&f, 3, DISK_ALIAS + 1, 257, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1 &&
+           get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == SECTOR + 1);
+    assert(!memcmp(f.data_b, image_before + SECTOR, SECTOR));
+    assert(f.data_b[SECTOR] == 0);
+    for (size_t i = SECTOR + 1; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    assert(!memcmp(f.image, image_before, sizeof image_before));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 1);
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
@@ -352,6 +381,7 @@ int main(void) {
     check_invalid_destinations();
     check_repair_after_destination_failure();
     check_repair_preserves_prior_completion();
+    check_host_output_alias_and_adjacency();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
 }
