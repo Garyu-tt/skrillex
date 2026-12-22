@@ -184,6 +184,32 @@ class PackContract(unittest.TestCase):
             self.assertTrue(record.is_file())
             self.assertEqual(raw.read_bytes(), original)
 
+    def test_valid_but_wrong_source_pin_cannot_certify_archive(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw, out = root / "original.raw", root / "wrong.skrz"
+            original = b"A" * 512
+            raw.write_bytes(original)
+            wrong = hashlib.sha256(b"B" * 512).hexdigest()
+            with self.assertRaisesRegex(ValueError, "does not match the pinned image"):
+                packer.pack(raw, out, expected=wrong)
+            self.assertFalse(Path(str(out) + ".json").exists())
+            # A failed attempt may leave an unsealed archive. Never treat it
+            # as a receipt-backed artifact or silently overwrite it.
+            if out.exists():
+                failed_bytes = out.read_bytes()
+                self.assertNotEqual(failed_bytes[:8], b"SKRZBLK1")
+                with self.assertRaises(FileExistsError):
+                    packer.pack(raw, out, expected=hashlib.sha256(original).hexdigest())
+                self.assertEqual(out.read_bytes(), failed_bytes)
+            self.assertEqual(raw.read_bytes(), original)
+            fresh = root / "verified.skrz"
+            receipt = packer.pack(raw, fresh, expected=hashlib.sha256(original).hexdigest())
+            self.assertEqual(receipt["original_sha256"], hashlib.sha256(original).hexdigest())
+            self.assertEqual(receipt["sha256"], hashlib.sha256(fresh.read_bytes()).hexdigest())
+            self.assertTrue(Path(str(fresh) + ".json").is_file())
+            self.assertEqual(raw.read_bytes(), original)
+
     def test_invalid_parameters_leave_no_output(self):
         with tempfile.TemporaryDirectory() as directory:
             raw = Path(directory) / "original.raw"
