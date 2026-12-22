@@ -161,6 +161,29 @@ class PackContract(unittest.TestCase):
                     self.assertEqual(receipt["sha256"], hashlib.sha256(archive).hexdigest())
                     self.assertEqual(raw.read_bytes(), original)
 
+    def test_invalid_source_geometry_refuses_before_publication_and_allows_retry(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            raw = root / "original.raw"
+            out = root / "packed.skrz"
+            record = Path(str(out) + ".json")
+            for size in (0, 1, 511, 513, 65535, 65537):
+                with self.subTest(size=size):
+                    original = b"A" * size
+                    raw.write_bytes(original)
+                    with self.assertRaisesRegex(ValueError, "whole sectors"):
+                        packer.pack(raw, out)
+                    self.assertFalse(out.exists())
+                    self.assertFalse(record.exists())
+                    self.assertEqual(raw.read_bytes(), original)
+            original = b"B" * 512
+            raw.write_bytes(original)
+            receipt = packer.pack(raw, out)
+            self.assertEqual(receipt["original_sha256"], hashlib.sha256(original).hexdigest())
+            self.assertEqual(receipt["sha256"], hashlib.sha256(out.read_bytes()).hexdigest())
+            self.assertTrue(record.is_file())
+            self.assertEqual(raw.read_bytes(), original)
+
     def test_invalid_parameters_leave_no_output(self):
         with tempfile.TemporaryDirectory() as directory:
             raw = Path(directory) / "original.raw"
