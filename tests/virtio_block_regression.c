@@ -632,7 +632,7 @@ static void check_index_rollover_after_refusal(void) {
  * consume exactly one entry at rollover, preserving the next valid request. */
 static void check_completed_errors_across_rollover(void) {
     for (unsigned suppress = 0; suppress <= 1; ++suppress) {
-        for (unsigned fault = 0; fault < 9; ++fault) {
+        for (unsigned fault = 0; fault < 10; ++fault) {
             Fixture f;
             setup(&f);
             header(&f, 0, 0);
@@ -679,10 +679,17 @@ static void check_completed_errors_across_rollover(void) {
                 /* Header plus an unexpected extra readable byte. */
                 descriptor(&f, 0, next_addr, 16, NEXT, 1);
                 descriptor(&f, 1, WRITE_SOURCE, 1, NEXT, 2);
-            } else {
+            } else if (fault < 9) {
                 /* A 64-bit sector must be range-checked before offset
                  * multiplication, including values that wrap to zero. */
                 header(&f, 0, fault == 7 ? (UINT64_C(1) << 63) : UINT64_MAX);
+            } else {
+                /* Two sectors starting at the last sector: reject the
+                 * whole fragmented transfer, including the in-range prefix.
+                 * Status occupies the final byte of the second fragment. */
+                header(&f, 0, 2);
+                descriptor(&f, 2, DATA_A, sizeof f.data_a, WRITE | NEXT, 3);
+                descriptor(&f, 3, DATA_B, sizeof f.data_b, WRITE, 0);
             }
             f.data_a[9] = 0x7d;
             uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
@@ -697,7 +704,10 @@ static void check_completed_errors_across_rollover(void) {
             memcpy(source, f.write_source, sizeof source);
             assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
             assert(f.queue.completed == 0);
-            a[9] = fault == 1 ? 2 : 1;
+            if (fault == 9)
+                b[sizeof b - 1] = 1;
+            else
+                a[9] = fault == 1 ? 2 : 1;
             put(used + 2, 2, 0);
             put(used + 4 + 8 * (UINT16_MAX % SIZE), 4, 0);
             put(used + 8 + 8 * (UINT16_MAX % SIZE), 4, (fault == 0 || fault >= 5) ? 0 : 1);
