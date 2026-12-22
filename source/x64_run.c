@@ -747,11 +747,21 @@ static SkrX64RunStatus deliver_divide_error(const AddressSpace *space, SystemCpu
     return SKR_X64_RUN_OK;
 }
 
+/* Effective address plus the FS/GS base the operand carries. */
+static uint64_t segmented_address(const SystemCpu *cpu, const SkrX64MemoryAccess *access,
+                                  const UsirMachine *machine) {
+    uint64_t address = skr_x64_memory_address(access, machine);
+    if (access->segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
+    else if (access->segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+    return address;
+}
+
 static SkrX64RunStatus load_table_register(const AddressSpace *space,
                                           const SkrX64MemoryAccess *access,
+                                          const SystemCpu *cpu,
                                           uint64_t *table_base, uint16_t *table_limit,
                                           SkrX64RunResult *result) {
-    uint64_t address = skr_x64_memory_address(access, &result->machine);
+    uint64_t address = segmented_address(cpu, access, &result->machine);
     DataStage stage = {0};
     AccessFault fault = {0};
     if (!stage_data(space, address, X64_DESCRIPTOR_OPERAND_BYTES, DATA_READ, &stage, &fault) ||
@@ -775,7 +785,7 @@ static SkrX64RunStatus load_table_register(const AddressSpace *space,
 static SkrX64RunStatus store_gdtr(const AddressSpace *space, const SkrX64MemoryAccess *access,
                                  const SystemCpu *cpu, SkrBlockCache *cache,
                                  SkrX64RunResult *result) {
-    uint64_t address = skr_x64_memory_address(access, &result->machine);
+    uint64_t address = segmented_address(cpu, access, &result->machine);
     DataStage stage = {0};
     AccessFault fault = {0};
     if (!stage_data(space, address, X64_DESCRIPTOR_OPERAND_BYTES, DATA_WRITE, &stage, &fault) ||
@@ -815,9 +825,10 @@ static int is_near_call(SkrX64SystemOpcode opcode) {
 
 static SkrX64RunStatus read_near_pointer(const AddressSpace *space,
                                         const SkrX64MemoryAccess *address,
+                                        const SystemCpu *cpu,
                                         DataStage *stage, uint64_t *target,
                                         SkrX64RunResult *result) {
-    const uint64_t linear = skr_x64_memory_address(address, &result->machine);
+    const uint64_t linear = segmented_address(cpu, address, &result->machine);
     AccessFault fault = {0};
     result->memory_address = linear;
     result->memory_width = sizeof(uint64_t);
@@ -867,6 +878,7 @@ static SkrX64RunStatus execute_memory_stack(const AddressSpace *space,
 
 static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
                                          const SkrX64SystemInstruction *instruction,
+                                         const SystemCpu *cpu,
                                          SkrX64InterruptState *arch, SkrBlockCache *cache,
                                          SkrX64RunResult *result) {
     const SkrX64SystemOpcode opcode = instruction->opcode;
@@ -884,7 +896,7 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
         call_target = result->machine.registers[instruction->register_index];
     } else if (call_memory) {
         /* An RSP-based operand uses the stack pointer before the push. */
-        const SkrX64RunStatus status = read_near_pointer(space, &instruction->address, &target,
+        const SkrX64RunStatus status = read_near_pointer(space, &instruction->address, cpu, &target,
                                                          &call_target, result);
         if (status != SKR_X64_RUN_OK) return status;
     }
@@ -3465,7 +3477,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         } else if (opcode == SKR_X64_SYSTEM_LIDT || opcode == SKR_X64_SYSTEM_LGDT) {
             uint64_t base = 0;
             uint16_t limit = 0;
-            SkrX64RunStatus status = load_table_register(space, &instruction->address,
+            SkrX64RunStatus status = load_table_register(space, &instruction->address, cpu,
                                                           &base, &limit, result);
             if (status != SKR_X64_RUN_OK) return status;
             if (opcode == SKR_X64_SYSTEM_LGDT) {
@@ -3492,7 +3504,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_PUSH_IMMEDIATE || opcode == SKR_X64_SYSTEM_PUSH_FLAGS ||
                    is_near_call(opcode) || opcode == SKR_X64_SYSTEM_RETURN_NEAR ||
                    opcode == SKR_X64_SYSTEM_POP_FLAGS || opcode == SKR_X64_SYSTEM_LEAVE) {
-            SkrX64RunStatus status = execute_near_stack(space, instruction, &arch, cache, result);
+            SkrX64RunStatus status = execute_near_stack(space, instruction, cpu, &arch, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
         } else if (opcode == SKR_X64_SYSTEM_MULTIPLY || opcode == SKR_X64_SYSTEM_DIVIDE) {
             const unsigned width = instruction->width, bits = width * 8u;
@@ -3521,7 +3533,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint64_t target;
             DataStage pointer = {0};
             if (opcode == SKR_X64_SYSTEM_JUMP_NEAR_MEMORY) {
-                const SkrX64RunStatus status = read_near_pointer(space, &instruction->address, &pointer,
+                const SkrX64RunStatus status = read_near_pointer(space, &instruction->address, cpu, &pointer,
                                                                 &target, result);
                 if (status != SKR_X64_RUN_OK) return status;
             } else {
