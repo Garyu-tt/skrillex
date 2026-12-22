@@ -275,6 +275,33 @@ static void check_repair_preserves_prior_completion(void) {
     assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
 }
 
+/* Preserve pending request and used-ring history across index rollover. */
+static void check_repair_at_index_rollover(void) {
+    Fixture f;
+    setup(&f);
+    f.queue.completed = UINT16_MAX;
+    memset(f.used, 0x6b, sizeof f.used);
+    put(f.used + 2, 2, UINT16_MAX);
+    put(f.avail + 2, 2, 0);
+    header(&f, 0, 1);
+    descriptor(&f, 2, DATA_A, 256, WRITE | NEXT, 3);
+    descriptor(&f, 3, DATA_A + 16, 257, WRITE, 0);
+    uint8_t before[sizeof f.used];
+    memcpy(before, f.used, sizeof before);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+    assert(f.queue.completed == UINT16_MAX && !memcmp(f.used, before, sizeof before));
+    for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+    descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+    descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 0 && get(f.used + 2, 2) == 0);
+    assert(!memcmp(f.used + 4, before + 4, 8 * (SIZE - 1)));
+    assert(get(f.used + 4 + 8 * (SIZE - 1), 4) == 0);
+    assert(get(f.used + 8 + 8 * (SIZE - 1), 4) == SECTOR + 1);
+    assert(!memcmp(f.data_b, f.image + SECTOR, SECTOR) && f.data_a[9] == 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 0);
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
@@ -282,6 +309,7 @@ int main(void) {
     check_invalid_destinations();
     check_repair_after_destination_failure();
     check_repair_preserves_prior_completion();
+    check_repair_at_index_rollover();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
 }
