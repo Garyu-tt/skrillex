@@ -17,7 +17,7 @@ static struct {
     uint64_t end_kind[16], end_instructions[16]; /* executed translated blocks */
     uint64_t system_opcode[512];                 /* interpreted steps */
     uint64_t code_bytes[17], code_total, emitted;/* log2 histogram at emission */
-    uint64_t tlb_hit, tlb_miss;
+    uint64_t tlb_hit, tlb_miss, promotions;
 } skr_prof;
 
 static inline uint64_t skr_prof_now(void) {
@@ -64,8 +64,8 @@ __attribute__((destructor)) static void skr_prof_report(void) {
         if (skr_prof.code_bytes[i])
             fprintf(stderr, "profile code-size <=%u count=%" PRIu64 "\n", 1u << i,
                     skr_prof.code_bytes[i]);
-    fprintf(stderr, "profile tlb hit=%" PRIu64 " miss=%" PRIu64 "\n", skr_prof.tlb_hit,
-            skr_prof.tlb_miss);
+    fprintf(stderr, "profile tlb hit=%" PRIu64 " miss=%" PRIu64 " promotions=%" PRIu64 "\n",
+            skr_prof.tlb_hit, skr_prof.tlb_miss, skr_prof.promotions);
 }
 #define SKR_PROF_START(name) const uint64_t name = skr_prof_now()
 #define SKR_PROF_STOP(phase, name) skr_prof_add(phase, name)

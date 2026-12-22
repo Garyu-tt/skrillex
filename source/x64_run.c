@@ -3990,6 +3990,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         const uint8_t *guest_bytes;
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
         SkrX64FixedCacheEntry *prefix_entry = NULL;
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+        /* Blocks whose code the ring has overwritten are empty from here on. */
+        if (mode == SKR_X64_RUN_NATIVE)
+            skr_x64_packed_expire_set(borrowed, pc, *skr_x64_packed_head(scratch));
+#endif
         if (space->paging && mode == SKR_X64_RUN_NATIVE) {
             size_t first = skr_x64_fixed_cache_index(pc);
 #if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
@@ -4308,7 +4313,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
             SkrAarch64EmitResult emission;
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
-#ifdef SKR_X64_FIXED_CACHE_DENSE
+#if defined(SKR_X64_FIXED_CACHE_PACKED)
+            uint8_t *slot = scratch;
+            uint64_t position = 0;
+#elif defined(SKR_X64_FIXED_CACHE_DENSE)
             uint8_t *slot = scratch +
                 (size_t)(be - borrowed) * SKR_X64_FIXED_CACHE_SLOT_BYTES;
 #else
@@ -4318,7 +4326,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 be->code_size = 0;
                 FIXED_DIAG_INC(emit_attempts);
                 SKR_PROF_START(prof_emit);
-#ifdef SKR_X64_FIXED_CACHE_DENSE
+#if defined(SKR_X64_FIXED_CACHE_PACKED)
+                FIXED_DIAG_INC(emitter_calls);
+                if (skr_x64_packed_emit(&program, scratch, &slot, &position, &emission) !=
+                        SKR_AARCH64_EMIT_OK) {
+#elif defined(SKR_X64_FIXED_CACHE_DENSE)
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
                 if (skr_x64_dense_emit_observed(&program, scratch, (size_t)(be - borrowed),
                         &slot, &emission, &result->fixed_cache) != SKR_AARCH64_EMIT_OK) {
@@ -4345,18 +4357,23 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 result->native_status = skr_native_code_execute_machine(
                     slot, emission.code_size, &next, &execution);
                 SKR_PROF_STOP(SKR_PROF_EXEC, prof_exec_new);
-#if defined(SKR_X64_FIXED_CACHE_DENSE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
+#if defined(SKR_X64_FIXED_CACHE_DENSE) && !defined(SKR_X64_FIXED_CACHE_PACKED) && \
+    defined(SKR_DIAGNOSTIC_FIXED_CACHE)
                 if (emission.code_size > SKR_X64_FIXED_CACHE_SLOT_BYTES && execution.executed)
                     FIXED_DIAG_INC(overflow_executions);
 #endif
                 if (result->native_status == SKR_NATIVE_CODE_OK &&
-#ifdef SKR_X64_FIXED_CACHE_DENSE
+#if defined(SKR_X64_FIXED_CACHE_DENSE) && !defined(SKR_X64_FIXED_CACHE_PACKED)
                     emission.code_size <= SKR_X64_FIXED_CACHE_SLOT_BYTES &&
 #endif
                     execution.executed && pe == skr_native_code_fixed_pe()) {
                     skr_x64_fixed_cache_publish(be, pc, guest_bytes, available,
                         limit, space->system != NULL, &lift, emission.code_size);
                     be->published_pe = pe;
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+                    be->code_pos = position;
+                    be->uses = 0;
+#endif
 #if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
                     if (be->code_size)
                         skr_x64_fixed_cache_touch(borrowed, borrowed_victim, be);
@@ -4366,8 +4383,28 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 SKR_PROF(++skr_prof.end_kind[lift.end & 15];
                          skr_prof.end_instructions[lift.end & 15] += lift.instruction_count);
                 SKR_PROF_START(prof_exec);
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+                /* A block in the oldest quarter that keeps being hit moves to
+                 * the head instead of being overwritten. */
+                if (*skr_x64_packed_head(scratch) - be->code_pos >
+                        SKR_X64_PACKED_RING_BYTES - SKR_X64_PACKED_RING_BYTES / 4 &&
+                    be->uses >= 2) {
+                    slot = skr_x64_packed_promote(scratch, be);
+                    SKR_PROF(++skr_prof.promotions);
+                    const uint64_t pe = skr_native_code_fixed_pe();
+                    result->native_status = skr_native_code_execute_machine(
+                        slot, be->code_size, &next, &execution);
+                    be->published_pe = pe;
+                } else {
+                    slot = scratch + (size_t)(be->code_pos % SKR_X64_PACKED_RING_BYTES);
+                    if (be->uses != UINT32_MAX) ++be->uses;
+                    result->native_status = skr_native_code_execute_fixed_hit(
+                        slot, be->code_size, be->published_pe, &next, &execution);
+                }
+#else
                 result->native_status = skr_native_code_execute_fixed_hit(
                     slot, be->code_size, be->published_pe, &next, &execution);
+#endif
                 SKR_PROF_STOP(SKR_PROF_EXEC, prof_exec);
                 if (result->native_status == SKR_NATIVE_CODE_OK)
                     ++result->cache_hits;
