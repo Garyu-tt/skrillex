@@ -4384,6 +4384,14 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             AccessFault data_fault = {0};
             DataAccess kind = access->is_read_modify_write ? DATA_READ_MODIFY_WRITE
                               : access->is_store ? DATA_WRITE : DATA_READ;
+            SKR_PROF(
+                const int form = access->is_bit_string ? 6 : access->is_read_only_alu ? 5
+                    : access->is_read_modify_write ? 4 : access->is_immediate_store ? 3
+                    : access->is_store ? 2 : access->load_register_width ? 1 : 0;
+                const int log = access->width >= 8 ? 3 : access->width >= 4 ? 2 : access->width >= 2;
+                ++skr_prof.mem_form[form][log][access->segment != SKR_X64_ADDRESS_FLAT]
+                                   [access->base_register == 4 || access->base_register == 5];
+                if ((address & 0xfffu) + access->width > 0x1000u) ++skr_prof.mem_cross);
             SKR_PROF_START(prof_data);
             const int staged_ok = stage_data(space, address, access->width, kind, &stage, &data_fault);
             SKR_PROF_STOP(SKR_PROF_DATA, prof_data);

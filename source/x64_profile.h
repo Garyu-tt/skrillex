@@ -18,6 +18,8 @@ static struct {
     uint64_t system_opcode[512];                 /* interpreted steps */
     uint64_t code_bytes[17], code_total, emitted;/* log2 histogram at emission */
     uint64_t tlb_hit, tlb_miss, promotions;
+    /* [form][log2 width][FS/GS][RSP/RBP base]; forms are named in the report. */
+    uint64_t mem_form[7][4][2][2], mem_cross;
 } skr_prof;
 
 static inline uint64_t skr_prof_now(void) {
@@ -64,6 +66,16 @@ __attribute__((destructor)) static void skr_prof_report(void) {
         if (skr_prof.code_bytes[i])
             fprintf(stderr, "profile code-size <=%u count=%" PRIu64 "\n", 1u << i,
                     skr_prof.code_bytes[i]);
+    static const char *const form[] = {"load", "load-extend", "store-reg", "store-imm",
+                                       "rmw", "read-alu", "bit-string"};
+    for (int f = 0; f < 7; ++f)
+        for (int w = 0; w < 4; ++w)
+            for (int g = 0; g < 2; ++g)
+                for (int k = 0; k < 2; ++k)
+                    if (skr_prof.mem_form[f][w][g][k])
+                        fprintf(stderr, "profile mem form=%s width=%d fsgs=%d stack=%d count=%" PRIu64 "\n",
+                                form[f], 1 << w, g, k, skr_prof.mem_form[f][w][g][k]);
+    fprintf(stderr, "profile mem page-crossing=%" PRIu64 "\n", skr_prof.mem_cross);
     fprintf(stderr, "profile tlb hit=%" PRIu64 " miss=%" PRIu64 " promotions=%" PRIu64 "\n",
             skr_prof.tlb_hit, skr_prof.tlb_miss, skr_prof.promotions);
 }

@@ -34,3 +34,18 @@ A hit means: access inside one 4 KiB page, TLB tag match for this CPL and access
   the running block, store into a live page table, MMIO address, FS/GS, CPL 3 against a supervisor page.
 - Full host and AArch64 suites.
 - Replay benchmark A/B. Deploy to the console only with a measured gain and no behaviour difference.
+
+## Stage 0 result (kernel+initramfs replay, 40M instructions, 5,862,626 memory executions)
+| form | executions | share |
+|---|---|---|
+| load | 2,832,857 | 48.3% |
+| store from register | 2,189,236 | 37.3% |
+| read operand of ALU | 514,496 | 8.8% |
+| widening load | 273,456 | 4.7% |
+| read-modify-write | 32,093 | 0.5% |
+| store immediate | 20,185 | 0.3% |
+| bit string | 303 | 0.0% |
+
+Page-crossing: 17. FS/GS-relative: about 3%. So stage 1 = load, widening load, store (register and immediate),
+90.7% of memory executions; ALU read operand second. The workload is kernel boot, not Mesa: recount there
+before relying on the order. The run used PACKED_SLOTS=128 (a stress setting); its timing is not a baseline.
