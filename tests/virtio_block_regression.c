@@ -267,13 +267,19 @@ static void check_ring_recovery_after_alias(unsigned prior) {
             /* Advance the real queue, including through its last slot and
              * across ring wrap, rather than fabricating completed state. */
             for (unsigned n = 0; n < prior; ++n) {
-                header(&f, 0, 0);
+                /* Make the overwritten slot distinguishable from a successful
+                 * read: at wrap, slot zero previously completed with IOERR. */
+                const int range_error = prior >= SIZE && n == 0;
+                header(&f, 0, range_error ? 3 : 0);
                 descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
                 descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
                 put(f.avail + 4 + 2 * (n % SIZE), 2, 0);
                 put(f.avail + 2, 2, n + 1);
                 assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
                 assert(f.queue.completed == n + 1);
+                assert(f.data_a[9] == (range_error ? 1 : 0));
+                assert(get(f.used + 8 + 8 * (n % SIZE), 4) ==
+                       (range_error ? 0u : SECTOR + 1u));
             }
             put(f.avail + 4 + 2 * (prior % SIZE), 2, 0);
             put(f.avail + 2, 2, prior + 1);
