@@ -554,6 +554,43 @@ static void check_paused_ring_host_alias(void) {
     assert(!memcmp(before, f.ram, sizeof before));
 }
 
+/* Misaligned queue reactivation preserves pending progress. */
+static void check_paused_misaligned_ring(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 6, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 2);
+    reg_write(&f, 0x044, 0);
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before);
+    memcpy(disk_before, f.disk, sizeof disk_before);
+    const unsigned regs[] = {0x080, 0x090, 0x0a0};
+    const uint64_t addrs[] = {RAM_BASE + DESCRIPTORS, RAM_BASE + AVAILABLE, RAM_BASE + USED};
+    for (unsigned i = 0; i < 3; ++i) {
+        const unsigned reg = regs[i];
+        const uint64_t alias = addrs[i] + 1;
+        reg_write(&f, reg, (uint32_t)alias); reg_write(&f, reg + 4, (uint32_t)(alias >> 32));
+        rejected_reg_write(&f, 0x044, 1);
+        assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 15);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+        setup_queue(&f, USED);
+    }
+    reg_write(&f, 0x044, 1);
+    assert(ram_read(&f, USED + 2, 2) == 1);
+    reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 2 && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(reg_read(&f, 0x060) == 1);
+    memcpy(before, f.ram, sizeof before); reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+}
+
 int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
@@ -566,6 +603,7 @@ int main(void) {
     check_readonly_used_ring_refusal();
     check_paused_unreadable_driver_ring();
     check_paused_ring_host_alias();
+    check_paused_misaligned_ring();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
 }
