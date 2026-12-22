@@ -552,6 +552,28 @@ static void check_index_rollover_after_refusal(void) {
             assert(!memcmp(f.image, image_before, sizeof image_before));
             assert(!memcmp(f.write_source, source_before, sizeof source_before));
         }
+        /* Reject unmapped, read-only, out-of-bounds and overflowing data
+         * spans before the device sees the chain, even at index rollover. */
+        const uint64_t bad_data[] = {DISK_ALIAS + UINT64_C(0x9000),
+                                    WRITE_SOURCE, DATA_B + sizeof f.data_b - 1,
+                                    UINT64_MAX - 1};
+        for (size_t i = 0; i < sizeof bad_data / sizeof bad_data[0]; ++i) {
+            descriptor(&f, 2, bad_data[i], SECTOR, WRITE | NEXT, 3);
+            descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+            uint8_t desc_before[sizeof f.descriptors];
+            uint8_t source_before[sizeof f.write_source];
+            memcpy(desc_before, f.descriptors, sizeof desc_before);
+            memcpy(source_before, f.write_source, sizeof source_before);
+            assert(service(&f) == SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+            assert(f.queue.completed == UINT16_MAX);
+            assert(!memcmp(f.descriptors, desc_before, sizeof desc_before));
+            assert(!memcmp(f.avail, avail_before, sizeof avail_before));
+            assert(!memcmp(f.used, used_before, sizeof used_before));
+            assert(!memcmp(f.data_a, a_before, sizeof a_before));
+            assert(!memcmp(f.data_b, b_before, sizeof b_before));
+            assert(!memcmp(f.image, image_before, sizeof image_before));
+            assert(!memcmp(f.write_source, source_before, sizeof source_before));
+        }
         /* Neither an empty writable span nor a read-only chain supplies
          * a status byte. Refuse without consuming the request after wrap. */
         for (unsigned fault = 0; fault < 2; ++fault) {
@@ -610,7 +632,7 @@ static void check_index_rollover_after_refusal(void) {
  * consume exactly one entry at rollover, preserving the next valid request. */
 static void check_completed_errors_across_rollover(void) {
     for (unsigned suppress = 0; suppress <= 1; ++suppress) {
-        for (unsigned fault = 0; fault < 7; ++fault) {
+        for (unsigned fault = 0; fault < 9; ++fault) {
             Fixture f;
             setup(&f);
             header(&f, 0, 0);
@@ -653,10 +675,14 @@ static void check_completed_errors_across_rollover(void) {
             } else if (fault == 5) {
                 /* An otherwise valid read with 511 payload bytes. */
                 descriptor(&f, 2, DATA_B, SECTOR - 1, WRITE | NEXT, 3);
-            } else {
+            } else if (fault == 6) {
                 /* Header plus an unexpected extra readable byte. */
                 descriptor(&f, 0, next_addr, 16, NEXT, 1);
                 descriptor(&f, 1, WRITE_SOURCE, 1, NEXT, 2);
+            } else {
+                /* A 64-bit sector must be range-checked before offset
+                 * multiplication, including values that wrap to zero. */
+                header(&f, 0, fault == 7 ? (UINT64_C(1) << 63) : UINT64_MAX);
             }
             f.data_a[9] = 0x7d;
             uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
@@ -674,7 +700,7 @@ static void check_completed_errors_across_rollover(void) {
             a[9] = fault == 1 ? 2 : 1;
             put(used + 2, 2, 0);
             put(used + 4 + 8 * (UINT16_MAX % SIZE), 4, 0);
-            put(used + 8 + 8 * (UINT16_MAX % SIZE), 4, (fault == 0 || fault == 5 || fault == 6) ? 0 : 1);
+            put(used + 8 + 8 * (UINT16_MAX % SIZE), 4, (fault == 0 || fault >= 5) ? 0 : 1);
             assert(!memcmp(a, f.data_a, sizeof a));
             assert(!memcmp(b, f.data_b, sizeof b));
             assert(!memcmp(used, f.used, sizeof used));
