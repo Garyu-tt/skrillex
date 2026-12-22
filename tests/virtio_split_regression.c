@@ -281,6 +281,37 @@ static void check_malformed_chain(void) {
     assert(!calls && !interrupt && get(fixture.used + 2, 2) == 0);
 }
 
+static void check_host_alias_retry(void) {
+    Fixture fixture;
+    setup(&fixture);
+    assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, fixture.available,
+                               sizeof fixture.available, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    offer(&fixture, 0);
+    descriptor(&fixture, 0, ALIAS_ADDRESS + 4, 2, 0, 0);
+    uint8_t used_before[sizeof fixture.used], avail_before[sizeof fixture.available];
+    memcpy(used_before, fixture.used, sizeof used_before);
+    memcpy(avail_before, fixture.available, sizeof avail_before);
+    unsigned calls = 0;
+    for (unsigned retry = 0; retry < 2; ++retry) {
+        int interrupt = 1;
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(!calls && !interrupt && !fixture.queue.completed);
+        assert(!memcmp(used_before, fixture.used, sizeof used_before));
+        assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+    }
+    descriptor(&fixture, 0, UINT64_MAX, 0, 0, 0);
+    int interrupt = 0;
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && interrupt && fixture.queue.completed == 1);
+    assert(get(fixture.used + 2, 2) == 1 && get(fixture.used + 4, 4) == 0 &&
+           get(fixture.used + 8, 4) == 0);
+    assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY && calls == 1 && !interrupt);
+}
+
 static void check_index_rollover(void) {
     Fixture fixture;
     setup(&fixture);
@@ -320,6 +351,7 @@ int main(void) {
     check_normal_and_backpressure();
     check_layout();
     check_malformed_chain();
+    check_host_alias_retry();
     check_index_rollover();
     puts("VirtIO split ring bounds, permissions, backpressure and rollover: PASS");
     return 0;
