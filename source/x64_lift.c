@@ -955,6 +955,13 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
         if (!rex && (modrm == 0xf0u || modrm == 0xf8u))
             return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_MFENCE, .length = position};
         const unsigned group = (modrm >> 3) & 7u;
+        if ((modrm >> 6) != 3u && group == 7u) {
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+                goto incomplete;
+            decoded.opcode = SKR_X64_SYSTEM_CLFLUSH_MEMORY;
+            decoded.length = position;
+            return decoded;
+        }
         if ((modrm >> 6) == 3u || group > 3u) return decoded;
         if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
             goto incomplete;
@@ -2667,11 +2674,14 @@ static DecodeStatus decode_hint_nop(const uint8_t *code, size_t size, DecodedIns
             code[p] == 0x64 || code[p] == 0x65))
         ++p;
     if (p < size && (code[p] & 0xf0u) == 0x40u) ++p;
-    if (size - p < 2 || code[p] != 0x0f || (code[p + 1] & 0xf8u) != 0x18u)
+    if (size - p < 2 || code[p] != 0x0f ||
+        ((code[p + 1] & 0xf8u) != 0x18u && code[p + 1] != 0x0du))
         return DECODE_UNSUPPORTED;
+    const int prefetchw = code[p + 1] == 0x0du; /* 0F 0D: memory operand only */
     p += 2;
     if (p == size) return DECODE_INCOMPLETE;
     const unsigned modrm = code[p++], mod = modrm >> 6;
+    if (prefetchw && mod == 3u) return DECODE_UNSUPPORTED;
     unsigned base = modrm & 7u;
     if (mod != 3u && base == 4u) {
         if (p == size) return DECODE_INCOMPLETE;

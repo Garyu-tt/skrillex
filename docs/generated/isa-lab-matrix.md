@@ -6,24 +6,24 @@ Skrillex reference runner matched a real x86-64 CPU on every input for that exac
 
 | Profile | forms | verified | faults only | accepted, not comparable | WRONG | CRASH | missing |
 |---|---|---|---|---|---|---|---|
-| x86-64-v1 | 1936 | 1836 | 1 | 12 | 1 | 0 | 86 |
+| x86-64-v1 | 1936 | 1838 | 1 | 12 | 1 | 0 | 84 |
 | x86-64-v2 | 211 | 0 | 0 | 0 | 0 | 0 | 211 |
 | x86-64-v3 | 2391 | 0 | 0 | 4 | 0 | 0 | 2387 |
 | x86-64-v4 | 3138 | 0 | 0 | 0 | 0 | 0 | 3138 |
 | system | 165 | 2 | 22 | 22 | 0 | 0 | 119 |
-| other extensions | 100 | 17 | 0 | 0 | 0 | 0 | 83 |
+| other extensions | 100 | 19 | 0 | 0 | 0 | 0 | 81 |
 
 ## Addressing and register variants of memory and register forms
 
 | Variant | forms | verified | faults only | accepted, not comparable | WRONG | CRASH | missing |
 |---|---|---|---|---|---|---|---|
-| abs | 900 | 674 | 4 | 9 | 0 | 0 | 213 |
-| addr32 | 900 | 674 | 3 | 9 | 1 | 0 | 213 |
-| disp32 | 900 | 673 | 5 | 9 | 0 | 0 | 213 |
+| abs | 900 | 678 | 4 | 9 | 0 | 0 | 209 |
+| addr32 | 900 | 678 | 3 | 9 | 1 | 0 | 209 |
+| disp32 | 900 | 677 | 5 | 9 | 0 | 0 | 209 |
 | ext | 964 | 682 | 1 | 12 | 0 | 0 | 269 |
-| gs | 900 | 673 | 4 | 9 | 1 | 0 | 213 |
-| rip | 897 | 672 | 3 | 9 | 0 | 0 | 213 |
-| sib | 900 | 672 | 5 | 8 | 1 | 0 | 214 |
+| gs | 900 | 677 | 4 | 9 | 1 | 0 | 209 |
+| rip | 897 | 676 | 3 | 9 | 0 | 0 | 209 |
+| sib | 900 | 676 | 5 | 8 | 1 | 0 | 210 |
 | sib-ext | 524 | 365 | 4 | 6 | 0 | 0 | 149 |
 
 ## Backlog (base forms missing or wrong), by profile and family
@@ -55,10 +55,6 @@ pinsrw mm,m16,imm; pinsrw mm,r32,imm; pextrw r32,mm,imm; maskmovq mm,mm; maskmov
 ### x86-64-v1 / stack (2)
 
 popf; popfw
-
-### x86-64-v1 / hint/misc (2)
-
-prefetch m8; clflush m8
 
 ### x86-64-v2 / SIMD integer/move (146)
 
@@ -128,9 +124,9 @@ rdpmc
 
 xabort imm; xbegin imm; wrpkru; xsaveopt m; xsaveopt64 m; clwb m8; tpause r32; tpause r64; umwait r32; umwait r64; umonitor r64; wrfsbase r32; wrgsbase r32; wrfsbase r64; wrgsbase r64; xsavec m; xsavec64 m; sha1nexte xmm,m128; sha1nexte xmm,xmm; sha1msg1 xmm,m128; sha1msg1 xmm,xmm; sha1msg2 xmm,m128; sha1msg2 xmm,xmm; sha256rnds2 xmm,m128,xmm; sha256rnds2 xmm,xmm,xmm; sha256msg1 xmm,m128; sha256msg1 xmm,xmm; sha256msg2 xmm,m128; sha256msg2 xmm,xmm; gf2p8mulb xmm,m128; gf2p8mulb xmm,xmm; aesimc xmm,m128; aesimc xmm,xmm; aesenc xmm,m128; aesenc xmm,xmm; aesenclast xmm,m128; aesenclast xmm,xmm; aesdec xmm,m128; aesdec xmm,xmm; aesdeclast xmm,m128; aesdeclast xmm,xmm; adcx r32,m32; adcx r32,r32; adcx r64,m64; adcx r64,r64; adox r32,m32; adox r32,r32; adox r64,m64; adox r64,r64; sha1rnds4 xmm,m128,imm; sha1rnds4 xmm,xmm,imm; gf2p8affineqb xmm,m128,imm; gf2p8affineqb xmm,xmm,imm; gf2p8affineinvqb xmm,m128,imm; gf2p8affineinvqb xmm,xmm,imm; aeskeygenassist xmm,m128,imm; aeskeygenassist xmm,xmm,imm
 
-### other extensions / hint/misc (17)
+### other extensions / hint/misc (15)
 
-rdtscp; prefetchw m8; prefetchwt1 m8; clflushopt m8; rdfsbase r32; rdgsbase r32; rdfsbase r64; rdgsbase r64; rdrand r32; rdseed r32; rdrand r64; rdseed r64; rdrand r16; rdseed r16; rdrand r64; rdseed r64; rdpid r64
+rdtscp; clflushopt m8; rdfsbase r32; rdgsbase r32; rdfsbase r64; rdgsbase r64; rdrand r32; rdseed r32; rdrand r64; rdseed r64; rdrand r16; rdseed r16; rdrand r64; rdseed r64; rdpid r64
 
 ### other extensions / SIMD integer/move (9)
 

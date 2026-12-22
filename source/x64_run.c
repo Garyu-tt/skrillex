@@ -1714,6 +1714,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_FNSTSW_MEMORY:
         case SKR_X64_SYSTEM_FNSTCW_MEMORY:
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
+        case SKR_X64_SYSTEM_CLFLUSH_MEMORY:
         case SKR_X64_SYSTEM_LFENCE:
         case SKR_X64_SYSTEM_MFENCE:
         case SKR_X64_SYSTEM_INT3:
@@ -3159,6 +3160,15 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             result->machine.defined_flags|=zf;
             /* Architectural writability check only; the emulator does not
              * advertise an x86 host microarchitectural MD_CLEAR facility. */
+        } else if (opcode == SKR_X64_SYSTEM_CLFLUSH_MEMORY) {
+            /* No cache is modelled; the line access still faults like a load. */
+            DataStage line = {0};
+            AccessFault miss = {0};
+            const uint64_t address = system_address(cpu, instruction, &result->machine);
+            if (!stage_data(space, address, 1, DATA_READ, &line, &miss))
+                return report_access_fault(result, &miss, 1, SKR_X64_RUN_MEMORY_FAULT);
+            skr_x64_mmu_apply_ad(&line.updates);
+            atomic_thread_fence(memory_order_seq_cst);
         } else if (opcode == SKR_X64_SYSTEM_LFENCE || opcode == SKR_X64_SYSTEM_MFENCE) {
             /* A system boundary drains guest work in the single-vCPU runner.
              * Use a stronger host fence rather than relying on host ordering. */

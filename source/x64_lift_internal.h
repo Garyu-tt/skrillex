@@ -196,6 +196,7 @@ typedef enum SkrX64SystemOpcode {
 #endif,
     SKR_X64_SYSTEM_LOAD_STRING,
     SKR_X64_SYSTEM_XLAT,
+    SKR_X64_SYSTEM_CLFLUSH_MEMORY,
 } SkrX64SystemOpcode;
 
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
