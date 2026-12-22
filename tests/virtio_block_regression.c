@@ -516,7 +516,41 @@ static void check_repair_after_empty_status(void) {
     assert(!memcmp(disk, f.image, sizeof disk));
 }
 
+/* Extra readable payload in an IN request cannot copy disk data. */
+static void check_extra_readable_payload(void) {
+    Fixture f;
+    setup(&f);
+    header(&f, 0, 1);
+    descriptor(&f, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+    descriptor(&f, 3, DATA_B, SECTOR, WRITE | NEXT, 4);
+    descriptor(&f, 4, DATA_A + 9, 1, WRITE, 0);
+    uint8_t disk[sizeof f.image], used[sizeof f.used];
+    memcpy(disk, f.image, sizeof disk);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1);
+    assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == 0);
+    for (size_t i = 0; i < sizeof f.write_source; ++i) assert(f.write_source[i] == 0xfe);
+    for (size_t i = 0; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == (i == 9 ? 1 : 0x7d));
+    memcpy(used, f.used, sizeof used);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+    put(f.avail + 6, 2, 0);
+    put(f.avail + 2, 2, 2);
+    descriptor(&f, 1, HEADER_B, sizeof f.header_b, NEXT, 3);
+    descriptor(&f, 4, DATA_A + 10, 1, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 2 && get(f.used + 2, 2) == 2);
+    assert(!memcmp(f.used + 4, used + 4, 8));
+    assert(get(f.used + 12, 4) == 0 && get(f.used + 16, 4) == SECTOR + 1);
+    assert(!memcmp(f.data_b, disk + SECTOR, SECTOR));
+    for (size_t i = SECTOR; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == (i == 9 ? 1 : i == 10 ? 0 : 0x7d));
+    assert(!memcmp(disk, f.image, sizeof disk));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
+}
+
 int main(void) {
+    check_extra_readable_payload();
     check_repair_after_empty_status();
     check_reads();
     check_empty_writable_spans();
