@@ -347,6 +347,42 @@ static void check_rejected_commands_then_read(void) {
     assert(!memcmp(used_before, f.used, sizeof used_before));
 }
 
+/* A malformed descriptor chain must not consume a published request. */
+static void check_repair_descriptor_cycle_after_completion(void) {
+    Fixture f;
+    setup(&f);
+    header(&f, 0, 0);
+    descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+    descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    uint8_t used_before[sizeof f.used], a_before[sizeof f.data_a], b_before[sizeof f.data_b];
+    uint8_t image_before[sizeof f.image];
+    memcpy(used_before, f.used, sizeof used_before);
+    memcpy(a_before, f.data_a, sizeof a_before);
+    memcpy(b_before, f.data_b, sizeof b_before);
+    memcpy(image_before, f.image, sizeof image_before);
+    put(f.avail + 6, 2, 0);
+    put(f.avail + 2, 2, 2);
+    header(&f, 0, 2);
+    descriptor(&f, 3, DATA_A + 10, 1, WRITE | NEXT, 2);
+    SkrVirtioSplitStatus refusal = service(&f);
+    assert(refusal != SKR_VIRTIO_SPLIT_OK && refusal != SKR_VIRTIO_SPLIT_EMPTY);
+    assert(f.queue.completed == 1);
+    assert(!memcmp(f.used, used_before, sizeof used_before));
+    assert(!memcmp(f.data_a, a_before, sizeof a_before));
+    assert(!memcmp(f.data_b, b_before, sizeof b_before));
+    assert(!memcmp(f.image, image_before, sizeof image_before));
+    descriptor(&f, 3, DATA_A + 10, 1, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 2 && get(f.used + 2, 2) == 2);
+    assert(!memcmp(f.used + 4, used_before + 4, 8));
+    assert(get(f.used + 12, 4) == 0 && get(f.used + 16, 4) == SECTOR + 1);
+    assert(!memcmp(f.data_b, image_before + 2 * SECTOR, SECTOR));
+    assert(!memcmp(f.image, image_before, sizeof image_before));
+    assert(f.data_a[9] == 0 && f.data_a[10] == 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
@@ -356,6 +392,7 @@ int main(void) {
     check_invalid_destinations();
     check_repair_after_destination_failure();
     check_repair_preserves_prior_completion();
+    check_repair_descriptor_cycle_after_completion();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
 }
