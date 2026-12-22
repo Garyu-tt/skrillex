@@ -422,7 +422,48 @@ static void check_used_ring_disk_boundary(void) {
     }
 }
 
+/* Reset after an image-alias refusal must clear the rejected layout. */
+static void check_disk_alias_reset_recovery(void) {
+    Fixture f;
+    init(&f);
+    const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
+    assert(skr_machine_map_ram(&f.machine, alias, f.disk, sizeof f.disk,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    negotiate(&f);
+    setup_queue(&f, USED);
+    reg_write(&f, 0x0a0, (uint32_t)alias);
+    reg_write(&f, 0x0a4, (uint32_t)(alias >> 32));
+    uint8_t disk_before[sizeof f.disk], ram_before[sizeof f.ram];
+    memcpy(disk_before, f.disk, sizeof disk_before);
+    memcpy(ram_before, f.ram, sizeof ram_before);
+    rejected_reg_write(&f, 0x044, 1);
+    rejected_reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x070, 0);
+    assert(reg_read(&f, 0x070) == 0 && reg_read(&f, 0x044) == 0);
+    assert(reg_read(&f, 0x060) == 0 && !f.device.queue.machine);
+    assert(!memcmp(f.disk, disk_before, sizeof disk_before));
+    assert(!memcmp(f.ram, ram_before, sizeof ram_before));
+    negotiate(&f);
+    rejected_reg_write(&f, 0x044, 1); /* Old configuration must not survive reset. */
+    setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 1);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1);
+    reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 1 && f.ram[FIRST_STATUS] == 0);
+    assert(!memcmp(f.ram + FIRST_DATA, disk_before + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(f.disk, disk_before, sizeof disk_before));
+    assert(reg_read(&f, 0x060) == SKR_VIRTIO_MMIO_IRQ_USED);
+    reg_write(&f, 0x064, SKR_VIRTIO_MMIO_IRQ_USED);
+    memcpy(ram_before, f.ram, sizeof ram_before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(f.ram, ram_before, sizeof ram_before));
+    assert(!skr_virtio_mmio_irq_pending(&f.device));
+}
+
 int main(void) {
+    check_disk_alias_reset_recovery();
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
     check_repeated_queue_ready_preserves_progress();
