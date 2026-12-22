@@ -632,7 +632,7 @@ static void check_index_rollover_after_refusal(void) {
  * consume exactly one entry at rollover, preserving the next valid request. */
 static void check_completed_errors_across_rollover(void) {
     for (unsigned suppress = 0; suppress <= 1; ++suppress) {
-        for (unsigned fault = 0; fault < 10; ++fault) {
+        for (unsigned fault = 0; fault < 11; ++fault) {
             Fixture f;
             setup(&f);
             header(&f, 0, 0);
@@ -656,8 +656,8 @@ static void check_completed_errors_across_rollover(void) {
             put(f.avail + 4 + 2 * (UINT16_MAX % SIZE), 2, 0);
             put(f.avail + 4, 2, 4);
             put(f.avail + 2, 2, 1);
-            /* Invalid reads, unsupported command, short header, or
-             * write to read-only media all complete with a status byte. */
+            /* Invalid reads, unsupported commands, and the exact-fit control
+             * all complete with a status byte. */
             if (fault == 0) {
                 header(&f, 0, 3);
             } else if (fault == 1) {
@@ -684,10 +684,9 @@ static void check_completed_errors_across_rollover(void) {
                  * multiplication, including values that wrap to zero. */
                 header(&f, 0, fault == 7 ? (UINT64_C(1) << 63) : UINT64_MAX);
             } else {
-                /* Two sectors starting at the last sector: reject the
-                 * whole fragmented transfer, including the in-range prefix.
-                 * Status occupies the final byte of the second fragment. */
-                header(&f, 0, 2);
+                /* Compare a capacity-crossing transfer against an exact-fit
+                 * transfer. Status is the final byte of fragment two. */
+                header(&f, 0, fault == 9 ? 2 : 1);
                 descriptor(&f, 2, DATA_A, sizeof f.data_a, WRITE | NEXT, 3);
                 descriptor(&f, 3, DATA_B, sizeof f.data_b, WRITE, 0);
             }
@@ -704,13 +703,20 @@ static void check_completed_errors_across_rollover(void) {
             memcpy(source, f.write_source, sizeof source);
             assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
             assert(f.queue.completed == 0);
-            if (fault == 9)
+            if (fault == 10) {
+                /* Exact-fit counterpart: both remaining sectors are copied
+                 * in order, with status in the final byte, at rollover. */
+                memcpy(a, image + SECTOR, sizeof a);
+                memcpy(b, image + SECTOR + sizeof a, sizeof b - 1);
+                b[sizeof b - 1] = 0;
+            } else if (fault == 9)
                 b[sizeof b - 1] = 1;
             else
                 a[9] = fault == 1 ? 2 : 1;
             put(used + 2, 2, 0);
             put(used + 4 + 8 * (UINT16_MAX % SIZE), 4, 0);
-            put(used + 8 + 8 * (UINT16_MAX % SIZE), 4, (fault == 0 || fault >= 5) ? 0 : 1);
+            put(used + 8 + 8 * (UINT16_MAX % SIZE), 4, fault == 10 ? 2 * SECTOR + 1 :
+                (fault == 0 || fault >= 5) ? 0 : 1);
             assert(!memcmp(a, f.data_a, sizeof a));
             assert(!memcmp(b, f.data_b, sizeof b));
             assert(!memcmp(used, f.used, sizeof used));
