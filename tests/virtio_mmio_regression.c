@@ -388,6 +388,40 @@ static void check_used_ring_disk_alias(void) {
     }
 }
 
+/* Test partial overlap and exact adjacency on both sides of the image. */
+static void check_used_ring_disk_boundary(void) {
+    enum { IMAGE = 0x900, IMAGE_BYTES = 2 * SECTOR_BYTES, RING_BYTES = 68 };
+    const unsigned offsets[] = {IMAGE - RING_BYTES + 4, IMAGE + IMAGE_BYTES - 4,
+                                IMAGE - RING_BYTES, IMAGE + IMAGE_BYTES};
+    for (unsigned i = 0; i < 4; ++i) {
+        Fixture f;
+        init(&f);
+        memcpy(f.ram + IMAGE, f.disk, IMAGE_BYTES);
+        assert(skr_virtio_block_init(&f.block, f.ram + IMAGE, IMAGE_BYTES));
+        negotiate(&f);
+        setup_queue(&f, offsets[i]);
+        request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 1);
+        ram_write(&f, AVAILABLE + 2, 2, 1);
+        uint8_t before[sizeof f.ram];
+        memcpy(before, f.ram, sizeof before);
+        if (i < 2) {
+            rejected_reg_write(&f, 0x044, 1);
+            assert(reg_read(&f, 0x044) == 0 && !f.device.queue.machine);
+            assert(!memcmp(f.ram, before, sizeof before));
+            setup_queue(&f, USED);
+        }
+        unsigned used = i < 2 ? USED : offsets[i];
+        reg_write(&f, 0x044, 1);
+        reg_write(&f, 0x070, 15);
+        reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, used + 2, 2) == 1 && f.ram[FIRST_STATUS] == 0);
+        assert(!memcmp(f.ram + FIRST_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+        assert(!memcmp(f.ram + IMAGE, f.disk, IMAGE_BYTES));
+        reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, used + 2, 2) == 1);
+    }
+}
+
 int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
@@ -395,6 +429,7 @@ int main(void) {
     check_shm_selector_preserves_live_queue();
     check_malformed_chain_and_reset();
     check_used_ring_disk_alias();
+    check_used_ring_disk_boundary();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
 }
