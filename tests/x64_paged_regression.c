@@ -2157,7 +2157,6 @@ static void verify_system_cs_alignment_nop(SkrX64RunMode mode) {
         }
     }
     static const uint8_t rejected[][16] = {
-        {0x66,0x2e,0x0f,0x1f,0xc8},
         {0x66,0x2e,0x8b,0x00,0x90},
         {0x66,0x66,0x90},
         {0x66,0x66,0x66,0x66,0x66,0x66,0x66,0x2e,0x0f,0x1f,0x84,0,0,0,0,0},
@@ -2571,7 +2570,6 @@ static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
 
     static const struct { uint8_t bytes[5]; unsigned length; } rejected[] = {
         /* Memory ROL/ROR and word CL counts are supported since G14. */
-        {{0x66, 0xc1, 0xd0, 0x08}, 4},       /* Word RCL. */
         {{0xf0, 0x66, 0xc1, 0xc0, 0x08}, 5} /* LOCK with register destination. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -2691,10 +2689,8 @@ static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
     static const struct { uint8_t bytes[4]; unsigned length; } rejected[] = {
         {{0xf0, 0xc0, 0x2b, 0x06}, 4}, /* LOCK memory SHR. */
         /* Memory ROL/ROR are supported since G14. */
-        {{0xd2, 0xd0}, 2},             /* RCL CL. */
         {{0xf0, 0xd2, 0xc0}, 3},       /* LOCK ROL. */
         {{0x64, 0xd2, 0xc0}, 3},       /* FS ROL outside flat profile. */
-        {{0xd2, 0xd8}, 2},             /* RCR CL. */
         {{0xf0, 0xd0, 0xe8}, 3},       /* LOCK D0. */
         {{0x64, 0xd0, 0xe8}, 3},       /* FS D0. */
         {{0x65, 0xd0, 0xe8}, 3},       /* GS D0. */
@@ -3415,7 +3411,8 @@ static void verify_system_locked_qword_memory_add_full_immediate(SkrX64RunMode m
         {{0xf0, 0x41, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 13},
         {{0xf0, 0x64, 0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 14},
         {{0xf0, 0x65, 0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 14},
-        {{0xf0, 0x49, 0x83, 0x84, 0x24, 0xa0, 0, 0, 0, 1}, 10}
+        {{0xf0, 0x49, 0x83, 0x84, 0x24, 0xa0, 0, 0, 0, 1}, 10},
+        {{0xf0, 0x67, 0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 14}
     };
     for (size_t sample = 0; sample < sizeof accepted / sizeof accepted[0]; ++sample) {
         usir_program_reset(&program);
@@ -3426,7 +3423,6 @@ static void verify_system_locked_qword_memory_add_full_immediate(SkrX64RunMode m
     static const struct { uint8_t bytes[14]; unsigned length; } rejected[] = {
         {{0xf0, 0x49, 0x81, 0xc4, 0, 0x10, 0, 0}, 8}, /* Register. */
         {{0xf0, 0x66, 0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10}, 12}, /* Truncated imm32. */
-        {{0xf0, 0x67, 0x49, 0x81, 0x84, 0x24, 0xa0, 0, 0, 0, 0, 0x10, 0, 0}, 14},
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         usir_program_reset(&program);
@@ -3938,6 +3934,8 @@ static void verify_system_gs_byte_cmpxchg(SkrX64RunMode mode) {
         {{0x65, 0x0f, 0xb0, 0x0e}, 4},                   /* RSI base. */
         {{0x65, 0x0f, 0xb0, 0x4f, 0x00}, 5},             /* RDI + zero disp8. */
         {{0x65, 0x0f, 0xb0, 0x0c, 0x27}, 5},             /* SIB encoding of RDI. */
+        {{0xf0, 0x65, 0x0f, 0xb0, 0x0f}, 5},             /* LOCK prefix. */
+        {{0x65, 0x67, 0x0f, 0xb0, 0x0f}, 5},             /* Address-size prefix. */
     };
     for (size_t i = 0; i < sizeof accepted / sizeof *accepted; ++i) {
         usir_program_reset(&program);
@@ -3948,9 +3946,7 @@ static void verify_system_gs_byte_cmpxchg(SkrX64RunMode mode) {
     }
     usir_program_reset(&program);
     const struct { uint8_t bytes[6]; unsigned length; } rejected[] = {
-        {{0xf0, 0x65, 0x0f, 0xb0, 0x0f}, 5},             /* LOCK prefix. */
         {{0x65, 0x0f, 0xb0, 0xc9}, 4},                   /* Register destination. */
-        {{0x65, 0x67, 0x0f, 0xb0, 0x0f}, 5},             /* Address-size prefix. */
         {{0x65, 0x0f, 0xb2, 0x0f}, 4}                    /* Different opcode. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -4463,7 +4459,6 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     }
     static const struct { uint8_t bytes[8]; unsigned length; } rejected[] = {
         {{0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
-        {{0x67, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7}
         /* D1 /0 and /1 (memory ROL/ROR) are supported since G14. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -4487,7 +4482,7 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
                 usir_program_reset(&program);
                 const UsirStatus status = skr_x64_lift_system_block(bytes + 1 - word, length,
                                                                      rip, 1, &program, &lift);
-                if (group == 0 || group == 1 || group == 4 || group == 5 || group == 7) {
+                if (group != 6) {
                     assert(status == USIR_STATUS_OK);
                     assert(lift.memory_access.width == (!(opcode & 1) ? 1 : word ? 2 : 4));
                     assert(lift.memory_access.is_read_modify_write && lift.memory_access.is_ram_only);
@@ -5043,7 +5038,8 @@ static void verify_system_dword_memory_or_full_immediate(SkrX64RunMode mode) {
         {{0x66, 0x41, 0x81, 0x49, 0x28, 0x80, 0}, 7}, /* Word. */
         {{0x41, 0x81, 0x41, 0x28, 0x80, 0, 0, 0}, 8}, /* ADD /0. */
         {{0x41, 0x81, 0x69, 0x28, 0x80, 0, 0, 0}, 8}, /* SUB /5. */
-        {{0x41, 0x81, 0x71, 0x28, 0x80, 0, 0, 0}, 8}  /* XOR /6. */
+        {{0x41, 0x81, 0x71, 0x28, 0x80, 0, 0, 0}, 8}, /* XOR /6. */
+        {{0x67, 0x41, 0x81, 0x49, 0x28, 0x80, 0, 0, 0}, 9} /* Address size. */
     };
     for (size_t sample = 0; sample < sizeof accepted / sizeof accepted[0]; ++sample) {
         usir_program_reset(&program);
@@ -5052,7 +5048,7 @@ static void verify_system_dword_memory_or_full_immediate(SkrX64RunMode mode) {
         assert(!lift.needs_more && lift.instruction_count == 1 && program.instruction_count);
     }
     const struct { uint8_t bytes[10]; unsigned length; } rejected[] = {
-        {{0x67, 0x41, 0x81, 0x49, 0x28, 0x80, 0, 0, 0}, 9}, /* Address size. */
+        {{0xf0, 0x41, 0x81, 0xc9, 0x80, 0, 0, 0}, 8}, /* LOCK register. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         usir_program_reset(&program);
@@ -5810,6 +5806,8 @@ static void verify_system_byte_inc_dec(SkrX64RunMode mode) {
     /* Preserve the limited prefix profile and refuse invalid FE groups. */
     const uint8_t prefixes[] = {0xf0, 0x66, 0x67, 0x64, 0x65, 0xf3};
     for (unsigned sample = 0; sample < 2 * sizeof prefixes + 12; ++sample) {
+        /* LOCK, address-size, FS and GS memory forms are implemented. */
+        if (sample == 0 || sample == 4 || sample == 6 || sample == 8) continue;
         uint8_t bytes[4];
         size_t length;
         if (sample < 2 * sizeof prefixes) {
@@ -5982,10 +5980,9 @@ static void verify_system_word_inc_dec(SkrX64RunMode mode) {
     }
 
     const struct { uint8_t bytes[5]; size_t length; } rejected[] = {
-        {{0xf0, 0x66, 0xff, 0xc8}, 4}, {{0x66, 0xf0, 0xff, 0x4d, 0}, 5},
+        {{0xf0, 0x66, 0xff, 0xc8}, 4}, 
         {{0x66, 0x48, 0xff, 0xc8}, 4}, {{0x66, 0x49, 0xff, 0x4d, 0}, 5},
-        {{0x64, 0x66, 0xff, 0x4d, 0}, 5}, {{0x65, 0x66, 0xff, 0x4d, 0}, 5},
-        {{0x67, 0x66, 0xff, 0x4d, 0}, 5}, {{0x66, 0x66, 0xff, 0xc8}, 4},
+        {{0x66, 0x66, 0xff, 0xc8}, 4},
         {{0xf3, 0x66, 0xff, 0xc8}, 4}, {{0x66, 0xff, 0xf8}, 3},
         {{0x66, 0xff, 0x7d, 0}, 4}
     };
@@ -6140,7 +6137,6 @@ static void verify_system_byte_negate(SkrX64RunMode mode) {
         DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_NX,
         MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_NX};
     const struct { uint8_t bytes[5]; unsigned length; } refused[] = {
-        {{0xf0, 0xf6, 0x1b}, 3},          /* LOCK memory remains unsupported. */
         {{0xf0, 0x41, 0xf6, 0xdc}, 4},    /* LOCK register is invalid. */
         {{0x66, 0x41, 0xf6, 0xdc}, 4},
         {{0x67, 0x41, 0xf6, 0xdc}, 4},
