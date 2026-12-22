@@ -275,6 +275,40 @@ static void check_repair_preserves_prior_completion(void) {
     assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
 }
 
+/* A late status destination can alias earlier data through a different GPA. */
+static void check_late_status_alias_repair(void) {
+    for (unsigned disk = 0; disk < 2; ++disk) {
+        Fixture f;
+        setup(&f);
+        uint8_t image_before[sizeof f.image], data_before[sizeof f.data_b];
+        uint8_t used_before[sizeof f.used];
+        memcpy(image_before, f.image, sizeof image_before);
+        memcpy(data_before, f.data_b, sizeof data_before);
+        memcpy(used_before, f.used, sizeof used_before);
+        uint8_t *alias = disk ? f.image + SECTOR : f.data_b + SECTOR - 1;
+        assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, alias, 1,
+                                   SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        header(&f, 0, 1);
+        descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+        descriptor(&f, 3, DISK_ALIAS, 1, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+        assert(f.queue.completed == 0 && !memcmp(f.used, used_before, sizeof used_before));
+        assert(!memcmp(f.data_b, data_before, sizeof data_before));
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+        for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+        descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1);
+        assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == SECTOR + 1);
+        assert(!memcmp(f.data_b, image_before + SECTOR, SECTOR));
+        assert(!memcmp(f.data_b + SECTOR, data_before + SECTOR, sizeof f.data_b - SECTOR));
+        for (size_t i = 0; i < sizeof f.data_a; ++i)
+            assert(f.data_a[i] == (i == 9 ? 0 : 0x7d));
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 1);
+    }
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
@@ -282,6 +316,7 @@ int main(void) {
     check_invalid_destinations();
     check_repair_after_destination_failure();
     check_repair_preserves_prior_completion();
+    check_late_status_alias_repair();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
 }
