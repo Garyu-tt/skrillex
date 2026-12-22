@@ -355,12 +355,46 @@ static void check_malformed_chain_and_reset(void) {
     assert(ram_read(&fixture, USED + 2, 2) == 0 && !skr_virtio_mmio_irq_pending(&fixture.device));
 }
 
+/* QueueReady must not write through a host alias of the read-only disk. */
+static void check_used_ring_disk_alias(void) {
+    const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
+    for (unsigned offset = 0; offset <= 512; offset += 512) {
+        Fixture f;
+        init(&f);
+        uint8_t before[sizeof f.disk], ram_before[sizeof f.ram];
+        memcpy(before, f.disk, sizeof before);
+        assert(skr_machine_map_ram(&f.machine, alias, f.disk, sizeof f.disk,
+                                   SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        negotiate(&f);
+        setup_queue(&f, USED);
+        reg_write(&f, 0x0a0, (uint32_t)(alias + offset));
+        reg_write(&f, 0x0a4, (uint32_t)((alias + offset) >> 32));
+        memcpy(ram_before, f.ram, sizeof ram_before);
+        rejected_reg_write(&f, 0x044, 1);
+        assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 11);
+        assert(!f.device.queue.machine && !skr_virtio_mmio_irq_pending(&f.device));
+        assert(!memcmp(f.disk, before, sizeof before));
+        assert(!memcmp(f.ram, ram_before, sizeof ram_before));
+
+        setup_queue(&f, USED);
+        request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 1);
+        ram_write(&f, AVAILABLE + 2, 2, 1);
+        reg_write(&f, 0x044, 1);
+        reg_write(&f, 0x070, 15);
+        reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, USED + 2, 2) == 1 && f.ram[FIRST_STATUS] == 0);
+        assert(!memcmp(f.ram + FIRST_DATA, before + SECTOR_BYTES, SECTOR_BYTES));
+        assert(!memcmp(f.disk, before, sizeof before));
+    }
+}
+
 int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
     check_repeated_queue_ready_preserves_progress();
     check_shm_selector_preserves_live_queue();
     check_malformed_chain_and_reset();
+    check_used_ring_disk_alias();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
 }
