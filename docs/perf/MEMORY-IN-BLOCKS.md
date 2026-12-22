@@ -57,8 +57,8 @@ Next (1b): a {tag, addend} table filled for ordinary RAM pages only, next to the
 1c: address computation and side exit (retired count, RIP) in lifter/emitter; 1d: run loop.
 
 ## Stage 1b done (off by default)
-`-DSKR_X64_INLINE_LOADS=1` keeps a {tag, addend} table of RAM read pages beside the C TLB; it is emptied
-on flush, on `dirty` and when a new table page appears. `-DSKR_X64_INLINE_LOADS_CHECK` traps at an
+`-DSKR_X64_INLINE_MEMORY=1` keeps a {tag, addend} table of RAM read pages beside the C TLB; it is emptied
+on flush, on `dirty` and when a new table page appears. `-DSKR_X64_INLINE_MEMORY_CHECK` traps at an
 instruction boundary if the table holds anything the C TLB does not (a deliberately wrong addend traps).
 Passed: 7 paging-related host tests and the 40M kernel replay. Nothing reads the table yet.
 The probe inherits the C TLB's keying (page, CPL 3 or not, access kind).
@@ -81,9 +81,9 @@ The probe inherits the C TLB's keying (page, CPL 3 or not, access kind).
 ## Stage 1c result (2026-12-23, commit 3f32c0d, flag off by default)
 Plain reads after the first instruction of a block (flat segment; load, widening load, read-ALU,
 CMOV, multiply) stay in the block and leave before themselves on a miss. Host tables are per CPL.
-- tests/x64_guest_loads.c: 200000 random runs; leaving before instruction k equals running the first
+- tests/x64_guest_memory.c: 200000 random runs; leaving before instruction k equals running the first
   k instructions; emitted AArch64 equals usir_execute().
-- 12 paging/system tests with -DSKR_X64_INLINE_LOADS=1 -DSKR_X64_INLINE_LOADS_CHECK: host and qemu pass.
+- 12 paging/system tests with -DSKR_X64_INLINE_MEMORY=1 -DSKR_X64_INLINE_MEMORY_CHECK: host and qemu pass.
 - 40M-instruction kernel replay on qemu-aarch64 (DENSE, PACKED, LOOKAHEAD, 2WAY): same serial output,
   final registers and RIP with and without the flag; executed blocks 13.93M -> 11.62M (-17%);
   wall time 65.2/68.4 s -> 61.7/61.7 s (about 8%). Not measured on the console or on Mesa code.

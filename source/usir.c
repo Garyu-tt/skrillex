@@ -356,6 +356,7 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_SET_FLAG_IF:
     case USIR_OP_UNDEFINE_FLAG_IF:
     case USIR_OP_STORE:
+    case USIR_OP_GUEST_STORE:
     case USIR_OP_FENCE:
     case USIR_OP_DISPATCH:
     case USIR_OP_DISPATCH_IF:
@@ -567,6 +568,14 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
                     usir_type_equal(input_type(program, instruction, 0),
                                     usir_type_integer(64));
             break;
+        case USIR_OP_GUEST_STORE:
+            valid = !instruction->result && instruction->input_count == 2 &&
+                    (instruction->auxiliary & 0xffffu) &&
+                    !(instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL) &&
+                    usir_type_equal(input_type(program, instruction, 0),
+                                    usir_type_integer(64)) &&
+                    byte_integer_type(input_type(program, instruction, 1));
+            break;
         case USIR_OP_STORE:
             valid = !instruction->result && instruction->input_count == 2 &&
                     flat_address_type(input_type(program, instruction, 0)) &&
@@ -686,6 +695,7 @@ int usir_opcode_is_executable(UsirOpcode opcode) {
     case USIR_OP_LOAD:
     case USIR_OP_GUEST_LOAD:
     case USIR_OP_STORE:
+    case USIR_OP_GUEST_STORE:
     case USIR_OP_DISPATCH:
     case USIR_OP_DISPATCH_IF:
     case USIR_OP_RETURN:
@@ -900,6 +910,27 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
             }
             break;
         }
+        case USIR_OP_GUEST_STORE: {
+            const unsigned bytes =
+                program->value_types[instruction->inputs[1] - 1].bits / 8;
+            const uint64_t address = input[0];
+            const uint64_t *table = machine->store_table;
+            const size_t slot = (size_t)(address >> 12) & 255;
+            const uint64_t guarded =
+                instruction->immediate - (instruction->auxiliary >> 16) - 7;
+            if (!table || (address & 0xfff) > 0x1000u - bytes ||
+                table[2 * slot] != ((address & ~UINT64_C(0xfff)) | 1u) ||
+                address - guarded < USIR_GUEST_STORE_GUARD) {
+                machine->next_pc = instruction->immediate;
+                machine->side_exit_retired = instruction->auxiliary & 0xffffu;
+                machine->exited = 1;
+                goto done;
+            }
+            uint8_t *dst = (uint8_t *)(uintptr_t)(address + table[2 * slot + 1]);
+            for (unsigned byte = 0; byte < bytes; ++byte)
+                dst[byte] = (uint8_t)(input[1] >> (byte * 8));
+            break;
+        }
         case USIR_OP_STORE: {
             UsirType value_type =
                 program->value_types[instruction->inputs[1] - 1];
@@ -1037,7 +1068,7 @@ const char *usir_opcode_name(UsirOpcode opcode) {
         "gpu_thread_id", "gpu_barrier",    "gpu_resource_load",
         "gpu_resource_store", "gpu_texture_sample", "get_register_slice",
         "set_register_slice", "set_flag_if", "undefine_flag_if",
-        "zero_extend", "sign_extend", "guest_load",
+        "zero_extend", "sign_extend", "guest_load", "guest_store",
     };
     return opcode >= 0 && opcode < USIR_OP_COUNT ? names[opcode] : "invalid";
 }

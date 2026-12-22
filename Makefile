@@ -115,8 +115,8 @@ AARCH64_TESTS += x64_imul_word_regression
 HOST_TESTS += x64_g14_regression
 AARCH64_TESTS += x64_g14_regression
 AARCH64_TESTS += aarch64-tlb-probe
-HOST_TESTS += x64-guest-loads
-AARCH64_TESTS += x64-guest-loads
+HOST_TESTS += x64-guest-memory
+AARCH64_TESTS += x64-guest-memory
 HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service replay-host-clock replay-stats virtio-gpu
 AARCH64_TESTS += virtio-mmio-endpoint virtio-net replay-stats virtio-gpu
 HOST_TESTS += linux-kernel-elf
@@ -1678,10 +1678,10 @@ include tools/build/divide_fault.mk
 include tools/build/user_io.mk
 include tools/build/lea_address.mk
 
-$(BUILD_DIR)/x64-guest-loads: tests/x64_guest_loads.c source/x64_lift.c source/usir.c source/aarch64_tlb_probe.h $(HEADERS) | $(BUILD_DIR)
+$(BUILD_DIR)/x64-guest-memory: tests/x64_guest_memory.c source/x64_lift.c source/usir.c source/aarch64_tlb_probe.h $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
-$(BUILD_DIR)/aarch64/x64-guest-loads: tests/x64_guest_loads.c source/x64_lift.c source/usir.c source/aarch64_emit.c source/aarch64_tlb_probe.h $(HEADERS) | $(BUILD_DIR)/aarch64
+$(BUILD_DIR)/aarch64/x64-guest-memory: tests/x64_guest_memory.c source/x64_lift.c source/usir.c source/aarch64_emit.c source/aarch64_tlb_probe.h $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/aarch64-tlb-probe: tests/aarch64_tlb_probe.c source/aarch64_tlb_probe.h | $(BUILD_DIR)/aarch64

@@ -3059,18 +3059,50 @@ static int guest_load_candidate(const DecodedInstruction *instruction) {
            !instruction->compare_exchange_pair;
 }
 
-/* POP r64, LEAVE and near RET in 64-bit mode read only the stack. Returns the
- * length of one of the plain encodings, or zero. */
-static size_t stack_load_length(const uint8_t *code, size_t size) {
+static int guest_store_candidate(const DecodedInstruction *instruction) {
+    const SkrX64MemoryAccess *access = &instruction->memory_access;
+    return access->is_store && !access->is_read_modify_write && !access->is_bit_string &&
+           access->segment == SKR_X64_ADDRESS_FLAT && !instruction->memory_bit_immediate &&
+           !instruction->compare_exchange && !instruction->compare_exchange_pair;
+}
+
+/* PUSH r64, CALL rel32, POP r64, LEAVE and near RET in 64-bit mode touch only the
+ * stack. Returns the length of one of the plain encodings, or zero. */
+static size_t stack_access_length(const uint8_t *code, size_t size, uint64_t pc) {
+    if (size >= 1 && (code[0] & 0xf8u) == 0x50u) return 1;
+    if (size >= 2 && (code[0] & 0xf0u) == 0x40u && (code[1] & 0xf8u) == 0x50u) return 2;
+    if (size >= 5 && code[0] == 0xe8) {
+        /* A non-canonical target stays with the path that reports it. */
+        const uint64_t target =
+            pc + 5 + (uint64_t)(int64_t)(int32_t)read_le(code + 1, 4);
+        return (target >> 47) == 0 || (target >> 47) == 0x1ffff ? 5 : 0;
+    }
     if (size >= 1 && ((code[0] & 0xf8u) == 0x58u || code[0] == 0xc3 || code[0] == 0xc9))
         return 1;
     if (size >= 2 && (code[0] & 0xf0u) == 0x40u && (code[1] & 0xf8u) == 0x58u) return 2;
     return 0;
 }
 
-static int lift_stack_load(UsirProgram *program, const uint8_t *code, size_t length,
-                           uint64_t site_pc, uint32_t site_index, UsirValue *target) {
-    const uint8_t opcode = code[length - 1];
+static int lift_stack_access(UsirProgram *program, const uint8_t *code, size_t length,
+                             uint64_t site_pc, uint32_t site_index, uint32_t position,
+                             UsirValue *target) {
+    const uint8_t opcode = length == 5 ? code[0] : code[length - 1];
+    if (opcode == 0xe8 || (opcode & 0xf8u) == 0x50u) {
+        UsirValue stack = read_move_register(program, 64, 4, 0);
+        UsirValue eight = constant(program, 64, 8);
+        if (!stack || !eight) return 0;
+        UsirValue next = binary(program, USIR_OP_ISUB, 64, stack, eight);
+        /* PUSH RSP stores the value from before the instruction. */
+        UsirValue value =
+            opcode == 0xe8 ? constant(program, 64, site_pc + length)
+                           : read_move_register(program, 64,
+                                 (opcode & 7u) | (length == 2 ? (code[0] & 1u) << 3 : 0), 0);
+        if (!next || !value) return 0;
+        UsirValue inputs[] = {next, value};
+        return usir_emit_effect(program, USIR_OP_GUEST_STORE, inputs, 2, site_pc,
+                                site_index | position << 16) == USIR_STATUS_OK &&
+               write_move_register(program, 64, 4, 0, next);
+    }
     const int leave = opcode == 0xc9, returning = opcode == 0xc3;
     UsirValue base = read_move_register(program, 64, leave ? 5 : 4, 0);
     if (!base) return 0;
@@ -3092,7 +3124,7 @@ static int lift_stack_load(UsirProgram *program, const uint8_t *code, size_t len
 
 /* site_index nonzero selects USIR_OP_GUEST_LOAD for a candidate. */
 static int lift_memory(UsirProgram *program, const DecodedInstruction *instruction,
-                       uint64_t site_pc, uint32_t site_index) {
+                       uint64_t site_pc, uint32_t site_index, uint32_t position) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     const unsigned width = instruction->width;
     /* The dispatcher projects a checked FS/GS or bit-string operand to offset zero. */
@@ -3157,7 +3189,14 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
                                  instruction->memory_negate ? value : prior,
                                  instruction->memory_negate ? prior : value);
     UsirValue inputs[] = {address, value};
-    return value && usir_emit_effect(program, USIR_OP_STORE, inputs, 2, 0, 0) == USIR_STATUS_OK &&
+    /* A guest store is only selected for plain stores, which write nothing else. */
+    const UsirStatus stored =
+        !value ? USIR_STATUS_INVALID_PROGRAM
+        : site_index && !access->is_read_modify_write
+            ? usir_emit_effect(program, USIR_OP_GUEST_STORE, inputs, 2, site_pc,
+                               site_index | position << 16)
+            : usir_emit_effect(program, USIR_OP_STORE, inputs, 2, 0, 0);
+    return value && stored == USIR_STATUS_OK &&
            (!instruction->exchange || write_move_register(program, width, instruction->source,
                                                           instruction->source_shift, prior));
 }
@@ -3950,19 +3989,26 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
     while (position < code_size && result->instruction_count < instruction_limit) {
         result->stop_offset = position;
         result->stop_opcode = code[position];
-        const size_t stack = guest_loads && result->instruction_count
-                                 ? stack_load_length(code + position, code_size - position)
-                                 : 0;
+        const size_t stack =
+            guest_loads && result->instruction_count
+                ? stack_access_length(code + position, code_size - position,
+                                      guest_pc + (uint64_t)position)
+                : 0;
         if (stack) {
-            if (!lift_stack_load(program, code + position, stack,
-                                 guest_pc + (uint64_t)position,
-                                 (uint32_t)result->instruction_count, &returned))
+            if (!lift_stack_access(program, code + position, stack,
+                                   guest_pc + (uint64_t)position,
+                                   (uint32_t)result->instruction_count, (uint32_t)position,
+                                   &returned))
                 goto emit_failed;
+            const int calls = stack == 5;
+            const uint64_t displacement =
+                calls ? (uint64_t)(int64_t)(int32_t)read_le(code + position + 1, 4) : 0;
             position += stack;
             ++result->instruction_count;
             result->fallthrough_pc = guest_pc + (uint64_t)position;
             result->branch_pc = result->fallthrough_pc;
-            if (returned) {
+            if (returned || calls) {
+                result->branch_pc += displacement;
                 result->end = SKR_X64_LIFT_DIRECT_BRANCH;
                 break;
             }
@@ -3983,9 +4029,9 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
             break;
         }
         if (instruction.kind == X64_MEMORY && result->instruction_count && guest_loads &&
-            guest_load_candidate(&instruction)) {
+            (guest_load_candidate(&instruction) || guest_store_candidate(&instruction))) {
             if (!lift_memory(program, &instruction, guest_pc + (uint64_t)position,
-                             (uint32_t)result->instruction_count))
+                             (uint32_t)result->instruction_count, (uint32_t)position))
                 goto emit_failed;
             position += instruction.length;
             ++result->instruction_count;
@@ -4003,7 +4049,7 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
         result->fallthrough_pc = guest_pc + (uint64_t)position;
         result->branch_pc = result->fallthrough_pc;
         if (instruction.kind == X64_MEMORY) {
-            if (!lift_memory(program, &instruction, 0, 0)) goto emit_failed;
+            if (!lift_memory(program, &instruction, 0, 0, 0)) goto emit_failed;
             result->end = SKR_X64_LIFT_MEMORY_INSTRUCTION;
             result->memory_access = instruction.memory_access;
             break;
@@ -4067,7 +4113,7 @@ UsirStatus skr_x64_lift_system_block(const uint8_t *code, size_t code_size,
     return lift_block_limit(code, code_size, guest_pc, instruction_limit, X64_SYSTEM, 0, program, result);
 }
 
-UsirStatus skr_x64_lift_system_block_guest_loads(const uint8_t *code, size_t code_size,
+UsirStatus skr_x64_lift_system_block_guest_memory(const uint8_t *code, size_t code_size,
                                                 uint64_t guest_pc, size_t instruction_limit,
                                                 UsirProgram *program,
                                                 SkrX64LiftResult *result) {

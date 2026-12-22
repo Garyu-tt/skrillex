@@ -258,7 +258,7 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
 /* As skr_x64_lift_system_block, but plain reads after the first instruction stay
  * in the block as USIR_OP_GUEST_LOAD. The caller provides UsirMachine.load_table
  * and retires side_exit_retired instead of instruction_count when it is set. */
-UsirStatus skr_x64_lift_system_block_guest_loads(const uint8_t *code, size_t code_size,
+UsirStatus skr_x64_lift_system_block_guest_memory(const uint8_t *code, size_t code_size,
                                                 uint64_t guest_pc, size_t instruction_limit,
                                                 UsirProgram *program,
                                                 SkrX64LiftResult *result);

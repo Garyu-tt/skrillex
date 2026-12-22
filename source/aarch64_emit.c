@@ -15,6 +15,7 @@ enum {
     AARCH64_MACHINE_MEMORY_BASE_OFFSET = 304,
     AARCH64_MACHINE_LOAD_TABLE_OFFSET = 312,
     AARCH64_MACHINE_SIDE_EXIT_OFFSET = 320,
+    AARCH64_MACHINE_STORE_TABLE_OFFSET = 328,
     AARCH64_MACHINE_SET_FLAG_WORDS = 9,
     AARCH64_MACHINE_UNDEFINE_FLAG_WORDS = 4,
     AARCH64_MACHINE_FLAG_GUARD_WORDS = 2
@@ -107,6 +108,10 @@ static int add_words(size_t *total, size_t count) {
     return 1;
 }
 
+static uint64_t guest_store_guarded(const UsirInstruction *instruction) {
+    return instruction->immediate - (instruction->auxiliary >> 16) - 7;
+}
+
 static size_t constant_word_count(uint64_t value, unsigned bits) {
     size_t words = 1;
     if (bits == 32) value &= UINT32_MAX;
@@ -168,6 +173,7 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_LOAD:
     case USIR_OP_GUEST_LOAD:
     case USIR_OP_STORE:
+    case USIR_OP_GUEST_STORE:
     case USIR_OP_DISPATCH:
     case USIR_OP_DISPATCH_IF:
         return 1;
@@ -357,6 +363,9 @@ _Static_assert(offsetof(UsirMachine, load_table) == AARCH64_MACHINE_LOAD_TABLE_O
                "UsirMachine.load_table offset");
 _Static_assert(offsetof(UsirMachine, side_exit_retired) == AARCH64_MACHINE_SIDE_EXIT_OFFSET,
                "UsirMachine.side_exit_retired offset");
+
+_Static_assert(offsetof(UsirMachine, store_table) == AARCH64_MACHINE_STORE_TABLE_OFFSET,
+               "UsirMachine.store_table offset");
 
 static int machine_i1(UsirType type) {
     return usir_type_equal(type, usir_type_integer(1));
@@ -592,6 +601,22 @@ static SkrAarch64EmitStatus preflight_machine(
              * pc, store pc, count, store count, exited, store, epilogue. */
             emitted = 2 + (bytes > 1 ? 11 : 8) + 3 +
                       (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL ? 3 : 0) +
+                      constant_word_count(instruction->immediate, 64) + 5 +
+                      plan->adjust_words + 2;
+            break;
+        }
+        case USIR_OP_GUEST_STORE: {
+            UsirType stored = value_type(program, instruction->inputs[1]);
+            unsigned bytes = machine_memory_bytes(stored);
+            UsirType address = value_type(program, instruction->inputs[0]);
+            if (!bytes || address.bits != 64 || !(instruction->auxiliary & 0xffffu))
+                return unsupported_machine_type(
+                    result, index, opcode,
+                    "guest store requires i64 address and i8/i16/i32/i64 value");
+            /* address, guard constant, sub, cmp, branch, table, probe, value,
+             * store, skip, side exit. */
+            emitted = 1 + constant_word_count(guest_store_guarded(instruction), 64) + 3 +
+                      1 + (bytes > 1 ? 11 : 8) + 3 +
                       constant_word_count(instruction->immediate, 64) + 5 +
                       plan->adjust_words + 2;
             break;
@@ -1112,6 +1137,69 @@ static void emit_machine_success_epilogue(
     emit_word(output, offset, UINT32_C(0xd65f03c0)); /* ret */
 }
 
+static size_t guest_exit_words(const UsirInstruction *instruction, const MachinePlan *plan) {
+    return constant_word_count(instruction->immediate, 64) + 5 + plan->adjust_words + 2;
+}
+
+/* Leave before the instruction at guest address `immediate`. */
+static void emit_machine_guest_exit(uint8_t *output, size_t *offset,
+                                    const UsirInstruction *instruction,
+                                    const MachinePlan *plan) {
+    UsirInstruction pc = *instruction;
+    pc.result = 9;
+    pc.type = usir_type_integer(64);
+    emit_constant(output, offset, &pc);
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
+                                   AARCH64_MACHINE_NEXT_PC_OFFSET, 3));
+    emit_word(output, offset,
+              UINT32_C(0x5280000a) |
+                  (instruction->auxiliary & 0xffffu) << 5); /* movz w10,#n */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
+                                   AARCH64_MACHINE_SIDE_EXIT_OFFSET, 3));
+    emit_word(output, offset, UINT32_C(0x5280002a)); /* movz w10,#1 */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xb9000000), 10, 17,
+                                   AARCH64_MACHINE_EXITED_OFFSET, 2));
+    emit_machine_success_epilogue(output, offset, plan);
+}
+
+static void emit_machine_guest_store(
+    uint8_t *output, size_t *offset, const UsirProgram *program,
+    const UsirInstruction *instruction, const MachinePlan *plan) {
+    const unsigned bytes =
+        machine_memory_bytes(value_type(program, instruction->inputs[1]));
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    UsirInstruction guarded = *instruction;
+    guarded.result = 13;
+    guarded.type = usir_type_integer(64);
+    guarded.immediate = guest_store_guarded(instruction);
+    emit_constant(output, offset, &guarded);
+    emit_word(output, offset, UINT32_C(0xcb0d012d)); /* sub x13,x9,x13 */
+    emit_word(output, offset,
+              UINT32_C(0xf100001f) | USIR_GUEST_STORE_GUARD << 10 |
+                  UINT32_C(13) << 5); /* cmp x13,#guard */
+    const size_t probe_words = bytes > 1 ? 11 : 8;
+    const size_t stub_words = guest_exit_words(instruction, plan);
+    /* b.lo over the table load, probe, value load, store and skip branch. */
+    emit_word(output, offset, skr_tlb_probe_branch(3u, 0, probe_words + 5));
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                   AARCH64_MACHINE_STORE_TABLE_OFFSET, 3));
+    uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
+    const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
+                                                   bytes, 0, probe_words + 3);
+    for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
+    emit_spill_load(output, offset, 11, instruction->inputs[1]);
+    const uint32_t store = bytes == 8 ? UINT32_C(0xf9000000)
+                         : bytes == 4 ? UINT32_C(0xb9000000)
+                         : bytes == 2 ? UINT32_C(0x79000000) : UINT32_C(0x39000000);
+    emit_word(output, offset, store | UINT32_C(12) << 5 | UINT32_C(11));
+    emit_word(output, offset, branch_word(*offset, *offset + (stub_words + 1) * 4));
+    emit_machine_guest_exit(output, offset, instruction, plan);
+}
+
 static void emit_machine_guest_load(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction,
     const MachinePlan *plan) {
@@ -1142,27 +1230,9 @@ static void emit_machine_guest_load(
         emit_word(output, offset, skr_tlb_probe_branch(1u, 0, 3));
     }
     emit_spill_store(output, offset, 11, instruction->result);
-    const size_t stub_words =
-        constant_word_count(instruction->immediate, 64) + 5 + plan->adjust_words + 2;
+    const size_t stub_words = guest_exit_words(instruction, plan);
     emit_word(output, offset, branch_word(*offset, *offset + (stub_words + 1) * 4));
-    UsirInstruction pc = *instruction;
-    pc.result = 9;
-    pc.type = usir_type_integer(64);
-    emit_constant(output, offset, &pc);
-    emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
-                                   AARCH64_MACHINE_NEXT_PC_OFFSET, 3));
-    emit_word(output, offset,
-              UINT32_C(0x5280000a) |
-                  (instruction->auxiliary & 0xffffu) << 5); /* movz w10,#n */
-    emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
-                                   AARCH64_MACHINE_SIDE_EXIT_OFFSET, 3));
-    emit_word(output, offset, UINT32_C(0x5280002a)); /* movz w10,#1 */
-    emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xb9000000), 10, 17,
-                                   AARCH64_MACHINE_EXITED_OFFSET, 2));
-    emit_machine_success_epilogue(output, offset, plan);
+    emit_machine_guest_exit(output, offset, instruction, plan);
 }
 
 static void emit_machine_dispatch(
@@ -1380,6 +1450,9 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_GUEST_LOAD:
             emit_machine_guest_load(output, &offset, instruction, &plan);
+            break;
+        case USIR_OP_GUEST_STORE:
+            emit_machine_guest_store(output, &offset, program, instruction, &plan);
             break;
         case USIR_OP_STORE:
             emit_machine_store(output, &offset, program, instruction, &plan);

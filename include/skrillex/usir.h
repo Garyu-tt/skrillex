@@ -130,6 +130,10 @@ typedef enum UsirOpcode {
      * the program ends before the instruction at guest address `immediate`,
      * reporting `auxiliary` retired instructions in side_exit_retired. */
     USIR_OP_GUEST_LOAD,
+    /* Store through UsirMachine.store_table, leaving like GUEST_LOAD on a miss or
+     * when the target is near the block's own code. auxiliary also holds, from
+     * bit 16, the byte offset of the instruction from the start of the block. */
+    USIR_OP_GUEST_STORE,
     USIR_OP_COUNT
 } UsirOpcode;
 
@@ -173,11 +177,16 @@ typedef struct UsirMachine {
      * source/aarch64_tlb_probe.h, and the count left by a side exit (else zero). */
     const void *load_table;
     uint64_t side_exit_retired;
+    /* As load_table, for USIR_OP_GUEST_STORE. */
+    const void *store_table;
 } UsirMachine;
 
 /* USIR_OP_GUEST_LOAD auxiliary: low 16 bits are the retired count; this bit also
  * leaves the block unless the loaded 64-bit value is a canonical address. */
 #define USIR_GUEST_LOAD_CANONICAL UINT32_C(0x80000000)
+/* GUEST_STORE leaves if address - (block start - 7) is below this: 64
+ * instructions of 15 bytes plus the widest store. */
+#define USIR_GUEST_STORE_GUARD 967u
 
 typedef struct UsirPreparedProgram UsirPreparedProgram;
 

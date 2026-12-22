@@ -227,21 +227,24 @@ _Static_assert(!(SKR_X64_TLB_ENTRIES & (SKR_X64_TLB_ENTRIES - 1u)), "TLB geometr
  * linear address plus addend. Holds only ordinary RAM pages that also have a live
  * read entry, and is emptied whenever lookups are disabled, because emitted code
  * does not test `dirty`. Off until the run loop uses it. */
-#ifndef SKR_X64_INLINE_LOADS
-#define SKR_X64_INLINE_LOADS 0
+#ifndef SKR_X64_INLINE_MEMORY
+#define SKR_X64_INLINE_MEMORY 0
 #endif
 typedef struct SkrX64Tlb {
-#if SKR_X64_INLINE_LOADS
+#if SKR_X64_INLINE_MEMORY
     /* [1] serves CPL 3. The stored tag has no CPL bit: the table choice carries it. */
     struct { uint64_t tag, addend; } host_read[2][SKR_X64_TLB_ENTRIES];
+    /* Same, for pages with a live write entry; never a page-table page. */
+    struct { uint64_t tag, addend; } host_write[2][SKR_X64_TLB_ENTRIES];
 #endif
     struct { uint64_t tag, physical; } entry[3][SKR_X64_TLB_ENTRIES];
     uint64_t tables[SKR_X64_TLB_TABLE_WORDS];
     unsigned dirty;
 } SkrX64Tlb;
 static void tlb_drop_host(SkrX64Tlb *tlb) {
-#if SKR_X64_INLINE_LOADS
+#if SKR_X64_INLINE_MEMORY
     memset(tlb->host_read, 0, sizeof tlb->host_read);
+    memset(tlb->host_write, 0, sizeof tlb->host_write);
 #else
     (void)tlb;
 #endif
@@ -253,19 +256,26 @@ static void tlb_flush(SkrX64Tlb *tlb) {
         tlb->dirty = 0;
     }
 }
-#if SKR_X64_INLINE_LOADS && defined(SKR_X64_INLINE_LOADS_CHECK)
+#if SKR_X64_INLINE_MEMORY && defined(SKR_X64_INLINE_MEMORY_CHECK)
+static int tlb_is_table(const SkrX64Tlb *tlb, uint64_t page);
 static void tlb_check_host(const SkrX64Tlb *tlb, const SkrMachine *machine) {
-    for (size_t index = 0; tlb && index < 2 * SKR_X64_TLB_ENTRIES; ++index) {
-        const unsigned user = index >= SKR_X64_TLB_ENTRIES;
+    for (size_t index = 0; tlb && index < 4 * SKR_X64_TLB_ENTRIES; ++index) {
+        const unsigned user = (index / SKR_X64_TLB_ENTRIES) & 1u;
+        const int writing = index >= 2 * SKR_X64_TLB_ENTRIES;
+        const SkrX64MmuAccess access = writing ? SKR_X64_MMU_WRITE : SKR_X64_MMU_READ;
         const size_t slot = index & (SKR_X64_TLB_ENTRIES - 1u);
-        const uint64_t tag = tlb->host_read[user][slot].tag;
+        const uint64_t tag = writing ? tlb->host_write[user][slot].tag
+                                     : tlb->host_read[user][slot].tag;
+        const uint64_t addend = writing ? tlb->host_write[user][slot].addend
+                                        : tlb->host_read[user][slot].addend;
         if (!tag) continue;
         const uint8_t *page = NULL;
-        if (tlb->dirty || (tag | (user ? 2u : 0u)) != tlb->entry[SKR_X64_MMU_READ][slot].tag ||
-            skr_machine_ram_span(machine, tlb->entry[SKR_X64_MMU_READ][slot].physical, 4096,
-                                 SKR_MACHINE_READ, &page) != SKR_MACHINE_OK ||
-            (uint64_t)(uintptr_t)page - (tag & ~UINT64_C(0xfff)) !=
-                tlb->host_read[user][slot].addend)
+        if (tlb->dirty || (tag | (user ? 2u : 0u)) != tlb->entry[access][slot].tag ||
+            (writing && tlb_is_table(tlb, tlb->entry[access][slot].physical >> 12)) ||
+            skr_machine_ram_span(machine, tlb->entry[access][slot].physical, 4096,
+                                 writing ? SKR_MACHINE_WRITE : SKR_MACHINE_READ,
+                                 &page) != SKR_MACHINE_OK ||
+            (uint64_t)(uintptr_t)page - (tag & ~UINT64_C(0xfff)) != addend)
             __builtin_trap();
     }
 }
@@ -299,19 +309,25 @@ static void tlb_fill(SkrX64Tlb *tlb, const SkrMachine *machine, const SkrX64MmuR
     if (access == SKR_X64_MMU_WRITE && tlb_is_table(tlb, walk->physical_address >> 12)) return;
     tlb->entry[access][slot].physical = walk->physical_address & ~UINT64_C(0xfff);
     tlb->entry[access][slot].tag = tag;
-#if SKR_X64_INLINE_LOADS
-    if (access == SKR_X64_MMU_READ) {
+#if SKR_X64_INLINE_MEMORY
+    if (access == SKR_X64_MMU_READ || access == SKR_X64_MMU_WRITE) {
+        const int writing = access == SKR_X64_MMU_WRITE;
         const uint8_t *page = NULL;
         const unsigned user = (unsigned)(tag >> 1) & 1u;
+        const uint64_t host_tag =
+            skr_machine_ram_span(machine, walk->physical_address & ~UINT64_C(0xfff), 4096,
+                                 writing ? SKR_MACHINE_WRITE : SKR_MACHINE_READ,
+                                 &page) == SKR_MACHINE_OK ? tag & ~UINT64_C(2) : 0;
+        const uint64_t addend = (uint64_t)(uintptr_t)page - (tag & ~UINT64_C(0xfff));
         /* The C entry just replaced may have belonged to the other CPL. */
-        tlb->host_read[!user][slot].tag = 0;
-        if (skr_machine_ram_span(machine, walk->physical_address & ~UINT64_C(0xfff), 4096,
-                                 SKR_MACHINE_READ, &page) == SKR_MACHINE_OK) {
-            tlb->host_read[user][slot].addend =
-                (uint64_t)(uintptr_t)page - (tag & ~UINT64_C(0xfff));
-            tlb->host_read[user][slot].tag = tag & ~UINT64_C(2);
+        if (writing) {
+            tlb->host_write[!user][slot].tag = 0;
+            tlb->host_write[user][slot].addend = addend;
+            tlb->host_write[user][slot].tag = host_tag;
         } else {
-            tlb->host_read[user][slot].tag = 0;
+            tlb->host_read[!user][slot].tag = 0;
+            tlb->host_read[user][slot].addend = addend;
+            tlb->host_read[user][slot].tag = host_tag;
         }
     }
 #else
@@ -4139,7 +4155,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         uint64_t pc = result->guest_pc;
 #if SKR_X64_TLB_ENTRIES
         if (space->tlb && space->tlb->dirty) tlb_flush(space->tlb);
-#if SKR_X64_INLINE_LOADS && defined(SKR_X64_INLINE_LOADS_CHECK)
+#if SKR_X64_INLINE_MEMORY && defined(SKR_X64_INLINE_MEMORY_CHECK)
         tlb_check_host(space->tlb, space->machine);
 #endif
 #endif
@@ -4332,8 +4348,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
             SKR_PROF_START(prof_lift);
             result->ir_status = space->system
-#if SKR_X64_INLINE_LOADS
-                ? skr_x64_lift_system_block_guest_loads(key.source, key.source_size, pc, limit,
+#if SKR_X64_INLINE_MEMORY
+                ? skr_x64_lift_system_block_guest_memory(key.source, key.source_size, pc, limit,
                                                         &program, &lift)
 #else
                 ? skr_x64_lift_system_block(key.source, key.source_size, pc, limit, &program, &lift)
@@ -4421,11 +4437,13 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         }
 
         UsirMachine next = result->machine;
-#if SKR_X64_INLINE_LOADS
+#if SKR_X64_INLINE_MEMORY
         /* Without a TLB every lookup misses; a dirty TLB has emptied its tables. */
         static const struct { uint64_t tag, addend; } no_load_table[SKR_X64_TLB_ENTRIES];
         next.load_table = space->tlb ? (const void *)space->tlb->host_read[space->cpl == 3]
                                      : (const void *)no_load_table;
+        next.store_table = space->tlb ? (const void *)space->tlb->host_write[space->cpl == 3]
+                                      : (const void *)no_load_table;
         next.side_exit_retired = 0;
 #endif
         DataStage stage = {0};
@@ -4727,10 +4745,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         next.memory = NULL;
         next.memory_base = 0;
         next.memory_size = 0;
-#if SKR_X64_INLINE_LOADS
+#if SKR_X64_INLINE_MEMORY
         const size_t retired = next.side_exit_retired ? (size_t)next.side_exit_retired
                                                       : lift.instruction_count;
         next.load_table = NULL;
+        next.store_table = NULL;
         next.side_exit_retired = 0;
 #else
         const size_t retired = lift.instruction_count;
