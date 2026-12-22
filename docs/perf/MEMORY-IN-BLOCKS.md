@@ -62,3 +62,18 @@ on flush, on `dirty` and when a new table page appears. `-DSKR_X64_INLINE_LOADS_
 instruction boundary if the table holds anything the C TLB does not (a deliberately wrong addend traps).
 Passed: 7 paging-related host tests and the 40M kernel replay. Nothing reads the table yet.
 The probe inherits the C TLB's keying (page, CPL 3 or not, access kind).
+
+## Stage 1c plan (from the code as it is)
+- `lift_block_limit` (x64_lift.c) ends a block before and after an X64_MEMORY instruction. Retirement is
+  `lift.instruction_count` and RIP is `next_pc` from the final DISPATCH (x64_run.c, end of the run loop),
+  and budget checks use the same count. A block with a side exit must report both itself.
+- UsirMachine: append `uint64_t side_exit_retired` and the table pointer at the end, so existing offsets and
+  their static asserts stay.
+- New effect op GUEST_LOAD(address, pc_of_instruction) with auxiliary = width and index in the block. The
+  emitter probes; on miss it stores next_pc = that pc and side_exit_retired = index, then returns OK.
+  usir_execute() and usir_opt must treat it as an effect (never removed or moved).
+- Run loop: retired = side exit ? side_exit_retired : lift.instruction_count, on every execution path
+  (fresh, fixed-cache hit, promoted). A side exit with index 0 must not happen: the lifter keeps a memory
+  instruction that starts a block on today's path, so every block makes progress.
+- The table pointer passed to a block is an empty table while the TLB is dirty or absent.
+- Cache keys do not change: the same bytes at the same pc give the same block for a given build.
