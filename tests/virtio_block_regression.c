@@ -632,7 +632,7 @@ static void check_index_rollover_after_refusal(void) {
  * consume exactly one entry at rollover, preserving the next valid request. */
 static void check_completed_errors_across_rollover(void) {
     for (unsigned suppress = 0; suppress <= 1; ++suppress) {
-        for (unsigned fault = 0; fault < 11; ++fault) {
+        for (unsigned fault = 0; fault < 13; ++fault) {
             Fixture f;
             setup(&f);
             header(&f, 0, 0);
@@ -683,12 +683,21 @@ static void check_completed_errors_across_rollover(void) {
                 /* A 64-bit sector must be range-checked before offset
                  * multiplication, including values that wrap to zero. */
                 header(&f, 0, fault == 7 ? (UINT64_C(1) << 63) : UINT64_MAX);
-            } else {
+            } else if (fault < 11) {
                 /* Compare a capacity-crossing transfer against an exact-fit
                  * transfer. Status is the final byte of fragment two. */
                 header(&f, 0, fault == 9 ? 2 : 1);
                 descriptor(&f, 2, DATA_A, sizeof f.data_a, WRITE | NEXT, 3);
                 descriptor(&f, 3, DATA_B, sizeof f.data_b, WRITE, 0);
+            } else {
+                /* Empty header endpoint and trailing writable fragments
+                 * must neither map their address nor move the status byte. */
+                descriptor(&f, 0, fault == 11 ? UINT64_MAX : next_addr,
+                           fault == 11 ? 0 : 16, NEXT, 1);
+                descriptor(&f, 1, fault == 11 ? next_addr : UINT64_MAX,
+                           fault == 11 ? 16 : 0, NEXT, 2);
+                descriptor(&f, 2, DATA_B, SECTOR + 1, WRITE | NEXT, 3);
+                descriptor(&f, 3, UINT64_MAX, 0, WRITE, 0);
             }
             f.data_a[9] = 0x7d;
             uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
@@ -709,6 +718,9 @@ static void check_completed_errors_across_rollover(void) {
                 memcpy(a, image + SECTOR, sizeof a);
                 memcpy(b, image + SECTOR + sizeof a, sizeof b - 1);
                 b[sizeof b - 1] = 0;
+            } else if (fault >= 11) {
+                memcpy(b, image + SECTOR, SECTOR);
+                b[SECTOR] = 0;
             } else if (fault == 9)
                 b[sizeof b - 1] = 1;
             else
@@ -716,7 +728,7 @@ static void check_completed_errors_across_rollover(void) {
             put(used + 2, 2, 0);
             put(used + 4 + 8 * (UINT16_MAX % SIZE), 4, 0);
             put(used + 8 + 8 * (UINT16_MAX % SIZE), 4, fault == 10 ? 2 * SECTOR + 1 :
-                (fault == 0 || fault >= 5) ? 0 : 1);
+                fault >= 11 ? SECTOR + 1 : (fault == 0 || fault >= 5) ? 0 : 1);
             assert(!memcmp(a, f.data_a, sizeof a));
             assert(!memcmp(b, f.data_b, sizeof b));
             assert(!memcmp(used, f.used, sizeof used));
