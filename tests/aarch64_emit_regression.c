@@ -574,6 +574,7 @@ static void stateful_rejection_fixture(void) {
                        opcode == USIR_OP_PARITY8 ||
                        opcode == USIR_OP_EXTRACT_BIT ||
                        opcode == USIR_OP_LOAD ||
+                       opcode == USIR_OP_GUEST_LOAD ||
                        opcode == USIR_OP_STORE ||
                        opcode == USIR_OP_DISPATCH ||
                        opcode == USIR_OP_DISPATCH_IF;
