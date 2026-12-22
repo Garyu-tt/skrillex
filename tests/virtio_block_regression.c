@@ -552,6 +552,28 @@ static void check_index_rollover_after_refusal(void) {
             assert(!memcmp(f.image, image_before, sizeof image_before));
             assert(!memcmp(f.write_source, source_before, sizeof source_before));
         }
+        /* Reject unmapped, read-only, out-of-bounds and overflowing data
+         * spans before the device sees the chain, even at index rollover. */
+        const uint64_t bad_data[] = {DISK_ALIAS + UINT64_C(0x9000),
+                                    WRITE_SOURCE, DATA_B + sizeof f.data_b - 1,
+                                    UINT64_MAX - 1};
+        for (size_t i = 0; i < sizeof bad_data / sizeof bad_data[0]; ++i) {
+            descriptor(&f, 2, bad_data[i], SECTOR, WRITE | NEXT, 3);
+            descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+            uint8_t desc_before[sizeof f.descriptors];
+            uint8_t source_before[sizeof f.write_source];
+            memcpy(desc_before, f.descriptors, sizeof desc_before);
+            memcpy(source_before, f.write_source, sizeof source_before);
+            assert(service(&f) == SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+            assert(f.queue.completed == UINT16_MAX);
+            assert(!memcmp(f.descriptors, desc_before, sizeof desc_before));
+            assert(!memcmp(f.avail, avail_before, sizeof avail_before));
+            assert(!memcmp(f.used, used_before, sizeof used_before));
+            assert(!memcmp(f.data_a, a_before, sizeof a_before));
+            assert(!memcmp(f.data_b, b_before, sizeof b_before));
+            assert(!memcmp(f.image, image_before, sizeof image_before));
+            assert(!memcmp(f.write_source, source_before, sizeof source_before));
+        }
         /* Neither an empty writable span nor a read-only chain supplies
          * a status byte. Refuse without consuming the request after wrap. */
         for (unsigned fault = 0; fault < 2; ++fault) {
