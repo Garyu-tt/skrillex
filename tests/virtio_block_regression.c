@@ -264,6 +264,18 @@ static void check_repair_preserves_prior_completion(void) {
     assert(f.queue.completed == 1 && !memcmp(f.used, used_before, sizeof used_before));
     assert(!memcmp(f.data_a, a_before, sizeof a_before));
     assert(!memcmp(f.data_b, b_before, sizeof b_before));
+    uint8_t image_before[sizeof f.image];
+    memcpy(image_before, f.image, sizeof image_before);
+    assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, f.image,
+                               sizeof f.image, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    descriptor(&f, 2, DISK_ALIAS, SECTOR + 1, WRITE, 0);
+    for (unsigned retry = 0; retry < 2; ++retry) {
+        assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+        assert(f.queue.completed == 1 && !memcmp(f.used, used_before, sizeof used_before));
+        assert(!memcmp(f.data_a, a_before, sizeof a_before));
+        assert(!memcmp(f.data_b, b_before, sizeof b_before));
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+    }
     descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
     descriptor(&f, 3, DATA_A + 10, 1, WRITE, 0);
     assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
@@ -273,6 +285,7 @@ static void check_repair_preserves_prior_completion(void) {
     assert(!memcmp(f.data_b, f.image + 2 * SECTOR, SECTOR));
     assert(f.data_a[9] == 0 && f.data_a[10] == 0);
     assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
+    assert(!memcmp(f.image, image_before, sizeof image_before));
 }
 
 int main(void) {
