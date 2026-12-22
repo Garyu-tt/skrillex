@@ -243,12 +243,46 @@ static void check_repair_after_destination_failure(void) {
     }
 }
 
+/* Distinct guest mappings can alias the same host destination. Reject
+ * overlap, but allow exactly adjacent spans after repairing the live chain. */
+static void check_host_alias_repair(void) {
+    Fixture f;
+    setup(&f);
+    header(&f, 0, 2);
+    const uint64_t alias = DISK_ALIAS + UINT64_C(0x1000);
+    uint8_t before[sizeof f.image];
+    memcpy(before, f.image, sizeof before);
+    assert(skr_machine_map_ram(&f.machine, alias, f.data_b,
+                               sizeof f.data_b, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    descriptor(&f, 2, DATA_B, 256, WRITE | NEXT, 3);
+    descriptor(&f, 3, alias + 255, 257, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+    assert(f.queue.completed == 0 && get(f.used + 2, 2) == 0);
+    for (size_t i = 0; i < sizeof f.used; ++i) assert(f.used[i] == 0);
+    for (size_t i = 0; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+    assert(!memcmp(f.image, before, sizeof before));
+
+    descriptor(&f, 3, alias + 256, 257, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1);
+    assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == SECTOR + 1);
+    assert(!memcmp(f.data_b, before + 2 * SECTOR, SECTOR));
+    assert(f.data_b[SECTOR] == 0);
+    for (size_t i = SECTOR + 1; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+    assert(!memcmp(f.image, before, sizeof before));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+    assert(f.queue.completed == 1);
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
     check_command_rejection();
     check_invalid_destinations();
     check_repair_after_destination_failure();
+    check_host_alias_repair();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
 }
