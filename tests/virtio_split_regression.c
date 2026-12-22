@@ -187,6 +187,39 @@ static void check_normal_and_backpressure(void) {
     assert(get(fixture.used + 12, 4) == 3 && get(fixture.used + 16, 4) == 3);
 }
 
+static void check_overrun_repair(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int interrupt = 0;
+    descriptor(&fixture, 0, UINT64_MAX, 0, 0, 0);
+    descriptor(&fixture, 1, UINT64_MAX, 0, 0, 0);
+    offer(&fixture, 0);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && interrupt && fixture.queue.completed == 1);
+    offer(&fixture, 1);
+    uint8_t used_before[sizeof fixture.used];
+    memcpy(used_before, fixture.used, sizeof used_before);
+    put(fixture.available + 2, 2, 1 + SIZE + 1);
+    for (unsigned retry = 0; retry < 2; ++retry) {
+        interrupt = 1;
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(calls == 1 && !interrupt && fixture.queue.completed == 1);
+        assert(!memcmp(used_before, fixture.used, sizeof used_before));
+    }
+    put(fixture.available + 2, 2, 2);
+    put(fixture.available, 2, 1);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && !interrupt && fixture.queue.completed == 2);
+    assert(get(fixture.used + 2, 2) == 2 && get(fixture.used + 12, 4) == 1);
+    assert(!memcmp(used_before + 4, fixture.used + 4, 8));
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY && calls == 2 && !interrupt);
+}
+
 static void check_layout(void) {
     Fixture fixture;
     setup(&fixture);
@@ -318,6 +351,7 @@ static void check_index_rollover(void) {
 
 int main(void) {
     check_normal_and_backpressure();
+    check_overrun_repair();
     check_layout();
     check_malformed_chain();
     check_index_rollover();
