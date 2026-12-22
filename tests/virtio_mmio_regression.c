@@ -452,6 +452,54 @@ static void check_paused_disk_alias_refusal(void) {
     assert(!memcmp(f.ram, before, sizeof before));
 }
 
+/* QueueReady must validate the entire writable used-ring mapping. */
+static void check_used_ring_mapping_boundary(void) {
+    enum { RING_BYTES = 4 + 8 * 8 };
+    const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
+    for (unsigned mode = 0; mode < 3; ++mode) {
+        Fixture f;
+        uint8_t ring[RING_BYTES], before[RING_BYTES], ram_before[sizeof f.ram];
+        init(&f);
+        memset(ring, 0xa5, sizeof ring);
+        memcpy(before, ring, sizeof before);
+        const size_t mapped = mode == 0 ? RING_BYTES - 1 : RING_BYTES;
+        const unsigned permissions = mode == 1 ? SKR_MACHINE_READ :
+            SKR_MACHINE_READ | SKR_MACHINE_WRITE;
+        assert(skr_machine_map_ram(&f.machine, alias, ring, mapped, permissions) == SKR_MACHINE_OK);
+        negotiate(&f); setup_queue(&f, USED);
+        reg_write(&f, 0x0a0, (uint32_t)alias);
+        reg_write(&f, 0x0a4, (uint32_t)(alias >> 32));
+        request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 1);
+        ram_write(&f, AVAILABLE + 2, 2, 1);
+        memcpy(ram_before, f.ram, sizeof ram_before);
+        if (mode != 2) {
+            rejected_reg_write(&f, 0x044, 1);
+            assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 11);
+            assert(!f.device.queue.machine && !skr_virtio_mmio_irq_pending(&f.device));
+            assert(!memcmp(ring, before, sizeof ring));
+            assert(!memcmp(f.ram, ram_before, sizeof ram_before));
+            setup_queue(&f, USED);
+        }
+        reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+        assert(f.ram[FIRST_STATUS] == 0);
+        assert(!memcmp(f.ram + FIRST_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+        assert(f.device.queue.completed == 1);
+        if (mode == 2) {
+            assert(ring[2] == 1 && ring[3] == 0);
+            assert(!memcmp(ring + 12, before + 12, RING_BYTES - 12));
+        } else {
+            assert(ram_read(&f, USED + 2, 2) == 1);
+            assert(!memcmp(ring, before, sizeof ring));
+        }
+        memcpy(ram_before, f.ram, sizeof ram_before);
+        memcpy(before, ring, sizeof before);
+        reg_write(&f, 0x050, 0);
+        assert(f.device.queue.completed == 1);
+        assert(!memcmp(f.ram, ram_before, sizeof ram_before));
+        assert(!memcmp(ring, before, sizeof ring));
+    }
+}
+
 int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
@@ -461,6 +509,7 @@ int main(void) {
     check_used_ring_disk_alias();
     check_used_ring_disk_boundary();
     check_paused_disk_alias_refusal();
+    check_used_ring_mapping_boundary();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
 }
