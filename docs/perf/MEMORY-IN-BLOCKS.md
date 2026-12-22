@@ -88,3 +88,11 @@ CMOV, multiply) stay in the block and leave before themselves on a miss. Host ta
   final registers and RIP with and without the flag; executed blocks 13.93M -> 11.62M (-17%);
   wall time 65.2/68.4 s -> 61.7/61.7 s (about 8%). Not measured on the console or on Mesa code.
 Still ending blocks: stores, PUSH/POP/CALL/RET, FS/GS reads, branches.
+
+## Stage 1d: POP, LEAVE and near RET (commit e935597)
+Stack reads use GUEST_LOAD; RET also leaves early on a non-canonical target.
+Same 40M replay: same serial output, registers and RIP as without the flag. Interpreted POP steps
+1.15M -> 0.74M; blocks 11.62M -> 11.32M. Interpreted RET steps did not change at all (1977236):
+likely every RET there starts a block (kernel return thunk reached by JMP), which the lifter does not
+take. Wall time over five pairs on a busy laptop: flag build faster in each, by 2% to 46% - too noisy
+for a single figure. CALL and PUSH (3.1M interpreted steps) still need in-block stores.
