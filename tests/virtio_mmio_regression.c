@@ -664,10 +664,21 @@ static void check_paused_readonly_used_ring(void) {
         assert(!memcmp(disk_before, f.disk, sizeof disk_before));
         assert(!memcmp(saved, read_only, sizeof saved));
     }
+    /* Acknowledge the previous completion while the queue is still paused.
+     * Another refused activation and notification cannot recreate that IRQ. */
+    reg_write(&f, 0x064, 1);
+    assert(reg_read(&f, 0x060) == 0);
+    rejected_reg_write(&f, 0x044, 1);
+    reg_write(&f, 0x050, 0);
+    assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x060) == 0);
+    assert(f.device.queue.completed == 1);
+    assert(!memcmp(before, f.ram, sizeof before));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(!memcmp(saved, read_only, sizeof saved));
     setup_queue(&f, USED);
     reg_write(&f, 0x044, 1);
     assert(ram_read(&f, USED + 2, 2) == 1);
-    reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
+    assert(reg_read(&f, 0x060) == 0); reg_write(&f, 0x050, 0);
     assert(ram_read(&f, USED + 2, 2) == 2 && f.ram[SECOND_STATUS] == 0);
     assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
     assert(!memcmp(disk_before, f.disk, sizeof disk_before));
