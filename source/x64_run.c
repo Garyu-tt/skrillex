@@ -4037,13 +4037,28 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
         }
 #endif
+        /* Set when the decision "system instruction or not" was already made. */
+        SkrX64SystemInstruction probe = {0};
+        int probed = 0;
         if (space->paging) {
             size_t copied = available;
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
             if (!prefix_entry) {
                 fetch_fault = (AccessFault){0};
 #endif
-                copied = fetch_paged(space, pc, available, fetched, &fetch_fault);
+                /* A system instruction is at most 15 bytes and is never
+                 * cached, so it does not need the block-sized window. */
+                const size_t first = space->system && available > 15 ? 15 : available;
+                copied = fetch_paged(space, pc, first, fetched, &fetch_fault);
+                if (space->system) {
+                    probe = skr_x64_decode_system(fetched, copied, pc);
+                    probed = !probe.incomplete;
+                    if (probed && probe.opcode != SKR_X64_SYSTEM_NONE)
+                        available = first;
+                    else if (copied == first && first < available)
+                        copied += fetch_paged(space, pc + first, available - first,
+                                              fetched + first, &fetch_fault);
+                }
 #if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)
                 FIXED_DIAG_INC(full_fetches);
                 if (copied < available) FIXED_DIAG_INC(full_fetch_short);
@@ -4070,7 +4085,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
             && !prefix_entry
 #endif
-            ? skr_x64_decode_system(guest_bytes, available, pc)
+            ? (probed ? probe : skr_x64_decode_system(guest_bytes, available, pc))
             : (SkrX64SystemInstruction){0};
         if (fetch_short && system_instruction.incomplete) {
             result->stop_opcode = guest_bytes[0];
