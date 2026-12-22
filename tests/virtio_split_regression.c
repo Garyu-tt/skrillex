@@ -281,6 +281,46 @@ static void check_malformed_chain(void) {
     assert(!calls && !interrupt && get(fixture.used + 2, 2) == 0);
 }
 
+/* A corrupt available index must not discard prior progress or pending heads. */
+static void check_repair_available_overrun_after_progress(void) {
+    for (unsigned suppress = 0; suppress <= 1; ++suppress) {
+        Fixture f;
+        setup(&f);
+        unsigned calls = 0;
+        int irq = -1;
+        for (unsigned head = 0; head < SIZE; ++head)
+            descriptor(&f, head, UINT64_MAX, 0, 0, 0);
+        offer(&f, 0);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 1 && get(f.used + 2, 2) == 1);
+        offer(&f, 2);
+        put(f.available, 2, suppress);
+        put(f.available + 2, 2, 1 + SIZE + 1);
+        uint8_t used_before[sizeof f.used], output_before[sizeof f.output];
+        memcpy(used_before, f.used, sizeof used_before);
+        memcpy(output_before, f.output, sizeof output_before);
+        for (unsigned attempt = 0; attempt < 2; ++attempt) {
+            irq = -1;
+            assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+                   SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(calls == 1 && irq == 0 && !f.mmio_calls);
+            assert(!memcmp(used_before, f.used, sizeof used_before));
+            assert(!memcmp(output_before, f.output, sizeof output_before));
+        }
+        put(f.available + 2, 2, 2);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == 2 && irq == !suppress);
+        assert(get(f.used + 2, 2) == 2 && get(f.used + 12, 4) == 2);
+        assert(get(f.used + 16, 4) == 0 && !f.mmio_calls);
+        memcpy(used_before, f.used, sizeof used_before);
+        assert(skr_virtio_split_service(&f.queue, empty_request, &calls, &irq) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(calls == 2 && !irq && !memcmp(used_before, f.used, sizeof used_before));
+    }
+}
+
 static void check_index_rollover(void) {
     Fixture fixture;
     setup(&fixture);
@@ -307,6 +347,7 @@ int main(void) {
     check_normal_and_backpressure();
     check_layout();
     check_malformed_chain();
+    check_repair_available_overrun_after_progress();
     check_index_rollover();
     puts("VirtIO split ring bounds, permissions, backpressure and rollover: PASS");
     return 0;
