@@ -561,6 +561,92 @@ static void check_index_rollover_after_refusal(void) {
     }
 }
 
+/* A completed block-level error is not a transport refusal: it must
+ * consume exactly one entry at rollover, preserving the next valid request. */
+static void check_completed_errors_across_rollover(void) {
+    for (unsigned suppress = 0; suppress <= 1; ++suppress) {
+        for (unsigned fault = 0; fault < 4; ++fault) {
+            Fixture f;
+            setup(&f);
+            header(&f, 0, 0);
+            descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+            descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+            for (unsigned n = 0; n < UINT16_MAX; ++n) {
+                put(f.avail + 4 + 2 * (n % SIZE), 2, 0);
+                put(f.avail + 2, 2, n + 1);
+                assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+                assert(f.queue.completed == n + 1);
+            }
+            uint8_t next_header[16] = {0};
+            put(next_header + 8, 8, 1);
+            const uint64_t next_addr = DISK_ALIAS + UINT64_C(0x1000);
+            assert(skr_machine_map_ram(&f.machine, next_addr, next_header,
+                                       sizeof next_header, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+            descriptor(&f, 4, next_addr, sizeof next_header, NEXT, 5);
+            descriptor(&f, 5, DATA_B, SECTOR, WRITE | NEXT, 6);
+            descriptor(&f, 6, DATA_A + 10, 1, WRITE, 0);
+            put(f.avail, 2, suppress);
+            put(f.avail + 4 + 2 * (UINT16_MAX % SIZE), 2, 0);
+            put(f.avail + 4, 2, 4);
+            put(f.avail + 2, 2, 1);
+            /* Out of range read, unsupported command, short header, or
+             * write to read-only media all complete with a status byte. */
+            if (fault == 0) {
+                header(&f, 0, 3);
+            } else if (fault == 1) {
+                header(&f, 4, 0);
+                descriptor(&f, 2, DATA_A + 9, 1, WRITE, 0);
+            } else if (fault == 2) {
+                descriptor(&f, 1, HEADER_B, sizeof f.header_b - 1, NEXT, 2);
+                descriptor(&f, 2, DATA_A + 9, 1, WRITE, 0);
+            } else {
+                header(&f, 1, 0);
+                descriptor(&f, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+            }
+            f.data_a[9] = 0x7d;
+            uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
+            uint8_t image[sizeof f.image], avail[sizeof f.avail], desc[sizeof f.descriptors];
+            uint8_t source[sizeof f.write_source];
+            memcpy(a, f.data_a, sizeof a);
+            memcpy(b, f.data_b, sizeof b);
+            memcpy(used, f.used, sizeof used);
+            memcpy(image, f.image, sizeof image);
+            memcpy(avail, f.avail, sizeof avail);
+            memcpy(desc, f.descriptors, sizeof desc);
+            memcpy(source, f.write_source, sizeof source);
+            assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+            assert(f.queue.completed == 0);
+            a[9] = fault == 1 ? 2 : 1;
+            put(used + 2, 2, 0);
+            put(used + 4 + 8 * (UINT16_MAX % SIZE), 4, 0);
+            put(used + 8 + 8 * (UINT16_MAX % SIZE), 4, fault == 0 ? 0 : 1);
+            assert(!memcmp(a, f.data_a, sizeof a));
+            assert(!memcmp(b, f.data_b, sizeof b));
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(image, f.image, sizeof image));
+            assert(!memcmp(avail, f.avail, sizeof avail));
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+            assert(!memcmp(source, f.write_source, sizeof source));
+            assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+            assert(f.queue.completed == 1);
+            a[10] = 0;
+            memcpy(b, image + SECTOR, SECTOR);
+            put(used + 2, 2, 1);
+            put(used + 4, 4, 4);
+            put(used + 8, 4, SECTOR + 1);
+            assert(!memcmp(a, f.data_a, sizeof a));
+            assert(!memcmp(b, f.data_b, sizeof b));
+            assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(image, f.image, sizeof image));
+            assert(!memcmp(avail, f.avail, sizeof avail));
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+            assert(!memcmp(source, f.write_source, sizeof source));
+            assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+            assert(!memcmp(used, f.used, sizeof used));
+        }
+    }
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
@@ -574,6 +660,7 @@ int main(void) {
     /* Nonzero head crossing the descriptor-table boundary at ring wrap. */
     check_ring_recovery_after_alias(SIZE, 1, SIZE - 2);
     check_index_rollover_after_refusal();
+    check_completed_errors_across_rollover();
     check_command_rejection();
     check_invalid_destinations();
     puts("VirtIO read-only block requests through split ring: PASS");
