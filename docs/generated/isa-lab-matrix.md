@@ -6,25 +6,25 @@ Skrillex reference runner matched a real x86-64 CPU on every input for that exac
 
 | Profile | forms | verified | faults only | accepted, not comparable | WRONG | CRASH | missing |
 |---|---|---|---|---|---|---|---|
-| x86-64-v1 | 1936 | 1660 | 1 | 12 | 1 | 0 | 262 |
+| x86-64-v1 | 1936 | 1729 | 1 | 12 | 1 | 0 | 193 |
 | x86-64-v2 | 211 | 0 | 0 | 0 | 0 | 0 | 211 |
 | x86-64-v3 | 2391 | 0 | 0 | 4 | 0 | 0 | 2387 |
 | x86-64-v4 | 3138 | 0 | 0 | 0 | 0 | 0 | 3138 |
 | system | 165 | 2 | 22 | 22 | 0 | 0 | 119 |
-| other extensions | 100 | 1 | 0 | 0 | 0 | 0 | 99 |
+| other extensions | 100 | 17 | 0 | 0 | 0 | 0 | 83 |
 
 ## Addressing and register variants of memory and register forms
 
 | Variant | forms | verified | faults only | accepted, not comparable | WRONG | CRASH | missing |
 |---|---|---|---|---|---|---|---|
-| abs | 900 | 600 | 4 | 9 | 0 | 0 | 287 |
-| addr32 | 900 | 600 | 3 | 9 | 1 | 0 | 287 |
-| disp32 | 900 | 599 | 5 | 9 | 0 | 0 | 287 |
-| ext | 964 | 666 | 1 | 12 | 0 | 0 | 285 |
-| gs | 900 | 599 | 4 | 9 | 1 | 0 | 287 |
-| rip | 897 | 601 | 3 | 9 | 0 | 0 | 284 |
-| sib | 900 | 598 | 5 | 8 | 1 | 0 | 288 |
-| sib-ext | 524 | 358 | 4 | 6 | 0 | 0 | 156 |
+| abs | 900 | 647 | 4 | 9 | 0 | 0 | 240 |
+| addr32 | 900 | 647 | 3 | 9 | 1 | 0 | 240 |
+| disp32 | 900 | 646 | 5 | 9 | 0 | 0 | 240 |
+| ext | 964 | 673 | 1 | 12 | 0 | 0 | 278 |
+| gs | 900 | 646 | 4 | 9 | 1 | 0 | 240 |
+| rip | 897 | 645 | 3 | 9 | 0 | 0 | 240 |
+| sib | 900 | 645 | 5 | 8 | 1 | 0 | 241 |
+| sib-ext | 524 | 361 | 4 | 6 | 0 | 0 | 153 |
 
 ## Backlog (base forms missing or wrong), by profile and family
 
@@ -32,21 +32,17 @@ Skrillex reference runner matched a real x86-64 CPU on every input for that exac
 
 rcl m8,imm; rcl r8,imm; rcr m8,imm; rcr r8,imm; rcl m32,imm; rcl r32,imm; rcr m32,imm; rcr r32,imm; rcl m64,imm; rcl r64,imm; rcr m64,imm; rcr r64,imm; rcl m16,imm; rcl r16,imm; rcr m16,imm; rcr r16,imm; rcl m8,imm; rcl r8,imm; rcr m8,imm; rcr r8,imm; rcl m32,imm; rcl r32,imm; rcr m32,imm; rcr r32,imm; rcl m64,imm; rcl r64,imm; rcr m64,imm; rcr r64,imm; rcl m16,imm; rcl r16,imm; rcr m16,imm; rcr r16,imm; rcl m8,r8; rcl r8,r8; rcr m8,r8; rcr r8,r8; rcl m32,r8; rcl r32,r8; rcr m32,r8; rcr r32,r8; rcl m64,r8; rcl r64,r8; rcr m64,r8; rcr r64,r8; rcl m16,r8; rcl r16,r8; rcr m16,r8; rcr r16,r8
 
-### x86-64-v1 / hint/misc (45)
+### x86-64-v1 / control transfer (32)
 
-prefetch m8; nop m32; nop r32; nop m64; nop r64; nop m16; nop r16; nop m64; nop m32; nop m64; nop m32; nop m64; nop m32; nop r32; nop m64; nop r64; nop m16; nop r16; nop r32; nop r64; nop r32; nop r64; nop m32; nop r32; nop m64; nop r64; nop m16; nop r16; nop m64; nop r64; nop m32; nop r32; nop m64; nop r64; nop m16; nop r16; nop m32; nop r32; nop m64; nop r64; nop m16; nop r16; nop m64; nop r64; clflush m8
-
-### x86-64-v1 / control transfer (35)
-
-ret imm; retw imm; repz ret imm; retw; enter imm,imm; enterw imm,imm; loopne imm; loope imm; loop imm; callw imm; jmpw imm; call m48; jmp m48; call m16; call m32; call r16; jmp m16; jmp m32; jmp r16; jo imm; jno imm; jb imm; jae imm; je imm; jne imm; jbe imm; ja imm; js imm; jns imm; jp imm; jnp imm; jl imm; jge imm; jle imm; jg imm
+ret imm; retw imm; repz ret imm; retw; enter imm,imm; enterw imm,imm; callw imm; jmpw imm; call m48; jmp m48; call m16; call m32; call r16; jmp m16; jmp m32; jmp r16; jo imm; jno imm; jb imm; jae imm; je imm; jne imm; jbe imm; ja imm; js imm; jns imm; jp imm; jnp imm; jl imm; jge imm; jle imm; jg imm
 
 ### x86-64-v1 / SIMD integer/move (32)
 
 movq xmm,m64; movdqa xmm,xmm; pinsrw mm,m16,imm; pinsrw mm,r32,imm; pextrw r32,mm,imm; paddq mm,m64; paddq mm,mm; movq xmm,xmm; pmovmskb r64,xmm; pminub mm,m64; pminub mm,mm; pmaxub mm,m64; pmaxub mm,mm; pavgb mm,m64; pavgb mm,mm; pavgw mm,m64; pavgw mm,mm; movntq m64,mm; pminsw mm,m64; pminsw mm,mm; pmaxsw mm,m64; pmaxsw mm,mm; pmuludq mm,m64; pmuludq mm,mm; psadbw mm,m64; psadbw mm,mm; maskmovq mm,mm; maskmovdqu xmm,xmm; psubq mm,m64; psubq mm,mm; pextrw m16,xmm,imm; pextrw r32,xmm,imm
 
-### x86-64-v1 / stack (24)
+### x86-64-v1 / stack (22)
 
-push r16; push r16; push r16; push r16; push r16; push r16; push r16; push r16; pop r16; pop r16; pop r16; pop r16; pop r16; pop r16; pop r16; pop r16; pushw imm; pushw imm; pop r64; pop r16; popf; popfw; push r64; push r16
+push r16; push r16; push r16; push r16; push r16; push r16; push r16; push r16; pop r16; pop r16; pop r16; pop r16; pop r16; pop r16; pop r16; pop r16; pushw imm; pushw imm; pop r16; popf; popfw; push r16
 
 ### x86-64-v1 / string (17)
 
@@ -60,25 +56,17 @@ f2xm1; fcos; fpatan; fptan; fsin; fsincos; fyl2x; fyl2xp1; fldenvw m; fnstenvw m
 
 cvtpi2ps xmm,m64; cvtpi2ps xmm,mm; cvtpi2pd xmm,m64; cvtpi2pd xmm,mm; movntpd m128,xmm; cvttps2pi mm,m64; cvttps2pi mm,xmm; cvttpd2pi mm,m128; cvttpd2pi mm,xmm; cvtps2pi mm,m64; cvtps2pi mm,xmm; cvtpd2pi mm,m128; cvtpd2pi mm,xmm
 
-### x86-64-v1 / integer (12)
-
-lock neg m8; lock not m8; lock neg m32; lock not m32; lock neg m64; lock not m64; lock neg m16; lock not m16; lock dec m8; lock inc m8; lock dec m16; lock inc m16
-
 ### x86-64-v1 / bit (8)
 
 bswap r16; bswap r16; bswap r16; bswap r16; bswap r16; bswap r16; bswap r16; bswap r16
 
-### x86-64-v1 / data move (6)
+### x86-64-v1 / data move (4)
 
-movzx r16,m16; movzx r16,r16; movsx r16,m16; movsx r16,r16; movnti m32,r32; movnti m64,r64
+movzx r16,m16; movzx r16,r16; movsx r16,m16; movsx r16,r16
 
-### x86-64-v1 / atomic (5)
+### x86-64-v1 / hint/misc (2)
 
-cmpxchg r8,r8; lock cmpxchg m8,r8; cmpxchg r32,r32; cmpxchg r64,r64; cmpxchg r16,r16
-
-### x86-64-v1 / flags (2)
-
-cmc; stc
+prefetch m8; clflush m8
 
 ### x86-64-v2 / SIMD integer/move (146)
 
@@ -144,13 +132,13 @@ mov m16,seg; mov seg,m16
 
 rdpmc
 
-### other extensions / other (71)
+### other extensions / other (57)
 
-xabort imm; xbegin imm; wrpkru; bndldx bnd,m; bndmov bnd,bnd; bndmov bnd,m; bndcu bnd,m; bndcu bnd,r64; bndcl bnd,m; bndcl bnd,r64; bndstx m,bnd; bndmov bnd,bnd; bndmov m,bnd; bndcn bnd,m; bndcn bnd,r64; bndmk bnd,m; cldemote m8; xsaveopt m; xsaveopt64 m; clwb m8; tpause r32; tpause r64; umwait r32; umwait r64; umonitor r64; wrfsbase r32; wrgsbase r32; wrfsbase r64; wrgsbase r64; xsavec m; xsavec64 m; sha1nexte xmm,m128; sha1nexte xmm,xmm; sha1msg1 xmm,m128; sha1msg1 xmm,xmm; sha1msg2 xmm,m128; sha1msg2 xmm,xmm; sha256rnds2 xmm,m128,xmm; sha256rnds2 xmm,xmm,xmm; sha256msg1 xmm,m128; sha256msg1 xmm,xmm; sha256msg2 xmm,m128; sha256msg2 xmm,xmm; gf2p8mulb xmm,m128; gf2p8mulb xmm,xmm; aesimc xmm,m128; aesimc xmm,xmm; aesenc xmm,m128; aesenc xmm,xmm; aesenclast xmm,m128; aesenclast xmm,xmm; aesdec xmm,m128; aesdec xmm,xmm; aesdeclast xmm,m128; aesdeclast xmm,xmm; adcx r32,m32; adcx r32,r32; adcx r64,m64; adcx r64,r64; adox r32,m32; adox r32,r32; adox r64,m64; adox r64,r64; sha1rnds4 xmm,m128,imm; sha1rnds4 xmm,xmm,imm; gf2p8affineqb xmm,m128,imm; gf2p8affineqb xmm,xmm,imm; gf2p8affineinvqb xmm,m128,imm; gf2p8affineinvqb xmm,xmm,imm; aeskeygenassist xmm,m128,imm; aeskeygenassist xmm,xmm,imm
+xabort imm; xbegin imm; wrpkru; xsaveopt m; xsaveopt64 m; clwb m8; tpause r32; tpause r64; umwait r32; umwait r64; umonitor r64; wrfsbase r32; wrgsbase r32; wrfsbase r64; wrgsbase r64; xsavec m; xsavec64 m; sha1nexte xmm,m128; sha1nexte xmm,xmm; sha1msg1 xmm,m128; sha1msg1 xmm,xmm; sha1msg2 xmm,m128; sha1msg2 xmm,xmm; sha256rnds2 xmm,m128,xmm; sha256rnds2 xmm,xmm,xmm; sha256msg1 xmm,m128; sha256msg1 xmm,xmm; sha256msg2 xmm,m128; sha256msg2 xmm,xmm; gf2p8mulb xmm,m128; gf2p8mulb xmm,xmm; aesimc xmm,m128; aesimc xmm,xmm; aesenc xmm,m128; aesenc xmm,xmm; aesenclast xmm,m128; aesenclast xmm,xmm; aesdec xmm,m128; aesdec xmm,xmm; aesdeclast xmm,m128; aesdeclast xmm,xmm; adcx r32,m32; adcx r32,r32; adcx r64,m64; adcx r64,r64; adox r32,m32; adox r32,r32; adox r64,m64; adox r64,r64; sha1rnds4 xmm,m128,imm; sha1rnds4 xmm,xmm,imm; gf2p8affineqb xmm,m128,imm; gf2p8affineqb xmm,xmm,imm; gf2p8affineinvqb xmm,m128,imm; gf2p8affineinvqb xmm,xmm,imm; aeskeygenassist xmm,m128,imm; aeskeygenassist xmm,xmm,imm
 
-### other extensions / hint/misc (19)
+### other extensions / hint/misc (17)
 
-rdtscp; prefetchw m8; prefetchwt1 m8; prefetchrst2 m8; endbr32; clflushopt m8; rdfsbase r32; rdgsbase r32; rdfsbase r64; rdgsbase r64; rdrand r32; rdseed r32; rdrand r64; rdseed r64; rdrand r16; rdseed r16; rdrand r64; rdseed r64; rdpid r64
+rdtscp; prefetchw m8; prefetchwt1 m8; clflushopt m8; rdfsbase r32; rdgsbase r32; rdfsbase r64; rdgsbase r64; rdrand r32; rdseed r32; rdrand r64; rdseed r64; rdrand r16; rdseed r16; rdrand r64; rdseed r64; rdpid r64
 
 ### other extensions / SIMD integer/move (9)
 

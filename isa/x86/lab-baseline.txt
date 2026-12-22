@@ -1622,6 +1622,7 @@ legacy|0|8d|66|0|0|lea|r16,m|rip
 legacy|0|8d|66|0|0|lea|r16,m|sib
 legacy|0|8d|66|0|0|lea|r16,m|sib-ext
 legacy|0|8f|-|0|0|pop|m64|base
+legacy|0|8f|-|0|0|pop|r64|base
 legacy|0|8f|66|0|0|pop|m16|abs
 legacy|0|8f|66|0|0|pop|m16|addr32
 legacy|0|8f|66|0|0|pop|m16|base
@@ -2167,16 +2168,34 @@ legacy|0|df|-|0|0|fistp|m64|base
 legacy|0|df|-|0|0|fist|m16|base
 legacy|0|df|-|0|0|fnstsw|r16|base
 legacy|0|df|-|0|0|fucomip|st,st|base
+legacy|0|e0|-|0|0|loopne|imm|base
+legacy|0|e1|-|0|0|loope|imm|base
+legacy|0|e2|-|0|0|loop|imm|base
 legacy|0|e3|-|0|0|jrcxz|imm|base
 legacy|0|e8|-|0|0|call|imm|base
 legacy|0|e9|-|0|0|jmp|imm|base
 legacy|0|eb|-|0|0|jmp|imm|base
+legacy|0|f5|-|0|0|cmc|-|base
 legacy|0|f6|-|0|0|div|m8|base
 legacy|0|f6|-|0|0|div|r8|base
 legacy|0|f6|-|0|0|idiv|m8|base
 legacy|0|f6|-|0|0|idiv|r8|base
 legacy|0|f6|-|0|0|imul|m8|base
 legacy|0|f6|-|0|0|imul|r8|base
+legacy|0|f6|-|0|0|lock neg|m8|abs
+legacy|0|f6|-|0|0|lock neg|m8|addr32
+legacy|0|f6|-|0|0|lock neg|m8|base
+legacy|0|f6|-|0|0|lock neg|m8|disp32
+legacy|0|f6|-|0|0|lock neg|m8|gs
+legacy|0|f6|-|0|0|lock neg|m8|rip
+legacy|0|f6|-|0|0|lock neg|m8|sib
+legacy|0|f6|-|0|0|lock not|m8|abs
+legacy|0|f6|-|0|0|lock not|m8|addr32
+legacy|0|f6|-|0|0|lock not|m8|base
+legacy|0|f6|-|0|0|lock not|m8|disp32
+legacy|0|f6|-|0|0|lock not|m8|gs
+legacy|0|f6|-|0|0|lock not|m8|rip
+legacy|0|f6|-|0|0|lock not|m8|sib
 legacy|0|f6|-|0|0|mul|m8|base
 legacy|0|f6|-|0|0|mul|r8|base
 legacy|0|f6|-|0|0|neg|m8|base
@@ -2191,6 +2210,20 @@ legacy|0|f7|-|0|0|idiv|m32|base
 legacy|0|f7|-|0|0|idiv|r32|base
 legacy|0|f7|-|0|0|imul|m32|base
 legacy|0|f7|-|0|0|imul|r32|base
+legacy|0|f7|-|0|0|lock neg|m32|abs
+legacy|0|f7|-|0|0|lock neg|m32|addr32
+legacy|0|f7|-|0|0|lock neg|m32|base
+legacy|0|f7|-|0|0|lock neg|m32|disp32
+legacy|0|f7|-|0|0|lock neg|m32|gs
+legacy|0|f7|-|0|0|lock neg|m32|rip
+legacy|0|f7|-|0|0|lock neg|m32|sib
+legacy|0|f7|-|0|0|lock not|m32|abs
+legacy|0|f7|-|0|0|lock not|m32|addr32
+legacy|0|f7|-|0|0|lock not|m32|base
+legacy|0|f7|-|0|0|lock not|m32|disp32
+legacy|0|f7|-|0|0|lock not|m32|gs
+legacy|0|f7|-|0|0|lock not|m32|rip
+legacy|0|f7|-|0|0|lock not|m32|sib
 legacy|0|f7|-|0|0|mul|m32|base
 legacy|0|f7|-|0|0|mul|r32|base
 legacy|0|f7|-|0|0|neg|m32|base
@@ -2223,6 +2256,20 @@ legacy|0|f7|-|1|0|imul|m64|gs
 legacy|0|f7|-|1|0|imul|m64|rip
 legacy|0|f7|-|1|0|imul|m64|sib
 legacy|0|f7|-|1|0|imul|r64|base
+legacy|0|f7|-|1|0|lock neg|m64|abs
+legacy|0|f7|-|1|0|lock neg|m64|addr32
+legacy|0|f7|-|1|0|lock neg|m64|base
+legacy|0|f7|-|1|0|lock neg|m64|disp32
+legacy|0|f7|-|1|0|lock neg|m64|gs
+legacy|0|f7|-|1|0|lock neg|m64|rip
+legacy|0|f7|-|1|0|lock neg|m64|sib
+legacy|0|f7|-|1|0|lock not|m64|abs
+legacy|0|f7|-|1|0|lock not|m64|addr32
+legacy|0|f7|-|1|0|lock not|m64|base
+legacy|0|f7|-|1|0|lock not|m64|disp32
+legacy|0|f7|-|1|0|lock not|m64|gs
+legacy|0|f7|-|1|0|lock not|m64|rip
+legacy|0|f7|-|1|0|lock not|m64|sib
 legacy|0|f7|-|1|0|mul|m64|abs
 legacy|0|f7|-|1|0|mul|m64|addr32
 legacy|0|f7|-|1|0|mul|m64|base
@@ -2279,6 +2326,20 @@ legacy|0|f7|66|0|0|imul|m16|gs
 legacy|0|f7|66|0|0|imul|m16|rip
 legacy|0|f7|66|0|0|imul|m16|sib
 legacy|0|f7|66|0|0|imul|r16|base
+legacy|0|f7|66|0|0|lock neg|m16|abs
+legacy|0|f7|66|0|0|lock neg|m16|addr32
+legacy|0|f7|66|0|0|lock neg|m16|base
+legacy|0|f7|66|0|0|lock neg|m16|disp32
+legacy|0|f7|66|0|0|lock neg|m16|gs
+legacy|0|f7|66|0|0|lock neg|m16|rip
+legacy|0|f7|66|0|0|lock neg|m16|sib
+legacy|0|f7|66|0|0|lock not|m16|abs
+legacy|0|f7|66|0|0|lock not|m16|addr32
+legacy|0|f7|66|0|0|lock not|m16|base
+legacy|0|f7|66|0|0|lock not|m16|disp32
+legacy|0|f7|66|0|0|lock not|m16|gs
+legacy|0|f7|66|0|0|lock not|m16|rip
+legacy|0|f7|66|0|0|lock not|m16|sib
 legacy|0|f7|66|0|0|mul|m16|abs
 legacy|0|f7|66|0|0|mul|m16|addr32
 legacy|0|f7|66|0|0|mul|m16|base
@@ -2312,12 +2373,27 @@ legacy|0|f7|66|0|0|test|m16,imm|rip
 legacy|0|f7|66|0|0|test|m16,imm|sib
 legacy|0|f7|66|0|0|test|r16,imm|base
 legacy|0|f8|-|0|0|clc|-|base
+legacy|0|f9|-|0|0|stc|-|base
 legacy|0|fc|-|0|0|cld|-|base
 legacy|0|fd|-|0|0|std|-|base
 legacy|0|fe|-|0|0|dec|m8|base
 legacy|0|fe|-|0|0|dec|r8|base
 legacy|0|fe|-|0|0|inc|m8|base
 legacy|0|fe|-|0|0|inc|r8|base
+legacy|0|fe|-|0|0|lock dec|m8|abs
+legacy|0|fe|-|0|0|lock dec|m8|addr32
+legacy|0|fe|-|0|0|lock dec|m8|base
+legacy|0|fe|-|0|0|lock dec|m8|disp32
+legacy|0|fe|-|0|0|lock dec|m8|gs
+legacy|0|fe|-|0|0|lock dec|m8|rip
+legacy|0|fe|-|0|0|lock dec|m8|sib
+legacy|0|fe|-|0|0|lock inc|m8|abs
+legacy|0|fe|-|0|0|lock inc|m8|addr32
+legacy|0|fe|-|0|0|lock inc|m8|base
+legacy|0|fe|-|0|0|lock inc|m8|disp32
+legacy|0|fe|-|0|0|lock inc|m8|gs
+legacy|0|fe|-|0|0|lock inc|m8|rip
+legacy|0|fe|-|0|0|lock inc|m8|sib
 legacy|0|ff|-|0|0|call|m64|base
 legacy|0|ff|-|0|0|call|r64|base
 legacy|0|ff|-|0|0|dec|m32|base
@@ -2341,6 +2417,7 @@ legacy|0|ff|-|0|0|lock inc|m32|gs
 legacy|0|ff|-|0|0|lock inc|m32|rip
 legacy|0|ff|-|0|0|lock inc|m32|sib
 legacy|0|ff|-|0|0|push|m64|base
+legacy|0|ff|-|0|0|push|r64|base
 legacy|0|ff|-|1|0|dec|m64|abs
 legacy|0|ff|-|1|0|dec|m64|addr32
 legacy|0|ff|-|1|0|dec|m64|base
@@ -2387,6 +2464,20 @@ legacy|0|ff|66|0|0|inc|m16|gs
 legacy|0|ff|66|0|0|inc|m16|rip
 legacy|0|ff|66|0|0|inc|m16|sib
 legacy|0|ff|66|0|0|inc|r16|base
+legacy|0|ff|66|0|0|lock dec|m16|abs
+legacy|0|ff|66|0|0|lock dec|m16|addr32
+legacy|0|ff|66|0|0|lock dec|m16|base
+legacy|0|ff|66|0|0|lock dec|m16|disp32
+legacy|0|ff|66|0|0|lock dec|m16|gs
+legacy|0|ff|66|0|0|lock dec|m16|rip
+legacy|0|ff|66|0|0|lock dec|m16|sib
+legacy|0|ff|66|0|0|lock inc|m16|abs
+legacy|0|ff|66|0|0|lock inc|m16|addr32
+legacy|0|ff|66|0|0|lock inc|m16|base
+legacy|0|ff|66|0|0|lock inc|m16|disp32
+legacy|0|ff|66|0|0|lock inc|m16|gs
+legacy|0|ff|66|0|0|lock inc|m16|rip
+legacy|0|ff|66|0|0|lock inc|m16|sib
 legacy|0|ff|66|0|0|push|m16|abs
 legacy|0|ff|66|0|0|push|m16|addr32
 legacy|0|ff|66|0|0|push|m16|base
@@ -2602,6 +2693,14 @@ legacy|1|17|66|0|0|movhpd|m64,xmm|gs
 legacy|1|17|66|0|0|movhpd|m64,xmm|rip
 legacy|1|17|66|0|0|movhpd|m64,xmm|sib
 legacy|1|17|66|0|0|movhpd|m64,xmm|sib-ext
+legacy|1|18|-|0|0|nop|m32|abs
+legacy|1|18|-|0|0|nop|m32|addr32
+legacy|1|18|-|0|0|nop|m32|base
+legacy|1|18|-|0|0|nop|m32|disp32
+legacy|1|18|-|0|0|nop|m32|gs
+legacy|1|18|-|0|0|nop|m32|rip
+legacy|1|18|-|0|0|nop|m32|sib
+legacy|1|18|-|0|0|nop|r32|base
 legacy|1|18|-|0|0|prefetchnta|m8|abs
 legacy|1|18|-|0|0|prefetchnta|m8|addr32
 legacy|1|18|-|0|0|prefetchnta|m8|base
@@ -2609,6 +2708,13 @@ legacy|1|18|-|0|0|prefetchnta|m8|disp32
 legacy|1|18|-|0|0|prefetchnta|m8|gs
 legacy|1|18|-|0|0|prefetchnta|m8|rip
 legacy|1|18|-|0|0|prefetchnta|m8|sib
+legacy|1|18|-|0|0|prefetchrst2|m8|abs
+legacy|1|18|-|0|0|prefetchrst2|m8|addr32
+legacy|1|18|-|0|0|prefetchrst2|m8|base
+legacy|1|18|-|0|0|prefetchrst2|m8|disp32
+legacy|1|18|-|0|0|prefetchrst2|m8|gs
+legacy|1|18|-|0|0|prefetchrst2|m8|rip
+legacy|1|18|-|0|0|prefetchrst2|m8|sib
 legacy|1|18|-|0|0|prefetcht0|m8|abs
 legacy|1|18|-|0|0|prefetcht0|m8|addr32
 legacy|1|18|-|0|0|prefetcht0|m8|base
@@ -2630,6 +2736,239 @@ legacy|1|18|-|0|0|prefetcht2|m8|disp32
 legacy|1|18|-|0|0|prefetcht2|m8|gs
 legacy|1|18|-|0|0|prefetcht2|m8|rip
 legacy|1|18|-|0|0|prefetcht2|m8|sib
+legacy|1|18|-|1|0|nop|m64|abs
+legacy|1|18|-|1|0|nop|m64|addr32
+legacy|1|18|-|1|0|nop|m64|base
+legacy|1|18|-|1|0|nop|m64|disp32
+legacy|1|18|-|1|0|nop|m64|gs
+legacy|1|18|-|1|0|nop|m64|rip
+legacy|1|18|-|1|0|nop|m64|sib
+legacy|1|18|-|1|0|nop|r64|base
+legacy|1|18|66|0|0|nop|m16|abs
+legacy|1|18|66|0|0|nop|m16|addr32
+legacy|1|18|66|0|0|nop|m16|base
+legacy|1|18|66|0|0|nop|m16|disp32
+legacy|1|18|66|0|0|nop|m16|gs
+legacy|1|18|66|0|0|nop|m16|rip
+legacy|1|18|66|0|0|nop|m16|sib
+legacy|1|18|66|0|0|nop|r16|base
+legacy|1|18|66|1|0|nop|m64|abs
+legacy|1|18|66|1|0|nop|m64|addr32
+legacy|1|18|66|1|0|nop|m64|base
+legacy|1|18|66|1|0|nop|m64|disp32
+legacy|1|18|66|1|0|nop|m64|gs
+legacy|1|18|66|1|0|nop|m64|rip
+legacy|1|18|66|1|0|nop|m64|sib
+legacy|1|18|f2|0|0|nop|m32|abs
+legacy|1|18|f2|0|0|nop|m32|addr32
+legacy|1|18|f2|0|0|nop|m32|base
+legacy|1|18|f2|0|0|nop|m32|disp32
+legacy|1|18|f2|0|0|nop|m32|gs
+legacy|1|18|f2|0|0|nop|m32|rip
+legacy|1|18|f2|0|0|nop|m32|sib
+legacy|1|18|f2|1|0|nop|m64|abs
+legacy|1|18|f2|1|0|nop|m64|addr32
+legacy|1|18|f2|1|0|nop|m64|base
+legacy|1|18|f2|1|0|nop|m64|disp32
+legacy|1|18|f2|1|0|nop|m64|gs
+legacy|1|18|f2|1|0|nop|m64|rip
+legacy|1|18|f2|1|0|nop|m64|sib
+legacy|1|18|f3|0|0|nop|m32|abs
+legacy|1|18|f3|0|0|nop|m32|addr32
+legacy|1|18|f3|0|0|nop|m32|base
+legacy|1|18|f3|0|0|nop|m32|disp32
+legacy|1|18|f3|0|0|nop|m32|gs
+legacy|1|18|f3|0|0|nop|m32|rip
+legacy|1|18|f3|0|0|nop|m32|sib
+legacy|1|18|f3|1|0|nop|m64|abs
+legacy|1|18|f3|1|0|nop|m64|addr32
+legacy|1|18|f3|1|0|nop|m64|base
+legacy|1|18|f3|1|0|nop|m64|disp32
+legacy|1|18|f3|1|0|nop|m64|gs
+legacy|1|18|f3|1|0|nop|m64|rip
+legacy|1|18|f3|1|0|nop|m64|sib
+legacy|1|19|-|0|0|nop|m32|abs
+legacy|1|19|-|0|0|nop|m32|addr32
+legacy|1|19|-|0|0|nop|m32|base
+legacy|1|19|-|0|0|nop|m32|disp32
+legacy|1|19|-|0|0|nop|m32|gs
+legacy|1|19|-|0|0|nop|m32|rip
+legacy|1|19|-|0|0|nop|m32|sib
+legacy|1|19|-|0|0|nop|r32|base
+legacy|1|19|-|1|0|nop|m64|abs
+legacy|1|19|-|1|0|nop|m64|addr32
+legacy|1|19|-|1|0|nop|m64|base
+legacy|1|19|-|1|0|nop|m64|disp32
+legacy|1|19|-|1|0|nop|m64|gs
+legacy|1|19|-|1|0|nop|m64|rip
+legacy|1|19|-|1|0|nop|m64|sib
+legacy|1|19|-|1|0|nop|r64|base
+legacy|1|19|66|0|0|nop|m16|abs
+legacy|1|19|66|0|0|nop|m16|addr32
+legacy|1|19|66|0|0|nop|m16|base
+legacy|1|19|66|0|0|nop|m16|disp32
+legacy|1|19|66|0|0|nop|m16|gs
+legacy|1|19|66|0|0|nop|m16|rip
+legacy|1|19|66|0|0|nop|m16|sib
+legacy|1|19|66|0|0|nop|r16|base
+legacy|1|1a|-|0|0|bndldx|bnd,m|abs
+legacy|1|1a|-|0|0|bndldx|bnd,m|addr32
+legacy|1|1a|-|0|0|bndldx|bnd,m|base
+legacy|1|1a|-|0|0|bndldx|bnd,m|disp32
+legacy|1|1a|-|0|0|bndldx|bnd,m|gs
+legacy|1|1a|-|0|0|bndldx|bnd,m|sib
+legacy|1|1a|-|0|0|nop|r32|base
+legacy|1|1a|-|1|0|nop|r64|base
+legacy|1|1a|66|0|0|bndmov|bnd,bnd|base
+legacy|1|1a|66|0|0|bndmov|bnd,m|abs
+legacy|1|1a|66|0|0|bndmov|bnd,m|addr32
+legacy|1|1a|66|0|0|bndmov|bnd,m|base
+legacy|1|1a|66|0|0|bndmov|bnd,m|disp32
+legacy|1|1a|66|0|0|bndmov|bnd,m|gs
+legacy|1|1a|66|0|0|bndmov|bnd,m|rip
+legacy|1|1a|66|0|0|bndmov|bnd,m|sib
+legacy|1|1a|f2|0|0|bndcu|bnd,m|abs
+legacy|1|1a|f2|0|0|bndcu|bnd,m|addr32
+legacy|1|1a|f2|0|0|bndcu|bnd,m|base
+legacy|1|1a|f2|0|0|bndcu|bnd,m|disp32
+legacy|1|1a|f2|0|0|bndcu|bnd,m|gs
+legacy|1|1a|f2|0|0|bndcu|bnd,m|rip
+legacy|1|1a|f2|0|0|bndcu|bnd,m|sib
+legacy|1|1a|f2|0|0|bndcu|bnd,r64|base
+legacy|1|1a|f3|0|0|bndcl|bnd,m|abs
+legacy|1|1a|f3|0|0|bndcl|bnd,m|addr32
+legacy|1|1a|f3|0|0|bndcl|bnd,m|base
+legacy|1|1a|f3|0|0|bndcl|bnd,m|disp32
+legacy|1|1a|f3|0|0|bndcl|bnd,m|gs
+legacy|1|1a|f3|0|0|bndcl|bnd,m|rip
+legacy|1|1a|f3|0|0|bndcl|bnd,m|sib
+legacy|1|1a|f3|0|0|bndcl|bnd,r64|base
+legacy|1|1b|-|0|0|bndstx|m,bnd|abs
+legacy|1|1b|-|0|0|bndstx|m,bnd|addr32
+legacy|1|1b|-|0|0|bndstx|m,bnd|base
+legacy|1|1b|-|0|0|bndstx|m,bnd|disp32
+legacy|1|1b|-|0|0|bndstx|m,bnd|gs
+legacy|1|1b|-|0|0|bndstx|m,bnd|sib
+legacy|1|1b|-|0|0|nop|r32|base
+legacy|1|1b|-|1|0|nop|r64|base
+legacy|1|1b|66|0|0|bndmov|bnd,bnd|base
+legacy|1|1b|66|0|0|bndmov|m,bnd|abs
+legacy|1|1b|66|0|0|bndmov|m,bnd|addr32
+legacy|1|1b|66|0|0|bndmov|m,bnd|base
+legacy|1|1b|66|0|0|bndmov|m,bnd|disp32
+legacy|1|1b|66|0|0|bndmov|m,bnd|gs
+legacy|1|1b|66|0|0|bndmov|m,bnd|rip
+legacy|1|1b|66|0|0|bndmov|m,bnd|sib
+legacy|1|1b|f2|0|0|bndcn|bnd,m|abs
+legacy|1|1b|f2|0|0|bndcn|bnd,m|addr32
+legacy|1|1b|f2|0|0|bndcn|bnd,m|base
+legacy|1|1b|f2|0|0|bndcn|bnd,m|disp32
+legacy|1|1b|f2|0|0|bndcn|bnd,m|gs
+legacy|1|1b|f2|0|0|bndcn|bnd,m|rip
+legacy|1|1b|f2|0|0|bndcn|bnd,m|sib
+legacy|1|1b|f2|0|0|bndcn|bnd,r64|base
+legacy|1|1b|f3|0|0|bndmk|bnd,m|abs
+legacy|1|1b|f3|0|0|bndmk|bnd,m|addr32
+legacy|1|1b|f3|0|0|bndmk|bnd,m|base
+legacy|1|1b|f3|0|0|bndmk|bnd,m|disp32
+legacy|1|1b|f3|0|0|bndmk|bnd,m|gs
+legacy|1|1b|f3|0|0|bndmk|bnd,m|sib
+legacy|1|1c|-|0|0|cldemote|m8|abs
+legacy|1|1c|-|0|0|cldemote|m8|addr32
+legacy|1|1c|-|0|0|cldemote|m8|base
+legacy|1|1c|-|0|0|cldemote|m8|disp32
+legacy|1|1c|-|0|0|cldemote|m8|gs
+legacy|1|1c|-|0|0|cldemote|m8|rip
+legacy|1|1c|-|0|0|cldemote|m8|sib
+legacy|1|1c|-|0|0|nop|m32|abs
+legacy|1|1c|-|0|0|nop|m32|addr32
+legacy|1|1c|-|0|0|nop|m32|base
+legacy|1|1c|-|0|0|nop|m32|disp32
+legacy|1|1c|-|0|0|nop|m32|gs
+legacy|1|1c|-|0|0|nop|m32|rip
+legacy|1|1c|-|0|0|nop|m32|sib
+legacy|1|1c|-|0|0|nop|r32|base
+legacy|1|1c|-|1|0|nop|m64|abs
+legacy|1|1c|-|1|0|nop|m64|addr32
+legacy|1|1c|-|1|0|nop|m64|base
+legacy|1|1c|-|1|0|nop|m64|disp32
+legacy|1|1c|-|1|0|nop|m64|gs
+legacy|1|1c|-|1|0|nop|m64|rip
+legacy|1|1c|-|1|0|nop|m64|sib
+legacy|1|1c|-|1|0|nop|r64|base
+legacy|1|1c|66|0|0|nop|m16|abs
+legacy|1|1c|66|0|0|nop|m16|addr32
+legacy|1|1c|66|0|0|nop|m16|base
+legacy|1|1c|66|0|0|nop|m16|disp32
+legacy|1|1c|66|0|0|nop|m16|gs
+legacy|1|1c|66|0|0|nop|m16|rip
+legacy|1|1c|66|0|0|nop|m16|sib
+legacy|1|1c|66|0|0|nop|r16|base
+legacy|1|1c|66|1|0|nop|m64|abs
+legacy|1|1c|66|1|0|nop|m64|addr32
+legacy|1|1c|66|1|0|nop|m64|base
+legacy|1|1c|66|1|0|nop|m64|disp32
+legacy|1|1c|66|1|0|nop|m64|gs
+legacy|1|1c|66|1|0|nop|m64|rip
+legacy|1|1c|66|1|0|nop|m64|sib
+legacy|1|1c|66|1|0|nop|r64|base
+legacy|1|1d|-|0|0|nop|m32|abs
+legacy|1|1d|-|0|0|nop|m32|addr32
+legacy|1|1d|-|0|0|nop|m32|base
+legacy|1|1d|-|0|0|nop|m32|disp32
+legacy|1|1d|-|0|0|nop|m32|gs
+legacy|1|1d|-|0|0|nop|m32|rip
+legacy|1|1d|-|0|0|nop|m32|sib
+legacy|1|1d|-|0|0|nop|r32|base
+legacy|1|1d|-|1|0|nop|m64|abs
+legacy|1|1d|-|1|0|nop|m64|addr32
+legacy|1|1d|-|1|0|nop|m64|base
+legacy|1|1d|-|1|0|nop|m64|disp32
+legacy|1|1d|-|1|0|nop|m64|gs
+legacy|1|1d|-|1|0|nop|m64|rip
+legacy|1|1d|-|1|0|nop|m64|sib
+legacy|1|1d|-|1|0|nop|r64|base
+legacy|1|1d|66|0|0|nop|m16|abs
+legacy|1|1d|66|0|0|nop|m16|addr32
+legacy|1|1d|66|0|0|nop|m16|base
+legacy|1|1d|66|0|0|nop|m16|disp32
+legacy|1|1d|66|0|0|nop|m16|gs
+legacy|1|1d|66|0|0|nop|m16|rip
+legacy|1|1d|66|0|0|nop|m16|sib
+legacy|1|1d|66|0|0|nop|r16|base
+legacy|1|1e|-|0|0|nop|m32|abs
+legacy|1|1e|-|0|0|nop|m32|addr32
+legacy|1|1e|-|0|0|nop|m32|base
+legacy|1|1e|-|0|0|nop|m32|disp32
+legacy|1|1e|-|0|0|nop|m32|gs
+legacy|1|1e|-|0|0|nop|m32|rip
+legacy|1|1e|-|0|0|nop|m32|sib
+legacy|1|1e|-|0|0|nop|r32|base
+legacy|1|1e|-|1|0|nop|m64|abs
+legacy|1|1e|-|1|0|nop|m64|addr32
+legacy|1|1e|-|1|0|nop|m64|base
+legacy|1|1e|-|1|0|nop|m64|disp32
+legacy|1|1e|-|1|0|nop|m64|gs
+legacy|1|1e|-|1|0|nop|m64|rip
+legacy|1|1e|-|1|0|nop|m64|sib
+legacy|1|1e|-|1|0|nop|r64|base
+legacy|1|1e|66|0|0|nop|m16|abs
+legacy|1|1e|66|0|0|nop|m16|addr32
+legacy|1|1e|66|0|0|nop|m16|base
+legacy|1|1e|66|0|0|nop|m16|disp32
+legacy|1|1e|66|0|0|nop|m16|gs
+legacy|1|1e|66|0|0|nop|m16|rip
+legacy|1|1e|66|0|0|nop|m16|sib
+legacy|1|1e|66|0|0|nop|r16|base
+legacy|1|1e|66|1|0|nop|m64|abs
+legacy|1|1e|66|1|0|nop|m64|addr32
+legacy|1|1e|66|1|0|nop|m64|base
+legacy|1|1e|66|1|0|nop|m64|disp32
+legacy|1|1e|66|1|0|nop|m64|gs
+legacy|1|1e|66|1|0|nop|m64|rip
+legacy|1|1e|66|1|0|nop|m64|sib
+legacy|1|1e|66|1|0|nop|r64|base
+legacy|1|1e|f3|0|0|endbr32|-|base
 legacy|1|1e|f3|0|0|endbr64|-|base
 legacy|1|1e|f3|0|0|rdsspd|r32|base
 legacy|1|1e|f3|1|0|rdsspq|r64|base
@@ -4830,6 +5169,17 @@ legacy|1|b0|-|0|0|cmpxchg|m8,r8|gs
 legacy|1|b0|-|0|0|cmpxchg|m8,r8|rip
 legacy|1|b0|-|0|0|cmpxchg|m8,r8|sib
 legacy|1|b0|-|0|0|cmpxchg|m8,r8|sib-ext
+legacy|1|b0|-|0|0|cmpxchg|r8,r8|base
+legacy|1|b0|-|0|0|cmpxchg|r8,r8|ext
+legacy|1|b0|-|0|0|lock cmpxchg|m8,r8|abs
+legacy|1|b0|-|0|0|lock cmpxchg|m8,r8|addr32
+legacy|1|b0|-|0|0|lock cmpxchg|m8,r8|base
+legacy|1|b0|-|0|0|lock cmpxchg|m8,r8|disp32
+legacy|1|b0|-|0|0|lock cmpxchg|m8,r8|ext
+legacy|1|b0|-|0|0|lock cmpxchg|m8,r8|gs
+legacy|1|b0|-|0|0|lock cmpxchg|m8,r8|rip
+legacy|1|b0|-|0|0|lock cmpxchg|m8,r8|sib
+legacy|1|b0|-|0|0|lock cmpxchg|m8,r8|sib-ext
 legacy|1|b1|-|0|0|cmpxchg|m32,r32|abs
 legacy|1|b1|-|0|0|cmpxchg|m32,r32|addr32
 legacy|1|b1|-|0|0|cmpxchg|m32,r32|base
@@ -4839,6 +5189,8 @@ legacy|1|b1|-|0|0|cmpxchg|m32,r32|gs
 legacy|1|b1|-|0|0|cmpxchg|m32,r32|rip
 legacy|1|b1|-|0|0|cmpxchg|m32,r32|sib
 legacy|1|b1|-|0|0|cmpxchg|m32,r32|sib-ext
+legacy|1|b1|-|0|0|cmpxchg|r32,r32|base
+legacy|1|b1|-|0|0|cmpxchg|r32,r32|ext
 legacy|1|b1|-|0|0|lock cmpxchg|m32,r32|abs
 legacy|1|b1|-|0|0|lock cmpxchg|m32,r32|addr32
 legacy|1|b1|-|0|0|lock cmpxchg|m32,r32|base
@@ -4857,6 +5209,8 @@ legacy|1|b1|-|1|0|cmpxchg|m64,r64|gs
 legacy|1|b1|-|1|0|cmpxchg|m64,r64|rip
 legacy|1|b1|-|1|0|cmpxchg|m64,r64|sib
 legacy|1|b1|-|1|0|cmpxchg|m64,r64|sib-ext
+legacy|1|b1|-|1|0|cmpxchg|r64,r64|base
+legacy|1|b1|-|1|0|cmpxchg|r64,r64|ext
 legacy|1|b1|-|1|0|lock cmpxchg|m64,r64|abs
 legacy|1|b1|-|1|0|lock cmpxchg|m64,r64|addr32
 legacy|1|b1|-|1|0|lock cmpxchg|m64,r64|base
@@ -4875,6 +5229,8 @@ legacy|1|b1|66|0|0|cmpxchg|m16,r16|gs
 legacy|1|b1|66|0|0|cmpxchg|m16,r16|rip
 legacy|1|b1|66|0|0|cmpxchg|m16,r16|sib
 legacy|1|b1|66|0|0|cmpxchg|m16,r16|sib-ext
+legacy|1|b1|66|0|0|cmpxchg|r16,r16|base
+legacy|1|b1|66|0|0|cmpxchg|r16,r16|ext
 legacy|1|b1|66|0|0|lock cmpxchg|m16,r16|abs
 legacy|1|b1|66|0|0|lock cmpxchg|m16,r16|addr32
 legacy|1|b1|66|0|0|lock cmpxchg|m16,r16|base
@@ -5480,6 +5836,24 @@ legacy|1|c2|f3|0|0|cmpss|xmm,m32,imm|sib
 legacy|1|c2|f3|0|0|cmpss|xmm,m32,imm|sib-ext
 legacy|1|c2|f3|0|0|cmpss|xmm,xmm,imm|base
 legacy|1|c2|f3|0|0|cmpss|xmm,xmm,imm|ext
+legacy|1|c3|-|0|0|movnti|m32,r32|abs
+legacy|1|c3|-|0|0|movnti|m32,r32|addr32
+legacy|1|c3|-|0|0|movnti|m32,r32|base
+legacy|1|c3|-|0|0|movnti|m32,r32|disp32
+legacy|1|c3|-|0|0|movnti|m32,r32|ext
+legacy|1|c3|-|0|0|movnti|m32,r32|gs
+legacy|1|c3|-|0|0|movnti|m32,r32|rip
+legacy|1|c3|-|0|0|movnti|m32,r32|sib
+legacy|1|c3|-|0|0|movnti|m32,r32|sib-ext
+legacy|1|c3|-|1|0|movnti|m64,r64|abs
+legacy|1|c3|-|1|0|movnti|m64,r64|addr32
+legacy|1|c3|-|1|0|movnti|m64,r64|base
+legacy|1|c3|-|1|0|movnti|m64,r64|disp32
+legacy|1|c3|-|1|0|movnti|m64,r64|ext
+legacy|1|c3|-|1|0|movnti|m64,r64|gs
+legacy|1|c3|-|1|0|movnti|m64,r64|rip
+legacy|1|c3|-|1|0|movnti|m64,r64|sib
+legacy|1|c3|-|1|0|movnti|m64,r64|sib-ext
 legacy|1|c4|66|0|0|pinsrw|xmm,m16,imm|abs
 legacy|1|c4|66|0|0|pinsrw|xmm,m16,imm|addr32
 legacy|1|c4|66|0|0|pinsrw|xmm,m16,imm|base
