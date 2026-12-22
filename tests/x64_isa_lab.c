@@ -37,8 +37,8 @@ enum { D_REGS = 1, D_RIP = 2, D_FLAGS = 4, D_XMM = 8, D_X87 = 16, D_MEM = 32, D_
 typedef struct Form {
     char space[8], mnemonic[24], operands[40], prefix[4], opcode[4], variant[12];
     int map, w, l;
-    uint8_t bytes[16];
-    unsigned n;
+    uint8_t bytes[96];
+    unsigned n, steps;
 } Form;
 
 typedef struct State {
@@ -136,6 +136,7 @@ static int in(const Form *f, const char *list) {
 
 /* Flags the architecture leaves undefined for this instruction and input. */
 static uint64_t undefined_flags(const Form *f, const State *input) {
+    if (f->steps > 1) return F_AF;
     if (in(f, " and or xor test ")) return F_AF;
     if (in(f, " mul imul ")) return F_SF | F_ZF | F_AF | F_PF;
     if (in(f, " div idiv ")) return ARITH;
@@ -311,7 +312,11 @@ static SkrX64RunStatus run_guest(Fixture *fx, const Form *f, const State *input,
     s.x87.tag = input->ftw ? 0 : 0xffff;
     for (unsigned m = 0; m < 8; ++m) memcpy(s.x87.physical_registers[m], input->st[m], 10);
     SkrX64RunResult r = {0};
-    const SkrX64RunStatus status = run(fx, &s, f->bytes, f->n, 0, mode, &r);
+    /* One instruction budget per step, so a sequence translates as a block. */
+    memcpy(fx->code + (size_t)(s.rip - CODE_VA), f->bytes, f->n);
+    SkrX64SystemConfig c = config(fx, 0);
+    const SkrX64RunStatus status = skr_x64_run_system(&fx->machine, &fx->paging, &c, CODE_VA,
+                                                      sizeof fx->code, &s, f->steps, mode, &r);
     *retired = r.instructions;
     memcpy(out->r, s.registers, sizeof out->r);
     out->rip = s.rip;
@@ -400,7 +405,7 @@ static size_t load_forms(const char *path, Form **forms) {
     FILE *in_file = fopen(path, "r");
     assert(in_file);
     size_t n = 0, cap = 0;
-    char line[256];
+    char line[1024];
     assert(fgets(line, sizeof line, in_file));
     while (fgets(line, sizeof line, in_file)) {
         if (n == cap) {
@@ -409,7 +414,7 @@ static size_t load_forms(const char *path, Form **forms) {
             assert(*forms);
         }
         Form *f = &(*forms)[n];
-        char hex[40];
+        char hex[200];
         const char *fields[11];
         unsigned count = 0;
         char *p = line;
@@ -427,6 +432,7 @@ static size_t load_forms(const char *path, Form **forms) {
         snprintf(f->operands, sizeof f->operands, "%s", fields[7]);
         snprintf(hex, sizeof hex, "%s", fields[8]);
         f->n = (unsigned)strlen(hex) / 2;
+        f->steps = strncmp(f->variant, "seq", 3) ? 1u : (unsigned)atoi(f->variant + 3);
         for (unsigned i = 0; i < f->n; ++i) {
             const char pair[3] = {hex[2 * i], hex[2 * i + 1], 0};
             f->bytes[i] = (uint8_t)strtoul(pair, NULL, 16);
@@ -492,7 +498,7 @@ static void probe(Fixture *fx, size_t index, const Form *f, FILE *out, Expected 
             kernel_only = 1;
         }
         if (cls == NAT_SKIP || environment_defined(f) || cls == NAT_UD) continue;
-        const int ran = status == SKR_X64_RUN_BUDGET_EXHAUSTED && retired == 1;
+        const int ran = status == SKR_X64_RUN_BUDGET_EXHAUSTED && retired == f->steps;
         if (cls != NAT_OK) {
             ++faults;
             if (ran) {
