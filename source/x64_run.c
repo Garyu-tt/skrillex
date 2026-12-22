@@ -223,27 +223,63 @@ _Static_assert(!(SKR_X64_TLB_ENTRIES & (SKR_X64_TLB_ENTRIES - 1u)), "TLB geometr
 /* One bit per physical page: exact up to 2 GiB; higher pages alias, which only
  * costs extra flushes. */
 #define SKR_X64_TLB_TABLE_WORDS (1u << 13)
+/* Read table for the inline hit path (aarch64_tlb_probe.h): host address is
+ * linear address plus addend. Holds only ordinary RAM pages that also have a live
+ * read entry, and is emptied whenever lookups are disabled, because emitted code
+ * does not test `dirty`. Off until the run loop uses it. */
+#ifndef SKR_X64_INLINE_LOADS
+#define SKR_X64_INLINE_LOADS 0
+#endif
 typedef struct SkrX64Tlb {
+#if SKR_X64_INLINE_LOADS
+    struct { uint64_t tag, addend; } host_read[SKR_X64_TLB_ENTRIES];
+#endif
     struct { uint64_t tag, physical; } entry[3][SKR_X64_TLB_ENTRIES];
     uint64_t tables[SKR_X64_TLB_TABLE_WORDS];
     unsigned dirty;
 } SkrX64Tlb;
+static void tlb_drop_host(SkrX64Tlb *tlb) {
+#if SKR_X64_INLINE_LOADS
+    memset(tlb->host_read, 0, sizeof tlb->host_read);
+#else
+    (void)tlb;
+#endif
+}
 static void tlb_flush(SkrX64Tlb *tlb) {
     if (tlb) {
         memset(tlb->entry, 0, sizeof tlb->entry);
+        tlb_drop_host(tlb);
         tlb->dirty = 0;
     }
 }
+#if SKR_X64_INLINE_LOADS && defined(SKR_X64_INLINE_LOADS_CHECK)
+static void tlb_check_host(const SkrX64Tlb *tlb, const SkrMachine *machine) {
+    for (size_t slot = 0; tlb && slot < SKR_X64_TLB_ENTRIES; ++slot) {
+        const uint64_t tag = tlb->host_read[slot].tag;
+        if (!tag) continue;
+        const uint8_t *page = NULL;
+        if (tlb->dirty || tag != tlb->entry[SKR_X64_MMU_READ][slot].tag ||
+            skr_machine_ram_span(machine, tlb->entry[SKR_X64_MMU_READ][slot].physical, 4096,
+                                 SKR_MACHINE_READ, &page) != SKR_MACHINE_OK ||
+            (uint64_t)(uintptr_t)page - (tag & ~UINT64_C(0xfff)) != tlb->host_read[slot].addend)
+            __builtin_trap();
+    }
+}
+#endif
 static void tlb_reset(SkrX64Tlb *tlb) {
     if (tlb) memset(tlb, 0, sizeof *tlb);
 }
 static void tlb_dirty(SkrX64Tlb *tlb) {
-    if (tlb) tlb->dirty = 1;
+    if (tlb) {
+        tlb->dirty = 1;
+        tlb_drop_host(tlb);
+    }
 }
 static int tlb_is_table(const SkrX64Tlb *tlb, uint64_t page) {
     return (tlb->tables[(page >> 6) & (SKR_X64_TLB_TABLE_WORDS - 1u)] >> (page & 63)) & 1;
 }
-static void tlb_fill(SkrX64Tlb *tlb, const SkrX64MmuResult *walk, SkrX64MmuAccess access,
+static void tlb_fill(SkrX64Tlb *tlb, const SkrMachine *machine, const SkrX64MmuResult *walk,
+                     SkrX64MmuAccess access,
                      size_t slot, uint64_t tag) {
     int discovered = 0;
     for (unsigned i = 0; i < walk->table_levels; ++i) {
@@ -252,10 +288,27 @@ static void tlb_fill(SkrX64Tlb *tlb, const SkrX64MmuResult *walk, SkrX64MmuAcces
         tlb->tables[(page >> 6) & (SKR_X64_TLB_TABLE_WORDS - 1u)] |= UINT64_C(1) << (page & 63);
         discovered = 1;
     }
-    if (discovered) memset(tlb->entry, 0, sizeof tlb->entry);
+    if (discovered) {
+        memset(tlb->entry, 0, sizeof tlb->entry);
+        tlb_drop_host(tlb);
+    }
     if (access == SKR_X64_MMU_WRITE && tlb_is_table(tlb, walk->physical_address >> 12)) return;
     tlb->entry[access][slot].physical = walk->physical_address & ~UINT64_C(0xfff);
     tlb->entry[access][slot].tag = tag;
+#if SKR_X64_INLINE_LOADS
+    if (access == SKR_X64_MMU_READ) {
+        const uint8_t *page = NULL;
+        if (skr_machine_ram_span(machine, walk->physical_address & ~UINT64_C(0xfff), 4096,
+                                 SKR_MACHINE_READ, &page) == SKR_MACHINE_OK) {
+            tlb->host_read[slot].addend = (uint64_t)(uintptr_t)page - (tag & ~UINT64_C(0xfff));
+            tlb->host_read[slot].tag = tag;
+        } else {
+            tlb->host_read[slot].tag = 0;
+        }
+    }
+#else
+    (void)machine;
+#endif
 }
 /* One static instance: the borrowed (production) build has no allocator, and
  * 76 KiB does not belong on its stack. A concurrent or re-entrant run simply
@@ -412,7 +465,7 @@ static size_t physical_span(const AddressSpace *space, uint64_t linear, size_t s
     SKR_PROF(++skr_prof.tlb_miss);
     if (space->tlb) {
         if (!space->tlb->dirty && updates && updates->count == staged)
-            tlb_fill(space->tlb, &fault->walk, access, slot, tag);
+            tlb_fill(space->tlb, space->machine, &fault->walk, access, slot, tag);
         if (access == SKR_X64_MMU_WRITE && tlb_is_table(space->tlb, *physical >> 12))
             space->tlb->dirty = 1;
     }
@@ -4078,6 +4131,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         uint64_t pc = result->guest_pc;
 #if SKR_X64_TLB_ENTRIES
         if (space->tlb && space->tlb->dirty) tlb_flush(space->tlb);
+#if SKR_X64_INLINE_LOADS && defined(SKR_X64_INLINE_LOADS_CHECK)
+        tlb_check_host(space->tlb, space->machine);
+#endif
 #endif
         SKR_PROF_START(prof_fetch);
 #ifdef SKR_X64_SYSTEM_CANONICAL_PAIR

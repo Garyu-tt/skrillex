@@ -55,3 +55,10 @@ before relying on the order. The run used PACKED_SLOTS=128 (a stress setting); i
 `tests/aarch64_tlb_probe.c` runs it against a C model (1.6M cases). Not used by the run loop yet.
 Next (1b): a {tag, addend} table filled for ordinary RAM pages only, next to the existing TLB;
 1c: address computation and side exit (retired count, RIP) in lifter/emitter; 1d: run loop.
+
+## Stage 1b done (off by default)
+`-DSKR_X64_INLINE_LOADS=1` keeps a {tag, addend} table of RAM read pages beside the C TLB; it is emptied
+on flush, on `dirty` and when a new table page appears. `-DSKR_X64_INLINE_LOADS_CHECK` traps at an
+instruction boundary if the table holds anything the C TLB does not (a deliberately wrong addend traps).
+Passed: 7 paging-related host tests and the 40M kernel replay. Nothing reads the table yet.
+The probe inherits the C TLB's keying (page, CPL 3 or not, access kind).
