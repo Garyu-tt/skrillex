@@ -216,7 +216,9 @@ static int mmx_binary_opcode(unsigned mmx) {
            mmx == 0xf8 || mmx == 0xf9 || mmx == 0xfa ||
            mmx == 0xec || mmx == 0xed || mmx == 0xe8 || mmx == 0xe9 ||
            mmx == 0xdc || mmx == 0xdd || mmx == 0xd8 || mmx == 0xd9 ||
-           mmx == 0xdb || mmx == 0xdf || mmx == 0xeb || mmx == 0xef || mmx == 0xe4;
+           mmx == 0xdb || mmx == 0xdf || mmx == 0xeb || mmx == 0xef || mmx == 0xe4 ||
+           mmx == 0xd4 || mmx == 0xfb || mmx == 0xda || mmx == 0xde || mmx == 0xea ||
+           mmx == 0xee || mmx == 0xe0 || mmx == 0xe3 || mmx == 0xf4 || mmx == 0xf6;
 }
 
 static SkrX64SystemInstruction decode_system_regular(const uint8_t *code, size_t size,
@@ -578,6 +580,20 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
         if (mmx == 0x77 && source_segment == SKR_X64_ADDRESS_FLAT)
             return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_EMMS,
                                              .length = position + 1};
+        if (mmx == 0xe7) { /* MOVNTQ m64,mm; the register form is #UD. */
+            ++position;
+            if (position == size) goto incomplete;
+            const unsigned modrm = code[position++];
+            if ((modrm >> 6) == 3u) return decoded;
+            decoded.register_index = (modrm >> 3) & 7u;
+            decoded.width = 8;
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
+                                       &decoded.address)) goto incomplete;
+            decoded.source_segment = source_segment;
+            decoded.opcode = SKR_X64_SYSTEM_MMX_STORE_MEMORY;
+            decoded.length = position;
+            return decoded;
+        }
         if (mmx == 0x6e || mmx == 0x7e || mmx == 0x6f || mmx == 0x7f) {
             ++position;
             if (position == size) goto incomplete;
@@ -840,13 +856,24 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
         if (position == size) goto incomplete;
         const unsigned modrm = code[position++];
         const unsigned register_operand = (modrm >> 6) == 3u;
-        if (((rex & 8u) && !((opcode == 0x6e || opcode == 0x7e) && register_operand)) ||
+        /* REX.W is ignored by PMOVMSKB and MOVQ 0F D6, and turns MOVD
+         * xmm,m32 into MOVQ xmm,m64. */
+        if (((rex & 8u) && !((opcode == 0x6e || opcode == 0x7e) && register_operand) &&
+             opcode != 0x6e && opcode != 0xd6 && opcode != 0xd7) ||
             (opcode == 0x7e && !register_operand) ||
             ((opcode == 0x60 || opcode == 0x61 || opcode == 0x62 || opcode == 0x6c ||
                opcode == 0x70 || opcode == 0xdb || opcode == 0xef ||
                opcode == 0x76 || opcode == 0xd4 || opcode == 0xd7 || opcode == 0xf8 || opcode == 0xeb) && !register_operand) ||
-            (opcode == 0xd6 && register_operand)) return decoded;
+            0) return decoded;
         decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+        if (opcode == 0xd6 && register_operand) {
+            /* MOVQ xmm/m64,xmm: ModR/M r/m is the destination. */
+            decoded.immediate = decoded.register_index;
+            decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
+            decoded.opcode = SKR_X64_SYSTEM_MOVQ_XMM_REGISTER;
+            decoded.length = position;
+            return decoded;
+        }
         if (register_operand) {
             /* ModR/M r/m is a GPR for MOVD/MOVQ transfers, an XMM otherwise. */
             decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
@@ -875,7 +902,8 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
         } else {
             if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0,
                                        &decoded.address)) goto incomplete;
-            decoded.opcode = opcode == 0x6e ? SKR_X64_SYSTEM_MOVD_XMM_MEMORY :
+            decoded.opcode = opcode == 0x6e ? (rex & 8u ? SKR_X64_SYSTEM_MOVQ_XMM_MEMORY :
+                                                        SKR_X64_SYSTEM_MOVD_XMM_MEMORY) :
                              opcode == 0x74 ? SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY :
                                              SKR_X64_SYSTEM_MOVQ_XMM_STORE;
         }
@@ -1117,7 +1145,7 @@ static SkrX64SystemInstruction decode_mmx_prefixes(const uint8_t *code, size_t s
     if (position == bounded) goto incomplete;
     const unsigned mmx = code[position];
     if (!mmx_binary_opcode(mmx) && mmx != 0x6e && mmx != 0x7e &&
-        mmx != 0x6f && mmx != 0x7f && mmx != 0x77 &&
+        mmx != 0x6f && mmx != 0x7f && mmx != 0x77 && mmx != 0xe7 &&
         (mmx < 0x71 || mmx > 0x73)) return none;
     SkrX64SystemInstruction decoded = decode_system_regular(
         code + removed, bounded - removed, pc + removed);
@@ -1420,7 +1448,10 @@ opcode:
     if (position == bounded) goto incomplete;
     const unsigned operation = code[position++];
     const unsigned scalar_or_unaligned = operation == 0x10 || operation == 0x11;
-    const unsigned non_temporal = mandatory == 0x66 && operation == 0xe7;
+    const unsigned non_temporal = mandatory == 0x66 && (operation == 0xe7 || operation == 0x2b);
+    /* Only the register form of 66 0F 7F; its memory form keeps its decoder. */
+    const unsigned reversed_register = mandatory == 0x66 && operation == 0x7f &&
+                                       position < bounded && (code[position] >> 6) == 3u;
     const unsigned aligned = mandatory == 0x66 && (operation == 0x28 || operation == 0x29 || non_temporal);
     const unsigned integer_unaligned = mandatory == 0xf3 && (operation == 0x6f || operation == 0x7f);
     const unsigned xmm_extract = mandatory == 0x66 && operation == 0x7e;
@@ -1431,7 +1462,7 @@ opcode:
      * MOVLPS/MOVHPS decoder and keep mandatory-prefix aliases separate. */
     const unsigned half_register = !mandatory && (operation == 0x12 || operation == 0x16);
     if (!scalar_or_unaligned && !aligned && !integer_unaligned && !xmm_extract &&
-        !half_store && !half_register)
+        !half_store && !half_register && !reversed_register)
         return decoded;
     const unsigned store = operation == 0x11 || operation == 0x29 || operation == 0x7f ||
                            non_temporal || xmm_extract || half_store;
@@ -2437,7 +2468,8 @@ static DecodeStatus decode_regular(const uint8_t *code, size_t size, uint64_t in
             decoded.source_width = movsxd ? (decoded.width == 64 ? 32 : decoded.width)
                                           : (secondary & 1u) ? 16 : 8;
             const int widens = decoded.source_width < decoded.width;
-            if (!widens && !movsxd) return DECODE_UNSUPPORTED;
+            /* 66 0F B7/BF move a word into a word register. */
+            if (!widens && !movsxd && decoded.source_width != 16) return DECODE_UNSUPPORTED;
             decoded.kind = to_memory ? X64_MEMORY : widens ? X64_MOV_EXTEND : X64_MOV_REGISTER;
             decoded.destination = ((modrm >> 3) & 7u) | reg_extension;
             decoded.operation = movzx ? USIR_OP_ZERO_EXTEND : USIR_OP_SIGN_EXTEND;

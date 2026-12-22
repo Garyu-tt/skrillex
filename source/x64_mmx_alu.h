@@ -23,6 +23,11 @@ static inline int skr_x64_mmx_alu(unsigned opcode, uint64_t left, uint64_t right
         return 1;
     }
     switch (opcode) {
+    case 0xd4: *result = left + right; return 1; /* PADDQ */
+    case 0xfb: *result = left - right; return 1; /* PSUBQ */
+    case 0xf4: /* PMULUDQ */
+        *result = (left & UINT64_C(0xffffffff)) * (right & UINT64_C(0xffffffff));
+        return 1;
     case 0xdb: *result = left & right; return 1;
     case 0xdf: *result = ~left & right; return 1;
     case 0xeb: *result = left | right; return 1;
@@ -124,6 +129,35 @@ static inline int skr_x64_mmx_alu(unsigned opcode, uint64_t left, uint64_t right
                 if (lane > maximum) lane = maximum;
                 value |= ((uint64_t)lane & mask) << (half * 32u + shift / 2);
             }
+        }
+        *result = value;
+        return 1;
+    }
+    if (opcode == 0xda || opcode == 0xde || opcode == 0xe0 || opcode == 0xf6) {
+        /* PMINUB, PMAXUB, PAVGB and PSADBW work on unsigned bytes. */
+        uint64_t value = 0, sum = 0;
+        for (unsigned shift = 0; shift < 64; shift += 8) {
+            const unsigned a = (left >> shift) & 0xffu, b = (right >> shift) & 0xffu;
+            if (opcode == 0xf6) sum += a > b ? a - b : b - a;
+            else value |= (uint64_t)(opcode == 0xda ? (a < b ? a : b)
+                                     : opcode == 0xde ? (a > b ? a : b)
+                                     : (a + b + 1u) >> 1) << shift;
+        }
+        *result = opcode == 0xf6 ? sum : value;
+        return 1;
+    }
+    if (opcode == 0xe3 || opcode == 0xea || opcode == 0xee) {
+        /* PAVGW (unsigned), PMINSW and PMAXSW (signed words). */
+        uint64_t value = 0;
+        for (unsigned shift = 0; shift < 64; shift += 16) {
+            const unsigned a = (left >> shift) & 0xffffu, b = (right >> shift) & 0xffffu;
+            unsigned lane = (a + b + 1u) >> 1;
+            if (opcode != 0xe3) {
+                /* Flipping the sign bit gives the order of the signed words. */
+                const int smaller = (a ^ 0x8000u) < (b ^ 0x8000u);
+                lane = (opcode == 0xea) == smaller ? a : b;
+            }
+            value |= (uint64_t)lane << shift;
         }
         *result = value;
         return 1;

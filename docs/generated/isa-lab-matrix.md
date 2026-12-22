@@ -6,7 +6,7 @@ Skrillex reference runner matched a real x86-64 CPU on every input for that exac
 
 | Profile | forms | verified | faults only | accepted, not comparable | WRONG | CRASH | missing |
 |---|---|---|---|---|---|---|---|
-| x86-64-v1 | 1936 | 1777 | 1 | 12 | 1 | 0 | 145 |
+| x86-64-v1 | 1936 | 1807 | 1 | 12 | 1 | 0 | 115 |
 | x86-64-v2 | 211 | 0 | 0 | 0 | 0 | 0 | 211 |
 | x86-64-v3 | 2391 | 0 | 0 | 4 | 0 | 0 | 2387 |
 | x86-64-v4 | 3138 | 0 | 0 | 0 | 0 | 0 | 3138 |
@@ -17,24 +17,20 @@ Skrillex reference runner matched a real x86-64 CPU on every input for that exac
 
 | Variant | forms | verified | faults only | accepted, not comparable | WRONG | CRASH | missing |
 |---|---|---|---|---|---|---|---|
-| abs | 900 | 659 | 4 | 9 | 0 | 0 | 228 |
-| addr32 | 900 | 659 | 3 | 9 | 1 | 0 | 228 |
-| disp32 | 900 | 658 | 5 | 9 | 0 | 0 | 228 |
-| ext | 964 | 673 | 1 | 12 | 0 | 0 | 278 |
-| gs | 900 | 658 | 4 | 9 | 1 | 0 | 228 |
-| rip | 897 | 657 | 3 | 9 | 0 | 0 | 228 |
-| sib | 900 | 657 | 5 | 8 | 1 | 0 | 229 |
-| sib-ext | 524 | 361 | 4 | 6 | 0 | 0 | 153 |
+| abs | 900 | 674 | 4 | 9 | 0 | 0 | 213 |
+| addr32 | 900 | 674 | 3 | 9 | 1 | 0 | 213 |
+| disp32 | 900 | 673 | 5 | 9 | 0 | 0 | 213 |
+| ext | 964 | 682 | 1 | 12 | 0 | 0 | 269 |
+| gs | 900 | 673 | 4 | 9 | 1 | 0 | 213 |
+| rip | 897 | 672 | 3 | 9 | 0 | 0 | 213 |
+| sib | 900 | 672 | 5 | 8 | 1 | 0 | 214 |
+| sib-ext | 524 | 365 | 4 | 6 | 0 | 0 | 149 |
 
 ## Backlog (base forms missing or wrong), by profile and family
 
 ### x86-64-v1 / control transfer (32)
 
 ret imm; retw imm; repz ret imm; retw; enter imm,imm; enterw imm,imm; callw imm; jmpw imm; call m48; jmp m48; call m16; call m32; call r16; jmp m16; jmp m32; jmp r16; jo imm; jno imm; jb imm; jae imm; je imm; jne imm; jbe imm; ja imm; js imm; jns imm; jp imm; jnp imm; jl imm; jge imm; jle imm; jg imm
-
-### x86-64-v1 / SIMD integer/move (32)
-
-movq xmm,m64; movdqa xmm,xmm; pinsrw mm,m16,imm; pinsrw mm,r32,imm; pextrw r32,mm,imm; paddq mm,m64; paddq mm,mm; movq xmm,xmm; pmovmskb r64,xmm; pminub mm,m64; pminub mm,mm; pmaxub mm,m64; pmaxub mm,mm; pavgb mm,m64; pavgb mm,mm; pavgw mm,m64; pavgw mm,mm; movntq m64,mm; pminsw mm,m64; pminsw mm,mm; pmaxsw mm,m64; pmaxsw mm,mm; pmuludq mm,m64; pmuludq mm,mm; psadbw mm,m64; psadbw mm,mm; maskmovq mm,mm; maskmovdqu xmm,xmm; psubq mm,m64; psubq mm,mm; pextrw m16,xmm,imm; pextrw r32,xmm,imm
 
 ### x86-64-v1 / stack (22)
 
@@ -48,17 +44,17 @@ repnz movs m8,m8; repnz movs m32,m32; repnz movs m64,m64; repnz stos m8,r8; repn
 
 f2xm1; fcos; fpatan; fptan; fsin; fsincos; fyl2x; fyl2xp1; fldenvw m; fnstenvw m; fnsavew m; frstorw m; fbld m80; fbstp m80; ffreep st; fxrstor64 m
 
-### x86-64-v1 / SSE float (13)
+### x86-64-v1 / SSE float (12)
 
-cvtpi2ps xmm,m64; cvtpi2ps xmm,mm; cvtpi2pd xmm,m64; cvtpi2pd xmm,mm; movntpd m128,xmm; cvttps2pi mm,m64; cvttps2pi mm,xmm; cvttpd2pi mm,m128; cvttpd2pi mm,xmm; cvtps2pi mm,m64; cvtps2pi mm,xmm; cvtpd2pi mm,m128; cvtpd2pi mm,xmm
+cvtpi2ps xmm,m64; cvtpi2ps xmm,mm; cvtpi2pd xmm,m64; cvtpi2pd xmm,mm; cvttps2pi mm,m64; cvttps2pi mm,xmm; cvttpd2pi mm,m128; cvttpd2pi mm,xmm; cvtps2pi mm,m64; cvtps2pi mm,xmm; cvtpd2pi mm,m128; cvtpd2pi mm,xmm
 
 ### x86-64-v1 / bit (8)
 
 bswap r16; bswap r16; bswap r16; bswap r16; bswap r16; bswap r16; bswap r16; bswap r16
 
-### x86-64-v1 / data move (4)
+### x86-64-v1 / SIMD integer/move (7)
 
-movzx r16,m16; movzx r16,r16; movsx r16,m16; movsx r16,r16
+pinsrw mm,m16,imm; pinsrw mm,r32,imm; pextrw r32,mm,imm; maskmovq mm,mm; maskmovdqu xmm,xmm; pextrw m16,xmm,imm; pextrw r32,xmm,imm
 
 ### x86-64-v1 / hint/misc (2)
 
