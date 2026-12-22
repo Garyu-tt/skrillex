@@ -343,7 +343,66 @@ static void check_repair_preserves_prior_completion(void) {
     assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
 }
 
+/* Distinct guest addresses can alias the same host output bytes.
+ * Refuse overlap, but accept adjacent spans after repairing the pending chain. */
+static void check_host_output_alias_and_adjacency(void) {
+    Fixture f;
+    setup(&f);
+    header(&f, 0, 1);
+    uint8_t image_before[sizeof f.image], used_before[sizeof f.used];
+    memcpy(image_before, f.image, sizeof image_before);
+    memcpy(used_before, f.used, sizeof used_before);
+    assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, f.data_b + 255,
+                               258, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    descriptor(&f, 2, DATA_B, 256, WRITE | NEXT, 3);
+    descriptor(&f, 3, DISK_ALIAS, 257, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+    assert(f.queue.completed == 0 && !memcmp(f.used, used_before, sizeof used_before));
+    for (size_t i = 0; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+    assert(!memcmp(f.image, image_before, sizeof image_before));
+    descriptor(&f, 3, DISK_ALIAS + 1, 257, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1 &&
+           get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == SECTOR + 1);
+    assert(!memcmp(f.data_b, image_before + SECTOR, SECTOR));
+    assert(f.data_b[SECTOR] == 0);
+    for (size_t i = SECTOR + 1; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    assert(!memcmp(f.image, image_before, sizeof image_before));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 1);
+}
+
+
+/* Empty descriptors must not consume bytes or displace the status byte. */
+static void check_empty_segments(void) {
+    for (unsigned suffix = 0; suffix < 2; ++suffix) {
+        Fixture f;
+        setup(&f);
+        uint8_t image_before[sizeof f.image];
+        memcpy(image_before, f.image, sizeof image_before);
+        header(&f, 0, 2);
+        descriptor(&f, 0, HEADER_A, sizeof f.header_a, NEXT, 4);
+        descriptor(&f, 4, UINT64_MAX, 0, NEXT, 1);
+        descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 5);
+        descriptor(&f, 5, UINT64_MAX, 0, WRITE | NEXT, 3);
+        descriptor(&f, 3, DATA_A + 9, 1, WRITE | (suffix ? NEXT : 0), 6);
+        if (suffix) descriptor(&f, 6, UINT64_MAX, 0, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1);
+        assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == SECTOR + 1);
+        assert(!memcmp(f.data_b, image_before + 2 * SECTOR, SECTOR));
+        for (size_t i = SECTOR; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+        for (size_t i = 0; i < sizeof f.data_a; ++i)
+            assert(f.data_a[i] == (i == 9 ? 0 : 0x7d));
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 1);
+    }
+}
+
+
 int main(void) {
+    check_empty_segments();
+    check_host_output_alias_and_adjacency();
     check_reads();
     check_invalid_reads();
     check_last_sector_after_range_error();
