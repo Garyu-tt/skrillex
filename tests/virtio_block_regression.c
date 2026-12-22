@@ -275,6 +275,38 @@ static void check_repair_preserves_prior_completion(void) {
     assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
 }
 
+/* Repair transport chain faults without republishing the available entry. */
+static void check_repair_after_transport_failure(void) {
+    for (unsigned fault = 0; fault < 3; ++fault) {
+        Fixture f;
+        setup(&f);
+        header(&f, 0, 1);
+        descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+        if (fault == 0)
+            descriptor(&f, 3, HEADER_A, 1, 0, 0);
+        else
+            descriptor(&f, 3, fault == 1 ? DISK_ALIAS : WRITE_SOURCE, 1, WRITE, 0);
+        uint8_t image_before[sizeof f.image];
+        memcpy(image_before, f.image, sizeof image_before);
+        assert(service(&f) == (fault == 0 ? SKR_VIRTIO_SPLIT_MALFORMED : SKR_VIRTIO_SPLIT_MEMORY_FAULT));
+        assert(f.queue.completed == 0);
+        for (size_t i = 0; i < sizeof f.used; ++i) assert(f.used[i] == 0);
+        for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+        for (size_t i = 0; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+        for (size_t i = 0; i < sizeof f.write_source; ++i) assert(f.write_source[i] == 0xfe);
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+        descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1);
+        assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == SECTOR + 1);
+        assert(!memcmp(f.data_b, image_before + SECTOR, SECTOR));
+        for (size_t i = SECTOR; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+        for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == (i == 9 ? 0 : 0x7d));
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 1);
+    }
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
@@ -282,6 +314,7 @@ int main(void) {
     check_invalid_destinations();
     check_repair_after_destination_failure();
     check_repair_preserves_prior_completion();
+    check_repair_after_transport_failure();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
 }
