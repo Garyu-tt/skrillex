@@ -77,3 +77,14 @@ The probe inherits the C TLB's keying (page, CPL 3 or not, access kind).
   instruction that starts a block on today's path, so every block makes progress.
 - The table pointer passed to a block is an empty table while the TLB is dirty or absent.
 - Cache keys do not change: the same bytes at the same pc give the same block for a given build.
+
+## Stage 1c result (2026-12-23, commit 3f32c0d, flag off by default)
+Plain reads after the first instruction of a block (flat segment; load, widening load, read-ALU,
+CMOV, multiply) stay in the block and leave before themselves on a miss. Host tables are per CPL.
+- tests/x64_guest_loads.c: 200000 random runs; leaving before instruction k equals running the first
+  k instructions; emitted AArch64 equals usir_execute().
+- 12 paging/system tests with -DSKR_X64_INLINE_LOADS=1 -DSKR_X64_INLINE_LOADS_CHECK: host and qemu pass.
+- 40M-instruction kernel replay on qemu-aarch64 (DENSE, PACKED, LOOKAHEAD, 2WAY): same serial output,
+  final registers and RIP with and without the flag; executed blocks 13.93M -> 11.62M (-17%);
+  wall time 65.2/68.4 s -> 61.7/61.7 s (about 8%). Not measured on the console or on Mesa code.
+Still ending blocks: stores, PUSH/POP/CALL/RET, FS/GS reads, branches.
