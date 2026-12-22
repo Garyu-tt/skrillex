@@ -474,7 +474,8 @@ static void probe(Fixture *fx, size_t index, const Form *f, FILE *out, Expected 
         uint64_t hash = 0;
 #ifdef __x86_64__
         (void)expected;
-        if (!native_unsafe(f)) {
+        /* Decode-coverage probes of extracted binaries must never execute natively. */
+        if (!native_unsafe(f) && !getenv("SKR_LAB_NO_NATIVE")) {
             cls = run_native(f, &input, &want);
             if (cls == NAT_OK) {
                 canonical(f, &input, &want);
