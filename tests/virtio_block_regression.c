@@ -343,8 +343,42 @@ static void check_repair_preserves_prior_completion(void) {
     assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
 }
 
+/* Empty descriptors carry no data or status. A missing nonempty writable
+ * segment leaves the request pending, and empty trailing segments do not
+ * displace the real status byte once the chain is repaired. */
+static void check_empty_segments_and_status_repair(void) {
+    Fixture f;
+    setup(&f);
+    header(&f, 0, 2);
+    uint8_t before[sizeof f.image];
+    memcpy(before, f.image, sizeof before);
+    descriptor(&f, 2, UINT64_MAX, 0, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+    assert(f.queue.completed == 0 && get(f.used + 2, 2) == 0);
+    for (size_t i = 0; i < sizeof f.used; ++i) assert(f.used[i] == 0);
+    for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+    for (size_t i = 0; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    assert(!memcmp(f.image, before, sizeof before));
+
+    descriptor(&f, 2, UINT64_MAX, 0, WRITE | NEXT, 3);
+    descriptor(&f, 3, DATA_B, SECTOR, WRITE | NEXT, 4);
+    descriptor(&f, 4, UINT64_MAX, 0, WRITE | NEXT, 5);
+    descriptor(&f, 5, DATA_A + 9, 1, WRITE | NEXT, 6);
+    descriptor(&f, 6, UINT64_MAX, 0, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1);
+    assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == SECTOR + 1);
+    assert(!memcmp(f.data_b, before + 2 * SECTOR, SECTOR));
+    for (size_t i = SECTOR; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    for (size_t i = 0; i < sizeof f.data_a; ++i)
+        assert(f.data_a[i] == (i == 9 ? 0 : 0x7d));
+    assert(!memcmp(f.image, before, sizeof before));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 1);
+}
+
 int main(void) {
     check_reads();
+    check_empty_segments_and_status_repair();
     check_invalid_reads();
     check_last_sector_after_range_error();
     check_command_rejection();
