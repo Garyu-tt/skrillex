@@ -114,6 +114,7 @@ AARCH64_TESTS += x64_rotate_byte_regression
 AARCH64_TESTS += x64_imul_word_regression
 HOST_TESTS += x64_g14_regression
 AARCH64_TESTS += x64_g14_regression
+AARCH64_TESTS += aarch64-tlb-probe
 HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service replay-host-clock replay-stats virtio-gpu
 AARCH64_TESTS += virtio-mmio-endpoint virtio-net replay-stats virtio-gpu
 HOST_TESTS += linux-kernel-elf
@@ -1674,3 +1675,6 @@ include tools/build/cache_density.mk
 include tools/build/divide_fault.mk
 include tools/build/user_io.mk
 include tools/build/lea_address.mk
+
+$(BUILD_DIR)/aarch64/aarch64-tlb-probe: tests/aarch64_tlb_probe.c source/aarch64_tlb_probe.h | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -static $< $(LDFLAGS) -o "$@"

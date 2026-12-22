@@ -49,3 +49,9 @@ A hit means: access inside one 4 KiB page, TLB tag match for this CPL and access
 Page-crossing: 17. FS/GS-relative: about 3%. So stage 1 = load, widening load, store (register and immediate),
 90.7% of memory executions; ALU read operand second. The workload is kernel boot, not Mesa: recount there
 before relying on the order. The run used PACKED_SLOTS=128 (a stress setting); its timing is not a baseline.
+
+## Stage 1a done
+`source/aarch64_tlb_probe.h` emits the hit path (at most 11 instructions; table of {tag, addend}).
+`tests/aarch64_tlb_probe.c` runs it against a C model (1.6M cases). Not used by the run loop yet.
+Next (1b): a {tag, addend} table filled for ordinary RAM pages only, next to the existing TLB;
+1c: address computation and side exit (retired count, RIP) in lifter/emitter; 1d: run loop.
