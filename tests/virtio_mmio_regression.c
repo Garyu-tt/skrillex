@@ -635,6 +635,48 @@ static void check_paused_truncated_ring(void) {
     assert(!memcmp(saved, truncated, sizeof saved));
 }
 
+/* Repeated reactivation refusal for a read-only used ring must not consume pending work. */
+static void check_paused_readonly_used_ring(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 6, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 2);
+    reg_write(&f, 0x044, 0);
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before);
+    memcpy(disk_before, f.disk, sizeof disk_before);
+    uint8_t read_only[68], saved[sizeof read_only];
+    memset(read_only, 0x6b, sizeof read_only);
+    memcpy(saved, read_only, sizeof saved);
+    const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
+    assert(skr_machine_map_ram(&f.machine, alias, read_only, sizeof read_only,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    reg_write(&f, 0x0a0, (uint32_t)alias); reg_write(&f, 0x0a4, (uint32_t)(alias >> 32));
+    for (unsigned retry = 0; retry < 2; ++retry) {
+        rejected_reg_write(&f, 0x044, 1);
+        reg_write(&f, 0x050, 0);
+        assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 15);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+        assert(!memcmp(saved, read_only, sizeof saved));
+    }
+    setup_queue(&f, USED);
+    reg_write(&f, 0x044, 1);
+    assert(ram_read(&f, USED + 2, 2) == 1);
+    reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 2 && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(reg_read(&f, 0x060) == 1);
+    memcpy(before, f.ram, sizeof before); reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+    assert(!memcmp(saved, read_only, sizeof saved));
+}
+
 int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
@@ -649,6 +691,7 @@ int main(void) {
     check_paused_ring_host_alias();
     check_paused_misaligned_ring();
     check_paused_truncated_ring();
+    check_paused_readonly_used_ring();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
 }
