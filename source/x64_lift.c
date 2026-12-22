@@ -246,6 +246,10 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
             return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_RETURN_NEAR, .length = 1};
         case 0x9d:
             return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_POP_FLAGS, .length = 1};
+        case 0xc2:
+            if (size < 3) break;
+            return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_RETURN_NEAR, .length = 3,
+                                             .immediate = (uint64_t)code[1] | (uint64_t)code[2] << 8};
     }
     if (size >= 2 && code[0] == 0x48 && code[1] == 0xcf)
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_IRETQ, .length = 2};
@@ -311,6 +315,21 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
     const int compare_string = primary == 0xa6 || primary == 0xa7;
     const int scan_string = (primary == 0xae || primary == 0xaf) &&
                             source_segment == SKR_X64_ADDRESS_FLAT;
+    if ((primary == 0xac || primary == 0xad) && repeat != 2 && (!rex || rex == 0x48)) {
+        decoded.opcode = SKR_X64_SYSTEM_LOAD_STRING;
+        decoded.length = position;
+        decoded.width = !(primary & 1u) ? 1 : rex ? 8 : operand16 ? 2 : 4;
+        decoded.repeat = repeat;
+        decoded.source_segment = source_segment;
+        return decoded;
+    }
+    if (primary == 0xd7 && !repeat) {
+        decoded.opcode = SKR_X64_SYSTEM_XLAT;
+        decoded.length = position;
+        decoded.width = 1;
+        decoded.source_segment = source_segment;
+        return decoded;
+    }
     if (((repeat != 2 && (move_string || store_string)) || compare_string || scan_string) &&
         (!rex || rex == 0x48)) {
         decoded.opcode = move_string ? SKR_X64_SYSTEM_MOVE_STRING :
@@ -436,7 +455,8 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
     if (!repeat && !notrack && !(rex & 4u) && (primary == 0xff || primary == 0x8f)) {
         if (position == size) goto incomplete;
         const unsigned modrm = code[position];
-        if ((modrm >> 6) == 3u && !operand16 && (modrm & 0x38u) == (primary == 0xff ? 0x30u : 0)) {
+        if ((modrm >> 6) == 3u && (modrm & 0x38u) == (primary == 0xff ? 0x30u : 0)) {
+            decoded.operand16 = operand16 && !(rex & 8u);
             decoded.opcode = primary == 0xff ? SKR_X64_SYSTEM_PUSH_REGISTER
                                              : SKR_X64_SYSTEM_POP_REGISTER;
             decoded.register_index = (modrm & 7u) | ((rex & 1u) << 3);
@@ -668,14 +688,16 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
     if (!rex && primary == 0x9c)
         return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_PUSH_FLAGS,
                                          .length = position, .operand16 = operand16};
-    if (!operand16 && primary >= 0x50 && primary <= 0x5f) {
+    if (primary >= 0x50 && primary <= 0x5f) {
+        decoded.operand16 = operand16 && !(rex & 8u);
         decoded.opcode = (primary & 8u) ? SKR_X64_SYSTEM_POP_REGISTER : SKR_X64_SYSTEM_PUSH_REGISTER;
         decoded.register_index = (primary & 7u) | ((rex & 1u) << 3);
         decoded.length = position;
         return decoded;
     }
-    if (!operand16 && !rex && (primary == 0x6a || primary == 0x68 || primary == 0xe8)) {
-        const unsigned count = primary == 0x6a ? 1 : 4;
+    if (!rex && (primary == 0x6a || primary == 0x68 || (primary == 0xe8 && !operand16))) {
+        const unsigned count = primary == 0x6a ? 1 : operand16 ? 2 : 4;
+        decoded.operand16 = operand16;
         if (size - position < count) goto incomplete;
         decoded.opcode = primary == 0xe8 ? SKR_X64_SYSTEM_CALL_NEAR : SKR_X64_SYSTEM_PUSH_IMMEDIATE;
         decoded.immediate = sign_extend(read_le(code + position, count), count * 8);

@@ -890,7 +890,9 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
     }
     if (call && !canonical_span(call_target, 1)) return bad_control_target(result, call_target);
 
-    const unsigned width = (leave || push_flags) && instruction->operand16 ? 2 : sizeof(uint64_t);
+    /* A 66 prefix selects a 16-bit stack slot; calls and returns keep 64 bits. */
+    const unsigned width = !call && !returning && !pop_flags && instruction->operand16
+        ? 2 : sizeof(uint64_t);
     const uint64_t stack_pointer = leave ? result->machine.registers[5] : arch->rsp;
     const uint64_t address = pop ? stack_pointer : stack_pointer - width;
     result->memory_address = address;
@@ -921,16 +923,24 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
         }
         skr_x64_mmu_apply_ad(&stage.updates);
         arch->rsp = address + width;
-        if (returning)
+        if (returning) {
             arch->rip = value;
+            arch->rsp += instruction->immediate; /* RET imm16 */
+        }
         else if (leave)
             result->machine.registers[5] = width == 2
                 ? (stack_pointer & ~UINT64_C(0xffff)) | (uint16_t)value : value;
         else if (!pop_flags) {
+            uint64_t merged = value;
+            if (width == 2) {
+                const uint64_t old = instruction->register_index == 4
+                    ? arch->rsp : result->machine.registers[instruction->register_index];
+                merged = (old & ~UINT64_C(0xffff)) | (uint16_t)value;
+            }
             if (instruction->register_index == 4)
-                arch->rsp = value;
+                arch->rsp = merged;
             else
-                result->machine.registers[instruction->register_index] = value;
+                result->machine.registers[instruction->register_index] = merged;
         }
     } else {
         uint64_t value = instruction->immediate;
@@ -1102,7 +1112,8 @@ static void string_compare_flags(UsirMachine *machine, uint64_t left, uint64_t r
 
 static int is_string_opcode(SkrX64SystemOpcode opcode) {
     return opcode == SKR_X64_SYSTEM_MOVE_STRING || opcode == SKR_X64_SYSTEM_STORE_STRING ||
-           opcode == SKR_X64_SYSTEM_COMPARE_STRING || opcode == SKR_X64_SYSTEM_SCAN_STRING;
+           opcode == SKR_X64_SYSTEM_COMPARE_STRING || opcode == SKR_X64_SYSTEM_SCAN_STRING ||
+           opcode == SKR_X64_SYSTEM_LOAD_STRING || opcode == SKR_X64_SYSTEM_XLAT;
 }
 
 /* No callback or interrupt can interleave these writes. Each operand stays
@@ -1220,6 +1231,22 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
                                               size_t limit, size_t *unfinished) {
     uint64_t *registers = result->machine.registers;
     *again = 0;
+    if (instruction->opcode == SKR_X64_SYSTEM_XLAT) {
+        /* AL = seg:[RBX + AL]; no flags, one byte read. */
+        uint64_t address = registers[3] + (uint8_t)registers[0];
+        if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
+        else if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+        AddressSpace table = *space;
+        table.allow_mmio = 0;
+        DataStage entry = {0};
+        AccessFault miss = {0};
+        if (!stage_data(&table, address, 1, DATA_READ, &entry, &miss))
+            return report_access_fault(result, &miss, 1, SKR_X64_RUN_MEMORY_FAULT);
+        skr_x64_mmu_apply_ad(&entry.updates);
+        copy_staged_data(&entry, 0);
+        registers[0] = (registers[0] & ~UINT64_C(0xff)) | entry.bytes[0];
+        return SKR_X64_RUN_OK;
+    }
     if (instruction->repeat && registers[1] == 0) return SKR_X64_RUN_OK;
 
     const uint64_t direction_flag = UINT64_C(1) << USIR_FLAG_DIRECTION;
@@ -1250,6 +1277,21 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
     DataStage source = {0}, destination = {0};
     AccessFault fault = {0};
     const uint8_t width = instruction->width;
+    if (instruction->opcode == SKR_X64_SYSTEM_LOAD_STRING) {
+        if (!stage_data(&ram, source_address, width, DATA_READ, &source, &fault))
+            return report_access_fault(result, &fault, width, SKR_X64_RUN_MEMORY_FAULT);
+        skr_x64_mmu_apply_ad(&source.updates);
+        copy_staged_data(&source, 0);
+        const uint64_t value = string_value(source.bytes, width);
+        /* 8/16-bit loads merge into RAX; 32-bit loads zero-extend. */
+        if (width >= 4) registers[0] = value;
+        else registers[0] = (registers[0] & ~(UINT64_MAX >> (64 - 8u * width))) | value;
+        registers[6] += (result->machine.flags & direction_flag) ? UINT64_C(0) - width : width;
+        if (instruction->repeat) --registers[1];
+        *again = instruction->repeat && registers[1];
+        *unfinished = *again != 0;
+        return SKR_X64_RUN_OK;
+    }
     if ((reads_source && !stage_data(&ram, source_address, width, DATA_READ, &source, &fault)) ||
         !stage_data(&ram, registers[7], width, compare || scan ? DATA_READ : DATA_WRITE, &destination, &fault))
         return report_access_fault(result, &fault, width, SKR_X64_RUN_MEMORY_FAULT);
@@ -1661,6 +1703,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_STORE_STRING:
         case SKR_X64_SYSTEM_COMPARE_STRING:
         case SKR_X64_SYSTEM_SCAN_STRING:
+        case SKR_X64_SYSTEM_LOAD_STRING:
+        case SKR_X64_SYSTEM_XLAT:
         case SKR_X64_SYSTEM_SYSCALL:
         case SKR_X64_SYSTEM_CPUID:
         case SKR_X64_SYSTEM_RDTSC:
