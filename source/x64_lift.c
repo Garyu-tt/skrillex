@@ -315,12 +315,18 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
     const int compare_string = primary == 0xa6 || primary == 0xa7;
     const int scan_string = (primary == 0xae || primary == 0xaf) &&
                             source_segment == SKR_X64_ADDRESS_FLAT;
-    if ((primary == 0xac || primary == 0xad) && repeat != 2 && (!rex || rex == 0x48)) {
+    if ((primary == 0xac || primary == 0xad) && (!rex || rex == 0x48)) {
         decoded.opcode = SKR_X64_SYSTEM_LOAD_STRING;
         decoded.length = position;
         decoded.width = !(primary & 1u) ? 1 : rex ? 8 : operand16 ? 2 : 4;
-        decoded.repeat = repeat;
+        decoded.repeat = repeat ? 1 : 0;
         decoded.source_segment = source_segment;
+        return decoded;
+    }
+    if ((primary == 0x9e || primary == 0x9f) && !repeat) {
+        decoded.opcode = primary == 0x9e ? SKR_X64_SYSTEM_SAHF : SKR_X64_SYSTEM_LAHF;
+        decoded.length = position;
+        decoded.width = 1;
         return decoded;
     }
     if (primary == 0xd7 && !repeat) {
@@ -330,14 +336,14 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
         decoded.source_segment = source_segment;
         return decoded;
     }
-    if (((repeat != 2 && (move_string || store_string)) || compare_string || scan_string) &&
+    if ((move_string || store_string || compare_string || scan_string) &&
         (!rex || rex == 0x48)) {
         decoded.opcode = move_string ? SKR_X64_SYSTEM_MOVE_STRING :
                          store_string ? SKR_X64_SYSTEM_STORE_STRING :
                          compare_string ? SKR_X64_SYSTEM_COMPARE_STRING : SKR_X64_SYSTEM_SCAN_STRING;
         decoded.length = position;
         decoded.width = !(primary & 1u) ? 1 : rex ? 8 : operand16 ? 2 : 4;
-        decoded.repeat = repeat;
+        decoded.repeat = (move_string || store_string) && repeat ? 1 : repeat;
         decoded.source_segment = source_segment;
         return decoded;
     }
@@ -731,8 +737,17 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
                     goto incomplete;
                 decoded.opcode = SKR_X64_SYSTEM_JUMP_FAR;
             }
+        } else if ((modrm >> 6) != 3u) {
+            if (segment > SKR_X64_SEG_GS ||
+                (primary == 0x8e && (segment == SKR_X64_SEG_CS || segment == SKR_X64_SEG_SS)))
+                return decoded;
+            if (!decode_memory_address(code, size, &position, modrm, rex, pc, 0, &decoded.address))
+                goto incomplete;
+            decoded.opcode = primary == 0x8c ? SKR_X64_SYSTEM_STORE_SEGMENT_MEMORY
+                                             : SKR_X64_SYSTEM_LOAD_SEGMENT_MEMORY;
+            decoded.segment_register = (SkrX64SegmentRegister)segment;
         } else {
-            if ((modrm >> 6) != 3u || segment > SKR_X64_SEG_GS ||
+            if (segment > SKR_X64_SEG_GS ||
                 (primary == 0x8e && segment == SKR_X64_SEG_CS))
                 return decoded;
             if (primary == 0x8c) decoded.opcode = SKR_X64_SYSTEM_READ_SEGMENT;

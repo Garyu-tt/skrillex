@@ -1693,6 +1693,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
 #endif
         case SKR_X64_SYSTEM_READ_SEGMENT:
         case SKR_X64_SYSTEM_WRITE_DATA_SEGMENT:
+        case SKR_X64_SYSTEM_STORE_SEGMENT_MEMORY:
+        case SKR_X64_SYSTEM_LOAD_SEGMENT_MEMORY:
+        case SKR_X64_SYSTEM_LAHF:
+        case SKR_X64_SYSTEM_SAHF:
         case SKR_X64_SYSTEM_READ_TR:
         case SKR_X64_SYSTEM_SGDT:
         case SKR_X64_SYSTEM_PUSH_REGISTER:
@@ -3552,9 +3556,49 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         } else if (opcode == SKR_X64_SYSTEM_WRITE_SS || opcode == SKR_X64_SYSTEM_JUMP_FAR) {
             SkrX64RunStatus status = load_segment(space, instruction, cpu, &arch, cache, result);
             if (status != SKR_X64_RUN_OK) return status;
-        } else if (opcode == SKR_X64_SYSTEM_WRITE_DATA_SEGMENT) {
-            const uint16_t selector = (uint16_t)result->machine.registers[instruction->register_index];
+        } else if (opcode == SKR_X64_SYSTEM_LAHF) {
+            const uint64_t status = (export_rflags(&result->machine, cpu) & 0xd5u) | 2u;
+            result->machine.registers[0] =
+                (result->machine.registers[0] & ~UINT64_C(0xff00)) | (status << 8);
+        } else if (opcode == SKR_X64_SYSTEM_SAHF) {
+            const uint64_t status = (result->machine.registers[0] >> 8) & 0xd5u;
+            const uint64_t mask = usir_flags_from_rflags(0xd5u);
+            result->machine.flags =
+                (result->machine.flags & ~mask) | usir_flags_from_rflags(status);
+            result->machine.defined_flags |= mask;
+        } else if (opcode == SKR_X64_SYSTEM_STORE_SEGMENT_MEMORY) {
             const SkrX64SegmentRegister segment = instruction->segment_register;
+            const uint16_t selector = segment == SKR_X64_SEG_CS ? arch.cs
+                                     : segment == SKR_X64_SEG_SS ? arch.ss
+                                                               : cpu->data_selectors[segment];
+            const uint64_t address = segmented_address(cpu, &instruction->address, &result->machine);
+            DataStage stage = {0};
+            AccessFault fault = {0};
+            result->memory_address = address;
+            result->memory_width = 2;
+            if (!stage_data(space, address, 2, DATA_WRITE, &stage, &fault) || stage.is_mmio)
+                return report_access_fault(result, &fault, 2, SKR_X64_RUN_MEMORY_FAULT);
+            stage.bytes[0] = (uint8_t)selector;
+            stage.bytes[1] = (uint8_t)(selector >> 8);
+            write_staged_data(&stage);
+            invalidate_all_blocks(cache, result);
+        } else if (opcode == SKR_X64_SYSTEM_WRITE_DATA_SEGMENT ||
+                   opcode == SKR_X64_SYSTEM_LOAD_SEGMENT_MEMORY) {
+            uint16_t selector = (uint16_t)result->machine.registers[instruction->register_index];
+            const SkrX64SegmentRegister segment = instruction->segment_register;
+            if (opcode == SKR_X64_SYSTEM_LOAD_SEGMENT_MEMORY) {
+                const uint64_t address =
+                    segmented_address(cpu, &instruction->address, &result->machine);
+                DataStage stage = {0};
+                AccessFault fault = {0};
+                result->memory_address = address;
+                result->memory_width = 2;
+                if (!stage_data(space, address, 2, DATA_READ, &stage, &fault) || stage.is_mmio)
+                    return report_access_fault(result, &fault, 2, SKR_X64_RUN_MEMORY_FAULT);
+                copy_staged_data(&stage, 1);
+                selector = (uint16_t)(stage.bytes[0] | ((unsigned)stage.bytes[1] << 8));
+                skr_x64_mmu_apply_ad(&stage.updates);
+            }
             SkrX64DataDescriptor descriptor;
             result->interrupt_status = skr_x64_interrupt_load_data_segment(
                 space->machine, space->paging, &cpu->idt, selector, &descriptor, &result->interrupt);

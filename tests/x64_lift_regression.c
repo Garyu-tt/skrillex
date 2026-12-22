@@ -936,7 +936,6 @@ static void check_string_move_decode(UsirProgram *program) {
     }
 
     static const uint8_t unsupported[][4] = {
-        {0xf2, 0xa4},                    /* REPNE profile boundary. */
         {0xf3, 0x67, 0x48, 0xa5},       /* Address-size override. */
         {0xf0, 0xa4},                    /* LOCK. */
         {0xf3, 0xf3, 0xa4},             /* Duplicate REP. */
@@ -950,6 +949,23 @@ static void check_string_move_decode(UsirProgram *program) {
         SkrX64SystemInstruction decoded = skr_x64_decode_system(unsupported[sample],
                                                                sizeof unsupported[sample], 0);
         assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete && !decoded.length);
+    }
+
+    /* F2 on MOVS repeats exactly like F3 on real processors. */
+    static const uint8_t repne_movs[] = {0xf2, 0xa4};
+    const SkrX64SystemInstruction repne = skr_x64_decode_system(repne_movs, sizeof repne_movs, 0);
+    assert(repne.opcode == SKR_X64_SYSTEM_MOVE_STRING && repne.repeat == 1 && repne.length == 2);
+
+    /* MOV Sreg to/from memory and LAHF/SAHF (semantics checked on hardware). */
+    static const struct { uint8_t code[2]; size_t length; SkrX64SystemOpcode opcode; } added[] = {
+        {{0x8c, 0x03}, 2, SKR_X64_SYSTEM_STORE_SEGMENT_MEMORY},
+        {{0x8e, 0x1b}, 2, SKR_X64_SYSTEM_LOAD_SEGMENT_MEMORY},
+        {{0x9e, 0x90}, 1, SKR_X64_SYSTEM_SAHF},
+        {{0x9f, 0x90}, 1, SKR_X64_SYSTEM_LAHF}
+    };
+    for (size_t i = 0; i < sizeof added / sizeof added[0]; ++i) {
+        const SkrX64SystemInstruction one = skr_x64_decode_system(added[i].code, 2, 0);
+        assert(one.opcode == added[i].opcode && one.length == added[i].length);
     }
 
     const uint8_t boundary[] = {0x90, 0xf3, 0x48, 0xa5};
