@@ -758,6 +758,43 @@ static void check_disk_alias_reset_recovery(void) {
     assert(!skr_virtio_mmio_irq_pending(&f.device));
 }
 
+/* Driver FAILED must freeze pending work until a full device reset. */
+static void check_failed_queue_reset(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 6, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 2);
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before); memcpy(disk_before, f.disk, sizeof disk_before);
+    reg_write(&f, 0x070, 15 | SKR_VIRTIO_MMIO_FAILED);
+    rejected_reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+    reg_write(&f, 0x044, 0);
+    rejected_reg_write(&f, 0x044, 1);
+    rejected_reg_write(&f, 0x038, 16);
+    reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
+    assert(!skr_virtio_mmio_irq_pending(&f.device) && f.device.queue.completed == 1);
+    assert(f.ram[SECOND_STATUS] == 0xff && !memcmp(before, f.ram, sizeof before));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    reg_write(&f, 0x070, 0);
+    assert(!f.device.queue.machine && reg_read(&f, 0x070) == 0 && reg_read(&f, 0x060) == 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+    negotiate(&f); setup_queue(&f, USED);
+    ram_write(&f, AVAILABLE + 4, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, disk_before + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(reg_read(&f, 0x060) == 1);
+    reg_write(&f, 0x064, 1); memcpy(before, f.ram, sizeof before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before) && !skr_virtio_mmio_irq_pending(&f.device));
+}
+
 int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
@@ -774,6 +811,7 @@ int main(void) {
     check_paused_truncated_ring();
     check_paused_readonly_used_ring();
     check_disk_alias_reset_recovery();
+    check_failed_queue_reset();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
 }
