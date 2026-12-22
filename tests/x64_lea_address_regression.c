@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Reuse the paged machine fixture; run only the focused LEA controls below. */
 #define main existing_paged_fixture_main
+#include "x64_now_supported.h"
 #include "x64_paged_regression.c"
 #undef main
 #include "skrillex/aarch64_emit.h"
@@ -311,6 +312,7 @@ static void lea_rejected(void) {
     };
     UsirProgram p; usir_program_init(&p); SkrX64LiftResult r;
     for (unsigned i = 0; i < sizeof rejected / sizeof *rejected; ++i) {
+        if (now_supported(rejected[i], sizeof rejected[i])) continue;
         assert(skr_x64_lift_system_block(rejected[i],sizeof rejected[i],LEA_PC,1,&p,&r) == USIR_STATUS_UNSUPPORTED);
         assert(!r.needs_more && !r.instruction_count && !p.instruction_count); ++lea_refusals;
     }

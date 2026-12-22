@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "x64_now_supported.h"
 #include "../source/x64_lift_internal.h"
 #include "skrillex/x64_cpuid.h"
 #include "skrillex/x64_run.h"
@@ -2828,6 +2829,7 @@ static void verify_refusals(SkrX64RunMode mode) {
     for (unsigned i = 0; i < sizeof forms/sizeof forms[0]; ++i) {
         Fixture f; init(&f); SkrX64SystemState s = initial(), before = s;
         SkrX64RunResult r;
+        if (now_supported(forms[i].code, forms[i].size)) continue;
         const SkrX64RunStatus status = run(&f, &s, forms[i].code, forms[i].size, 0, mode, &r);
         if (status != SKR_X64_RUN_UNSUPPORTED_GUEST) {
             fprintf(stderr, "SSE refusal case %u status=%s bytes=", i, skr_x64_run_status_name(status));

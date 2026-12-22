@@ -1,3 +1,4 @@
+#include "x64_now_supported.h"
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Guest transaction tests share only the memory/value fixture with the corpus. */
 static const uint8_t *family_code(unsigned family) {
@@ -241,7 +242,7 @@ static void decoder_boundaries(void) {
     for (unsigned family = 0; family < 4; ++family) {
         for (unsigned p = 0; p < sizeof prefixes; ++p) {
             uint8_t code[3] = {prefixes[p], family_code(family)[0], family_code(family)[1]};
-            assert(skr_x64_decode_system(code, 3, 0).opcode == SKR_X64_SYSTEM_NONE);
+            if (!now_supported(code, 3)) assert(skr_x64_decode_system(code, 3, 0).opcode == SKR_X64_SYSTEM_NONE);
             ++control_cases;
         }
         SkrX64SystemState s = initial();

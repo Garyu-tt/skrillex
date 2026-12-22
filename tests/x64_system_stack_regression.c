@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "x64_now_supported.h"
 #include "skrillex/x64_run.h"
 #include "../source/x64_lift_internal.h"
 
@@ -2611,6 +2612,7 @@ static void verify_address_override_relative_call(SkrX64RunMode mode) {
     uint8_t unchanged[2][PAGE];
     memcpy(unchanged, fixture.stack, sizeof unchanged);
     for (size_t sample = 0; sample < sizeof refused / sizeof refused[0]; ++sample) {
+        if (now_supported(refused[sample].code, refused[sample].length)) continue;
         memcpy(fixture.code, refused[sample].code, refused[sample].length);
         state = initial_state(CODE_VA, rsp, 3);
         before = state;

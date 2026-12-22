@@ -106,8 +106,16 @@ static void make_input(const Form *f, unsigned i, State *s) {
             else if (b != 0x26 && b != 0x2e && b != 0x36 && b != 0x3e && b != 0x66 && b != 0x67 &&
                      b != 0xf0 && b != 0xf2 && b != 0xf3 && (b & 0xf0) != 0x40) break;
         }
+        /* With 67 the upper half must be ignored: poison it so a missed truncation faults. */
+        uint64_t high = 0;
+        for (unsigned k = 0; k < f->n; ++k) {
+            const unsigned b = f->bytes[k];
+            if (b == 0x67) high = UINT64_C(0xdeadbeef00000000);
+            else if (b != 0x26 && b != 0x2e && b != 0x36 && b != 0x3e && b != 0x64 && b != 0x65 &&
+                     b != 0x66 && b != 0xf0 && b != 0xf2 && b != 0xf3 && (b & 0xf0) != 0x40) break;
+        }
         for (unsigned r = 0; r < 16; ++r)
-            if (r != 4 && r != 5) s->r[r] = DATA_VA + 0x1000 - segment;
+            if (r != 4 && r != 5) s->r[r] = (DATA_VA + 0x1000 - segment) | high;
     }
     s->rip = WITNESS_PC;
     s->flags = rnd() & ARITH;

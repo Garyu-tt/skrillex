@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define main related_sse_fixture_main
+#include "x64_now_supported.h"
 #include "x64_system_sse_move_regression.c"
 #undef main
 #include "fixtures/p1_ubuntu_pminub.h"
@@ -147,7 +148,7 @@ static void verify_pminub_boundaries(SkrX64RunMode mode) {
     const uint8_t unsupported[][6]={{0x0f,0xda,0xc1},{0xf3,0x0f,0xda,0xc1},
         {0xc5,0xf9,0xda,0xc1},{0x62,0xf1,0x7d,0x08,0xda,0xc1}};
     const size_t n[]={3,4,4,6};
-    for(unsigned i=0;i<sizeof n/sizeof n[0];++i)assert(skr_x64_decode_system(unsupported[i],n[i],WITNESS_PC).opcode==SKR_X64_SYSTEM_NONE);
+    for(unsigned i=0;i<sizeof n/sizeof n[0];++i)if(!now_supported(unsupported[i],n[i]))assert(skr_x64_decode_system(unsupported[i],n[i],WITNESS_PC).opcode==SKR_X64_SYSTEM_NONE);
     Fixture f;init(&f);assert(!(skr_x64_cpuid(&f.paging,1,0).edx&((1u<<25)|(1u<<26))));
 }
 #endif

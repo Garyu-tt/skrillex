@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Reuse the paged CPL0/CPL3 fixture, not its instruction implementation. */
 #define main related_cpuid_regression_main
+#include "x64_now_supported.h"
 #include "x64_system_cpuid_regression.c"
 #undef main
 #include "../source/x64_lift_internal.h"
@@ -129,6 +130,7 @@ static void check_boundaries(Fixture *fixture, UsirProgram *program, SkrX64RunMo
         assert(skr_x64_lift_block(invalid[i].code, invalid[i].size, CODE_VA, program,
                                   &lift) == USIR_STATUS_UNSUPPORTED);
         assert(!lift.needs_more && !lift.instruction_count && !lift.bytes_consumed);
+        if (now_supported(invalid[i].code, invalid[i].size)) continue;
         for (unsigned cpl = 0; cpl <= 3; cpl += 3) {
             memset(fixture->code + LOCKED_CPUID, 0xcc, 16);
             memcpy(fixture->code + LOCKED_CPUID, invalid[i].code, invalid[i].size);

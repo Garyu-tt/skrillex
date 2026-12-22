@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "x64_now_supported.h"
 #include "../source/x64_lift_internal.h"
 
 #include <assert.h>
@@ -861,6 +862,7 @@ static void check_segment_overrides(UsirProgram *program) {
         {0x64, 0x48, 0x01, 0xc8}  /* Register operand. */
     };
     for (size_t i = 0; i < sizeof unsupported / sizeof unsupported[0]; ++i) {
+        if (now_supported(unsupported[i], sizeof unsupported[i])) continue;
         assert(skr_x64_lift_system_block(unsupported[i], sizeof unsupported[i], pc, 1,
                                          program, &result) == USIR_STATUS_UNSUPPORTED);
         assert(!result.needs_more && !result.instruction_count);
@@ -944,6 +946,7 @@ static void check_string_move_decode(UsirProgram *program) {
         {0x64, 0x48, 0xff, 0x28}        /* FS does not dispatch far JMP. */
     };
     for (size_t sample = 0; sample < sizeof unsupported / sizeof unsupported[0]; ++sample) {
+        if (now_supported(unsupported[sample], sizeof unsupported[sample])) continue;
         SkrX64SystemInstruction decoded = skr_x64_decode_system(unsupported[sample],
                                                                sizeof unsupported[sample], 0);
         assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete && !decoded.length);
@@ -1014,7 +1017,7 @@ static void check_pop_decode(UsirProgram *program) {
     assert(skr_x64_decode_system(rex_pop, 1, 0).incomplete);
     const uint8_t word_pop[] = {0x66, 0x41, 0x5c};
     decoded = skr_x64_decode_system(word_pop, sizeof word_pop, 0);
-    assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete);
+    if (!now_supported(word_pop, sizeof word_pop)) assert(decoded.opcode == SKR_X64_SYSTEM_NONE && !decoded.incomplete);
 }
 
 static void check_system_rotate_cl(UsirProgram *program) {
@@ -1048,6 +1051,7 @@ static void check_system_rotate_cl(UsirProgram *program) {
         {{0x65, 0x48, 0xd3, 0xc0}, 4}, {{0xd3, 0xd0}, 2}, {{0xd3, 0xd8}, 2}
     };
     for (size_t i = 0; i < sizeof refused / sizeof refused[0]; ++i) {
+        if (now_supported(refused[i].code, refused[i].length)) continue;
         assert(skr_x64_lift_system_block(refused[i].code, refused[i].length, pc, 1, program, &result) ==
                USIR_STATUS_UNSUPPORTED);
         assert(!result.needs_more && !result.instruction_count && !program->instruction_count);

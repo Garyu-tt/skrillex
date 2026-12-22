@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Reuse the production-paged user/kernel fixture and exception gates. */
 #define main related_sse_fixture_main
+#include "x64_now_supported.h"
 #include "x64_system_sse_move_regression.c"
 #undef main
 
@@ -232,7 +233,7 @@ static void verify_fx_decode_boundaries(SkrX64RunMode mode) {
     const uint8_t unsupported[][4]={{0xf0,0x0f,0xae,0x0a},{0xf3,0x0f,0xae,0x12},
         {0x66,0x0f,0xae,0x0a},{0x64,0x0f,0xae,0x0a},{0x67,0x0f,0xae,0x12},
         {0x0f,0xae,0xc8,0},{0x0f,0xae,0xd0,0},{0x0f,0xae,0xd8,0}};
-    for(unsigned i=0;i<8;++i)assert(skr_x64_decode_system(unsupported[i],i<5?4:3,WITNESS_PC).opcode==SKR_X64_SYSTEM_NONE);
+    for(unsigned i=0;i<8;++i)if(!now_supported(unsupported[i],i<5?4:3))assert(skr_x64_decode_system(unsupported[i],i<5?4:3,WITNESS_PC).opcode==SKR_X64_SYSTEM_NONE);
     /* RFLAGS.AC cannot enter this prepared API; do not claim architectural #AC delivery. */
     Fixture f;init(&f);SkrX64SystemState s=initial();s.rflags|=UINT64_C(1)<<18;
     const SkrX64SystemState before=s;SkrX64RunResult r;

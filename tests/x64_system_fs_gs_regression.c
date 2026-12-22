@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "x64_now_supported.h"
 #include "skrillex/x64_run.h"
 
 #include <assert.h>
@@ -482,6 +483,41 @@ static SkrX64SystemState segment_inc_dec_state(size_t offset) {
     };
 }
 
+/* FS/GS must reach every memory operand, including the ones that are not data moves:
+ * an indirect branch target and the descriptor-table operand. RAX alone is unmapped,
+ * so dropping the segment base cannot pass by accident. */
+static void verify_segment_indirect_operands(SkrX64RunMode mode) {
+    const uint64_t physical = GS_PA + SEGMENT_OFFSET + RIP_DATA_OFFSET;
+    const uint64_t target = KERNEL_VA + KERNEL_FS_DEC;
+    const struct { uint8_t code[4]; size_t length; int branch; } cases[] = {
+        {{0x65, 0xff, 0x20}, 3, 1},       /* JMP qword gs:[rax] */
+        {{0x65, 0xff, 0x10}, 3, 1},       /* CALL qword gs:[rax] */
+        {{0x65, 0x0f, 0x01, 0x00}, 4, 0}, /* SGDT gs:[rax] */
+        {{0x65, 0x0f, 0x01, 0x10}, 4, 0}  /* LGDT gs:[rax] */
+    };
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        const SkrMachine *machine = &fixture.machine;
+        memcpy(fixture.kernel.code + KERNEL_GS_INC, cases[sample].code, cases[sample].length);
+        /* A canonical branch target, which LGDT reads as limit plus a canonical base. */
+        assert(skr_machine_write_le(machine, physical, 8, target) == SKR_MACHINE_OK);
+        assert(skr_machine_write_le(machine, physical + 8, 2, 0xffff) == SKR_MACHINE_OK);
+        SkrX64SystemState state = segment_inc_dec_state(KERNEL_GS_INC);
+        state.registers[0] = RIP_DATA_OFFSET;
+        SkrX64RunResult result;
+        assert(run(&fixture, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1);
+        assert(state.rip == (cases[sample].branch
+                                 ? target : KERNEL_VA + KERNEL_GS_INC + cases[sample].length));
+        if (sample == 2) {
+            uint64_t stored = 0;
+            assert(skr_machine_read_le(machine, physical, 2, &stored) == SKR_MACHINE_OK);
+            assert(stored == GDT_LIMIT);
+        }
+    }
+}
+
 static void verify_segment_memory_inc_dec(SkrX64RunMode mode) {
     const uint64_t gs_pointer = GS_BASE + RIP_DATA_OFFSET;
     const uint64_t gs_offset = KERNEL_VA + KERNEL_GS_INC + sizeof gs_inc + GS_INC_DISPLACEMENT;
@@ -541,12 +577,13 @@ static void verify_segment_memory_inc_dec(SkrX64RunMode mode) {
     static const uint8_t rejected[][5] = {
         {0xf0, 0x65, 0xff, 0x00}, /* LOCK with GS override */
         {0x64, 0x48, 0xff, 0xc8}, /* register DEC with FS override */
-        {0x66, 0x65, 0xff, 0x00}, /* word INC with GS override */
-        {0x65, 0xff, 0x10}        /* memory CALL with GS override */
+        {0x66, 0x65, 0xff, 0x00}  /* word INC with GS override */
+        /* Memory CALL with GS is supported: verify_segment_indirect_operands. */
     };
     Fixture fixture;
     init_fixture(&fixture);
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        if (now_supported(rejected[sample], sizeof rejected[sample])) continue;
         memcpy(fixture.kernel.code + KERNEL_GS_INC, rejected[sample], sizeof rejected[sample]);
         SkrX64SystemState state = segment_inc_dec_state(KERNEL_GS_INC);
         const SkrX64SystemState before = state;
@@ -670,6 +707,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_segment_offset_wrap(mode);
     verify_segment_fault(mode);
     verify_segment_memory_inc_dec(mode);
+    verify_segment_indirect_operands(mode);
     verify_segment_memory_inc_dec_faults(mode);
     verify_noncanonical_bases(mode);
     verify_swapgs_cache_reuse(mode);

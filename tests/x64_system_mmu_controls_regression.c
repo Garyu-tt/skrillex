@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
+#include "x64_now_supported.h"
 #include "skrillex/x64_lift.h"
 #include "skrillex/x64_run.h"
 #include "../source/x64_lift_internal.h"
@@ -1005,6 +1006,7 @@ static void verify_memory_byte_immediate_xor(SkrX64RunMode mode) {
         {0x65, 0x41, 0x80, 0x74, 0x24, 0x50, 0x06}  /* GS. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        if (now_supported(rejected[sample], sizeof rejected[sample])) continue;
         memcpy(fixture.control + offset, rejected[sample], sizeof rejected[sample]);
         state = before;
         const int invalid = rejected[sample][0] == 0x67;
@@ -1090,6 +1092,7 @@ static void verify_memory_byte_immediate_add(SkrX64RunMode mode) {
         {0xf0, 0x80, 0xc0, 0x01}                    /* LOCK on register. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        if (now_supported(rejected[sample], sizeof rejected[sample])) continue;
         memcpy(fixture.control + offset, rejected[sample], sizeof rejected[sample]);
         state = original;
         const int invalid = rejected[sample][0] == 0x67 || rejected[sample][1] == 0x80;
@@ -1961,6 +1964,16 @@ static void verify_rip_relative_memory_and_immediate_dword(SkrX64RunMode mode) {
         SkrX64SystemState state = initial_state(0, rip);
         const SkrX64SystemState before = state;
         SkrX64RunResult result;
+        if (code[0] == 0x67) {
+            /* RIP-relative with 67: the whole EIP+disp32 sum is truncated to 32 bits. */
+            int32_t displacement;
+            memcpy(&displacement, code + 3, sizeof displacement);
+            const uint32_t want = (uint32_t)(rip + 8 + (uint64_t)(int64_t)displacement);
+            /* No handler for #PF here, so the run stops on it with CR2 = the truncated address. */
+            assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+            assert(!result.instructions && result.memory_address == want && state.cr2 == want);
+            continue;
+        }
         assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
         assert(!result.instructions && result.stop_opcode == code[0] && state.rip == rip);
         assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
@@ -2684,6 +2697,7 @@ static void verify_memory_dword_bsr(SkrX64RunMode mode) {
         {{0x64, 0x0f, 0xbd, 0xc2}, 4}        /* Segment prefix on a register form. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        if (now_supported(rejected[sample].bytes, rejected[sample].length)) continue;
         assert(skr_x64_lift_system_block(rejected[sample].bytes, rejected[sample].length,
                                          witness_rip, 1, &program, &lift) ==
                USIR_STATUS_UNSUPPORTED);
@@ -3091,6 +3105,7 @@ static void verify_locked_memory_inc_dec(SkrX64RunMode mode) {
     init_fixture(&fixture);
     write64(&fixture.machine, leaf_address(DATA_VA), leaf);
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
+        if (now_supported(rejected[sample], sizeof rejected[sample])) continue;
         memcpy(fixture.control + LOCK_INC_DWORD, rejected[sample], sizeof rejected[sample]);
         const uint64_t rip = CODE_VA + LOCK_INC_DWORD;
         SkrX64SystemState state = initial_state(0, rip);
@@ -3757,6 +3772,7 @@ static void verify_memory_not(SkrX64RunMode mode) {
         {0x67,0xf7,0x57,0xa4,0}
     };
     for (size_t n = 0; n < sizeof rejected / sizeof rejected[0]; ++n) {
+        if (now_supported(rejected[n], sizeof rejected[n])) continue;
         assert(skr_x64_lift_system_block(rejected[n], sizeof rejected[n], CODE_VA, 1,
             &program, &lift) == USIR_STATUS_UNSUPPORTED);
         assert(!lift.needs_more && !lift.instruction_count && !program.instruction_count);

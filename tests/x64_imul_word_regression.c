@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #define main original_sse_fixture_main
+#include "x64_now_supported.h"
 #include "x64_system_sse_move_regression.c"
 #undef main
 
@@ -49,6 +50,7 @@ static void profiles(void) {
         /* 66 6B / 66 69 are supported since G14: x64_g14_regression.c. */
     };
     for (size_t i = 0; i < sizeof rejected / sizeof rejected[0]; ++i) {
+        if (now_supported(rejected[i].bytes, rejected[i].n)) continue;
         usir_program_reset(&p);
         assert(skr_x64_lift_system_block(rejected[i].bytes, rejected[i].n, CODE_VA, 1,
                                          &p, &lift) == USIR_STATUS_UNSUPPORTED);
