@@ -305,11 +305,54 @@ static void check_repair_preserves_prior_completion(void) {
     assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
 }
 
+/* Consumed read-only/unsupported commands must not poison subsequent reads. */
+static void check_rejected_commands_then_read(void) {
+    Fixture f;
+    setup(&f);
+    uint8_t image_before[sizeof f.image], source_before[sizeof f.write_source];
+    memcpy(image_before, f.image, sizeof image_before);
+    memcpy(source_before, f.write_source, sizeof source_before);
+    header(&f, 1, 1);
+    descriptor(&f, 2, WRITE_SOURCE, sizeof f.write_source, NEXT, 3);
+    descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 1 && f.data_a[9] == 1);
+    assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == 1);
+    uint8_t first[8]; memcpy(first, f.used + 4, sizeof first);
+    put(f.avail + 6, 2, 0); put(f.avail + 2, 2, 2);
+    header(&f, UINT32_MAX, 0);
+    descriptor(&f, 2, DATA_A + 10, 1, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 2 && f.data_a[10] == 2);
+    assert(get(f.used + 12, 4) == 0 && get(f.used + 16, 4) == 1);
+    assert(!memcmp(first, f.used + 4, sizeof first));
+    uint8_t second[8]; memcpy(second, f.used + 12, sizeof second);
+    put(f.avail + 8, 2, 0); put(f.avail + 2, 2, 3);
+    header(&f, 0, 2);
+    descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+    descriptor(&f, 3, DATA_A + 11, 1, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 3 && get(f.used + 2, 2) == 3);
+    assert(get(f.used + 20, 4) == 0 && get(f.used + 24, 4) == SECTOR + 1);
+    assert(!memcmp(first, f.used + 4, sizeof first));
+    assert(!memcmp(second, f.used + 12, sizeof second));
+    assert(!memcmp(f.data_b, image_before + 2 * SECTOR, SECTOR));
+    for (size_t i = SECTOR; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    for (size_t i = 0; i < sizeof f.data_a; ++i)
+        assert(f.data_a[i] == (i == 9 ? 1 : i == 10 ? 2 : i == 11 ? 0 : 0x7d));
+    assert(!memcmp(f.image, image_before, sizeof image_before));
+    assert(!memcmp(f.write_source, source_before, sizeof source_before));
+    uint8_t used_before[sizeof f.used]; memcpy(used_before, f.used, sizeof used_before);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 3);
+    assert(!memcmp(used_before, f.used, sizeof used_before));
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
     check_last_sector_after_range_error();
     check_command_rejection();
+    check_rejected_commands_then_read();
     check_invalid_destinations();
     check_repair_after_destination_failure();
     check_repair_preserves_prior_completion();
