@@ -15,6 +15,36 @@
 #error dense fixed cache requires a hosted-test fixed associative profile
 #endif
 
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+/* [0, RING) code ring | entries | replacement bytes | ring head. */
+enum {
+    SKR_X64_DENSE_METADATA_BYTES =
+        SKR_X64_FIXED_CACHE_SLOTS * sizeof(SkrX64FixedCacheEntry),
+#ifdef SKR_X64_PACKED_RING_TEST_BYTES
+    SKR_X64_PACKED_RING_BYTES = SKR_X64_PACKED_RING_TEST_BYTES, /* wrap stress */
+#else
+    SKR_X64_PACKED_RING_BYTES =
+        (SKR_NATIVE_CODE_BARE_METAL_BYTES - SKR_X64_DENSE_METADATA_BYTES -
+         SKR_X64_FIXED_CACHE_SETS - 16) & ~63u,
+#endif
+    SKR_X64_PACKED_BLOCK_BYTES = 64 * 1024,
+    SKR_X64_DENSE_METADATA_OFFSET = SKR_X64_PACKED_RING_BYTES,
+    SKR_X64_DENSE_VICTIM_OFFSET =
+        SKR_X64_DENSE_METADATA_OFFSET + SKR_X64_DENSE_METADATA_BYTES,
+    SKR_X64_PACKED_HEAD_OFFSET =
+        (SKR_X64_DENSE_VICTIM_OFFSET + SKR_X64_FIXED_CACHE_SETS + 7) & ~7u,
+    SKR_X64_DENSE_TOTAL_BYTES = SKR_X64_PACKED_HEAD_OFFSET + 8
+};
+_Static_assert(SKR_NATIVE_CODE_BARE_METAL_BYTES == 8u * 1024u * 1024u,
+               "packed layout is qualified only for the existing 8 MiB arena");
+_Static_assert(SKR_X64_PACKED_RING_BYTES >= SKR_X64_PACKED_BLOCK_BYTES &&
+               SKR_X64_PACKED_RING_BYTES % 64 == 0 &&
+               SKR_X64_DENSE_TOTAL_BYTES <= SKR_NATIVE_CODE_BARE_METAL_BYTES,
+               "ring, metadata and replacement bytes must fit");
+_Static_assert(SKR_X64_DENSE_METADATA_OFFSET %
+                   _Alignof(SkrX64FixedCacheEntry) == 0,
+               "mapped metadata alignment");
+#else
 enum {
     SKR_X64_DENSE_CODE_BYTES =
         SKR_X64_FIXED_CACHE_SLOTS * SKR_X64_FIXED_CACHE_SLOT_BYTES,
@@ -45,6 +75,7 @@ _Static_assert(SKR_X64_DENSE_METADATA_OFFSET %
 _Static_assert(SKR_X64_DENSE_TOTAL_BYTES <= SKR_NATIVE_CODE_BARE_METAL_BYTES,
                "code, overflow, metadata and replacement bytes must fit");
 
+#endif
 /* Callers validate the complete mapping and hold its exclusive lease before
  * obtaining these typed views. The raw mmap storage has no declared C type. */
 static inline SkrX64FixedCacheEntry *skr_x64_dense_entries(uint8_t *arena)
@@ -60,8 +91,73 @@ static inline void skr_x64_dense_reset(uint8_t *arena)
 {
     memset(skr_x64_dense_entries(arena), 0, SKR_X64_DENSE_METADATA_BYTES);
     memset(skr_x64_dense_victims(arena), 0, SKR_X64_FIXED_CACHE_SETS);
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+    memset(arena + SKR_X64_PACKED_HEAD_OFFSET, 0, 8);
+#endif
 }
 
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+/* The head counts every byte ever handed out (including wrap padding), so a
+ * block at `pos` is intact exactly while head <= pos + RING. */
+static inline uint64_t *skr_x64_packed_head(uint8_t *arena)
+{
+    return (uint64_t *)(void *)(arena + SKR_X64_PACKED_HEAD_OFFSET);
+}
+static inline void skr_x64_packed_expire_set(SkrX64FixedCacheEntry *slots,
+                                             uint64_t pc, uint64_t head)
+{
+    SkrX64FixedCacheEntry *entry = slots + SKR_X64_FIXED_CACHE_WAYS *
+        (skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS);
+    for (unsigned way = 0; way < SKR_X64_FIXED_CACHE_WAYS; ++way)
+        if (entry[way].code_size && head > entry[way].code_pos + SKR_X64_PACKED_RING_BYTES)
+            entry[way].code_size = 0;
+}
+/* Emit at the head, skipping to the start of the ring when the block does not
+ * fit before its end. The head moves before anything can use the new bytes. */
+static inline SkrAarch64EmitStatus skr_x64_packed_emit(
+    const UsirProgram *program, uint8_t *arena, uint8_t **code,
+    uint64_t *position, SkrAarch64EmitResult *result)
+{
+    uint64_t *head = skr_x64_packed_head(arena);
+    const size_t offset = (size_t)(*head % SKR_X64_PACKED_RING_BYTES);
+    size_t room = SKR_X64_PACKED_RING_BYTES - offset;
+    if (room > SKR_X64_PACKED_BLOCK_BYTES) room = SKR_X64_PACKED_BLOCK_BYTES;
+    *code = arena + offset;
+    *position = *head;
+    SkrAarch64EmitStatus status = skr_aarch64_emit_machine(program, *code, room, result);
+    if (status == SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL && room < SKR_X64_PACKED_BLOCK_BYTES &&
+        result->code_size <= SKR_X64_PACKED_BLOCK_BYTES) {
+        *head += SKR_X64_PACKED_RING_BYTES - offset;
+        room = SKR_X64_PACKED_BLOCK_BYTES;
+        *code = arena;
+        *position = *head;
+        status = skr_aarch64_emit_machine(program, *code, room, result);
+    }
+    /* A failed emission may have written anything inside its capacity. */
+    *head += status == SKR_AARCH64_EMIT_OK ? (result->code_size + 63u) & ~(size_t)63u : room;
+    return status;
+}
+/* Second chance: move a hot block's position-independent code to the head.
+ * The caller must publish it (cache maintenance) before executing it. */
+static inline uint8_t *skr_x64_packed_promote(uint8_t *arena, SkrX64FixedCacheEntry *entry)
+{
+    uint64_t *head = skr_x64_packed_head(arena);
+    const size_t length = (entry->code_size + 63u) & ~(size_t)63u;
+    size_t offset = (size_t)(*head % SKR_X64_PACKED_RING_BYTES);
+    const size_t source = (size_t)(entry->code_pos % SKR_X64_PACKED_RING_BYTES);
+    if (offset + length > SKR_X64_PACKED_RING_BYTES) {
+        *head += SKR_X64_PACKED_RING_BYTES - offset;
+        offset = 0;
+    }
+    memmove(arena + offset, arena + source, entry->code_size);
+    entry->code_pos = *head;
+    entry->uses = 0;
+    *head += length;
+    return arena + offset;
+}
+#endif
+
+#ifndef SKR_X64_FIXED_CACHE_PACKED
 /* OUTPUT_TOO_SMALL is a preflight result: no output bytes have been written.
  * Retrying the same program preserves the old 64 KiB admission ceiling. The
  * overflow buffer is uncached; callers must never publish its address/size. */
@@ -105,5 +201,6 @@ static inline SkrAarch64EmitStatus skr_x64_dense_emit(
 {
     return skr_x64_dense_emit_observed(program, arena, index, code, result, NULL);
 }
+#endif
 #endif
 #endif

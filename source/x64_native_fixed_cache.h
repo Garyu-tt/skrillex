@@ -10,8 +10,20 @@
  * view; neither guest physical addresses nor hashes establish identity.
  * The caller holds an exclusive lease over the fixed executable arena.
  * Sync and guest MMU/permission checks remain the runner's responsibility. */
+#if defined(SKR_X64_FIXED_CACHE_PACKED) && \
+    (!defined(SKR_X64_FIXED_CACHE_DENSE) || !defined(SKR_X64_FIXED_CACHE_2WAY))
+#error packed code requires the dense two-way profile
+#endif
+#ifndef SKR_X64_PACKED_SLOTS
+#define SKR_X64_PACKED_SLOTS 5120 /* smaller values are for collision tests */
+#endif
 enum {
-#ifdef SKR_X64_FIXED_CACHE_DENSE
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+    /* Entries are bounded by their guest-byte copy; code is packed into a ring
+     * in what remains of the arena. SLOT_BYTES no longer bounds a block. */
+    SKR_X64_FIXED_CACHE_SLOTS = SKR_X64_PACKED_SLOTS,
+    SKR_X64_FIXED_CACHE_SLOT_BYTES = 4096,
+#elif defined(SKR_X64_FIXED_CACHE_DENSE)
     SKR_X64_FIXED_CACHE_SLOTS = 1536,
     SKR_X64_FIXED_CACHE_SLOT_BYTES = 4096,
 #else
@@ -36,6 +48,10 @@ typedef struct SkrX64FixedCacheEntry {
     uint64_t pc, published_pe;
     size_t available, limit, code_size;
     int system;
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+    uint32_t uses;      /* hits since the code was last written */
+    uint64_t code_pos;  /* monotonic ring position of the code */
+#endif
     SkrX64LiftResult lift;
     uint8_t bytes[SKR_X64_FIXED_CACHE_WINDOW];
 } SkrX64FixedCacheEntry;
@@ -213,7 +229,7 @@ static inline void skr_x64_fixed_cache_publish(SkrX64FixedCacheEntry *entry,
 {
     entry->code_size = 0;
     if (!available || available > sizeof entry->bytes || !code_size) return;
-#ifdef SKR_X64_FIXED_CACHE_DENSE
+#if defined(SKR_X64_FIXED_CACHE_DENSE) && !defined(SKR_X64_FIXED_CACHE_PACKED)
     /* The shared overflow region is deliberately never a cache entry. */
     if (code_size > SKR_X64_FIXED_CACHE_SLOT_BYTES) return;
 #endif

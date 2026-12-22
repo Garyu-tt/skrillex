@@ -149,6 +149,8 @@ static SkrX64MmuStatus walk_pages(const SkrMachine *machine,
         uint64_t entry;
         result->machine_status = read_table_entry(machine, result->table_address, &entry);
         if (result->machine_status != SKR_MACHINE_OK) return SKR_X64_MMU_TABLE_ACCESS;
+        if (result->table_levels < 4)
+            result->table_pages[result->table_levels++] = result->table_address >> 12;
         if (!(entry & PAGE_PRESENT)) return page_fault(result, request);
 
         int large = shift != 12 && (entry & PAGE_PS);
