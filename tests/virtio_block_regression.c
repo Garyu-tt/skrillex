@@ -420,8 +420,40 @@ static void check_repair_after_late_chain_failure(void) {
     }
 }
 
+/* Empty writable spans must not become data or status destinations. */
+static void check_empty_writable_spans(void) {
+    Fixture f;
+    setup(&f);
+    header(&f, 0, 2);
+    descriptor(&f, 2, UINT64_MAX, 0, WRITE | NEXT, 3);
+    descriptor(&f, 3, DATA_B, SECTOR, WRITE | NEXT, 4);
+    descriptor(&f, 4, UINT64_MAX, 0, WRITE | NEXT, 5);
+    descriptor(&f, 5, DATA_A + 10, 1, WRITE | NEXT, 6);
+    descriptor(&f, 6, UINT64_MAX, 0, WRITE, 0);
+    uint8_t disk[sizeof f.image], a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
+    memcpy(disk, f.image, sizeof disk);
+    memcpy(a, f.data_a, sizeof a);
+    memcpy(b, f.data_b, sizeof b);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1);
+    assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == SECTOR + 1);
+    assert(!memcmp(f.data_b, disk + 2 * SECTOR, SECTOR));
+    assert(!memcmp(f.data_b + SECTOR, b + SECTOR, sizeof b - SECTOR));
+    for (size_t i = 0; i < sizeof a; ++i)
+        assert(f.data_a[i] == (i == 10 ? 0 : a[i]));
+    assert(!memcmp(disk, f.image, sizeof disk));
+    memcpy(a, f.data_a, sizeof a);
+    memcpy(b, f.data_b, sizeof b);
+    memcpy(used, f.used, sizeof used);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 1);
+    assert(!memcmp(used, f.used, sizeof used));
+    assert(!memcmp(a, f.data_a, sizeof a) && !memcmp(b, f.data_b, sizeof b));
+    assert(!memcmp(disk, f.image, sizeof disk));
+}
+
 int main(void) {
     check_reads();
+    check_empty_writable_spans();
     check_invalid_reads();
     check_last_sector_after_range_error();
     check_command_rejection();
