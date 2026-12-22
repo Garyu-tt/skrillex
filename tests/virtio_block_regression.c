@@ -275,6 +275,52 @@ static void check_repair_preserves_prior_completion(void) {
     assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
 }
 
+/* Device rejection at the uint16_t ring boundary preserves the prior slot. */
+static void check_repair_across_index_rollover(void) {
+    Fixture f;
+    setup(&f);
+    f.queue.completed = UINT16_MAX - 1;
+    put(f.used + 2, 2, f.queue.completed);
+    put(f.avail + 2, 2, UINT16_MAX);
+    memset(f.used + 4, 0xa5, sizeof f.used - 4);
+    header(&f, 0, 0);
+    descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+    descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == UINT16_MAX && get(f.used + 2, 2) == UINT16_MAX);
+    assert(get(f.used + 4 + 8 * 6, 4) == 0 &&
+           get(f.used + 8 + 8 * 6, 4) == SECTOR + 1);
+    uint8_t expected[sizeof f.used], a_before[sizeof f.data_a],
+        b_before[sizeof f.data_b], image_before[sizeof f.image];
+    memcpy(expected, f.used, sizeof expected);
+    memcpy(a_before, f.data_a, sizeof a_before);
+    memcpy(b_before, f.data_b, sizeof b_before);
+    memcpy(image_before, f.image, sizeof image_before);
+    put(f.avail + 2, 2, 0);
+    header(&f, 0, 2);
+    descriptor(&f, 2, DATA_A, 256, WRITE | NEXT, 3);
+    descriptor(&f, 3, DATA_A + 16, 257, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+    assert(f.queue.completed == UINT16_MAX && !memcmp(f.used, expected, sizeof expected));
+    assert(!memcmp(f.data_a, a_before, sizeof a_before));
+    assert(!memcmp(f.data_b, b_before, sizeof b_before));
+    assert(!memcmp(f.image, image_before, sizeof image_before));
+    descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+    descriptor(&f, 3, DATA_A + 10, 1, WRITE, 0);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    put(expected + 2, 2, 0);
+    put(expected + 4 + 8 * 7, 4, 0);
+    put(expected + 8 + 8 * 7, 4, SECTOR + 1);
+    assert(f.queue.completed == 0 && !memcmp(f.used, expected, sizeof expected));
+    a_before[10] = 0;
+    memcpy(b_before, image_before + 2 * SECTOR, SECTOR);
+    assert(!memcmp(f.data_a, a_before, sizeof a_before));
+    assert(!memcmp(f.data_b, b_before, sizeof b_before));
+    assert(!memcmp(f.image, image_before, sizeof image_before));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 0);
+    assert(!memcmp(f.used, expected, sizeof expected));
+}
+
 int main(void) {
     check_reads();
     check_invalid_reads();
@@ -282,6 +328,7 @@ int main(void) {
     check_invalid_destinations();
     check_repair_after_destination_failure();
     check_repair_preserves_prior_completion();
+    check_repair_across_index_rollover();
     puts("VirtIO read-only block requests through split ring: PASS");
     return 0;
 }
