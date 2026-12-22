@@ -526,6 +526,32 @@ static void check_index_rollover_after_refusal(void) {
             assert(!memcmp(f.data_b, b_before, sizeof b_before));
             assert(!memcmp(f.image, image_before, sizeof image_before));
         }
+        /* Status and payload must never write into the read-only image,
+         * even if the guest mapping advertises write permission. A readable
+         * fragment after a writable one must also refuse without transfer. */
+        assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, f.image,
+                                   sizeof f.image, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        for (unsigned fault = 0; fault < 3; ++fault) {
+            descriptor(&f, 2, fault == 0 ? DISK_ALIAS : DATA_B,
+                       SECTOR, WRITE | NEXT, 3);
+            descriptor(&f, 3, fault == 1 ? DISK_ALIAS + SECTOR :
+                       fault == 2 ? WRITE_SOURCE : DATA_A + 9,
+                       1, fault == 2 ? 0 : WRITE, 0);
+            uint8_t desc_before[sizeof f.descriptors];
+            uint8_t source_before[sizeof f.write_source];
+            memcpy(desc_before, f.descriptors, sizeof desc_before);
+            memcpy(source_before, f.write_source, sizeof source_before);
+            assert(service(&f) == (fault == 2 ? SKR_VIRTIO_SPLIT_MALFORMED :
+                                   SKR_VIRTIO_SPLIT_DEVICE_ERROR));
+            assert(f.queue.completed == UINT16_MAX);
+            assert(!memcmp(f.descriptors, desc_before, sizeof desc_before));
+            assert(!memcmp(f.avail, avail_before, sizeof avail_before));
+            assert(!memcmp(f.used, used_before, sizeof used_before));
+            assert(!memcmp(f.data_a, a_before, sizeof a_before));
+            assert(!memcmp(f.data_b, b_before, sizeof b_before));
+            assert(!memcmp(f.image, image_before, sizeof image_before));
+            assert(!memcmp(f.write_source, source_before, sizeof source_before));
+        }
         descriptor(&f, 2, DATA_B, 256, WRITE | NEXT, 3);
         descriptor(&f, 3, DATA_B + 16, 257, WRITE, 0);
         assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
