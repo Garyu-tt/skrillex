@@ -763,6 +763,13 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
     if (primary != 0x0f) return decoded;
     if (position == size) goto incomplete;
     const unsigned opcode = code[position++];
+    if (opcode == 0xa0 || opcode == 0xa1 || opcode == 0xa8 || opcode == 0xa9) {
+        decoded.opcode = opcode & 1u ? SKR_X64_SYSTEM_POP_SEGMENT : SKR_X64_SYSTEM_PUSH_SEGMENT;
+        decoded.segment_register = opcode < 0xa8 ? SKR_X64_SEG_FS : SKR_X64_SEG_GS;
+        decoded.operand16 = operand16 && !(rex & 8u);
+        decoded.length = position;
+        return decoded;
+    }
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     /* Legacy ORPS/XORPS are 128-bit bitwise operations. REX.W is ignored;
      * register operands share the existing integer-vector operations. */

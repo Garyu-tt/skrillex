@@ -962,6 +962,8 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
             value = arch->rflags & UINT64_C(0x00fcffff);
         else if (opcode == SKR_X64_SYSTEM_PUSH_REGISTER)
             value = result->machine.registers[instruction->register_index];
+        else if (opcode == SKR_X64_SYSTEM_PUSH_SEGMENT)
+            value = cpu->data_selectors[instruction->segment_register];
         for (unsigned byte = 0; byte < width; ++byte)
             stage.bytes[byte] = (uint8_t)(value >> (byte * 8));
         /* Both operands have passed preflight, including when their RAM overlaps. */
@@ -1695,6 +1697,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_WRITE_DATA_SEGMENT:
         case SKR_X64_SYSTEM_STORE_SEGMENT_MEMORY:
         case SKR_X64_SYSTEM_LOAD_SEGMENT_MEMORY:
+        case SKR_X64_SYSTEM_PUSH_SEGMENT:
+        case SKR_X64_SYSTEM_POP_SEGMENT:
         case SKR_X64_SYSTEM_LAHF:
         case SKR_X64_SYSTEM_SAHF:
         case SKR_X64_SYSTEM_READ_TR:
@@ -3506,6 +3510,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             if (status != SKR_X64_RUN_OK) return status;
         } else if (opcode == SKR_X64_SYSTEM_PUSH_REGISTER || opcode == SKR_X64_SYSTEM_POP_REGISTER ||
                    opcode == SKR_X64_SYSTEM_PUSH_IMMEDIATE || opcode == SKR_X64_SYSTEM_PUSH_FLAGS ||
+                   opcode == SKR_X64_SYSTEM_PUSH_SEGMENT ||
                    is_near_call(opcode) || opcode == SKR_X64_SYSTEM_RETURN_NEAR ||
                    opcode == SKR_X64_SYSTEM_POP_FLAGS || opcode == SKR_X64_SYSTEM_LEAVE) {
             SkrX64RunStatus status = execute_near_stack(space, instruction, cpu, &arch, cache, result);
@@ -3583,7 +3588,8 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             write_staged_data(&stage);
             invalidate_all_blocks(cache, result);
         } else if (opcode == SKR_X64_SYSTEM_WRITE_DATA_SEGMENT ||
-                   opcode == SKR_X64_SYSTEM_LOAD_SEGMENT_MEMORY) {
+                   opcode == SKR_X64_SYSTEM_LOAD_SEGMENT_MEMORY ||
+                   opcode == SKR_X64_SYSTEM_POP_SEGMENT) {
             uint16_t selector = (uint16_t)result->machine.registers[instruction->register_index];
             const SkrX64SegmentRegister segment = instruction->segment_register;
             if (opcode == SKR_X64_SYSTEM_LOAD_SEGMENT_MEMORY) {
@@ -3599,11 +3605,24 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 selector = (uint16_t)(stage.bytes[0] | ((unsigned)stage.bytes[1] << 8));
                 skr_x64_mmu_apply_ad(&stage.updates);
             }
+            const unsigned slot = instruction->operand16 ? 2u : 8u;
+            if (opcode == SKR_X64_SYSTEM_POP_SEGMENT) {
+                DataStage stage = {0};
+                AccessFault fault = {0};
+                result->memory_address = arch.rsp;
+                result->memory_width = (uint8_t)slot;
+                if (!stage_data(space, arch.rsp, slot, DATA_READ, &stage, &fault) || stage.is_mmio)
+                    return report_access_fault(result, &fault, (uint8_t)slot, SKR_X64_RUN_MEMORY_FAULT);
+                copy_staged_data(&stage, 1);
+                selector = (uint16_t)(stage.bytes[0] | ((unsigned)stage.bytes[1] << 8));
+                skr_x64_mmu_apply_ad(&stage.updates);
+            }
             SkrX64DataDescriptor descriptor;
             result->interrupt_status = skr_x64_interrupt_load_data_segment(
                 space->machine, space->paging, &cpu->idt, selector, &descriptor, &result->interrupt);
             if (result->interrupt_status != SKR_X64_INTERRUPT_OK)
                 return report_descriptor_fault(result);
+            if (opcode == SKR_X64_SYSTEM_POP_SEGMENT) arch.rsp += slot;
             cpu->data_selectors[segment] = selector;
             cpu->supervisor_data_segments &= ~(1u << segment);
             cpu->supervisor_data_segments |= descriptor.supervisor_only << segment;
