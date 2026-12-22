@@ -470,7 +470,7 @@ static void check_repair_after_empty_status(void) {
     descriptor(&f, 2, UINT64_MAX, 0, WRITE | NEXT, 3);
     descriptor(&f, 3, UINT64_MAX, 0, WRITE, 0);
     for (unsigned retry = 0; retry < 2; ++retry) {
-        assert(service(&f) == SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
         assert(f.queue.completed == 1 && !memcmp(used, f.used, sizeof used));
         assert(!memcmp(a, f.data_a, sizeof a) && !memcmp(b, f.data_b, sizeof b));
         assert(!memcmp(disk, f.image, sizeof disk));
