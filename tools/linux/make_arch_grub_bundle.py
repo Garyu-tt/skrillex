@@ -117,7 +117,9 @@ def require_x64_efi_application(boot):
             address = int.from_bytes(directory[:4], "little")
             length = int.from_bytes(directory[4:], "little")
             limit = size if index == 4 else image_size
-            if address + length > limit:
+            # A nonempty directory cannot start at the absent-directory
+            # sentinel (zero), in either RVA or file-offset space.
+            if (length and not address) or address + length > limit:
                 raise ValueError(message)
         stream.seek(table)
         raw_ranges = []

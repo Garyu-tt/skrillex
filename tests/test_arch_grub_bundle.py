@@ -200,6 +200,21 @@ class KernelInputTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "GRUB output"):
                             BUILDER.require_x64_efi_application(path)
 
+    def test_nonempty_efi_directory_requires_nonzero_address(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "boot.efi"
+            for index in (4, 5):
+                with self.subTest(index=index):
+                    image = efi_fixture()
+                    image[0x104:0x108] = (16).to_bytes(4, "little")
+                    start = 0x108 + index * 8
+                    image[start+4:start+8] = (8).to_bytes(4, "little")
+                    path.write_bytes(image)
+                    with self.assertRaisesRegex(ValueError, "GRUB output"):
+                        BUILDER.require_x64_efi_application(path)
+            path.write_bytes(efi_fixture())
+            BUILDER.require_x64_efi_application(path)
+
     def test_nonregular_input_rejected_before_open(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

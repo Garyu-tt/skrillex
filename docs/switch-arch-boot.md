@@ -136,3 +136,6 @@ Do not pass a kernel or initramfs directly to QEMU.
 The Arch reference mounted the ISO from `/dev/sr0`, mounted its SquashFS
 root and ran Arch's systemd as PID 1. This is a live Arch boot in QEMU,
 not an installed Arch root and not a boot inside Skrillex.
+
+The EFI structural check also rejects a nonempty data directory with a
+zero RVA or certificate-table file offset. This is not full PE validation.
