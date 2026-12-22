@@ -59,3 +59,24 @@ region lookups.
 40M retired with a 512 KiB ring and 5120 entries
 (`-DSKR_X64_PACKED_RING_TEST_BYTES=524288`): registers identical to fb36311,
 25,117 translations, 4,072 hot-block promotions.
+
+## Wall time, alternating A/B, 40,000,000 retired (qemu, shared laptop)
+
+| pair | 1-minute load | fb36311 | new build | ratio |
+|---|---|---|---|---|
+| packed + lookahead | 2–4 | 97.9 s | 67.8 s | 1.44 |
+| packed + lookahead | 2–3 | 101.6 s | 67.8 s | 1.50 |
+| default flags (TLB + short fetch) | 6–8 | 245.5 s | 182.1 s | 1.35 |
+| default flags (TLB + short fetch) | 4–8 | 203.1 s | 175.4 s | 1.16 |
+
+Background load varied, so treat the ratios as rough. All runs end with identical
+registers. None of this is a Switch measurement, and the gain from fewer
+translations grows with run length, which 40M does not show.
+
+## Tests on the final tree
+
+Full host and AArch64 `check` / `check-aarch64` pass (see HANDOFF for the two
+pre-existing quirks and how they were worked around), the freestanding
+fixed-cache suite passes with the default geometry and with the packed ring
+(128 entries, with lookahead), and `check_x64_memory_lookahead.py` passes. The
+full suite ran once, on the final tree, not after every commit.
