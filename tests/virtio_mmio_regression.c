@@ -667,6 +667,18 @@ static void check_paused_readonly_used_ring(void) {
         assert(!memcmp(disk_before, f.disk, sizeof disk_before));
         assert(!memcmp(saved, read_only, sizeof saved));
     }
+    /* Accessing an absent queue must not alter the paused queue or its IRQ. */
+    reg_write(&f, 0x030, 1);
+    assert(reg_read(&f, 0x034) == 0 && reg_read(&f, 0x044) == 0);
+    rejected_reg_write(&f, 0x044, 1);
+    rejected_reg_write(&f, 0x044, 0);
+    rejected_reg_write(&f, 0x050, 1);
+    assert(reg_read(&f, 0x060) == SKR_VIRTIO_MMIO_IRQ_USED);
+    assert(f.device.queue.completed == 1);
+    assert(!memcmp(before, f.ram, sizeof before));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(!memcmp(saved, read_only, sizeof saved));
+    reg_write(&f, 0x030, 0);
     /* Acknowledge the previous completion while the queue is still paused.
      * Another refused activation and notification cannot recreate that IRQ. */
     reg_write(&f, 0x064, 1);
