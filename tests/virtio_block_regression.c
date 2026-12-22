@@ -191,6 +191,37 @@ static void check_last_sector_after_range_error(void) {
     }
 }
 
+/* Multi-sector reads that straddle the end must fail atomically. */
+static void check_cross_capacity_then_retry(void) {
+    const uint64_t invalid[] = {2, 3, UINT64_MAX};
+    for (size_t i = 0; i < sizeof invalid / sizeof invalid[0]; ++i) {
+        Fixture f;
+        setup(&f);
+        uint8_t before[sizeof f.image];
+        memcpy(before, f.image, sizeof before);
+        header(&f, 0, invalid[i]);
+        descriptor(&f, 2, DATA_A, sizeof f.data_a, WRITE | NEXT, 3);
+        descriptor(&f, 3, DATA_B, sizeof f.data_b, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(get(f.used + 2, 2) == 1 && get(f.used + 8, 4) == 0);
+        for (size_t j = 0; j < sizeof f.data_a; ++j) assert(f.data_a[j] == 0x7d);
+        for (size_t j = 0; j + 1 < sizeof f.data_b; ++j) assert(f.data_b[j] == 0x7d);
+        assert(f.data_b[sizeof f.data_b - 1] == 1);
+        assert(!memcmp(f.image, before, sizeof before));
+        header(&f, 0, 1);
+        put(f.avail + 6, 2, 0);
+        put(f.avail + 2, 2, 2);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(get(f.used + 2, 2) == 2 && get(f.used + 16, 4) == 2 * SECTOR + 1);
+        assert(!memcmp(f.data_a, f.image + SECTOR, sizeof f.data_a));
+        assert(!memcmp(f.data_b, f.image + SECTOR + sizeof f.data_a, sizeof f.data_b - 1));
+        assert(f.data_b[sizeof f.data_b - 1] == 0);
+        assert(!memcmp(f.image, before, sizeof before));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+        assert(get(f.used + 2, 2) == 2);
+    }
+}
+
 static void check_command_rejection(void) {
     Fixture fixture;
     setup(&fixture);
@@ -240,6 +271,7 @@ int main(void) {
     check_reads();
     check_invalid_reads();
     check_last_sector_after_range_error();
+    check_cross_capacity_then_retry();
     check_command_rejection();
     check_invalid_destinations();
     puts("VirtIO read-only block requests through split ring: PASS");
