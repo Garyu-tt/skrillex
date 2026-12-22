@@ -420,7 +420,75 @@ static void check_repair_after_late_chain_failure(void) {
     }
 }
 
+/* Even a status-only error response must never write into the read-only
+ * image. A zero-byte writable chain cannot supply a status byte either. */
+static void check_status_destination_repair(void) {
+    for (unsigned kind = 0; kind < 3; ++kind) {
+        Fixture f;
+        setup(&f);
+        uint8_t image_before[sizeof f.image], used_before[sizeof f.used];
+        memcpy(image_before, f.image, sizeof image_before);
+        memcpy(used_before, f.used, sizeof used_before);
+        assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, f.image,
+                                   sizeof f.image, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        /* Unsupported command, read with no data, or no status byte. */
+        header(&f, kind == 0 ? 99 : 0, 1);
+        descriptor(&f, 2, kind == 2 ? UINT64_MAX : DISK_ALIAS + SECTOR,
+                   kind == 2 ? 0 : 1, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+        assert(f.queue.completed == 0 && !memcmp(f.used, used_before, sizeof used_before));
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+        for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+        for (size_t i = 0; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+        /* Repair only the destination, keeping the same available entry. */
+        descriptor(&f, 2, DATA_A + 9, 1, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1 &&
+               get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == 1);
+        for (size_t i = 0; i < sizeof f.data_a; ++i)
+            assert(f.data_a[i] == (i == 9 ? (kind == 0 ? 2 : 1) : 0x7d));
+        for (size_t i = 0; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 1);
+    }
+}
+
+/* Empty descriptors must not displace the last nonempty status byte. */
+static void check_zero_length_after_status(void) {
+    for (unsigned writable = 0; writable < 2; ++writable) {
+        Fixture f;
+        setup(&f);
+        header(&f, 0, 2);
+        uint8_t before[sizeof f.image];
+        memcpy(before, f.image, sizeof before);
+        descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+        descriptor(&f, 3, DATA_A + 9, 1, WRITE | NEXT, 4);
+        descriptor(&f, 4, UINT64_MAX, 0, writable ? WRITE : 0, 0);
+        if (!writable) {
+            /* Direction ordering applies even to empty descriptors. */
+            assert(service(&f) == SKR_VIRTIO_SPLIT_MALFORMED);
+            assert(f.queue.completed == 0 && get(f.used + 2, 2) == 0);
+            for (size_t i = 0; i < sizeof f.used; ++i) assert(f.used[i] == 0);
+            for (size_t i = 0; i < sizeof f.data_a; ++i) assert(f.data_a[i] == 0x7d);
+            for (size_t i = 0; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+            assert(!memcmp(f.image, before, sizeof before));
+            descriptor(&f, 4, UINT64_MAX, 0, WRITE, 0);
+        }
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1);
+        assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == SECTOR + 1);
+        assert(!memcmp(f.data_b, before + 2 * SECTOR, SECTOR));
+        for (size_t i = SECTOR; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+        for (size_t i = 0; i < sizeof f.data_a; ++i)
+            assert(f.data_a[i] == (i == 9 ? 0 : 0x7d));
+        assert(!memcmp(f.image, before, sizeof before));
+        assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 1);
+    }
+}
+
 int main(void) {
+    check_zero_length_after_status();
+    check_status_destination_repair();
     check_reads();
     check_invalid_reads();
     check_last_sector_after_range_error();
