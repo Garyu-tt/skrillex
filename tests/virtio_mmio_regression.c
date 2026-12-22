@@ -452,6 +452,35 @@ static void check_paused_disk_alias_refusal(void) {
     assert(!memcmp(f.ram, before, sizeof before));
 }
 
+/* A read-only used-ring mapping must be rejected before any queue write. */
+static void check_readonly_used_ring_refusal(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    uint8_t read_only[128], before[sizeof read_only], ram_before[sizeof f.ram];
+    memset(read_only, 0xa7, sizeof read_only);
+    memcpy(before, read_only, sizeof before);
+    const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
+    assert(skr_machine_map_ram(&f.machine, alias, read_only, sizeof read_only,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 1);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x0a0, (uint32_t)alias);
+    reg_write(&f, 0x0a4, (uint32_t)(alias >> 32));
+    memcpy(ram_before, f.ram, sizeof ram_before);
+    rejected_reg_write(&f, 0x044, 1);
+    assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 11);
+    assert(!f.device.queue.machine && !skr_virtio_mmio_irq_pending(&f.device));
+    assert(!memcmp(read_only, before, sizeof before));
+    assert(!memcmp(f.ram, ram_before, sizeof ram_before));
+    setup_queue(&f, USED);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 1 && f.ram[FIRST_STATUS] == 0);
+    assert(!memcmp(f.ram + FIRST_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(read_only, before, sizeof before));
+    memcpy(ram_before, f.ram, sizeof ram_before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(f.ram, ram_before, sizeof ram_before));
+}
+
 int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
@@ -461,6 +490,7 @@ int main(void) {
     check_used_ring_disk_alias();
     check_used_ring_disk_boundary();
     check_paused_disk_alias_refusal();
+    check_readonly_used_ring_refusal();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
 }
