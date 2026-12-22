@@ -18,10 +18,10 @@ Skrillex reference runner matched a real x86-64 CPU on every input for that exac
 | Variant | forms | verified | faults only | accepted, not comparable | WRONG | CRASH | missing |
 |---|---|---|---|---|---|---|---|
 | abs | 900 | 600 | 4 | 9 | 0 | 0 | 287 |
-| addr32 | 900 | 206 | 0 | 4 | 0 | 0 | 690 |
+| addr32 | 900 | 600 | 3 | 9 | 1 | 0 | 287 |
 | disp32 | 900 | 599 | 5 | 9 | 0 | 0 | 287 |
 | ext | 964 | 666 | 1 | 12 | 0 | 0 | 285 |
-| gs | 900 | 549 | 0 | 6 | 0 | 0 | 345 |
+| gs | 900 | 599 | 4 | 9 | 1 | 0 | 287 |
 | rip | 897 | 601 | 3 | 9 | 0 | 0 | 284 |
 | sib | 900 | 598 | 5 | 8 | 1 | 0 | 288 |
 | sib-ext | 524 | 358 | 4 | 6 | 0 | 0 | 156 |

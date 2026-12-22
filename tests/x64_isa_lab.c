@@ -20,10 +20,12 @@
 #include <sys/wait.h>
 #include <unistd.h>
 #ifdef __x86_64__
+#include <sys/syscall.h>
 #include <ucontext.h>
 #endif
 
 #define INPUTS 6
+#define GS_BASE UINT64_C(0x100)
 #define DATA_BYTES (DATA_PAGES * PAGE)
 #define ARITH UINT64_C(0x8d5)
 enum { F_CF = 1, F_PF = 4, F_AF = 0x10, F_ZF = 0x40, F_SF = 0x80, F_DF = 0x400, F_OF = 0x800 };
@@ -89,6 +91,9 @@ static void make_input(const Form *f, unsigned i, State *s) {
     s->r[9] = s->r[1];                   /* extended-register variants */
     s->r[11] = s->r[3];
     s->r[13] = s->r[5];
+    /* Make a truncation or segment mistake visible instead of harmless. */
+    if (!strcmp(f->variant, "addr32")) s->r[3] |= UINT64_C(0xdeadbeef00000000);
+    if (!strcmp(f->variant, "gs")) s->r[3] -= GS_BASE;
     s->rip = WITNESS_PC;
     s->flags = rnd() & ARITH;
     for (unsigned r = 0; r < 16; ++r)
@@ -267,6 +272,7 @@ static void native_setup(void) {
     sa.sa_sigaction = on_exit_signal;
     const int sigs[] = {SIGTRAP, SIGSEGV, SIGFPE, SIGILL, SIGBUS};
     for (unsigned i = 0; i < 5; ++i) assert(!sigaction(sigs[i], &sa, NULL));
+    assert(!syscall(SYS_arch_prctl, 0x1001 /* ARCH_SET_GS */, GS_BASE));
     host_code = mmap((void *)(uintptr_t)CODE_VA, CODE_PAGES * PAGE, PROT_READ | PROT_WRITE | PROT_EXEC,
                      MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0);
     host_data = mmap((void *)(uintptr_t)DATA_VA, DATA_BYTES, PROT_READ | PROT_WRITE,
@@ -295,6 +301,7 @@ static SkrX64RunStatus run_guest(Fixture *fx, const Form *f, const State *input,
     SkrX64SystemState s = initial();
     memcpy(s.registers, input->r, sizeof s.registers);
     s.rip = input->rip;
+    s.segment_bases.gs = GS_BASE;
     s.rflags = 0x202 | input->flags;
     if (kernel) { s.cs = KERNEL_CS; s.ss = KERNEL_SS; }
     memcpy(s.fx.xmm, input->xmm, sizeof input->xmm);

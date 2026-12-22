@@ -113,6 +113,57 @@ static UsirOpcode immediate_alu(unsigned group) {
     return operations[group];
 }
 
+/* Address-size and FS/GS overrides change only where a ModRM memory operand is,
+ * not what the instruction does, so they are handled here once for every family
+ * instead of in each decoder. Returns the position of the wanted prefix (0x67, or
+ * 0x64/0x65 when wanted is 0x64) if a ModRM memory operand follows, else -1. */
+static int memory_prefix_at(const uint8_t *code, size_t size, unsigned wanted) {
+    size_t p = 0;
+    int at = -1;
+    for (; p < size && p < X64_MAX_INSTRUCTION_BYTES; ++p) {
+        const unsigned b = code[p];
+        const int hit = wanted == 0x67 ? b == 0x67 : b == 0x64 || b == 0x65;
+        if (hit) {
+            if (at >= 0) return -1;
+            at = (int)p;
+        } else if (b != 0x66 && b != 0x67 && b != 0xf0 && b != 0xf2 && b != 0xf3 &&
+                   b != 0x2e && b != 0x36 && b != 0x3e && b != 0x26 && b != 0x64 && b != 0x65) {
+            break;
+        }
+    }
+    if (at < 0) return -1;
+    if (p < size && (code[p] & 0xf0u) == 0x40u) ++p;
+    if (p >= size) return -1;
+    unsigned op = code[p++];
+    int has_modrm;
+    if (op == 0x0f) {
+        if (p >= size) return -1;
+        op = code[p++];
+        if (op == 0x38 || op == 0x3a) {
+            ++p;
+            has_modrm = 1;
+        } else {
+            has_modrm = !((op >= 0x05 && op <= 0x0b) || op == 0x0e || (op >= 0x30 && op <= 0x37) ||
+                          op == 0x77 || (op >= 0x80 && op <= 0x8f) || (op >= 0xa0 && op <= 0xa2) ||
+                          (op >= 0xa8 && op <= 0xaa) || (op >= 0xc8 && op <= 0xcf));
+        }
+    } else {
+        has_modrm = (op < 0x40 && (op & 7u) < 4u) || op == 0x63 || op == 0x69 || op == 0x6b ||
+                    (op >= 0x80 && op <= 0x8f) || op == 0xc0 || op == 0xc1 || op == 0xc6 ||
+                    op == 0xc7 || (op >= 0xd0 && op <= 0xd3) || (op >= 0xd8 && op <= 0xdf) ||
+                    op == 0xf6 || op == 0xf7 || op == 0xfe || op == 0xff;
+    }
+    return has_modrm && p < size && (code[p] >> 6) != 3u ? at : -1;
+}
+
+/* Copy of the instruction bytes without the prefix at position `at`. */
+static size_t without_prefix(const uint8_t *code, size_t size, int at, uint8_t *out) {
+    const size_t n = size < X64_MAX_INSTRUCTION_BYTES ? size : X64_MAX_INSTRUCTION_BYTES;
+    memcpy(out, code, (size_t)at);
+    memcpy(out + at, code + at + 1, n - (size_t)at - 1);
+    return n - 1;
+}
+
 static int decode_memory_address(const uint8_t *code, size_t size,
                                  size_t *position, unsigned modrm,
                                  unsigned rex, uint64_t instruction_pc,
@@ -169,8 +220,8 @@ static int mmx_binary_opcode(unsigned mmx) {
 static SkrX64SystemInstruction decode_system_regular(const uint8_t *code, size_t size,
                                                      uint64_t pc) {
 #else
-SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
-                                             uint64_t pc) {
+static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t size,
+                                                   uint64_t pc) {
 #endif
     SkrX64SystemInstruction decoded = {0};
     if (!size) return decoded;
@@ -1554,8 +1605,8 @@ incomplete:
 #endif
 
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
-SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
-                                             uint64_t pc) {
+static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t size,
+                                                   uint64_t pc) {
 #ifdef SKR_DIAGNOSTIC_X87_SOFTFLOAT
     const SkrX64SystemInstruction x87 = decode_x87_arithmetic(code, size, pc);
     if (x87.opcode != SKR_X64_SYSTEM_NONE || x87.incomplete) return x87;
@@ -1581,6 +1632,34 @@ SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
 #endif
 }
 #endif
+
+SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
+                                             uint64_t pc) {
+    SkrX64SystemInstruction decoded = decode_system_forms(code, size, pc);
+    if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
+    static const unsigned overrides[] = {0x67, 0x64};
+    for (unsigned i = 0; i < 2; ++i) {
+        const int at = memory_prefix_at(code, size, overrides[i]);
+        if (at < 0) continue;
+        uint8_t plain[X64_MAX_INSTRUCTION_BYTES];
+        const size_t n = without_prefix(code, size, at, plain);
+        SkrX64SystemInstruction inner = skr_x64_decode_system(plain, n, pc + 1);
+        if (inner.incomplete) return inner;
+        if (inner.opcode == SKR_X64_SYSTEM_NONE || inner.length >= X64_MAX_INSTRUCTION_BYTES)
+            continue;
+        ++inner.length;
+        if (overrides[i] == 0x67) {
+            inner.address32 = 1;
+            inner.address.address32 = 1;
+        } else {
+            /* System executors add the base selected by source_segment. */
+            inner.source_segment = code[at] == 0x64 ? SKR_X64_ADDRESS_FS : SKR_X64_ADDRESS_GS;
+            inner.address.segment = (uint8_t)inner.source_segment;
+        }
+        return inner;
+    }
+    return decoded;
+}
 
 typedef enum DecodeStatus {
     DECODE_SUPPORTED,
@@ -2500,13 +2579,40 @@ opcode:
     return DECODE_SUPPORTED;
 }
 
-static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t pc,
-                            int system_mode, DecodedInstruction *out) {
+static DecodeStatus decode_forms(const uint8_t *code, size_t size, uint64_t pc,
+                                  int system_mode, DecodedInstruction *out) {
     const DecodeStatus status = decode_regular(code, size, pc, system_mode, out);
     if (status != DECODE_UNSUPPORTED || !system_mode) return status;
     const DecodeStatus lea = decode_lea(code, size, pc, out);
     if (lea != DECODE_UNSUPPORTED) return lea;
     return decode_compare_exchange_pair(code, size, pc, out);
+}
+
+static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t pc,
+                           int system_mode, DecodedInstruction *out) {
+    const DecodeStatus status = decode_forms(code, size, pc, system_mode, out);
+    if (status != DECODE_UNSUPPORTED || !system_mode) return status;
+    static const unsigned overrides[] = {0x67, 0x64};
+    for (unsigned i = 0; i < 2; ++i) {
+        const int at = memory_prefix_at(code, size, overrides[i]);
+        if (at < 0) continue;
+        uint8_t plain[X64_MAX_INSTRUCTION_BYTES];
+        const size_t n = without_prefix(code, size, at, plain);
+        DecodedInstruction inner;
+        /* pc + 1 keeps RIP-relative targets and the next PC of the original bytes. */
+        const DecodeStatus retried = decode(plain, n, pc + 1, system_mode, &inner);
+        if (retried == DECODE_INCOMPLETE) return retried;
+        if (retried != DECODE_SUPPORTED || (inner.kind != X64_MEMORY && inner.kind != X64_NOP) ||
+            inner.length >= X64_MAX_INSTRUCTION_BYTES)
+            return DECODE_UNSUPPORTED;
+        ++inner.length;
+        if (overrides[i] == 0x67) inner.memory_access.address32 = 1;
+        else inner.memory_access.segment =
+                 (uint8_t)(code[at] == 0x64 ? SKR_X64_ADDRESS_FS : SKR_X64_ADDRESS_GS);
+        *out = inner;
+        return DECODE_SUPPORTED;
+    }
+    return status;
 }
 
 static UsirValue constant(UsirProgram *program, unsigned width, uint64_t value) {

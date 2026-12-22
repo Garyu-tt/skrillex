@@ -952,6 +952,22 @@ static SkrX64RunStatus execute_near_stack(const AddressSpace *space,
     return SKR_X64_RUN_OK;
 }
 
+/* Every ModRM memory operand of a system-dispatched instruction goes through
+ * here, so address size and FS/GS bases cannot be forgotten per opcode. */
+static uint64_t system_address(const SystemCpu *cpu,
+                               const SkrX64SystemInstruction *instruction,
+                               const UsirMachine *machine) {
+    uint64_t address = skr_x64_memory_address(&instruction->address, machine);
+    if (instruction->address32) address = (uint32_t)address;
+    if (instruction->source_segment == SKR_X64_ADDRESS_FS ||
+        instruction->address.segment == SKR_X64_ADDRESS_FS)
+        address += cpu->segment_bases.fs;
+    else if (instruction->source_segment == SKR_X64_ADDRESS_GS ||
+             instruction->address.segment == SKR_X64_ADDRESS_GS)
+        address += cpu->segment_bases.gs;
+    return address;
+}
+
 static SkrX64RunStatus load_segment(const AddressSpace *space,
                                    const SkrX64SystemInstruction *instruction,
                                    const SystemCpu *cpu, SkrX64InterruptState *arch,
@@ -960,7 +976,7 @@ static SkrX64RunStatus load_segment(const AddressSpace *space,
     uint64_t target = 0;
     int far_jump = instruction->opcode == SKR_X64_SYSTEM_JUMP_FAR;
     if (far_jump) {
-        uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+        uint64_t address = system_address(cpu, instruction, &result->machine);
         DataStage stage = {0};
         AccessFault fault = {0};
         if (!stage_data(space, address, X64_DESCRIPTOR_OPERAND_BYTES, DATA_READ, &stage, &fault) ||
@@ -1964,9 +1980,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint8_t source[16] = {0}, value[16];
             if (opcode == SKR_X64_SYSTEM_SSE_PERMUTE_MEMORY) {
                 const unsigned width = instruction->width;
-                uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-                if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
-                else if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+                uint64_t address = system_address(cpu, instruction, &result->machine);
                 result->memory_address = address;
                 result->memory_width = (uint8_t)width;
                 if (width - 1u <= UINT64_MAX - address && !canonical_span(address, width))
@@ -2015,9 +2029,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             if (opcode == SKR_X64_SYSTEM_SSE_INTEGER_SHIFT_IMMEDIATE) {
                 source[0] = (uint8_t)instruction->immediate;
             } else if (opcode == SKR_X64_SYSTEM_SSE_INTEGER_MEMORY) {
-                uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-                if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
-                else if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+                uint64_t address = system_address(cpu, instruction, &result->machine);
                 result->memory_address = address;
                 result->memory_width = 16;
                 if (15u <= UINT64_MAX - address && !canonical_span(address, 16))
@@ -2054,9 +2066,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 memcpy(value, cpu->fx.xmm[instruction->immediate], width);
             } else {
                 const int store = opcode == SKR_X64_SYSTEM_SSE_MOVE_STORE;
-                uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-                if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
-                else if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+                uint64_t address = system_address(cpu, instruction, &result->machine);
                 result->memory_address = address;
                 result->memory_width = (uint8_t)width;
                 if (width - 1u <= UINT64_MAX - address && !canonical_span(address, width))
@@ -2108,9 +2118,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             uint8_t source[16] = {0}, value[16] = {0};
             if (!packed) memcpy(value, cpu->fx.xmm[destination], sizeof value);
             if (memory) {
-                uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-                if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
-                if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+                uint64_t address = system_address(cpu, instruction, &result->machine);
                 result->memory_address = address;
                 result->memory_width = (uint8_t)operand_bytes;
                 /* Preserve wrapped-span refusal. For admitted spans the
@@ -2191,9 +2199,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             DataStage stage = {0};
             const int memory = opcode == SKR_X64_SYSTEM_SSE_FLOAT_MEMORY;
             if (memory) {
-                uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-                if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
-                if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+                uint64_t address = system_address(cpu, instruction, &result->machine);
                 result->memory_address = address;
                 result->memory_width = (uint8_t)operand_bytes;
                 /* As for conversions, check alignment before canonicality;
@@ -2300,9 +2306,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                        opcode == SKR_X64_SYSTEM_MMX_STORE_MEMORY ||
                        opcode == SKR_X64_SYSTEM_MMX_ALU_MEMORY) {
                 const int store = opcode == SKR_X64_SYSTEM_MMX_STORE_MEMORY;
-                uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-                if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
-                if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+                uint64_t address = system_address(cpu, instruction, &result->machine);
                 result->memory_address = address;
                 result->memory_width = (uint8_t)width;
                 /* Effective-address wrapping precedes FS/GS addition. Check
@@ -2529,7 +2533,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                                    opcode == SKR_X64_SYSTEM_SHUFPD_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY ||
                                    opcode == SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY) ? sizeof cpu->fx.xmm[0] : 8;
-            const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            const uint64_t address = system_address(cpu, instruction, &result->machine);
             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
                                           .cpl = space->cpl};
             DataStage stage = {0};
@@ -2666,9 +2670,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             const unsigned slot = load ? (top + 7u) & 7u : top;
             const unsigned stack_fault = (((x87->tag >> (2u * slot)) & 3u) == 3u) != load;
             const SkrX64SegmentRegister segment = x87_memory_segment(instruction);
-            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-            if (segment == SKR_X64_SEG_FS) address += cpu->segment_bases.fs;
-            if (segment == SKR_X64_SEG_GS) address += cpu->segment_bases.gs;
+            uint64_t address = system_address(cpu, instruction, &result->machine);
             result->memory_address = address;
             result->memory_width = width;
             if (!canonical_span(address, width))
@@ -2761,9 +2763,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             DataStage stage = {0};
             if (memory) {
                 segment = x87_memory_segment(instruction);
-                address = skr_x64_memory_address(&instruction->address, &result->machine);
-                if (segment == SKR_X64_SEG_FS) address += cpu->segment_bases.fs;
-                if (segment == SKR_X64_SEG_GS) address += cpu->segment_bases.gs;
+                address = system_address(cpu, instruction, &result->machine);
                 result->memory_address = address;
                 result->memory_width = instruction->width;
                 if (!canonical_span(address, instruction->width))
@@ -2866,9 +2866,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             const unsigned slot = (top + 7u) & 7u;
             const unsigned width = instruction->width;
             const SkrX64SegmentRegister segment = x87_memory_segment(instruction);
-            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-            if (segment == SKR_X64_SEG_FS) address += cpu->segment_bases.fs;
-            if (segment == SKR_X64_SEG_GS) address += cpu->segment_bases.gs;
+            uint64_t address = system_address(cpu, instruction, &result->machine);
             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
                                           .cpl = space->cpl};
             DataStage stage = {0};
@@ -2919,9 +2917,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             const unsigned empty = ((x87->tag >> (2u * top)) & 3u) == 3u;
             if (width != 10 && empty) return SKR_X64_RUN_UNSUPPORTED_GUEST;
             const SkrX64SegmentRegister segment = x87_memory_segment(instruction);
-            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-            if (segment == SKR_X64_SEG_FS) address += cpu->segment_bases.fs;
-            if (segment == SKR_X64_SEG_GS) address += cpu->segment_bases.gs;
+            uint64_t address = system_address(cpu, instruction, &result->machine);
             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
                                           .cpl = space->cpl};
             DataStage stage = {0};
@@ -3088,7 +3084,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             x87->ip_selector_opcode = ((UINT32_C(0x100) | (uint32_t)instruction->immediate) << 16) |
                                        arch.cs;
         } else if (opcode == SKR_X64_SYSTEM_VERW_MEMORY) {
-            const uint64_t linear=skr_x64_memory_address(&instruction->address,&result->machine);
+            const uint64_t linear=system_address(cpu, instruction, &result->machine);
             const AddressSpace operand_space={.machine=space->machine,.paging=space->paging,.cpl=space->cpl};
             DataStage operand={0};
             AccessFault fault={0};
@@ -3134,7 +3130,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         } else if (opcode == SKR_X64_SYSTEM_LDMXCSR_MEMORY ||
                    opcode == SKR_X64_SYSTEM_STMXCSR_MEMORY) {
             const int load = opcode == SKR_X64_SYSTEM_LDMXCSR_MEMORY;
-            const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            const uint64_t address = system_address(cpu, instruction, &result->machine);
             const AddressSpace checked = {.machine=space->machine,.paging=space->paging,.cpl=space->cpl};
             DataStage stage = {0};
             AccessFault fault = {0};
@@ -3161,7 +3157,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                    opcode == SKR_X64_SYSTEM_FXSAVE64_MEMORY) {
             const int restore = opcode != SKR_X64_SYSTEM_FXSAVE64_MEMORY;
             const int legacy = opcode == SKR_X64_SYSTEM_FXRESTORE_MEMORY;
-            const uint64_t addr = skr_x64_memory_address(&instruction->address, &result->machine);
+            const uint64_t addr = system_address(cpu, instruction, &result->machine);
             result->memory_address = addr;
             if (!(skr_x64_mmu_read_cr4(space->paging) & SKR_X64_CR4_OSFXSR))
                 return SKR_X64_RUN_UNSUPPORTED_GUEST;
@@ -3222,7 +3218,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             }
         } else if (opcode == SKR_X64_SYSTEM_FXSAVE_MEMORY) {
             /* Save the guest x87 and SIMD context with legacy 32-bit pointers. */
-            const uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            const uint64_t address = system_address(cpu, instruction, &result->machine);
             if (!(skr_x64_mmu_read_cr4(space->paging) & SKR_X64_CR4_OSFXSR) || (address & 15u))
                 return SKR_X64_RUN_UNSUPPORTED_GUEST;
             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
@@ -3267,10 +3263,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
              * loaded successfully and delivered only by the next waiting op. */
             if (!save && (cpu->x87.status & 0x80u))
                 return deliver_x87_fault(space, cpu, cache, result, 16u);
-            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-            if (instruction->address32) address = (uint32_t)address;
-            if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
-            else if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+            uint64_t address = system_address(cpu, instruction, &result->machine);
             const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
                 .cpl = space->cpl};
             DataStage stage = {0};
@@ -3347,10 +3340,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             const unsigned load = opcode == SKR_X64_SYSTEM_FLDCW_MEMORY;
             if (load && (cpu->x87.status & 0x80u))
                 return deliver_x87_fault(space, cpu, cache, result, 16u);
-            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-            if (instruction->address32) address = (uint32_t)address;
-            if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
-            else if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+            uint64_t address = system_address(cpu, instruction, &result->machine);
             DataStage stage = {0};
             AccessFault fault = {0};
             result->memory_address = address;
@@ -3382,10 +3372,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             result->machine.registers[0] = (result->machine.registers[0] & ~UINT64_C(0xffff)) |
                                            cpu->x87.status;
         } else if (opcode == SKR_X64_SYSTEM_FNSTSW_MEMORY || opcode == SKR_X64_SYSTEM_FNSTCW_MEMORY) {
-            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-            if (instruction->address32) address = (uint32_t)address;
-            if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
-            else if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+            uint64_t address = system_address(cpu, instruction, &result->machine);
             DataStage stage = {0};
             AccessFault fault = {0};
             result->memory_address = address;
@@ -3418,7 +3405,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             }
             ++result->port_io_accesses;
         } else if (opcode == SKR_X64_SYSTEM_INVLPG) {
-            uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
+            uint64_t address = system_address(cpu, instruction, &result->machine);
             /* The operand identifies an address. Page walks are already uncached. */
             if (canonical_span(address, 1)) invalidate_all_blocks(cache, result);
         } else if (opcode == SKR_X64_SYSTEM_LIDT || opcode == SKR_X64_SYSTEM_LGDT) {
@@ -3457,9 +3444,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             const unsigned width = instruction->width, bits = width * 8u;
             uint64_t operand = 0;
             if (instruction->address.width) {
-                uint64_t address = skr_x64_memory_address(&instruction->address, &result->machine);
-                if (instruction->source_segment == SKR_X64_ADDRESS_FS) address += cpu->segment_bases.fs;
-                if (instruction->source_segment == SKR_X64_ADDRESS_GS) address += cpu->segment_bases.gs;
+                uint64_t address = system_address(cpu, instruction, &result->machine);
                 DataStage stage = {0};
                 AccessFault fault = {0};
                 result->memory_address = address;
