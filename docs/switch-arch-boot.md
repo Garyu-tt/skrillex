@@ -40,6 +40,12 @@ python3 tools/linux/make_arch_grub_bundle.py \
 (cd build/arch-guest-esp && sha256sum -c SHA256SUMS)
 ```
 
+The builder publishes into a new directory atomically without replacing an existing
+destination (including an empty directory created during the build). On Linux,
+the filesystem and libc must support `renameat2(RENAME_NOREPLACE)`; unsupported
+publication fails closed. Windows uses its non-replacing rename semantics.
+
+
 The reproducibility checkpoints are: host entered; guest firmware loaded
 the actual GRUB EFI executable; GRUB loaded the pinned x86-64 kernel and
 initramfs; the kernel ran `/init`; the Arch root mounted and reported

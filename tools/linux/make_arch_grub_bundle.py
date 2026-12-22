@@ -2,6 +2,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Build a guest x86-64 GRUB EFI boot tree from Arch Linux boot files."""
 import argparse
+import ctypes
+import errno
+import os
+import sys
 import hashlib
 import re
 from pathlib import Path
@@ -166,6 +170,35 @@ def verify_layout(root, files):
         raise ValueError("unexpected staged bundle entries")
 
 
+def publish_no_replace(root, output):
+    """Publish atomically without replacing even an empty existing directory."""
+    if os.name == "nt":
+        # Windows rename refuses an existing destination.
+        try:
+            root.rename(output)
+        except FileExistsError as exc:
+            raise FileExistsError(f"refusing to overwrite {output}") from exc
+        return
+    if sys.platform != "linux":
+        raise OSError(errno.ENOTSUP, "atomic no-replace publication unavailable")
+    # POSIX rename can replace an empty directory; a separate existence
+    # check cannot close that race. Linux provides an atomic no-replace flag.
+    try:
+        renameat2 = ctypes.CDLL(None, use_errno=True).renameat2
+    except AttributeError as exc:
+        raise OSError(errno.ENOTSUP, "renameat2 unavailable") from exc
+    renameat2.argtypes = (ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
+                          ctypes.c_char_p, ctypes.c_uint)
+    renameat2.restype = ctypes.c_int
+    at_fdcwd, rename_noreplace = -100, 1
+    if renameat2(at_fdcwd, os.fsencode(root), at_fdcwd,
+                 os.fsencode(output), rename_noreplace) != 0:
+        error = ctypes.get_errno()
+        if error == errno.EEXIST:
+            raise FileExistsError(f"refusing to overwrite {output}")
+        raise OSError(error, os.strerror(error), str(output))
+
+
 def build(args):
     require_x64_bzimage(args.kernel)
     require_initramfs(args.initramfs)
@@ -238,7 +271,7 @@ def build(args):
         files[sums] = hashlib.sha256(manifest.encode("ascii")).hexdigest()
         verify_layout(root, files)
         verify_payload(files)
-        root.rename(output)
+        publish_no_replace(root, output)
 
 
 def main():

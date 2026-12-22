@@ -445,6 +445,34 @@ class KernelInputTests(unittest.TestCase):
 
 
 
+    def test_output_created_during_build_is_not_overwritten(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            kernel, initramfs = root / "kernel", root / "initramfs"
+            header = bytearray(0x238)
+            header[0x1fe:0x200] = bytes.fromhex("55aa")
+            header[0x202:0x206] = b"HdrS"
+            header[0x206:0x208] = bytes.fromhex("0c02")
+            header[0x211] = header[0x236] = 1
+            kernel.write_bytes(header)
+            initramfs.write_bytes(b"fixture")
+            args = SimpleNamespace(kernel=kernel, initramfs=initramfs,
+                                   root_partuuid="12345678-1234-1234-1234-123456789abc",
+                                   archiso_search_uuid=None, grub_script_check="check",
+                                   grub_mkstandalone="build", grub_directory=None,
+                                   output=root / "other-owner")
+            def runner(command, **kwargs):
+                for item in command:
+                    if item.startswith("--output="):
+                        Path(item.split("=", 1)[1]).write_bytes(efi_fixture())
+                        args.output.mkdir()
+            with patch.object(BUILDER.subprocess, "run", side_effect=runner):
+                with self.assertRaisesRegex(FileExistsError, "refusing to overwrite"):
+                    BUILDER.build(args)
+            self.assertTrue(args.output.is_dir())
+            self.assertFalse(list(args.output.iterdir()))
+            self.assertFalse(list(root.glob(".skrillex-grub-*")))
+
     def test_boot_bytes_changed_after_validation_are_refused(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
