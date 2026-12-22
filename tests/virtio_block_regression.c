@@ -393,6 +393,33 @@ static void check_index_rollover_after_refusal(void) {
         memcpy(b_before, f.data_b, sizeof b_before);
         memcpy(image_before, f.image, sizeof image_before);
         memcpy(avail_before, f.avail, sizeof avail_before);
+        /* The 16-bit producer delta can wrap to a value larger than the
+         * ring. Refuse it before invoking the device, then restore only the
+         * advertised producer index and exercise the pending chain below. */
+        put(f.avail + 2, 2, SIZE);
+        uint8_t malformed_avail[sizeof f.avail];
+        memcpy(malformed_avail, f.avail, sizeof malformed_avail);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(f.queue.completed == UINT16_MAX);
+        assert(!memcmp(f.avail, malformed_avail, sizeof malformed_avail));
+        assert(!memcmp(f.used, used_before, sizeof used_before));
+        assert(!memcmp(f.data_a, a_before, sizeof a_before));
+        assert(!memcmp(f.data_b, b_before, sizeof b_before));
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+        put(f.avail + 2, 2, 1);
+        assert(!memcmp(f.avail, avail_before, sizeof avail_before));
+        /* Likewise reject unnegotiated available-ring flags across wrap. */
+        put(f.avail, 2, suppress | 2u);
+        memcpy(malformed_avail, f.avail, sizeof malformed_avail);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(f.queue.completed == UINT16_MAX);
+        assert(!memcmp(f.avail, malformed_avail, sizeof malformed_avail));
+        assert(!memcmp(f.used, used_before, sizeof used_before));
+        assert(!memcmp(f.data_a, a_before, sizeof a_before));
+        assert(!memcmp(f.data_b, b_before, sizeof b_before));
+        assert(!memcmp(f.image, image_before, sizeof image_before));
+        put(f.avail, 2, suppress);
+        assert(!memcmp(f.avail, avail_before, sizeof avail_before));
         assert(service(&f) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
         assert(f.queue.completed == UINT16_MAX);
         assert(!memcmp(f.used, used_before, sizeof used_before));
