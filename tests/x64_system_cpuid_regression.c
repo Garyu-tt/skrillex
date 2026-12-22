@@ -548,7 +548,7 @@ static void verify_prefetcht0(Fixture *fixture, SkrX64RunMode mode) {
         {{0x0f, 0x18, 0x4a, 0x40}, 4, 1},
         {{0x0f, 0x18, 0x8c, 0x94, 0x00, 0x10, 0x00, 0x00}, 8, 1},
         {{0x0f, 0x18, 0xc8}, 3, 0}, /* no memory operand */
-        {{0x0f, 0x18, 0x02}, 3, 0}, /* a different hint is outside this slice */
+        {{0x0f, 0x18, 0x02}, 3, 1}, /* PREFETCHNTA: every hint /0-/3 since G14 */
         {{0xf0, 0x0f, 0x18, 0x0a}, 4, 0}
     };
     uint8_t *slot = fixture->code + LOCKED_CPUID;

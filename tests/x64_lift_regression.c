@@ -1042,8 +1042,9 @@ static void check_system_rotate_cl(UsirProgram *program) {
         }
     }
     static const struct { uint8_t code[4]; size_t length; } refused[] = {
-        {{0xf0, 0x48, 0xd3, 0xc0}, 4}, {{0x66, 0x48, 0xd3, 0xc8}, 4},
-        {{0x66, 0xd3, 0xc0}, 3}, {{0x48, 0xd3, 0x00}, 3}, {{0xd3, 0x08}, 2},
+        {{0xf0, 0x48, 0xd3, 0xc0}, 4},
+        /* 66 with REX.W is the 64-bit form; x64_g14 checks it on hardware. */
+        /* 16-bit and memory ROL/ROR by CL are supported since G14. */
         {{0x65, 0x48, 0xd3, 0xc0}, 4}, {{0xd3, 0xd0}, 2}, {{0xd3, 0xd8}, 2}
     };
     for (size_t i = 0; i < sizeof refused / sizeof refused[0]; ++i) {

@@ -1570,7 +1570,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                     opcode == SKR_X64_SYSTEM_MMX_STORE_MEMORY ||
                     opcode == SKR_X64_SYSTEM_MMX_ALU_REGISTER ||
                     opcode == SKR_X64_SYSTEM_MMX_ALU_MEMORY ||
-                    opcode == SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE;
+                    opcode == SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE ||
+                    opcode == SKR_X64_SYSTEM_PMOVMSKB_MMX ||
+                    opcode == SKR_X64_SYSTEM_MOVQ2DQ ||
+                    opcode == SKR_X64_SYSTEM_MOVDQ2Q;
     const int sse_move = opcode == SKR_X64_SYSTEM_SSE_MOVE_REGISTER ||
                          opcode == SKR_X64_SYSTEM_SSE_MOVE_LOAD ||
                          opcode == SKR_X64_SYSTEM_SSE_MOVE_STORE;
@@ -1761,6 +1764,9 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_MMX_ALU_REGISTER:
         case SKR_X64_SYSTEM_MMX_ALU_MEMORY:
         case SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE:
+        case SKR_X64_SYSTEM_PMOVMSKB_MMX:
+        case SKR_X64_SYSTEM_MOVQ2DQ:
+        case SKR_X64_SYSTEM_MOVDQ2Q:
 #endif
             break;
         case SKR_X64_SYSTEM_IRETQ:
@@ -1798,6 +1804,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             return deliver_x87_fault(space, cpu, cache, result, 16u);
     }
     if ((opcode >= SKR_X64_SYSTEM_MOVD_XMM_REGISTER && opcode <= SKR_X64_SYSTEM_MOVQ_XMM_STORE) ||
+        opcode == SKR_X64_SYSTEM_MOVQ2DQ || opcode == SKR_X64_SYSTEM_MOVDQ2Q ||
         opcode == SKR_X64_SYSTEM_PMINUB_REGISTER || opcode == SKR_X64_SYSTEM_PMINUB_XMM_MEMORY ||
         opcode == SKR_X64_SYSTEM_LDMXCSR_MEMORY || opcode == SKR_X64_SYSTEM_STMXCSR_MEMORY || sse_move || sse_integer || sse_permute
 #ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
@@ -2273,6 +2280,17 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 if (width == 4) value = (uint32_t)value;
             } else if (opcode == SKR_X64_SYSTEM_MOVQ_MMX_REGISTER) {
                 value = load_qword(fp->physical_registers[instruction->immediate]);
+            } else if (opcode == SKR_X64_SYSTEM_PMOVMSKB_MMX) {
+                for (unsigned byte = 0; byte < 8; ++byte)
+                    value |= (uint64_t)(fp->physical_registers[instruction->immediate][byte] >> 7) << byte;
+                result->machine.registers[target] = value;
+                if (target == 4) arch.rsp = value;
+            } else if (opcode == SKR_X64_SYSTEM_MOVDQ2Q) {
+                value = load_qword(cpu->fx.xmm[instruction->immediate]);
+            } else if (opcode == SKR_X64_SYSTEM_MOVQ2DQ) {
+                uint8_t wide[16] = {0};
+                memcpy(wide, fp->physical_registers[instruction->immediate], 8);
+                memcpy(cpu->fx.xmm[target], wide, sizeof wide);
             } else if (opcode == SKR_X64_SYSTEM_MOVD_GPR_MMX) {
                 value = load_qword(fp->physical_registers[target]);
                 if (width == 4) value = (uint32_t)value;
@@ -2326,6 +2344,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 opcode == SKR_X64_SYSTEM_MMX_SHIFT_IMMEDIATE ||
                 opcode == SKR_X64_SYSTEM_MOVD_MMX_GPR ||
                 opcode == SKR_X64_SYSTEM_MOVQ_MMX_REGISTER ||
+                opcode == SKR_X64_SYSTEM_MOVDQ2Q ||
                 opcode == SKR_X64_SYSTEM_MMX_LOAD_MEMORY) {
                 for (unsigned byte = 0; byte < 8; ++byte)
                     fp->physical_registers[target][byte] = (uint8_t)(value >> (8u * byte));

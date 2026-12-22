@@ -112,6 +112,8 @@ HOST_TESTS += x64_rotate_byte_regression
 HOST_TESTS += x64_imul_word_regression
 AARCH64_TESTS += x64_rotate_byte_regression
 AARCH64_TESTS += x64_imul_word_regression
+HOST_TESTS += x64_g14_regression
+AARCH64_TESTS += x64_g14_regression
 HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service replay-host-clock replay-stats virtio-gpu
 AARCH64_TESTS += virtio-mmio-endpoint virtio-net replay-stats virtio-gpu
 HOST_TESTS += linux-kernel-elf
@@ -867,6 +869,15 @@ $(BUILD_DIR)/x64_imul_word_regression: $(IMUL_WORD_TEST) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64_imul_word_regression: $(IMUL_WORD_TEST) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+G14_TEST = tests/x64_g14_regression.c tests/x64_g14_cases.h tests/x64_g14_vectors.h \
+	tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h $(X64_TEST) $(HEADERS)
+
+$(BUILD_DIR)/x64_g14_regression: $(G14_TEST) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64_g14_regression: $(G14_TEST) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -DSKR_DIAGNOSTIC_TRACK_OS_XMM -static $(filter-out tests/x64_system_sse_move_regression.c,$(filter %.c,$^)) $(LDFLAGS) -o "$@"
 
 MOVLHPS_TEST = tests/x64_movlhps_regression.c tests/x64_system_sse_move_regression.c \

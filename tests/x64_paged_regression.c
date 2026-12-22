@@ -2570,10 +2570,7 @@ static void verify_system_register_rotate_immediate(SkrX64RunMode mode) {
     }
 
     static const struct { uint8_t bytes[5]; unsigned length; } rejected[] = {
-        {{0x66, 0xc1, 0x00, 0x08}, 4},       /* Memory ROL. */
-        {{0x66, 0xc1, 0x08, 0x08}, 4},       /* Memory ROR. */
-        {{0xd0, 0x00}, 2},                   /* Memory byte implicit count. */
-        {{0x66, 0xd3, 0xc0}, 3},             /* Word CL count. */
+        /* Memory ROL/ROR and word CL counts are supported since G14. */
         {{0x66, 0xc1, 0xd0, 0x08}, 4},       /* Word RCL. */
         {{0xf0, 0x66, 0xc1, 0xc0, 0x08}, 5} /* LOCK with register destination. */
     };
@@ -2693,9 +2690,7 @@ static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
 
     static const struct { uint8_t bytes[4]; unsigned length; } rejected[] = {
         {{0xf0, 0xc0, 0x2b, 0x06}, 4}, /* LOCK memory SHR. */
-        {{0xc0, 0x0b, 0x06}, 3},       /* Memory ROR. */
-        {{0xd0, 0x0b}, 2},             /* D0 memory ROR. */
-        {{0xd2, 0x03}, 2},             /* D2 memory ROL. */
+        /* Memory ROL/ROR are supported since G14. */
         {{0xd2, 0xd0}, 2},             /* RCL CL. */
         {{0xf0, 0xd2, 0xc0}, 3},       /* LOCK ROL. */
         {{0x64, 0xd2, 0xc0}, 3},       /* FS ROL outside flat profile. */
@@ -4468,9 +4463,8 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     }
     static const struct { uint8_t bytes[8]; unsigned length; } rejected[] = {
         {{0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
-        {{0x67, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
-        {{0xd1, 0x00}, 2},
-        {{0xd1, 0x08}, 2}
+        {{0x67, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7}
+        /* D1 /0 and /1 (memory ROL/ROR) are supported since G14. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         usir_program_reset(&program);
@@ -4493,7 +4487,7 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
                 usir_program_reset(&program);
                 const UsirStatus status = skr_x64_lift_system_block(bytes + 1 - word, length,
                                                                      rip, 1, &program, &lift);
-                if (group == 4 || group == 5 || group == 7) {
+                if (group == 0 || group == 1 || group == 4 || group == 5 || group == 7) {
                     assert(status == USIR_STATUS_OK);
                     assert(lift.memory_access.width == (!(opcode & 1) ? 1 : word ? 2 : 4));
                     assert(lift.memory_access.is_read_modify_write && lift.memory_access.is_ram_only);
@@ -6146,8 +6140,6 @@ static void verify_system_byte_negate(SkrX64RunMode mode) {
         DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_NX,
         MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_NX};
     const struct { uint8_t bytes[5]; unsigned length; } refused[] = {
-        {{0xf6, 0x1b}, 2},                 /* Memory NEG remains unsupported. */
-        {{0x41, 0xf6, 0x1c, 0x24}, 4},    /* Memory with SIB/REX.B. */
         {{0xf0, 0xf6, 0x1b}, 3},          /* LOCK memory remains unsupported. */
         {{0xf0, 0x41, 0xf6, 0xdc}, 4},    /* LOCK register is invalid. */
         {{0x66, 0x41, 0xf6, 0xdc}, 4},
@@ -6156,8 +6148,7 @@ static void verify_system_byte_negate(SkrX64RunMode mode) {
         {{0x65, 0x41, 0xf6, 0xdc}, 4},
         {{0xf2, 0x41, 0xf6, 0xdc}, 4},
         {{0xf3, 0x41, 0xf6, 0xdc}, 4},
-        {{0xf6, 0xc8}, 2},                 /* Reserved group /1. */
-        {{0xf6, 0xd0}, 2}                  /* Byte NOT remains unsupported. */
+        {{0xf6, 0xc8}, 2}                  /* Reserved group /1. NEG/NOT memory and NOT r8: G14. */
     };
     for (size_t mapping = 0; mapping < sizeof leaves / sizeof leaves[0]; ++mapping) {
         put_entry(&fixture, 3, DATA_VA, leaves[mapping]);

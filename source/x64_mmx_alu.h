@@ -7,6 +7,21 @@
  * no architectural side effects: the executor owns faults and retirement. */
 static inline int skr_x64_mmx_alu(unsigned opcode, uint64_t left, uint64_t right,
                                  uint64_t *result) {
+    if ((opcode & 0xffu) == 0x70u) { /* PSHUFW: the order byte sits above the opcode. */
+        const unsigned order = opcode >> 8;
+        uint64_t value = 0;
+        for (unsigned lane = 0; lane < 4; ++lane)
+            value |= ((right >> (16u * ((order >> (2u * lane)) & 3u))) & 0xffffu) << (16u * lane);
+        *result = value;
+        return 1;
+    }
+    if (opcode == 0xe4) { /* PMULHUW */
+        uint64_t value = 0;
+        for (unsigned shift = 0; shift < 64; shift += 16)
+            value |= ((((left >> shift) & 0xffffu) * ((right >> shift) & 0xffffu)) >> 16) << shift;
+        *result = value;
+        return 1;
+    }
     switch (opcode) {
     case 0xdb: *result = left & right; return 1;
     case 0xdf: *result = ~left & right; return 1;

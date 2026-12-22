@@ -3085,8 +3085,7 @@ static void verify_locked_memory_inc_dec(SkrX64RunMode mode) {
         {0xf0, 0xff, 0x23},              /* memory JMP */
         {0xf0, 0xff, 0x33},              /* memory PUSH */
         {0xf0, 0x66, 0xff, 0x03},        /* word INC */
-        {0xf0, 0x64, 0xff, 0x03},        /* FS override */
-        {0xf0, 0x66, 0x0f, 0xb1, 0x13}  /* word CMPXCHG */
+        {0xf0, 0x64, 0xff, 0x03}         /* FS override */
     };
     Fixture fixture;
     init_fixture(&fixture);
@@ -3754,8 +3753,7 @@ static void verify_memory_not(SkrX64RunMode mode) {
         lift.memory_access.is_store && lift.memory_access.is_ram_only);
     const uint8_t rejected[][5] = {
         {0xf0,0x48,0xf7,0x57,0xa4}, /* LOCK remains outside this profile. */
-        {0x66,0xf7,0x57,0xa4,0},    /* Word form is a separate capability. */
-        {0xf6,0x57,0xa4,0,0},       /* Byte form is a separate capability. */
+        /* Byte and word memory NOT are supported since G14. */
         {0x67,0xf7,0x57,0xa4,0}
     };
     for (size_t n = 0; n < sizeof rejected / sizeof rejected[0]; ++n) {
