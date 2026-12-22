@@ -321,6 +321,10 @@ static unsigned check_decode(unsigned group, unsigned bits) {
             if (source >= RIP_SOURCE && (prefixes[j] == 0x64 || prefixes[j] == 0x65)) continue;
             code[0] = prefixes[j];
             const SkrX64SystemInstruction bad = skr_x64_decode_system(code, size + 1, CODE_VA);
+            if (prefixes[j] == 0x67 && source != 12) { /* 32-bit addressing of a memory operand. */
+                assert(!bad.incomplete && bad.opcode == full.opcode);
+                continue;
+            }
             assert(!bad.incomplete && bad.opcode == SKR_X64_SYSTEM_NONE);
             ++rejected;
         }

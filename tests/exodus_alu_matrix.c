@@ -359,6 +359,12 @@ static unsigned check_prefixes(SkrX64RunMode mode, unsigned op, unsigned width) 
         --state.rip;
         const SkrX64SystemState before = state;
         SkrX64RunResult result;
+        if (prefix == 0x67 && path == MEM_DST) { /* 32-bit addressing is implemented (hardware-checked). */
+            (void)run(&fixture, &prepared, &state, 1, mode, &result);
+            /* The base register is above 4 GiB, so the truncated address faults. */
+            assert(!result.instructions && state.cr2 == (uint32_t)(DATA_VA + DATA_OFFSET));
+            continue;
+        }
         assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
         assert(!result.instructions && result.stop_opcode == prefix && state.rip == before.rip);
         assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);

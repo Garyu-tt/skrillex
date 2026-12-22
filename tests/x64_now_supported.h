@@ -88,7 +88,7 @@ static const char *const skr_now_supported[] = {
 };
 
 /* 1 if code[0..size) is one of them (zero padding allowed); also checks it is accepted. */
-static int now_supported(const uint8_t *code, size_t size) {
+static __attribute__((unused)) int now_supported(const uint8_t *code, size_t size) {
     for (size_t i = 0; i < sizeof skr_now_supported / sizeof skr_now_supported[0]; ++i) {
         const char *hex = skr_now_supported[i];
         const size_t length = strlen(hex) / 2;
