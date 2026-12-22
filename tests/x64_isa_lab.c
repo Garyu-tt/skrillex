@@ -26,6 +26,7 @@
 
 #define INPUTS 6
 #define GS_BASE UINT64_C(0x100)
+#define FS_BASE UINT64_C(0x200)
 #define DATA_BYTES (DATA_PAGES * PAGE)
 #define ARITH UINT64_C(0x8d5)
 enum { F_CF = 1, F_PF = 4, F_AF = 0x10, F_ZF = 0x40, F_SF = 0x80, F_DF = 0x400, F_OF = 0x800 };
@@ -94,6 +95,20 @@ static void make_input(const Form *f, unsigned i, State *s) {
     /* Make a truncation or segment mistake visible instead of harmless. */
     if (!strcmp(f->variant, "addr32")) s->r[3] |= UINT64_C(0xdeadbeef00000000);
     if (!strcmp(f->variant, "gs")) s->r[3] -= GS_BASE;
+    /* "ptr": every possible base register holds a valid, aligned data address, so a memory
+     * form is really executed instead of faulting the same way on both sides. */
+    if (!strcmp(f->variant, "ptr")) {
+        uint64_t segment = 0;
+        for (unsigned k = 0; k < f->n; ++k) {
+            const unsigned b = f->bytes[k];
+            if (b == 0x64) segment = FS_BASE;
+            else if (b == 0x65) segment = GS_BASE;
+            else if (b != 0x26 && b != 0x2e && b != 0x36 && b != 0x3e && b != 0x66 && b != 0x67 &&
+                     b != 0xf0 && b != 0xf2 && b != 0xf3 && (b & 0xf0) != 0x40) break;
+        }
+        for (unsigned r = 0; r < 16; ++r)
+            if (r != 4 && r != 5) s->r[r] = DATA_VA + 0x1000 - segment;
+    }
     s->rip = WITNESS_PC;
     s->flags = rnd() & ARITH;
     for (unsigned r = 0; r < 16; ++r)
@@ -200,6 +215,16 @@ static void set_xstate(struct _libc_fpstate *fp) {
     if (magic == 0x46505853u) header[0] |= 3;
 }
 
+static unsigned long host_fs;
+
+/* No libc here: while FS holds the test base, thread-local storage is unreachable. */
+static inline long raw_arch_prctl(long code, unsigned long arg) {
+    long ret;
+    __asm__ volatile("syscall" : "=a"(ret) : "0"(158L), "D"(code), "S"(arg) : "rcx", "r11", "memory");
+    return ret;
+}
+
+__attribute__((no_stack_protector))
 static void on_enter(int sig, siginfo_t *info, void *context) {
     (void)sig; (void)info;
     ucontext_t *uc = context;
@@ -225,9 +250,13 @@ static void on_enter(int sig, siginfo_t *info, void *context) {
     memcpy(fp->_xmm, nat_in.xmm, sizeof nat_in.xmm);
     set_xstate(fp);
     nat_active = 1;
+    raw_arch_prctl(0x1003 /* ARCH_GET_FS */, (unsigned long)&host_fs);
+    raw_arch_prctl(0x1002 /* ARCH_SET_FS */, FS_BASE);
 }
 
+__attribute__((no_stack_protector))
 static void on_exit_signal(int sig, siginfo_t *info, void *context) {
+    if (nat_active) raw_arch_prctl(0x1002 /* ARCH_SET_FS */, host_fs);
     ucontext_t *uc = context;
     greg_t *g = uc->uc_mcontext.gregs;
     struct _libc_fpstate *fp = uc->uc_mcontext.fpregs;
@@ -303,6 +332,7 @@ static SkrX64RunStatus run_guest(Fixture *fx, const Form *f, const State *input,
     memcpy(s.registers, input->r, sizeof s.registers);
     s.rip = input->rip;
     s.segment_bases.gs = GS_BASE;
+    s.segment_bases.fs = FS_BASE;
     s.rflags = 0x202 | input->flags;
     if (kernel) { s.cs = KERNEL_CS; s.ss = KERNEL_SS; }
     memcpy(s.fx.xmm, input->xmm, sizeof input->xmm);
