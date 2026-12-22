@@ -214,6 +214,27 @@ static void check_command_rejection(void) {
     descriptor(&fixture, 2, DATA_B, 1, WRITE, 0);
     assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
     assert(fixture.data_b[0] == 1 && get(fixture.used + 8, 4) == 1);
+    uint8_t old[8];
+    memcpy(old, fixture.used + 4, sizeof old);
+    put(fixture.avail + 6, 2, 0);
+    put(fixture.avail + 2, 2, 2);
+    header(&fixture, 0, 2);
+    descriptor(&fixture, 1, HEADER_B, sizeof fixture.header_b, NEXT, 2);
+    descriptor(&fixture, 2, DATA_B + 1, SECTOR, WRITE | NEXT, 3);
+    descriptor(&fixture, 3, DATA_A + 9, 1, WRITE, 0);
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_OK);
+    assert(fixture.queue.completed == 2 && get(fixture.used + 2, 2) == 2);
+    assert(!memcmp(old, fixture.used + 4, sizeof old));
+    assert(get(fixture.used + 16, 4) == SECTOR + 1);
+    assert(fixture.data_b[0] == 1 && fixture.data_a[9] == 0);
+    assert(!memcmp(fixture.data_b + 1, fixture.image + 2 * SECTOR, SECTOR));
+    assert(get(fixture.used + 12, 4) == 0);
+    for (size_t i = 1 + SECTOR; i < sizeof fixture.data_b; ++i)
+        assert(fixture.data_b[i] == 0x7d);
+    for (size_t i = 0; i < sizeof fixture.data_a; ++i)
+        if (i != 9) assert(fixture.data_a[i] == 0x7d);
+    assert(!memcmp(fixture.image, previous, sizeof previous));
+    assert(service(&fixture) == SKR_VIRTIO_SPLIT_EMPTY && fixture.queue.completed == 2);
 }
 
 /* Rejected commands must not poison a subsequent read on the same chain. */
