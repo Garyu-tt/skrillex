@@ -699,21 +699,37 @@ legacy|0|3d|-|0|0|cmp|r32,imm|base
 legacy|0|3d|-|1|0|cmp|r64,imm|base
 legacy|0|3d|66|0|0|cmp|r16,imm|base
 legacy|0|50|-|0|0|push|r64|base
+legacy|0|50|66|0|0|push|r16|base
 legacy|0|51|-|0|0|push|r64|base
+legacy|0|51|66|0|0|push|r16|base
 legacy|0|52|-|0|0|push|r64|base
+legacy|0|52|66|0|0|push|r16|base
 legacy|0|53|-|0|0|push|r64|base
+legacy|0|53|66|0|0|push|r16|base
 legacy|0|54|-|0|0|push|r64|base
+legacy|0|54|66|0|0|push|r16|base
 legacy|0|55|-|0|0|push|r64|base
+legacy|0|55|66|0|0|push|r16|base
 legacy|0|56|-|0|0|push|r64|base
+legacy|0|56|66|0|0|push|r16|base
 legacy|0|57|-|0|0|push|r64|base
+legacy|0|57|66|0|0|push|r16|base
 legacy|0|58|-|0|0|pop|r64|base
+legacy|0|58|66|0|0|pop|r16|base
 legacy|0|59|-|0|0|pop|r64|base
+legacy|0|59|66|0|0|pop|r16|base
 legacy|0|5a|-|0|0|pop|r64|base
+legacy|0|5a|66|0|0|pop|r16|base
 legacy|0|5b|-|0|0|pop|r64|base
+legacy|0|5b|66|0|0|pop|r16|base
 legacy|0|5c|-|0|0|pop|r64|base
+legacy|0|5c|66|0|0|pop|r16|base
 legacy|0|5d|-|0|0|pop|r64|base
+legacy|0|5d|66|0|0|pop|r16|base
 legacy|0|5e|-|0|0|pop|r64|base
+legacy|0|5e|66|0|0|pop|r16|base
 legacy|0|5f|-|0|0|pop|r64|base
+legacy|0|5f|66|0|0|pop|r16|base
 legacy|0|63|-|0|0|movsxd|r32,m32|base
 legacy|0|63|-|0|0|movsxd|r32,r32|base
 legacy|0|63|-|1|0|movsxd|r64,m32|abs
@@ -750,6 +766,7 @@ legacy|0|63|66|1|0|movsxd|r64,m32|sib-ext
 legacy|0|63|66|1|0|movsxd|r64,r32|base
 legacy|0|63|66|1|0|movsxd|r64,r32|ext
 legacy|0|68|-|0|0|push|imm|base
+legacy|0|68|66|0|0|pushw|imm|base
 legacy|0|69|-|0|0|imul|r32,m32,imm|base
 legacy|0|69|-|0|0|imul|r32,r32,imm|base
 legacy|0|69|-|1|0|imul|r64,m64,imm|abs
@@ -775,6 +792,7 @@ legacy|0|69|66|0|0|imul|r16,m16,imm|sib-ext
 legacy|0|69|66|0|0|imul|r16,r16,imm|base
 legacy|0|69|66|0|0|imul|r16,r16,imm|ext
 legacy|0|6a|-|0|0|push|imm|base
+legacy|0|6a|66|0|0|pushw|imm|base
 legacy|0|6b|-|0|0|imul|r32,m32,imm|base
 legacy|0|6b|-|0|0|imul|r32,r32,imm|base
 legacy|0|6b|-|1|0|imul|r64,m64,imm|abs
@@ -1630,6 +1648,7 @@ legacy|0|8f|66|0|0|pop|m16|disp32
 legacy|0|8f|66|0|0|pop|m16|gs
 legacy|0|8f|66|0|0|pop|m16|rip
 legacy|0|8f|66|0|0|pop|m16|sib
+legacy|0|8f|66|0|0|pop|r16|base
 legacy|0|90|-|0|0|nop|-|base
 legacy|0|90|66|0|0|xchg|r16,r16|base
 legacy|0|90|66|1|0|xchg|r64,r64|base
@@ -1692,6 +1711,13 @@ legacy|0|ab|-|1|0|stos|m64,r64|base
 legacy|0|ab|66|0|0|stos|m16,r16|base
 legacy|0|ab|f3|0|0|rep stos|m32,r32|base
 legacy|0|ab|f3|1|0|rep stos|m64,r64|base
+legacy|0|ac|-|0|0|lods|r8,m8|base
+legacy|0|ac|f3|0|0|rep lods|r8,m8|base
+legacy|0|ad|-|0|0|lods|r32,m32|base
+legacy|0|ad|-|1|0|lods|r64,m64|base
+legacy|0|ad|66|0|0|lods|r16,m16|base
+legacy|0|ad|f3|0|0|rep lods|r32,m32|base
+legacy|0|ad|f3|1|0|rep lods|r64,m64|base
 legacy|0|ae|-|0|0|scas|r8,m8|base
 legacy|0|ae|f2|0|0|repnz scas|r8,m8|base
 legacy|0|ae|f3|0|0|repz scas|r8,m8|base
@@ -1866,6 +1892,7 @@ legacy|0|c1|66|0|0|shr|m16,imm|gs
 legacy|0|c1|66|0|0|shr|m16,imm|rip
 legacy|0|c1|66|0|0|shr|m16,imm|sib
 legacy|0|c1|66|0|0|shr|r16,imm|base
+legacy|0|c2|-|0|0|ret|imm|base
 legacy|0|c3|-|0|0|ret|-|base
 legacy|0|c6|-|0|0|mov|m8,imm|base
 legacy|0|c6|-|0|0|mov|r8,imm|base
@@ -2169,6 +2196,7 @@ legacy|0|d3|66|0|0|shr|m16,r8|gs
 legacy|0|d3|66|0|0|shr|m16,r8|rip
 legacy|0|d3|66|0|0|shr|m16,r8|sib
 legacy|0|d3|66|0|0|shr|r16,r8|base
+legacy|0|d7|-|0|0|xlat|m8|base
 legacy|0|d8|-|0|0|fadd|m32|base
 legacy|0|d8|-|0|0|fadd|st,st|base
 legacy|0|d8|-|0|0|fcomp|m32|base
@@ -2605,6 +2633,7 @@ legacy|0|ff|66|0|0|push|m16|disp32
 legacy|0|ff|66|0|0|push|m16|gs
 legacy|0|ff|66|0|0|push|m16|rip
 legacy|0|ff|66|0|0|push|m16|sib
+legacy|0|ff|66|0|0|push|r16|base
 legacy|1|10|-|0|0|movups|xmm,m128|abs
 legacy|1|10|-|0|0|movups|xmm,m128|addr32
 legacy|1|10|-|0|0|movups|xmm,m128|base

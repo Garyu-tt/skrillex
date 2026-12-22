@@ -6,7 +6,7 @@ Skrillex reference runner matched a real x86-64 CPU on every input for that exac
 
 | Profile | forms | verified | faults only | accepted, not comparable | WRONG | CRASH | missing |
 |---|---|---|---|---|---|---|---|
-| x86-64-v1 | 1936 | 1807 | 1 | 12 | 1 | 0 | 115 |
+| x86-64-v1 | 1936 | 1836 | 1 | 12 | 1 | 0 | 86 |
 | x86-64-v2 | 211 | 0 | 0 | 0 | 0 | 0 | 211 |
 | x86-64-v3 | 2391 | 0 | 0 | 4 | 0 | 0 | 2387 |
 | x86-64-v4 | 3138 | 0 | 0 | 0 | 0 | 0 | 3138 |
@@ -28,17 +28,9 @@ Skrillex reference runner matched a real x86-64 CPU on every input for that exac
 
 ## Backlog (base forms missing or wrong), by profile and family
 
-### x86-64-v1 / control transfer (32)
+### x86-64-v1 / control transfer (31)
 
-ret imm; retw imm; repz ret imm; retw; enter imm,imm; enterw imm,imm; callw imm; jmpw imm; call m48; jmp m48; call m16; call m32; call r16; jmp m16; jmp m32; jmp r16; jo imm; jno imm; jb imm; jae imm; je imm; jne imm; jbe imm; ja imm; js imm; jns imm; jp imm; jnp imm; jl imm; jge imm; jle imm; jg imm
-
-### x86-64-v1 / stack (22)
-
-push r16; push r16; push r16; push r16; push r16; push r16; push r16; push r16; pop r16; pop r16; pop r16; pop r16; pop r16; pop r16; pop r16; pop r16; pushw imm; pushw imm; pop r16; popf; popfw; push r16
-
-### x86-64-v1 / string (17)
-
-repnz movs m8,m8; repnz movs m32,m32; repnz movs m64,m64; repnz stos m8,r8; repnz stos m32,r32; repnz stos m64,r64; lods r8,m8; repnz lods r8,m8; rep lods r8,m8; lods r32,m32; lods r64,m64; lods r16,m16; repnz lods r32,m32; repnz lods r64,m64; rep lods r32,m32; rep lods r64,m64; xlat m8
+retw imm; repz ret imm; retw; enter imm,imm; enterw imm,imm; callw imm; jmpw imm; call m48; jmp m48; call m16; call m32; call r16; jmp m16; jmp m32; jmp r16; jo imm; jno imm; jb imm; jae imm; je imm; jne imm; jbe imm; ja imm; js imm; jns imm; jp imm; jnp imm; jl imm; jge imm; jle imm; jg imm
 
 ### x86-64-v1 / x87 (16)
 
@@ -48,6 +40,10 @@ f2xm1; fcos; fpatan; fptan; fsin; fsincos; fyl2x; fyl2xp1; fldenvw m; fnstenvw m
 
 cvtpi2ps xmm,m64; cvtpi2ps xmm,mm; cvtpi2pd xmm,m64; cvtpi2pd xmm,mm; cvttps2pi mm,m64; cvttps2pi mm,xmm; cvttpd2pi mm,m128; cvttpd2pi mm,xmm; cvtps2pi mm,m64; cvtps2pi mm,xmm; cvtpd2pi mm,m128; cvtpd2pi mm,xmm
 
+### x86-64-v1 / string (9)
+
+repnz movs m8,m8; repnz movs m32,m32; repnz movs m64,m64; repnz stos m8,r8; repnz stos m32,r32; repnz stos m64,r64; repnz lods r8,m8; repnz lods r32,m32; repnz lods r64,m64
+
 ### x86-64-v1 / bit (8)
 
 bswap r16; bswap r16; bswap r16; bswap r16; bswap r16; bswap r16; bswap r16; bswap r16
@@ -55,6 +51,10 @@ bswap r16; bswap r16; bswap r16; bswap r16; bswap r16; bswap r16; bswap r16; bsw
 ### x86-64-v1 / SIMD integer/move (7)
 
 pinsrw mm,m16,imm; pinsrw mm,r32,imm; pextrw r32,mm,imm; maskmovq mm,mm; maskmovdqu xmm,xmm; pextrw m16,xmm,imm; pextrw r32,xmm,imm
+
+### x86-64-v1 / stack (2)
+
+popf; popfw
 
 ### x86-64-v1 / hint/misc (2)
 
