@@ -208,16 +208,22 @@ static void check_invalid_destinations(void) {
 
 /* Device-level refusals leave the same available request pending for repair. */
 static void check_repair_after_destination_failure(void) {
-    for (unsigned alias = 0; alias < 2; ++alias) {
+    for (unsigned alias = 0; alias < 3; ++alias) {
         Fixture f;
         setup(&f);
         header(&f, 0, 1);
         uint8_t before[sizeof f.image];
         memcpy(before, f.image, sizeof before);
-        if (alias) {
+        if (alias == 1) {
             assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, f.image,
                                        sizeof f.image, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
             descriptor(&f, 2, DISK_ALIAS, SECTOR + 1, WRITE, 0);
+        } else if (alias == 2) {
+            /* Different guest addresses, overlapping host backing spans. */
+            assert(skr_machine_map_ram(&f.machine, DISK_ALIAS, f.data_a + 16,
+                                       257, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+            descriptor(&f, 2, DATA_A, 256, WRITE | NEXT, 3);
+            descriptor(&f, 3, DISK_ALIAS, 257, WRITE, 0);
         } else {
             descriptor(&f, 2, DATA_A, 256, WRITE | NEXT, 3);
             descriptor(&f, 3, DATA_A + 16, 257, WRITE, 0);
