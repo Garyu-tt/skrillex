@@ -565,7 +565,7 @@ static void check_index_rollover_after_refusal(void) {
  * consume exactly one entry at rollover, preserving the next valid request. */
 static void check_completed_errors_across_rollover(void) {
     for (unsigned suppress = 0; suppress <= 1; ++suppress) {
-        for (unsigned fault = 0; fault < 4; ++fault) {
+        for (unsigned fault = 0; fault < 7; ++fault) {
             Fixture f;
             setup(&f);
             header(&f, 0, 0);
@@ -589,7 +589,7 @@ static void check_completed_errors_across_rollover(void) {
             put(f.avail + 4 + 2 * (UINT16_MAX % SIZE), 2, 0);
             put(f.avail + 4, 2, 4);
             put(f.avail + 2, 2, 1);
-            /* Out of range read, unsupported command, short header, or
+            /* Invalid reads, unsupported command, short header, or
              * write to read-only media all complete with a status byte. */
             if (fault == 0) {
                 header(&f, 0, 3);
@@ -599,9 +599,19 @@ static void check_completed_errors_across_rollover(void) {
             } else if (fault == 2) {
                 descriptor(&f, 1, HEADER_B, sizeof f.header_b - 1, NEXT, 2);
                 descriptor(&f, 2, DATA_A + 9, 1, WRITE, 0);
-            } else {
+            } else if (fault == 3) {
                 header(&f, 1, 0);
                 descriptor(&f, 2, WRITE_SOURCE, SECTOR, NEXT, 3);
+            } else if (fault == 4) {
+                /* A read with only a status byte has no data sectors. */
+                descriptor(&f, 2, DATA_A + 9, 1, WRITE, 0);
+            } else if (fault == 5) {
+                /* An otherwise valid read with 511 payload bytes. */
+                descriptor(&f, 2, DATA_B, SECTOR - 1, WRITE | NEXT, 3);
+            } else {
+                /* Header plus an unexpected extra readable byte. */
+                descriptor(&f, 0, next_addr, 16, NEXT, 1);
+                descriptor(&f, 1, WRITE_SOURCE, 1, NEXT, 2);
             }
             f.data_a[9] = 0x7d;
             uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
@@ -619,7 +629,7 @@ static void check_completed_errors_across_rollover(void) {
             a[9] = fault == 1 ? 2 : 1;
             put(used + 2, 2, 0);
             put(used + 4 + 8 * (UINT16_MAX % SIZE), 4, 0);
-            put(used + 8 + 8 * (UINT16_MAX % SIZE), 4, fault == 0 ? 0 : 1);
+            put(used + 8 + 8 * (UINT16_MAX % SIZE), 4, (fault == 0 || fault == 5 || fault == 6) ? 0 : 1);
             assert(!memcmp(a, f.data_a, sizeof a));
             assert(!memcmp(b, f.data_b, sizeof b));
             assert(!memcmp(used, f.used, sizeof used));
