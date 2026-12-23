@@ -36,8 +36,8 @@ enum {
         (SKR_X64_DENSE_VICTIM_OFFSET + SKR_X64_FIXED_CACHE_SETS + 7) & ~7u,
     SKR_X64_DENSE_TOTAL_BYTES = SKR_X64_PACKED_HEAD_OFFSET + 8
 };
-_Static_assert(SKR_NATIVE_CODE_BARE_METAL_BYTES == 8u * 1024u * 1024u,
-               "packed layout is qualified only for the existing 8 MiB arena");
+_Static_assert(SKR_NATIVE_CODE_BARE_METAL_BYTES >= 8u * 1024u * 1024u,
+               "packed layout needs at least an 8 MiB arena");
 _Static_assert(SKR_X64_PACKED_RING_BYTES >= SKR_X64_PACKED_BLOCK_BYTES &&
                SKR_X64_PACKED_RING_BYTES % 64 == 0 &&
                SKR_X64_DENSE_TOTAL_BYTES <= SKR_NATIVE_CODE_BARE_METAL_BYTES,
@@ -60,8 +60,8 @@ enum {
     SKR_X64_DENSE_TOTAL_BYTES =
         SKR_X64_DENSE_VICTIM_OFFSET + SKR_X64_FIXED_CACHE_SETS
 };
-_Static_assert(SKR_NATIVE_CODE_BARE_METAL_BYTES == 8u * 1024u * 1024u,
-               "dense layout is qualified only for the existing 8 MiB arena");
+_Static_assert(SKR_NATIVE_CODE_BARE_METAL_BYTES >= 8u * 1024u * 1024u,
+               "dense layout needs at least an 8 MiB arena");
 _Static_assert(SKR_X64_FIXED_CACHE_SLOTS == 1536 &&
                SKR_X64_FIXED_CACHE_SLOT_BYTES == 4096,
                "dense geometry mismatch");

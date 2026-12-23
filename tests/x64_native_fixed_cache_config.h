@@ -14,7 +14,9 @@
 
 #define SKR_NATIVE_CODE_BARE_METAL 1
 #define SKR_NATIVE_CODE_BARE_METAL_TEST 1
+#ifndef SKR_NATIVE_CODE_BARE_METAL_BYTES /* larger arenas: hosted console builds */
 #define SKR_NATIVE_CODE_BARE_METAL_BYTES (8u * 1024u * 1024u)
+#endif
 #define SKR_X64_NATIVE_EMITTER_ARENA_ALIGNMENT 4096u
 
 uint8_t *skr_x64_native_borrowed_test_arena(void);
