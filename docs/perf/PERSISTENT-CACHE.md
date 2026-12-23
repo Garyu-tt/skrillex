@@ -74,14 +74,31 @@ cache took 225 and 285 s), which is more than the effect, so the instruction
 counts are the measurement and no wall-clock speed-up is claimed. Not measured
 on hardware.
 
-The 120 M numbers show that the file mostly makes up for a small RAM cache.
-The packed profile has 5,120 entries for about 22,000 distinct blocks, so it
-translates the same code again and again, and the file serves those misses as
-a second level even on the first run. An entry takes 1,104 bytes because it
-holds a 960-byte window of guest code, so metadata uses 5.65 MB of the 8 MiB
-arena and only 2.7 MB is left for code. Storing only the consumed bytes would
-allow more entries and remove most of these misses at the source. That change
-is not part of this one.
+The table above was taken with the earlier packed RAM cache: 5,120 entries of
+1,104 bytes each, 960 of them a window of guest code, which left 2.7 MB of the
+8 MiB arena for translated code. The file was mostly making up for that.
+
+## The RAM cache after compaction
+
+Guest bytes now sit in the code ring after their block, only those the lookup
+rules compare are kept, an entry takes 160 bytes and there are 24,576 of them
+(4.4 MB of ring). First 120 M guest instructions, no file:
+
+| | 5,120 entries | 24,576 entries |
+|---|---|---|
+| translations | 428,175 | 34,267 |
+| executed AArch64 instructions | 95,370 M | 90,580 M |
+| wall time, two runs each in symmetric order | 248 s, 239 s | 118 s, 103 s |
+
+Serial output and final registers are identical. With the compact cache a
+filled file still cuts translations to 123, but executes as many instructions
+as running without it (90,596 M), so for this boot the file no longer buys
+anything within one build. It still carries translations over a restart.
+
+The wall-clock gain is specific to qemu, where rewriting a code page is very
+expensive; expect far less on hardware, where the 5 % drop in instructions and
+the fewer cache-maintenance rounds are what carries over. Not measured on
+hardware.
 
 ## Limits
 
