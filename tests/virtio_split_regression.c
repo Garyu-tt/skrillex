@@ -677,10 +677,23 @@ static void check_index_rollover(void) {
              * next completion must notify again when the driver clears the flag. */
             const int wrap = calls == UINT16_MAX;
             put(fixture.available, 2, (unsigned)wrap);
+            uint8_t expected_used[sizeof fixture.used];
+            uint8_t available_before[sizeof fixture.available];
+            uint8_t descriptors_before[sizeof fixture.descriptors];
+            memcpy(expected_used, fixture.used, sizeof expected_used);
+            memcpy(available_before, fixture.available, sizeof available_before);
+            memcpy(descriptors_before, fixture.descriptors, sizeof descriptors_before);
+            const unsigned slot = fixture.queue.completed % SIZE;
+            put(expected_used + 2, 2, (uint16_t)(fixture.queue.completed + 1));
+            put(expected_used + 4 + slot * 8, 4, head);
+            put(expected_used + 8 + slot * 8, 4, 0);
             int interrupt = wrap;
             assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
                    SKR_VIRTIO_SPLIT_OK);
             assert(interrupt == !wrap);
+            assert(!memcmp(expected_used, fixture.used, sizeof expected_used));
+            assert(!memcmp(available_before, fixture.available, sizeof available_before));
+            assert(!memcmp(descriptors_before, fixture.descriptors, sizeof descriptors_before));
             if (calls == UINT32_C(65536)) {
                 assert(fixture.queue.completed == 0 && get(fixture.used + 2, 2) == 0);
             } else if (calls == UINT32_C(65537)) {
