@@ -414,6 +414,21 @@ static void check_malformed_chain_and_reset(int config_first) {
     reg_write(&fixture, 0x070, 15);
     reg_write(&fixture, 0x050, 0);
     assert(ram_read(&fixture, USED + 2, 2) == 0 && !skr_virtio_mmio_irq_pending(&fixture.device));
+    /* A fresh request must complete after either fault acknowledgement order. */
+    request(&fixture, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&fixture, AVAILABLE + 4, 2, 3);
+    ram_write(&fixture, AVAILABLE + 2, 2, 1);
+    reg_write(&fixture, 0x050, 0);
+    assert(fixture.device.queue.completed == 1 && ram_read(&fixture, USED + 2, 2) == 1);
+    assert(ram_read(&fixture, USED + 4, 4) == 3 && ram_read(&fixture, USED + 8, 4) == 513);
+    assert(fixture.ram[SECOND_STATUS] == 0 && !memcmp(fixture.ram + SECOND_DATA, fixture.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(reg_read(&fixture, 0x070) == 15 && reg_read(&fixture, 0x060) == 1);
+    assert(!memcmp(fault_disk, fixture.disk, sizeof fault_disk));
+    reg_write(&fixture, 0x064, 1);
+    memcpy(fault_ram, fixture.ram, sizeof fault_ram);
+    reg_write(&fixture, 0x050, 0);
+    assert(!memcmp(fault_ram, fixture.ram, sizeof fault_ram) && fixture.device.queue.completed == 1);
+    assert(!skr_virtio_mmio_irq_pending(&fixture.device));
 }
 
 /* Suppressing used-ring interrupts must not suppress configuration faults. */
