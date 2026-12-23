@@ -239,6 +239,10 @@ UsirStatus usir_emit_effect(UsirProgram *program,
                             uint64_t immediate,
                             uint32_t auxiliary);
 
+/* Drops, in place and without allocating, flag writes overwritten before anything
+ * observes them and the values nothing then uses. Every flag stays observable at
+ * the end and at any operation that could leave the program. */
+void usir_program_prune(UsirProgram *program);
 UsirStatus usir_validate(const UsirProgram *program,
                          char *error,
                          size_t error_capacity);

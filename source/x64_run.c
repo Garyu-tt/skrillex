@@ -4878,6 +4878,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     emission = (SkrAarch64EmitResult){.code_size = disk_size};
                 } else {
 #endif
+                usir_program_prune(&program);
                 FIXED_DIAG_INC(emit_attempts);
 #if defined(SKR_X64_FIXED_CACHE_PACKED)
                 FIXED_DIAG_INC(emitter_calls);
@@ -5011,6 +5012,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
                 {
                     result->ir_status = skr_usir_fold_constants(&program, NULL);
+                    if (result->ir_status == USIR_STATUS_OK) usir_program_prune(&program);
                     if (result->ir_status == USIR_STATUS_OK)
                         result->ir_status = skr_usir_eliminate_dead_values(&program, NULL);
                     SkrAarch64EmitResult emission;

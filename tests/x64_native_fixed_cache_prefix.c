@@ -269,6 +269,32 @@ static void verify_indirect_transfers(void)
     assert(skr_x64_fixed_session_end(&pair.session));
 }
 
+/* Overwritten flag writes may go, but never one that a fault, a side exit, a
+ * carry user or the end of the block can see. */
+static void verify_flag_visibility(void)
+{
+    const uint8_t code[] = {0x48, 0x01, 0xc8,       /* 0: add rax,rcx */
+                            0x48, 0x89, 0x03,       /* mov [rbx],rax */
+                            0x48, 0x29, 0xc8,       /* sub rax,rcx */
+                            0x48, 0x11, 0xc8,       /* adc rax,rcx */
+                            0x48, 0x31, 0xd2,       /* xor rdx,rdx */
+                            0xff, 0xc2,             /* inc edx: keeps CF */
+                            0xeb, 0xed};            /* jmp 0 */
+    Pair pair;
+    init_pair(&pair);
+    put_code(&pair, 0, 0, code, sizeof code);
+    SkrX64SystemState initial = initial_state(CODE_VA);
+    initial.registers[0] = UINT64_MAX - 3;
+    for (int pass = 0; pass < 2; ++pass)
+        for (size_t budget = 1; budget < 16; ++budget)
+            assert(run_pair(&pair, initial, budget, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    /* The store faults: the flags of the ADD before it must be published. */
+    initial.registers[3] = DATA_VA + 8 * PAGE;
+    for (int pass = 0; pass < 2; ++pass)
+        assert(run_pair(&pair, initial, 8, 2 * PAGE) != SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(skr_x64_fixed_session_end(&pair.session));
+}
+
 static int device_read(void *context, uint64_t offset, uint8_t *bytes, size_t size)
 {
     (void)context;
@@ -566,6 +592,7 @@ int main(int argc, char **argv)
     verify_stack_openers();
     verify_memory_openers();
     verify_indirect_transfers();
+    verify_flag_visibility();
     verify_short_memory_prefix();
     verify_warm_executable_leaf_alias();
     verify_prefix_page_edges();

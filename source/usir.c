@@ -1090,3 +1090,91 @@ const char *usir_status_name(UsirStatus status) {
                ? names[status]
                : "unknown_status";
 }
+
+enum { USIR_PRUNE_VALUES = 4096, USIR_PRUNED = 0xffff };
+
+static int usir_pure_value(UsirOpcode opcode) {
+    switch (opcode) {
+    case USIR_OP_CONSTANT:
+    case USIR_OP_GET_REGISTER:
+    case USIR_OP_GET_REGISTER_SLICE:
+    case USIR_OP_IADD:
+    case USIR_OP_ISUB:
+    case USIR_OP_IMUL:
+    case USIR_OP_IAND:
+    case USIR_OP_IOR:
+    case USIR_OP_IXOR:
+    case USIR_OP_ICMP_EQ:
+    case USIR_OP_ICMP_ULT:
+    case USIR_OP_ICMP_SLT:
+    case USIR_OP_SELECT:
+    case USIR_OP_ZERO_EXTEND:
+    case USIR_OP_SIGN_EXTEND:
+    case USIR_OP_CARRY_ADD:
+    case USIR_OP_OVERFLOW_ADD:
+    case USIR_OP_OVERFLOW_SUB:
+    case USIR_OP_AUX_CARRY:
+    case USIR_OP_PARITY8:
+    case USIR_OP_EXTRACT_BIT:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+void usir_program_prune(UsirProgram *program) {
+    if (!program || program->value_count >= USIR_PRUNE_VALUES) return;
+    uint16_t map[USIR_PRUNE_VALUES];
+    unsigned char live[USIR_FLAG_COUNT];
+    for (size_t i = 0; i <= program->value_count; ++i) map[i] = 0;
+    for (size_t i = 0; i < USIR_FLAG_COUNT; ++i) live[i] = 1;
+
+    for (size_t i = program->instruction_count; i; --i) {
+        UsirInstruction *insn = &program->instructions[i - 1];
+        int keep = 1;
+        switch ((UsirOpcode)insn->opcode) {
+        case USIR_OP_SET_FLAG:
+        case USIR_OP_UNDEFINE_FLAG:
+            keep = live[insn->auxiliary];
+            live[insn->auxiliary] = 0;
+            break;
+        case USIR_OP_SET_FLAG_IF:
+        case USIR_OP_UNDEFINE_FLAG_IF:
+            /* May keep the previous value, so liveness does not change. */
+            keep = live[insn->auxiliary];
+            break;
+        case USIR_OP_GET_FLAG:
+            live[insn->auxiliary] = 1;
+            break;
+        case USIR_OP_SET_REGISTER:
+        case USIR_OP_SET_REGISTER_SLICE:
+            break;
+        default:
+            if (insn->result && usir_pure_value((UsirOpcode)insn->opcode)) {
+                keep = map[insn->result] != 0;
+            } else {
+                for (size_t flag = 0; flag < USIR_FLAG_COUNT; ++flag) live[flag] = 1;
+            }
+        }
+        if (!keep) {
+            insn->opcode = USIR_PRUNED;
+            continue;
+        }
+        for (unsigned j = 0; j < insn->input_count; ++j) map[insn->inputs[j]] = 1;
+    }
+
+    size_t kept = 0, values = 0;
+    for (size_t i = 0; i < program->instruction_count; ++i) {
+        UsirInstruction insn = program->instructions[i];
+        if (insn.opcode == USIR_PRUNED) continue;
+        if (insn.result) {
+            program->value_types[values] = program->value_types[insn.result - 1];
+            map[insn.result] = (uint16_t)++values;
+            insn.result = (UsirValue)values;
+        }
+        for (unsigned j = 0; j < insn.input_count; ++j) insn.inputs[j] = map[insn.inputs[j]];
+        program->instructions[kept++] = insn;
+    }
+    program->instruction_count = kept;
+    program->value_count = values;
+}

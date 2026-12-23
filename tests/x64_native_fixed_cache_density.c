@@ -139,11 +139,12 @@ static void all_slots_guest(void)
 
 static void overflow_guest(void)
 {
-    enum { ADDS = 12, ITERATIONS = 8 };
+    /* ADC reads the carry, so every link of the chain keeps a flag write. */
+    enum { ADDS = 24, ITERATIONS = 8 };
     Fixture reference, native; init_fixture(&reference); init_fixture(&native);
     uint8_t *code = reference.code[0];
     for (unsigned i = 0; i < ADDS; ++i)
-        memcpy(code + 4 * i, (uint8_t[]){0x48,0x83,0xc0,1}, 4);
+        memcpy(code + 4 * i, (uint8_t[]){0x48,0x83,0xd0,1}, 4);
     size_t offset = 4 * ADDS;
     memcpy(code + offset, (uint8_t[]){0x48,0x83,0xe9,1,0x0f,0x85}, 6);
     put32(code + offset + 6, (uint32_t)(0u - (uint32_t)(offset + 10)));
