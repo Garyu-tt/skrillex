@@ -678,6 +678,30 @@ static void check_index_rollover(void) {
             const int wrap = calls == UINT16_MAX;
             put(fixture.available, 2, (unsigned)wrap);
             if (calls == UINT32_C(65536)) {
+                /* The driver's wrapped index must still obey the queue bound.
+                 * Repair only the offered index; the pending batch must survive. */
+                uint8_t wrapped_avail[sizeof fixture.available];
+                uint8_t wrapped_used[sizeof fixture.used];
+                uint8_t wrapped_desc[sizeof fixture.descriptors];
+                memcpy(wrapped_avail, fixture.available, sizeof wrapped_avail);
+                memcpy(wrapped_used, fixture.used, sizeof wrapped_used);
+                memcpy(wrapped_desc, fixture.descriptors, sizeof wrapped_desc);
+                const uint32_t offered = get(fixture.available + 2, 2);
+                assert(offered == SIZE);
+                put(fixture.available + 2, 2, SIZE + 1);
+                uint8_t malformed_avail[sizeof fixture.available];
+                memcpy(malformed_avail, fixture.available, sizeof malformed_avail);
+                for (unsigned retry = 0; retry < 2; ++retry) {
+                    int overrun_irq = 1;
+                    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &overrun_irq) ==
+                           SKR_VIRTIO_SPLIT_MALFORMED);
+                    assert(!overrun_irq && calls == UINT32_C(65536) && fixture.queue.completed == 0);
+                    assert(!memcmp(wrapped_used, fixture.used, sizeof wrapped_used));
+                    assert(!memcmp(malformed_avail, fixture.available, sizeof malformed_avail));
+                    assert(!memcmp(wrapped_desc, fixture.descriptors, sizeof wrapped_desc));
+                }
+                put(fixture.available + 2, 2, offered);
+                assert(!memcmp(wrapped_avail, fixture.available, sizeof wrapped_avail));
                 uint8_t used_before[sizeof fixture.used];
                 uint8_t avail_before[sizeof fixture.available];
                 uint8_t desc_before[sizeof fixture.descriptors];
