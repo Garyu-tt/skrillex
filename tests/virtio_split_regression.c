@@ -210,6 +210,13 @@ static void check_overrun_repair(void) {
         assert(!memcmp(used_before, fixture.used, sizeof used_before));
     }
     put(fixture.available + 2, 2, 2);
+    /* A repaired index is not sufficient while reserved flags remain set. */
+    put(fixture.available, 2, 2);
+    interrupt = 1;
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_MALFORMED);
+    assert(calls == 1 && !interrupt && fixture.queue.completed == 1);
+    assert(!memcmp(used_before, fixture.used, sizeof used_before));
     put(fixture.available, 2, 1);
     assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
            SKR_VIRTIO_SPLIT_OK);
