@@ -529,6 +529,49 @@ static void check_host_alias_retry(void) {
            SKR_VIRTIO_SPLIT_EMPTY && calls == 1 && !interrupt);
 }
 
+static void check_failed_reinit_preserves_progress(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int interrupt = 0;
+    descriptor(&fixture, 2, UINT64_MAX, 0, 0, 0);
+    descriptor(&fixture, 1, UINT64_MAX, 0, 0, 0);
+    offer(&fixture, 2);
+    offer(&fixture, 1);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 1 && interrupt && fixture.queue.completed == 1);
+    uint8_t used_before[sizeof fixture.used], avail_before[sizeof fixture.available];
+    memcpy(used_before, fixture.used, sizeof used_before);
+    memcpy(avail_before, fixture.available, sizeof avail_before);
+    const SkrVirtioSplitLayout good = fixture.queue.layout;
+    SkrVirtioSplitLayout bad = good;
+    bad.available = DEVICE_ADDRESS;
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, bad) ==
+           SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+    bad = good;
+    bad.descriptors++;
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, bad) ==
+           SKR_VIRTIO_SPLIT_INVALID_LAYOUT);
+    assert(fixture.queue.machine == &fixture.machine && fixture.queue.completed == 1);
+    assert(fixture.queue.layout.descriptors == good.descriptors &&
+           fixture.queue.layout.available == good.available &&
+           fixture.queue.layout.used == good.used && fixture.queue.layout.size == good.size);
+    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+    assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+    assert(!fixture.mmio_calls && calls == 1);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == 2 && interrupt && fixture.queue.completed == 2);
+    assert(get(fixture.used + 2, 2) == 2 &&
+           get(fixture.used + 4, 4) == 2 && get(fixture.used + 12, 4) == 1);
+    assert(!memcmp(used_before + 4, fixture.used + 4, 8));
+    assert(!memcmp(used_before + 20, fixture.used + 20, sizeof fixture.used - 20));
+    assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY && calls == 2 && !interrupt);
+}
+
 static void check_index_rollover(void) {
     Fixture fixture;
     setup(&fixture);
@@ -571,6 +614,7 @@ int main(void) {
     check_layout();
     check_malformed_chain();
     check_host_alias_retry();
+    check_failed_reinit_preserves_progress();
     check_index_rollover();
     puts("VirtIO split ring bounds, permissions, backpressure and rollover: PASS");
     return 0;
