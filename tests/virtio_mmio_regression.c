@@ -391,6 +391,29 @@ static void check_suppressed_completion_then_fault(void) {
     assert(!memcmp(before, f.ram, sizeof before) &&
            f.device.queue.completed == 1 &&
            !skr_virtio_mmio_irq_pending(&f.device));
+
+    /* A full reset must discard the fault and allow new unsuppressed I/O. */
+    reg_write(&f, 0x070, 0);
+    assert(reg_read(&f, 0x070) == 0 && reg_read(&f, 0x060) == 0);
+    assert(!f.device.queue.machine && !memcmp(before, f.ram, sizeof before));
+    negotiate(&f);
+    setup_queue(&f, USED);
+    ram_write(&f, AVAILABLE, 2, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    ram_write(&f, AVAILABLE + 4, 2, 3);
+    reg_write(&f, 0x044, 1);
+    reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(reg_read(&f, 0x060) == SKR_VIRTIO_MMIO_IRQ_USED);
+    reg_write(&f, 0x064, SKR_VIRTIO_MMIO_IRQ_CONFIG);
+    assert(reg_read(&f, 0x060) == SKR_VIRTIO_MMIO_IRQ_USED);
+    reg_write(&f, 0x064, SKR_VIRTIO_MMIO_IRQ_USED);
+    memcpy(before, f.ram, sizeof before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before) &&
+           f.device.queue.completed == 1 && !skr_virtio_mmio_irq_pending(&f.device));
 }
 
 /* QueueReady must not write through a host alias of the read-only disk. */
