@@ -262,6 +262,13 @@ UsirStatus skr_x64_lift_system_block_guest_memory(const uint8_t *code, size_t co
                                                 uint64_t guest_pc, size_t instruction_limit,
                                                 UsirProgram *program,
                                                 SkrX64LiftResult *result);
+/* As the above, and a PUSH, POP, CALL, LEAVE or RET may open the block. Its side
+ * exit reports SKR_X64_FIRST_SITE: nothing retired, interpret that instruction. */
+#define SKR_X64_FIRST_SITE 0x8000u
+UsirStatus skr_x64_lift_system_block_stack_first(const uint8_t *code, size_t code_size,
+    uint64_t guest_pc, size_t instruction_limit, UsirProgram *program, SkrX64LiftResult *result);
+/* Length of an encoding those blocks take, or zero. */
+size_t skr_x64_stack_access_length(const uint8_t *code, size_t size, uint64_t pc);
 UsirStatus skr_x64_lift_system_block(const uint8_t *code, size_t code_size,
                                     uint64_t guest_pc, size_t instruction_limit,
                                     UsirProgram *program,

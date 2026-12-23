@@ -3989,16 +3989,19 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
     while (position < code_size && result->instruction_count < instruction_limit) {
         result->stop_offset = position;
         result->stop_opcode = code[position];
+        /* guest_loads 2 also lifts a stack access that opens the block. */
         const size_t stack =
-            guest_loads && result->instruction_count
+            guest_loads && (result->instruction_count || guest_loads == 2)
                 ? stack_access_length(code + position, code_size - position,
                                       guest_pc + (uint64_t)position)
                 : 0;
         if (stack) {
             if (!lift_stack_access(program, code + position, stack,
                                    guest_pc + (uint64_t)position,
-                                   (uint32_t)result->instruction_count, (uint32_t)position,
-                                   &returned))
+                                   result->instruction_count
+                                       ? (uint32_t)result->instruction_count
+                                       : SKR_X64_FIRST_SITE,
+                                   (uint32_t)position, &returned))
                 goto emit_failed;
             const int calls = stack == 5;
             const uint64_t displacement =
@@ -4119,6 +4122,18 @@ UsirStatus skr_x64_lift_system_block_guest_memory(const uint8_t *code, size_t co
                                                 SkrX64LiftResult *result) {
     return lift_block_limit(code, code_size, guest_pc, instruction_limit, X64_SYSTEM, 1,
                             program, result);
+}
+
+UsirStatus skr_x64_lift_system_block_stack_first(const uint8_t *code, size_t code_size,
+                                               uint64_t guest_pc, size_t instruction_limit,
+                                               UsirProgram *program,
+                                               SkrX64LiftResult *result) {
+    return lift_block_limit(code, code_size, guest_pc, instruction_limit, X64_SYSTEM, 2,
+                            program, result);
+}
+
+size_t skr_x64_stack_access_length(const uint8_t *code, size_t size, uint64_t pc) {
+    return stack_access_length(code, size, pc);
 }
 
 UsirStatus skr_x64_lift_block(const uint8_t *code, size_t code_size,

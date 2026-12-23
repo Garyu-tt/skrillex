@@ -96,6 +96,10 @@ static SkrX64RunStatus run_pair(Pair *pair, SkrX64SystemState initial,
     assert(pair->result.instructions == reference.instructions);
     assert(pair->result.guest_pc == reference.guest_pc);
     assert(pair->result.mmu_status == reference.mmu_status);
+#if defined(SKR_X64_INLINE_MEMORY) && SKR_X64_INLINE_MEMORY
+    /* Translated accesses that succeed do not publish the diagnostic address. */
+    if (status != SKR_X64_RUN_BUDGET_EXHAUSTED)
+#endif
     assert(pair->result.memory_address == reference.memory_address);
     assert(pair->result.mmu.page_fault_error == reference.mmu.page_fault_error);
     assert(pair->state.rip == reference_state.rip);
@@ -155,6 +159,54 @@ static void verify_resident_prefix(void)
     assert(run_pair(&pair, initial, 100, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(pair.state.registers[2] == 20 * 21 / 2);
     assert(page[0][1] == 21 && !memcmp(page[0], page[1], 4096));
+    assert(skr_x64_fixed_session_end(&pair.session));
+}
+
+/* PUSH, POP, CALL and RET may open a translated block. Whatever such a block
+ * cannot do on the spot (a fault, a split access, a bad return address) must
+ * reach the interpreter with nothing retired. Every run is compared with the
+ * reference, cold and then from the cache. */
+static void verify_stack_openers(void)
+{
+    const uint8_t code[] = {0x50,                   /* 0: push rax */
+                            0x59,                   /* pop rcx */
+                            0xe8, 2, 0, 0, 0,       /* call 9 */
+                            0xeb, 0xf7,             /* 7: jmp 0 */
+                            0x5a,                   /* 9: pop rdx */
+                            0x52,                   /* push rdx */
+                            0xc3};                  /* 11: ret to 7 */
+    Pair pair;
+    init_pair(&pair);
+    put_code(&pair, 0, 0, code, sizeof code);
+    SkrX64SystemState initial = initial_state(CODE_VA);
+    initial.registers[4] = DATA_VA + 0x800;
+    for (int pass = 0; pass < 2; ++pass)
+        assert(run_pair(&pair, initial, 40, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.result.cache_hits);
+
+    /* A stack slot split across two pages: the block leaves, the step runs. */
+    initial.registers[4] = DATA_VA + PAGE + 4;
+    assert(run_pair(&pair, initial, 6, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+
+    /* No page under the opening PUSH: the same fault, nothing retired. */
+    initial.registers[4] = DATA_VA + 8 * PAGE;
+    for (int pass = 0; pass < 2; ++pass) {
+        assert(run_pair(&pair, initial, 6, 2 * PAGE) != SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(!pair.result.instructions && pair.state.rip == CODE_VA);
+    }
+
+    /* RET alone at the head of a block, then to a non-canonical address. */
+    initial = initial_state(CODE_VA + 11);
+    initial.registers[4] = DATA_VA + 0x400;
+    const uint64_t good = CODE_VA + 7, bad = UINT64_C(0x0000800000000000);
+    memcpy(pair.native.data[0] + 0x400, &good, 8);
+    memcpy(pair.reference.data[0] + 0x400, &good, 8);
+    for (int pass = 0; pass < 2; ++pass)
+        assert(run_pair(&pair, initial, 1, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    memcpy(pair.native.data[0] + 0x400, &bad, 8);
+    memcpy(pair.reference.data[0] + 0x400, &bad, 8);
+    assert(run_pair(&pair, initial, 1, 2 * PAGE) != SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(!pair.result.instructions && pair.state.rip == CODE_VA + 11);
     assert(skr_x64_fixed_session_end(&pair.session));
 }
 
@@ -383,6 +435,7 @@ int main(int argc, char **argv)
     }
     assert(argc == 1);
     verify_resident_prefix();
+    verify_stack_openers();
     verify_short_memory_prefix();
     verify_warm_executable_leaf_alias();
     verify_prefix_page_edges();

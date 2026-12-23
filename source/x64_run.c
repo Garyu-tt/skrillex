@@ -543,8 +543,10 @@ static uint64_t inline_tlb_miss(void *context, uint64_t linear, unsigned info) {
         if (!physical_span(space, linear, bytes, access, &physical, &fault, &updates)) return 0;
         if (space->tlb->dirty) return 0;
         if (!updates.count) break;
-        /* Set A/D as the access itself would; the second walk then fills. */
-        if (attempt) return 0;
+        /* A load can still fault after reading (RET to a non-canonical address),
+         * and that leaves A clear: the one-instruction path commits it. A store
+         * sets A/D as the access itself would; the second walk then fills. */
+        if (attempt || !writing) return 0;
         skr_x64_mmu_apply_ad(&updates);
     }
     const uint8_t *page = NULL;
@@ -4004,6 +4006,147 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     return SKR_X64_RUN_OK;
 }
 
+#if SKR_X64_INLINE_MEMORY
+/* The interpreter's ordinary stack instructions that translated code can open a
+ * block with. */
+static int opens_block(const SkrX64SystemInstruction *instruction, const uint8_t *bytes,
+                       size_t size, uint64_t pc) {
+    switch (instruction->opcode) {
+    case SKR_X64_SYSTEM_PUSH_REGISTER:
+    case SKR_X64_SYSTEM_POP_REGISTER:
+    case SKR_X64_SYSTEM_CALL_NEAR:
+    case SKR_X64_SYSTEM_RETURN_NEAR:
+    case SKR_X64_SYSTEM_LEAVE:
+        return skr_x64_stack_access_length(bytes, size, pc) == instruction->length;
+    default:
+        return 0;
+    }
+}
+#endif
+
+/* What a finished block retired: the side exit's count, if it took one. */
+static inline size_t block_retired(const UsirMachine *machine, size_t whole) {
+#if SKR_X64_INLINE_MEMORY
+    if (machine->side_exit_retired == SKR_X64_FIRST_SITE) return 0;
+    if (machine->side_exit_retired) return (size_t)machine->side_exit_retired;
+#else
+    (void)machine;
+#endif
+    return whole;
+}
+
+#if defined(SKR_X64_NATIVE_BORROWED) && defined(SKR_X64_NATIVE_FIXED_CACHE) && \
+    (defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)) && \
+    !defined(SKR_X64_REFERENCE_ONLY) && !defined(SKR_X64_PROFILE)
+#define X64_SHORT_PATH 1
+/* The common block on its own: a paged native hit whose bytes sit in a resident
+ * executable page and which stages no memory operand. It does for that block
+ * exactly what the general loop does, in a frame small enough for the compiler
+ * to keep in registers. -1 means nothing was done and the general loop must
+ * take the block; otherwise the value is the run status, OK for a retired one. */
+static __attribute__((noinline)) int run_resident_block(
+    const AddressSpace *space, SkrX64RunResult *result, SkrX64FixedCacheEntry *slots,
+    uint8_t *victim, uint8_t *scratch, uint64_t pc, size_t available, size_t limit,
+    int *stalled) {
+    const int system = space->system != NULL;
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+    skr_x64_packed_expire_set(slots, pc, *skr_x64_packed_head(scratch));
+#endif
+    const size_t first = (skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS) *
+                         SKR_X64_FIXED_CACHE_WAYS;
+    unsigned way = 0;
+    size_t size = 0;
+    for (; way < SKR_X64_FIXED_CACHE_WAYS; ++way) {
+        size = skr_x64_fixed_cache_prefix_size(slots + first + way, pc, available, limit, system);
+        if (size) break;
+    }
+    if (!size) return -1;
+    SkrX64FixedCacheEntry *be = slots + first + way;
+    if (be->lift.memory_access.width || be->lift.end == SKR_X64_LIFT_RETURN ||
+        be->lift.end == SKR_X64_LIFT_UNSUPPORTED)
+        return -1;
+    const uint8_t *guest = fetch_resident(space, pc, size);
+    if (!guest || memcmp(skr_x64_fixed_cache_bytes(be), guest, size)) return -1;
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+    const SkrX64RunMode mode = SKR_X64_RUN_NATIVE;
+    for (unsigned skipped = 0; skipped < way; ++skipped)
+        skr_x64_fixed_cache_count_prefix_skip(&result->fixed_cache, slots + first + skipped,
+                                              pc, available, limit, system);
+#endif
+    FIXED_DIAG_INC(prefix_probes);
+    FIXED_DIAG_INC(prefix_matches);
+    FIXED_DIAG_INC(lookups);
+    FIXED_DIAG_INC(hit_prefix);
+
+    UsirMachine next = result->machine;
+#if SKR_X64_INLINE_MEMORY
+    static const struct { uint64_t tag, addend; } no_load_table[SKR_X64_TLB_ENTRIES];
+    next.load_table = space->tlb ? (const void *)space->tlb->host_read[space->cpl == 3]
+                                 : (const void *)no_load_table;
+    next.store_table = space->tlb ? (const void *)space->tlb->host_write[space->cpl == 3]
+                                  : (const void *)no_load_table;
+    next.side_exit_retired = 0;
+    next.miss_context = (void *)space;
+    next.miss_handler = inline_tlb_miss;
+#endif
+    SkrNativeCodeResult execution;
+    uint8_t *slot;
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+    if (*skr_x64_packed_head(scratch) - be->code_pos >
+            SKR_X64_PACKED_RING_BYTES - SKR_X64_PACKED_RING_BYTES / 4 &&
+        be->uses >= 2) {
+        slot = skr_x64_packed_promote(scratch, be);
+        const uint64_t pe = skr_native_code_fixed_pe();
+        result->native_status = skr_native_code_execute_machine(slot, be->code_size,
+                                                                &next, &execution);
+        be->published_pe = pe;
+    } else {
+        slot = scratch + (size_t)(be->code_pos % SKR_X64_PACKED_RING_BYTES);
+        if (be->uses != UINT32_MAX) ++be->uses;
+        result->native_status = skr_native_code_execute_fixed_hit(
+            slot, be->code_size, be->published_pe, &next, &execution);
+    }
+#else
+#ifdef SKR_X64_FIXED_CACHE_DENSE
+    slot = scratch + (size_t)(be - slots) * SKR_X64_FIXED_CACHE_SLOT_BYTES;
+#else
+    slot = scratch + (size_t)(be - slots) * X64_CODE_CAPACITY;
+#endif
+    result->native_status = skr_native_code_execute_fixed_hit(
+        slot, be->code_size, be->published_pe, &next, &execution);
+#endif
+    if (result->native_status == SKR_NATIVE_CODE_OK) {
+        ++result->cache_hits;
+        if (execution.executed) skr_x64_fixed_cache_touch(slots, victim, be);
+    }
+    result->ir_status = execution.machine_status;
+    if (result->native_status == SKR_NATIVE_CODE_UNAVAILABLE)
+        return SKR_X64_RUN_NATIVE_UNAVAILABLE;
+    if (result->native_status != SKR_NATIVE_CODE_OK || result->ir_status != USIR_STATUS_OK ||
+        !next.exited || next.exception) {
+        result->stop_opcode = be->lift.stop_opcode;
+        return result->ir_status == USIR_STATUS_MEMORY_FAULT
+                   ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_EXECUTION_FAILED;
+    }
+    ++result->native_blocks;
+#if SKR_X64_INLINE_MEMORY
+    const size_t retired = block_retired(&next, be->lift.instruction_count);
+    next.load_table = NULL;
+    next.store_table = NULL;
+    next.miss_context = NULL;
+    next.miss_handler = NULL;
+    next.side_exit_retired = 0;
+#else
+    const size_t retired = block_retired(&next, be->lift.instruction_count);
+#endif
+    *stalled = !retired;
+    result->machine = next;
+    result->instructions += retired;
+    result->guest_pc = next.next_pc;
+    return SKR_X64_RUN_OK;
+}
+#endif
+
 static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                                 uint64_t code_start, uint64_t entry,
                                 size_t instruction_budget, SkrX64RunMode mode,
@@ -4205,6 +4348,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         cpu.halted = space->state->halted;
     }
     size_t pending_string_steps = 0;
+    /* A block left before its first instruction: interpret that one. */
+    uint64_t stalled_pc = 0;
+    int stalled = 0;
 #ifdef SKR_LINUX_DIRECT_PROGRESS
     size_t progress_loops = 0;
     SkrX64ProgressSchedule progress_schedule = {0};
@@ -4260,6 +4406,28 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         size_t limit = remaining < SKR_X64_MAX_BLOCK_INSTRUCTIONS
                            ? remaining : SKR_X64_MAX_BLOCK_INSTRUCTIONS;
         if (cpu.shadow) limit = 1;
+        const int interpret_here = stalled && pc == stalled_pc;
+        stalled = 0;
+        (void)interpret_here; /* Only builds with a translated-block cache read it. */
+#ifdef X64_SHORT_PATH
+        if (space->paging && mode == SKR_X64_RUN_NATIVE && !interpret_here) {
+            const int taken = run_resident_block(space, result, borrowed, borrowed_victim,
+                                                 scratch, pc, available, limit, &stalled);
+            if (taken >= 0) {
+                if (taken != SKR_X64_RUN_OK) {
+                    status = (SkrX64RunStatus)taken;
+                    goto finish;
+                }
+                if (stalled) {
+                    stalled_pc = pc;
+                } else {
+                    cpu.shadow = 0;
+                    cpu.resume_flag = 0;
+                }
+                continue;
+            }
+        }
+#endif
         uint8_t fetched[X64_DECODE_WINDOW];
         AccessFault fetch_fault = {0};
         int fetch_short = 0;
@@ -4273,7 +4441,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         if (mode == SKR_X64_RUN_NATIVE)
             skr_x64_packed_expire_set(borrowed, pc, *skr_x64_packed_head(scratch));
 #endif
-        if (space->paging && mode == SKR_X64_RUN_NATIVE) {
+        if (space->paging && mode == SKR_X64_RUN_NATIVE && !interpret_here) {
             size_t first = skr_x64_fixed_cache_index(pc);
 #if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)
             const unsigned ways = SKR_X64_FIXED_CACHE_WAYS;
@@ -4340,7 +4508,12 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 if (space->system) {
                     probe = skr_x64_decode_system(fetched, copied, pc);
                     probed = !probe.incomplete;
-                    if (probed && probe.opcode != SKR_X64_SYSTEM_NONE)
+                    if (probed && probe.opcode != SKR_X64_SYSTEM_NONE
+#if SKR_X64_INLINE_MEMORY
+                        && !(mode == SKR_X64_RUN_NATIVE && !interpret_here &&
+                             opens_block(&probe, fetched, copied, pc))
+#endif
+                        )
                         available = first;
                     else if (copied == first && first < available)
                         copied += fetch_paged(space, pc + first, available - first,
@@ -4374,6 +4547,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
             ? (probed ? probe : skr_x64_decode_system(guest_bytes, available, pc))
             : (SkrX64SystemInstruction){0};
+#if SKR_X64_INLINE_MEMORY
+        if (mode == SKR_X64_RUN_NATIVE && space->paging && !interpret_here &&
+            opens_block(&system_instruction, guest_bytes, available, pc))
+            system_instruction = (SkrX64SystemInstruction){0};
+#endif
         if (fetch_short && system_instruction.incomplete) {
             result->stop_opcode = guest_bytes[0];
             status = report_access_fault(result, &fetch_fault, 1, SKR_X64_RUN_INVALID_PC);
@@ -4454,8 +4632,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             SKR_PROF_START(prof_lift);
             result->ir_status = space->system
 #if SKR_X64_INLINE_MEMORY
-                ? skr_x64_lift_system_block_guest_memory(key.source, key.source_size, pc, limit,
-                                                        &program, &lift)
+                ? (mode == SKR_X64_RUN_NATIVE && space->paging && !interpret_here
+                       ? skr_x64_lift_system_block_stack_first
+                       : skr_x64_lift_system_block_guest_memory)(
+                      key.source, key.source_size, pc, limit, &program, &lift)
 #else
                 ? skr_x64_lift_system_block(key.source, key.source_size, pc, limit, &program, &lift)
 #endif
@@ -4916,8 +5096,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         next.memory_base = 0;
         next.memory_size = 0;
 #if SKR_X64_INLINE_MEMORY
-        const size_t retired = next.side_exit_retired ? (size_t)next.side_exit_retired
-                                                      : lift.instruction_count;
+        const size_t retired = block_retired(&next, lift.instruction_count);
         next.load_table = NULL;
         next.store_table = NULL;
         next.miss_context = NULL;
@@ -4929,6 +5108,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         result->machine = next;
         result->instructions += retired;
         result->guest_pc = next.next_pc;
+        if (!retired) {
+            stalled = 1;
+            stalled_pc = pc;
+            continue;
+        }
         cpu.shadow = 0;
         cpu.resume_flag = 0;
         if (lift.end == SKR_X64_LIFT_RETURN) goto finish;
