@@ -746,6 +746,33 @@ static void check_index_rollover(void) {
                     assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
                 }
             }
+            if (calls == UINT32_C(65537)) {
+                /* Failed reconfiguration after the first post-wrap completion
+                 * must preserve the remaining pending entries and the cursor. */
+                const SkrVirtioSplitLayout good = fixture.queue.layout;
+                uint8_t avail_before[sizeof fixture.available];
+                uint8_t used_before[sizeof fixture.used];
+                uint8_t desc_before[sizeof fixture.descriptors];
+                memcpy(avail_before, fixture.available, sizeof avail_before);
+                memcpy(used_before, fixture.used, sizeof used_before);
+                memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+                SkrVirtioSplitLayout bad = good;
+                bad.available = DEVICE_ADDRESS;
+                assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, bad) ==
+                       SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+                bad = good;
+                bad.descriptors++;
+                assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, bad) ==
+                       SKR_VIRTIO_SPLIT_INVALID_LAYOUT);
+                assert(fixture.queue.machine == &fixture.machine && fixture.queue.completed == 1);
+                assert(fixture.queue.layout.descriptors == good.descriptors &&
+                       fixture.queue.layout.available == good.available &&
+                       fixture.queue.layout.used == good.used && fixture.queue.layout.size == good.size);
+                assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+                assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+                assert(!fixture.mmio_calls && calls == UINT32_C(65537));
+            }
             int interrupt = wrap;
             assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
                    SKR_VIRTIO_SPLIT_OK);
