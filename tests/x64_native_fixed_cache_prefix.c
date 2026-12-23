@@ -22,7 +22,9 @@ SkrMachineStatus __real_skr_machine_ram_span(const SkrMachine *machine,
 SkrMachineStatus __wrap_skr_machine_ram_span(const SkrMachine *machine,
     uint64_t address, size_t size, unsigned permissions, const uint8_t **bytes)
 {
-    if (permissions & SKR_MACHINE_EXECUTE) {
+    /* A whole-page request maps the TLB's view of an executable page and reads
+     * no bytes; only the requests for instruction bytes are counted. */
+    if ((permissions & SKR_MACHINE_EXECUTE) && size != 4096) {
         executable_bytes += size;
         ++executable_spans;
     }
@@ -111,6 +113,51 @@ static SkrX64RunStatus run_pair(Pair *pair, SkrX64SystemState initial,
 }
 
 #ifndef SKR_X64_PREFIX_FIXTURE_ONLY
+/* Hits served from the resident executable page read the live bytes: a loop
+ * that stays unchanged copies nothing through the span interface, and a loop
+ * that rewrites its own immediate is seen on every iteration. */
+static void verify_resident_prefix(void)
+{
+    const uint8_t still[] = {0x01, 0xc2,             /* add edx,eax */
+                             0xff, 0xce,             /* dec esi */
+                             0x75, 0xfa};            /* jnz start */
+    const uint8_t patched[] = {0xb8, 1, 0, 0, 0,     /* mov eax,1 */
+                               0x01, 0xc2,           /* add edx,eax */
+                               0xfe, 0x05, 0xf4, 0xff, 0xff, 0xff, /* inc imm */
+                               0xff, 0xce,           /* dec esi */
+                               0x75, 0xef};          /* jnz start */
+    Pair pair;
+    init_pair(&pair);
+    put_leaf(&pair, CODE_VA, CODE_PA0 | PTE_PRESENT | PTE_WRITE | PTE_USER);
+    put_code(&pair, 0, 0, still, sizeof still);
+    SkrX64SystemState initial = initial_state(CODE_VA);
+    initial.registers[2] = 0;
+    initial.registers[6] = 200;
+    assert(run_pair(&pair, initial, 600, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.state.registers[2] == 200 * 17);
+    /* A few cold 960-byte windows only: copying six bytes per hit would pass
+     * four windows' worth after two hundred hits. */
+    assert(pair.result.cache_hits > 150 && pair.fetched < 4 * 960);
+
+    /* The fixture's code RAM is read-only to the guest: run the self-patching
+     * loop from a writable and executable page of its own. */
+    static _Alignas(4096) uint8_t page[2][4096];
+    const uint64_t page_pa = UINT64_C(0x900000);
+    assert(skr_machine_map_ram(&pair.native.machine, page_pa, page[0], 4096,
+        SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&pair.reference.machine, page_pa, page[1], 4096,
+        SKR_MACHINE_READ | SKR_MACHINE_WRITE | SKR_MACHINE_EXECUTE) == SKR_MACHINE_OK);
+    memcpy(page[0], patched, sizeof patched);
+    memcpy(page[1], patched, sizeof patched);
+    put_leaf(&pair, CODE_VA, page_pa | PTE_PRESENT | PTE_WRITE | PTE_USER);
+    initial.registers[2] = 0;
+    initial.registers[6] = 20;
+    assert(run_pair(&pair, initial, 100, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.state.registers[2] == 20 * 21 / 2);
+    assert(page[0][1] == 21 && !memcmp(page[0], page[1], 4096));
+    assert(skr_x64_fixed_session_end(&pair.session));
+}
+
 static void verify_short_memory_prefix(void)
 {
     Pair pair;
@@ -335,6 +382,7 @@ int main(int argc, char **argv)
         return 0;
     }
     assert(argc == 1);
+    verify_resident_prefix();
     verify_short_memory_prefix();
     verify_warm_executable_leaf_alias();
     verify_prefix_page_edges();

@@ -247,6 +247,9 @@ typedef struct SkrX64Tlb {
     struct { uint64_t tag, addend; } host_write[2][SKR_X64_TLB_ENTRIES];
 #endif
     struct { uint64_t tag, physical; } entry[3][SKR_X64_TLB_ENTRIES];
+    /* Host address of the page behind entry[SKR_X64_MMU_EXECUTE][slot], or
+     * NULL when it is not plain executable RAM. Valid only under that tag. */
+    const uint8_t *exec_page[SKR_X64_TLB_ENTRIES];
     uint64_t tables[SKR_X64_TLB_TABLE_WORDS];
     unsigned dirty;
 } SkrX64Tlb;
@@ -268,6 +271,14 @@ static void tlb_flush(SkrX64Tlb *tlb) {
 #if SKR_X64_INLINE_MEMORY && defined(SKR_X64_INLINE_MEMORY_CHECK)
 static int tlb_is_table(const SkrX64Tlb *tlb, uint64_t page);
 static void tlb_check_host(const SkrX64Tlb *tlb, const SkrMachine *machine) {
+    for (size_t slot = 0; tlb && !tlb->dirty && slot < SKR_X64_TLB_ENTRIES; ++slot) {
+        const uint8_t *page = NULL;
+        if (!tlb->entry[SKR_X64_MMU_EXECUTE][slot].tag || !tlb->exec_page[slot]) continue;
+        if (skr_machine_ram_span(machine, tlb->entry[SKR_X64_MMU_EXECUTE][slot].physical, 4096,
+                                 SKR_MACHINE_EXECUTE, &page) != SKR_MACHINE_OK ||
+            page != tlb->exec_page[slot])
+            __builtin_trap();
+    }
     for (size_t index = 0; tlb && index < 4 * SKR_X64_TLB_ENTRIES; ++index) {
         const unsigned user = (index / SKR_X64_TLB_ENTRIES) & 1u;
         const int writing = index >= 2 * SKR_X64_TLB_ENTRIES;
@@ -318,6 +329,12 @@ static void tlb_fill(SkrX64Tlb *tlb, const SkrMachine *machine, const SkrX64MmuR
     if (access == SKR_X64_MMU_WRITE && tlb_is_table(tlb, walk->physical_address >> 12)) return;
     tlb->entry[access][slot].physical = walk->physical_address & ~UINT64_C(0xfff);
     tlb->entry[access][slot].tag = tag;
+    if (access == SKR_X64_MMU_EXECUTE) {
+        const uint8_t *host = NULL;
+        tlb->exec_page[slot] =
+            skr_machine_ram_span(machine, walk->physical_address & ~UINT64_C(0xfff), 4096,
+                                 SKR_MACHINE_EXECUTE, &host) == SKR_MACHINE_OK ? host : NULL;
+    }
 #if SKR_X64_INLINE_MEMORY
     if (access == SKR_X64_MMU_READ || access == SKR_X64_MMU_WRITE) {
         const int writing = access == SKR_X64_MMU_WRITE;
@@ -339,8 +356,6 @@ static void tlb_fill(SkrX64Tlb *tlb, const SkrMachine *machine, const SkrX64MmuR
             tlb->host_read[user][slot].tag = host_tag;
         }
     }
-#else
-    (void)machine;
 #endif
 }
 /* One static instance: the borrowed (production) build has no allocator, and
@@ -538,6 +553,30 @@ static uint64_t inline_tlb_miss(void *context, uint64_t linear, unsigned info) {
                              &page) != SKR_MACHINE_OK)
         return 0;
     return (uint64_t)(uintptr_t)page + (linear & 0xfff);
+}
+#endif
+
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+/* Executable bytes of a page the TLB already holds, without a walk or a region
+ * search. NULL sends the caller to fetch_paged(), which reports faults. A hit
+ * needs no accessed bit: an entry is only filled when none was outstanding. */
+static const uint8_t *fetch_resident(const AddressSpace *space, uint64_t linear, size_t size) {
+#if SKR_X64_TLB_ENTRIES
+    const SkrX64Tlb *tlb = space->tlb;
+    const size_t at = (size_t)(linear & 0xfff);
+    if (!tlb || tlb->dirty || size > 4096 - at) return NULL;
+    const uint64_t tag = (linear & ~UINT64_C(0xfff)) | (space->cpl == 3 ? 2u : 0u) | 1u;
+    const size_t slot = (size_t)(linear >> 12) & (SKR_X64_TLB_ENTRIES - 1u);
+    if (tlb->entry[SKR_X64_MMU_EXECUTE][slot].tag != tag || !tlb->exec_page[slot])
+        return NULL;
+    SKR_PROF(++skr_prof.tlb_hit);
+    return tlb->exec_page[slot] + at;
+#else
+    (void)space;
+    (void)linear;
+    (void)size;
+    return NULL;
+#endif
 }
 #endif
 
@@ -4225,6 +4264,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         AccessFault fetch_fault = {0};
         int fetch_short = 0;
         const uint8_t *guest_bytes;
+        /* The bytes came from a resident executable page: no A bit is due. */
+        int resident = 0;
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
         SkrX64FixedCacheEntry *prefix_entry = NULL;
 #ifdef SKR_X64_FIXED_CACHE_PACKED
@@ -4255,18 +4296,27 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                  * Failed or changed prefixes fall back to the original fetch
                  * so partial-instruction and page-fault reporting stay intact. */
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+                const uint8_t *direct = fetch_resident(space, pc, prefix_size);
                 FIXED_DIAG_INC(prefix_probes);
-                const size_t prefix_copied = fetch_paged(space, pc, prefix_size, fetched, &fetch_fault);
+                const size_t prefix_copied = direct ? prefix_size
+                    : fetch_paged(space, pc, prefix_size, fetched, &fetch_fault);
                 const int prefix_equal = prefix_copied == prefix_size &&
-                    !memcmp(skr_x64_fixed_cache_bytes(candidate), fetched, prefix_size);
+                    !memcmp(skr_x64_fixed_cache_bytes(candidate),
+                            direct ? direct : fetched, prefix_size);
                 if (prefix_copied != prefix_size) FIXED_DIAG_INC(prefix_short);
                 else if (!prefix_equal) FIXED_DIAG_INC(prefix_changed);
                 else FIXED_DIAG_INC(prefix_matches);
                 if (prefix_equal) {
 #else
-                if (fetch_paged(space, pc, prefix_size, fetched, &fetch_fault) == prefix_size &&
-                    !memcmp(skr_x64_fixed_cache_bytes(candidate), fetched, prefix_size)) {
+                const uint8_t *direct = fetch_resident(space, pc, prefix_size);
+                if ((direct || fetch_paged(space, pc, prefix_size, fetched, &fetch_fault) == prefix_size) &&
+                    !memcmp(skr_x64_fixed_cache_bytes(candidate),
+                            direct ? direct : fetched, prefix_size)) {
 #endif
+                    if (direct) {
+                        memcpy(fetched, direct, prefix_size);
+                        resident = 1;
+                    }
                     prefix_entry = candidate;
                     available = prefix_size;
                     break;
@@ -4439,7 +4489,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             status = SKR_X64_RUN_TRANSLATION_FAILED;
             goto finish;
         }
-        if (space->paging) {
+        if (space->paging && !resident) {
             AccessFault update_fault = {0};
             SkrX64MmuAdUpdates updates = {0};
             if (!stage_fetch_ad(space, pc, lift.bytes_consumed, &update_fault, &updates)) {
