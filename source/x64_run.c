@@ -4224,14 +4224,14 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 FIXED_DIAG_INC(prefix_probes);
                 const size_t prefix_copied = fetch_paged(space, pc, prefix_size, fetched, &fetch_fault);
                 const int prefix_equal = prefix_copied == prefix_size &&
-                    !memcmp(candidate->bytes, fetched, prefix_size);
+                    !memcmp(skr_x64_fixed_cache_bytes(candidate), fetched, prefix_size);
                 if (prefix_copied != prefix_size) FIXED_DIAG_INC(prefix_short);
                 else if (!prefix_equal) FIXED_DIAG_INC(prefix_changed);
                 else FIXED_DIAG_INC(prefix_matches);
                 if (prefix_equal) {
 #else
                 if (fetch_paged(space, pc, prefix_size, fetched, &fetch_fault) == prefix_size &&
-                    !memcmp(candidate->bytes, fetched, prefix_size)) {
+                    !memcmp(skr_x64_fixed_cache_bytes(candidate), fetched, prefix_size)) {
 #endif
                     prefix_entry = candidate;
                     available = prefix_size;
@@ -4422,7 +4422,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     if (span > X64_DECODE_WINDOW) span = X64_DECODE_WINDOW;
                     if (span > available) {
                         size_t full = fetch_paged(space, pc, span, fetched, &update_fault);
-                        if (full < available || memcmp(prefix_entry->bytes, fetched, available))
+                        if (full < available || memcmp(skr_x64_fixed_cache_bytes(prefix_entry), fetched, available))
                             continue;
                         available = full;
                     }
@@ -4583,10 +4583,14 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             if (!borrowed_hit) {
                 be->code_size = 0;
                 SKR_PROF_START(prof_emit);
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+                const size_t kept = skr_x64_fixed_cache_kept(&lift, available, limit);
+#endif
 #ifdef SKR_X64_DISK_CACHE
                 if (disk_hit) {
 #if defined(SKR_X64_FIXED_CACHE_PACKED)
-                    if (!skr_x64_packed_place(scratch, disk_code, disk_size, &slot, &position)) {
+                    if (!skr_x64_packed_place(scratch, disk_code, disk_size, guest_bytes, kept,
+                                              &slot, &position)) {
 #elif defined(SKR_X64_FIXED_CACHE_DENSE)
                     if (!skr_x64_dense_place(scratch, (size_t)(be - borrowed), disk_code,
                                              disk_size, &slot)) {
@@ -4605,7 +4609,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 FIXED_DIAG_INC(emit_attempts);
 #if defined(SKR_X64_FIXED_CACHE_PACKED)
                 FIXED_DIAG_INC(emitter_calls);
-                if (skr_x64_packed_emit(&program, scratch, &slot, &position, &emission) !=
+                if (skr_x64_packed_emit(&program, scratch, guest_bytes, kept, &slot, &position,
+                                        &emission) !=
                         SKR_AARCH64_EMIT_OK) {
 #elif defined(SKR_X64_FIXED_CACHE_DENSE)
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
@@ -4653,6 +4658,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     be->published_pe = pe;
 #ifdef SKR_X64_FIXED_CACHE_PACKED
                     be->code_pos = position;
+                    be->guest = slot + emission.code_size;
                     be->uses = 0;
 #endif
 #if defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)

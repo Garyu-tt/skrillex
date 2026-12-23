@@ -121,7 +121,7 @@ AARCH64_TESTS += x64-guest-memory
 X64_DISK_CACHE = source/x64_disk_cache.c source/x64_disk_cache_internal.h include/skrillex/x64_disk_cache.h
 X64_DISK_CACHE_FLAGS = -D_GNU_SOURCE -DSKR_X64_DISK_CACHE=1
 HOST_TESTS += x64-disk-cache
-AARCH64_TESTS += x64-disk-cache x64-disk-cache-fixed
+AARCH64_TESTS += x64-disk-cache x64-disk-cache-fixed x64-packed-cache x64-packed-cache-slots x64-packed-cache-ring
 HOST_TESTS += virtio-mmio-endpoint virtio-net replay-service replay-host-clock replay-stats virtio-gpu
 AARCH64_TESTS += virtio-mmio-endpoint virtio-net replay-stats virtio-gpu
 HOST_TESTS += linux-kernel-elf
@@ -353,6 +353,17 @@ $(BUILD_DIR)/aarch64/x64-disk-cache-fixed: tests/x64_disk_cache_regression.c $(X
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) $(X64_DISK_CACHE_FLAGS) \
 		-DSKR_X64_FIXED_CACHE_DENSE=1 -DSKR_X64_FIXED_CACHE_2WAY=1 -DSKR_X64_FIXED_CACHE_PACKED=1 \
 		-static -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
+
+# Packed fixed cache: the console geometry, then two that keep it evicting
+# (few slots; a ring barely larger than one block).
+X64_PACKED_TEST_FLAGS = -DSKR_X64_FIXED_CACHE_DENSE=1 -DSKR_X64_FIXED_CACHE_2WAY=1 \
+	-DSKR_X64_FIXED_CACHE_PACKED=1 -DSKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD=1 \
+	-DSKR_DIAGNOSTIC_FIXED_CACHE=1
+$(BUILD_DIR)/aarch64/x64-packed-cache-slots: X64_PACKED_VARIANT = -DSKR_X64_PACKED_SLOTS=64 -DSKR_X64_PACKED_RING_TEST_BYTES=131072
+$(BUILD_DIR)/aarch64/x64-packed-cache-ring: X64_PACKED_VARIANT = -DSKR_X64_PACKED_RING_TEST_BYTES=66560
+$(BUILD_DIR)/aarch64/x64-packed-cache $(BUILD_DIR)/aarch64/x64-packed-cache-slots $(BUILD_DIR)/aarch64/x64-packed-cache-ring: tests/x64_packed_cache_regression.c tests/x64_paged_regression.c $(X64_TEST) $(LD16_FIXED) source/x64_native_fixed_cache_dense.h $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) $(X64_PACKED_TEST_FLAGS) $(X64_PACKED_VARIANT) \
+		-static -UNDEBUG $(filter-out tests/x64_paged_regression.c,$(filter %.c,$^)) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
 
 $(BUILD_DIR)/aarch64/replay-stats: tests/replay_stats.c $(REPLAY_PLATFORM) $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -static -UNDEBUG \

@@ -15,12 +15,12 @@
 #error packed code requires the dense two-way profile
 #endif
 #ifndef SKR_X64_PACKED_SLOTS
-#define SKR_X64_PACKED_SLOTS 5120 /* smaller values are for collision tests */
+#define SKR_X64_PACKED_SLOTS 16384 /* smaller values are for collision tests */
 #endif
 enum {
 #ifdef SKR_X64_FIXED_CACHE_PACKED
-    /* Entries are bounded by their guest-byte copy; code is packed into a ring
-     * in what remains of the arena. SLOT_BYTES no longer bounds a block. */
+    /* Code and the guest bytes that identify it are packed into a ring in
+     * what the entries leave of the arena. SLOT_BYTES no longer bounds a block. */
     SKR_X64_FIXED_CACHE_SLOTS = SKR_X64_PACKED_SLOTS,
     SKR_X64_FIXED_CACHE_SLOT_BYTES = 4096,
 #elif defined(SKR_X64_FIXED_CACHE_DENSE)
@@ -51,10 +51,22 @@ typedef struct SkrX64FixedCacheEntry {
 #ifdef SKR_X64_FIXED_CACHE_PACKED
     uint32_t uses;      /* hits since the code was last written */
     uint64_t code_pos;  /* monotonic ring position of the code */
+    uint8_t *guest;     /* in the ring, right after the code */
+    size_t kept;        /* guest bytes that identify the block */
 #endif
     SkrX64LiftResult lift;
+#ifndef SKR_X64_FIXED_CACHE_PACKED
     uint8_t bytes[SKR_X64_FIXED_CACHE_WINDOW];
+#endif
 } SkrX64FixedCacheEntry;
+static inline const uint8_t *skr_x64_fixed_cache_bytes(const SkrX64FixedCacheEntry *entry)
+{
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+    return entry->guest;
+#else
+    return entry->bytes;
+#endif
+}
 
 static inline int skr_x64_fixed_cache_acquire(SkrX64FixedCacheLease *lease)
 {
@@ -72,6 +84,35 @@ static inline size_t skr_x64_fixed_cache_index(uint64_t pc)
     (SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD != 1 || !defined(SKR_X64_FIXED_CACHE_DENSE))
 #error memory lookahead requires the opt-in dense fixed cache
 #endif
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+/* How many of the fetched bytes a new entry has to keep: never fewer than
+ * prefix_size or match can ask for. Endings that do not identify themselves
+ * keep, and compare, the whole window they were translated from. */
+static inline size_t skr_x64_fixed_cache_kept(const SkrX64LiftResult *lift,
+                                              size_t available, size_t limit)
+{
+    const size_t n = lift->bytes_consumed;
+    if (!n || n > available) return available;
+    switch (lift->end) {
+    case SKR_X64_LIFT_DIRECT_BRANCH:
+    case SKR_X64_LIFT_CONDITIONAL_BRANCH:
+    case SKR_X64_LIFT_RETURN:
+    case SKR_X64_LIFT_MEMORY_INSTRUCTION:
+    case SKR_X64_LIFT_INSTRUCTION_LIMIT:
+        return n;
+#ifdef SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD
+    case SKR_X64_LIFT_MEMORY_BOUNDARY:
+        if (!lift->needs_more && lift->stop_offset == n &&
+            lift->instruction_count < limit && available - n >= 15)
+            return n + 15;
+        return available;
+#endif
+    default:
+        (void)limit;
+        return available;
+    }
+}
+#endif
 /* Only self-contained endings are identified by their consumed bytes.
  * The dense experiment below also verifies the instruction responsible
  * for a memory boundary. Other dependent ends still take the full path. */
@@ -82,7 +123,7 @@ static inline size_t skr_x64_fixed_cache_prefix_size(
     if (!entry->code_size || entry->pc != pc || entry->system != system ||
         !entry->lift.bytes_consumed ||
         entry->lift.bytes_consumed > entry->available ||
-        entry->available > sizeof entry->bytes ||
+        entry->available > SKR_X64_FIXED_CACHE_WINDOW ||
         entry->lift.bytes_consumed > available ||
         !entry->lift.instruction_count || entry->lift.instruction_count > limit ||
         !(entry->limit == limit ||
@@ -122,12 +163,17 @@ static inline int skr_x64_fixed_cache_match(const SkrX64FixedCacheEntry *entry,
     uint64_t pc, const uint8_t *bytes, size_t available, size_t limit, int system)
 {
     return entry->code_size && entry->pc == pc && entry->available == available &&
-        available <= sizeof entry->bytes &&
+        available <= SKR_X64_FIXED_CACHE_WINDOW &&
         (entry->limit == limit ||
          (entry->lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT &&
           entry->lift.instruction_count < limit &&
           entry->lift.instruction_count < entry->limit)) &&
-        entry->system == system && !memcmp(entry->bytes, bytes, available);
+        entry->system == system &&
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+        !memcmp(entry->guest, bytes, entry->kept);
+#else
+        !memcmp(entry->bytes, bytes, available);
+#endif
 }
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
 /* Classify only after the real lookup has failed. No extra code read, memcmp,
@@ -140,7 +186,7 @@ static inline void skr_x64_fixed_cache_count_miss(SkrX64FixedCacheStats *stats,
     uint64_t *reason;
     if (!entry->code_size) reason = &stats->miss_empty;
     else if (entry->pc != pc) reason = &stats->miss_pc;
-    else if (entry->available != available || available > sizeof entry->bytes)
+    else if (entry->available != available || available > SKR_X64_FIXED_CACHE_WINDOW)
         reason = &stats->miss_span;
     else if (!(entry->limit == limit ||
           (entry->lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT &&
@@ -160,7 +206,7 @@ static inline void skr_x64_fixed_cache_count_prefix_skip(SkrX64FixedCacheStats *
 {
     const int key_ok = entry->code_size && entry->pc == pc && entry->system == system &&
         entry->lift.bytes_consumed && entry->lift.bytes_consumed <= entry->available &&
-        entry->available <= sizeof entry->bytes && entry->lift.bytes_consumed <= available &&
+        entry->available <= SKR_X64_FIXED_CACHE_WINDOW && entry->lift.bytes_consumed <= available &&
         entry->lift.instruction_count && entry->lift.instruction_count <= limit &&
         (entry->limit == limit ||
          (entry->lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT &&
@@ -228,7 +274,7 @@ static inline void skr_x64_fixed_cache_publish(SkrX64FixedCacheEntry *entry,
     int system, const SkrX64LiftResult *lift, size_t code_size)
 {
     entry->code_size = 0;
-    if (!available || available > sizeof entry->bytes || !code_size) return;
+    if (!available || available > SKR_X64_FIXED_CACHE_WINDOW || !code_size) return;
 #if defined(SKR_X64_FIXED_CACHE_DENSE) && !defined(SKR_X64_FIXED_CACHE_PACKED)
     /* The shared overflow region is deliberately never a cache entry. */
     if (code_size > SKR_X64_FIXED_CACHE_SLOT_BYTES) return;
@@ -238,7 +284,13 @@ static inline void skr_x64_fixed_cache_publish(SkrX64FixedCacheEntry *entry,
     entry->limit = limit;
     entry->system = system;
     entry->lift = *lift;
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+    /* The bytes went into the ring with the code; the caller points at them. */
+    (void)bytes;
+    entry->kept = skr_x64_fixed_cache_kept(lift, available, limit);
+#else
     memcpy(entry->bytes, bytes, available);
+#endif
     entry->code_size = code_size;
 }
 #endif

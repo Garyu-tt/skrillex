@@ -27,7 +27,8 @@ enum {
         (SKR_NATIVE_CODE_BARE_METAL_BYTES - SKR_X64_DENSE_METADATA_BYTES -
          SKR_X64_FIXED_CACHE_SETS - 16) & ~63u,
 #endif
-    SKR_X64_PACKED_BLOCK_BYTES = 64 * 1024,
+    /* One block: up to 64 KiB of code followed by its guest bytes. */
+    SKR_X64_PACKED_BLOCK_BYTES = 64 * 1024 + 1024,
     SKR_X64_DENSE_METADATA_OFFSET = SKR_X64_PACKED_RING_BYTES,
     SKR_X64_DENSE_VICTIM_OFFSET =
         SKR_X64_DENSE_METADATA_OFFSET + SKR_X64_DENSE_METADATA_BYTES,
@@ -112,61 +113,78 @@ static inline void skr_x64_packed_expire_set(SkrX64FixedCacheEntry *slots,
         if (entry[way].code_size && head > entry[way].code_pos + SKR_X64_PACKED_RING_BYTES)
             entry[way].code_size = 0;
 }
+_Static_assert(SKR_X64_PACKED_BLOCK_BYTES >= 64 * 1024 + SKR_X64_FIXED_CACHE_WINDOW,
+               "guest bytes must not shrink the largest block");
 /* Emit at the head, skipping to the start of the ring when the block does not
- * fit before its end. The head moves before anything can use the new bytes. */
+ * fit before its end. The `kept` guest bytes follow the code, so both expire
+ * together. The head moves before anything can use the new bytes. */
 static inline SkrAarch64EmitStatus skr_x64_packed_emit(
-    const UsirProgram *program, uint8_t *arena, uint8_t **code,
-    uint64_t *position, SkrAarch64EmitResult *result)
+    const UsirProgram *program, uint8_t *arena, const uint8_t *guest, size_t kept,
+    uint8_t **code, uint64_t *position, SkrAarch64EmitResult *result)
 {
     uint64_t *head = skr_x64_packed_head(arena);
     const size_t offset = (size_t)(*head % SKR_X64_PACKED_RING_BYTES);
+    const size_t largest = SKR_X64_PACKED_BLOCK_BYTES - kept;
     size_t room = SKR_X64_PACKED_RING_BYTES - offset;
     if (room > SKR_X64_PACKED_BLOCK_BYTES) room = SKR_X64_PACKED_BLOCK_BYTES;
     *code = arena + offset;
     *position = *head;
-    SkrAarch64EmitStatus status = skr_aarch64_emit_machine(program, *code, room, result);
+    SkrAarch64EmitStatus status = SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL;
+    result->code_size = 0;
+    if (room > kept)
+        status = skr_aarch64_emit_machine(program, *code, room - kept, result);
     if (status == SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL && room < SKR_X64_PACKED_BLOCK_BYTES &&
-        result->code_size <= SKR_X64_PACKED_BLOCK_BYTES) {
+        result->code_size <= largest) {
         *head += SKR_X64_PACKED_RING_BYTES - offset;
         room = SKR_X64_PACKED_BLOCK_BYTES;
         *code = arena;
         *position = *head;
-        status = skr_aarch64_emit_machine(program, *code, room, result);
+        status = skr_aarch64_emit_machine(program, *code, largest, result);
     }
     /* A failed emission may have written anything inside its capacity. */
-    *head += status == SKR_AARCH64_EMIT_OK ? (result->code_size + 63u) & ~(size_t)63u : room;
+    if (status != SKR_AARCH64_EMIT_OK) {
+        *head += room;
+        return status;
+    }
+    memcpy(*code + result->code_size, guest, kept);
+    *head += (result->code_size + kept + 63u) & ~(size_t)63u;
     return status;
 }
 /* As skr_x64_packed_emit, for code that already exists. */
 static inline int skr_x64_packed_place(uint8_t *arena, const uint8_t *source, size_t size,
+                                       const uint8_t *guest, size_t kept,
                                        uint8_t **code, uint64_t *position)
 {
     uint64_t *head = skr_x64_packed_head(arena);
-    if (!size || size > SKR_X64_PACKED_BLOCK_BYTES) return 0;
+    if (!size || size > SKR_X64_PACKED_BLOCK_BYTES - kept) return 0;
     size_t offset = (size_t)(*head % SKR_X64_PACKED_RING_BYTES);
-    if (offset + size > SKR_X64_PACKED_RING_BYTES) {
+    if (offset + size + kept > SKR_X64_PACKED_RING_BYTES) {
         *head += SKR_X64_PACKED_RING_BYTES - offset;
         offset = 0;
     }
     *code = arena + offset;
     *position = *head;
-    *head += (size + 63u) & ~(size_t)63u;
+    *head += (size + kept + 63u) & ~(size_t)63u;
     memcpy(*code, source, size);
+    memcpy(*code + size, guest, kept);
     return 1;
 }
-/* Second chance: move a hot block's position-independent code to the head.
- * The caller must publish it (cache maintenance) before executing it. */
+/* Second chance: move a hot block's position-independent code and its guest
+ * bytes to the head. The caller must publish it (cache maintenance) before
+ * executing it. */
 static inline uint8_t *skr_x64_packed_promote(uint8_t *arena, SkrX64FixedCacheEntry *entry)
 {
     uint64_t *head = skr_x64_packed_head(arena);
-    const size_t length = (entry->code_size + 63u) & ~(size_t)63u;
+    const size_t used = entry->code_size + entry->kept;
+    const size_t length = (used + 63u) & ~(size_t)63u;
     size_t offset = (size_t)(*head % SKR_X64_PACKED_RING_BYTES);
     const size_t source = (size_t)(entry->code_pos % SKR_X64_PACKED_RING_BYTES);
     if (offset + length > SKR_X64_PACKED_RING_BYTES) {
         *head += SKR_X64_PACKED_RING_BYTES - offset;
         offset = 0;
     }
-    memmove(arena + offset, arena + source, entry->code_size);
+    memmove(arena + offset, arena + source, used);
+    entry->guest = arena + offset + entry->code_size;
     entry->code_pos = *head;
     entry->uses = 0;
     *head += length;
