@@ -378,7 +378,17 @@ static void check_malformed_chain_and_reset(int config_first) {
     uint8_t fault_ram[sizeof fixture.ram], fault_disk[sizeof fixture.disk];
     memcpy(fault_ram, fixture.ram, sizeof fault_ram);
     memcpy(fault_disk, fixture.disk, sizeof fault_disk);
-    if (config_first >= 0) {
+    if (config_first == 2) {
+        /* A combined ACK clears both IRQs, but never clears NEEDS_RESET. */
+        for (unsigned retry = 0; retry < 2; ++retry) {
+            reg_write(&fixture, 0x064, SKR_VIRTIO_MMIO_IRQ_USED | SKR_VIRTIO_MMIO_IRQ_CONFIG);
+            assert(!skr_virtio_mmio_irq_pending(&fixture.device) && reg_read(&fixture, 0x060) == 0);
+            assert(reg_read(&fixture, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+            reg_write(&fixture, 0x050, 0);
+            assert(fixture.device.queue.completed == 1 && !memcmp(fault_ram, fixture.ram, sizeof fault_ram));
+            assert(!memcmp(fault_disk, fixture.disk, sizeof fault_disk));
+        }
+    } else if (config_first >= 0) {
         const uint32_t first = config_first ? SKR_VIRTIO_MMIO_IRQ_CONFIG : SKR_VIRTIO_MMIO_IRQ_USED;
         const uint32_t second = config_first ? SKR_VIRTIO_MMIO_IRQ_USED : SKR_VIRTIO_MMIO_IRQ_CONFIG;
         reg_write(&fixture, 0x064, 0);
@@ -947,6 +957,7 @@ int main(void) {
     check_malformed_chain_and_reset(0);
     check_malformed_chain_and_reset(1);
     check_malformed_chain_and_reset(-1);
+    check_malformed_chain_and_reset(2);
     check_suppressed_completion_then_fault();
     check_used_ring_disk_alias();
     check_used_ring_disk_boundary();
