@@ -632,7 +632,7 @@ static void check_index_rollover_after_refusal(void) {
  * consume exactly one entry at rollover, preserving the next valid request. */
 static void check_completed_errors_across_rollover(void) {
     for (unsigned suppress = 0; suppress <= 1; ++suppress) {
-        for (unsigned fault = 0; fault < 13; ++fault) {
+        for (unsigned fault = 0; fault < 14; ++fault) {
             Fixture f;
             setup(&f);
             header(&f, 0, 0);
@@ -689,7 +689,7 @@ static void check_completed_errors_across_rollover(void) {
                 header(&f, 0, fault == 9 ? 2 : 1);
                 descriptor(&f, 2, DATA_A, sizeof f.data_a, WRITE | NEXT, 3);
                 descriptor(&f, 3, DATA_B, sizeof f.data_b, WRITE, 0);
-            } else {
+            } else if (fault < 13) {
                 /* Empty header endpoint and trailing writable fragments
                  * must neither map their address nor move the status byte. */
                 descriptor(&f, 0, fault == 11 ? UINT64_MAX : next_addr,
@@ -698,6 +698,13 @@ static void check_completed_errors_across_rollover(void) {
                            fault == 11 ? 16 : 0, NEXT, 2);
                 descriptor(&f, 2, DATA_B, SECTOR + 1, WRITE | NEXT, 3);
                 descriptor(&f, 3, UINT64_MAX, 0, WRITE, 0);
+            } else {
+                /* A zero-length writable middle fragment must not move the
+                 * status or require its unmapped address to be accessible. */
+                descriptor(&f, 0, next_addr, 16, NEXT, 1);
+                descriptor(&f, 1, DATA_B, SECTOR, WRITE | NEXT, 2);
+                descriptor(&f, 2, UINT64_MAX, 0, WRITE | NEXT, 3);
+                descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
             }
             f.data_a[9] = 0x7d;
             uint8_t a[sizeof f.data_a], b[sizeof f.data_b], used[sizeof f.used];
@@ -720,7 +727,10 @@ static void check_completed_errors_across_rollover(void) {
                 b[sizeof b - 1] = 0;
             } else if (fault >= 11) {
                 memcpy(b, image + SECTOR, SECTOR);
-                b[SECTOR] = 0;
+                if (fault == 13)
+                    a[9] = 0;
+                else
+                    b[SECTOR] = 0;
             } else if (fault == 9)
                 b[sizeof b - 1] = 1;
             else
