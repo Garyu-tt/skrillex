@@ -128,7 +128,7 @@ def main():
         # Both larger ceilings are explicit. Exercise the default call count
         # and both option orders with the real serial probe and normal HLT.
         for flag, limit, calls in (("--extended-boot-budget", 8000000000, 1100000),
-                                   ("--graphics-boot-budget", 24000000000, 3300000)):
+                                   ("--graphics-boot-budget", 72000000000, 9900000)):
             cap = f"--max-calls={calls}"
             expected = (f"{flag[2:]} retired-limit={limit} call-limit={calls} "
                         f"requested={limit} max-calls={calls}").encode()
@@ -150,11 +150,11 @@ def main():
                 ["100", "reference", "--extended-boot-budget", "--extended-boot-budget"],
                 ["12000000000", "reference"],
                 ["12000000000", "reference", "--extended-boot-budget"],
-                ["24000000001", "reference", "--graphics-boot-budget"],
+                ["72000000001", "reference", "--graphics-boot-budget"],
                 ["100", "reference", "--max-calls=1650000"],
                 ["100", "reference", "--max-calls=1650000", "--extended-boot-budget"],
-                ["100", "reference", "--graphics-boot-budget", "--max-calls=3300001"],
-                ["100", "reference", "--max-calls=3300001", "--graphics-boot-budget"],
+                ["100", "reference", "--graphics-boot-budget", "--max-calls=9900001"],
+                ["100", "reference", "--max-calls=9900001", "--graphics-boot-budget"],
                 ["100", "reference", "--graphics-boot-budget", "--max-calls=0"],
                 ["100", "reference", "--max-calls=1", "--graphics-boot-budget", "--max-calls=1"],
                 ["100", "reference", "--graphics-boot-budget", "--graphics-boot-budget"],

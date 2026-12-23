@@ -13,9 +13,10 @@
 #define SKR_LINUX_REPLAY_EXTENDED_MAX_RETIRED UINT64_C(8000000000)
 #define SKR_LINUX_REPLAY_EXTENDED_MAX_CALLS UINT64_C(1100000)
 /* Separate opt-in for cold boots that continue into the guest desktop. */
-/* G13 spent 8.8e9 instructions before the first client window could map. */
-#define SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED UINT64_C(24000000000)
-#define SKR_LINUX_REPLAY_GRAPHICS_MAX_CALLS UINT64_C(3300000)
+/* G13 spent 8.8e9 instructions before the first client window could map.
+ * G15 reached the desktop client and then ran into the 3.3e6 call ceiling. */
+#define SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED UINT64_C(72000000000)
+#define SKR_LINUX_REPLAY_GRAPHICS_MAX_CALLS UINT64_C(9900000)
 
 _Static_assert(SKR_LINUX_REPLAY_MAX_CALLS * SKR_LINUX_REPLAY_SLICE >=
                SKR_LINUX_REPLAY_MAX_RETIRED,
