@@ -651,15 +651,22 @@ static void check_index_rollover(void) {
                 uint8_t avail_before[sizeof fixture.available];
                 memcpy(avail_before, fixture.available, sizeof avail_before);
                 unsigned invalid_calls = 0;
-                int interrupt = 1;
-                assert(skr_virtio_split_service(&fixture.queue, invalid_empty_length, &invalid_calls, &interrupt) ==
-                       SKR_VIRTIO_SPLIT_DEVICE_ERROR);
-                assert(invalid_calls == 1 && !interrupt && fixture.queue.completed == UINT16_MAX);
-                assert(!memcmp(used_before, fixture.used, sizeof used_before));
-                assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+                for (unsigned retry = 0; retry < 2; ++retry) {
+                    int interrupt = 1;
+                    assert(skr_virtio_split_service(&fixture.queue, invalid_empty_length, &invalid_calls, &interrupt) ==
+                           SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+                    assert(invalid_calls == retry + 1 && !interrupt && fixture.queue.completed == UINT16_MAX);
+                    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                    assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+                }
             }
-            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, NULL) ==
+            int interrupt = 0;
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
                    SKR_VIRTIO_SPLIT_OK);
+            assert(interrupt);
+            if (calls == UINT32_C(65536)) {
+                assert(fixture.queue.completed == 0 && get(fixture.used + 2, 2) == 0);
+            }
             assert(get(fixture.used + 4 + head * 8, 4) == head &&
                    get(fixture.used + 8 + head * 8, 4) == 0);
         }
