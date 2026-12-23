@@ -362,6 +362,30 @@ static void check_full_ring(void) {
     assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
            SKR_VIRTIO_SPLIT_EMPTY && calls == SIZE + 3 && !interrupt);
     assert(!memcmp(used_before, fixture.used, sizeof used_before));
+    /* Re-enable interrupts on the next refill, crossing the physical ring end. */
+    offer(&fixture, 0);
+    offer(&fixture, 1);
+    put(fixture.available, 2, 0);
+    memcpy(available_before, fixture.available, sizeof available_before);
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned slot = (SIZE - 1 + i) % SIZE;
+        memcpy(used_before, fixture.used, sizeof used_before);
+        interrupt = 0;
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == SIZE + 4 + i && interrupt && fixture.queue.completed == SIZE + 4 + i);
+        assert(get(fixture.used + 2, 2) == SIZE + 4 + i);
+        assert(get(fixture.used + 4 + slot * 8, 4) == i &&
+               get(fixture.used + 8 + slot * 8, 4) == 0);
+        for (unsigned j = 0; j < SIZE; ++j)
+            if (j != slot)
+                assert(!memcmp(used_before + 4 + j * 8, fixture.used + 4 + j * 8, 8));
+        assert(!memcmp(available_before, fixture.available, sizeof available_before));
+    }
+    memcpy(used_before, fixture.used, sizeof used_before);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY && calls == SIZE + 5 && !interrupt);
+    assert(!memcmp(used_before, fixture.used, sizeof used_before));
 }
 
 static void check_layout(void) {
