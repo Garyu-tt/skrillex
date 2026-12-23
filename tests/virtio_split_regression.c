@@ -650,6 +650,8 @@ static void check_index_rollover(void) {
                 descriptor(&fixture, head, UINT64_MAX, 0, 0, 0);
                 uint8_t avail_before[sizeof fixture.available];
                 memcpy(avail_before, fixture.available, sizeof avail_before);
+                uint8_t desc_before[sizeof fixture.descriptors];
+                memcpy(desc_before, fixture.descriptors, sizeof desc_before);
                 unsigned invalid_calls = 0;
                 for (unsigned retry = 0; retry < 2; ++retry) {
                     int interrupt = 1;
@@ -658,6 +660,7 @@ static void check_index_rollover(void) {
                     assert(invalid_calls == retry + 1 && !interrupt && fixture.queue.completed == UINT16_MAX);
                     assert(!memcmp(used_before, fixture.used, sizeof used_before));
                     assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+                    assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
                 }
             }
             int interrupt = 0;
@@ -670,8 +673,16 @@ static void check_index_rollover(void) {
             assert(get(fixture.used + 4 + head * 8, 4) == head &&
                    get(fixture.used + 8 + head * 8, 4) == 0);
         }
-        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, NULL) ==
-               SKR_VIRTIO_SPLIT_EMPTY);
+        uint8_t drained_used[sizeof fixture.used];
+        memcpy(drained_used, fixture.used, sizeof drained_used);
+        unsigned completed_calls = calls;
+        for (unsigned retry = 0; retry < 2; ++retry) {
+            int interrupt = 1;
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+                   SKR_VIRTIO_SPLIT_EMPTY);
+            assert(!interrupt && calls == completed_calls);
+            assert(!memcmp(drained_used, fixture.used, sizeof drained_used));
+        }
         assert(get(fixture.used + 2, 2) == ((uint32_t)calls & UINT16_MAX));
     }
     assert(calls == UINT32_C(65536) + SIZE);
