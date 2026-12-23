@@ -164,6 +164,41 @@ static void check_discovery_and_register_access(void) {
     assert(!unmapped.machine && !skr_virtio_mmio_irq_pending(&unmapped));
 }
 
+/* Unsupported feature words must not alias the two implemented words. */
+static void check_feature_selector_isolation(void) {
+    Fixture f; init(&f);
+    reg_write(&f, 0x070, 1); reg_write(&f, 0x070, 3);
+    reg_write(&f, 0x024, 0); reg_write(&f, 0x020, 1u << 5);
+    reg_write(&f, 0x024, 1); reg_write(&f, 0x020, 1);
+    const uint64_t features = f.device.driver_features;
+    assert(features == (SKR_VIRTIO_MMIO_F_VERSION_1 | SKR_VIRTIO_BLOCK_F_RO));
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before); memcpy(disk_before, f.disk, sizeof disk_before);
+    const uint32_t selectors[] = {2, 32, UINT32_MAX};
+    for (unsigned i = 0; i < sizeof selectors / sizeof selectors[0]; ++i) {
+        reg_write(&f, 0x014, selectors[i]); assert(reg_read(&f, 0x010) == 0);
+        reg_write(&f, 0x024, selectors[i]);
+        reg_write(&f, 0x020, 0);
+        rejected_reg_write(&f, 0x020, UINT32_MAX);
+        assert(f.device.driver_features == features && reg_read(&f, 0x070) == 3);
+        assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
+    }
+    reg_write(&f, 0x070, 11); assert(reg_read(&f, 0x070) == 11);
+    rejected_reg_write(&f, 0x020, 0);
+    assert(f.device.driver_features == features);
+    reg_write(&f, 0x070, 0);
+    assert(f.device.driver_features == 0 && f.device.driver_feature_selector == 0 &&
+           f.device.device_feature_selector == 0 && reg_read(&f, 0x010) == (1u << 5));
+    assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
+    negotiate(&f); setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 1);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && f.ram[FIRST_STATUS] == 0);
+    assert(!memcmp(f.ram + FIRST_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before) && reg_read(&f, 0x060) == 1);
+}
+
 static void check_negotiation_and_transfer(void) {
     Fixture fixture;
     init(&fixture);
@@ -969,6 +1004,7 @@ static void check_failed_queue_reset(void) {
 
 int main(void) {
     check_discovery_and_register_access();
+    check_feature_selector_isolation();
     check_negotiation_and_transfer();
     check_repeated_queue_ready_preserves_progress();
     check_shm_selector_preserves_live_queue();
