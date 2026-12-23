@@ -702,6 +702,25 @@ static void check_index_rollover(void) {
                 }
                 put(fixture.available + 2, 2, offered);
                 assert(!memcmp(wrapped_avail, fixture.available, sizeof wrapped_avail));
+                assert(get(fixture.available, 2) == 0);
+                assert(get(fixture.available + 4, 2) == 0);
+                const size_t offsets[] = {0, 4};
+                const unsigned invalid[] = {2, SIZE};
+                for (size_t field = 0; field < 2; ++field) {
+                    put(fixture.available + offsets[field], 2, invalid[field]);
+                    memcpy(malformed_avail, fixture.available, sizeof malformed_avail);
+                    for (unsigned retry = 0; retry < 2; ++retry) {
+                        int malformed_irq = 1;
+                        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &malformed_irq) ==
+                               SKR_VIRTIO_SPLIT_MALFORMED);
+                        assert(!malformed_irq && calls == UINT32_C(65536) && fixture.queue.completed == 0);
+                        assert(!memcmp(wrapped_used, fixture.used, sizeof wrapped_used));
+                        assert(!memcmp(malformed_avail, fixture.available, sizeof malformed_avail));
+                        assert(!memcmp(wrapped_desc, fixture.descriptors, sizeof wrapped_desc));
+                    }
+                    put(fixture.available + offsets[field], 2, 0);
+                    assert(!memcmp(wrapped_avail, fixture.available, sizeof wrapped_avail));
+                }
                 uint8_t used_before[sizeof fixture.used];
                 uint8_t avail_before[sizeof fixture.available];
                 uint8_t desc_before[sizeof fixture.descriptors];
