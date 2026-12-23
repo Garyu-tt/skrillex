@@ -358,6 +358,41 @@ static void check_malformed_chain_and_reset(void) {
     assert(ram_read(&fixture, USED + 2, 2) == 0 && !skr_virtio_mmio_irq_pending(&fixture.device));
 }
 
+/* Suppressing used-ring interrupts must not suppress configuration faults. */
+static void check_suppressed_completion_then_fault(void) {
+    Fixture f;
+    init(&f);
+    negotiate(&f);
+    setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE, 2, 1); /* VIRTQ_AVAIL_F_NO_INTERRUPT */
+    ram_write(&f, AVAILABLE + 2, 2, 2);
+    ram_write(&f, AVAILABLE + 4, 2, 0);
+    ram_write(&f, AVAILABLE + 6, 2, 8); /* Invalid second head. */
+    reg_write(&f, 0x044, 1);
+    reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && ram_read(&f, USED + 2, 2) == 1);
+    assert(ram_read(&f, USED + 4, 4) == 0 &&
+           ram_read(&f, USED + 8, 4) == SECTOR_BYTES + 1);
+    assert(f.ram[FIRST_STATUS] == 0 && f.ram[SECOND_STATUS] == 0xff);
+    assert(!memcmp(f.ram + FIRST_DATA, f.disk, SECTOR_BYTES));
+    assert(reg_read(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+    assert(reg_read(&f, 0x060) == SKR_VIRTIO_MMIO_IRQ_CONFIG);
+    reg_write(&f, 0x064, SKR_VIRTIO_MMIO_IRQ_USED);
+    assert(reg_read(&f, 0x060) == SKR_VIRTIO_MMIO_IRQ_CONFIG);
+    reg_write(&f, 0x064, SKR_VIRTIO_MMIO_IRQ_CONFIG);
+    assert(!skr_virtio_mmio_irq_pending(&f.device));
+    ram_write(&f, AVAILABLE + 6, 2, 3);
+    uint8_t before[sizeof f.ram];
+    memcpy(before, f.ram, sizeof before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before) &&
+           f.device.queue.completed == 1 &&
+           !skr_virtio_mmio_irq_pending(&f.device));
+}
+
 /* QueueReady must not write through a host alias of the read-only disk. */
 static void check_used_ring_disk_alias(void) {
     const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
@@ -801,6 +836,7 @@ int main(void) {
     check_repeated_queue_ready_preserves_progress();
     check_shm_selector_preserves_live_queue();
     check_malformed_chain_and_reset();
+    check_suppressed_completion_then_fault();
     check_used_ring_disk_alias();
     check_used_ring_disk_boundary();
     check_paused_disk_alias_refusal();
