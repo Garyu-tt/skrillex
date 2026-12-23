@@ -210,6 +210,75 @@ static void verify_stack_openers(void)
     assert(skr_x64_fixed_session_end(&pair.session));
 }
 
+static int device_read(void *context, uint64_t offset, uint8_t *bytes, size_t size)
+{
+    (void)context;
+    (void)offset;
+    memset(bytes, 0, size);
+    return 1;
+}
+
+static int device_write(void *context, uint64_t offset, const uint8_t *bytes, size_t size)
+{
+    (void)context;
+    (void)offset;
+    (void)bytes;
+    (void)size;
+    return 1;
+}
+
+/* Blocks that open with a load, a read-operand ALU or a store are translated
+ * whole too, with the same rule: what cannot finish in the block leaves before
+ * it with nothing retired. */
+static void verify_memory_openers(void)
+{
+    const uint8_t code[] = {0x48, 0x8b, 0x03,       /* 0: mov rax,[rbx] */
+                            0x48, 0x03, 0x4b, 0x08, /* add rcx,[rbx+8] */
+                            0x48, 0x89, 0x43, 0x10, /* mov [rbx+16],rax */
+                            0xeb, 0xf3};            /* jmp 0 */
+    Pair pair;
+    init_pair(&pair);
+    put_code(&pair, 0, 0, code, sizeof code);
+    SkrX64SystemState initial = initial_state(CODE_VA);
+    for (int pass = 0; pass < 2; ++pass)
+        assert(run_pair(&pair, initial, 40, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.result.cache_hits);
+
+    /* The opening load split across two pages: the block leaves, the step runs,
+     * and the cached block is replaced instead of being retried forever. */
+    initial.registers[3] = DATA_VA + PAGE - 4;
+    for (int pass = 0; pass < 2; ++pass)
+        assert(run_pair(&pair, initial, 8, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    initial.registers[3] = DATA_VA;
+    assert(run_pair(&pair, initial, 40, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+
+    /* No page under the opening load: the same fault, nothing retired. */
+    initial.registers[3] = DATA_VA + 8 * PAGE;
+    for (int pass = 0; pass < 2; ++pass) {
+        assert(run_pair(&pair, initial, 8, 2 * PAGE) != SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(!pair.result.instructions && pair.state.rip == CODE_VA);
+    }
+    assert(skr_x64_fixed_session_end(&pair.session));
+
+    /* A store that only the one-instruction path may refuse (SETcc to a device)
+     * must leave the accessed and dirty bits alone, inside a block as well. */
+    const uint8_t refused[] = {0xff, 0xc1,          /* inc ecx */
+                               0x0f, 0x94, 0x03,    /* sete byte [rbx] */
+                               0xeb, 0xf9};         /* jmp 0 */
+    const uint64_t device = UINT64_C(0x860000000);
+    init_pair(&pair);
+    put_code(&pair, 0, 0, refused, sizeof refused);
+    assert(skr_machine_map_mmio(&pair.native.machine, device, PAGE,
+        SKR_MACHINE_READ | SKR_MACHINE_WRITE, NULL, device_read, device_write) == SKR_MACHINE_OK);
+    assert(skr_machine_map_mmio(&pair.reference.machine, device, PAGE,
+        SKR_MACHINE_READ | SKR_MACHINE_WRITE, NULL, device_read, device_write) == SKR_MACHINE_OK);
+    put_leaf(&pair, DATA_VA, device | PTE_PRESENT | PTE_WRITE);
+    initial = initial_state(CODE_VA);
+    assert(run_pair(&pair, initial, 6, 2 * PAGE) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(pair.result.instructions == 1);
+    assert(skr_x64_fixed_session_end(&pair.session));
+}
+
 static void verify_short_memory_prefix(void)
 {
     Pair pair;
@@ -436,6 +505,7 @@ int main(int argc, char **argv)
     assert(argc == 1);
     verify_resident_prefix();
     verify_stack_openers();
+    verify_memory_openers();
     verify_short_memory_prefix();
     verify_warm_executable_leaf_alias();
     verify_prefix_page_edges();

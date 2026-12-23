@@ -537,11 +537,18 @@ static uint64_t inline_tlb_miss(void *context, uint64_t linear, unsigned info) {
         return 0;
     const SkrX64MmuAccess access = writing ? SKR_X64_MMU_WRITE : SKR_X64_MMU_READ;
     uint64_t physical = 0;
+    const uint8_t *page = NULL;
     for (unsigned attempt = 0; attempt < 2; ++attempt) {
         AccessFault fault = {0};
         SkrX64MmuAdUpdates updates = {0};
         if (!physical_span(space, linear, bytes, access, &physical, &fault, &updates)) return 0;
         if (space->tlb->dirty) return 0;
+        /* Only plain RAM continues: A/D must stay as they were for a target the
+         * one-instruction path may still refuse. */
+        if (skr_machine_ram_span(space->machine, physical & ~UINT64_C(0xfff), 4096,
+                                 writing ? SKR_MACHINE_WRITE : SKR_MACHINE_READ,
+                                 &page) != SKR_MACHINE_OK)
+            return 0;
         if (!updates.count) break;
         /* A load can still fault after reading (RET to a non-canonical address),
          * and that leaves A clear: the one-instruction path commits it. A store
@@ -549,11 +556,6 @@ static uint64_t inline_tlb_miss(void *context, uint64_t linear, unsigned info) {
         if (attempt || !writing) return 0;
         skr_x64_mmu_apply_ad(&updates);
     }
-    const uint8_t *page = NULL;
-    if (skr_machine_ram_span(space->machine, physical & ~UINT64_C(0xfff), 4096,
-                             writing ? SKR_MACHINE_WRITE : SKR_MACHINE_READ,
-                             &page) != SKR_MACHINE_OK)
-        return 0;
     return (uint64_t)(uintptr_t)page + (linear & 0xfff);
 }
 #endif
@@ -4128,7 +4130,6 @@ static __attribute__((noinline)) int run_resident_block(
         return result->ir_status == USIR_STATUS_MEMORY_FAULT
                    ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_EXECUTION_FAILED;
     }
-    ++result->native_blocks;
 #if SKR_X64_INLINE_MEMORY
     const size_t retired = block_retired(&next, be->lift.instruction_count);
     next.load_table = NULL;
@@ -4140,6 +4141,7 @@ static __attribute__((noinline)) int run_resident_block(
     const size_t retired = block_retired(&next, be->lift.instruction_count);
 #endif
     *stalled = !retired;
+    result->native_blocks += retired != 0; /* A block left before its first instruction ran none. */
     result->machine = next;
     result->instructions += retired;
     result->guest_pc = next.next_pc;
@@ -4558,7 +4560,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             goto memory_fault;
         }
         int system_opcode = system_instruction.opcode != SKR_X64_SYSTEM_NONE;
-        if (!system_opcode && cache_ready &&
+        if (!system_opcode && cache_ready && !interpret_here &&
             skr_block_cache_lookup_prefix(&cache, &key, &view, &found) !=
                 SKR_BLOCK_CACHE_OK) {
             status = SKR_X64_RUN_TRANSLATION_FAILED;
@@ -4588,6 +4590,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                                           space->system != NULL);
 #endif
         }
+        /* A block that opens with a memory access left before retiring anything:
+         * take that one instruction alone, and let it replace the cached block
+         * so a device register is not retried through it on every visit. */
+        if (interpret_here) borrowed_hit = 0;
         if (borrowed_hit) lift = be->lift;
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
         if (mode == SKR_X64_RUN_NATIVE && !system_opcode) {
@@ -4621,7 +4627,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
 #ifdef SKR_X64_DISK_CACHE
                    /* RAM missed: the file is next, translation last. */
-                   && !(mode == SKR_X64_RUN_NATIVE &&
+                   && !(mode == SKR_X64_RUN_NATIVE && !interpret_here &&
                         (disk_hit = skr_x64_disk_cache_lookup(&disk_key, &lift,
                                                               &disk_code, &disk_size)))
 #endif
@@ -4824,7 +4830,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         }
 #ifndef SKR_X64_REFERENCE_ONLY
 #ifndef SKR_X64_NATIVE_BORROWED
-        const int cacheable = cache_ready && lift.end != SKR_X64_LIFT_UNSUPPORTED &&
+        const int cacheable = cache_ready && !interpret_here && lift.end != SKR_X64_LIFT_UNSUPPORTED &&
             (lift.end != SKR_X64_LIFT_INSTRUCTION_LIMIT ||
              limit == SKR_X64_MAX_BLOCK_INSTRUCTIONS);
 #endif
@@ -5079,9 +5085,6 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                          ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_EXECUTION_FAILED;
             goto finish;
         }
-#ifndef SKR_X64_REFERENCE_ONLY
-        if (mode == SKR_X64_RUN_NATIVE) ++result->native_blocks;
-#endif
         if (found) ++result->cache_hits;
         if (access->is_store) {
             write_staged_data(&stage);
@@ -5104,6 +5107,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         next.side_exit_retired = 0;
 #else
         const size_t retired = lift.instruction_count;
+#endif
+#ifndef SKR_X64_REFERENCE_ONLY
+        if (mode == SKR_X64_RUN_NATIVE) result->native_blocks += retired != 0;
 #endif
         result->machine = next;
         result->instructions += retired;

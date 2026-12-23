@@ -3989,7 +3989,8 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
     while (position < code_size && result->instruction_count < instruction_limit) {
         result->stop_offset = position;
         result->stop_opcode = code[position];
-        /* guest_loads 2 also lifts a stack access that opens the block. */
+        /* guest_loads 2 also lifts a stack access that opens the block, and a
+         * memory access that opens one with room for something to follow it. */
         const size_t stack =
             guest_loads && (result->instruction_count || guest_loads == 2)
                 ? stack_access_length(code + position, code_size - position,
@@ -4031,10 +4032,13 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
             }
             break;
         }
-        if (instruction.kind == X64_MEMORY && result->instruction_count && guest_loads &&
+        if (instruction.kind == X64_MEMORY && guest_loads &&
+            (result->instruction_count || (guest_loads == 2 && instruction_limit > 1)) &&
             (guest_load_candidate(&instruction) || guest_store_candidate(&instruction))) {
             if (!lift_memory(program, &instruction, guest_pc + (uint64_t)position,
-                             (uint32_t)result->instruction_count, (uint32_t)position))
+                             result->instruction_count ? (uint32_t)result->instruction_count
+                                                       : SKR_X64_FIRST_SITE,
+                             (uint32_t)position))
                 goto emit_failed;
             position += instruction.length;
             ++result->instruction_count;
