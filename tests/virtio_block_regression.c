@@ -632,7 +632,7 @@ static void check_index_rollover_after_refusal(void) {
  * consume exactly one entry at rollover, preserving the next valid request. */
 static void check_completed_errors_across_rollover(void) {
     for (unsigned suppress = 0; suppress <= 1; ++suppress) {
-        for (unsigned fault = 0; fault < 20; ++fault) {
+        for (unsigned fault = 0; fault < 22; ++fault) {
             Fixture f;
             setup(&f);
             header(&f, 0, 0);
@@ -734,6 +734,14 @@ static void check_completed_errors_across_rollover(void) {
                 descriptor(&f, 1, DATA_B + 257, 255, WRITE | NEXT, 2);
                 descriptor(&f, 2, DATA_B, 257, WRITE | NEXT, 3);
                 descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+            } else if (fault >= 20) {
+                /* One-byte prefix/suffix of the header at index wrap.
+                 * The two spans together form the complete header. */
+                const unsigned cut = fault == 20 ? 1 : 15;
+                descriptor(&f, 0, next_addr, cut, NEXT, 1);
+                descriptor(&f, 1, next_addr + cut, 16 - cut, NEXT, 2);
+                descriptor(&f, 2, DATA_B, SECTOR, WRITE | NEXT, 3);
+                descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
             } else if (fault == 19) {
                 /* The status byte lies physically between two payload spans,
                  * but logically follows both spans in the descriptor chain. */
@@ -786,7 +794,7 @@ static void check_completed_errors_across_rollover(void) {
                 b[0] = 0;
             } else if (fault >= 11) {
                 memcpy(b, image + SECTOR, SECTOR);
-                if (fault >= 13 && fault <= 15)
+                if ((fault >= 13 && fault <= 15) || fault >= 20)
                     a[9] = 0;
                 else
                     b[SECTOR] = 0;
@@ -805,6 +813,9 @@ static void check_completed_errors_across_rollover(void) {
             assert(!memcmp(avail, f.avail, sizeof avail));
             assert(!memcmp(desc, f.descriptors, sizeof desc));
             assert(!memcmp(source, f.write_source, sizeof source));
+            /* Poison the second status after the first completion so a
+             * missing status write cannot pass because a byte was already 0. */
+            f.data_a[10] = 0x7d;
             assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
             assert(f.queue.completed == 1);
             a[10] = 0;
@@ -820,7 +831,14 @@ static void check_completed_errors_across_rollover(void) {
             assert(!memcmp(desc, f.descriptors, sizeof desc));
             assert(!memcmp(source, f.write_source, sizeof source));
             assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY);
+            assert(f.queue.completed == 1);
+            assert(!memcmp(a, f.data_a, sizeof a));
+            assert(!memcmp(b, f.data_b, sizeof b));
             assert(!memcmp(used, f.used, sizeof used));
+            assert(!memcmp(image, f.image, sizeof image));
+            assert(!memcmp(avail, f.avail, sizeof avail));
+            assert(!memcmp(desc, f.descriptors, sizeof desc));
+            assert(!memcmp(source, f.write_source, sizeof source));
         }
     }
 }
