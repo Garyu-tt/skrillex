@@ -649,7 +649,14 @@ static void check_completed_errors_across_rollover(void) {
             const uint64_t next_addr = DISK_ALIAS + UINT64_C(0x1000);
             assert(skr_machine_map_ram(&f.machine, next_addr, next_header,
                                        sizeof next_header, SKR_MACHINE_READ) == SKR_MACHINE_OK);
-            descriptor(&f, 4, next_addr, sizeof next_header, NEXT, 5);
+            /* The second request must transfer different data, not merely
+             * report completion for the first request's already-written bytes. */
+            uint8_t followup_header[16] = {0};
+            put(followup_header + 8, 8, 2);
+            const uint64_t followup_addr = next_addr + UINT64_C(0x1000);
+            assert(skr_machine_map_ram(&f.machine, followup_addr, followup_header,
+                                       sizeof followup_header, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+            descriptor(&f, 4, followup_addr, sizeof followup_header, NEXT, 5);
             descriptor(&f, 5, DATA_B, SECTOR, WRITE | NEXT, 6);
             descriptor(&f, 6, DATA_A + 10, 1, WRITE, 0);
             put(f.avail, 2, suppress);
@@ -801,7 +808,7 @@ static void check_completed_errors_across_rollover(void) {
             assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
             assert(f.queue.completed == 1);
             a[10] = 0;
-            memcpy(b, image + SECTOR, SECTOR);
+            memcpy(b, image + 2 * SECTOR, SECTOR);
             put(used + 2, 2, 1);
             put(used + 4, 4, 4);
             put(used + 8, 4, SECTOR + 1);
