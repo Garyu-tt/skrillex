@@ -362,6 +362,31 @@ static void check_full_ring(void) {
     assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
            SKR_VIRTIO_SPLIT_EMPTY && calls == SIZE + 3 && !interrupt);
     assert(!memcmp(used_before, fixture.used, sizeof used_before));
+    /* A malformed refill at the last ring slot must not consume it. */
+    offer(&fixture, SIZE);
+    put(fixture.available, 2, 0);
+    memcpy(available_before, fixture.available, sizeof available_before);
+    for (unsigned retry = 0; retry < 2; ++retry) {
+        interrupt = 1;
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(calls == SIZE + 3 && fixture.queue.completed == SIZE + 3 && !interrupt);
+        assert(!memcmp(used_before, fixture.used, sizeof used_before));
+        assert(!memcmp(available_before, fixture.available, sizeof available_before));
+    }
+    put(fixture.available + 4 + 3 * 2, 2, 0);
+    memcpy(available_before, fixture.available, sizeof available_before);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == SIZE + 4 && fixture.queue.completed == SIZE + 4 && interrupt);
+    assert(get(fixture.used + 2, 2) == SIZE + 4);
+    assert(get(fixture.used + 4 + 3 * 8, 4) == 0 && get(fixture.used + 8 + 3 * 8, 4) == 0);
+    assert(!memcmp(used_before + 4, fixture.used + 4, 3 * 8));
+    assert(!memcmp(available_before, fixture.available, sizeof available_before));
+    memcpy(used_before, fixture.used, sizeof used_before);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY && calls == SIZE + 4 && !interrupt);
+    assert(!memcmp(used_before, fixture.used, sizeof used_before));
 }
 
 static void check_layout(void) {
