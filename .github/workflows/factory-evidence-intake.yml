@@ -43,9 +43,10 @@ jobs:
           persist-credentials: false
       - name: Build VirtIO host regressions with UBSan
         run: |
-          make -j2 CC=gcc BUILD_DIR=build/virtio-ci CFLAGS="-O1 -g -Wall -Wextra -Werror -Wpedantic -fsanitize=undefined -fno-sanitize-recover=all" build/virtio-ci/virtio-split build/virtio-ci/virtio-block build/virtio-ci/virtio-mmio
-      - name: Run VirtIO split, block and MMIO regressions
+          make -j2 CC=gcc BUILD_DIR=build/virtio-ci CFLAGS="-O1 -g -Wall -Wextra -Werror -Wpedantic -fsanitize=undefined -fno-sanitize-recover=all" build/virtio-ci/virtio-split build/virtio-ci/virtio-block build/virtio-ci/virtio-mmio build/virtio-ci/x64-virtio-machine
+      - name: Run VirtIO split, block, MMIO and x64 machine regressions
         run: |
           build/virtio-ci/virtio-split
           build/virtio-ci/virtio-block
           build/virtio-ci/virtio-mmio
+          build/virtio-ci/x64-virtio-machine
