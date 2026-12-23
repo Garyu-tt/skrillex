@@ -303,9 +303,21 @@ static void check_index_rollover(void) {
                     assert(!memcmp(used_before, fixture.used, sizeof used_before));
                 }
                 descriptor(&fixture, head, UINT64_MAX, 0, 0, 0);
+                /* Suppression must survive the successful 16-bit index wrap. */
+                put(fixture.available, 2, 1);
+                int interrupt = 1;
+                assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+                       SKR_VIRTIO_SPLIT_OK);
+                assert(!interrupt && calls == UINT32_C(65536) &&
+                       fixture.queue.completed == 0);
+                assert(get(fixture.used + 2, 2) == 0);
+                put(fixture.available, 2, 0);
+            } else {
+                int interrupt = 0;
+                assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+                       SKR_VIRTIO_SPLIT_OK);
+                assert(interrupt);
             }
-            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, NULL) ==
-                   SKR_VIRTIO_SPLIT_OK);
             assert(get(fixture.used + 4 + head * 8, 4) == head &&
                    get(fixture.used + 8 + head * 8, 4) == 0);
         }
