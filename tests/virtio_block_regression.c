@@ -516,7 +516,41 @@ static void check_repair_after_empty_status(void) {
     assert(!memcmp(disk, f.image, sizeof disk));
 }
 
+/* Two already-available heads: an IOERR completion must not consume the next head. */
+static void check_batch_error_then_read(void) {
+    Fixture f;
+    setup(&f);
+    uint8_t disk[sizeof f.image];
+    memcpy(disk, f.image, sizeof disk);
+    header(&f, 0, 3);
+    descriptor(&f, 2, DATA_A, 1, WRITE, 0);
+    memset(f.write_source, 0, 16);
+    put(f.write_source + 8, 8, 2);
+    descriptor(&f, 4, WRITE_SOURCE, 16, NEXT, 5);
+    descriptor(&f, 5, DATA_B, SECTOR, WRITE | NEXT, 6);
+    descriptor(&f, 6, DATA_A + 9, 1, WRITE, 0);
+    put(f.avail + 6, 2, 4);
+    put(f.avail + 2, 2, 2);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 1 && f.data_a[0] == 1);
+    assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == 1);
+    for (size_t i = 0; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    assert(f.data_a[9] == 0x7d);
+    uint8_t first[8]; memcpy(first, f.used + 4, sizeof first);
+    assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+    assert(f.queue.completed == 2 && get(f.used + 2, 2) == 2);
+    assert(!memcmp(first, f.used + 4, sizeof first));
+    assert(get(f.used + 12, 4) == 4 && get(f.used + 16, 4) == SECTOR + 1);
+    assert(!memcmp(f.data_b, disk + 2 * SECTOR, SECTOR));
+    for (size_t i = SECTOR; i < sizeof f.data_b; ++i) assert(f.data_b[i] == 0x7d);
+    for (size_t i = 0; i < sizeof f.data_a; ++i)
+        assert(f.data_a[i] == (i == 0 ? 1 : i == 9 ? 0 : 0x7d));
+    assert(!memcmp(disk, f.image, sizeof disk));
+    assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
+}
+
 int main(void) {
+    check_batch_error_then_read();
     check_repair_after_empty_status();
     check_reads();
     check_empty_writable_spans();
