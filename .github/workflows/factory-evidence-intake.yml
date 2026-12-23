@@ -18,7 +18,15 @@ jobs:
           persist-credentials: false
           sparse-checkout: archive/factory-r112
       - run: |
-          python3 -m unittest discover -s tests/factory -p test_factory_intake.py
+          python3 - <<'PYTEST'
+          import unittest
+          suite = unittest.defaultTestLoader.discover('tests/factory', pattern='test_factory_intake.py')
+          if suite.countTestCases() == 0:
+              raise SystemExit('factory intake: no tests discovered')
+          result = unittest.TextTestRunner(verbosity=2).run(suite)
+          if not result.wasSuccessful() or result.testsRun <= len(result.skipped):
+              raise SystemExit('factory intake: no successful non-skipped test run')
+          PYTEST
           python3 tools/factory_intake.py --archive _factory_archive/archive/factory-r112 --opcode '66 c1 eb 04' --helper fadd_d --artifact x64_uied_shift.h > /tmp/factory-intake.json
           cat /tmp/factory-intake.json
           python3 - <<'PY'
