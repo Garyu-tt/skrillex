@@ -370,6 +370,22 @@ static void check_full_ring(void) {
     for (unsigned i = 0; i < 2; ++i) {
         const unsigned slot = (SIZE - 1 + i) % SIZE;
         memcpy(used_before, fixture.used, sizeof used_before);
+        if (i == 1) {
+            /* Reject invalid flags after the first completion crossed the ring end. */
+            uint8_t malformed_available[sizeof fixture.available];
+            put(fixture.available, 2, 2);
+            memcpy(malformed_available, fixture.available, sizeof malformed_available);
+            for (unsigned retry = 0; retry < 2; ++retry) {
+                interrupt = 1;
+                assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+                       SKR_VIRTIO_SPLIT_MALFORMED);
+                assert(calls == SIZE + 4 && !interrupt && fixture.queue.completed == SIZE + 4);
+                assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                assert(!memcmp(malformed_available, fixture.available, sizeof malformed_available));
+            }
+            put(fixture.available, 2, 0);
+            assert(!memcmp(available_before, fixture.available, sizeof available_before));
+        }
         interrupt = 0;
         assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
                SKR_VIRTIO_SPLIT_OK);
