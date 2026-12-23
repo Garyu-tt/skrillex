@@ -553,6 +553,24 @@ static void check_failed_reinit_preserves_progress(void) {
     bad.descriptors++;
     assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, bad) ==
            SKR_VIRTIO_SPLIT_INVALID_LAYOUT);
+    uint8_t readonly_used[sizeof fixture.used];
+    uint8_t desc_before[sizeof fixture.descriptors];
+    memset(readonly_used, 0x6b, sizeof readonly_used);
+    memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+    assert(skr_machine_map_ram(&fixture.machine, ALIAS_ADDRESS, readonly_used,
+                               sizeof readonly_used, SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    assert(skr_machine_map_ram(&fixture.machine, SPLIT_ADDRESS, fixture.descriptors,
+                               sizeof fixture.descriptors, SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    bad = good;
+    bad.used = ALIAS_ADDRESS;
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, bad) ==
+           SKR_VIRTIO_SPLIT_MEMORY_FAULT);
+    bad.used = SPLIT_ADDRESS;
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, bad) ==
+           SKR_VIRTIO_SPLIT_INVALID_LAYOUT);
+    for (size_t i = 0; i < sizeof readonly_used; ++i)
+        assert(readonly_used[i] == 0x6b);
+    assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
     assert(fixture.queue.machine == &fixture.machine && fixture.queue.completed == 1);
     assert(fixture.queue.layout.descriptors == good.descriptors &&
            fixture.queue.layout.available == good.available &&
