@@ -33,3 +33,19 @@ jobs:
           assert r['artifact_matches']
           assert all(not a['runtime_admitted'] for a in r['artifact_matches'])
           PY
+
+  virtio-host:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build VirtIO host regressions with UBSan
+        run: |
+          make -j2 CC=gcc BUILD_DIR=build/virtio-ci CFLAGS="-O1 -g -Wall -Wextra -Werror -Wpedantic -fsanitize=undefined -fno-sanitize-recover=all" build/virtio-ci/virtio-split build/virtio-ci/virtio-block build/virtio-ci/virtio-mmio
+      - name: Run VirtIO split, block and MMIO regressions
+        run: |
+          build/virtio-ci/virtio-split
+          build/virtio-ci/virtio-block
+          build/virtio-ci/virtio-mmio
