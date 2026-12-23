@@ -314,6 +314,23 @@ static void check_full_ring(void) {
     }
     assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
            SKR_VIRTIO_SPLIT_EMPTY && calls == SIZE && !interrupt);
+    /* Refill a drained ring, overwriting only the next used slot. */
+    memcpy(used_before, fixture.used, sizeof used_before);
+    offer(&fixture, 1);
+    put(fixture.available, 2, 0);
+    memcpy(available_before, fixture.available, sizeof available_before);
+    interrupt = 0;
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_OK);
+    assert(calls == SIZE + 1 && interrupt && fixture.queue.completed == SIZE + 1);
+    assert(get(fixture.used + 2, 2) == SIZE + 1);
+    assert(get(fixture.used + 4, 4) == 1 && get(fixture.used + 8, 4) == 0);
+    assert(!memcmp(used_before + 12, fixture.used + 12, sizeof fixture.used - 12));
+    assert(!memcmp(available_before, fixture.available, sizeof available_before));
+    memcpy(used_before, fixture.used, sizeof used_before);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY && calls == SIZE + 1 && !interrupt);
+    assert(!memcmp(used_before, fixture.used, sizeof used_before));
 }
 
 static void check_layout(void) {
