@@ -378,24 +378,34 @@ static void check_malformed_chain_and_reset(int config_first) {
     uint8_t fault_ram[sizeof fixture.ram], fault_disk[sizeof fixture.disk];
     memcpy(fault_ram, fixture.ram, sizeof fault_ram);
     memcpy(fault_disk, fixture.disk, sizeof fault_disk);
-    const uint32_t first = config_first ? SKR_VIRTIO_MMIO_IRQ_CONFIG : SKR_VIRTIO_MMIO_IRQ_USED;
-    const uint32_t second = config_first ? SKR_VIRTIO_MMIO_IRQ_USED : SKR_VIRTIO_MMIO_IRQ_CONFIG;
-    reg_write(&fixture, 0x064, 0);
-    assert(reg_read(&fixture, 0x060) == 3);
-    for (unsigned retry = 0; retry < 2; ++retry) {
-        reg_write(&fixture, 0x064, first);
-        assert(reg_read(&fixture, 0x060) == second && skr_virtio_mmio_irq_pending(&fixture.device));
+    if (config_first >= 0) {
+        const uint32_t first = config_first ? SKR_VIRTIO_MMIO_IRQ_CONFIG : SKR_VIRTIO_MMIO_IRQ_USED;
+        const uint32_t second = config_first ? SKR_VIRTIO_MMIO_IRQ_USED : SKR_VIRTIO_MMIO_IRQ_CONFIG;
+        reg_write(&fixture, 0x064, 0);
+        assert(reg_read(&fixture, 0x060) == 3);
+        for (unsigned retry = 0; retry < 2; ++retry) {
+            reg_write(&fixture, 0x064, first);
+            assert(reg_read(&fixture, 0x060) == second && skr_virtio_mmio_irq_pending(&fixture.device));
+            reg_write(&fixture, 0x050, 0);
+            assert(reg_read(&fixture, 0x060) == second && fixture.device.queue.completed == 1);
+            assert(!memcmp(fault_ram, fixture.ram, sizeof fault_ram));
+            assert(!memcmp(fault_disk, fixture.disk, sizeof fault_disk));
+        }
+        reg_write(&fixture, 0x064, second);
+        assert(!skr_virtio_mmio_irq_pending(&fixture.device));
+        assert(reg_read(&fixture, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+        ram_write(&fixture, AVAILABLE + 6, 2, 0);
         reg_write(&fixture, 0x050, 0);
-        assert(reg_read(&fixture, 0x060) == second && fixture.device.queue.completed == 1);
-        assert(!memcmp(fault_ram, fixture.ram, sizeof fault_ram));
+        assert(ram_read(&fixture, USED + 2, 2) == 1);
+    } else {
+        /* Reset must clear both latched interrupts even without an acknowledgement. */
+        ram_write(&fixture, AVAILABLE + 6, 2, 3);
+        memcpy(fault_ram, fixture.ram, sizeof fault_ram);
+        reg_write(&fixture, 0x050, 0);
+        assert(reg_read(&fixture, 0x060) == 3 && skr_virtio_mmio_irq_pending(&fixture.device));
+        assert(fixture.device.queue.completed == 1 && !memcmp(fault_ram, fixture.ram, sizeof fault_ram));
         assert(!memcmp(fault_disk, fixture.disk, sizeof fault_disk));
     }
-    reg_write(&fixture, 0x064, second);
-    assert(!skr_virtio_mmio_irq_pending(&fixture.device));
-    assert(reg_read(&fixture, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
-    ram_write(&fixture, AVAILABLE + 6, 2, 0);
-    reg_write(&fixture, 0x050, 0);
-    assert(ram_read(&fixture, USED + 2, 2) == 1);
     reg_write(&fixture, 0x070, 15 | 128);
     assert(reg_read(&fixture, 0x070) == (15 | 64 | 128));
     reg_write(&fixture, 0x014, 1);
@@ -936,6 +946,7 @@ int main(void) {
     check_notify_with_absent_queue_selected();
     check_malformed_chain_and_reset(0);
     check_malformed_chain_and_reset(1);
+    check_malformed_chain_and_reset(-1);
     check_suppressed_completion_then_fault();
     check_used_ring_disk_alias();
     check_used_ring_disk_boundary();
