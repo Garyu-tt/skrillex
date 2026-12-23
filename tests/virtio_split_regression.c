@@ -684,6 +684,22 @@ static void check_index_rollover(void) {
                 memcpy(used_before, fixture.used, sizeof used_before);
                 memcpy(avail_before, fixture.available, sizeof avail_before);
                 memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+                /* A wrapped producer overrun must not consume the first new head. */
+                const uint32_t offered = get(fixture.available + 2, 2);
+                put(fixture.available + 2, 2, SIZE + 1);
+                for (unsigned retry = 0; retry < 2; ++retry) {
+                    uint8_t malformed_avail[sizeof fixture.available];
+                    memcpy(malformed_avail, fixture.available, sizeof malformed_avail);
+                    int overrun_irq = 1;
+                    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &overrun_irq) ==
+                           SKR_VIRTIO_SPLIT_MALFORMED);
+                    assert(calls == UINT32_C(65536) && !overrun_irq && fixture.queue.completed == 0);
+                    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                    assert(!memcmp(malformed_avail, fixture.available, sizeof malformed_avail));
+                    assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+                }
+                put(fixture.available + 2, 2, offered);
+                assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
                 unsigned blocked_calls = 0;
                 int retry_irq = 1;
                 assert(skr_virtio_split_service(&fixture.queue, blocked_empty_request, &blocked_calls, &retry_irq) ==
