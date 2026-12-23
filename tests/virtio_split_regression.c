@@ -956,7 +956,63 @@ static void check_writable_completion_rollover(void) {
     assert(!memcmp(desc_after, fixture.descriptors, sizeof desc_after));
 }
 
+/* Exercise the aggregate writable length of a chained request, not just a
+ * single segment, on both sides of the 16-bit index boundary. */
+static void check_chained_completion_rollover(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned empty_calls = 0;
+    descriptor(&fixture, 3, UINT64_MAX, 0, 0, 0);
+    for (uint32_t i = 0; i < UINT32_C(65535); ++i) {
+        offer(&fixture, 3);
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &empty_calls, NULL) ==
+               SKR_VIRTIO_SPLIT_OK);
+    }
+    assert(empty_calls == UINT32_C(65535) && fixture.queue.completed == UINT16_MAX);
+    descriptor(&fixture, 0, INPUT_ADDRESS, 3, NEXT, 1);
+    descriptor(&fixture, 1, OUTPUT_ADDRESS, 1, NEXT | WRITE, 2);
+    descriptor(&fixture, 2, OUTPUT_ADDRESS + 4, 2, WRITE, 0);
+    HandlerState state = {0, SKR_VIRTIO_SPLIT_COMPLETE, 4};
+    for (unsigned i = 0; i < 2; ++i) {
+        fixture.input[0] = (uint8_t)(0x81 + i);
+        fixture.input[1] = (uint8_t)(0x91 + i);
+        fixture.input[2] = (uint8_t)(0xa1 + i);
+        offer(&fixture, 0);
+        uint8_t expected[sizeof fixture.used], output[sizeof fixture.output];
+        uint8_t avail[sizeof fixture.available], desc[sizeof fixture.descriptors];
+        memcpy(expected, fixture.used, sizeof expected);
+        memcpy(output, fixture.output, sizeof output);
+        memcpy(avail, fixture.available, sizeof avail);
+        memcpy(desc, fixture.descriptors, sizeof desc);
+        state.reported = 4;
+        int irq = 1;
+        assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+        assert(!irq && state.calls == 2 * i + 1 &&
+               fixture.queue.completed == (uint16_t)(UINT32_C(65535) + i));
+        assert(!memcmp(expected, fixture.used, sizeof expected));
+        assert(!memcmp(output, fixture.output, sizeof output));
+        assert(!memcmp(avail, fixture.available, sizeof avail));
+        assert(!memcmp(desc, fixture.descriptors, sizeof desc));
+        const unsigned slot = (UINT32_C(65535) + i) % SIZE;
+        put(expected + 2, 2, i);
+        put(expected + 4 + slot * 8, 4, 0);
+        put(expected + 8 + slot * 8, 4, 3);
+        output[0] = fixture.input[0];
+        memcpy(output + 4, fixture.input + 1, 2);
+        state.reported = 0;
+        assert(skr_virtio_split_service(&fixture.queue, copy_request, &state, &irq) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(irq && state.calls == 2 * i + 2 && fixture.queue.completed == i);
+        assert(!memcmp(expected, fixture.used, sizeof expected));
+        assert(!memcmp(output, fixture.output, sizeof output));
+        assert(!memcmp(avail, fixture.available, sizeof avail));
+        assert(!memcmp(desc, fixture.descriptors, sizeof desc));
+    }
+}
+
 int main(void) {
+    check_chained_completion_rollover();
     check_writable_completion_rollover();
     check_normal_and_backpressure();
     check_invalid_used_length_after_completion();
