@@ -663,12 +663,18 @@ static void check_index_rollover(void) {
                     assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
                 }
             }
-            int interrupt = 0;
+            /* Suppress exactly the completion that wraps the used index; the
+             * next completion must notify again when the driver clears the flag. */
+            const int wrap = calls == UINT16_MAX;
+            put(fixture.available, 2, (unsigned)wrap);
+            int interrupt = wrap;
             assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
                    SKR_VIRTIO_SPLIT_OK);
-            assert(interrupt);
+            assert(interrupt == !wrap);
             if (calls == UINT32_C(65536)) {
                 assert(fixture.queue.completed == 0 && get(fixture.used + 2, 2) == 0);
+            } else if (calls == UINT32_C(65537)) {
+                assert(fixture.queue.completed == 1 && get(fixture.used + 2, 2) == 1);
             }
             assert(get(fixture.used + 4 + head * 8, 4) == head &&
                    get(fixture.used + 8 + head * 8, 4) == 0);
