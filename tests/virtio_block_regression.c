@@ -632,7 +632,7 @@ static void check_index_rollover_after_refusal(void) {
  * consume exactly one entry at rollover, preserving the next valid request. */
 static void check_completed_errors_across_rollover(void) {
     for (unsigned suppress = 0; suppress <= 1; ++suppress) {
-        for (unsigned fault = 0; fault < 14; ++fault) {
+        for (unsigned fault = 0; fault < 15; ++fault) {
             Fixture f;
             setup(&f);
             header(&f, 0, 0);
@@ -698,12 +698,20 @@ static void check_completed_errors_across_rollover(void) {
                            fault == 11 ? 16 : 0, NEXT, 2);
                 descriptor(&f, 2, DATA_B, SECTOR + 1, WRITE | NEXT, 3);
                 descriptor(&f, 3, UINT64_MAX, 0, WRITE, 0);
-            } else {
+            } else if (fault == 13) {
                 /* A zero-length writable middle fragment must not move the
                  * status or require its unmapped address to be accessible. */
                 descriptor(&f, 0, next_addr, 16, NEXT, 1);
                 descriptor(&f, 1, DATA_B, SECTOR, WRITE | NEXT, 2);
                 descriptor(&f, 2, UINT64_MAX, 0, WRITE | NEXT, 3);
+                descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+            } else {
+                /* The queue slot is not the descriptor head. Traverse a
+                 * nonmonotonic chain crossing the descriptor table boundary. */
+                put(f.avail + 4 + 2 * (UINT16_MAX % SIZE), 2, 7);
+                descriptor(&f, 7, next_addr, 16, NEXT, 1);
+                descriptor(&f, 1, DATA_B, SECTOR, WRITE | NEXT, 0);
+                descriptor(&f, 0, UINT64_MAX, 0, WRITE | NEXT, 3);
                 descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
             }
             f.data_a[9] = 0x7d;
@@ -727,7 +735,7 @@ static void check_completed_errors_across_rollover(void) {
                 b[sizeof b - 1] = 0;
             } else if (fault >= 11) {
                 memcpy(b, image + SECTOR, SECTOR);
-                if (fault == 13)
+                if (fault >= 13)
                     a[9] = 0;
                 else
                     b[SECTOR] = 0;
@@ -736,7 +744,7 @@ static void check_completed_errors_across_rollover(void) {
             else
                 a[9] = fault == 1 ? 2 : 1;
             put(used + 2, 2, 0);
-            put(used + 4 + 8 * (UINT16_MAX % SIZE), 4, 0);
+            put(used + 4 + 8 * (UINT16_MAX % SIZE), 4, fault == 14 ? 7 : 0);
             put(used + 8 + 8 * (UINT16_MAX % SIZE), 4, fault == 10 ? 2 * SECTOR + 1 :
                 fault >= 11 ? SECTOR + 1 : (fault == 0 || fault >= 5) ? 0 : 1);
             assert(!memcmp(a, f.data_a, sizeof a));
