@@ -894,9 +894,12 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
             const size_t slot = (size_t)(address >> 12) & 255;
             int hit = table && (address & 0xfff) <= 0x1000u - bytes &&
                       table[2 * slot] == ((address & ~UINT64_C(0xfff)) | 1u);
+            uint64_t host = hit ? address + table[2 * slot + 1] : 0;
+            if (!hit && machine->miss_handler)
+                host = machine->miss_handler(machine->miss_context, address, bytes);
+            hit = host != 0;
             if (hit) {
-                const uint8_t *src =
-                    (const uint8_t *)(uintptr_t)(address + table[2 * slot + 1]);
+                const uint8_t *src = (const uint8_t *)(uintptr_t)host;
                 for (unsigned byte = 0; byte < bytes; ++byte)
                     result |= (uint64_t)src[byte] << (byte * 8);
                 if (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL)
@@ -918,15 +921,20 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
             const size_t slot = (size_t)(address >> 12) & 255;
             const uint64_t guarded =
                 instruction->immediate - (instruction->auxiliary >> 16) - 7;
-            if (!table || (address & 0xfff) > 0x1000u - bytes ||
-                table[2 * slot] != ((address & ~UINT64_C(0xfff)) | 1u) ||
-                address - guarded < USIR_GUEST_STORE_GUARD) {
+            const int near_code = address - guarded < USIR_GUEST_STORE_GUARD;
+            uint64_t host = 0;
+            if (!near_code && table && (address & 0xfff) <= 0x1000u - bytes &&
+                table[2 * slot] == ((address & ~UINT64_C(0xfff)) | 1u))
+                host = address + table[2 * slot + 1];
+            if (!host && !near_code && machine->miss_handler)
+                host = machine->miss_handler(machine->miss_context, address, bytes | 256u);
+            if (!host) {
                 machine->next_pc = instruction->immediate;
                 machine->side_exit_retired = instruction->auxiliary & 0xffffu;
                 machine->exited = 1;
                 goto done;
             }
-            uint8_t *dst = (uint8_t *)(uintptr_t)(address + table[2 * slot + 1]);
+            uint8_t *dst = (uint8_t *)(uintptr_t)host;
             for (unsigned byte = 0; byte < bytes; ++byte)
                 dst[byte] = (uint8_t)(input[1] >> (byte * 8));
             break;

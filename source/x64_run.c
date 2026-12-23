@@ -508,6 +508,39 @@ static size_t physical_span(const AddressSpace *space, uint64_t linear, size_t s
     return remaining < size ? (size_t)remaining : size;
 }
 
+#if SKR_X64_INLINE_MEMORY
+/* miss_handler for translated blocks: fill the TLB the way the one-instruction
+ * path would and hand back the host address. Anything it cannot finish as plain
+ * RAM (fault, MMIO, page crossing, page-table target) returns zero, and the block
+ * leaves before the instruction so that path does it. */
+static uint64_t inline_tlb_miss(void *context, uint64_t linear, unsigned info) {
+    const AddressSpace *space = context;
+    const unsigned bytes = info & 0xffu;
+    const int writing = info > 0xffu;
+    if (!space->tlb || space->tlb->dirty || !space->paging || !space->machine ||
+        (linear & 0xfff) + bytes > 0x1000u || !canonical_span(linear, bytes))
+        return 0;
+    const SkrX64MmuAccess access = writing ? SKR_X64_MMU_WRITE : SKR_X64_MMU_READ;
+    uint64_t physical = 0;
+    for (unsigned attempt = 0; attempt < 2; ++attempt) {
+        AccessFault fault = {0};
+        SkrX64MmuAdUpdates updates = {0};
+        if (!physical_span(space, linear, bytes, access, &physical, &fault, &updates)) return 0;
+        if (space->tlb->dirty) return 0;
+        if (!updates.count) break;
+        /* Set A/D as the access itself would; the second walk then fills. */
+        if (attempt) return 0;
+        skr_x64_mmu_apply_ad(&updates);
+    }
+    const uint8_t *page = NULL;
+    if (skr_machine_ram_span(space->machine, physical & ~UINT64_C(0xfff), 4096,
+                             writing ? SKR_MACHINE_WRITE : SKR_MACHINE_READ,
+                             &page) != SKR_MACHINE_OK)
+        return 0;
+    return (uint64_t)(uintptr_t)page + (linear & 0xfff);
+}
+#endif
+
 static size_t fetch_paged(const AddressSpace *space, uint64_t start, size_t size,
                            uint8_t *code, AccessFault *fault) {
     size_t copied = 0;
@@ -4473,6 +4506,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         next.store_table = space->tlb ? (const void *)space->tlb->host_write[space->cpl == 3]
                                       : (const void *)no_load_table;
         next.side_exit_retired = 0;
+        next.miss_context = (void *)space;
+        next.miss_handler = inline_tlb_miss;
 #endif
         DataStage stage = {0};
         const SkrX64MemoryAccess *access = &lift.memory_access;
@@ -4835,6 +4870,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                                                       : lift.instruction_count;
         next.load_table = NULL;
         next.store_table = NULL;
+        next.miss_context = NULL;
+        next.miss_handler = NULL;
         next.side_exit_retired = 0;
 #else
         const size_t retired = lift.instruction_count;

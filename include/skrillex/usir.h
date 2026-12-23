@@ -179,6 +179,11 @@ typedef struct UsirMachine {
     uint64_t side_exit_retired;
     /* As load_table, for USIR_OP_GUEST_STORE. */
     const void *store_table;
+    /* Optional, tried on a table miss before leaving the block. info is the width in
+     * bytes, plus 256 for a write. Returns the host address of the guest access, or
+     * zero to leave. It must not change guest registers, flags or control flow. */
+    void *miss_context;
+    uint64_t (*miss_handler)(void *context, uint64_t address, unsigned info);
 } UsirMachine;
 
 /* USIR_OP_GUEST_LOAD auxiliary: low 16 bits are the retired count; this bit also

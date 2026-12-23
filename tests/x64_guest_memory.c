@@ -83,6 +83,27 @@ static void fill_table(uint64_t *table) {
     }
 }
 
+static unsigned long refills;
+/* Serves every other page, declines the rest, and leaves junk in every register
+ * a call may clobber so a block that relied on one is caught. */
+static uint64_t test_miss(void *context, uint64_t address, unsigned info) {
+    const unsigned bytes = info & 0xffu;
+    uint64_t host = 0;
+    if (context == memory && address - GUEST < PAGES * 4096u && (address & 0xfff) + bytes <= 4096u &&
+        !((address >> 12) & 1)) {
+        host = (uint64_t)(uintptr_t)memory + (address - GUEST);
+        ++refills;
+    }
+#if defined(__aarch64__)
+    __asm__ volatile("mov x1,#-1\n mov x2,#-1\n mov x3,#-1\n mov x8,#-1\n mov x9,#-1\n"
+                     "mov x10,#-1\n mov x11,#-1\n mov x12,#-1\n mov x13,#-1\n mov x14,#-1\n"
+                     "mov x15,#-1\n mov x16,#-1\n mov x17,#-1\n cmp x1,#0\n"
+                     ::: "x1", "x2", "x3", "x8", "x9", "x10", "x11", "x12", "x13", "x14", "x15",
+                     "x16", "x17", "cc");
+#endif
+    return host;
+}
+
 static void randomize(UsirMachine *machine) {
     memset(machine, 0, sizeof *machine);
     for (unsigned i = 0; i < 32; ++i) machine->registers[i] = random64();
@@ -97,6 +118,10 @@ static void randomize(UsirMachine *machine) {
     fill_table(store_table);
     machine->load_table = load_table;
     machine->store_table = store_table;
+    if (random64() & 1) {
+        machine->miss_context = memory;
+        machine->miss_handler = test_miss;
+    }
 }
 
 static int same_state(const UsirMachine *a, const UsirMachine *b) {
@@ -230,6 +255,7 @@ int main(void) {
     static const unsigned write_exits[] = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12};
     check(writes, sizeof writes, 13, bits(write_exits, sizeof write_exits / sizeof *write_exits));
     check_code_guard();
-    printf("x64 guest memory: passed\n");
+    assert(refills);
+    printf("x64 guest memory: passed (%lu refills)\n", refills);
     return 0;
 }

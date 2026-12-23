@@ -16,6 +16,9 @@ enum {
     AARCH64_MACHINE_LOAD_TABLE_OFFSET = 312,
     AARCH64_MACHINE_SIDE_EXIT_OFFSET = 320,
     AARCH64_MACHINE_STORE_TABLE_OFFSET = 328,
+    AARCH64_MACHINE_MISS_CONTEXT_OFFSET = 336,
+    AARCH64_MACHINE_MISS_HANDLER_OFFSET = 344,
+    AARCH64_GUEST_REFILL_WORDS = 10,
     AARCH64_MACHINE_SET_FLAG_WORDS = 9,
     AARCH64_MACHINE_UNDEFINE_FLAG_WORDS = 4,
     AARCH64_MACHINE_FLAG_GUARD_WORDS = 2
@@ -366,6 +369,10 @@ _Static_assert(offsetof(UsirMachine, side_exit_retired) == AARCH64_MACHINE_SIDE_
 
 _Static_assert(offsetof(UsirMachine, store_table) == AARCH64_MACHINE_STORE_TABLE_OFFSET,
                "UsirMachine.store_table offset");
+_Static_assert(offsetof(UsirMachine, miss_context) == AARCH64_MACHINE_MISS_CONTEXT_OFFSET,
+               "UsirMachine.miss_context offset");
+_Static_assert(offsetof(UsirMachine, miss_handler) == AARCH64_MACHINE_MISS_HANDLER_OFFSET,
+               "UsirMachine.miss_handler offset");
 
 static int machine_i1(UsirType type) {
     return usir_type_equal(type, usir_type_integer(1));
@@ -601,6 +608,7 @@ static SkrAarch64EmitStatus preflight_machine(
              * pc, store pc, count, store count, exited, store, epilogue. */
             emitted = 2 + (bytes > 1 ? 11 : 8) + 3 +
                       (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL ? 3 : 0) +
+                      AARCH64_GUEST_REFILL_WORDS +
                       constant_word_count(instruction->immediate, 64) + 5 +
                       plan->adjust_words + 2;
             break;
@@ -616,6 +624,7 @@ static SkrAarch64EmitStatus preflight_machine(
             /* address, guard constant, sub, cmp, branch, table, probe, value,
              * store, skip, side exit. */
             emitted = 1 + constant_word_count(guest_store_guarded(instruction), 64) + 3 +
+                      AARCH64_GUEST_REFILL_WORDS +
                       1 + (bytes > 1 ? 11 : 8) + 3 +
                       constant_word_count(instruction->immediate, 64) + 5 +
                       plan->adjust_words + 2;
@@ -1165,6 +1174,29 @@ static void emit_machine_guest_exit(uint8_t *output, size_t *offset,
     emit_machine_success_epilogue(output, offset, plan);
 }
 
+/* A table miss: ask miss_handler for the host address of x9. On success x12
+ * holds it and execution resumes at byte offset `hit`; otherwise it falls
+ * through to the side exit that follows. A block is a leaf that keeps its
+ * values in stack slots, so only x17 and x30 are live across the call. */
+static void emit_guest_refill(uint8_t *output, size_t *offset, unsigned info, size_t hit) {
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 16, 17,
+                                   AARCH64_MACHINE_MISS_HANDLER_OFFSET, 3));
+    emit_word(output, offset, UINT32_C(0xb4000000) | 9u << 5 | 16u); /* cbz x16,exit */
+    emit_word(output, offset, UINT32_C(0xa9bf7bf1));                 /* stp x17,x30,[sp,#-16]! */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 0, 17,
+                                   AARCH64_MACHINE_MISS_CONTEXT_OFFSET, 3));
+    emit_word(output, offset, UINT32_C(0xaa0903e1));                 /* mov x1,x9 */
+    emit_word(output, offset, UINT32_C(0x52800002) | info << 5);     /* movz w2,#info */
+    emit_word(output, offset, UINT32_C(0xd63f0200));                 /* blr x16 */
+    emit_word(output, offset, UINT32_C(0xa8c17bf1));                 /* ldp x17,x30,[sp],#16 */
+    emit_word(output, offset, UINT32_C(0xaa0003ec));                 /* mov x12,x0 */
+    const int64_t back = ((int64_t)hit - (int64_t)*offset) / 4;
+    emit_word(output, offset,
+              UINT32_C(0xb5000000) | ((uint32_t)back & 0x7ffffu) << 5 | 12u); /* cbnz x12,hit */
+}
+
 static void emit_machine_guest_store(
     uint8_t *output, size_t *offset, const UsirProgram *program,
     const UsirInstruction *instruction, const MachinePlan *plan) {
@@ -1182,8 +1214,9 @@ static void emit_machine_guest_store(
                   UINT32_C(13) << 5); /* cmp x13,#guard */
     const size_t probe_words = bytes > 1 ? 11 : 8;
     const size_t stub_words = guest_exit_words(instruction, plan);
-    /* b.lo over the table load, probe, value load, store and skip branch. */
-    emit_word(output, offset, skr_tlb_probe_branch(3u, 0, probe_words + 5));
+    /* b.lo over the table load, probe, value load, store, skip branch and refill. */
+    emit_word(output, offset,
+              skr_tlb_probe_branch(3u, 0, probe_words + 5 + AARCH64_GUEST_REFILL_WORDS));
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
                                    AARCH64_MACHINE_STORE_TABLE_OFFSET, 3));
@@ -1191,12 +1224,15 @@ static void emit_machine_guest_store(
     const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
                                                    bytes, 0, probe_words + 3);
     for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
+    const size_t hit = *offset;
     emit_spill_load(output, offset, 11, instruction->inputs[1]);
     const uint32_t store = bytes == 8 ? UINT32_C(0xf9000000)
                          : bytes == 4 ? UINT32_C(0xb9000000)
                          : bytes == 2 ? UINT32_C(0x79000000) : UINT32_C(0x39000000);
     emit_word(output, offset, store | UINT32_C(12) << 5 | UINT32_C(11));
-    emit_word(output, offset, branch_word(*offset, *offset + (stub_words + 1) * 4));
+    emit_word(output, offset, branch_word(*offset, *offset +
+              (stub_words + AARCH64_GUEST_REFILL_WORDS + 1) * 4));
+    emit_guest_refill(output, offset, bytes | 256u, hit);
     emit_machine_guest_exit(output, offset, instruction, plan);
 }
 
@@ -1218,6 +1254,7 @@ static void emit_machine_guest_load(
     const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
                                                    bytes, 0, miss);
     for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
+    const size_t hit = *offset;
     const uint32_t load = bytes == 8 ? UINT32_C(0xf9400000)
                         : bytes == 4 ? UINT32_C(0xb9400000)
                         : bytes == 2 ? UINT32_C(0x79400000) : UINT32_C(0x39400000);
@@ -1227,11 +1264,15 @@ static void emit_machine_guest_load(
         emit_word(output, offset, UINT32_C(0x9340bc00) | UINT32_C(11) << 5 | UINT32_C(13));
         emit_word(output, offset,
                   UINT32_C(0xeb00001f) | UINT32_C(11) << 16 | UINT32_C(13) << 5);
-        emit_word(output, offset, skr_tlb_probe_branch(1u, 0, 3));
+        /* A non-canonical value leaves; it is not a table miss. */
+        emit_word(output, offset,
+                  skr_tlb_probe_branch(1u, 0, 3 + AARCH64_GUEST_REFILL_WORDS));
     }
     emit_spill_store(output, offset, 11, instruction->result);
     const size_t stub_words = guest_exit_words(instruction, plan);
-    emit_word(output, offset, branch_word(*offset, *offset + (stub_words + 1) * 4));
+    emit_word(output, offset, branch_word(*offset, *offset +
+              (stub_words + AARCH64_GUEST_REFILL_WORDS + 1) * 4));
+    emit_guest_refill(output, offset, bytes, hit);
     emit_machine_guest_exit(output, offset, instruction, plan);
 }
 
