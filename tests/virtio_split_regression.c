@@ -260,6 +260,42 @@ static void check_pending_head_repair(void) {
     assert(calls == 2 && !interrupt && fixture.queue.completed == 2);
 }
 
+/* Reserved available flags must not consume either queued request. */
+static void check_reserved_flags_repair(int suppress) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int interrupt = 1;
+    descriptor(&fixture, 0, UINT64_MAX, 0, 0, 0);
+    descriptor(&fixture, 1, UINT64_MAX, 0, 0, 0);
+    offer(&fixture, 0);
+    offer(&fixture, 1);
+    uint8_t before[sizeof fixture.used];
+    memcpy(before, fixture.used, sizeof before);
+    put(fixture.available, 2, 2u | (unsigned)suppress);
+    for (unsigned retry = 0; retry < 2; ++retry) {
+        interrupt = 1;
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_MALFORMED);
+        assert(!calls && !interrupt && !fixture.queue.completed);
+        assert(!memcmp(before, fixture.used, sizeof before));
+    }
+    put(fixture.available, 2, (unsigned)suppress);
+    for (unsigned head = 0; head < 2; ++head) {
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == head + 1 && fixture.queue.completed == head + 1 && interrupt == !suppress);
+        assert(get(fixture.used + 4 + 8 * head, 4) == head);
+        assert(get(fixture.used + 8 + 8 * head, 4) == 0);
+    }
+    assert(get(fixture.used + 4, 4) == 0 && get(fixture.used + 8, 4) == 0);
+    assert(get(fixture.used + 2, 2) == 2);
+    memcpy(before, fixture.used, sizeof before);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == 2 && !interrupt && !memcmp(before, fixture.used, sizeof before));
+}
+
 static void check_layout(void) {
     Fixture fixture;
     setup(&fixture);
@@ -425,6 +461,8 @@ int main(void) {
     check_overrun_repair(0);
     check_overrun_repair(1);
     check_pending_head_repair();
+    check_reserved_flags_repair(0);
+    check_reserved_flags_repair(1);
     check_layout();
     check_malformed_chain();
     check_host_alias_retry();
