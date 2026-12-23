@@ -264,6 +264,30 @@ static void check_full_ring(void) {
     }
     assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
            SKR_VIRTIO_SPLIT_EMPTY && calls == SIZE && !interrupt);
+    /* Reuse ring slots in a different order with IRQ suppression. */
+    put(fixture.available, 2, 1);
+    for (unsigned i = 0; i < SIZE; ++i)
+        offer(&fixture, (uint16_t)i);
+    memcpy(used_before, fixture.used, sizeof used_before);
+    memcpy(available_before, fixture.available, sizeof available_before);
+    assert(skr_virtio_split_service(&fixture.queue, blocked_empty_request,
+                                   &blocked_calls, &interrupt) == SKR_VIRTIO_SPLIT_RETRY);
+    assert(blocked_calls == 3 && !interrupt && fixture.queue.completed == SIZE);
+    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+    for (unsigned i = 0; i < SIZE; ++i) {
+        interrupt = 1;
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(!interrupt && calls == SIZE + i + 1 && fixture.queue.completed == SIZE + i + 1);
+        assert(get(fixture.used + 2, 2) == SIZE + i + 1);
+        for (unsigned j = 0; j < SIZE; ++j) {
+            assert(get(fixture.used + 4 + j * 8, 4) == (j <= i ? j : SIZE - 1 - j));
+            assert(get(fixture.used + 8 + j * 8, 4) == 0);
+        }
+        assert(!memcmp(available_before, fixture.available, sizeof available_before));
+    }
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY && calls == 2 * SIZE && !interrupt);
 }
 
 static void check_layout(void) {
