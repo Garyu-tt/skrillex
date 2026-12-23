@@ -133,6 +133,17 @@ static SkrVirtioSplitDisposition empty_request(
     return SKR_VIRTIO_SPLIT_COMPLETE;
 }
 
+static SkrVirtioSplitDisposition blocked_empty_request(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    unsigned *attempts = context;
+    ++*attempts;
+    assert(count == 1 && !segments[0].length &&
+           !segments[0].readable && !segments[0].writable);
+    *used_length = 0;
+    return SKR_VIRTIO_SPLIT_BLOCKED;
+}
+
 static void check_normal_and_backpressure(void) {
     Fixture fixture;
     setup(&fixture);
@@ -281,10 +292,11 @@ static void check_malformed_chain(void) {
     assert(!calls && !interrupt && get(fixture.used + 2, 2) == 0);
 }
 
-static void check_index_rollover(void) {
+static void check_index_rollover(int suppress) {
     Fixture fixture;
     setup(&fixture);
     unsigned calls = 0;
+    put(fixture.available, 2, (unsigned)suppress);
     for (unsigned head = 0; head < SIZE; ++head)
         descriptor(&fixture, head, UINT64_MAX, 0, 0, 0);
     for (uint32_t batch = 0; batch < UINT32_C(65536) / SIZE + 1; ++batch) {
@@ -303,14 +315,27 @@ static void check_index_rollover(void) {
                     assert(!memcmp(used_before, fixture.used, sizeof used_before));
                 }
                 descriptor(&fixture, head, UINT64_MAX, 0, 0, 0);
+                unsigned attempts = 0;
+                for (unsigned retry = 0; retry < 2; ++retry) {
+                    int interrupt = 1;
+                    assert(skr_virtio_split_service(&fixture.queue, blocked_empty_request,
+                           &attempts, &interrupt) == SKR_VIRTIO_SPLIT_RETRY);
+                    assert(attempts == retry + 1 && !interrupt && calls == UINT16_MAX &&
+                           fixture.queue.completed == UINT16_MAX);
+                    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                }
             }
-            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, NULL) ==
+            int interrupt = -1;
+            assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
                    SKR_VIRTIO_SPLIT_OK);
+            assert(interrupt == !suppress && fixture.queue.completed == (uint16_t)calls);
             assert(get(fixture.used + 4 + head * 8, 4) == head &&
                    get(fixture.used + 8 + head * 8, 4) == 0);
         }
-        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, NULL) ==
+        int idle_interrupt = 1;
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &idle_interrupt) ==
                SKR_VIRTIO_SPLIT_EMPTY);
+        assert(!idle_interrupt);
         assert(get(fixture.used + 2, 2) == ((uint32_t)calls & UINT16_MAX));
     }
     assert(calls == UINT32_C(65536) + SIZE);
@@ -320,7 +345,8 @@ int main(void) {
     check_normal_and_backpressure();
     check_layout();
     check_malformed_chain();
-    check_index_rollover();
+    check_index_rollover(0);
+    check_index_rollover(1);
     puts("VirtIO split ring bounds, permissions, backpressure and rollover: PASS");
     return 0;
 }
