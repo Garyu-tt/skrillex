@@ -652,6 +652,16 @@ static void check_index_rollover(void) {
                 memcpy(avail_before, fixture.available, sizeof avail_before);
                 uint8_t desc_before[sizeof fixture.descriptors];
                 memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+                unsigned blocked_calls = 0;
+                for (unsigned retry = 0; retry < 2; ++retry) {
+                    int interrupt = 1;
+                    assert(skr_virtio_split_service(&fixture.queue, blocked_empty_request, &blocked_calls, &interrupt) ==
+                           SKR_VIRTIO_SPLIT_RETRY);
+                    assert(blocked_calls == retry + 1 && !interrupt && fixture.queue.completed == UINT16_MAX);
+                    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                    assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+                    assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+                }
                 unsigned invalid_calls = 0;
                 for (unsigned retry = 0; retry < 2; ++retry) {
                     int interrupt = 1;
@@ -663,12 +673,34 @@ static void check_index_rollover(void) {
                     assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
                 }
             }
-            int interrupt = 0;
+            /* Suppress exactly the completion that wraps the used index; the
+             * next completion must notify again when the driver clears the flag. */
+            const int wrap = calls == UINT16_MAX;
+            put(fixture.available, 2, (unsigned)wrap);
+            if (calls == UINT32_C(65536)) {
+                uint8_t used_before[sizeof fixture.used];
+                uint8_t avail_before[sizeof fixture.available];
+                uint8_t desc_before[sizeof fixture.descriptors];
+                memcpy(used_before, fixture.used, sizeof used_before);
+                memcpy(avail_before, fixture.available, sizeof avail_before);
+                memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+                unsigned blocked_calls = 0;
+                int retry_irq = 1;
+                assert(skr_virtio_split_service(&fixture.queue, blocked_empty_request, &blocked_calls, &retry_irq) ==
+                       SKR_VIRTIO_SPLIT_RETRY);
+                assert(blocked_calls == 1 && !retry_irq && fixture.queue.completed == 0);
+                assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+                assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+            }
+            int interrupt = wrap;
             assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
                    SKR_VIRTIO_SPLIT_OK);
-            assert(interrupt);
+            assert(interrupt == !wrap);
             if (calls == UINT32_C(65536)) {
                 assert(fixture.queue.completed == 0 && get(fixture.used + 2, 2) == 0);
+            } else if (calls == UINT32_C(65537)) {
+                assert(fixture.queue.completed == 1 && get(fixture.used + 2, 2) == 1);
             }
             assert(get(fixture.used + 4 + head * 8, 4) == head &&
                    get(fixture.used + 8 + head * 8, 4) == 0);
