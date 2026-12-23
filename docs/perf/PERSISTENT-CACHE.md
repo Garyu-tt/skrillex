@@ -48,30 +48,40 @@ Lookup order: RAM cache, then the file, then lift and emit.
 
 - Appends are buffered (256 KiB). Pages of the file are read on demand.
 - RAM: the index (64 K buckets and one node per record) plus the append buffer.
-- Size is capped (64 MiB by default). Only if the cap was hit does close
+- Size is capped (64 MiB by default; 120 M instructions already need 18 MB, so a full
+  boot may need a larger `SKRILLEX_DBT_CACHE_MB`). Only if the cap was hit does close
   rewrite the file, keeping the records this run used.
 
 ## Measured (qemu-aarch64 on a 2-core x86 VM, kernel boot replay)
 
-Fixed packed 2-way profile, first 40 M guest instructions, 11,773 blocks,
-4.98 MB cache file. Serial output, final registers and fixed-cache statistics
-were identical with no cache, an empty cache and a filled cache.
+Fixed packed 2-way profile. Serial output and final guest registers were
+identical with no cache, an empty cache and a filled cache.
 
-| | no cache | first run (filling) | reload |
-|---|---|---|---|
-| blocks lifted | 11,773 | 7,128 | 0 |
-| executed AArch64 instructions | 35,829 M | 35,839 M | 35,778 M |
-| lift + emit share of profiled time | 1.35 % | 1.1 % | 0.4 % (copy only) |
-| wall time, 5 runs each, median | 45.3 s | 44.8 s | 46.6 s |
+| guest instructions | 40 M | 120 M |
+|---|---|---|
+| blocks lifted, no cache | 11,773 | 428,175 |
+| blocks lifted, filling the cache | 7,128 | 22,043 |
+| blocks lifted, reload | 0 | 123 |
+| cache file after the run | 5.0 MB | 18.2 MB |
+| executed AArch64 instructions, no cache | 35,829 M | 95,370 M |
+| executed AArch64 instructions, reload | 35,778 M | 91,471 M |
+| fewer instructions on reload | 0.14 % | 4.1 % |
+| lift + emit share of profiled time, no cache | 1.35 % | 5.6 % |
+| lift + emit share of profiled time, reload | 0.4 % | 2.1 % |
 
-The reload executes 0.14 % fewer instructions. Wall time varies by about
-+-4 s on this machine, so no speed-up is visible in it. **This cache does not
-make Linux boot noticeably faster today**: translation was never where the time
-went (fetch/lookup about 38 %, translated code about 20 %, interpreter about
-13 %). It becomes worth more once translation itself gets expensive, for
-example with an optimising tier for hot traces.
+Wall time on this VM drifts by 20 % between runs (at 120 M the runs without a
+cache took 225 and 285 s), which is more than the effect, so the instruction
+counts are the measurement and no wall-clock speed-up is claimed. Not measured
+on hardware.
 
-Not measured on hardware.
+The 120 M numbers show that the file mostly makes up for a small RAM cache.
+The packed profile has 5,120 entries for about 22,000 distinct blocks, so it
+translates the same code again and again, and the file serves those misses as
+a second level even on the first run. An entry takes 1,104 bytes because it
+holds a 960-byte window of guest code, so metadata uses 5.65 MB of the 8 MiB
+arena and only 2.7 MB is left for code. Storing only the consumed bytes would
+allow more entries and remove most of these misses at the source. That change
+is not part of this one.
 
 ## Limits
 
