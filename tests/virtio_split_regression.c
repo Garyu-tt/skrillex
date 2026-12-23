@@ -753,6 +753,25 @@ static void check_index_rollover(void) {
                 uint8_t desc_before[sizeof fixture.descriptors];
                 memcpy(used_before, fixture.used, sizeof used_before);
                 memcpy(avail_before, fixture.available, sizeof avail_before);
+                memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+                /* An offered-index overrun must not erase the first completion. */
+                const uint32_t offered = get(fixture.available + 2, 2);
+                assert(offered == SIZE);
+                put(fixture.available + 2, 2, 1 + SIZE + 1);
+                uint8_t overrun_avail[sizeof fixture.available];
+                memcpy(overrun_avail, fixture.available, sizeof overrun_avail);
+                for (unsigned retry = 0; retry < 2; ++retry) {
+                    int overrun_irq = 1;
+                    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &overrun_irq) ==
+                           SKR_VIRTIO_SPLIT_MALFORMED);
+                    assert(!overrun_irq && calls == UINT32_C(65537) && fixture.queue.completed == 1);
+                    assert(get(fixture.used + 2, 2) == 1);
+                    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                    assert(!memcmp(overrun_avail, fixture.available, sizeof overrun_avail));
+                    assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+                }
+                put(fixture.available + 2, 2, offered);
+                assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
                 descriptor(&fixture, head, UINT64_MAX, 0, NEXT, (uint16_t)head);
                 memcpy(desc_before, fixture.descriptors, sizeof desc_before);
                 for (unsigned retry = 0; retry < 2; ++retry) {
