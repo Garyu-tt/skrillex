@@ -254,6 +254,19 @@ static void check_full_ring(void) {
     }
     for (unsigned i = 0; i < SIZE; ++i) {
         const unsigned suppress = i % 2;
+        if (i == 1) {
+            uint8_t mid_used[sizeof fixture.used];
+            memcpy(mid_used, fixture.used, sizeof mid_used);
+            for (unsigned retry = 0; retry < 2; ++retry) {
+                interrupt = 1;
+                assert(skr_virtio_split_service(&fixture.queue, blocked_empty_request,
+                                               &blocked_calls, &interrupt) == SKR_VIRTIO_SPLIT_RETRY);
+                assert(blocked_calls == retry + 3 && !interrupt && calls == 1 &&
+                       fixture.queue.completed == 1);
+                assert(!memcmp(mid_used, fixture.used, sizeof mid_used));
+                assert(!memcmp(available_before, fixture.available, sizeof available_before));
+            }
+        }
         put(fixture.available, 2, suppress);
         put(available_before, 2, suppress);
         interrupt = (int)suppress;
