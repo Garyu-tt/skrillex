@@ -652,6 +652,21 @@ static void check_index_rollover(void) {
                 memcpy(avail_before, fixture.available, sizeof avail_before);
                 uint8_t desc_before[sizeof fixture.descriptors];
                 memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+                /* Unknown available flags must not consume the wrap request. */
+                put(fixture.available, 2, 2);
+                uint8_t flagged_before[sizeof fixture.available];
+                memcpy(flagged_before, fixture.available, sizeof flagged_before);
+                for (unsigned retry = 0; retry < 2; ++retry) {
+                    int interrupt = 1;
+                    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+                           SKR_VIRTIO_SPLIT_MALFORMED);
+                    assert(!interrupt && calls == UINT16_MAX && fixture.queue.completed == UINT16_MAX);
+                    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                    assert(!memcmp(flagged_before, fixture.available, sizeof flagged_before));
+                    assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+                }
+                put(fixture.available, 2, 0);
+                assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
                 unsigned invalid_calls = 0;
                 for (unsigned retry = 0; retry < 2; ++retry) {
                     int interrupt = 1;
