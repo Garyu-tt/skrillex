@@ -283,6 +283,22 @@ static void check_full_ring(void) {
             put(fixture.available + 4 + i * 2, 2, SIZE - 1 - i);
             assert(!memcmp(available_before, fixture.available, sizeof available_before));
         }
+        if (i == 3) {
+            uint8_t mid_used[sizeof fixture.used], bad_desc[sizeof fixture.descriptors];
+            memcpy(mid_used, fixture.used, sizeof mid_used);
+            descriptor(&fixture, 0, UINT64_MAX, 0, NEXT, 0);
+            memcpy(bad_desc, fixture.descriptors, sizeof bad_desc);
+            for (unsigned retry = 0; retry < 2; ++retry) {
+                interrupt = 1;
+                assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls,
+                                               &interrupt) == SKR_VIRTIO_SPLIT_MALFORMED);
+                assert(calls == i && !interrupt && fixture.queue.completed == i);
+                assert(!memcmp(mid_used, fixture.used, sizeof mid_used));
+                assert(!memcmp(available_before, fixture.available, sizeof available_before));
+                assert(!memcmp(bad_desc, fixture.descriptors, sizeof bad_desc));
+            }
+            descriptor(&fixture, 0, UINT64_MAX, 0, 0, 0);
+        }
         put(fixture.available, 2, suppress);
         put(available_before, 2, suppress);
         interrupt = (int)suppress;
