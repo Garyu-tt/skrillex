@@ -889,6 +889,13 @@ static void check_writable_completion_rollover(void) {
                 assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
                 assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
             }
+            assert(skr_virtio_split_service(&fixture.queue, oversized_writable_completion,
+                                            &attempts, NULL) == SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+            assert(attempts == 3 && calls == i && fixture.queue.completed == (uint16_t)i);
+            assert(!memcmp(used_before, fixture.used, sizeof used_before));
+            assert(!memcmp(output_before, fixture.output, sizeof output_before));
+            assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+            assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
             attempts = 0;
             for (unsigned retry = 0; retry < 2; ++retry) {
                 interrupt = 1;
@@ -901,11 +908,20 @@ static void check_writable_completion_rollover(void) {
                 assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
                 assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
             }
+            assert(skr_virtio_split_service(&fixture.queue, block_writable_byte,
+                                            &attempts, NULL) == SKR_VIRTIO_SPLIT_RETRY);
+            assert(attempts == 3 && calls == i && fixture.queue.completed == (uint16_t)i);
+            assert(!memcmp(used_before, fixture.used, sizeof used_before));
+            assert(!memcmp(output_before, fixture.output, sizeof output_before));
+            assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+            assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
             interrupt = wrap;
         }
-        assert(skr_virtio_split_service(&fixture.queue, write_one_byte, &calls, &interrupt) ==
-               SKR_VIRTIO_SPLIT_OK);
-        assert(interrupt == !wrap && calls == i + 1 && fixture.queue.completed == (uint16_t)(i + 1));
+        const int ignore_irq = i == UINT32_C(65537);
+        assert(skr_virtio_split_service(&fixture.queue, write_one_byte, &calls,
+                                        ignore_irq ? NULL : &interrupt) == SKR_VIRTIO_SPLIT_OK);
+        assert((ignore_irq || interrupt == !wrap) && calls == i + 1 &&
+               fixture.queue.completed == (uint16_t)(i + 1));
         assert(!memcmp(expected, fixture.used, sizeof expected));
         assert(!memcmp(output, fixture.output, sizeof output));
         if (wrap || i == UINT32_C(65536)) {
@@ -925,6 +941,19 @@ static void check_writable_completion_rollover(void) {
             }
         }
     }
+    uint8_t used_after[sizeof fixture.used], output_after[sizeof fixture.output];
+    uint8_t avail_after[sizeof fixture.available], desc_after[sizeof fixture.descriptors];
+    memcpy(used_after, fixture.used, sizeof used_after);
+    memcpy(output_after, fixture.output, sizeof output_after);
+    memcpy(avail_after, fixture.available, sizeof avail_after);
+    memcpy(desc_after, fixture.descriptors, sizeof desc_after);
+    assert(skr_virtio_split_service(&fixture.queue, write_one_byte, &calls, NULL) ==
+           SKR_VIRTIO_SPLIT_EMPTY);
+    assert(calls == UINT32_C(65538) && fixture.queue.completed == 2);
+    assert(!memcmp(used_after, fixture.used, sizeof used_after));
+    assert(!memcmp(output_after, fixture.output, sizeof output_after));
+    assert(!memcmp(avail_after, fixture.available, sizeof avail_after));
+    assert(!memcmp(desc_after, fixture.descriptors, sizeof desc_after));
 }
 
 int main(void) {
