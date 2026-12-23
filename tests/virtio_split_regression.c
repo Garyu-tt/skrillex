@@ -688,7 +688,38 @@ static void check_index_rollover(void) {
     assert(calls == UINT32_C(65536) + SIZE);
 }
 
+static void check_single_entry_rollover(void) {
+    Fixture fixture;
+    setup(&fixture);
+    SkrVirtioSplitLayout layout = fixture.queue.layout;
+    layout.size = 1;
+    assert(skr_virtio_split_init(&fixture.queue, &fixture.machine, layout) ==
+           SKR_VIRTIO_SPLIT_OK);
+    descriptor(&fixture, 0, UINT64_MAX, 0, 0, 0);
+    uint8_t unused[sizeof fixture.used - 12];
+    memcpy(unused, fixture.used + 12, sizeof unused);
+    unsigned calls = 0;
+    for (uint32_t i = 0; i <= UINT32_C(65536); ++i) {
+        put(fixture.available + 4, 2, 0);
+        put(fixture.available + 2, 2, i + 1);
+        put(fixture.available, 2, i & 1u);
+        int interrupt = -1;
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(interrupt == !(i & 1u));
+        assert(fixture.queue.completed == (uint16_t)(i + 1));
+        assert(get(fixture.used + 2, 2) == (uint16_t)(i + 1));
+        assert(get(fixture.used + 4, 4) == 0 && get(fixture.used + 8, 4) == 0);
+        assert(!memcmp(unused, fixture.used + 12, sizeof unused));
+        interrupt = -1;
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_EMPTY);
+        assert(!interrupt && calls == i + 1);
+    }
+}
+
 int main(void) {
+    check_single_entry_rollover();
     check_normal_and_backpressure();
     check_invalid_used_length_after_completion();
     check_overrun_repair();
