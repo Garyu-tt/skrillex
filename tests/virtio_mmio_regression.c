@@ -356,7 +356,7 @@ static void check_notify_with_absent_queue_selected(void) {
     assert(!skr_virtio_mmio_irq_pending(&f.device));
 }
 
-static void check_malformed_chain_and_reset(void) {
+static void check_malformed_chain_and_reset(int config_first) {
     Fixture fixture;
     init(&fixture);
     negotiate(&fixture);
@@ -375,10 +375,24 @@ static void check_malformed_chain_and_reset(void) {
     rejected_reg_write(&fixture, 0x064, UINT32_C(0x80000003));
     assert(reg_read(&fixture, 0x060) == 3 && skr_virtio_mmio_irq_pending(&fixture.device));
     assert(ram_read(&fixture, USED + 2, 2) == 1);
-    reg_write(&fixture, 0x064, 1);
-    assert(reg_read(&fixture, 0x060) == 2 && skr_virtio_mmio_irq_pending(&fixture.device));
-    reg_write(&fixture, 0x064, 2);
+    uint8_t fault_ram[sizeof fixture.ram], fault_disk[sizeof fixture.disk];
+    memcpy(fault_ram, fixture.ram, sizeof fault_ram);
+    memcpy(fault_disk, fixture.disk, sizeof fault_disk);
+    const uint32_t first = config_first ? SKR_VIRTIO_MMIO_IRQ_CONFIG : SKR_VIRTIO_MMIO_IRQ_USED;
+    const uint32_t second = config_first ? SKR_VIRTIO_MMIO_IRQ_USED : SKR_VIRTIO_MMIO_IRQ_CONFIG;
+    reg_write(&fixture, 0x064, 0);
+    assert(reg_read(&fixture, 0x060) == 3);
+    for (unsigned retry = 0; retry < 2; ++retry) {
+        reg_write(&fixture, 0x064, first);
+        assert(reg_read(&fixture, 0x060) == second && skr_virtio_mmio_irq_pending(&fixture.device));
+        reg_write(&fixture, 0x050, 0);
+        assert(reg_read(&fixture, 0x060) == second && fixture.device.queue.completed == 1);
+        assert(!memcmp(fault_ram, fixture.ram, sizeof fault_ram));
+        assert(!memcmp(fault_disk, fixture.disk, sizeof fault_disk));
+    }
+    reg_write(&fixture, 0x064, second);
     assert(!skr_virtio_mmio_irq_pending(&fixture.device));
+    assert(reg_read(&fixture, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
     ram_write(&fixture, AVAILABLE + 6, 2, 0);
     reg_write(&fixture, 0x050, 0);
     assert(ram_read(&fixture, USED + 2, 2) == 1);
@@ -905,7 +919,8 @@ int main(void) {
     check_repeated_queue_ready_preserves_progress();
     check_shm_selector_preserves_live_queue();
     check_notify_with_absent_queue_selected();
-    check_malformed_chain_and_reset();
+    check_malformed_chain_and_reset(0);
+    check_malformed_chain_and_reset(1);
     check_suppressed_completion_then_fault();
     check_used_ring_disk_alias();
     check_used_ring_disk_boundary();
