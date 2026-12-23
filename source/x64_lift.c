@@ -3122,6 +3122,37 @@ static int lift_stack_access(UsirProgram *program, const uint8_t *code, size_t l
     return write_move_register(program, 64, destination, 0, value);
 }
 
+/* Near CALL and JMP through a flat memory operand: load the target, which has to
+ * be canonical, then push the return address for CALL. Either access can leave
+ * before the instruction, which the interpreter then executes and reports. */
+static int lift_indirect_transfer(UsirProgram *program, const SkrX64SystemInstruction *instruction,
+                                  uint64_t site_pc, uint32_t site_index, uint32_t position,
+                                  UsirValue *target) {
+    UsirValue address = emit_effective_address(program, &instruction->address, 64);
+    if (instruction->address.address32)
+        address = binary(program, USIR_OP_IAND, 64, address, constant(program, 64, UINT32_MAX));
+    if (!address) return 0;
+    UsirValue value = usir_emit_value(program, USIR_OP_GUEST_LOAD, usir_type_integer(64),
+                                      &address, 1, site_pc,
+                                      site_index | USIR_GUEST_LOAD_CANONICAL);
+    if (!value) return 0;
+    if (instruction->opcode == SKR_X64_SYSTEM_CALL_NEAR_MEMORY) {
+        /* An RSP-based operand was read with the stack pointer before the push. */
+        UsirValue stack = read_move_register(program, 64, 4, 0);
+        UsirValue eight = constant(program, 64, 8);
+        if (!stack || !eight) return 0;
+        UsirValue next = binary(program, USIR_OP_ISUB, 64, stack, eight);
+        UsirValue pushed = constant(program, 64, site_pc + instruction->length);
+        if (!next || !pushed) return 0;
+        UsirValue inputs[] = {next, pushed};
+        if (usir_emit_effect(program, USIR_OP_GUEST_STORE, inputs, 2, site_pc,
+                             site_index | position << 16) != USIR_STATUS_OK ||
+            !write_move_register(program, 64, 4, 0, next)) return 0;
+    }
+    *target = value;
+    return 1;
+}
+
 /* site_index nonzero selects USIR_OP_GUEST_LOAD for a candidate. */
 static int lift_memory(UsirProgram *program, const DecodedInstruction *instruction,
                        uint64_t site_pc, uint32_t site_index, uint32_t position) {
@@ -4022,6 +4053,27 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
         DecodeStatus decoded = decode(code + position, code_size - position,
                                       guest_pc + (uint64_t)position, profile != X64_FLAT,
                                       &instruction);
+        if (decoded == DECODE_UNSUPPORTED && guest_loads &&
+            (result->instruction_count || (guest_loads == 2 && instruction_limit > 1))) {
+            const SkrX64SystemInstruction transfer = skr_x64_decode_system(
+                code + position, code_size - position, guest_pc + (uint64_t)position);
+            if ((transfer.opcode == SKR_X64_SYSTEM_CALL_NEAR_MEMORY ||
+                 transfer.opcode == SKR_X64_SYSTEM_JUMP_NEAR_MEMORY) &&
+                transfer.address.segment == SKR_X64_ADDRESS_FLAT) {
+                if (!lift_indirect_transfer(program, &transfer, guest_pc + (uint64_t)position,
+                                            result->instruction_count
+                                                ? (uint32_t)result->instruction_count
+                                                : SKR_X64_FIRST_SITE,
+                                            (uint32_t)position, &returned))
+                    goto emit_failed;
+                position += transfer.length;
+                ++result->instruction_count;
+                result->fallthrough_pc = guest_pc + (uint64_t)position;
+                result->branch_pc = result->fallthrough_pc;
+                result->end = SKR_X64_LIFT_DIRECT_BRANCH;
+                break;
+            }
+        }
         if (decoded != DECODE_SUPPORTED ||
             (profile == X64_SYSTEM && instruction.kind == X64_RETURN)) {
             result->needs_more = decoded == DECODE_INCOMPLETE;

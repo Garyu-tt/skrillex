@@ -210,6 +210,65 @@ static void verify_stack_openers(void)
     assert(skr_x64_fixed_session_end(&pair.session));
 }
 
+static void set_pointer(Pair *pair, size_t offset, uint64_t value)
+{
+    memcpy(pair->native.data[0] + offset, &value, 8);
+    memcpy(pair->reference.data[0] + offset, &value, 8);
+}
+
+static void verify_indirect_transfers(void)
+{
+    const uint8_t code[] = {0xff, 0x13,             /* 0: call [rbx] */
+                            0xff, 0xc6,             /* inc esi */
+                            0xff, 0x63, 0x08,       /* jmp [rbx+8] */
+                            [0x10] = 0xff, 0xc7,    /* inc edi */
+                            0xc3,                   /* ret */
+                            [0x20] = 0xff, 0x14, 0x24, /* call [rsp] */
+                            0xeb, 0xfb,             /* jmp 0x20 */
+                            [0x30] = 0xff, 0x25, 0xca, 0x0f, 0, 0}; /* jmp [rip] */
+    Pair pair;
+    init_pair(&pair);
+    put_code(&pair, 0, 0, code, sizeof code);
+    set_pointer(&pair, 0, CODE_VA + 0x10);
+    set_pointer(&pair, 8, CODE_VA);
+    SkrX64SystemState initial = initial_state(CODE_VA);
+    initial.registers[4] = DATA_VA + 0x800;
+    for (int pass = 0; pass < 2; ++pass)
+        assert(run_pair(&pair, initial, 40, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(pair.result.cache_hits);
+
+    /* The target comes from the stack pointer before the push. */
+    initial = initial_state(CODE_VA + 0x20);
+    initial.registers[4] = DATA_VA + 0x400;
+    set_pointer(&pair, 0x400, CODE_VA + 0x10);
+    for (int pass = 0; pass < 2; ++pass)
+        assert(run_pair(&pair, initial, 24, 2 * PAGE) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+
+    /* No page under the pointer, under the pushed slot, or a non-canonical
+     * target: the same fault as the interpreter, with nothing retired. */
+    const uint64_t pointers[] = {DATA_VA + 8 * PAGE, DATA_VA, DATA_VA};
+    const uint64_t stacks[] = {DATA_VA + 0x800, DATA_VA + 8 * PAGE, DATA_VA + 0x800};
+    for (int which = 0; which < 3; ++which) {
+        if (which == 2) set_pointer(&pair, 0, UINT64_C(0x0000800000000000));
+        initial = initial_state(CODE_VA);
+        initial.registers[3] = pointers[which];
+        initial.registers[4] = stacks[which];
+        for (int pass = 0; pass < 2; ++pass) {
+            assert(run_pair(&pair, initial, 8, 2 * PAGE) != SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(!pair.result.instructions && pair.state.rip == CODE_VA);
+        }
+    }
+
+    /* A pointer split across two pages leaves the block and still transfers. */
+    set_pointer(&pair, PAGE - 4, CODE_VA + 0x10);
+    set_pointer(&pair, 0, CODE_VA + 0x10);
+    initial = initial_state(CODE_VA);
+    initial.registers[3] = DATA_VA + PAGE - 4;
+    initial.registers[4] = DATA_VA + 0x800;
+    (void)run_pair(&pair, initial, 4, 2 * PAGE);
+    assert(skr_x64_fixed_session_end(&pair.session));
+}
+
 static int device_read(void *context, uint64_t offset, uint8_t *bytes, size_t size)
 {
     (void)context;
@@ -506,6 +565,7 @@ int main(int argc, char **argv)
     verify_resident_prefix();
     verify_stack_openers();
     verify_memory_openers();
+    verify_indirect_transfers();
     verify_short_memory_prefix();
     verify_warm_executable_leaf_alias();
     verify_prefix_page_edges();
