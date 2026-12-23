@@ -15,7 +15,7 @@
 #error packed code requires the dense two-way profile
 #endif
 #ifndef SKR_X64_PACKED_SLOTS
-#define SKR_X64_PACKED_SLOTS 16384 /* smaller values are for collision tests */
+#define SKR_X64_PACKED_SLOTS 24576 /* smaller values are for collision tests */
 #endif
 enum {
 #ifdef SKR_X64_FIXED_CACHE_PACKED
