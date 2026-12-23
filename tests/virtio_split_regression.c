@@ -220,6 +220,29 @@ static void check_overrun_repair(void) {
            SKR_VIRTIO_SPLIT_EMPTY && calls == 2 && !interrupt);
 }
 
+static void check_full_ring(void) {
+    Fixture fixture;
+    setup(&fixture);
+    unsigned calls = 0;
+    int interrupt = 0;
+    for (unsigned i = 0; i < SIZE; ++i) {
+        descriptor(&fixture, i, UINT64_MAX, 0, 0, 0);
+        offer(&fixture, (uint16_t)(SIZE - 1 - i));
+    }
+    for (unsigned i = 0; i < SIZE; ++i) {
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == i + 1 && interrupt && fixture.queue.completed == i + 1);
+        assert(get(fixture.used + 2, 2) == i + 1);
+        for (unsigned j = 0; j <= i; ++j) {
+            assert(get(fixture.used + 4 + j * 8, 4) == SIZE - 1 - j);
+            assert(get(fixture.used + 8 + j * 8, 4) == 0);
+        }
+    }
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY && calls == SIZE && !interrupt);
+}
+
 static void check_layout(void) {
     Fixture fixture;
     setup(&fixture);
@@ -383,6 +406,7 @@ static void check_index_rollover(void) {
 int main(void) {
     check_normal_and_backpressure();
     check_overrun_repair();
+    check_full_ring();
     check_layout();
     check_malformed_chain();
     check_host_alias_retry();
