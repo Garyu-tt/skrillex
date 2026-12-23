@@ -312,6 +312,50 @@ static void check_shm_selector_preserves_live_queue(void) {
     assert(!memcmp(before, f.ram, sizeof before));
 }
 
+/* QueueSel selects configuration registers, not the notification target. */
+static void check_notify_with_absent_queue_selected(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 4, 2, 0);
+    ram_write(&f, AVAILABLE + 6, 2, 3);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+    ram_write(&f, AVAILABLE + 2, 2, 2);
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before);
+    memcpy(disk_before, f.disk, sizeof disk_before);
+    reg_write(&f, 0x030, UINT32_MAX);
+    assert(reg_read(&f, 0x034) == 0 && reg_read(&f, 0x044) == 0);
+    for (unsigned retry = 0; retry < 2; ++retry) {
+        rejected_reg_write(&f, 0x044, 0);
+        rejected_reg_write(&f, 0x050, UINT32_MAX);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    }
+    reg_write(&f, 0x064, 1);
+    assert(!skr_virtio_mmio_irq_pending(&f.device));
+    /* A valid notify still names queue zero, regardless of QueueSel. */
+    reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 2 && ram_read(&f, USED + 2, 2) == 2);
+    assert(ram_read(&f, USED + 12, 4) == 3 && ram_read(&f, USED + 16, 4) == 513);
+    assert(f.ram[SECOND_STATUS] == 0 && reg_read(&f, 0x060) == 1);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(f.ram + FIRST_DATA, before + FIRST_DATA, SECTOR_BYTES));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(reg_read(&f, 0x044) == 0);
+    reg_write(&f, 0x030, 0);
+    assert(reg_read(&f, 0x044) == 1);
+    reg_write(&f, 0x064, 1);
+    memcpy(before, f.ram, sizeof before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before) && f.device.queue.completed == 2);
+    assert(!skr_virtio_mmio_irq_pending(&f.device));
+}
+
 static void check_malformed_chain_and_reset(void) {
     Fixture fixture;
     init(&fixture);
@@ -860,6 +904,7 @@ int main(void) {
     check_negotiation_and_transfer();
     check_repeated_queue_ready_preserves_progress();
     check_shm_selector_preserves_live_queue();
+    check_notify_with_absent_queue_selected();
     check_malformed_chain_and_reset();
     check_suppressed_completion_then_fault();
     check_used_ring_disk_alias();
