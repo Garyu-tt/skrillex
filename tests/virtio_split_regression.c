@@ -746,6 +746,28 @@ static void check_index_rollover(void) {
                     assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
                 }
             }
+            if (calls == UINT32_C(65537)) {
+                /* A stale pre-completion driver index is not an empty queue. */
+                uint8_t used_before[sizeof fixture.used];
+                uint8_t desc_before[sizeof fixture.descriptors];
+                uint8_t avail_before[sizeof fixture.available];
+                memcpy(used_before, fixture.used, sizeof used_before);
+                memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+                const uint32_t offered = get(fixture.available + 2, 2);
+                put(fixture.available + 2, 2, 0);
+                memcpy(avail_before, fixture.available, sizeof avail_before);
+                for (unsigned retry = 0; retry < 2; ++retry) {
+                    int stale_irq = 1;
+                    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &stale_irq) ==
+                           SKR_VIRTIO_SPLIT_MALFORMED);
+                    assert(!stale_irq && calls == UINT32_C(65537) && fixture.queue.completed == 1);
+                    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                    assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+                    assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+                }
+                put(fixture.available + 2, 2, offered);
+                assert(get(fixture.available + 2, 2) == offered);
+            }
             int interrupt = wrap;
             assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
                    SKR_VIRTIO_SPLIT_OK);
