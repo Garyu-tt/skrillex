@@ -652,6 +652,16 @@ static void check_index_rollover(void) {
                 memcpy(avail_before, fixture.available, sizeof avail_before);
                 uint8_t desc_before[sizeof fixture.descriptors];
                 memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+                unsigned blocked_calls = 0;
+                for (unsigned retry = 0; retry < 2; ++retry) {
+                    int interrupt = 1;
+                    assert(skr_virtio_split_service(&fixture.queue, blocked_empty_request, &blocked_calls, &interrupt) ==
+                           SKR_VIRTIO_SPLIT_RETRY);
+                    assert(blocked_calls == retry + 1 && !interrupt && fixture.queue.completed == UINT16_MAX);
+                    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                    assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+                    assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+                }
                 unsigned invalid_calls = 0;
                 for (unsigned retry = 0; retry < 2; ++retry) {
                     int interrupt = 1;
