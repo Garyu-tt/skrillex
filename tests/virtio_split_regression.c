@@ -331,6 +331,37 @@ static void check_full_ring(void) {
     assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
            SKR_VIRTIO_SPLIT_EMPTY && calls == SIZE + 1 && !interrupt);
     assert(!memcmp(used_before, fixture.used, sizeof used_before));
+    /* Two new heads wrap to distinct slots, including a blocked first attempt. */
+    offer(&fixture, 2);
+    offer(&fixture, 3);
+    put(fixture.available, 2, 1);
+    memcpy(available_before, fixture.available, sizeof available_before);
+    interrupt = 1;
+    const unsigned previous_blocked = blocked_calls;
+    assert(skr_virtio_split_service(&fixture.queue, blocked_empty_request,
+                                   &blocked_calls, &interrupt) == SKR_VIRTIO_SPLIT_RETRY);
+    assert(blocked_calls == previous_blocked + 1 && !interrupt &&
+           calls == SIZE + 1 && fixture.queue.completed == SIZE + 1);
+    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+    assert(!memcmp(available_before, fixture.available, sizeof available_before));
+    for (unsigned i = 0; i < 2; ++i) {
+        const unsigned slot = 1 + i;
+        memcpy(used_before, fixture.used, sizeof used_before);
+        assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+               SKR_VIRTIO_SPLIT_OK);
+        assert(calls == SIZE + 2 + i && !interrupt && fixture.queue.completed == SIZE + 2 + i);
+        assert(get(fixture.used + 2, 2) == SIZE + 2 + i);
+        assert(get(fixture.used + 4 + slot * 8, 4) == 2 + i &&
+               get(fixture.used + 8 + slot * 8, 4) == 0);
+        assert(!memcmp(used_before + 4, fixture.used + 4, slot * 8));
+        assert(!memcmp(used_before + 12 + slot * 8, fixture.used + 12 + slot * 8,
+                       sizeof fixture.used - (12 + slot * 8)));
+        assert(!memcmp(available_before, fixture.available, sizeof available_before));
+    }
+    memcpy(used_before, fixture.used, sizeof used_before);
+    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+           SKR_VIRTIO_SPLIT_EMPTY && calls == SIZE + 3 && !interrupt);
+    assert(!memcmp(used_before, fixture.used, sizeof used_before));
 }
 
 static void check_layout(void) {
