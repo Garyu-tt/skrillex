@@ -632,7 +632,7 @@ static void check_index_rollover_after_refusal(void) {
  * consume exactly one entry at rollover, preserving the next valid request. */
 static void check_completed_errors_across_rollover(void) {
     for (unsigned suppress = 0; suppress <= 1; ++suppress) {
-        for (unsigned fault = 0; fault < 17; ++fault) {
+        for (unsigned fault = 0; fault < 18; ++fault) {
             Fixture f;
             setup(&f);
             header(&f, 0, 0);
@@ -720,6 +720,13 @@ static void check_completed_errors_across_rollover(void) {
                 descriptor(&f, 1, DATA_B, 255, WRITE | NEXT, 2);
                 descriptor(&f, 2, DATA_B + 255, SECTOR - 255, WRITE | NEXT, 3);
                 descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+            } else if (fault == 17) {
+                /* Adjacent physical spans in reverse address order must
+                 * receive the bytes in descriptor-chain order. */
+                descriptor(&f, 0, next_addr, 16, NEXT, 1);
+                descriptor(&f, 1, DATA_B + 257, 255, WRITE | NEXT, 2);
+                descriptor(&f, 2, DATA_B, 257, WRITE | NEXT, 3);
+                descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
             } else {
                 /* A separate one-byte status descriptor immediately follows
                  * the payload in the same backing buffer. */
@@ -746,6 +753,10 @@ static void check_completed_errors_across_rollover(void) {
                 memcpy(a, image + SECTOR, sizeof a);
                 memcpy(b, image + SECTOR + sizeof a, sizeof b - 1);
                 b[sizeof b - 1] = 0;
+            } else if (fault == 17) {
+                memcpy(b + 257, image + SECTOR, 255);
+                memcpy(b, image + SECTOR + 255, 257);
+                a[9] = 0;
             } else if (fault >= 11) {
                 memcpy(b, image + SECTOR, SECTOR);
                 if (fault >= 13 && fault <= 15)
