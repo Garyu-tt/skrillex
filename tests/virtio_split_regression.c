@@ -708,6 +708,25 @@ static void check_index_rollover(void) {
                 memcpy(used_before, fixture.used, sizeof used_before);
                 memcpy(avail_before, fixture.available, sizeof avail_before);
                 memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+                /* An out-of-range head in the wrapped slot must not be consumed. */
+                uint8_t bad_head_avail[sizeof fixture.available];
+                const unsigned slot = fixture.queue.completed % SIZE;
+                uint8_t *entry = fixture.available + 4 + slot * 2;
+                const uint32_t saved_head = get(entry, 2);
+                assert(saved_head == head);
+                put(entry, 2, SIZE);
+                memcpy(bad_head_avail, fixture.available, sizeof bad_head_avail);
+                for (unsigned retry = 0; retry < 2; ++retry) {
+                    int bad_head_irq = 1;
+                    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &bad_head_irq) ==
+                           SKR_VIRTIO_SPLIT_MALFORMED);
+                    assert(!bad_head_irq && calls == UINT32_C(65536) && fixture.queue.completed == 0);
+                    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                    assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+                    assert(!memcmp(bad_head_avail, fixture.available, sizeof bad_head_avail));
+                }
+                put(entry, 2, saved_head);
+                assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
                 unsigned blocked_calls = 0;
                 int retry_irq = 1;
                 assert(skr_virtio_split_service(&fixture.queue, blocked_empty_request, &blocked_calls, &retry_irq) ==
