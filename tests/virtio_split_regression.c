@@ -775,6 +775,16 @@ static void check_index_rollover(void) {
                 assert(!memcmp(used_before, fixture.used, sizeof used_before));
                 assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
                 assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+                unsigned invalid_calls = 0;
+                for (unsigned retry = 0; retry < 2; ++retry) {
+                    retry_irq = 1;
+                    assert(skr_virtio_split_service(&fixture.queue, invalid_empty_length, &invalid_calls, &retry_irq) ==
+                           SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+                    assert(invalid_calls == retry + 1 && !retry_irq && fixture.queue.completed == 1);
+                    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                    assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+                    assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+                }
             }
             int interrupt = wrap;
             assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
