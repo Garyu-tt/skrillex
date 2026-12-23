@@ -632,7 +632,7 @@ static void check_index_rollover_after_refusal(void) {
  * consume exactly one entry at rollover, preserving the next valid request. */
 static void check_completed_errors_across_rollover(void) {
     for (unsigned suppress = 0; suppress <= 1; ++suppress) {
-        for (unsigned fault = 0; fault < 15; ++fault) {
+        for (unsigned fault = 0; fault < 16; ++fault) {
             Fixture f;
             setup(&f);
             header(&f, 0, 0);
@@ -705,13 +705,20 @@ static void check_completed_errors_across_rollover(void) {
                 descriptor(&f, 1, DATA_B, SECTOR, WRITE | NEXT, 2);
                 descriptor(&f, 2, UINT64_MAX, 0, WRITE | NEXT, 3);
                 descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
-            } else {
+            } else if (fault == 14) {
                 /* The queue slot is not the descriptor head. Traverse a
                  * nonmonotonic chain crossing the descriptor table boundary. */
                 put(f.avail + 4 + 2 * (UINT16_MAX % SIZE), 2, 7);
                 descriptor(&f, 7, next_addr, 16, NEXT, 1);
                 descriptor(&f, 1, DATA_B, SECTOR, WRITE | NEXT, 0);
                 descriptor(&f, 0, UINT64_MAX, 0, WRITE | NEXT, 3);
+                descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
+            } else {
+                /* Adjacent writable spans of the same backing are disjoint.
+                 * Preserve the independent status byte and next request. */
+                descriptor(&f, 0, next_addr, 16, NEXT, 1);
+                descriptor(&f, 1, DATA_B, 255, WRITE | NEXT, 2);
+                descriptor(&f, 2, DATA_B + 255, SECTOR - 255, WRITE | NEXT, 3);
                 descriptor(&f, 3, DATA_A + 9, 1, WRITE, 0);
             }
             f.data_a[9] = 0x7d;
