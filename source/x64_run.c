@@ -716,6 +716,7 @@ static void publish_interrupt_state(const SkrX64InterruptState *arch,
 }
 
 static void invalidate_all_blocks(SkrBlockCache *cache, SkrX64RunResult *result) {
+    ++result->cache_flushes;
     result->invalidated_blocks += skr_block_cache_entry_count(cache);
     skr_block_cache_clear(cache);
 }

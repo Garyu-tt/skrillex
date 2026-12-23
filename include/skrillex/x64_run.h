@@ -49,6 +49,7 @@ typedef struct SkrX64RunResult {
     size_t native_blocks;
     size_t cache_hits; /* Reused reference or native translations that executed. */
     size_t invalidated_blocks;
+    size_t cache_flushes; /* whole-cache drops, counted even when already empty */
     size_t mmio_accesses;
     uint64_t memory_address;
     uint8_t memory_width;

@@ -410,7 +410,7 @@ static void verify_virtio(SkrX64RunMode mode, GuestProfile profile) {
         assert(result.mmio_accesses == 26);
     }
     if (mode == SKR_X64_RUN_NATIVE)
-        assert(result.native_blocks > 0 && result.invalidated_blocks > 0);
+        assert(result.native_blocks > 0 && result.cache_flushes > 0);
     assert(result.machine.registers[8] == UINT64_C(0x74726976));
     assert(result.machine.registers[9] == 2 && result.machine.registers[10] == 2);
     assert(result.machine.registers[11] >= 8 && result.machine.registers[14] == 2);
