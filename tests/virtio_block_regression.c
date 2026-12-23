@@ -549,7 +549,65 @@ static void check_batch_error_then_read(void) {
     assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
 }
 
+/* Recover a range error with a fragmented read, empty span and separate status. */
+static void check_fragmented_read_after_range_error(void) {
+    const uint64_t invalid[] = {3, UINT64_MAX};
+    for (size_t n = 0; n < sizeof invalid / sizeof invalid[0]; ++n) {
+        Fixture f;
+        setup(&f);
+        uint8_t disk[sizeof f.image], original_a[sizeof f.data_a], original_b[sizeof f.data_b];
+        memcpy(disk, f.image, sizeof disk);
+        memcpy(original_a, f.data_a, sizeof original_a);
+        memcpy(original_b, f.data_b, sizeof original_b);
+        header(&f, 0, invalid[n]);
+        descriptor(&f, 2, DATA_A + 1, 127, WRITE | NEXT, 3);
+        descriptor(&f, 3, UINT64_MAX, 0, WRITE | NEXT, 4);
+        descriptor(&f, 4, DATA_B + 3, SECTOR - 127, WRITE | NEXT, 5);
+        descriptor(&f, 5, DATA_A + 200, 1, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(f.queue.completed == 1 && get(f.used + 2, 2) == 1);
+        assert(get(f.used + 4, 4) == 0 && get(f.used + 8, 4) == 0);
+        for (size_t i = 0; i < sizeof f.data_a; ++i)
+            assert(f.data_a[i] == (i == 200 ? 1 : original_a[i]));
+        assert(!memcmp(f.data_b, original_b, sizeof original_b));
+        assert(!memcmp(f.image, disk, sizeof disk));
+        uint8_t previous[8];
+        memcpy(previous, f.used + 4, sizeof previous);
+        put(f.avail + 6, 2, 0);
+        put(f.avail + 2, 2, 2);
+        header(&f, 0, 2);
+        descriptor(&f, 5, DATA_A + 201, 1, WRITE, 0);
+        assert(service(&f) == SKR_VIRTIO_SPLIT_OK);
+        assert(f.queue.completed == 2 && get(f.used + 2, 2) == 2);
+        assert(!memcmp(f.used + 4, previous, sizeof previous));
+        assert(get(f.used + 12, 4) == 0 && get(f.used + 16, 4) == SECTOR + 1);
+        for (size_t i = 0; i < sizeof f.data_a; ++i) {
+            uint8_t expected = original_a[i];
+            if (i >= 1 && i < 128) expected = disk[2 * SECTOR + i - 1];
+            if (i == 200) expected = 1;
+            if (i == 201) expected = 0;
+            assert(f.data_a[i] == expected);
+        }
+        for (size_t i = 0; i < sizeof f.data_b; ++i) {
+            const uint8_t expected = i >= 3 && i < 3 + SECTOR - 127
+                ? disk[2 * SECTOR + 127 + i - 3] : original_b[i];
+            assert(f.data_b[i] == expected);
+        }
+        uint8_t used[sizeof f.used], a[sizeof f.data_a], b[sizeof f.data_b];
+        memcpy(used, f.used, sizeof used);
+        memcpy(a, f.data_a, sizeof a);
+        memcpy(b, f.data_b, sizeof b);
+        for (unsigned poll = 0; poll < 2; ++poll) {
+            assert(service(&f) == SKR_VIRTIO_SPLIT_EMPTY && f.queue.completed == 2);
+            assert(!memcmp(f.used, used, sizeof used));
+            assert(!memcmp(f.data_a, a, sizeof a) && !memcmp(f.data_b, b, sizeof b));
+            assert(!memcmp(f.image, disk, sizeof disk));
+        }
+    }
+}
+
 int main(void) {
+    check_fragmented_read_after_range_error();
     check_batch_error_then_read();
     check_repair_after_empty_status();
     check_reads();
