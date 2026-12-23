@@ -262,6 +262,18 @@ static void check_full_ring(void) {
         assert(calls == i + 1 && interrupt == !suppress && fixture.queue.completed == i + 1);
         assert(!memcmp(available_before, fixture.available, sizeof available_before));
         assert(get(fixture.used + 2, 2) == i + 1);
+        /* A temporary refusal after partial progress must preserve the completions. */
+        if (i + 1 < SIZE) {
+            uint8_t partial_used[sizeof fixture.used];
+            memcpy(partial_used, fixture.used, sizeof partial_used);
+            unsigned before = blocked_calls;
+            interrupt = 1;
+            assert(skr_virtio_split_service(&fixture.queue, blocked_empty_request,
+                                           &blocked_calls, &interrupt) == SKR_VIRTIO_SPLIT_RETRY);
+            assert(blocked_calls == before + 1 && !interrupt && fixture.queue.completed == i + 1);
+            assert(!memcmp(partial_used, fixture.used, sizeof partial_used));
+            assert(!memcmp(available_before, fixture.available, sizeof available_before));
+        }
         for (unsigned j = 0; j <= i; ++j) {
             assert(get(fixture.used + 4 + j * 8, 4) == SIZE - 1 - j);
             assert(get(fixture.used + 8 + j * 8, 4) == 0);
