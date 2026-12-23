@@ -844,12 +844,31 @@ static void check_writable_completion_rollover(void) {
         uint8_t output[sizeof fixture.output];
         memcpy(output, fixture.output, sizeof output);
         output[head] = (uint8_t)(i + 1);
-        int interrupt = 0;
+        /* Suppress only the writable completion that wraps the index. */
+        const int wrap = i == UINT32_C(65535);
+        put(fixture.available, 2, wrap ? 1 : 0);
+        int interrupt = wrap;
         assert(skr_virtio_split_service(&fixture.queue, write_one_byte, &calls, &interrupt) ==
                SKR_VIRTIO_SPLIT_OK);
-        assert(interrupt && calls == i + 1 && fixture.queue.completed == (uint16_t)(i + 1));
+        assert(interrupt == !wrap && calls == i + 1 && fixture.queue.completed == (uint16_t)(i + 1));
         assert(!memcmp(expected, fixture.used, sizeof expected));
         assert(!memcmp(output, fixture.output, sizeof output));
+        if (wrap || i == UINT32_C(65536)) {
+            uint8_t avail_before[sizeof fixture.available];
+            uint8_t desc_before[sizeof fixture.descriptors];
+            memcpy(avail_before, fixture.available, sizeof avail_before);
+            memcpy(desc_before, fixture.descriptors, sizeof desc_before);
+            for (unsigned retry = 0; retry < 2; ++retry) {
+                interrupt = 1;
+                assert(skr_virtio_split_service(&fixture.queue, write_one_byte, &calls, &interrupt) ==
+                       SKR_VIRTIO_SPLIT_EMPTY);
+                assert(!interrupt && calls == i + 1 && fixture.queue.completed == (uint16_t)(i + 1));
+                assert(!memcmp(expected, fixture.used, sizeof expected));
+                assert(!memcmp(output, fixture.output, sizeof output));
+                assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
+                assert(!memcmp(desc_before, fixture.descriptors, sizeof desc_before));
+            }
+        }
     }
 }
 
