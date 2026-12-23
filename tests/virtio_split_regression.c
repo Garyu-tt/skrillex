@@ -616,6 +616,16 @@ static void check_failed_reinit_preserves_progress(void) {
            SKR_VIRTIO_SPLIT_EMPTY && calls == 2 && !interrupt);
 }
 
+static SkrVirtioSplitDisposition invalid_empty_length(
+    void *context, const SkrVirtioSplitSegment *segments, size_t count,
+    uint32_t *used_length) {
+    unsigned *calls = context;
+    ++*calls;
+    assert(count == 1 && !segments[0].length && !segments[0].readable && !segments[0].writable);
+    *used_length = 1;
+    return SKR_VIRTIO_SPLIT_COMPLETE;
+}
+
 static void check_index_rollover(void) {
     Fixture fixture;
     setup(&fixture);
@@ -638,6 +648,15 @@ static void check_index_rollover(void) {
                     assert(!memcmp(used_before, fixture.used, sizeof used_before));
                 }
                 descriptor(&fixture, head, UINT64_MAX, 0, 0, 0);
+                uint8_t avail_before[sizeof fixture.available];
+                memcpy(avail_before, fixture.available, sizeof avail_before);
+                unsigned invalid_calls = 0;
+                int interrupt = 1;
+                assert(skr_virtio_split_service(&fixture.queue, invalid_empty_length, &invalid_calls, &interrupt) ==
+                       SKR_VIRTIO_SPLIT_DEVICE_ERROR);
+                assert(invalid_calls == 1 && !interrupt && fixture.queue.completed == UINT16_MAX);
+                assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                assert(!memcmp(avail_before, fixture.available, sizeof avail_before));
             }
             assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, NULL) ==
                    SKR_VIRTIO_SPLIT_OK);
