@@ -431,8 +431,16 @@ static void check_malformed_chain_and_reset(int config_first) {
     assert(reg_read(&fixture, 0x070) == (15 | 64 | 128));
     reg_write(&fixture, 0x014, 1);
     reg_write(&fixture, 0x030, 7);
-    reg_write(&fixture, 0x070, 0);
-    assert(reg_read(&fixture, 0x070) == 0 && reg_read(&fixture, 0x060) == 0);
+    /* Reset itself must not write guest RAM or backing storage. */
+    memcpy(fault_ram, fixture.ram, sizeof fault_ram);
+    for (unsigned retry = 0; retry < 2; ++retry) {
+        reg_write(&fixture, 0x070, 0);
+        assert(reg_read(&fixture, 0x070) == 0 && reg_read(&fixture, 0x060) == 0);
+        assert(!skr_virtio_mmio_irq_pending(&fixture.device));
+        assert(fixture.device.queue.completed == 0 && fixture.device.driver_features == 0);
+        assert(!memcmp(fault_ram, fixture.ram, sizeof fault_ram));
+        assert(!memcmp(fault_disk, fixture.disk, sizeof fault_disk));
+    }
     assert(reg_read(&fixture, 0x044) == 0 && reg_read(&fixture, 0x034) == 256);
     assert(reg_read(&fixture, 0x010) == (1u << 5));
     assert(ram_read(&fixture, USED + 2, 2) == 1 && reg_read(&fixture, 0x100) == 2);
