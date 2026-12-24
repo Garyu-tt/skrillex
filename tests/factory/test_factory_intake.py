@@ -95,6 +95,19 @@ class IntakeLookup(unittest.TestCase):
                             snapshot_bundle(src, dst)
                         self.assertLessEqual(dst.stat().st_size, 4)
 
+    def test_hash_evidence_size_limit(self):
+        from tools.factory_intake import sha
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "backend.c"
+            for data in (b"", b"1234"):
+                path.write_bytes(data)
+                with patch("tools.factory_intake.MAX_HASH_BYTES", 4, create=True):
+                    self.assertEqual(sha(path), hashlib.sha256(data).hexdigest())
+            path.write_bytes(b"12345")
+            with patch("tools.factory_intake.MAX_HASH_BYTES", 4, create=True):
+                with self.assertRaisesRegex(ValueError, "hash evidence size"):
+                    sha(path)
+
     def test_nonregular_evidence_rejected(self):
         # Use a subprocess timeout so a regression cannot hang the test runner.
         import sys

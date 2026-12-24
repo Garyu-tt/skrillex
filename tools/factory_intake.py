@@ -15,6 +15,8 @@ from pathlib import Path
 MAX_JSON_BYTES = 16 * 1024 * 1024
 # R112 is about 1.5 MB; cap the private copy independently of caller input.
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
+# Bound hashing of backend source files as well as private bundle snapshots.
+MAX_HASH_BYTES = 64 * 1024 * 1024
 
 def open_regular(path):
     """Reject special inputs; on POSIX a FIFO must not block before fstat."""
@@ -32,8 +34,16 @@ def open_regular(path):
 
 
 def sha(path):
+    digest = hashlib.sha256()
+    count = 0
     with open_regular(path) as f:
-        return hashlib.file_digest(f, "sha256").hexdigest()
+        while True:
+            chunk = f.read(min(1024 * 1024, MAX_HASH_BYTES - count + 1))
+            if not chunk:
+                return digest.hexdigest()
+            count += len(chunk)
+            require(count <= MAX_HASH_BYTES, "invalid hash evidence size")
+            digest.update(chunk)
 
 def snapshot_bundle(source, destination):
     """Copy at most the bounded archive size before Git consumes it."""
