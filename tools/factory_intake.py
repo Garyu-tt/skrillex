@@ -110,8 +110,14 @@ def helper_index(cov):
             n: {"isa": "rv64", "helper": n, "status": "not_qualified",
                 "runtime_admitted": False} for n in remaining}
 
+def validate_helper_query(name):
+    require(isinstance(name, str) and bool(name) and name.isascii() and
+            all(c.isalnum() or c == "_" for c in name), "invalid helper query")
+
+
 def lookup_helper(name, index):
     """Exact helper symbol only; never infer equivalence to another guest ISA."""
+    validate_helper_query(name)
     return index.get(name, {"isa": "rv64", "helper": name, "status": "unknown",
                             "runtime_admitted": False})
 
@@ -132,6 +138,8 @@ def lookup_artifact(name, paths):
              "runtime_admitted": False} for path in sorted(matches)]
 
 def audit(root, archive, registry, helper=None, artifact=None):
+    if helper is not None:
+        validate_helper_query(helper)
     if artifact is not None:
         validate_artifact_query(artifact)
     require(type(registry) is dict, "registry object")

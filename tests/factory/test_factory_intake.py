@@ -56,6 +56,17 @@ class HelperIndex(unittest.TestCase):
             self.assertEqual(lookup_helper(name, index)["status"], "unknown")
         self.assertTrue(all(not x["runtime_admitted"] for x in index.values()))
 
+    def test_invalid_helper_query_precedes_archive_access(self):
+        index = helper_index(self.coverage)
+        for name in ("", " ", "../fadd_d", "fadd-d", "fadd\x00d", "λ", 42, []):
+            with self.subTest(name=name), patch("tools.factory_intake.read") as reader:
+                with self.assertRaisesRegex(ValueError, "invalid helper query"):
+                    audit(Path("."), Path("."), REGISTRY, helper=name)
+                reader.assert_not_called()
+            with self.subTest(lookup=name), self.assertRaisesRegex(ValueError, "invalid helper query"):
+                lookup_helper(name, index)
+        self.assertEqual(lookup_helper("unknown_helper", index)["status"], "unknown")
+
     def test_invalid_catalog(self):
         for key, value in (
             ("schema", True), ("schema", 1.0), ("catalog_helpers", 3.0),
