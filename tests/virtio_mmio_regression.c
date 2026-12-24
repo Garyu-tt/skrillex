@@ -1146,9 +1146,40 @@ static void check_failed_queue_reset(void) {
     assert(!memcmp(before, f.ram, sizeof before) && !skr_virtio_mmio_irq_pending(&f.device));
 }
 
+/* Feature selector changes are harmless during live I/O; writes remain frozen. */
+static void check_live_feature_selector_isolation(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 6, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 2);
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before); memcpy(disk_before, f.disk, sizeof disk_before);
+    const uint32_t selectors[] = {0, 1, 2, 32, UINT32_MAX};
+    const uint32_t values[] = {0, 1, UINT32_MAX};
+    const uint64_t features = f.device.driver_features;
+    for (size_t i = 0; i < sizeof selectors / sizeof selectors[0]; ++i) {
+        reg_write(&f, 0x014, selectors[i]);
+        assert(reg_read(&f, 0x010) == (i == 0 ? 1u << 5 : i == 1 ? 1u : 0u));
+        reg_write(&f, 0x024, selectors[i]);
+        for (size_t j = 0; j < sizeof values / sizeof values[0]; ++j) {
+            rejected_reg_write(&f, 0x020, values[j]);
+            assert(f.device.driver_features == features && f.device.queue.completed == 1);
+            assert(reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
+            assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
+        }
+    }
+    reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 2 && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, disk_before + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before) && reg_read(&f, 0x060) == 1);
+}
+
 int main(void) {
     check_discovery_and_register_access();
     check_feature_selector_isolation();
+    check_live_feature_selector_isolation();
     check_negotiation_and_transfer();
     check_repeated_queue_ready_preserves_progress();
     check_shm_selector_preserves_live_queue();
