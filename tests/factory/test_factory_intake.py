@@ -136,6 +136,23 @@ class ManifestTypes(unittest.TestCase):
                         audit(Path("."), Path("."), invalid)
                     read_mock.assert_not_called()
 
+    def test_registry_license_and_receipt_metadata_before_archive_access(self):
+        cases = []
+        for value in (None, "", " ", True, [], {}):
+            cases.append(dict(REGISTRY, source_license=value))
+        cases.append({k: v for k, v in REGISTRY.items() if k != "source_license"})
+        family = REGISTRY["families"][0]
+        for key in ("templates", "logical_sha256"):
+            cases.append(dict(REGISTRY, families=[{k: v for k, v in family.items() if k != key}]))
+        for key, value in (("templates", True), ("templates", 0),
+                           ("logical_sha256", "invalid"), ("receipt", "../bad.json")):
+            cases.append(dict(REGISTRY, families=[dict(family, **{key: value})]))
+        for registry in cases:
+            with self.subTest(registry=registry), patch("tools.factory_intake.read") as reader:
+                with self.assertRaises(ValueError):
+                    audit(Path("."), Path("."), registry)
+                reader.assert_not_called()
+
     def test_registry_family_shape_before_archive_access(self):
         family = REGISTRY["families"][0]
         invalid = [None, [], "", {}, dict(REGISTRY, families=None),

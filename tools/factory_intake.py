@@ -122,6 +122,8 @@ def audit(root, archive, registry, helper=None, artifact=None):
                         ("archive_commit", 40), ("bundle_sha256", 64),
                         ("coverage_sha256", 64)):
         require(valid_hex_digest(registry.get(key), length), "invalid registry identity: " + key)
+    license_id = registry.get("source_license")
+    require(isinstance(license_id, str) and bool(license_id.strip()), "invalid registry source license")
     families = registry.get("families")
     require(type(families) is list, "registry families list")
     seen = set()
@@ -136,6 +138,15 @@ def audit(root, archive, registry, helper=None, artifact=None):
                 all(type(pr) is int and pr > 0 for pr in candidates), "registry candidate PRs")
         admission = rule.get("admission")
         require(isinstance(admission, str) and bool(admission.strip()), "registry family admission")
+        if "receipt" in rule:
+            filename = rule["receipt"]
+            require(isinstance(filename, str) and filename.endswith(".json") and
+                    len(filename) > 5 and filename.isascii() and
+                    all(c.isalnum() or c in "._-" for c in filename),
+                    "invalid receipt filename")
+            require(type(rule.get("templates")) is int and rule["templates"] > 0,
+                    "invalid registry template count")
+            require(valid_sha256(rule.get("logical_sha256")), "invalid registry proof identity")
     receipt = read(archive / "manifest.json")
     require(type(receipt) is dict, "manifest object")
     fields = {"source_commit", "source_tree", "bundle_sha256", "source_license",
@@ -176,10 +187,6 @@ def audit(root, archive, registry, helper=None, artifact=None):
         backend = {}
         if "receipt" in rule:
             filename = rule["receipt"]
-            require(isinstance(filename, str) and filename.endswith(".json") and
-                    len(filename) > 5 and filename.isascii() and
-                    all(c.isalnum() or c in "._-" for c in filename),
-                    "invalid receipt filename")
             proof = read(archive / filename)
             require(type(proof) is dict and {"metadata", "blocked"} <= proof.keys(),
                     "invalid shift receipt object or missing fields")
@@ -187,8 +194,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
             require(type(meta) is dict and {"counts", "logical_sha256",
                     "usir_semantics_sha256", "native_emitter_sha256"} <= meta.keys(),
                     "invalid shift receipt metadata or missing fields")
-            require(type(rule["templates"]) is int and rule["templates"] > 0 and
-                    isinstance(meta["counts"], dict) and set(meta["counts"]) == {"model_proven"} and
+            require(isinstance(meta["counts"], dict) and set(meta["counts"]) == {"model_proven"} and
                     type(meta["counts"]["model_proven"]) is int and
                     meta["counts"]["model_proven"] == rule["templates"] and
                     type(proof["blocked"]) is list and not proof["blocked"], "shift receipt scope")
