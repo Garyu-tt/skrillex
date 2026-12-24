@@ -126,6 +126,37 @@ class HelperIndex(unittest.TestCase):
 
 
 class ManifestTypes(unittest.TestCase):
+    def test_audit_rejects_malformed_documents_before_unpack(self):
+        registry = dict(REGISTRY)
+        manifest = {k: registry[k] for k in ("source_commit", "source_tree",
+                    "bundle_sha256", "source_license")}
+        manifest.update(kind="immutable_factory_archive_not_runtime",
+                        coverage={"qualified": 0, "catalog": 0, "remaining": 0},
+                        source_history_commits=1)
+        cov = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+               "catalog_helpers": 0, "qualified_names": 0, "remaining_count": 0,
+               "qualified": {}, "remaining": [], "evidence": []}
+        missing = dict(manifest)
+        del missing["source_license"]
+        bad_cov = dict(cov)
+        del bad_cov["scope"]
+        cases = [(None, manifest, cov), ({}, manifest, cov),
+                 (registry, None, cov), (registry, [], cov), (registry, missing, cov),
+                 (registry, dict(manifest, coverage=None), cov),
+                 (registry, dict(manifest, coverage={}), cov),
+                 (registry, manifest, None), (registry, manifest, []),
+                 (registry, manifest, bad_cov),
+                 (registry, manifest, dict(cov, qualified_names=None))]
+        for reg, receipt, coverage in cases:
+            with self.subTest(reg=reg, receipt=receipt, coverage=coverage), \
+                 patch("tools.factory_intake.read", side_effect=[receipt, coverage]), \
+                 patch("tools.factory_intake.sha", side_effect=[registry["bundle_sha256"],
+                                                               registry["coverage_sha256"]]), \
+                 patch("tools.factory_intake.subprocess.run") as execute:
+                with self.assertRaises(ValueError):
+                    audit(Path("."), Path("."), reg)
+                execute.assert_not_called()
+
     def test_registry_requires_exact_hash_identities_before_archive_access(self):
         for key in ("source_commit", "source_tree", "archive_commit",
                     "bundle_sha256", "coverage_sha256"):
