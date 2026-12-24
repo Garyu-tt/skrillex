@@ -18,6 +18,8 @@ MAX_BACKEND_BYTES = 16 * 1024 * 1024
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 # Bound hashing of backend source files as well as private bundle snapshots.
 MAX_HASH_BYTES = 64 * 1024 * 1024
+# Each Git invocation operates on the bounded private archive, not a live remote.
+GIT_TIMEOUT_SECONDS = 60
 
 def open_regular(path, *, nofollow=False):
     """Reject special inputs; on POSIX a FIFO must not block before fstat."""
@@ -134,7 +136,7 @@ def git_env():
 
 def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args],
-                                   text=True, env=git_env()).strip()
+                                   text=True, env=git_env(), timeout=GIT_TIMEOUT_SECONDS).strip()
 
 
 def valid_hex_digest(value, length):
@@ -303,7 +305,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
         snapshot_bundle(bundle, snapshot)
         require(sha(snapshot) == registry["bundle_sha256"], "bundle hash")
         subprocess.run(["git", "init", "--bare", "-q", "--template=", "--object-format=sha1", tmp],
-                       check=True, env=git_env())
+                       check=True, env=git_env(), timeout=GIT_TIMEOUT_SECONDS)
         git(tmp, "bundle", "verify", str(snapshot.resolve()))
         git(tmp, "bundle", "unbundle", str(snapshot.resolve()))
         commit = registry["source_commit"]
@@ -311,7 +313,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
         require(int(git(tmp, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
         records = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "-z", commit],
-                                          env=git_env()).split(b"\0")
+                                          env=git_env(), timeout=GIT_TIMEOUT_SECONDS).split(b"\0")
         paths, source_files = [], []
         for record in records:
             if not record:
@@ -425,7 +427,7 @@ def main():
         report = audit(a.root, a.archive, registry, a.helper, a.artifact)
         if a.opcode is not None:
             report["matches"] = lookup(a.opcode, registry)
-    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+    except (ValueError, OSError, subprocess.SubprocessError) as exc:
         print(f"factory intake: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
     print(json.dumps(report, sort_keys=True, indent=2))

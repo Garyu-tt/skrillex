@@ -18,6 +18,7 @@ REQUIRED = (
     "test_factory_intake.IntakeLookup.test_backend_requires_regular_source_not_symlink",
     "test_factory_intake.IntakeLookup.test_deep_json_evidence_is_diagnostic",
     "test_factory_intake.IntakeLookup.test_cli_evidence_errors_are_diagnostic",
+    "test_factory_intake.IntakeLookup.test_git_evidence_commands_have_timeout",
     "test_factory_intake.IntakeLookup.test_invalid_opcode_query_precedes_archive_access",
     "test_factory_intake.IntakeLookup.test_registry_schema_type",
     "test_factory_intake.ManifestTypes.test_exact_manifest_integer_counts",

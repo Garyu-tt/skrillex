@@ -45,6 +45,23 @@ class IntakeLookup(unittest.TestCase):
                 self.assertIn("factory intake:", err.getvalue())
                 self.assertIn(str(error), err.getvalue())
 
+    def test_git_evidence_commands_have_timeout(self):
+        from tools.factory_intake import git, main
+        with patch("tools.factory_intake.subprocess.check_output", return_value="ok") as child:
+            self.assertEqual(git(Path("."), "bundle", "verify", "fixture"), "ok")
+            self.assertEqual(child.call_args.kwargs.get("timeout"), 60)
+        import contextlib
+        import io
+        error = subprocess.TimeoutExpired(["git", "bundle", "verify"], 60)
+        with patch("sys.argv", ["factory_intake", "--archive", "missing"]), \
+             patch("tools.factory_intake.read", side_effect=error), \
+             contextlib.redirect_stderr(io.StringIO()) as err, \
+             self.assertRaises(SystemExit) as exc:
+            main()
+        self.assertEqual(exc.exception.code, 1)
+        self.assertIn("factory intake:", err.getvalue())
+        self.assertIn("timed out", err.getvalue())
+
     def test_deep_json_evidence_is_diagnostic(self):
         import contextlib
         import io
