@@ -106,6 +106,58 @@ class VerifyPreOSArchive(unittest.TestCase):
                                         verify(damaged, sha256(damaged), HEAD,
                                                built_commit=BUILT, closed=closed)
 
+    def test_both_profiles_require_local_crc_and_sizes_without_descriptor(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                    for name, data in files.items():
+                        bundle.writestr(name, data)
+                archive = stream.getvalue()
+                self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                        built_commit=BUILT, closed=closed), digest)
+                with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                    for item in bundle.infolist():
+                        for offset, value in ((14, item.CRC ^ 1),
+                                              (18, item.compress_size + 1),
+                                              (22, item.file_size + 1)):
+                            with self.subTest(closed=closed, method=method,
+                                              name=item.filename, offset=offset):
+                                damaged = bytearray(archive)
+                                struct.pack_into("<I", damaged, item.header_offset + offset, value)
+                                with self.assertRaisesRegex(
+                                        ValueError, "inconsistent diagnostic ZIP local header"):
+                                    verify(damaged, sha256(damaged), HEAD,
+                                           built_commit=BUILT, closed=closed)
+
+    def test_both_profiles_resolve_local_zip64_sizes(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            stream = io.BytesIO()
+            with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+                for name, data in files.items():
+                    with bundle.open(name, "w", force_zip64=True) as member:
+                        member.write(data)
+            archive = stream.getvalue()
+            self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                    built_commit=BUILT, closed=closed), digest)
+            with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                for item in bundle.infolist():
+                    name_len, = struct.unpack_from("<H", archive, item.header_offset + 26)
+                    extra = item.header_offset + 30 + name_len
+                    for offset in (extra + 4, extra + 12):
+                        damaged = bytearray(archive)
+                        damaged[offset] ^= 1
+                        with self.assertRaisesRegex(
+                                ValueError, "inconsistent diagnostic ZIP local header"):
+                            verify(damaged, sha256(damaged), HEAD,
+                                   built_commit=BUILT, closed=closed)
+
     def test_both_profiles_reject_explicit_nonregular_zip_members(self):
         import stat
 
