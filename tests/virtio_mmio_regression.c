@@ -491,6 +491,21 @@ static void check_live_register_access_faults(void) {
                reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
         assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
     }
+        assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
+    }
+    /* Unimplemented register offsets must not alias live registers. */
+    const unsigned reserved[] = {0x018, 0x01c, 0x028, 0x02c, 0x03c, 0x040,
+                                 0x048, 0x04c, 0x054, 0x058, 0x05c, 0x068,
+                                 0x06c, 0x074, 0x078, 0x07c, 0x088, 0x08c,
+                                 0x098, 0x09c, 0x0a8, 0x0b8, 0x0bc, 0x0f8};
+    for (unsigned i = 0; i < sizeof reserved / sizeof reserved[0]; ++i) {
+        uint64_t value = sentinel;
+        assert(skr_machine_read_le(&f.machine, MMIO_BASE + reserved[i], 4,
+                                   &value) == SKR_MACHINE_DEVICE_FAULT && value == sentinel);
+        rejected_reg_write(&f, reserved[i], 0);
+        rejected_reg_write(&f, reserved[i], UINT32_MAX);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x044) == 1 &&
+               reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
     /* Invalid ACKs containing the real USED bit must not clear it.
      * ConfigGeneration is read-only and independent of IRQ acknowledgement. */
     for (unsigned bit = 2; bit < 32; ++bit) {
