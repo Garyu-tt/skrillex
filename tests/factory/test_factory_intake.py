@@ -69,6 +69,21 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
 
+    def test_missing_required_evidence_fields(self):
+        for key in self.coverage:
+            malformed = copy.deepcopy(self.coverage)
+            del malformed[key]
+            with self.subTest(coverage_key=key), self.assertRaises(ValueError):
+                helper_index(malformed)
+        for value in (None, [], "coverage", 1):
+            with self.subTest(coverage=value), self.assertRaises(ValueError):
+                helper_index(value)
+        for key in self.coverage["evidence"][0]:
+            malformed = copy.deepcopy(self.coverage)
+            del malformed["evidence"][0][key]
+            with self.subTest(entry_key=key), self.assertRaises(ValueError):
+                helper_index(malformed)
+
     def test_evidence_container_types(self):
         empty = dict(self.coverage, catalog_helpers=1, qualified_names=0,
                      qualified={}, remaining=["csrr"], evidence=[])

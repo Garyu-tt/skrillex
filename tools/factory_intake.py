@@ -50,6 +50,10 @@ def valid_sha256(value):
 
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
+    require(type(cov) is dict, "coverage object")
+    required = {"schema", "scope", "catalog_helpers", "qualified_names",
+                "remaining_count", "qualified", "remaining", "evidence"}
+    require(required <= cov.keys(), "missing coverage fields: " + ", ".join(sorted(required - cov.keys())))
     require(type(cov["schema"]) is int and cov["schema"] == 1, "coverage schema")
     for key in ("catalog_helpers", "qualified_names", "remaining_count"):
         require(type(cov[key]) is int and cov[key] >= 0, "invalid integer " + key)
@@ -67,6 +71,10 @@ def helper_index(cov):
     evidence = {}
     for entry in cov["evidence"]:
         require(type(entry) is dict, "evidence entry object")
+        required_entry = {"revision", "helpers", "cases_per_host",
+                          "manifest_sha256", "receipt_sha256"}
+        require(required_entry <= entry.keys(),
+                "missing evidence fields: " + ", ".join(sorted(required_entry - entry.keys())))
         revision = entry["revision"]
         require(isinstance(revision, str) and bool(revision.strip()), "invalid evidence revision")
         require(revision not in evidence, "duplicate evidence revision")
