@@ -889,6 +889,18 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
         decoded.length = position;
         return decoded;
     }
+    /* MASKMOVDQU: ModR/M.reg is the data, r/m the byte mask, DS:RDI the
+     * destination. Only the register form exists. */
+    if (operand16 && opcode == 0xf7) {
+        if (position == size) goto incomplete;
+        const unsigned modrm = code[position++];
+        if ((modrm >> 6) != 3u || source_segment != SKR_X64_ADDRESS_FLAT) return decoded;
+        decoded.register_index = ((modrm >> 3) & 7u) | ((rex & 4u) << 1);
+        decoded.immediate = (modrm & 7u) | ((rex & 1u) << 3);
+        decoded.opcode = SKR_X64_SYSTEM_MASKMOVDQU;
+        decoded.length = position;
+        return decoded;
+    }
     /* The observed startup sequence needs only these legacy SSE2 forms.
      * 66 selects XMM here, not a 16-bit operand. REX.W is only admitted for
      * the observed MOVQ GPR transfers. PCMPEQB also reads aligned m128 in

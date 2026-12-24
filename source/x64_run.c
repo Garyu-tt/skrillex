@@ -2095,6 +2095,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         case SKR_X64_SYSTEM_PCMPEQD_REGISTER:
         case SKR_X64_SYSTEM_PADDQ_REGISTER:
         case SKR_X64_SYSTEM_PMOVMSKB_REGISTER:
+        case SKR_X64_SYSTEM_MASKMOVDQU:
         case SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY:
         case SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY:
@@ -2164,6 +2165,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
     if ((opcode >= SKR_X64_SYSTEM_MOVD_XMM_REGISTER && opcode <= SKR_X64_SYSTEM_MOVQ_XMM_STORE) ||
         opcode == SKR_X64_SYSTEM_MOVQ2DQ || opcode == SKR_X64_SYSTEM_MOVDQ2Q ||
         opcode == SKR_X64_SYSTEM_PMINUB_REGISTER || opcode == SKR_X64_SYSTEM_PMINUB_XMM_MEMORY ||
+        opcode == SKR_X64_SYSTEM_MASKMOVDQU ||
         opcode == SKR_X64_SYSTEM_LDMXCSR_MEMORY || opcode == SKR_X64_SYSTEM_STMXCSR_MEMORY || sse_move || sse_integer || sse_permute
 #ifdef SKR_DIAGNOSTIC_SSE_SOFTFLOAT
         || sse_float || sse_convert
@@ -2776,6 +2778,28 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                 mask |= (uint32_t)(cpu->fx.xmm[instruction->immediate][(i + 1u) * width - 1u] >> 7) << i;
             result->machine.registers[instruction->register_index] = mask;
             if (instruction->register_index == 4) arch.rsp = mask;
+        } else if (opcode == SKR_X64_SYSTEM_MASKMOVDQU) {
+            const uint8_t *data = cpu->fx.xmm[instruction->register_index];
+            const uint8_t *mask = cpu->fx.xmm[instruction->immediate];
+            unsigned selected = 0;
+            for (unsigned i = 0; i < 16; ++i) selected |= mask[i] >> 7;
+            /* With no byte selected nothing is read, written or faulted on. */
+            if (selected) {
+                const uint64_t address = result->machine.registers[7];
+                const AddressSpace checked = {.machine = space->machine, .paging = space->paging,
+                                              .cpl = space->cpl};
+                DataStage stage = {0};
+                AccessFault fault = {0};
+                result->memory_address = address;
+                result->memory_width = 16;
+                if (!stage_data(&checked, address, 16, DATA_READ_MODIFY_WRITE, &stage, &fault))
+                    return report_access_fault(result, &fault, 16, SKR_X64_RUN_MEMORY_FAULT);
+                read_staged_data(&stage);
+                for (unsigned i = 0; i < 16; ++i)
+                    if (mask[i] & 0x80u) stage.bytes[i] = data[i];
+                write_staged_data(&stage);
+                invalidate_all_blocks(cache, result);
+            }
         } else if (opcode == SKR_X64_SYSTEM_PSUBB_REGISTER) {
             for (unsigned i = 0; i < 16; ++i)
                 cpu->fx.xmm[instruction->register_index][i] = (uint8_t)
