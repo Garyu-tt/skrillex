@@ -299,7 +299,13 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, default=Path("."))
     p.add_argument("--archive", type=Path, required=True)
-    p.add_argument("--opcode")
+    def opcode_argument(raw):
+        try:
+            bytes.fromhex(raw)
+        except ValueError as exc:
+            raise argparse.ArgumentTypeError("opcode must be hexadecimal bytes") from exc
+        return raw
+    p.add_argument("--opcode", type=opcode_argument)
     p.add_argument("--helper", help="Exact RV64 helper symbol, not an opcode")
     p.add_argument("--artifact", help="Exact factory path or basename (discovery only)")
     a = p.parse_args()
