@@ -177,6 +177,30 @@ class IntakeLookup(unittest.TestCase):
                     backend_sha(source / "usir.c")
             self.assertTrue(swapped)
 
+    def test_backend_regular_file_replacement_before_open(self):
+        from tools.factory_intake import backend_sha
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            source.mkdir()
+            backend = source / "usir.c"
+            backend.write_bytes(b"original")
+            replacement = root / "replacement.c"
+            replacement.write_bytes(b"unrelated")
+            real_open = os.open
+            swapped = False
+            def swap_at_open(path, flags, *args, **kwargs):
+                nonlocal swapped
+                if not swapped and Path(path).name == "usir.c":
+                    swapped = True
+                    replacement.replace(backend)
+                return real_open(path, flags, *args, **kwargs)
+            with patch("tools.factory_intake.os.open", side_effect=swap_at_open):
+                with self.assertRaisesRegex(ValueError, "changed before open"):
+                    backend_sha(backend)
+            self.assertTrue(swapped)
+            self.assertEqual(backend_sha(backend), hashlib.sha256(b"unrelated").hexdigest())
+
     def test_nonregular_evidence_rejected(self):
         # Use a subprocess timeout so a regression cannot hang the test runner.
         import sys
