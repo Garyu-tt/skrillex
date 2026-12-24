@@ -479,6 +479,18 @@ static void check_live_register_access_faults(void) {
                reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
         assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
     }
+    /* Invalid ACKs containing the real USED bit must not clear it.
+     * ConfigGeneration is read-only and independent of IRQ acknowledgement. */
+    for (unsigned bit = 2; bit < 32; ++bit) {
+        rejected_reg_write(&f, 0x064, UINT32_C(1) | (UINT32_C(1) << bit));
+        assert(reg_read(&f, 0x060) == 1 && f.device.queue.completed == 1);
+    }
+    reg_write(&f, 0x064, 2); /* No config IRQ pending. */
+    assert(reg_read(&f, 0x060) == 1 && reg_read(&f, 0x0fc) == 0);
+    rejected_reg_write(&f, 0x0fc, 1);
+    assert(reg_read(&f, 0x0fc) == 0 && reg_read(&f, 0x060) == 1 &&
+           f.device.queue.completed == 1 && reg_read(&f, 0x070) == 15);
+    assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
     /* Capacity remains immutable while I/O and its interrupt are pending.
      * Exercise every supported aligned subword and every invalid access. */
     const unsigned config_widths[] = {1, 2, 4, 8};
