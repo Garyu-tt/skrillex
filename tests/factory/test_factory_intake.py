@@ -152,6 +152,31 @@ class IntakeLookup(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "backend.*regular"):
                 backend_sha(backend)
 
+    @unittest.skipUnless(os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"), "requires POSIX directory descriptors")
+    def test_backend_directory_swap_does_not_hash_unrelated_file(self):
+        from tools.factory_intake import backend_sha
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            source.mkdir()
+            (source / "usir.c").write_bytes(b"original")
+            outside = root / "outside"
+            outside.mkdir()
+            (outside / "usir.c").write_bytes(b"unrelated")
+            real_open = os.open
+            swapped = False
+            def swap_at_open(path, flags, *args, **kwargs):
+                nonlocal swapped
+                if not swapped and Path(path).name in ("source", "usir.c"):
+                    swapped = True
+                    source.rename(root / "original")
+                    source.symlink_to(outside, target_is_directory=True)
+                return real_open(path, flags, *args, **kwargs)
+            with patch("tools.factory_intake.os.open", side_effect=swap_at_open):
+                with self.assertRaises((OSError, ValueError)):
+                    backend_sha(source / "usir.c")
+            self.assertTrue(swapped)
+
     def test_nonregular_evidence_rejected(self):
         # Use a subprocess timeout so a regression cannot hang the test runner.
         import sys

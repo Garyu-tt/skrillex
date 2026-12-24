@@ -21,14 +21,26 @@ MAX_HASH_BYTES = 64 * 1024 * 1024
 # Bound each local Git invocation; the archive is evidence, never a running service.
 GIT_TIMEOUT_SECONDS = 60
 
+HAS_DIRECTORY_OPEN = os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
+
 def open_regular(path, *, nofollow=False):
     """Reject special inputs; on POSIX a FIFO must not block before fstat."""
     metadata = path.lstat() if nofollow else path.stat()
     if not stat.S_ISREG(metadata.st_mode):
         raise ValueError("evidence must be a regular file")
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0)
-                 | getattr(os, "O_NONBLOCK", 0)
-                 | (getattr(os, "O_NOFOLLOW", 0) if nofollow else 0))
+    flags = (os.O_RDONLY | getattr(os, "O_BINARY", 0)
+             | getattr(os, "O_NONBLOCK", 0)
+             | (getattr(os, "O_NOFOLLOW", 0) if nofollow else 0))
+    if nofollow and HAS_DIRECTORY_OPEN:
+        # Anchor the source directory before opening the backend, so a
+        # concurrent replacement of that directory cannot redirect the read.
+        parent_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fd = os.open(path.name, flags, dir_fd=parent_fd)
+        finally:
+            os.close(parent_fd)
+    else:
+        fd = os.open(path, flags)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError("evidence must be a regular file")
