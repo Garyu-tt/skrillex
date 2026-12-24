@@ -27,6 +27,8 @@ REQUIRED = (
     "test_factory_intake.HelperIndex.test_evidence_container_types",
     "test_factory_intake.HelperIndex.test_missing_required_evidence_fields",
     "test_factory_intake.ManifestTypes.test_manifest_shape_before_bundle_access",
+    "test_factory_intake.ManifestTypes.test_verified_coverage_reads_same_bytes_once",
+    "test_factory_intake.RealBundleIsolation.test_audit_ignores_inherited_git_repository_and_config",
     "test_factory_intake.ManifestTypes.test_manifest_partition_counts_before_bundle_access",
     "test_factory_intake.ManifestTypes.test_registry_family_shape_before_archive_access",
     "test_factory_intake.ManifestTypes.test_registry_requires_exact_hash_identities_before_archive_access",

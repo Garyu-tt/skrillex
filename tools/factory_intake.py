@@ -32,10 +32,18 @@ def finite_float(value):
         raise ValueError("nonfinite JSON number: " + value)
     return number
 
-def read(path):
-    return json.loads(path.read_text(encoding="utf-8"),
+def parse_json(text):
+    return json.loads(text,
                       object_pairs_hook=unique_object,
                       parse_constant=invalid_constant, parse_float=finite_float)
+
+def read(path):
+    return parse_json(path.read_text(encoding="utf-8"))
+
+def read_verified(path, expected):
+    data = path.read_bytes()
+    require(hashlib.sha256(data).hexdigest() == expected, "coverage hash")
+    return parse_json(data.decode("utf-8"))
 
 def require(condition, message):
     if not condition:
@@ -205,8 +213,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
     require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
     bundle = archive / "factory-r112.bundle"
     require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
-    require(sha(archive / "coverage.json") == registry["coverage_sha256"], "coverage hash")
-    cov = read(archive / "coverage.json")
+    cov = read_verified(archive / "coverage.json", registry["coverage_sha256"])
     index = helper_index(cov)
     for key, expected in (("qualified", cov["qualified_names"]),
                           ("catalog", cov["catalog_helpers"]),

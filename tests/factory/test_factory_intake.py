@@ -219,6 +219,27 @@ class ManifestTypes(unittest.TestCase):
                     audit(Path("."), Path("."), dict(REGISTRY, families=[rule]))
                 reader.assert_not_called()
 
+    def test_verified_coverage_reads_same_bytes_once(self):
+        from tools.factory_intake import read_verified
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "coverage.json"
+            original = b'{"qualified": 1}'
+            replacement = b'{"qualified": 2}'
+            digest = hashlib.sha256(original).hexdigest()
+            path.write_bytes(original)
+            def read_and_replace():
+                path.write_bytes(replacement)
+                return original
+            with patch.object(Path, "read_bytes", side_effect=read_and_replace) as reader:
+                self.assertEqual(read_verified(path, digest), {"qualified": 1})
+                reader.assert_called_once_with()
+            with self.assertRaisesRegex(ValueError, "coverage hash"):
+                read_verified(path, digest)
+            malformed = b'{"x":1,"x":2}'
+            path.write_bytes(malformed)
+            with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+                read_verified(path, hashlib.sha256(malformed).hexdigest())
+
     def test_manifest_shape_before_bundle_access(self):
         root = Path(".")
         manifest = {k: REGISTRY[k] for k in ("source_commit", "source_tree", "bundle_sha256", "source_license")}
@@ -262,7 +283,7 @@ class ManifestTypes(unittest.TestCase):
                         source_history_commits=1)
 
         def run(reg, receipt):
-            with patch("tools.factory_intake.read", side_effect=[receipt, cov]), \
+            with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.read_verified", return_value=cov), \
                  patch("tools.factory_intake.sha", return_value="c" * 64), \
                  patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), \
                  patch("tools.factory_intake.subprocess.run"), \
@@ -298,7 +319,7 @@ class ManifestTypes(unittest.TestCase):
         proof = {"metadata": {"counts": {"model_proven": 1}, "logical_sha256": "d" * 64,
                               "usir_semantics_sha256": "c" * 64, "native_emitter_sha256": "c" * 64}, "blocked": []}
         def run(reg, candidate):
-            with patch("tools.factory_intake.read", side_effect=[receipt, cov, candidate]), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
+            with patch("tools.factory_intake.read", side_effect=[receipt, candidate]), patch("tools.factory_intake.read_verified", return_value=cov), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
                 return audit(Path("."), Path("."), reg)
         self.assertEqual(run(registry, proof)["admitted"], 0)
         # Validate both factory digests before touching either runtime backend.
@@ -307,7 +328,7 @@ class ManifestTypes(unittest.TestCase):
                 bad = copy.deepcopy(proof)
                 bad["metadata"][key] = value
                 with self.subTest(backend=key, value=value), \
-                     patch("tools.factory_intake.read", side_effect=[receipt, cov, bad]), \
+                     patch("tools.factory_intake.read", side_effect=[receipt, bad]), patch("tools.factory_intake.read_verified", return_value=cov), \
                      patch("tools.factory_intake.sha", return_value="c" * 64) as digest, \
                      patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), \
                      patch("tools.factory_intake.subprocess.run"), \
@@ -315,7 +336,7 @@ class ManifestTypes(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "invalid shift backend digest"):
                         audit(Path("."), Path("."), registry)
                     self.assertEqual([call.args[0].name for call in digest.call_args_list],
-                                     ["factory-r112.bundle", "coverage.json"])
+                                     ["factory-r112.bundle"])
 
         for bad in (None, [], {}, {"metadata": None, "blocked": []},
                     {"metadata": {}, "blocked": []}, {"metadata": proof["metadata"]}):
