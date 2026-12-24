@@ -2,6 +2,9 @@
 """Run factory-intake tests and reject incomplete or misleading discovery."""
 import collections
 import io
+import os
+import subprocess
+import tempfile
 from pathlib import Path
 import sys
 import unittest
@@ -108,6 +111,14 @@ class GuardTests(unittest.TestCase):
         ):
             with self.subTest(required=required), self.assertRaises(ValueError):
                 run_complete(suite, required, io.StringIO())
+
+    def test_cli_from_other_directory(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            result = subprocess.run(
+                [sys.executable, str(Path(__file__).resolve())],
+                cwd=tmp, capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_inconsistent_discovery_count(self):
         class Fixture(unittest.TestCase):
@@ -249,8 +260,11 @@ if __name__ == "__main__":
         try:
             # Direct script execution adds tools/, not the repository root,
             # to sys.path. The test module imports tools.factory_intake.
+            root = Path(__file__).resolve().parents[1]
             if __package__ in (None, ""):
-                sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+                sys.path.insert(0, str(root))
+            # Test fixtures intentionally use repository-relative evidence paths.
+            os.chdir(root)
             suite = unittest.defaultTestLoader.discover("tests/factory", pattern="test_factory_intake.py")
             run_complete(suite, REQUIRED)
         except ValueError as exc:
