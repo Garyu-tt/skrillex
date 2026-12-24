@@ -31,11 +31,16 @@ class RecordingResult(unittest.TextTestResult):
         super().__init__(*args, **kwargs)
         self.started_ids = []
         self.successful_ids = []
+        self.stopped_ids = []
 
     def startTest(self, test):
         self.started_ids.append(test.id())
         super().startTest(test)
 
+
+    def stopTest(self, test):
+        self.stopped_ids.append(test.id())
+        super().stopTest(test)
 
     def addSuccess(self, test):
         self.successful_ids.append(test.id())
@@ -52,6 +57,7 @@ def run_complete(suite, required, stream=None):
     ).run(suite)
     if (not result.wasSuccessful() or result.testsRun != expected
             or collections.Counter(result.started_ids) != collections.Counter(ids)
+            or collections.Counter(result.stopped_ids) != collections.Counter(ids)
             or collections.Counter(result.successful_ids) != collections.Counter(ids)
             or result.skipped or result.expectedFailures):
         raise ValueError("factory intake: incomplete or unsuccessful test run")
@@ -86,6 +92,22 @@ class GuardTests(unittest.TestCase):
                 test = next(iter(self))
                 result.startTest(test)
                 result.stopTest(test)
+                return result
+
+        test = Fixture("test_required")
+        with self.assertRaises(ValueError):
+            run_complete(IncompleteSuite([test]), {test.id()}, io.StringIO())
+
+    def test_success_without_stop(self):
+        class Fixture(unittest.TestCase):
+            def test_required(self):
+                pass
+
+        class IncompleteSuite(unittest.TestSuite):
+            def run(self, result, debug=False):
+                test = next(iter(self))
+                result.startTest(test)
+                result.addSuccess(test)
                 return result
 
         test = Fixture("test_required")
