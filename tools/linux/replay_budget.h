@@ -15,8 +15,10 @@
 /* Separate opt-in for cold boots that continue into the guest desktop. */
 /* G13 spent 8.8e9 instructions before the first client window could map.
  * G15 reached the desktop client and then ran into the 3.3e6 call ceiling. */
-#define SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED UINT64_C(72000000000)
-#define SKR_LINUX_REPLAY_GRAPHICS_MAX_CALLS UINT64_C(9900000)
+/* A stock KDE session (systemd, SDDM, Plasma) needs far more than the client
+ * window runs above; the wall-clock timeout of the launcher stays in force. */
+#define SKR_LINUX_REPLAY_GRAPHICS_MAX_RETIRED UINT64_C(720000000000)
+#define SKR_LINUX_REPLAY_GRAPHICS_MAX_CALLS UINT64_C(99000000)
 
 _Static_assert(SKR_LINUX_REPLAY_MAX_CALLS * SKR_LINUX_REPLAY_SLICE >=
                SKR_LINUX_REPLAY_MAX_RETIRED,
