@@ -43,13 +43,20 @@ def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
 
 
-def valid_sha256(value):
-    return (isinstance(value, str) and len(value) == 64 and
+def valid_hex_digest(value, length):
+    return (isinstance(value, str) and len(value) == length and
             all(c in "0123456789abcdef" for c in value))
+
+def valid_sha256(value):
+    return valid_hex_digest(value, 64)
 
 
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
+    require(type(cov) is dict, "coverage object")
+    required = {"schema", "scope", "catalog_helpers", "qualified_names",
+                "remaining_count", "qualified", "remaining", "evidence"}
+    require(required <= cov.keys(), "missing coverage fields: " + ", ".join(sorted(required - cov.keys())))
     require(type(cov["schema"]) is int and cov["schema"] == 1, "coverage schema")
     for key in ("catalog_helpers", "qualified_names", "remaining_count"):
         require(type(cov[key]) is int and cov[key] >= 0, "invalid integer " + key)
@@ -63,8 +70,14 @@ def helper_index(cov):
     require(len(set(remaining)) == len(remaining) == cov["remaining_count"], "remaining count")
     require(not set(qualified).intersection(remaining), "overlapping helpers")
     require(len(qualified) + len(remaining) == cov["catalog_helpers"], "catalog count")
+    require(type(cov["evidence"]) is list, "evidence list")
     evidence = {}
     for entry in cov["evidence"]:
+        require(type(entry) is dict, "evidence entry object")
+        required_entry = {"revision", "helpers", "cases_per_host",
+                          "manifest_sha256", "receipt_sha256"}
+        require(required_entry <= entry.keys(),
+                "missing evidence fields: " + ", ".join(sorted(required_entry - entry.keys())))
         revision = entry["revision"]
         require(isinstance(revision, str) and bool(revision.strip()), "invalid evidence revision")
         require(revision not in evidence, "duplicate evidence revision")
@@ -103,8 +116,38 @@ def lookup_artifact(name, paths):
              "runtime_admitted": False} for path in sorted(matches)]
 
 def audit(root, archive, registry, helper=None, artifact=None):
-    require(type(registry["schema"]) is int and registry["schema"] == 1, "unknown registry schema")
+    require(type(registry) is dict, "registry object")
+    require(type(registry.get("schema")) is int and registry["schema"] == 1, "unknown registry schema")
+    for key, length in (("source_commit", 40), ("source_tree", 40),
+                        ("archive_commit", 40), ("bundle_sha256", 64),
+                        ("coverage_sha256", 64)):
+        require(valid_hex_digest(registry.get(key), length), "invalid registry identity: " + key)
+    families = registry.get("families")
+    require(type(families) is list, "registry families list")
+    seen = set()
+    for rule in families:
+        require(type(rule) is dict, "registry family object")
+        identity = rule.get("id")
+        require(isinstance(identity, str) and bool(identity.strip()), "registry family id")
+        require(identity not in seen, "duplicate registry family id")
+        seen.add(identity)
+        candidates = rule.get("candidate_prs")
+        require(type(candidates) is list and
+                all(type(pr) is int and pr > 0 for pr in candidates), "registry candidate PRs")
+        admission = rule.get("admission")
+        require(isinstance(admission, str) and bool(admission.strip()), "registry family admission")
     receipt = read(archive / "manifest.json")
+    require(type(receipt) is dict, "manifest object")
+    fields = {"source_commit", "source_tree", "bundle_sha256", "source_license",
+              "kind", "coverage", "source_history_commits"}
+    require(fields <= receipt.keys(), "missing manifest fields")
+    coverage = receipt["coverage"]
+    require(type(coverage) is dict, "manifest coverage object")
+    for key in ("qualified", "catalog", "remaining"):
+        require(type(coverage.get(key)) is int and coverage[key] >= 0,
+                "invalid manifest coverage count: " + key)
+    require(type(receipt["source_history_commits"]) is int and
+            receipt["source_history_commits"] > 0, "invalid manifest source history count")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)
     require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
@@ -112,16 +155,11 @@ def audit(root, archive, registry, helper=None, artifact=None):
     require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
     require(sha(archive / "coverage.json") == registry["coverage_sha256"], "coverage hash")
     cov = read(archive / "coverage.json")
-    require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
-    require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
     index = helper_index(cov)
     for key, expected in (("qualified", cov["qualified_names"]),
                           ("catalog", cov["catalog_helpers"]),
                           ("remaining", cov["remaining_count"])):
-        value = receipt["coverage"][key]
-        require(type(value) is int and value == expected, "manifest coverage counts: " + key)
-    require(type(receipt["source_history_commits"]) is int and
-            receipt["source_history_commits"] > 0, "invalid manifest source history count")
+        require(coverage[key] == expected, "manifest coverage counts: " + key)
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
@@ -137,8 +175,18 @@ def audit(root, archive, registry, helper=None, artifact=None):
     for rule in registry["families"]:
         backend = {}
         if "receipt" in rule:
-            proof = read(archive / rule["receipt"])
+            filename = rule["receipt"]
+            require(isinstance(filename, str) and filename.endswith(".json") and
+                    len(filename) > 5 and filename.isascii() and
+                    all(c.isalnum() or c in "._-" for c in filename),
+                    "invalid receipt filename")
+            proof = read(archive / filename)
+            require(type(proof) is dict and {"metadata", "blocked"} <= proof.keys(),
+                    "invalid shift receipt object or missing fields")
             meta = proof["metadata"]
+            require(type(meta) is dict and {"counts", "logical_sha256",
+                    "usir_semantics_sha256", "native_emitter_sha256"} <= meta.keys(),
+                    "invalid shift receipt metadata or missing fields")
             require(type(rule["templates"]) is int and rule["templates"] > 0 and
                     isinstance(meta["counts"], dict) and set(meta["counts"]) == {"model_proven"} and
                     type(meta["counts"]["model_proven"]) is int and
