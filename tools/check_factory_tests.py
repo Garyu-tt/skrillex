@@ -32,17 +32,36 @@ class RecordingResult(unittest.TextTestResult):
         self.started_ids = []
         self.successful_ids = []
         self.stopped_ids = []
+        self.lifecycle = {}
+        self.invalid_lifecycle = False
+        self.active_id = None
+
+    def advance(self, test, previous, current):
+        identity = test.id()
+        if self.lifecycle.get(identity) != previous:
+            self.invalid_lifecycle = True
+        self.lifecycle[identity] = current
 
     def startTest(self, test):
+        if self.active_id is not None:
+            self.invalid_lifecycle = True
+        self.active_id = test.id()
+        self.advance(test, None, "started")
         self.started_ids.append(test.id())
         super().startTest(test)
 
-
     def stopTest(self, test):
+        if self.active_id != test.id():
+            self.invalid_lifecycle = True
+        self.active_id = None
+        self.advance(test, "successful", "stopped")
         self.stopped_ids.append(test.id())
         super().stopTest(test)
 
     def addSuccess(self, test):
+        if self.active_id != test.id():
+            self.invalid_lifecycle = True
+        self.advance(test, "started", "successful")
         self.successful_ids.append(test.id())
         super().addSuccess(test)
 
@@ -55,7 +74,7 @@ def run_complete(suite, required, stream=None):
     result = unittest.TextTestRunner(
         stream=stream, verbosity=2, resultclass=RecordingResult
     ).run(suite)
-    if (not result.wasSuccessful() or result.testsRun != expected
+    if (result.invalid_lifecycle or not result.wasSuccessful() or result.testsRun != expected
             or collections.Counter(result.started_ids) != collections.Counter(ids)
             or collections.Counter(result.stopped_ids) != collections.Counter(ids)
             or collections.Counter(result.successful_ids) != collections.Counter(ids)
@@ -113,6 +132,46 @@ class GuardTests(unittest.TestCase):
         test = Fixture("test_required")
         with self.assertRaises(ValueError):
             run_complete(IncompleteSuite([test]), {test.id()}, io.StringIO())
+
+    def test_out_of_order_lifecycle(self):
+        class Fixture(unittest.TestCase):
+            def test_required(self):
+                pass
+
+        class MisorderedSuite(unittest.TestSuite):
+            def run(self, result, debug=False):
+                test = next(iter(self))
+                result.startTest(test)
+                result.stopTest(test)
+                result.addSuccess(test)
+                return result
+
+        test = Fixture("test_required")
+        with self.assertRaises(ValueError):
+            run_complete(MisorderedSuite([test]), {test.id()}, io.StringIO())
+
+    def test_overlapping_lifecycles(self):
+        class Fixture(unittest.TestCase):
+            def test_first(self):
+                pass
+
+            def test_second(self):
+                pass
+
+        class OverlappingSuite(unittest.TestSuite):
+            def run(self, result, debug=False):
+                first, second = list(self)
+                result.startTest(first)
+                result.startTest(second)
+                result.addSuccess(second)
+                result.stopTest(second)
+                result.addSuccess(first)
+                result.stopTest(first)
+                return result
+
+        tests = [Fixture("test_first"), Fixture("test_second")]
+        with self.assertRaises(ValueError):
+            run_complete(OverlappingSuite(tests), {test.id() for test in tests}, io.StringIO())
 
     def test_valid_and_invalid(self):
         class Fixture(unittest.TestCase):
