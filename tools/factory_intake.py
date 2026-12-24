@@ -14,6 +14,8 @@ import tempfile
 from pathlib import Path
 
 MAX_REGISTRY_FAMILIES = 128
+# Bound report amplification from per-family PR references.
+MAX_CANDIDATE_PRS = 128
 MAX_JSON_BYTES = 16 * 1024 * 1024
 MAX_BACKEND_BYTES = 16 * 1024 * 1024
 # R112 is about 1.5 MB; cap the private copy independently of caller input.
@@ -279,8 +281,9 @@ def audit(root, archive, registry, helper=None, artifact=None):
                 all(type(group) is int and 0 <= group <= 7 for group in groups) and
                 len(set(groups)) == len(groups), "registry groups")
         candidates = rule.get("candidate_prs")
-        require(type(candidates) is list and
-                all(type(pr) is int and pr > 0 for pr in candidates) and
+        require(type(candidates) is list, "registry candidate PRs")
+        require(len(candidates) <= MAX_CANDIDATE_PRS, "invalid registry candidate PR count")
+        require(all(type(pr) is int and pr > 0 for pr in candidates) and
                 len(set(candidates)) == len(candidates), "registry candidate PRs")
         scope = rule.get("scope")
         require(isinstance(scope, str) and bool(scope.strip()), "registry family scope")

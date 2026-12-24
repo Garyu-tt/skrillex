@@ -49,6 +49,18 @@ class IntakeLookup(unittest.TestCase):
                     audit(Path("."), Path("."), dict(REGISTRY, families=[dict(family, opcode=opcodes)]))
                 reader.assert_not_called()
 
+    def test_registry_candidate_pr_budget_precedes_archive_access(self):
+        family = REGISTRY["families"][0]
+        for candidates in (list(range(1, 130)), list(range(1, 130)) + [True]):
+            with self.subTest(count=len(candidates)), patch("tools.factory_intake.read") as reader:
+                with self.assertRaisesRegex(ValueError, "registry candidate PR count"):
+                    audit(Path("."), Path("."), dict(REGISTRY, families=[dict(family, candidate_prs=candidates)]))
+                reader.assert_not_called()
+        with patch("tools.factory_intake.read", side_effect=ValueError("archive reached")) as reader:
+            with self.assertRaisesRegex(ValueError, "archive reached"):
+                audit(Path("."), Path("."), dict(REGISTRY, families=[dict(family, candidate_prs=list(range(1, 129)))]))
+            reader.assert_called_once()
+
     def test_registry_schema_type(self):
         # Reject malformed registry metadata before touching the archive.
         with tempfile.TemporaryDirectory() as tmp:
