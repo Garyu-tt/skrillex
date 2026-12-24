@@ -3058,21 +3058,30 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             const unsigned modrm = (unsigned)instruction->immediate & 0xffu;
             const unsigned extract = modrm == 0xf4u;
             const unsigned remainder = modrm == 0xf5u || modrm == 0xf8u;
+            /* F2XM1 rewrites ST(0); FYL2X, FPATAN and FYL2XP1 write ST(1) and pop. */
+            const unsigned transcendental = modrm == 0xf0u || modrm == 0xf1u || modrm == 0xf3u || modrm == 0xf9u;
+            const unsigned unary = modrm == 0xf0u;
+            const unsigned pop = transcendental && !unary;
             const unsigned top = (x87->status >> 11) & 7u;
             const unsigned other = (top + 1u) & 7u, destination = (top + 7u) & 7u;
             const unsigned top_empty = ((x87->tag >> (2u * top)) & 3u) == 3u;
             const unsigned other_empty = ((x87->tag >> (2u * other)) & 3u) == 3u;
             const unsigned full = ((x87->tag >> (2u * destination)) & 3u) != 3u;
-            const unsigned stack_fault = top_empty || (extract ? full : other_empty);
+            const unsigned stack_fault = top_empty || (extract ? full : unary ? 0u : other_empty);
             const SkrX87Ext80 indefinite = {UINT64_C(0xc000000000000000),0xffff};
             SkrX87Ext80Result numeric = {indefinite, 1, 0};
             SkrX87ExtractResult separated = {indefinite, indefinite, 1};
             SkrX87RemainderResult reduced = {indefinite, 1, 0, 0, 0};
             if (!stack_fault) {
                 const SkrX87Ext80 value = skr_x87_raw80(x87->physical_registers[top]);
+                const SkrX87Transcendental kind = modrm == 0xf0u ? SKR_X87_F2XM1 : modrm == 0xf1u ? SKR_X87_FYL2X :
+                    modrm == 0xf9u ? SKR_X87_FYL2XP1 : SKR_X87_FPATAN;
                 const SkrX87FloatStatus status = extract ? skr_x87_ext80_extract(value, x87->control, &separated) :
                     remainder ? skr_x87_ext80_remainder(value, skr_x87_raw80(x87->physical_registers[other]),
-                        x87->control, modrm == 0xf5u, &reduced) : skr_x87_ext80_calculate(SKR_X87_SCALE, value,
+                        x87->control, modrm == 0xf5u, &reduced) :
+                    transcendental ? skr_x87_ext80_transcendental(kind, value,
+                        skr_x87_raw80(x87->physical_registers[other]), x87->control, &numeric) :
+                    skr_x87_ext80_calculate(SKR_X87_SCALE, value,
                         skr_x87_raw80(x87->physical_registers[other]), x87->control, &numeric);
                 if (status != SKR_X87_OK) return SKR_X64_RUN_UNSUPPORTED_GUEST;
             }
@@ -3084,7 +3093,12 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                                      (stack_fault ? 0x40u : 0u) | (c1 << 9));
             if (decision.exceptions & ~x87->control & 0x3fu) x87->status |= 0x8080u;
             if (decision.commit) {
-                skr_x87_set_register(x87, top, extract ? separated.exponent : remainder ? reduced.value : numeric.value);
+                skr_x87_set_register(x87, pop ? other : top,
+                    extract ? separated.exponent : remainder ? reduced.value : numeric.value);
+                if (pop) {
+                    x87->tag |= (uint16_t)(3u << (2u * top));
+                    x87->status = (uint16_t)((x87->status & ~0x3800u) | (other << 11));
+                }
                 if (remainder && reduced.condition_codes_valid) {
                     const unsigned q = reduced.quotient_mod8;
                     const unsigned cc = reduced.partial ? 0x0400u :

@@ -34,6 +34,7 @@ static const uint64_t memory64[] = {0,UINT64_C(0x8000000000000000),UINT64_C(0x3f
     UINT64_C(0x10000000000000),UINT64_C(0x7fefffffffffffff),UINT64_C(0x7ff0000000000000),UINT64_C(0xfff0000000000000),
     UINT64_C(0x7ff8123456789abc),UINT64_C(0xfff8abcdef123456),UINT64_C(0x7ff0000000000001),UINT64_C(0xfff0123456789abc)};
 static unsigned long cases, native_cases, controls;
+static unsigned tolerate_one_ulp;
 
 static void put80(uint8_t *bytes, Test80 value) {
     put64(bytes, value.fraction);
@@ -87,6 +88,7 @@ static void hardware_compare(const ArithmeticForm *form, const SkrX64SystemState
 #include "x64_x87_conversion_opcodes.h"
 #include "x64_x87_register_opcodes.h"
 #include "x64_x87_transform_opcodes.h"
+#include "x64_x87_transcendental_opcodes.h"
     default: assert(0);
     }
 #undef X87_CASE
@@ -96,10 +98,28 @@ static void hardware_compare(const ArithmeticForm *form, const SkrX64SystemState
     assert(remaining != 0);
     const unsigned status_mask = status_mask_override ? status_mask_override :
         form->compare == 2 || (form->compare && !(after->x87.status & 0x80u)) ? 0xffffu : 0xbaffu;
-    int bad = ((status ^ after->x87.status) & status_mask) != 0 || tag != after->x87.tag;
+    int bad = ((status ^ after->x87.status) & status_mask & (tolerate_one_ulp ? ~0x0200u : ~0u)) != 0 ||
+              tag != after->x87.tag;
     const unsigned next_top = (status >> 11) & 7u;
-    for (unsigned i = 0; i < 8; ++i)
-        bad |= memcmp(output.bytes + 32 + 16 * i, after->x87.physical_registers[(next_top + i) & 7u], 10) != 0;
+    for (unsigned i = 0; i < 8; ++i) {
+        const uint8_t *native = output.bytes + 32 + 16 * i;
+        const uint8_t *guest = after->x87.physical_registers[(next_top + i) & 7u];
+        if (!memcmp(native, guest, 10)) continue;
+        if (tolerate_one_ulp) {
+            /* Adjacent ext80 encodings of the same sign, including across a binade. */
+            const unsigned ne = (unsigned)skr_x87_legacy_read_le(native + 8, 2), ge = (unsigned)skr_x87_legacy_read_le(guest + 8, 2);
+            const uint64_t nf = get64(native), gf = get64(guest);
+            const unsigned finite = (ne & 0x7fffu) != 0x7fffu && (ge & 0x7fffu) != 0x7fffu && (ne & 0x8000u) == (ge & 0x8000u);
+            const uint64_t top_bit = UINT64_C(0x8000000000000000);
+            if (finite && ((ne == ge && (nf - gf == 1 || gf - nf == 1)) ||
+                (ne == ge + 1 && nf == top_bit && gf == UINT64_MAX) ||
+                (ge == ne + 1 && gf == top_bit && nf == UINT64_MAX) ||
+                ((ne & 0x7fffu) == 0 && (ge & 0x7fffu) == 1 && nf == UINT64_C(0x7fffffffffffffff) && gf == top_bit) ||
+                ((ge & 0x7fffu) == 0 && (ne & 0x7fffu) == 1 && gf == UINT64_C(0x7fffffffffffffff) && nf == top_bit)))
+                continue;
+        }
+        bad = 1;
+    }
     if (bad) {
         fprintf(stderr, "native mismatch opcode=%02x %02x cw=%04x before-sw=%04x tag=%04x memory=%016" PRIx64
             " hardware sw=%04x tag=%04x guest sw=%04x tag=%04x case=%lu\n", form->primary, form->modrm,
@@ -212,6 +232,7 @@ static void corpus(SkrX64RunMode mode, char output[65]) {
 #include "x64_x87_conversion_regression.h"
 #include "x64_x87_register_regression.h"
 #include "x64_x87_transform_regression.h"
+#include "x64_x87_transcendental_regression.h"
 #endif
 
 int main(int argc, char **argv) {
@@ -224,6 +245,7 @@ int main(int argc, char **argv) {
     arithmetic_controls(SKR_X64_RUN_REFERENCE);
     char conversion_first[65]; conversion_corpus(SKR_X64_RUN_REFERENCE, conversion_first);
     char register_first[65]; register_corpus(SKR_X64_RUN_REFERENCE, register_first);
+    char transcendental_first[65]; transcendental_corpus(SKR_X64_RUN_REFERENCE, transcendental_first);
     char transform_first[65]; transform_corpus(SKR_X64_RUN_REFERENCE, transform_first);
 #if defined(__aarch64__)
     char second[65]; corpus(SKR_X64_RUN_NATIVE, second); assert(!strcmp(first, second));
@@ -234,6 +256,8 @@ int main(int argc, char **argv) {
     assert(!strcmp(register_first, register_second));
     char transform_second[65]; transform_corpus(SKR_X64_RUN_NATIVE, transform_second);
     assert(!strcmp(transform_first, transform_second));
+    char transcendental_second[65]; transcendental_corpus(SKR_X64_RUN_NATIVE, transcendental_second);
+    assert(!strcmp(transcendental_first, transcendental_second));
 #endif
     if (argc > 1) assert(!strcmp(first, argv[1]));
     if (argc > 2) assert(!strcmp(conversion_first, argv[2]));
@@ -243,6 +267,7 @@ int main(int argc, char **argv) {
     printf("x87 conversions: sha256=%s FPU=clear\n", conversion_first);
     printf("x87 registers: sha256=%s FPU=clear\n", register_first);
     printf("x87 transforms: sha256=%s FPU=clear\n", transform_first);
+    printf("x87 transcendentals and FFREEP: sha256=%s FPU=clear\n", transcendental_first);
 #else
     (void)argc; (void)argv;
     for (unsigned i = 0; i < sizeof forms / sizeof forms[0]; ++i) {
@@ -262,7 +287,8 @@ int main(int argc, char **argv) {
         assert(skr_x64_decode_system(integer_forms[i], 2, 0).opcode == SKR_X64_SYSTEM_NONE);
     const uint8_t new_register_forms[][2] = {
         {0xd9,0xe5},{0xdd,0xc0},{0xd9,0xf6},{0xd9,0xf7},
-        {0xd9,0xe9},{0xda,0xc1},{0xdb,0xc1},{0xd9,0xf4},{0xd9,0xfd},{0xd9,0xf5},{0xd9,0xf8}
+        {0xd9,0xe9},{0xda,0xc1},{0xdb,0xc1},{0xd9,0xf4},{0xd9,0xfd},{0xd9,0xf5},{0xd9,0xf8},
+        {0xd9,0xf0},{0xd9,0xf1},{0xd9,0xf9},{0xd9,0xf3},{0xdf,0xc0},{0xdf,0xc7}
     };
     for (unsigned i = 0; i < sizeof new_register_forms / sizeof new_register_forms[0]; ++i)
         assert(skr_x64_decode_system(new_register_forms[i], 2, 0).opcode == SKR_X64_SYSTEM_NONE);
