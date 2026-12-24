@@ -7,6 +7,7 @@ import json
 import math
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -319,10 +320,14 @@ def main():
     p.add_argument("--artifact", type=query_argument(validate_artifact_query),
                    help="Exact factory path or basename (discovery only)")
     a = p.parse_args()
-    registry = read(a.root / "tools/factory-intake-r112.json")
-    report = audit(a.root, a.archive, registry, a.helper, a.artifact)
-    if a.opcode is not None:
-        report["matches"] = lookup(a.opcode, registry)
+    try:
+        registry = read(a.root / "tools/factory-intake-r112.json")
+        report = audit(a.root, a.archive, registry, a.helper, a.artifact)
+        if a.opcode is not None:
+            report["matches"] = lookup(a.opcode, registry)
+    except (ValueError, OSError, subprocess.CalledProcessError) as exc:
+        print(f"factory intake: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
     print(json.dumps(report, sort_keys=True, indent=2))
 
 if __name__ == "__main__":

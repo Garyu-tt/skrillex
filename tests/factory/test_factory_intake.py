@@ -30,6 +30,21 @@ class IntakeLookup(unittest.TestCase):
                 self.assertEqual(exc.exception.code, 2)
                 reader.assert_not_called()
 
+    def test_cli_evidence_errors_are_diagnostic(self):
+        import contextlib
+        import io
+        from tools.factory_intake import main
+        for error in (ValueError("bad evidence"), OSError("unreadable evidence"),
+                      subprocess.CalledProcessError(1, ["git", "bundle", "verify"])):
+            with self.subTest(error=error), patch("sys.argv", ["factory_intake", "--archive", "missing"]), patch("tools.factory_intake.read", side_effect=error):
+                out, err = io.StringIO(), io.StringIO()
+                with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as exc:
+                    main()
+                self.assertEqual(exc.exception.code, 1)
+                self.assertEqual(out.getvalue(), "")
+                self.assertIn("factory intake:", err.getvalue())
+                self.assertIn(str(error), err.getvalue())
+
     def test_current_blocker(self):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
     def test_register_shift(self):
