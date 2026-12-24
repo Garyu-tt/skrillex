@@ -142,7 +142,7 @@ class ManifestTypes(unittest.TestCase):
                    dict(REGISTRY, families={}), dict(REGISTRY, families=[None]),
                    dict(REGISTRY, families=[family, family])]
         for key, value in (("id", ""), ("id", []), ("candidate_prs", None),
-                           ("candidate_prs", [True]), ("candidate_prs", [0]),
+                           ("candidate_prs", [True]), ("candidate_prs", [0]), ("candidate_prs", [147, 147]),
                            ("admission", None), ("admission", "")):
             invalid.append(dict(REGISTRY, families=[dict(family, **{key: value})]))
         for key in ("id", "candidate_prs", "admission"):
@@ -173,11 +173,11 @@ class ManifestTypes(unittest.TestCase):
         bad = [dict(family, receipt="../shift.json"), dict(family, receipt=None),
                dict(family, templates=True), dict(family, templates=0),
                dict(family, logical_sha256="invalid")]
-        for key in ("templates", "logical_sha256"):
+        for key in ("receipt", "templates", "logical_sha256"):
             bad.append({k: v for k, v in family.items() if k != key})
         for rule in bad:
             with self.subTest(rule=rule), patch("tools.factory_intake.read") as reader:
-                with self.assertRaisesRegex(ValueError, "receipt filename|shift template count|shift proof identity"):
+                with self.assertRaisesRegex(ValueError, "receipt filename|shift template count|shift proof identity|incomplete shift registry metadata"):
                     audit(Path("."), Path("."), dict(REGISTRY, families=[rule]))
                 reader.assert_not_called()
 

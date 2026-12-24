@@ -143,9 +143,13 @@ def audit(root, archive, registry, helper=None, artifact=None):
                 len(set(groups)) == len(groups), "registry groups")
         candidates = rule.get("candidate_prs")
         require(type(candidates) is list and
-                all(type(pr) is int and pr > 0 for pr in candidates), "registry candidate PRs")
+                all(type(pr) is int and pr > 0 for pr in candidates) and
+                len(set(candidates)) == len(candidates), "registry candidate PRs")
         admission = rule.get("admission")
         require(isinstance(admission, str) and bool(admission.strip()), "registry family admission")
+        if "receipt" not in rule:
+            require(not ({"templates", "logical_sha256"} & rule.keys()),
+                    "incomplete shift registry metadata")
         if "receipt" in rule:
             filename = rule["receipt"]
             require(isinstance(filename, str) and filename.endswith(".json") and
