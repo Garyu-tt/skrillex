@@ -6,17 +6,32 @@ import hashlib
 import json
 import math
 import os
-import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
 
 MAX_JSON_BYTES = 16 * 1024 * 1024
+# R112 is about 1.5 MB; cap the private copy independently of caller input.
+MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
 def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+def snapshot_bundle(source, destination):
+    """Copy at most the bounded archive size before Git consumes it."""
+    copied = 0
+    with source.open("rb") as reader, destination.open("wb") as writer:
+        while True:
+            chunk = reader.read(min(1024 * 1024, MAX_BUNDLE_BYTES - copied + 1))
+            if not chunk:
+                break
+            require(copied + len(chunk) <= MAX_BUNDLE_BYTES, "invalid bundle size")
+            writer.write(chunk)
+            copied += len(chunk)
+    require(copied > 0, "invalid bundle size")
+
 
 def unique_object(pairs):
     obj = {}
@@ -235,7 +250,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
         # Hash a private snapshot and give Git that same snapshot, never the
         # mutable archive path. Copy in bounded chunks rather than into RAM.
         snapshot = Path(tmp) / bundle.name
-        shutil.copyfile(bundle, snapshot)
+        snapshot_bundle(bundle, snapshot)
         require(sha(snapshot) == registry["bundle_sha256"], "bundle hash")
         subprocess.run(["git", "init", "--bare", "-q", "--template=", "--object-format=sha1", tmp],
                        check=True, env=git_env())

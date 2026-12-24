@@ -80,6 +80,21 @@ class IntakeLookup(unittest.TestCase):
                                 with self.assertRaisesRegex(ValueError, "JSON evidence size"):
                                     reader()
 
+    def test_bundle_snapshot_size_limit(self):
+        from tools.factory_intake import snapshot_bundle
+        with tempfile.TemporaryDirectory() as tmp:
+            src, dst = Path(tmp) / "bundle", Path(tmp) / "snapshot"
+            for data, accepted in ((b"1234", True), (b"12345", False), (b"", False)):
+                with self.subTest(data=data), patch("tools.factory_intake.MAX_BUNDLE_BYTES", 4):
+                    src.write_bytes(data)
+                    if accepted:
+                        snapshot_bundle(src, dst)
+                        self.assertEqual(dst.read_bytes(), data)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "bundle size"):
+                            snapshot_bundle(src, dst)
+                        self.assertLessEqual(dst.stat().st_size, 4)
+
     def test_current_blocker(self):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
     def test_register_shift(self):
@@ -322,7 +337,7 @@ class ManifestTypes(unittest.TestCase):
         def run(reg, receipt):
             with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.read_verified", return_value=cov), \
                  patch("tools.factory_intake.sha", return_value="c" * 64), \
-                 patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), \
+                 patch("tools.factory_intake.snapshot_bundle"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), \
                  patch("tools.factory_intake.subprocess.run"), \
                  patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
                 return audit(Path("."), Path("."), reg)
@@ -356,7 +371,7 @@ class ManifestTypes(unittest.TestCase):
         proof = {"metadata": {"counts": {"model_proven": 1}, "logical_sha256": "d" * 64,
                               "usir_semantics_sha256": "c" * 64, "native_emitter_sha256": "c" * 64}, "blocked": []}
         def run(reg, candidate):
-            with patch("tools.factory_intake.read", side_effect=[receipt, candidate]), patch("tools.factory_intake.read_verified", return_value=cov), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
+            with patch("tools.factory_intake.read", side_effect=[receipt, candidate]), patch("tools.factory_intake.read_verified", return_value=cov), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.snapshot_bundle"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
                 return audit(Path("."), Path("."), reg)
         self.assertEqual(run(registry, proof)["admitted"], 0)
         # Validate both factory digests before touching either runtime backend.
@@ -367,7 +382,7 @@ class ManifestTypes(unittest.TestCase):
                 with self.subTest(backend=key, value=value), \
                      patch("tools.factory_intake.read", side_effect=[receipt, bad]), patch("tools.factory_intake.read_verified", return_value=cov), \
                      patch("tools.factory_intake.sha", return_value="c" * 64) as digest, \
-                     patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), \
+                     patch("tools.factory_intake.snapshot_bundle"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), \
                      patch("tools.factory_intake.subprocess.run"), \
                      patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
                     with self.assertRaisesRegex(ValueError, "invalid shift backend digest"):
@@ -482,6 +497,12 @@ class RealBundleIsolation(unittest.TestCase):
             manifest.update(kind="immutable_factory_archive_not_runtime", source_history_commits=1,
                             coverage={"qualified": 0, "catalog": 0, "remaining": 0})
             (archive / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            # An oversized archive must fail before any Git invocation.
+            with patch("tools.factory_intake.MAX_BUNDLE_BYTES", bundle.stat().st_size - 1), \
+                 patch("tools.factory_intake.subprocess.run") as runner:
+                with self.assertRaisesRegex(ValueError, "bundle size"):
+                    audit(root, archive, registry)
+                runner.assert_not_called()
             bad = root / "bad-config"
             bad.write_text("[invalid", encoding="utf-8")
             cases = ({}, {"GIT_CONFIG_GLOBAL": str(bad)},

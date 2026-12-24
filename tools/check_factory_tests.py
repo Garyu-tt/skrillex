@@ -11,6 +11,8 @@ import unittest
 
 REQUIRED = (
     "test_factory_intake.IntakeLookup.test_current_blocker",
+    "test_factory_intake.IntakeLookup.test_json_evidence_size_limit",
+    "test_factory_intake.IntakeLookup.test_bundle_snapshot_size_limit",
     "test_factory_intake.IntakeLookup.test_deep_json_evidence_is_diagnostic",
     "test_factory_intake.IntakeLookup.test_cli_evidence_errors_are_diagnostic",
     "test_factory_intake.IntakeLookup.test_invalid_opcode_query_precedes_archive_access",
