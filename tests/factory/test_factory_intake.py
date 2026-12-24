@@ -220,6 +220,35 @@ class IntakeLookup(unittest.TestCase):
                         reader(path)
                 self.assertFalse((root / "snapshot").exists())
 
+    def test_ordinary_evidence_mutation_during_read(self):
+        from tools.factory_intake import sha, snapshot_bundle
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence"
+            dst = Path(tmp) / "snapshot"
+            import tools.factory_intake as intake
+            original = intake.open_regular
+            class MutatingReader:
+                def __init__(self, stream):
+                    self.stream = stream
+                def __enter__(self):
+                    return self
+                def __exit__(self, *args):
+                    self.stream.close()
+                def fileno(self):
+                    return self.stream.fileno()
+                def read(self, amount):
+                    data = self.stream.read(amount)
+                    if data and not getattr(self, "mutated", False):
+                        self.mutated = True
+                        with path.open("ab") as writer:
+                            writer.write(b"x")
+                    return data
+            for reader in (lambda: read(path), lambda: sha(path), lambda: snapshot_bundle(path, dst)):
+                path.write_bytes(b'{"a":1}')
+                with patch("tools.factory_intake.open_regular",
+                           side_effect=lambda *a, **kw: MutatingReader(original(*a, **kw))), \
+                     self.assertRaisesRegex(ValueError, "evidence changed during read"):
+                    reader()
     def test_nonregular_evidence_rejected(self):
         # Use a subprocess timeout so a regression cannot hang the test runner.
         import sys

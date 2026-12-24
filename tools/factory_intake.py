@@ -54,13 +54,21 @@ def open_regular(path, *, nofollow=False):
         raise
 
 
+def require_stable_evidence(stream, before):
+    after = os.fstat(stream.fileno())
+    require((before.st_size, before.st_mtime_ns, before.st_ctime_ns) ==
+            (after.st_size, after.st_mtime_ns, after.st_ctime_ns),
+            "evidence changed during read")
+
 def sha(path):
     digest = hashlib.sha256()
     count = 0
     with open_regular(path) as f:
+        before = os.fstat(f.fileno())
         while True:
             chunk = f.read(min(1024 * 1024, MAX_HASH_BYTES - count + 1))
             if not chunk:
+                require_stable_evidence(f, before)
                 return digest.hexdigest()
             count += len(chunk)
             require(count <= MAX_HASH_BYTES, "invalid hash evidence size")
@@ -88,6 +96,7 @@ def snapshot_bundle(source, destination):
     """Copy at most the bounded archive size before Git consumes it."""
     copied = 0
     with open_regular(source) as reader, destination.open("wb") as writer:
+        before = os.fstat(reader.fileno())
         while True:
             chunk = reader.read(min(1024 * 1024, MAX_BUNDLE_BYTES - copied + 1))
             if not chunk:
@@ -95,6 +104,7 @@ def snapshot_bundle(source, destination):
             require(copied + len(chunk) <= MAX_BUNDLE_BYTES, "invalid bundle size")
             writer.write(chunk)
             copied += len(chunk)
+        require_stable_evidence(reader, before)
     require(copied > 0, "invalid bundle size")
 
 
@@ -125,7 +135,9 @@ def parse_json(text):
 
 def read_json_bytes(path):
     with open_regular(path) as stream:
+        before = os.fstat(stream.fileno())
         data = stream.read(MAX_JSON_BYTES + 1)
+        require_stable_evidence(stream, before)
     require(0 < len(data) <= MAX_JSON_BYTES, "invalid JSON evidence size")
     return data
 
