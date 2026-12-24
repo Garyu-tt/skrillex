@@ -2,6 +2,7 @@
 """Run factory-intake tests and reject incomplete or misleading discovery."""
 import collections
 import io
+from pathlib import Path
 import sys
 import unittest
 
@@ -246,6 +247,10 @@ if __name__ == "__main__":
         sys.exit("usage: check_factory_tests.py [--self-test]")
     else:
         try:
+            # Direct script execution adds tools/, not the repository root,
+            # to sys.path. The test module imports tools.factory_intake.
+            if __package__ in (None, ""):
+                sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
             suite = unittest.defaultTestLoader.discover("tests/factory", pattern="test_factory_intake.py")
             run_complete(suite, REQUIRED)
         except ValueError as exc:
