@@ -229,11 +229,12 @@ def audit(root, archive, registry, helper=None, artifact=None):
         snapshot = Path(tmp) / bundle.name
         shutil.copyfile(bundle, snapshot)
         require(sha(snapshot) == registry["bundle_sha256"], "bundle hash")
-        subprocess.run(["git", "init", "--bare", "-q", "--template=", tmp],
+        subprocess.run(["git", "init", "--bare", "-q", "--template=", "--object-format=sha1", tmp],
                        check=True, env=git_env())
         git(tmp, "bundle", "verify", str(snapshot.resolve()))
         git(tmp, "bundle", "unbundle", str(snapshot.resolve()))
         commit = registry["source_commit"]
+        require(git(tmp, "cat-file", "-t", commit) == "commit", "source identity is not a commit")
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
         require(int(git(tmp, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
         paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit],
