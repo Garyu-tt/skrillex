@@ -1892,8 +1892,10 @@ static DecodeStatus decode_regular(const uint8_t *code, size_t size, uint64_t in
     const int byte_swap = secondary >= 0xc8 && secondary <= 0xcf;
     const int bit_scan_forward = secondary == 0xbc;
     const int bit_scan_reverse = secondary == 0xbd;
-    /* BMI1 is disabled in this profile, so F3 0F BC executes as BSF. */
-    if (repeat_prefix && !bit_scan_forward) return DECODE_UNSUPPORTED;
+    /* BMI1 and ABM are not advertised in this profile, so F3 0F BC executes as
+     * BSF and F3 0F BD as BSR, as on a processor without TZCNT/LZCNT. PCRE2
+     * probes for LZCNT by running it on zero and reading the result. */
+    if (repeat_prefix && !bit_scan_forward && !bit_scan_reverse) return DECODE_UNSUPPORTED;
     const int locked_compare_exchange = locked && (secondary == 0xb0 || secondary == 0xb1);
     const int memory_cmpxchg = system_mode && !locked &&
         (secondary == 0xb0 || secondary == 0xb1);

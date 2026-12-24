@@ -2583,7 +2583,12 @@ static void verify_register_bit_scan(SkrX64RunMode mode) {
         {{0x0f, 0xbd, 0xc2}, 3, 0, 2, UINT64_C(0xdeadbeef00800001), upper, 23, 0},
         {{0x0f, 0xbd, 0xc2}, 3, 0, 2, UINT64_C(0xdeadbeef00000000), upper | 7, upper | 7, zero},
         {{0x66, 0x0f, 0xbd, 0xca}, 4, 1, 2, UINT64_C(0x1234567887658001), upper | 5, upper | 15, 0},
-        {{0x66, 0x0f, 0xbd, 0xc9}, 4, 1, 1, upper, upper, upper, zero}
+        {{0x66, 0x0f, 0xbd, 0xc9}, 4, 1, 1, upper, upper, upper, zero},
+        /* Without ABM, F3 0F BD is BSR: the PCRE2 LZCNT probe sees ZF and
+         * an untouched zero, and a nonzero source gives the BSR index. */
+        {{0xf3, 0x0f, 0xbd, 0xc0}, 4, 0, 0, 0, 0, 0, zero},
+        {{0xf3, 0x0f, 0xbd, 0xc2}, 4, 0, 2, UINT64_C(0xdeadbeef00800001), upper, 23, 0},
+        {{0xf3, 0x48, 0x0f, 0xbd, 0xc2}, 5, 0, 2, UINT64_C(0x8000002000000001), upper, 63, 0}
     };
     const uint64_t zero_defined = UINT64_C(1) << USIR_FLAG_ZERO;
     const uint64_t direction_defined = UINT64_C(1) << USIR_FLAG_DIRECTION;
@@ -2627,7 +2632,6 @@ static void verify_register_bit_scan(SkrX64RunMode mode) {
         {0xf3, 0x48, 0x0f, 0xbc, 0x02},  /* F3 does not admit memory. */
         {0xf0, 0x48, 0x0f, 0xbc, 0xc9},  /* LOCK on a register. */
         {0x64, 0x48, 0x0f, 0xbc, 0xc9},  /* FS prefix. */
-        {0xf3, 0x48, 0x0f, 0xbd, 0xc9},  /* F3 outside BSF and existing recognized forms. */
         {0xf3, 0x0f, 0x1e, 0xfb}        /* ENDBR32 remains outside the AMD64 profile. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
@@ -2683,6 +2687,11 @@ static void verify_memory_dword_bsr(SkrX64RunMode mode) {
            lift.memory_access.index_register == 9 && lift.memory_access.scale_shift == 2 &&
            lift.memory_access.displacement == UINT64_C(0xffffffffffffffe0));
 
+    const uint8_t repeated[] = {0xf3, 0x0f, 0xbd, 0x02}; /* BSR EAX,[RDX] without ABM. */
+    assert(skr_x64_lift_system_block(repeated, sizeof repeated, witness_rip, 1, &program, &lift) ==
+           USIR_STATUS_OK);
+    assert(lift.memory_access.width == 4 && lift.memory_access.base_register == 2);
+
     static const struct {
         uint8_t bytes[6];
         size_t length;
@@ -2690,7 +2699,6 @@ static void verify_memory_dword_bsr(SkrX64RunMode mode) {
         {{0xf0, 0x0f, 0xbc, 0x02}, 4},       /* LOCK BSF. */
         {{0xf0, 0x66, 0x0f, 0xbd, 0x02}, 5}, /* LOCK BSR word. */
         {{0xf0, 0x48, 0x0f, 0xbd, 0x02}, 5}, /* LOCK BSR qword. */
-        {{0xf3, 0x0f, 0xbd, 0x02}, 4},       /* F3 BSR/LZCNT policy remains closed. */
         {{0xf2, 0x0f, 0xbd, 0x02}, 4},       /* REPNE. */
         {{0xf0, 0x0f, 0xbd, 0x02}, 4},       /* LOCK. */
         {{0x67, 0x0f, 0xbd, 0x02}, 4},       /* Address-size override. */
