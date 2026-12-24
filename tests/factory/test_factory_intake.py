@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import copy
 import json
+import hashlib
+import os
+import subprocess
 import unittest
 import tempfile
 from unittest.mock import patch
@@ -263,6 +266,22 @@ class ManifestTypes(unittest.TestCase):
             with patch("tools.factory_intake.read", side_effect=[receipt, cov, candidate]), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
                 return audit(Path("."), Path("."), reg)
         self.assertEqual(run(registry, proof)["admitted"], 0)
+        # Validate both factory digests before touching either runtime backend.
+        for key in ("usir_semantics_sha256", "native_emitter_sha256"):
+            for value in (None, True, "z" * 64):
+                bad = copy.deepcopy(proof)
+                bad["metadata"][key] = value
+                with self.subTest(backend=key, value=value), \
+                     patch("tools.factory_intake.read", side_effect=[receipt, cov, bad]), \
+                     patch("tools.factory_intake.sha", return_value="c" * 64) as digest, \
+                     patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), \
+                     patch("tools.factory_intake.subprocess.run"), \
+                     patch("tools.factory_intake.subprocess.check_output", return_value=b"file\\0"):
+                    with self.assertRaisesRegex(ValueError, "invalid shift backend digest"):
+                        audit(Path("."), Path("."), registry)
+                    self.assertEqual([call.args[0].name for call in digest.call_args_list],
+                                     ["factory-r112.bundle", "coverage.json"])
+
         for bad in (None, [], {}, {"metadata": None, "blocked": []},
                     {"metadata": {}, "blocked": []}, {"metadata": proof["metadata"]}):
             with self.subTest(proof=bad), self.assertRaises(ValueError):
@@ -298,6 +317,16 @@ class ManifestTypes(unittest.TestCase):
 
 
 class ArtifactLookup(unittest.TestCase):
+    def test_invalid_artifact_query_precedes_archive_access(self):
+        for name in ("", "../shift.c", "/source/shift.c", "source//shift.c",
+                     "source/./shift.c", "source/shift.c\x00", 42, []):
+            with self.subTest(name=name), patch("tools.factory_intake.read") as reader:
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    audit(Path("."), Path("."), REGISTRY, artifact=name)
+                reader.assert_not_called()
+            with self.subTest(lookup=name), self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                lookup_artifact(name, [])
+
     def test_exact_paths_and_basenames(self):
         paths = ["source/x64_uied_shift.h", "other/x64_uied_shift.h", "source/shift.c"]
         result = lookup_artifact("x64_uied_shift.h", paths)
@@ -309,3 +338,57 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class RealBundleIsolation(unittest.TestCase):
+    def test_audit_ignores_inherited_git_repository_and_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            archive = root / "archive"
+            archive.mkdir()
+            clean = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            clean.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+            def git(*args):
+                return subprocess.check_output(["git", *map(str,args)], env=clean,
+                                               text=True).strip()
+            git("init", "-q", "--template=", source)
+            (source / "tracked").write_text("fixture", encoding="utf-8")
+            git("-C", source, "add", "tracked")
+            git("-C", source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                "commit", "-qm", "fixture")
+            commit = git("-C", source, "rev-parse", "HEAD")
+            tree = git("-C", source, "rev-parse", "HEAD^{tree}")
+            bundle = archive / "factory-r112.bundle"
+            git("-C", source, "bundle", "create", bundle, "HEAD")
+            coverage = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+                        "catalog_helpers": 0, "qualified_names": 0, "remaining_count": 0,
+                        "qualified": {}, "remaining": [], "evidence": []}
+            (archive / "coverage.json").write_text(json.dumps(coverage), encoding="utf-8")
+            digest = lambda p: hashlib.sha256(p.read_bytes()).hexdigest()
+            registry = {"schema": 1, "source_commit": commit, "source_tree": tree,
+                        "archive_commit": commit, "bundle_sha256": digest(bundle),
+                        "coverage_sha256": digest(archive / "coverage.json"),
+                        "source_license": "GPL", "families": []}
+            manifest = {k: registry[k] for k in ("source_commit", "source_tree", "bundle_sha256", "source_license")}
+            manifest.update(kind="immutable_factory_archive_not_runtime", source_history_commits=1,
+                            coverage={"qualified": 0, "catalog": 0, "remaining": 0})
+            (archive / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            bad = root / "bad-config"
+            bad.write_text("[invalid", encoding="utf-8")
+            cases = ({}, {"GIT_CONFIG_GLOBAL": str(bad)},
+                     {"GIT_DIR": str(root / "unrelated.git"), "GIT_WORK_TREE": str(source)},
+                     {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "invalid",
+                      "GIT_CONFIG_VALUE_0": "true"},
+                     {"GIT_TEMPLATE_DIR": str(root / "missing-template")},
+                     {"GIT_OBJECT_DIRECTORY": str(root / "other-objects")})
+            for env in cases:
+                with self.subTest(env=env), patch.dict(os.environ, env):
+                    report = audit(root, archive, registry, artifact="tracked")
+                    self.assertEqual(report["artifact_matches"], [
+                        {"path": "tracked", "status": "source_candidate_only", "runtime_admitted": False}])
+                    self.assertEqual(report["admitted"], 0)
+                    self.assertFalse((root / "unrelated.git").exists())
+                    self.assertFalse((root / "other-objects").exists())
+                    self.assertEqual(git("-C", source, "rev-parse", "HEAD"), commit)
+                    self.assertEqual(bad.read_text(encoding="utf-8"), "[invalid")

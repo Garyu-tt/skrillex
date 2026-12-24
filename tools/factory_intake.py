@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import math
+import os
 import subprocess
 import tempfile
 from pathlib import Path
@@ -39,8 +40,18 @@ def require(condition, message):
     if not condition:
         raise ValueError(message)
 
+def git_env():
+    # Evidence must be inspected only in the disposable bare repository.
+    # Ignore inherited repository selectors, config injection and templates.
+    env = {key: value for key, value in os.environ.items()
+           if not key.startswith("GIT_")}
+    env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull)
+    return env
+
+
 def git(path, *args):
-    return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
+    return subprocess.check_output(["git", "-C", str(path), *args],
+                                   text=True, env=git_env()).strip()
 
 
 def valid_hex_digest(value, length):
@@ -105,17 +116,24 @@ def lookup_helper(name, index):
                             "runtime_admitted": False})
 
 
-def lookup_artifact(name, paths):
-    """Discover exact paths or basenames in the pinned tree; not a proof of support."""
-    require(isinstance(name, str) and name and not name.startswith("/") and
+def validate_artifact_query(name):
+    require(isinstance(name, str) and name and chr(0) not in name and
+            not name.startswith("/") and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
+
+
+def lookup_artifact(name, paths):
+    """Discover exact paths or basenames in the pinned tree; not a proof of support."""
+    validate_artifact_query(name)
     matches = [path for path in paths
                if path == name or ("/" not in name and path.rsplit("/", 1)[-1] == name)]
     return [{"path": path, "status": "source_candidate_only",
              "runtime_admitted": False} for path in sorted(matches)]
 
 def audit(root, archive, registry, helper=None, artifact=None):
+    if artifact is not None:
+        validate_artifact_query(artifact)
     require(type(registry) is dict, "registry object")
     require(type(registry.get("schema")) is int and registry["schema"] == 1, "unknown registry schema")
     for key, length in (("source_commit", 40), ("source_tree", 40),
@@ -187,13 +205,15 @@ def audit(root, archive, registry, helper=None, artifact=None):
         require(coverage[key] == expected, "manifest coverage counts: " + key)
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
-        subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
+        subprocess.run(["git", "init", "--bare", "-q", "--template=", tmp],
+                       check=True, env=git_env())
         git(tmp, "bundle", "verify", str(bundle.resolve()))
         git(tmp, "bundle", "unbundle", str(bundle.resolve()))
         commit = registry["source_commit"]
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
         require(int(git(tmp, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
-        paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit]).decode("utf-8", errors="surrogateescape").split(chr(0))
+        paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit],
+                                        env=git_env()).decode("utf-8", errors="surrogateescape").split(chr(0))
         paths = [path for path in paths if path]
         artifact_matches = lookup_artifact(artifact, paths) if artifact is not None else None
     families = []
@@ -215,9 +235,11 @@ def audit(root, archive, registry, helper=None, artifact=None):
                     type(proof["blocked"]) is list and not proof["blocked"], "shift receipt scope")
             require(valid_sha256(meta["logical_sha256"]) and
                     meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
-            for path, key in (("source/usir.c", "usir_semantics_sha256"),
-                              ("source/aarch64_emit.c", "native_emitter_sha256")):
+            backend_fields = (("source/usir.c", "usir_semantics_sha256"),
+                              ("source/aarch64_emit.c", "native_emitter_sha256"))
+            for _, key in backend_fields:
                 require(valid_sha256(meta[key]), "invalid shift backend digest: " + key)
+            for path, key in backend_fields:
                 backend[path] = {"factory": meta[key], "runtime": sha(root / path)}
                 backend[path]["exact"] = backend[path]["factory"] == backend[path]["runtime"]
         families.append({"id": rule["id"], "candidate_prs": rule["candidate_prs"],
