@@ -209,6 +209,31 @@ static void check_feature_selector_isolation(void) {
     assert(f.device.queue.completed == 1 && f.ram[FIRST_STATUS] == 0);
     assert(!memcmp(f.ram + FIRST_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
     assert(!memcmp(disk_before, f.disk, sizeof disk_before) && reg_read(&f, 0x060) == 1);
+
+    /* Feature selection after DRIVER_OK must not alter a live queue or pending IRQ. */
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 0);
+    ram_write(&f, AVAILABLE + 6, 2, 3);
+    ram_write(&f, AVAILABLE + 2, 2, 2);
+    memcpy(before, f.ram, sizeof before);
+    const uint32_t live_selectors[] = {0, 1, 2, UINT32_MAX};
+    for (size_t i = 0; i < sizeof live_selectors / sizeof live_selectors[0]; ++i) {
+        const uint32_t word = live_selectors[i];
+        reg_write(&f, 0x014, word);
+        assert(reg_read(&f, 0x010) == (word == 0 ? 1u << 5 : word == 1 ? 1u : 0u));
+        reg_write(&f, 0x024, word);
+        rejected_reg_write(&f, 0x020, 0);
+        rejected_reg_write(&f, 0x020, UINT32_MAX);
+        assert(f.device.driver_features == features && f.device.queue.completed == 1);
+        assert(reg_read(&f, 0x070) == 15 && reg_read(&f, 0x044) == 1);
+        assert(reg_read(&f, 0x060) == 1 && skr_virtio_mmio_irq_pending(&f.device));
+        assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
+    }
+    reg_write(&f, 0x064, 1);
+    reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 2 && ram_read(&f, USED + 2, 2) == 2);
+    assert(ram_read(&f, USED + 12, 4) == 3 && ram_read(&f, USED + 16, 4) == 513);
+    assert(f.ram[SECOND_STATUS] == 0 && !memcmp(f.ram + SECOND_DATA, f.disk, SECTOR_BYTES));
+    assert(reg_read(&f, 0x060) == 1 && !memcmp(disk_before, f.disk, sizeof disk_before));
 }
 
 static void check_negotiation_and_transfer(void) {
