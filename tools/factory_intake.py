@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -15,14 +16,29 @@ MAX_JSON_BYTES = 16 * 1024 * 1024
 # R112 is about 1.5 MB; cap the private copy independently of caller input.
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
+def open_regular(path):
+    """Reject special inputs; on POSIX a FIFO must not block before fstat."""
+    if not stat.S_ISREG(path.stat().st_mode):
+        raise ValueError("evidence must be a regular file")
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0)
+                 | getattr(os, "O_NONBLOCK", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise ValueError("evidence must be a regular file")
+        return os.fdopen(fd, "rb")
+    except BaseException:
+        os.close(fd)
+        raise
+
+
 def sha(path):
-    with path.open("rb") as f:
+    with open_regular(path) as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 def snapshot_bundle(source, destination):
     """Copy at most the bounded archive size before Git consumes it."""
     copied = 0
-    with source.open("rb") as reader, destination.open("wb") as writer:
+    with open_regular(source) as reader, destination.open("wb") as writer:
         while True:
             chunk = reader.read(min(1024 * 1024, MAX_BUNDLE_BYTES - copied + 1))
             if not chunk:
@@ -59,7 +75,7 @@ def parse_json(text):
         raise ValueError("JSON nesting exceeds decoder capacity") from exc
 
 def read_json_bytes(path):
-    with path.open("rb") as stream:
+    with open_regular(path) as stream:
         data = stream.read(MAX_JSON_BYTES + 1)
     require(0 < len(data) <= MAX_JSON_BYTES, "invalid JSON evidence size")
     return data

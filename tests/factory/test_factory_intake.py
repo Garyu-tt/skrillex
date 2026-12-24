@@ -95,6 +95,37 @@ class IntakeLookup(unittest.TestCase):
                             snapshot_bundle(src, dst)
                         self.assertLessEqual(dst.stat().st_size, 4)
 
+    def test_nonregular_evidence_rejected(self):
+        # Use a subprocess timeout so a regression cannot hang the test runner.
+        import sys
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            candidates = [root]
+            if hasattr(os, "mkfifo"):
+                fifo = root / "evidence.fifo"
+                os.mkfifo(fifo)
+                candidates.append(fifo)
+            code = """from pathlib import Path
+from tools.factory_intake import read, read_verified, snapshot_bundle, sha
+import sys
+p, dst = map(Path, sys.argv[1:])
+for fn in (lambda: read(p), lambda: read_verified(p, "0"*64),
+           lambda: snapshot_bundle(p, dst), lambda: sha(p)):
+    try:
+        fn()
+    except ValueError as exc:
+        assert "regular file" in str(exc), str(exc)
+    else:
+        raise AssertionError("accepted special file")
+assert not dst.exists()
+"""
+            for candidate in candidates:
+                with self.subTest(candidate=candidate):
+                    result = subprocess.run([sys.executable, "-c", code, str(candidate),
+                                             str(root / "snapshot")],
+                                            capture_output=True, text=True, timeout=3)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+
     def test_current_blocker(self):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
     def test_register_shift(self):
