@@ -207,6 +207,8 @@ def audit(root, archive, registry, helper=None, artifact=None):
         require(type(candidates) is list and
                 all(type(pr) is int and pr > 0 for pr in candidates) and
                 len(set(candidates)) == len(candidates), "registry candidate PRs")
+        scope = rule.get("scope")
+        require(isinstance(scope, str) and bool(scope.strip()), "registry family scope")
         admission = rule.get("admission")
         require(isinstance(admission, str) and bool(admission.strip()), "registry family admission")
         if "receipt" not in rule:
@@ -301,7 +303,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
                 backend[path] = {"factory": meta[key], "runtime": sha(root / path)}
                 backend[path]["exact"] = backend[path]["factory"] == backend[path]["runtime"]
         families.append({"id": rule["id"], "candidate_prs": rule["candidate_prs"],
-                         "backend_hashes": backend, "status": "not_admitted",
+                         "backend_hashes": backend, "status": "not_admitted", "scope": rule["scope"],
                          "reason": rule["admission"]})
     report = {"source_commit": registry["source_commit"], "archive_commit": registry["archive_commit"],
             "coverage": {k: cov[k] for k in ("scope","catalog_helpers","qualified_names","remaining_count")},

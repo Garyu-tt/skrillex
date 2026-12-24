@@ -12,7 +12,7 @@ Next admission work:
 
 Run: `python3 tools/factory_intake.py --archive PATH_TO_ARCHIVE_DIRECTORY --opcode '66 c1 eb 04'`.
 
-This is the beginning of a shared, versioned candidate catalog; no production opcode support is changed.
+Each family must declare a nonempty scope, which is returned in the intake report alongside its admission reason. This is the beginning of a shared, versioned candidate catalog; no production opcode support is changed.
 
 ## RV64 evidence lookup
 

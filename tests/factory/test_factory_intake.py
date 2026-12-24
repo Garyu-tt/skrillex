@@ -256,6 +256,18 @@ class ManifestTypes(unittest.TestCase):
                     audit(Path("."), Path("."), registry)
                 reader.assert_not_called()
 
+    def test_registry_scope_precedes_archive_access(self):
+        family = REGISTRY["families"][0]
+        for value in (None, "", " ", True, [], {}):
+            with self.subTest(value=value), patch("tools.factory_intake.read") as reader:
+                with self.assertRaisesRegex(ValueError, "registry family scope"):
+                    audit(Path("."), Path("."), dict(REGISTRY, families=[dict(family, scope=value)]))
+                reader.assert_not_called()
+        with patch("tools.factory_intake.read") as reader:
+            with self.assertRaisesRegex(ValueError, "registry family scope"):
+                audit(Path("."), Path("."), dict(REGISTRY, families=[{k: v for k, v in family.items() if k != "scope"}]))
+            reader.assert_not_called()
+
     def test_shift_registry_metadata_precedes_archive_access(self):
         family = REGISTRY["families"][0]
         bad = [dict(family, receipt="../shift.json"), dict(family, receipt=None),
@@ -361,7 +373,7 @@ class ManifestTypes(unittest.TestCase):
                     "bundle_sha256": "c" * 64, "source_license": "GPL", "coverage_sha256": "c" * 64,
                     "archive_commit": "d" * 40, "families": [{"id": "shift", "candidate_prs": [], "opcode": ["c1"], "groups": [4],
                     "receipt": "shift.json", "templates": 1, "logical_sha256": "d" * 64, "receipt_sha256": "e" * 64,
-                    "admission": "blocked"}]}
+                    "admission": "blocked", "scope": "fixture"}]}
         cov = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
                "catalog_helpers": 0, "qualified_names": 0, "remaining_count": 0,
                "qualified": {}, "remaining": [], "evidence": []}
@@ -542,7 +554,7 @@ class RealBundleIsolation(unittest.TestCase):
             (source / "usir.c").write_text("runtime USIR")
             (source / "aarch64_emit.c").write_text("runtime emitter")
             with_proof = dict(registry, families=[{"id": "shift", "opcode": ["c1"], "groups": [4],
-                "candidate_prs": [], "admission": "blocked", "receipt": "shift.json",
+                "candidate_prs": [], "admission": "blocked", "scope": "fixture", "receipt": "shift.json",
                 "templates": 1, "logical_sha256": "d" * 64, "receipt_sha256": digest(proof_path)}])
             self.assertFalse(audit(root, archive, with_proof)["families"][0]["backend_hashes"]["source/usir.c"]["exact"])
             proof["metadata"]["usir_semantics_sha256"] = digest(source / "usir.c")
