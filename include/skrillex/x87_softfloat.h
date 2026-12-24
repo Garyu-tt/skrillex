@@ -118,6 +118,21 @@ SkrX87FloatStatus skr_x87_ext80_extract(SkrX87Ext80 value,
 SkrX87FloatStatus skr_x87_ext80_remainder(SkrX87Ext80 dividend, SkrX87Ext80 divisor,
     uint16_t control_word, unsigned nearest, SkrX87RemainderResult *result);
 
+/* F2XM1 reads st0; FYL2X, FYL2XP1 and FPATAN read st0 and st1 and return
+ * the value the caller writes to ST(1) before popping. Precision control
+ * does not narrow these results; RC applies. Results are within one ext80
+ * ulp of the exact value. Out-of-domain F2XM1/FYL2XP1 inputs return the
+ * mathematical value where one exists. */
+typedef enum {
+    SKR_X87_F2XM1,
+    SKR_X87_FYL2X,
+    SKR_X87_FYL2XP1,
+    SKR_X87_FPATAN
+} SkrX87Transcendental;
+
+SkrX87FloatStatus skr_x87_ext80_transcendental(SkrX87Transcendental operation,
+    SkrX87Ext80 st0, SkrX87Ext80 st1, uint16_t control_word, SkrX87Ext80Result *result);
+
 #ifdef __cplusplus
 }
 #endif

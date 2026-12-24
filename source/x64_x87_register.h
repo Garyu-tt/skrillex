@@ -39,6 +39,9 @@ static inline int skr_x87_register_execute(SkrX64X87Environment *x87, unsigned o
     if (primary == 0xddu && group == 0u) { /* FFREE releases one physical slot; C1 clears. */
         x87->tag |= (uint16_t)(3u << (2u * other));
         x87->status &= (uint16_t)~0x0200u;
+    } else if (primary == 0xdfu && group == 0u) { /* FFREEP: FFREE ST(i), then pop without a stack check. */
+        x87->tag |= (uint16_t)((3u << (2u * other)) | (3u << (2u * top)));
+        x87->status = (uint16_t)((x87->status & ~0x3a00u) | (((top + 1u) & 7u) << 11));
     } else if (primary == 0xdau || primary == 0xdbu) { /* FCMOVcc */
         const uint64_t cf = UINT64_C(1) << USIR_FLAG_CARRY, zf = UINT64_C(1) << USIR_FLAG_ZERO;
         const uint64_t mask = group == 0 ? cf : group == 1 ? zf : group == 2 ? cf | zf : UINT64_C(1) << USIR_FLAG_PARITY;

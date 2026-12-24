@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Explicit numerical foundation only; ordinary runtime profiles are unchanged.
 X87_SOFTFLOAT_ROOT = third_party/bochs-softfloat3e/ext80-upstream
-X87_SOFTFLOAT_SOURCES = $(filter-out $(SOFTFLOAT_SHARED_EXT_SOURCES),$(wildcard $(X87_SOFTFLOAT_ROOT)/*.cc $(X87_SOFTFLOAT_ROOT)/8086-SSE/*.cc)) source/x87_softfloat.cc
+X87_SOFTFLOAT_SOURCES = $(filter-out $(SOFTFLOAT_SHARED_EXT_SOURCES),$(wildcard $(X87_SOFTFLOAT_ROOT)/*.cc $(X87_SOFTFLOAT_ROOT)/8086-SSE/*.cc)) source/x87_softfloat.cc source/x87_transcendental.cc
 X87_SOFTFLOAT_HEADERS = $(SOFTFLOAT_HEADERS) include/skrillex/x87_softfloat.h
 X87_SOFTFLOAT_OBJECTS = $(patsubst %.cc,$(BUILD_DIR)/x87-softfloat-objects/%.o,$(X87_SOFTFLOAT_SOURCES))
 X87_SOFTFLOAT_ARM_OBJECTS = $(patsubst %.cc,$(BUILD_DIR)/aarch64/x87-softfloat-objects/%.o,$(X87_SOFTFLOAT_SOURCES))

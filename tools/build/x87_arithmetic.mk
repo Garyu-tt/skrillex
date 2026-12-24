@@ -4,6 +4,7 @@ X87_ARITHMETIC_TEST = tests/x64_x87_arithmetic_regression.c $(X64_TEST)
 X87_ARITHMETIC_FIXTURES = tests/x64_x87_arithmetic_opcodes.h tests/x64_x87_arithmetic_controls.h tests/x64_x87_conversion_opcodes.h tests/x64_x87_conversion_regression.h tests/x64_system_sse_move_regression.c tests/fixtures/p0_busybox_strcmp.h source/linux_direct_sha256.h source/x64_x87_arithmetic.h
 X87_ARITHMETIC_FIXTURES += tests/x64_x87_register_opcodes.h tests/x64_x87_register_regression.h source/x64_x87_register.h
 X87_ARITHMETIC_FIXTURES += tests/x64_x87_transform_opcodes.h tests/x64_x87_transform_regression.h
+X87_ARITHMETIC_FIXTURES += tests/x64_x87_transcendental_opcodes.h tests/x64_x87_transcendental_regression.h
 
 $(BUILD_DIR)/x64-x87-arithmetic: $(X87_ARITHMETIC_TEST) $(X87_ARITHMETIC_FIXTURES) $(HEADERS) $(BUILD_DIR)/libskrillex-x87-softfloat.a | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG $(X87_ARITHMETIC_FLAGS) $(X87_ARITHMETIC_TEST) $(BUILD_DIR)/libskrillex-x87-softfloat.a $(LDFLAGS) -o "$@"
