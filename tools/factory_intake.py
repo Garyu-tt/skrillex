@@ -306,8 +306,18 @@ def main():
             raise argparse.ArgumentTypeError("opcode must be hexadecimal bytes") from exc
         return raw
     p.add_argument("--opcode", type=opcode_argument)
-    p.add_argument("--helper", help="Exact RV64 helper symbol, not an opcode")
-    p.add_argument("--artifact", help="Exact factory path or basename (discovery only)")
+    def query_argument(validator):
+        def parse(raw):
+            try:
+                validator(raw)
+            except ValueError as exc:
+                raise argparse.ArgumentTypeError(str(exc)) from exc
+            return raw
+        return parse
+    p.add_argument("--helper", type=query_argument(validate_helper_query),
+                   help="Exact RV64 helper symbol, not an opcode")
+    p.add_argument("--artifact", type=query_argument(validate_artifact_query),
+                   help="Exact factory path or basename (discovery only)")
     a = p.parse_args()
     registry = read(a.root / "tools/factory-intake-r112.json")
     report = audit(a.root, a.archive, registry, a.helper, a.artifact)

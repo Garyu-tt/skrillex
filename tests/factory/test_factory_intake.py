@@ -347,6 +347,16 @@ class ArtifactLookup(unittest.TestCase):
             with self.subTest(lookup=name), self.assertRaisesRegex(ValueError, "invalid artifact query"):
                 lookup_artifact(name, [])
 
+    def test_invalid_cli_queries_precede_registry_access(self):
+        from tools.factory_intake import main
+        for flag, value in (("--helper", "../bad"), ("--helper", " "),
+                            ("--artifact", "../bad"), ("--artifact", "/bad")):
+            with self.subTest(flag=flag, value=value), patch("sys.argv", ["factory_intake", "--archive", "missing", flag, value]), patch("tools.factory_intake.read") as reader:
+                with self.assertRaises(SystemExit) as exc:
+                    main()
+                self.assertEqual(exc.exception.code, 2)
+                reader.assert_not_called()
+
     def test_exact_paths_and_basenames(self):
         paths = ["source/x64_uied_shift.h", "other/x64_uied_shift.h", "source/shift.c"]
         result = lookup_artifact("x64_uied_shift.h", paths)
