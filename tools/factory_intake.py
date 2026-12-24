@@ -309,9 +309,11 @@ def main():
     p.add_argument("--archive", type=Path, required=True)
     def opcode_argument(raw):
         try:
-            bytes.fromhex(raw)
+            code = bytes.fromhex(raw)
         except ValueError as exc:
             raise argparse.ArgumentTypeError("opcode must be hexadecimal bytes") from exc
+        if not 1 <= len(code) <= 15:
+            raise argparse.ArgumentTypeError("opcode must contain 1 to 15 bytes")
         return raw
     p.add_argument("--opcode", type=opcode_argument)
     def query_argument(validator):

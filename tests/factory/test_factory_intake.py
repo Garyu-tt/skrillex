@@ -23,7 +23,7 @@ class IntakeLookup(unittest.TestCase):
 
     def test_invalid_opcode_query_precedes_archive_access(self):
         from tools.factory_intake import main
-        for raw in ("zz", "0", "66 c1 e", "66\x00c1"):
+        for raw in ("zz", "0", "66 c1 e", "66\x00c1", "", "  ", "90 " * 16):
             with self.subTest(raw=raw), patch("sys.argv", ["factory_intake", "--archive", "missing", "--opcode", raw]), patch("tools.factory_intake.read") as reader:
                 with self.assertRaises(SystemExit) as exc:
                     main()
