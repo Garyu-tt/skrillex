@@ -463,6 +463,14 @@ static void check_live_register_access_faults(void) {
                reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
         assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
     }
+    /* Wrong-direction accesses must be rejected with an I/O pending. */
+    const unsigned read_only[] = {0x000, 0x004, 0x008, 0x00c, 0x010, 0x034, 0x060, 0x0fc};
+    for (unsigned i = 0; i < sizeof read_only / sizeof read_only[0]; ++i) {
+        rejected_reg_write(&f, read_only[i], UINT32_MAX);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x044) == 1 &&
+               reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
+    }
     /* Malformed reads of live registers must preserve the caller's result and IRQ. */
     const unsigned readable[] = {0x044, 0x060, 0x070};
     const uint64_t sentinel = UINT64_C(0x123456789abcdef0);
