@@ -12,6 +12,8 @@ Next admission work:
 
 Run: `python3 tools/factory_intake.py --archive PATH_TO_ARCHIVE_DIRECTORY --opcode '66 c1 eb 04'`.
 
+The R61 shift summary itself is SHA-256 pinned to the archive commit; its verified bytes are parsed once before the claimed backend hashes are compared. A logical proof hash by itself does not authenticate the summary.
+
 This is the beginning of a shared, versioned candidate catalog; no production opcode support is changed.
 
 ## RV64 evidence lookup

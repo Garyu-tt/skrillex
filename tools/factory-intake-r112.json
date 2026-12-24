@@ -26,6 +26,7 @@
       ],
       "scope": "register immediate, no LOCK, exact supported prefix subset",
       "receipt": "r61-shift-summary.json",
+      "receipt_sha256": "f188b226a35d2d68889a66e98d5264fe9eb08802f716cae4f518a252bad15b42",
       "templates": 1344,
       "logical_sha256": "16fb273fafb035a5549e7f0a4337100c69976925757e30ec65844c6feef38020",
       "candidate_prs": [

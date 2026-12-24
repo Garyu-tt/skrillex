@@ -44,9 +44,9 @@ def parse_json(text):
 def read(path):
     return parse_json(path.read_text(encoding="utf-8"))
 
-def read_verified(path, expected):
+def read_verified(path, expected, label="coverage"):
     data = path.read_bytes()
-    require(hashlib.sha256(data).hexdigest() == expected, "coverage hash")
+    require(hashlib.sha256(data).hexdigest() == expected, label + " hash")
     return parse_json(data.decode("utf-8"))
 
 def require(condition, message):
@@ -187,7 +187,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
         admission = rule.get("admission")
         require(isinstance(admission, str) and bool(admission.strip()), "registry family admission")
         if "receipt" not in rule:
-            require(not ({"templates", "logical_sha256"} & rule.keys()),
+            require(not ({"templates", "logical_sha256", "receipt_sha256"} & rule.keys()),
                     "incomplete shift registry metadata")
         if "receipt" in rule:
             filename = rule["receipt"]
@@ -198,6 +198,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
             require(type(rule.get("templates")) is int and rule["templates"] > 0,
                     "invalid shift template count")
             require(valid_sha256(rule.get("logical_sha256")), "shift proof identity")
+            require(valid_sha256(rule.get("receipt_sha256")), "shift receipt hash identity")
     receipt = read(archive / "manifest.json")
     require(type(receipt) is dict, "manifest object")
     fields = {"source_commit", "source_tree", "bundle_sha256", "source_license",
@@ -246,7 +247,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
         backend = {}
         if "receipt" in rule:
             filename = rule["receipt"]
-            proof = read(archive / filename)
+            proof = read_verified(archive / filename, rule["receipt_sha256"], "shift receipt")
             require(type(proof) is dict and {"metadata", "blocked"} <= proof.keys(),
                     "invalid shift receipt object or missing fields")
             meta = proof["metadata"]
