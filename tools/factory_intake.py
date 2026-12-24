@@ -99,7 +99,7 @@ def lookup_artifact(name, paths):
              "runtime_admitted": False} for path in sorted(matches)]
 
 def audit(root, archive, registry, helper=None, artifact=None):
-    require(registry["schema"] == 1, "unknown registry schema")
+    require(type(registry["schema"]) is int and registry["schema"] == 1, "unknown registry schema")
     receipt = read(archive / "manifest.json")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)

@@ -4,11 +4,19 @@ import json
 import unittest
 import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, read
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, read, audit
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
 class IntakeLookup(unittest.TestCase):
+    def test_registry_schema_type(self):
+        # Reject malformed registry metadata before touching the archive.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for schema in (True, 1.0, "1", None):
+                with self.subTest(schema=schema), self.assertRaises(ValueError):
+                    audit(root, root, {"schema": schema})
+
     def test_current_blocker(self):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
     def test_register_shift(self):
