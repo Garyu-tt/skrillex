@@ -263,6 +263,18 @@ static void check_negotiation_and_transfer(void) {
             assert(ram_read(&fixture, USED + 2, 2) == 0 && fixture.ram[FIRST_STATUS] == 0xff);
         }
     }
+    /* Reject QueueReady transitions for an absent queue while queue zero is live. */
+    reg_write(&fixture, 0x030, UINT32_MAX);
+    assert(reg_read(&fixture, 0x044) == 0);
+    rejected_reg_write(&fixture, 0x044, 0);
+    rejected_reg_write(&fixture, 0x044, 1);
+    rejected_reg_write(&fixture, 0x050, 1);
+    assert(fixture.device.ready && fixture.device.queue.completed == 0 &&
+           !skr_virtio_mmio_irq_pending(&fixture.device));
+    assert(!memcmp(ready_ram, fixture.ram, sizeof ready_ram) &&
+           !memcmp(ready_disk, fixture.disk, sizeof ready_disk));
+    reg_write(&fixture, 0x030, 0);
+    assert(reg_read(&fixture, 0x044) == 1);
     rejected_reg_write(&fixture, 0x050, 1);
     reg_write(&fixture, 0x050, 0);
     assert(ram_read(&fixture, USED + 2, 2) == 2);

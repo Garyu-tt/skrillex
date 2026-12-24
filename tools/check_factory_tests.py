@@ -1,0 +1,78 @@
+# SPDX-License-Identifier: GPL-2.0-or-later
+"""Run factory-intake tests and reject incomplete or misleading discovery."""
+import io
+import sys
+import unittest
+
+REQUIRED = {
+    "test_factory_intake.IntakeLookup.test_current_blocker",
+    "test_factory_intake.IntakeLookup.test_register_shift",
+    "test_factory_intake.IntakeLookup.test_rejected",
+    "test_factory_intake.HelperIndex.test_exact_lookup",
+    "test_factory_intake.HelperIndex.test_invalid_catalog",
+    "test_factory_intake.HelperIndex.test_invalid_evidence",
+    "test_factory_intake.ArtifactLookup.test_exact_paths_and_basenames",
+}
+
+
+def test_ids(group):
+    for test in group:
+        if isinstance(test, unittest.TestSuite):
+            yield from test_ids(test)
+        else:
+            yield test.id()
+
+
+def run_complete(suite, required, stream=None):
+    ids = list(test_ids(suite))
+    expected = suite.countTestCases()
+    if not ids or not required.issubset(ids) or len(ids) != len(set(ids)):
+        raise ValueError("factory intake: missing required or duplicate test IDs")
+    result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
+    if (not result.wasSuccessful() or result.testsRun != expected
+            or result.skipped or result.expectedFailures):
+        raise ValueError("factory intake: incomplete or unsuccessful test run")
+    return result
+
+
+class GuardTests(unittest.TestCase):
+    def test_valid_and_invalid(self):
+        class Fixture(unittest.TestCase):
+            def test_pass(self):
+                pass
+
+            @unittest.skip("fixture")
+            def test_skip(self):
+                pass
+
+            @unittest.expectedFailure
+            def test_expected_failure(self):
+                self.fail("fixture")
+
+            def test_fail(self):
+                self.fail("fixture")
+
+        required = {Fixture("test_pass").id()}
+        def run(names):
+            suite = unittest.TestSuite(Fixture(name) for name in names)
+            return run_complete(suite, required, io.StringIO())
+
+        self.assertEqual(run(["test_pass"]).testsRun, 1)
+        for names in ([], ["test_skip"], ["test_pass", "test_pass"],
+                      ["test_pass", "test_skip"], ["test_pass", "test_expected_failure"],
+                      ["test_pass", "test_fail"]):
+            with self.subTest(names=names), self.assertRaises(ValueError):
+                run(names)
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] == ["--self-test"]:
+        unittest.main(argv=[sys.argv[0]])
+    elif sys.argv[1:]:
+        sys.exit("usage: check_factory_tests.py [--self-test]")
+    else:
+        try:
+            suite = unittest.defaultTestLoader.discover("tests/factory", pattern="test_factory_intake.py")
+            run_complete(suite, REQUIRED)
+        except ValueError as exc:
+            sys.exit(str(exc))

@@ -18,33 +18,8 @@ jobs:
           persist-credentials: false
           sparse-checkout: archive/factory-r112
       - run: |
-          python3 - <<'PYTEST'
-          import unittest
-          suite = unittest.defaultTestLoader.discover('tests/factory', pattern='test_factory_intake.py')
-          def test_ids(group):
-              for test in group:
-                  if isinstance(test, unittest.TestSuite):
-                      yield from test_ids(test)
-                  else:
-                      yield test.id()
-          required = {
-              'test_factory_intake.IntakeLookup.test_current_blocker',
-              'test_factory_intake.IntakeLookup.test_register_shift',
-              'test_factory_intake.IntakeLookup.test_rejected',
-              'test_factory_intake.HelperIndex.test_exact_lookup',
-              'test_factory_intake.HelperIndex.test_invalid_catalog',
-              'test_factory_intake.HelperIndex.test_invalid_evidence',
-              'test_factory_intake.ArtifactLookup.test_exact_paths_and_basenames',
-          }
-          ids = list(test_ids(suite))
-          expected = suite.countTestCases()
-          if not required.issubset(ids) or len(ids) != len(set(ids)):
-              raise SystemExit('factory intake: missing required or duplicate test IDs')
-          result = unittest.TextTestRunner(verbosity=2).run(suite)
-          if (not result.wasSuccessful() or result.testsRun != expected
-                  or result.skipped or result.expectedFailures):
-              raise SystemExit('factory intake: incomplete or unsuccessful test run')
-          PYTEST
+          python3 -m tools.check_factory_tests --self-test
+          python3 -m tools.check_factory_tests
           python3 tools/factory_intake.py --archive _factory_archive/archive/factory-r112 --opcode '66 c1 eb 04' --helper fadd_d --artifact x64_uied_shift.h > /tmp/factory-intake.json
           cat /tmp/factory-intake.json
           python3 - <<'PY'
