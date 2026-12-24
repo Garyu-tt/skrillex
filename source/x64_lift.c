@@ -1130,9 +1130,11 @@ opcode:
                               modrm == 0xf6u || modrm == 0xf7u || modrm == 0xd0u ||
                               group < 2u || modrm == 0xe0u || modrm == 0xe1u)) ||
          (primary == 0xdd && (group == 0u || group == 2u || group == 3u)) ||
+         (primary == 0xdf && group == 0u) || /* FFREEP */
          ((primary == 0xda || primary == 0xdb) && group < 4u));
     const unsigned transform = primary == 0xd9u &&
-        (modrm == 0xf4u || modrm == 0xfdu || modrm == 0xf5u || modrm == 0xf8u);
+        (modrm == 0xf4u || modrm == 0xfdu || modrm == 0xf5u || modrm == 0xf8u ||
+         modrm == 0xf0u || modrm == 0xf1u || modrm == 0xf3u || modrm == 0xf9u);
     if ((modrm >> 6) == 3u) {
         const int valid = register_operation || transform || primary == 0xd8 ||
             (primary == 0xdc && group != 2u && group != 3u) ||

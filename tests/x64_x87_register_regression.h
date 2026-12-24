@@ -14,7 +14,8 @@ static void register_sample(Sha256 *hash, const ArithmeticForm *form, Test80 a, 
     s.x87.status = (uint16_t)(0x4700u | (top << 11) | (cw & 0x21u));
     for (unsigned i = 0; i < 8; ++i) set_value(&s, i, edges[2 + (i & 3u)]);
     const unsigned binary_transform = form->primary == 0xd9 &&
-        (form->modrm == 0xfd || form->modrm == 0xf5 || form->modrm == 0xf8);
+        (form->modrm == 0xfd || form->modrm == 0xf5 || form->modrm == 0xf8 ||
+         form->modrm == 0xf1 || form->modrm == 0xf9 || form->modrm == 0xf3);
     const unsigned other = (top + (binary_transform ? 1u : form->modrm & 7u)) & 7u, destination = (top + 7u) & 7u;
     set_value(&s, top, a); if (other != top) set_value(&s, other, b);
     if (empty & 1u) s.x87.tag |= (uint16_t)(3u << (top * 2u));
