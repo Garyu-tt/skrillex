@@ -43,6 +43,11 @@ def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
 
 
+def valid_sha256(value):
+    return (isinstance(value, str) and len(value) == 64 and
+            all(c in "0123456789abcdef" for c in value))
+
+
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
     require(type(cov["schema"]) is int and cov["schema"] == 1, "coverage schema")
@@ -65,8 +70,7 @@ def helper_index(cov):
         require(revision not in evidence, "duplicate evidence revision")
         for key in ("manifest_sha256", "receipt_sha256"):
             digest = entry[key]
-            require(isinstance(digest, str) and len(digest) == 64 and
-                    all(c in "0123456789abcdef" for c in digest), "evidence digest")
+            require(valid_sha256(digest), "evidence digest")
         require(type(entry["cases_per_host"]) is int and entry["cases_per_host"] > 0, "case count")
         require(type(entry["helpers"]) is int and entry["helpers"] > 0, "helper count")
         evidence[revision] = entry
@@ -140,9 +144,11 @@ def audit(root, archive, registry, helper=None, artifact=None):
                     type(meta["counts"]["model_proven"]) is int and
                     meta["counts"]["model_proven"] == rule["templates"] and
                     type(proof["blocked"]) is list and not proof["blocked"], "shift receipt scope")
-            require(meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
+            require(valid_sha256(meta["logical_sha256"]) and
+                    meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
             for path, key in (("source/usir.c", "usir_semantics_sha256"),
                               ("source/aarch64_emit.c", "native_emitter_sha256")):
+                require(valid_sha256(meta[key]), "invalid shift backend digest: " + key)
                 backend[path] = {"factory": meta[key], "runtime": sha(root / path)}
                 backend[path]["exact"] = backend[path]["factory"] == backend[path]["runtime"]
         families.append({"id": rule["id"], "candidate_prs": rule["candidate_prs"],
