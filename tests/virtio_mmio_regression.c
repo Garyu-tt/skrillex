@@ -491,8 +491,6 @@ static void check_live_register_access_faults(void) {
                reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
         assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
     }
-        assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
-    }
     /* Unimplemented register offsets must not alias live registers. */
     const unsigned reserved[] = {0x018, 0x01c, 0x028, 0x02c, 0x03c, 0x040,
                                  0x048, 0x04c, 0x054, 0x058, 0x05c, 0x068,
@@ -506,6 +504,8 @@ static void check_live_register_access_faults(void) {
         rejected_reg_write(&f, reserved[i], UINT32_MAX);
         assert(f.device.queue.completed == 1 && reg_read(&f, 0x044) == 1 &&
                reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
+    }
     /* Invalid ACKs containing the real USED bit must not clear it.
      * ConfigGeneration is read-only and independent of IRQ acknowledgement. */
     for (unsigned bit = 2; bit < 32; ++bit) {
