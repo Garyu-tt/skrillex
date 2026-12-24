@@ -13,6 +13,7 @@ import tempfile
 from pathlib import Path
 
 MAX_JSON_BYTES = 16 * 1024 * 1024
+MAX_BACKEND_BYTES = 16 * 1024 * 1024
 # R112 is about 1.5 MB; cap the private copy independently of caller input.
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 
@@ -34,6 +35,22 @@ def open_regular(path):
 def sha(path):
     with open_regular(path) as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+
+def backend_sha(path):
+    """Bound runtime source hashing independently of the pinned bundle."""
+    digest = hashlib.sha256()
+    size = 0
+    with open_regular(path) as stream:
+        while True:
+            chunk = stream.read(min(1024 * 1024, MAX_BACKEND_BYTES - size + 1))
+            if not chunk:
+                break
+            size += len(chunk)
+            require(size <= MAX_BACKEND_BYTES, "invalid backend size")
+            digest.update(chunk)
+    require(size > 0, "invalid backend size")
+    return digest.hexdigest()
+
 
 def snapshot_bundle(source, destination):
     """Copy at most the bounded archive size before Git consumes it."""
@@ -316,7 +333,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
             for _, key in backend_fields:
                 require(valid_sha256(meta[key]), "invalid shift backend digest: " + key)
             for path, key in backend_fields:
-                backend[path] = {"factory": meta[key], "runtime": sha(root / path)}
+                backend[path] = {"factory": meta[key], "runtime": backend_sha(root / path)}
                 backend[path]["exact"] = backend[path]["factory"] == backend[path]["runtime"]
         families.append({"id": rule["id"], "candidate_prs": rule["candidate_prs"],
                          "backend_hashes": backend, "status": "not_admitted", "scope": rule["scope"],

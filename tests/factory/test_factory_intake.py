@@ -587,6 +587,10 @@ class RealBundleIsolation(unittest.TestCase):
             with_proof = dict(registry, families=[{"id": "shift", "opcode": ["c1"], "groups": [4],
                 "candidate_prs": [], "admission": "blocked", "scope": "fixture", "receipt": "shift.json",
                 "templates": 1, "logical_sha256": "d" * 64, "receipt_sha256": digest(proof_path)}])
+            # Runtime backend sources must not be hashed without a read bound.
+            with patch("tools.factory_intake.MAX_BACKEND_BYTES", 4):
+                with self.assertRaisesRegex(ValueError, "backend size"):
+                    audit(root, archive, with_proof)
             self.assertFalse(audit(root, archive, with_proof)["families"][0]["backend_hashes"]["source/usir.c"]["exact"])
             proof["metadata"]["usir_semantics_sha256"] = digest(source / "usir.c")
             proof_path.write_text(json.dumps(proof), encoding="utf-8")
