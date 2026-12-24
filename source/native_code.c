@@ -215,9 +215,11 @@ static SkrNativeCodeStatus open_code(const uint8_t *code, size_t code_size,
 }
 #endif
 
-static SkrNativeCodeStatus invoke_code(const SkrNativeCode *prepared,
-                                       UsirMachine *machine,
-                                       SkrNativeCodeResult *result) {
+/* Runs the code on `machine` itself. On failure the state may be part-way
+ * through the block, so only a caller that holds its own copy may use this. */
+static SkrNativeCodeStatus invoke_in_place(const SkrNativeCode *prepared,
+                                           UsirMachine *machine,
+                                           SkrNativeCodeResult *result) {
 #if defined(SKR_NATIVE_CODE_BARE_METAL) || defined(__SWITCH__) || \
     (defined(__aarch64__) && defined(__linux__))
     SkrNativeMachineFunction function;
@@ -225,19 +227,26 @@ static SkrNativeCodeStatus invoke_code(const SkrNativeCode *prepared,
                    "function and object pointers must have equal size");
     memcpy(&function, &prepared->executable, sizeof function);
     result->allocation_size = prepared->allocation_size;
-    UsirMachine candidate = *machine;
-    const UsirStatus returned = function(&candidate);
+    const UsirStatus returned = function(machine);
     result->executed = 1;
     result->machine_status = returned;
     if ((unsigned)returned > (unsigned)USIR_STATUS_NO_TERMINATOR)
         return fail_result(result, SKR_NATIVE_CODE_INVALID_RETURN, 0);
-    *machine = candidate;
     return SKR_NATIVE_CODE_OK;
 #else
     (void)prepared;
     (void)machine;
     return fail_result(result, SKR_NATIVE_CODE_UNAVAILABLE, 0);
 #endif
+}
+
+static SkrNativeCodeStatus invoke_code(const SkrNativeCode *prepared,
+                                       UsirMachine *machine,
+                                       SkrNativeCodeResult *result) {
+    UsirMachine candidate = *machine;
+    const SkrNativeCodeStatus status = invoke_in_place(prepared, &candidate, result);
+    if (status == SKR_NATIVE_CODE_OK) *machine = candidate;
+    return status;
 }
 
 static SkrNativeCodeStatus close_code(SkrNativeCode *prepared,
@@ -301,9 +310,9 @@ uint64_t skr_native_code_fixed_pe(void)
 #endif
 }
 
-SkrNativeCodeStatus skr_native_code_execute_fixed_hit(
+static SkrNativeCodeStatus execute_fixed(
     const uint8_t *code, size_t size, uint64_t published_pe,
-    UsirMachine *machine, SkrNativeCodeResult *result)
+    UsirMachine *machine, SkrNativeCodeResult *result, int in_place)
 {
     SkrNativeCodeResult local;
     if (!result) result = &local;
@@ -324,7 +333,22 @@ SkrNativeCodeStatus skr_native_code_execute_fixed_hit(
         .executable = (void *)(uintptr_t)code, .allocation_size = size
     };
     result->allocation_size = size;
-    return invoke_code(&prepared, machine, result);
+    return in_place ? invoke_in_place(&prepared, machine, result)
+                    : invoke_code(&prepared, machine, result);
+}
+
+SkrNativeCodeStatus skr_native_code_execute_fixed_hit(
+    const uint8_t *code, size_t size, uint64_t published_pe,
+    UsirMachine *machine, SkrNativeCodeResult *result)
+{
+    return execute_fixed(code, size, published_pe, machine, result, 0);
+}
+
+SkrNativeCodeStatus skr_native_code_execute_fixed_hit_in_place(
+    const uint8_t *code, size_t size, uint64_t published_pe,
+    UsirMachine *machine, SkrNativeCodeResult *result)
+{
+    return execute_fixed(code, size, published_pe, machine, result, 1);
 }
 #endif
 

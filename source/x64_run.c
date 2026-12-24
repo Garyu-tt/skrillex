@@ -4080,16 +4080,19 @@ static __attribute__((noinline)) int run_resident_block(
     FIXED_DIAG_INC(lookups);
     FIXED_DIAG_INC(hit_prefix);
 
-    UsirMachine next = result->machine;
+    /* The block runs on the live state, so it is copied once, not four times.
+     * The copy is what a block that failed part-way is rolled back to. */
+    const UsirMachine before = result->machine;
+    UsirMachine *const next = &result->machine;
 #if SKR_X64_INLINE_MEMORY
     static const struct { uint64_t tag, addend; } no_load_table[SKR_X64_TLB_ENTRIES];
-    next.load_table = space->tlb ? (const void *)space->tlb->host_read[space->cpl == 3]
-                                 : (const void *)no_load_table;
-    next.store_table = space->tlb ? (const void *)space->tlb->host_write[space->cpl == 3]
+    next->load_table = space->tlb ? (const void *)space->tlb->host_read[space->cpl == 3]
                                   : (const void *)no_load_table;
-    next.side_exit_retired = 0;
-    next.miss_context = (void *)space;
-    next.miss_handler = inline_tlb_miss;
+    next->store_table = space->tlb ? (const void *)space->tlb->host_write[space->cpl == 3]
+                                   : (const void *)no_load_table;
+    next->side_exit_retired = 0;
+    next->miss_context = (void *)space;
+    next->miss_handler = inline_tlb_miss;
 #endif
     SkrNativeCodeResult execution;
     uint8_t *slot;
@@ -4100,13 +4103,13 @@ static __attribute__((noinline)) int run_resident_block(
         slot = skr_x64_packed_promote(scratch, be);
         const uint64_t pe = skr_native_code_fixed_pe();
         result->native_status = skr_native_code_execute_machine(slot, be->code_size,
-                                                                &next, &execution);
+                                                                next, &execution);
         be->published_pe = pe;
     } else {
         slot = scratch + (size_t)(be->code_pos % SKR_X64_PACKED_RING_BYTES);
         if (be->uses != UINT32_MAX) ++be->uses;
-        result->native_status = skr_native_code_execute_fixed_hit(
-            slot, be->code_size, be->published_pe, &next, &execution);
+        result->native_status = skr_native_code_execute_fixed_hit_in_place(
+            slot, be->code_size, be->published_pe, next, &execution);
     }
 #else
 #ifdef SKR_X64_FIXED_CACHE_DENSE
@@ -4114,37 +4117,38 @@ static __attribute__((noinline)) int run_resident_block(
 #else
     slot = scratch + (size_t)(be - slots) * X64_CODE_CAPACITY;
 #endif
-    result->native_status = skr_native_code_execute_fixed_hit(
-        slot, be->code_size, be->published_pe, &next, &execution);
+    result->native_status = skr_native_code_execute_fixed_hit_in_place(
+        slot, be->code_size, be->published_pe, next, &execution);
 #endif
     if (result->native_status == SKR_NATIVE_CODE_OK) {
         ++result->cache_hits;
         if (execution.executed) skr_x64_fixed_cache_touch(slots, victim, be);
     }
     result->ir_status = execution.machine_status;
+    const int failed = result->native_status != SKR_NATIVE_CODE_OK ||
+                       result->ir_status != USIR_STATUS_OK || !next->exited || next->exception;
+    if (failed) result->machine = before;
     if (result->native_status == SKR_NATIVE_CODE_UNAVAILABLE)
         return SKR_X64_RUN_NATIVE_UNAVAILABLE;
-    if (result->native_status != SKR_NATIVE_CODE_OK || result->ir_status != USIR_STATUS_OK ||
-        !next.exited || next.exception) {
+    if (failed) {
         result->stop_opcode = be->lift.stop_opcode;
         return result->ir_status == USIR_STATUS_MEMORY_FAULT
                    ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_EXECUTION_FAILED;
     }
 #if SKR_X64_INLINE_MEMORY
-    const size_t retired = block_retired(&next, be->lift.instruction_count);
-    next.load_table = NULL;
-    next.store_table = NULL;
-    next.miss_context = NULL;
-    next.miss_handler = NULL;
-    next.side_exit_retired = 0;
+    const size_t retired = block_retired(next, be->lift.instruction_count);
+    next->load_table = NULL;
+    next->store_table = NULL;
+    next->miss_context = NULL;
+    next->miss_handler = NULL;
+    next->side_exit_retired = 0;
 #else
-    const size_t retired = block_retired(&next, be->lift.instruction_count);
+    const size_t retired = block_retired(next, be->lift.instruction_count);
 #endif
     *stalled = !retired;
     result->native_blocks += retired != 0; /* A block left before its first instruction ran none. */
-    result->machine = next;
     result->instructions += retired;
-    result->guest_pc = next.next_pc;
+    result->guest_pc = next->next_pc;
     return SKR_X64_RUN_OK;
 }
 #endif
