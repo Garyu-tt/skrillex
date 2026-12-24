@@ -298,6 +298,16 @@ class ManifestTypes(unittest.TestCase):
 
 
 class ArtifactLookup(unittest.TestCase):
+    def test_invalid_artifact_query_precedes_archive_access(self):
+        for name in ("", "../shift.c", "/source/shift.c", "source//shift.c",
+                     "source/./shift.c", "source/shift.c\x00", 42, []):
+            with self.subTest(name=name), patch("tools.factory_intake.read") as reader:
+                with self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                    audit(Path("."), Path("."), REGISTRY, artifact=name)
+                reader.assert_not_called()
+            with self.subTest(lookup=name), self.assertRaisesRegex(ValueError, "invalid artifact query"):
+                lookup_artifact(name, [])
+
     def test_exact_paths_and_basenames(self):
         paths = ["source/x64_uied_shift.h", "other/x64_uied_shift.h", "source/shift.c"]
         result = lookup_artifact("x64_uied_shift.h", paths)
