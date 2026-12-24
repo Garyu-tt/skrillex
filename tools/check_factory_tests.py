@@ -78,10 +78,15 @@ def run_complete(suite, required, stream=None):
     expected = suite.countTestCases()
     if type(expected) is not int or expected != len(ids):
         raise ValueError("factory intake: inconsistent discovery count")
-    if (not required or not ids
-            or any(not isinstance(identity, str) or not identity.strip() for identity in ids)
-            or not required.issubset(ids) or len(ids) != len(set(ids))):
-        raise ValueError("factory intake: missing required or duplicate test IDs")
+    if not required or any(not isinstance(identity, str) or not identity.strip() for identity in required):
+        raise ValueError("factory intake: invalid required test IDs")
+    if not ids or any(not isinstance(identity, str) or not identity.strip() for identity in ids):
+        raise ValueError("factory intake: empty discovery or invalid test IDs")
+    counts = collections.Counter(ids)
+    missing = sorted(required - counts.keys())
+    duplicates = sorted(identity for identity, count in counts.items() if count != 1)
+    if missing or duplicates:
+        raise ValueError(f"factory intake: missing required test IDs={missing}; duplicate test IDs={duplicates}")
     result = unittest.TextTestRunner(
         stream=stream, verbosity=2, resultclass=RecordingResult
     ).run(suite)
@@ -111,6 +116,39 @@ class GuardTests(unittest.TestCase):
         ):
             with self.subTest(required=required), self.assertRaises(ValueError):
                 run_complete(suite, required, io.StringIO())
+
+    def test_discovery_diagnostics(self):
+        class Fixture(unittest.TestCase):
+            def test_first(self):
+                self.fail("invalid discovery must not execute")
+
+            def test_second(self):
+                self.fail("invalid discovery must not execute")
+
+        first = Fixture("test_first")
+        second = Fixture("test_second")
+        with self.assertRaisesRegex(ValueError, "missing required test IDs=.*test_second"):
+            run_complete(unittest.TestSuite([first]), {first.id(), second.id()}, io.StringIO())
+        with self.assertRaisesRegex(ValueError, "duplicate test IDs=.*test_first"):
+            run_complete(unittest.TestSuite([first, first]), {first.id()}, io.StringIO())
+        with self.assertRaisesRegex(ValueError, "invalid required test IDs"):
+            run_complete(unittest.TestSuite([first]), {first.id(), 1}, io.StringIO())
+
+    def test_cli_missing_discovery_fails_closed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            script = root / "tools" / "check_factory_tests.py"
+            script.parent.mkdir()
+            script.write_bytes(Path(__file__).read_bytes())
+            tests = root / "tests" / "factory"
+            tests.mkdir(parents=True)
+            fixture = tests / "test_factory_intake.py"
+            fixture.write_text("import unittest\nclass Other(unittest.TestCase):\n    def test_other(self):\n        pass\n", encoding="utf-8")
+            result = subprocess.run([sys.executable, str(script)], cwd=root,
+                                    capture_output=True, text=True, timeout=30)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("missing required test IDs", result.stderr)
+            self.assertIn("test_factory_intake.IntakeLookup.test_current_blocker", result.stderr)
 
     def test_cli_from_other_directory(self):
         with tempfile.TemporaryDirectory() as tmp:
