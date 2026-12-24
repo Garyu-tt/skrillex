@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Read-only intake of immutable factory evidence; never imports or runs factory code."""
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import math
@@ -12,6 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+MAX_REGISTRY_FAMILIES = 128
 MAX_JSON_BYTES = 16 * 1024 * 1024
 MAX_BACKEND_BYTES = 16 * 1024 * 1024
 # R112 is about 1.5 MB; cap the private copy independently of caller input.
@@ -23,6 +25,7 @@ GIT_TIMEOUT_SECONDS = 60
 
 HAS_DIRECTORY_OPEN = os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
 
+@contextmanager
 def open_regular(path, *, nofollow=False):
     """Reject special inputs; on POSIX a FIFO must not block before fstat."""
     metadata = path.lstat() if nofollow else path.stat()
@@ -48,10 +51,16 @@ def open_regular(path, *, nofollow=False):
         if (metadata.st_dev, metadata.st_ino) != (opened.st_dev, opened.st_ino):
             raise ValueError("backend source changed before open" if nofollow
                              else "evidence changed before open")
-        return os.fdopen(fd, "rb")
+        stream = os.fdopen(fd, "rb")
     except BaseException:
         os.close(fd)
         raise
+    with stream as reader:
+        yield reader
+        observed = os.fstat(reader.fileno())
+        require((metadata.st_size, metadata.st_mtime_ns, metadata.st_ctime_ns) ==
+                (observed.st_size, observed.st_mtime_ns, observed.st_ctime_ns),
+                "backend source changed during read" if nofollow else "evidence changed during read")
 
 
 def sha(path):
@@ -253,6 +262,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
     require(isinstance(license_id, str) and bool(license_id.strip()), "registry source license")
     families = registry.get("families")
     require(type(families) is list, "registry families list")
+    require(len(families) <= MAX_REGISTRY_FAMILIES, "invalid registry family count")
     seen = set()
     for rule in families:
         require(type(rule) is dict, "registry family object")

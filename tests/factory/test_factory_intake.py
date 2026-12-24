@@ -29,6 +29,18 @@ class IntakeLookup(unittest.TestCase):
         self.assertIn("timed out", err.getvalue())
         self.assertNotIn("Traceback", err.getvalue())
 
+    def test_registry_family_count_budget_precedes_archive_access(self):
+        family = REGISTRY["families"][0]
+        families = [dict(family, id=f"family-{i}") for i in range(129)]
+        with patch("tools.factory_intake.read") as reader:
+            with self.assertRaisesRegex(ValueError, "registry family count"):
+                audit(Path("."), Path("."), dict(REGISTRY, families=families))
+            reader.assert_not_called()
+        with patch("tools.factory_intake.read", side_effect=ValueError("archive reached")) as reader:
+            with self.assertRaisesRegex(ValueError, "archive reached"):
+                audit(Path("."), Path("."), dict(REGISTRY, families=families[:-1]))
+            reader.assert_called_once()
+
     def test_registry_schema_type(self):
         # Reject malformed registry metadata before touching the archive.
         with tempfile.TemporaryDirectory() as tmp:
@@ -219,6 +231,35 @@ class IntakeLookup(unittest.TestCase):
                     with self.assertRaisesRegex(ValueError, "evidence changed before open"):
                         reader(path)
                 self.assertFalse((root / "snapshot").exists())
+
+    def test_evidence_mutation_during_read_is_rejected(self):
+        from contextlib import contextmanager
+        from tools.factory_intake import backend_sha, read_json_bytes, sha, snapshot_bundle
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path = root / "evidence"
+            real_fdopen = os.fdopen
+            for reader in (backend_sha, read_json_bytes, sha,
+                           lambda p: snapshot_bundle(p, root / "snapshot")):
+                path.write_bytes(b"original")
+                @contextmanager
+                def mutate_after_read(fd, *args, **kwargs):
+                    with real_fdopen(fd, *args, **kwargs) as stream:
+                        class Reader:
+                            def fileno(self):
+                                return stream.fileno()
+                            def read(self, count):
+                                data = stream.read(count)
+                                if data and path.stat().st_size == 8:
+                                    with path.open("ab") as writer:
+                                        writer.write(b"changed")
+                                return data
+                        yield Reader()
+                with self.subTest(reader=reader), patch("tools.factory_intake.os.fdopen", side_effect=mutate_after_read):
+                    with self.assertRaisesRegex(ValueError, "changed during read"):
+                        reader(path)
+                self.assertEqual(path.read_bytes(), b"originalchanged")
+            self.assertEqual(sha(path), hashlib.sha256(b"originalchanged").hexdigest())
 
     def test_nonregular_evidence_rejected(self):
         # Use a subprocess timeout so a regression cannot hang the test runner.
