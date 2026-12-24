@@ -264,8 +264,15 @@ def audit(root, archive, registry, helper=None, artifact=None):
         report["artifact_matches"] = artifact_matches
     return report
 
+def parse_opcode(raw):
+    try:
+        return bytes.fromhex(raw)
+    except (TypeError, ValueError) as error:
+        raise ValueError("invalid opcode query") from error
+
+
 def lookup(raw, registry):
-    code = bytes.fromhex(raw)
+    code = parse_opcode(raw)
     if not code or len(code) > 15:
         return []
     i = 0
@@ -303,6 +310,8 @@ def main():
     p.add_argument("--helper", help="Exact RV64 helper symbol, not an opcode")
     p.add_argument("--artifact", help="Exact factory path or basename (discovery only)")
     a = p.parse_args()
+    if a.opcode is not None:
+        parse_opcode(a.opcode)
     registry = read(a.root / "tools/factory-intake-r112.json")
     report = audit(a.root, a.archive, registry, a.helper, a.artifact)
     if a.opcode is not None:

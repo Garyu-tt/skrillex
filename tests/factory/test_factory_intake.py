@@ -21,6 +21,15 @@ class IntakeLookup(unittest.TestCase):
                 with self.subTest(schema=schema), self.assertRaises(ValueError):
                     audit(root, root, {"schema": schema})
 
+    def test_invalid_opcode_precedes_archive_access(self):
+        from tools.factory_intake import main
+        for raw in ("zz", "66 c1 e", "0x66", "66:c1"):
+            with self.subTest(raw=raw), patch("sys.argv", ["factory_intake", "--archive", "unused", "--opcode", raw]), patch("tools.factory_intake.read") as reader, patch("tools.factory_intake.audit") as auditor:
+                with self.assertRaisesRegex(ValueError, "invalid opcode query"):
+                    main()
+                reader.assert_not_called()
+                auditor.assert_not_called()
+
     def test_current_blocker(self):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
     def test_register_shift(self):
