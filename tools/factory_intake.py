@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import math
 import subprocess
 import tempfile
 from pathlib import Path
@@ -23,10 +24,16 @@ def unique_object(pairs):
 def invalid_constant(value):
     raise ValueError("nonstandard JSON constant: " + value)
 
+def finite_float(value):
+    number = float(value)
+    if not math.isfinite(number):
+        raise ValueError("nonfinite JSON number: " + value)
+    return number
+
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"),
                       object_pairs_hook=unique_object,
-                      parse_constant=invalid_constant)
+                      parse_constant=invalid_constant, parse_float=finite_float)
 
 def require(condition, message):
     if not condition:
@@ -54,6 +61,7 @@ def helper_index(cov):
     evidence = {}
     for entry in cov["evidence"]:
         revision = entry["revision"]
+        require(isinstance(revision, str) and bool(revision.strip()), "invalid evidence revision")
         require(revision not in evidence, "duplicate evidence revision")
         for key in ("manifest_sha256", "receipt_sha256"):
             digest = entry[key]
@@ -64,6 +72,7 @@ def helper_index(cov):
         evidence[revision] = entry
     counts = {}
     for revision in qualified.values():
+        require(isinstance(revision, str) and bool(revision.strip()), "invalid helper revision")
         require(revision in evidence, "missing helper evidence")
         counts[revision] = counts.get(revision, 0) + 1
     require(counts == {r: e["helpers"] for r, e in evidence.items()}, "revision helper counts")

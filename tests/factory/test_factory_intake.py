@@ -68,7 +68,8 @@ class HelperIndex(unittest.TestCase):
             self.assertEqual(read(path), {"revision": "R1", "nested": {"helpers": 2}})
             for raw in ('{"schema":2,"schema":1}',
                         '{"nested":{"helpers":1,"helpers":2}}',
-                        '{"value":NaN}', '{"value":Infinity}', '{"value":-Infinity}'):
+                        '{"value":NaN}', '{"value":Infinity}', '{"value":-Infinity}',
+                        '{"value":1e999}', '{"nested":{"value":-1e999}}'):
                 with self.subTest(raw=raw):
                     path.write_text(raw, encoding="utf-8")
                     with self.assertRaises(ValueError):
@@ -79,6 +80,13 @@ class HelperIndex(unittest.TestCase):
             invalid["evidence"][0][key] = value
             with self.assertRaises(ValueError):
                 helper_index(invalid)
+        for revision in (True, 1, 1.0, None, "", [], {}):
+            with self.subTest(revision=revision):
+                invalid = copy.deepcopy(self.coverage)
+                invalid["evidence"][0]["revision"] = revision
+                invalid["qualified"] = {"fadd_d": revision, "vadd_vv_b": revision}
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
         invalid = copy.deepcopy(self.coverage)
         invalid["evidence"].append(copy.deepcopy(invalid["evidence"][0]))
         with self.assertRaises(ValueError):
