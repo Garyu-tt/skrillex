@@ -606,7 +606,41 @@ static void check_fragmented_read_after_range_error(void) {
     }
 }
 
+/* The public callback must also refuse a readable segment after a
+ * zero-length writable segment, matching the split-ring validator. */
+static void check_callback_order_after_empty_write(void) {
+    Fixture f;
+    setup(&f);
+    uint8_t header_bytes[16] = {0};
+    uint8_t status = 0x7d;
+    uint8_t data[SECTOR];
+    memset(data, 0x7d, sizeof data);
+    const SkrVirtioSplitSegment segments[] = {
+        {NULL, NULL, 0, 1},
+        {header_bytes, NULL, sizeof header_bytes, 0},
+        {NULL, data, sizeof data, 1},
+        {NULL, &status, 1, 1},
+    };
+    uint32_t used = 0x12345678;
+    assert(skr_virtio_block_request(&f.block, segments, 4, &used) ==
+           SKR_VIRTIO_SPLIT_DEVICE_FAILED);
+    assert(used == 0x12345678 && status == 0x7d);
+    for (size_t i = 0; i < sizeof data; ++i) assert(data[i] == 0x7d);
+    /* Empty writable segments are legal after all readable descriptors. */
+    const SkrVirtioSplitSegment valid[] = {
+        {header_bytes, NULL, sizeof header_bytes, 0},
+        {NULL, NULL, 0, 1},
+        {NULL, data, sizeof data, 1},
+        {NULL, &status, 1, 1},
+    };
+    assert(skr_virtio_block_request(&f.block, valid, 4, &used) ==
+           SKR_VIRTIO_SPLIT_COMPLETE);
+    assert(used == SECTOR + 1 && status == 0);
+    assert(!memcmp(data, f.image, sizeof data));
+}
+
 int main(void) {
+    check_callback_order_after_empty_write();
     check_fragmented_read_after_range_error();
     check_batch_error_then_read();
     check_repair_after_empty_status();

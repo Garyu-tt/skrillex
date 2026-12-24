@@ -80,8 +80,11 @@ SkrVirtioSplitDisposition skr_virtio_block_request(
     uint64_t readable = 0;
     uint64_t writable = 0;
     uint8_t *status_byte = NULL;
+    int seen_writable = 0;
     for (size_t index = 0; index < count; ++index) {
         const SkrVirtioSplitSegment *segment = &segments[index];
+        if (segment->device_writable) seen_writable = 1;
+        else if (seen_writable) return SKR_VIRTIO_SPLIT_DEVICE_FAILED;
         if (!segment->length) continue;
         if (segment->device_writable) {
             if (!writable_span_is_safe(device, segments, index))
@@ -89,7 +92,7 @@ SkrVirtioSplitDisposition skr_virtio_block_request(
             writable += segment->length;
             status_byte = segment->writable + segment->length - 1;
         } else {
-            if (!segment->readable || writable) return SKR_VIRTIO_SPLIT_DEVICE_FAILED;
+            if (!segment->readable) return SKR_VIRTIO_SPLIT_DEVICE_FAILED;
             readable += segment->length;
             size_t chunk = sizeof header - copied;
             if (segment->length < chunk) chunk = segment->length;
