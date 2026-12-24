@@ -237,10 +237,19 @@ def audit(root, archive, registry, helper=None, artifact=None):
         require(git(tmp, "cat-file", "-t", commit) == "commit", "source identity is not a commit")
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
         require(int(git(tmp, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
-        paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit],
-                                        env=git_env()).decode("utf-8", errors="surrogateescape").split(chr(0))
-        paths = [path for path in paths if path]
-        artifact_matches = lookup_artifact(artifact, paths) if artifact is not None else None
+        records = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "-z", commit],
+                                          env=git_env()).split(b"\0")
+        paths, source_files = [], []
+        for record in records:
+            if not record:
+                continue
+            metadata, raw_path = record.split(b"\t", 1)
+            mode, kind, _oid = metadata.split(b" ")
+            path = raw_path.decode("utf-8", errors="surrogateescape")
+            paths.append(path)
+            if mode in (b"100644", b"100755") and kind == b"blob":
+                source_files.append(path)
+        artifact_matches = lookup_artifact(artifact, source_files) if artifact is not None else None
     families = []
     for rule in registry["families"]:
         backend = {}

@@ -305,7 +305,7 @@ class ManifestTypes(unittest.TestCase):
                  patch("tools.factory_intake.sha", return_value="c" * 64), \
                  patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), \
                  patch("tools.factory_intake.subprocess.run"), \
-                 patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
+                 patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
                 return audit(Path("."), Path("."), reg)
 
         self.assertEqual(run(registry, manifest)["admitted"], 0)
@@ -337,7 +337,7 @@ class ManifestTypes(unittest.TestCase):
         proof = {"metadata": {"counts": {"model_proven": 1}, "logical_sha256": "d" * 64,
                               "usir_semantics_sha256": "c" * 64, "native_emitter_sha256": "c" * 64}, "blocked": []}
         def run(reg, candidate):
-            with patch("tools.factory_intake.read", side_effect=[receipt, candidate]), patch("tools.factory_intake.read_verified", return_value=cov), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
+            with patch("tools.factory_intake.read", side_effect=[receipt, candidate]), patch("tools.factory_intake.read_verified", return_value=cov), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
                 return audit(Path("."), Path("."), reg)
         self.assertEqual(run(registry, proof)["admitted"], 0)
         # Validate both factory digests before touching either runtime backend.
@@ -350,7 +350,7 @@ class ManifestTypes(unittest.TestCase):
                      patch("tools.factory_intake.sha", return_value="c" * 64) as digest, \
                      patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), \
                      patch("tools.factory_intake.subprocess.run"), \
-                     patch("tools.factory_intake.subprocess.check_output", return_value=b"file\\0"):
+                     patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
                     with self.assertRaisesRegex(ValueError, "invalid shift backend digest"):
                         audit(Path("."), Path("."), registry)
                     self.assertEqual([call.args[0].name for call in digest.call_args_list],
@@ -439,6 +439,11 @@ class RealBundleIsolation(unittest.TestCase):
             git("init", "-q", "--template=", "--object-format=sha1", source)
             (source / "tracked").write_text("fixture", encoding="utf-8")
             git("-C", source, "add", "tracked")
+            (source / "alias").symlink_to("tracked")
+            git("-C", source, "add", "alias")
+            git("-C", source, "update-index", "--add", "--cacheinfo",
+                "160000," + "a" * 40 + ",external")
+
             git("-C", source, "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
                 "commit", "-qm", "fixture")
             commit = git("-C", source, "rev-parse", "HEAD")
@@ -477,6 +482,15 @@ class RealBundleIsolation(unittest.TestCase):
                     self.assertEqual(git("-C", source, "rev-parse", "HEAD"), commit)
                     self.assertEqual(bad.read_text(encoding="utf-8"), "[invalid")
 
+
+            # A tracked symlink contains a target name, and a gitlink only
+            # contains a commit reference. Neither is an archived source file.
+            for name in ("alias", "external"):
+                with self.subTest(non_file=name):
+                    report = audit(root, archive, registry, artifact=name)
+                    self.assertEqual(report["artifact_matches"], [])
+                    self.assertEqual(report["source_inventory"]["paths"], 3)
+                    self.assertEqual(report["admitted"], 0)
 
             # Simulate Git whose default object format is SHA-256. The
             # registry pins SHA-1 identities, so intake must select SHA-1

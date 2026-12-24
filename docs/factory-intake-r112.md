@@ -32,4 +32,4 @@ Exact names return `factory_qualified`, `not_qualified`, or `unknown`. All resul
 python3 tools/factory_intake.py --archive PATH_TO_ARCHIVE_DIRECTORY --artifact x64_uied_shift.h
 ```
 
-The verified bare repository supplies all tracked paths via NUL-delimited Git tree enumeration. Exact path or basename matches are source candidates only, including any duplicate basenames. This search is architecture-independent; it does not load source code, infer semantic equivalence or confer licensing approval. CI checks discovery of the archived shift header alongside an exact RV64 helper query.
+The verified bare repository supplies all tracked paths via NUL-delimited Git tree enumeration. Exact path or basename matches are source candidates only, including any duplicate basenames. Only regular tracked blobs are candidates: symbolic links and submodule gitlinks remain counted in the inventory but are not archived source files. This search is architecture-independent; it does not load source code, infer semantic equivalence or confer licensing approval. CI checks discovery of the archived shift header alongside an exact RV64 helper query.
