@@ -4052,13 +4052,18 @@ static __attribute__((noinline)) int run_resident_block(
     int *stalled) {
     const int system = space->system != NULL;
 #ifdef SKR_X64_FIXED_CACHE_PACKED
-    skr_x64_packed_expire_set(slots, pc, *skr_x64_packed_head(scratch));
+    const uint64_t head = *skr_x64_packed_head(scratch);
 #endif
     const size_t first = (skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS) *
                          SKR_X64_FIXED_CACHE_WAYS;
     unsigned way = 0;
     size_t size = 0;
     for (; way < SKR_X64_FIXED_CACHE_WAYS; ++way) {
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+        /* Expire only the ways looked at, so that a hit in the first one does
+         * not load the second. Every other user expires the whole set first. */
+        skr_x64_packed_expire(slots + first + way, head);
+#endif
         size = skr_x64_fixed_cache_prefix_size(slots + first + way, pc, available, limit, system);
         if (size) break;
     }

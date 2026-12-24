@@ -104,14 +104,19 @@ static inline uint64_t *skr_x64_packed_head(uint8_t *arena)
 {
     return (uint64_t *)(void *)(arena + SKR_X64_PACKED_HEAD_OFFSET);
 }
+/* Drop an entry whose code the ring has since handed out again. */
+static inline void skr_x64_packed_expire(SkrX64FixedCacheEntry *entry, uint64_t head)
+{
+    if (entry->code_size && head > entry->code_pos + SKR_X64_PACKED_RING_BYTES)
+        entry->code_size = 0;
+}
 static inline void skr_x64_packed_expire_set(SkrX64FixedCacheEntry *slots,
                                              uint64_t pc, uint64_t head)
 {
     SkrX64FixedCacheEntry *entry = slots + SKR_X64_FIXED_CACHE_WAYS *
         (skr_x64_fixed_cache_index(pc) % SKR_X64_FIXED_CACHE_SETS);
     for (unsigned way = 0; way < SKR_X64_FIXED_CACHE_WAYS; ++way)
-        if (entry[way].code_size && head > entry[way].code_pos + SKR_X64_PACKED_RING_BYTES)
-            entry[way].code_size = 0;
+        skr_x64_packed_expire(entry + way, head);
 }
 _Static_assert(SKR_X64_PACKED_BLOCK_BYTES >= 64 * 1024 + SKR_X64_FIXED_CACHE_WINDOW,
                "guest bytes must not shrink the largest block");
