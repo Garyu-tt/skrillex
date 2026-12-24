@@ -106,6 +106,39 @@ class VerifyPreOSArchive(unittest.TestCase):
                                         verify(damaged, sha256(damaged), HEAD,
                                                built_commit=BUILT, closed=closed)
 
+    def test_both_profiles_verify_data_descriptors(self):
+        class NonSeekable(io.BytesIO):
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                for zip64 in (False, True):
+                    stream = NonSeekable()
+                    with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                        for name, data in files.items():
+                            with bundle.open(name, "w", force_zip64=zip64) as member:
+                                member.write(data)
+                    archive = stream.getvalue()
+                    self.assertEqual(verify(archive, sha256(archive), HEAD,
+                                            built_commit=BUILT, closed=closed), digest)
+                    with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                        for item in bundle.infolist():
+                            n, e = struct.unpack_from("<HH", archive, item.header_offset + 26)
+                            descriptor = item.header_offset + 30 + n + e + item.compress_size
+                            self.assertEqual(archive[descriptor:descriptor+4], b"PK\x07\x08")
+                            for field in (4, 8, 16 if zip64 else 12):
+                                with self.subTest(closed=closed, method=method, zip64=zip64,
+                                                  member=item.filename, field=field):
+                                    damaged = bytearray(archive)
+                                    damaged[descriptor + field] ^= 1
+                                    with self.assertRaisesRegex(ValueError, "inconsistent diagnostic ZIP data descriptor"):
+                                        verify(damaged, sha256(damaged), HEAD,
+                                               built_commit=BUILT, closed=closed)
+
     def test_both_profiles_require_local_crc_and_sizes_without_descriptor(self):
         for closed in (False, True):
             original, digest = fixture(closed=closed)

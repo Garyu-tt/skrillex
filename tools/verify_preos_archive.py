@@ -163,6 +163,12 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             raise ValueError("unexpected or duplicate archive members")
         if sum(i.file_size for i in infos) > MAX_CONTENTS:
             raise ValueError("archive contents exceed the diagnostic size limit")
+        # Bound descriptors by the next local header or central directory,
+        # rather than reading metadata from a neighboring member.
+        offsets = sorted(i.header_offset for i in infos)
+        if len(set(offsets)) != len(offsets):
+            raise ValueError("overlapping diagnostic ZIP local headers")
+        limits = dict(zip(offsets, offsets[1:] + [bundle.start_dir]))
         for item in infos:
             if item.is_dir() or item.flag_bits & 1:
                 raise ValueError("expected unencrypted diagnostic members")
@@ -182,7 +188,25 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             flags, method = struct.unpack_from("<HH", archive, offset + 6)
             if flags != item.flag_bits or method != item.compress_type:
                 raise ValueError("inconsistent diagnostic ZIP local header")
-            if not flags & 8:  # Without a data descriptor, local metadata is final.
+            if flags & 8:
+                # The descriptor follows the compressed payload. ZIP64 local
+                # size sentinels select the 64-bit descriptor even for small
+                # members. Accept the optional signature, including the case
+                # where an unsigned descriptor's CRC equals that signature.
+                compressed, uncompressed = struct.unpack_from("<II", archive, offset + 18)
+                name_len, extra_len = struct.unpack_from("<HH", archive, offset + 26)
+                start = offset + 30 + name_len + extra_len + item.compress_size
+                limit = limits[offset]
+                fmt = "<IQQ" if 0xffffffff in (compressed, uncompressed) else "<III"
+                expected = (item.CRC, item.compress_size, item.file_size)
+                candidates = [start]
+                if archive[start:start + 4] == b"PK\x07\x08":
+                    candidates.append(start + 4)
+                if not any(pos + struct.calcsize(fmt) <= limit <= len(archive) and
+                           struct.unpack_from(fmt, archive, pos) == expected
+                           for pos in candidates):
+                    raise ValueError("inconsistent diagnostic ZIP data descriptor")
+            else:  # Without a data descriptor, local metadata is final.
                 crc, compressed, uncompressed = struct.unpack_from("<III", archive, offset + 14)
                 if crc != item.CRC:
                     raise ValueError("inconsistent diagnostic ZIP local header")
