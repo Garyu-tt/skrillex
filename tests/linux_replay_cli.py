@@ -128,7 +128,7 @@ def main():
         # Both larger ceilings are explicit. Exercise the default call count
         # and both option orders with the real serial probe and normal HLT.
         for flag, limit, calls in (("--extended-boot-budget", 8000000000, 1100000),
-                                   ("--graphics-boot-budget", 72000000000, 9900000)):
+                                   ("--graphics-boot-budget", 720000000000, 99000000)):
             cap = f"--max-calls={calls}"
             expected = (f"{flag[2:]} retired-limit={limit} call-limit={calls} "
                         f"requested={limit} max-calls={calls}").encode()
@@ -139,6 +139,12 @@ def main():
                 assert run.returncode == 3 and run.stdout == b"cI", run
                 assert run.stderr.splitlines().count(expected) == 1, run
                 assert b"stop=guest halted until an eligible interrupt" in run.stderr, run
+        # A slower retired clock is explicit, bounded and only for the
+        # divided LD16 clock; without --profile16 it must be refused.
+        refused = subprocess.run(
+            command + [str(kernel), str(initrd), "32", "100", "reference", "--tick-cycles=256"],
+            capture_output=True, timeout=30)
+        assert refused.returncode != 3 and b"Usage:" in refused.stderr, refused
         for rejected_args in (
                 ["3200000001", "reference"],
                 ["18446744073709551616", "reference"],
@@ -150,11 +156,11 @@ def main():
                 ["100", "reference", "--extended-boot-budget", "--extended-boot-budget"],
                 ["12000000000", "reference"],
                 ["12000000000", "reference", "--extended-boot-budget"],
-                ["72000000001", "reference", "--graphics-boot-budget"],
+                ["720000000001", "reference", "--graphics-boot-budget"],
                 ["100", "reference", "--max-calls=1650000"],
                 ["100", "reference", "--max-calls=1650000", "--extended-boot-budget"],
-                ["100", "reference", "--graphics-boot-budget", "--max-calls=9900001"],
-                ["100", "reference", "--max-calls=9900001", "--graphics-boot-budget"],
+                ["100", "reference", "--graphics-boot-budget", "--max-calls=99000001"],
+                ["100", "reference", "--max-calls=99000001", "--graphics-boot-budget"],
                 ["100", "reference", "--graphics-boot-budget", "--max-calls=0"],
                 ["100", "reference", "--max-calls=1", "--graphics-boot-budget", "--max-calls=1"],
                 ["100", "reference", "--graphics-boot-budget", "--graphics-boot-budget"],

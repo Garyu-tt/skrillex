@@ -51,6 +51,9 @@ typedef struct ReplayConfig {
     void *statistics_context;
     /* Explicit opt-in; NULL keeps deterministic time and HLT fast-forward. */
     const SkrLinuxReplayHostTimeSource *host_clock;
+    /* Retired instructions per device tick with the divided clock; 0 = 8.
+     * Deterministic clock only. */
+    unsigned cycles_per_tick;
 } ReplayConfig;
 
 int replay_devices_init(ReplayDevices *serial,

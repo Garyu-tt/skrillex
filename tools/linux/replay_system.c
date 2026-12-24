@@ -153,7 +153,8 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
     SkrX64RunResult result = {0};
     ReplayBus bus = {.devices = serial, .result = &result,
         .clock = {.pit = &serial->pit, .pic = &serial->pic,
-                  .rtc = &serial->rtc, .uart = &serial->uart, .divided = profile16}};
+                  .rtc = &serial->rtc, .uart = &serial->uart, .divided = profile16,
+                  .cycles_per_tick = config->cycles_per_tick}};
     bus.host_clock = (SkrLinuxReplayHostClock){.source = config->host_clock, .devices = &bus.clock};
     const SkrX64TscClock tsc_clock = {.read = skr_linux_replay_host_tsc_read,
         .write = skr_linux_replay_host_tsc_write, .context = &bus.host_clock};

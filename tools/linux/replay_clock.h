@@ -20,7 +20,7 @@ typedef struct SkrLinuxReplayIdle {
  * clock is 1:1, LD16 uses an 8:1 CPU-to-device ratio from reset.
  * elapsed is local to one call, phase persists across all calls.
  * IA32_TSC is guest-writable and cannot measure elapsed time. */
-enum { SKR_LD16_CYCLES_PER_TICK = 8 };
+enum { SKR_LD16_CYCLES_PER_TICK = 8, SKR_REPLAY_MAX_CYCLES_PER_TICK = 4096 };
 _Static_assert(SKR_X64_RTC_HZ == SKR_X64_UART16550_TICK_HZ, "device clock mismatch");
 typedef struct SkrLinuxReplayClock {
     SkrX64Pit8254 *pit;
@@ -30,16 +30,24 @@ typedef struct SkrLinuxReplayClock {
     uint64_t elapsed;
     unsigned phase;
     int divided;
+    /* 0 keeps the 8:1 LD16 ratio. A larger value slows guest time against
+     * retired instructions, so that stock service timeouts stay reachable. */
+    unsigned cycles_per_tick;
 } SkrLinuxReplayClock;
+
+static inline unsigned skr_linux_replay_cycles_per_tick(const SkrLinuxReplayClock *clock) {
+    return clock->cycles_per_tick ? clock->cycles_per_tick : SKR_LD16_CYCLES_PER_TICK;
+}
 
 static inline void skr_linux_replay_sync(SkrLinuxReplayClock *clock, uint64_t retired) {
     /* Deltas never exceed one bounded replay slice. */
     uint64_t ticks = retired - clock->elapsed;
     clock->elapsed = retired;
     if (clock->divided) {
+        const unsigned per_tick = skr_linux_replay_cycles_per_tick(clock);
         ticks += clock->phase;
-        clock->phase = (unsigned)(ticks % SKR_LD16_CYCLES_PER_TICK);
-        ticks /= SKR_LD16_CYCLES_PER_TICK;
+        clock->phase = (unsigned)(ticks % per_tick);
+        ticks /= per_tick;
     }
     if (!ticks) return;
     (void)skr_x64_pit8254_advance(clock->pit, clock->pic, ticks);
@@ -120,7 +128,7 @@ static inline int skr_linux_replay_clock_wake(SkrLinuxReplayClock *clock,
         *pic = next_pic;
         /* An actual advance ends exactly on a peripheral edge. A queued
          * IRQ above consumes no time and therefore preserves phase. */
-        state->tsc += clock->divided ? ticks * SKR_LD16_CYCLES_PER_TICK - clock->phase : ticks;
+        state->tsc += clock->divided ? ticks * skr_linux_replay_cycles_per_tick(clock) - clock->phase : ticks;
         clock->phase = 0;
         idle->ticks += ticks;
         /* At a shared deadline the PIC resolves priority and masks. */

@@ -344,7 +344,8 @@ int main(int argc, char **argv) {
     int gpu_api = 0, gpu_software_test = 0, seen_gpu_device = 0;
     const char *output_options = NULL;
     unsigned gpu_device = 0;
-    const int maximum_argc = 20
+    unsigned cycles_per_tick = 0;
+    const int maximum_argc = 21
 #ifdef SKR_REPLAY_KERNEL_ZSTD
         + 3
 #endif
@@ -493,6 +494,11 @@ int main(int argc, char **argv) {
             if (disk_path || !argv[i][10]) invalid_option = 1;
             disk_path = argv[i] + 10;
             writable = argv[i][8] == 'w';
+        } else if (!strncmp(argv[i], "--tick-cycles=", 14)) {
+            if (cycles_per_tick || !number(argv[i] + 14, &value) ||
+                value < SKR_LD16_CYCLES_PER_TICK || value > SKR_REPLAY_MAX_CYCLES_PER_TICK)
+                invalid_option = 1;
+            else cycles_per_tick = (unsigned)value;
         } else if (!strncmp(argv[i], "--max-calls=", 12)) {
             if (max_calls || !number(argv[i] + 12, &value) || !value)
                 invalid_option = 1;
@@ -528,16 +534,23 @@ int main(int argc, char **argv) {
 #endif
     if (!invalid_option && (profile16 ? ((mib != 1536 && mib != 3072) || !strcmp(argv[2], "-"))
                                       : mib > 1024)) invalid_option = 1;
+    /* The host monotonic clock has its own fixed ratio, and the slower ratio
+     * only exists where the device clock is divided at all. */
+    if (cycles_per_tick && (clock_host || !(profile16
+#ifdef REPLAY_INSTALLED_MIB
+                                            || installed_mode
+#endif
+                                            ))) invalid_option = 1;
 #ifdef SKR_LD16_HOST_MEASURE
     if (!invalid_option && (!profile16 || strcmp(argv[5], "reference") ||
         serial_input || custom || disk_path || media_path || net_user || rtc_host || gpu_api ||
-        boot_budget || input_count || native_kernel || rng_seed_host || code_fingerprint || clock_host))
+        boot_budget || input_count || native_kernel || rng_seed_host || code_fingerprint || clock_host || cycles_per_tick))
         invalid_option = 1;
 #endif
     if (invalid_option) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
-                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--clock-host-monotonic] "
+                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--clock-host-monotonic] [--tick-cycles=N] "
 #ifdef REPLAY_INSTALLED_MIB
                         "[--" REPLAY_INSTALLED_NAME "] "
 #endif
@@ -843,6 +856,7 @@ int main(int argc, char **argv) {
         .statistics = runtime_stats ? show_statistics : NULL,
         .statistics_context = &statistics,
         .host_clock = clock_host ? &time_source : NULL,
+        .cycles_per_tick = cycles_per_tick,
 #if defined(SKR_REPLAY_NET_USER) || defined(SKR_REPLAY_GPU_VIRGL) || defined(SKR_REPLAY_INPUT_EVDEV)
         .service = services.network || services.gpu || services.input_count ? host_service : NULL,
         .service_context = &services
@@ -881,6 +895,9 @@ int main(int argc, char **argv) {
     replay_kernel_zstd_close(&native_image);
 #endif
     if (runtime_stats) start_statistics(&statistics);
+    if (cycles_per_tick)
+        fprintf(stderr, "clock-retired tick-cycles=%u tsc-hz=%u device-hz=%u\n", cycles_per_tick,
+                SKR_X64_RTC_HZ * cycles_per_tick, SKR_X64_RTC_HZ);
     if (clock_host)
         fprintf(stderr, "clock-host-monotonic tsc-hz=%u device-hz=%u idle-wait-max-ns=%u\n",
                 SKR_X64_RTC_HZ * (paired_boot ? SKR_LD16_CYCLES_PER_TICK : 1u),
