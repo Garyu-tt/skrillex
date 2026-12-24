@@ -9,7 +9,7 @@ from pathlib import Path
 import sys
 import unittest
 
-REQUIRED = {
+REQUIRED = (
     "test_factory_intake.IntakeLookup.test_current_blocker",
     "test_factory_intake.IntakeLookup.test_registry_schema_type",
     "test_factory_intake.ManifestTypes.test_exact_manifest_integer_counts",
@@ -27,7 +27,7 @@ REQUIRED = {
     "test_factory_intake.ManifestTypes.test_registry_requires_exact_hash_identities_before_archive_access",
     "test_factory_intake.ManifestTypes.test_shift_registry_metadata_precedes_archive_access",
     "test_factory_intake.ManifestTypes.test_registry_lookup_metadata_precedes_archive_access",
-}
+)
 
 
 def test_ids(group):
@@ -85,12 +85,16 @@ def run_complete(suite, required, stream=None):
     expected = suite.countTestCases()
     if type(expected) is not int or expected != len(ids):
         raise ValueError("factory intake: inconsistent discovery count")
-    if not required or any(not isinstance(identity, str) or not identity.strip() for identity in required):
+    # Keep the manifest as a sequence so duplicate entries are detectable.
+    required = tuple(required)
+    if (not required
+            or any(not isinstance(identity, str) or not identity.strip() for identity in required)
+            or len(required) != len(set(required))):
         raise ValueError("factory intake: invalid required test IDs")
     if not ids or any(not isinstance(identity, str) or not identity.strip() for identity in ids):
         raise ValueError("factory intake: empty discovery or invalid test IDs")
     counts = collections.Counter(ids)
-    missing = sorted(required - counts.keys())
+    missing = sorted(set(required) - counts.keys())
     duplicates = sorted(identity for identity, count in counts.items() if count != 1)
     if missing or duplicates:
         raise ValueError(f"factory intake: missing required test IDs={missing}; duplicate test IDs={duplicates}")
@@ -123,6 +127,15 @@ class GuardTests(unittest.TestCase):
         ):
             with self.subTest(required=required), self.assertRaises(ValueError):
                 run_complete(suite, required, io.StringIO())
+
+    def test_duplicate_required_manifest(self):
+        class Fixture(unittest.TestCase):
+            def test_required(self):
+                self.fail("invalid manifest must not execute")
+        test = Fixture("test_required")
+        with self.assertRaisesRegex(ValueError, "invalid required test IDs"):
+            run_complete(unittest.TestSuite([test]), (test.id(), test.id()), io.StringIO())
+        self.assertEqual(len(REQUIRED), len(set(REQUIRED)))
 
     def test_discovery_diagnostics(self):
         class Fixture(unittest.TestCase):
