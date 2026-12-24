@@ -122,8 +122,9 @@ def run_complete(suite, required, stream=None):
     counts = collections.Counter(ids)
     missing = sorted(set(required) - counts.keys())
     duplicates = sorted(identity for identity, count in counts.items() if count != 1)
-    if missing or duplicates:
-        raise ValueError(f"factory intake: missing required test IDs={missing}; duplicate test IDs={duplicates}")
+    unlisted = sorted(counts.keys() - set(required))
+    if missing or duplicates or unlisted:
+        raise ValueError(f"factory intake: missing required test IDs={missing}; duplicate test IDs={duplicates}; unlisted test IDs={unlisted}")
     # Keep the discovered objects alive; matching IDs alone cannot prove
     # that a suite ran the same test instances it advertised.
     expected_objects = dict(zip(ids, tests))
@@ -207,6 +208,17 @@ class GuardTests(unittest.TestCase):
                 cwd=tmp, capture_output=True, text=True, timeout=30,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_unlisted_discovery_rejected(self):
+        class Fixture(unittest.TestCase):
+            def test_required(self):
+                pass
+            def test_unlisted(self):
+                pass
+        required = Fixture("test_required")
+        extra = Fixture("test_unlisted")
+        with self.assertRaisesRegex(ValueError, "unlisted test IDs"):
+            run_complete(unittest.TestSuite([required, extra]), (required.id(),), io.StringIO())
 
     def test_inconsistent_discovery_count(self):
         class Fixture(unittest.TestCase):
