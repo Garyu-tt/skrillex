@@ -126,10 +126,20 @@ class HelperIndex(unittest.TestCase):
 
 
 class ManifestTypes(unittest.TestCase):
+    def test_registry_requires_exact_hash_identities_before_archive_access(self):
+        for key in ("source_commit", "source_tree", "archive_commit",
+                    "bundle_sha256", "coverage_sha256"):
+            for value in (None, True, "", "HEAD", "--help", "a" * 39, "z" * 64):
+                invalid = dict(REGISTRY, **{key: value})
+                with self.subTest(key=key, value=value), patch("tools.factory_intake.read") as read_mock:
+                    with self.assertRaisesRegex(ValueError, "registry identity"):
+                        audit(Path("."), Path("."), invalid)
+                    read_mock.assert_not_called()
+
     def test_exact_manifest_integer_counts(self):
-        registry = {"schema": 1, "source_commit": "a", "source_tree": "b",
-                    "bundle_sha256": "c", "source_license": "GPL", "coverage_sha256": "c",
-                    "archive_commit": "d", "families": []}
+        registry = {"schema": 1, "source_commit": "a" * 40, "source_tree": "b" * 40,
+                    "bundle_sha256": "c" * 64, "source_license": "GPL", "coverage_sha256": "c" * 64,
+                    "archive_commit": "d" * 40, "families": []}
         cov = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
                "catalog_helpers": 1, "qualified_names": 0, "remaining_count": 1,
                "qualified": {}, "remaining": ["helper"], "evidence": []}
@@ -140,8 +150,8 @@ class ManifestTypes(unittest.TestCase):
 
         def run(reg, receipt):
             with patch("tools.factory_intake.read", side_effect=[receipt, cov]), \
-                 patch("tools.factory_intake.sha", return_value="c"), \
-                 patch("tools.factory_intake.git", side_effect=["", "", "b", "1"]), \
+                 patch("tools.factory_intake.sha", return_value="c" * 64), \
+                 patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), \
                  patch("tools.factory_intake.subprocess.run"), \
                  patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
                 return audit(Path("."), Path("."), reg)
@@ -161,9 +171,9 @@ class ManifestTypes(unittest.TestCase):
 
 
     def test_shift_receipt_exact_scope_types(self):
-        registry = {"schema": 1, "source_commit": "a", "source_tree": "b",
-                    "bundle_sha256": "c", "source_license": "GPL", "coverage_sha256": "c",
-                    "archive_commit": "d", "families": [{"id": "shift", "candidate_prs": [],
+        registry = {"schema": 1, "source_commit": "a" * 40, "source_tree": "b" * 40,
+                    "bundle_sha256": "c" * 64, "source_license": "GPL", "coverage_sha256": "c" * 64,
+                    "archive_commit": "d" * 40, "families": [{"id": "shift", "candidate_prs": [],
                     "receipt": "shift.json", "templates": 1, "logical_sha256": "d" * 64,
                     "admission": "blocked"}]}
         cov = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
@@ -175,7 +185,7 @@ class ManifestTypes(unittest.TestCase):
         proof = {"metadata": {"counts": {"model_proven": 1}, "logical_sha256": "d" * 64,
                               "usir_semantics_sha256": "c" * 64, "native_emitter_sha256": "c" * 64}, "blocked": []}
         def run(reg, candidate):
-            with patch("tools.factory_intake.read", side_effect=[receipt, cov, candidate]), patch("tools.factory_intake.sha", return_value="c"), patch("tools.factory_intake.git", side_effect=["", "", "b", "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
+            with patch("tools.factory_intake.read", side_effect=[receipt, cov, candidate]), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
                 return audit(Path("."), Path("."), reg)
         self.assertEqual(run(registry, proof)["admitted"], 0)
         for key in ("logical_sha256", "usir_semantics_sha256", "native_emitter_sha256"):

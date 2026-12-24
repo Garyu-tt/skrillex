@@ -43,9 +43,12 @@ def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
 
 
-def valid_sha256(value):
-    return (isinstance(value, str) and len(value) == 64 and
+def valid_hex_digest(value, length):
+    return (isinstance(value, str) and len(value) == length and
             all(c in "0123456789abcdef" for c in value))
+
+def valid_sha256(value):
+    return valid_hex_digest(value, 64)
 
 
 def helper_index(cov):
@@ -114,6 +117,10 @@ def lookup_artifact(name, paths):
 
 def audit(root, archive, registry, helper=None, artifact=None):
     require(type(registry["schema"]) is int and registry["schema"] == 1, "unknown registry schema")
+    for key, length in (("source_commit", 40), ("source_tree", 40),
+                        ("archive_commit", 40), ("bundle_sha256", 64),
+                        ("coverage_sha256", 64)):
+        require(valid_hex_digest(registry.get(key), length), "invalid registry identity: " + key)
     receipt = read(archive / "manifest.json")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)
