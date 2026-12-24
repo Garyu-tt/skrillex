@@ -13,6 +13,8 @@ typedef struct Mock {
     unsigned capset_reads;
     uint32_t requested_version;
     int timeout, mutate_query, check_private, fail_create;
+    uint8_t seen;
+    int any_words;
 } Mock;
 static SkrVirtioGpuResult info(void *p, uint32_t i, SkrVirtioGpuCapset *c) {
     (void)p; assert(i < 3); *c = (SkrVirtioGpuCapset){i + 1, i + 1, 16}; return SKR_VIRTIO_GPU_OK;
@@ -52,9 +54,12 @@ static SkrVirtioGpuResult transfer(void *p, const SkrVirtioGpuTransfer *t, int f
     return SKR_VIRTIO_GPU_OK;
 }
 static SkrVirtioGpuResult submit(void *p, uint32_t ctx, const uint32_t *words, size_t n) {
-    Mock *m = p; assert(ctx && n == 1 && words[0] == UINT32_C(0x04030201));
+    Mock *m = p; assert(ctx && (m->any_words || (n == 1 && words[0] == UINT32_C(0x04030201))));
     assert(!((uintptr_t)words % 4)); ++m->submits;
-    if (m->mutate_query) { assert(m->shadow[1]); m->shadow[1][0] = 0x52; }
+    if (m->mutate_query) {
+        assert(m->shadow[1]); m->seen = m->shadow[1][1]; m->shadow[1][0] = 0x52;
+        if (m->shadow[2]) m->shadow[2][0] = 0x53;
+    }
     return SKR_VIRTIO_GPU_OK;
 }
 static SkrVirtioGpuResult finish(void *p, uint32_t ctx) {
@@ -175,6 +180,49 @@ static void backing_and_lifetime(void) {
     gpu_header(p, 24, 0x201, 1); assert(gpu_send(f, p, 24, 24) == 0x1100);
     assert(gpu_resource_command(f, 0x202, 1, 1) == 0x1204);
     teardown(f); puts("virtio-gpu: resource lifetime, transfer, query shadow and 64-bit fence PASS");
+}
+static void submit_words(GpuFixture *f, const uint32_t *words, unsigned count) {
+    uint8_t p[32 + 4 * 16]; assert(count <= 16);
+    gpu_header(p, 32 + 4 * count, 0x207, 1); gpu_put(p + 24, 4, 4 * count);
+    for (unsigned i = 0; i < count; ++i) gpu_put(p + 32 + 4 * i, 4, words[i]);
+    assert(gpu_send(f, p, 32 + 4 * count, 24) == 0x1100);
+}
+/* Only a CUSTOM backing and one the stream names are exchanged with the guest. */
+static void reachable_backing(void) {
+    Mock m = {0}; GpuFixture *f = setup(&m);
+    uint8_t *one = f->ram + GPU_BACKING, *two = f->ram + GPU_BACKING + 128;
+    gpu_create_context(f, 1);
+    gpu_create_resource(f, 1, 0, 64, 16, 64, 1);
+    gpu_create_resource(f, 2, 0, 64, 1u << 17, 64, 1);
+    assert(gpu_attach(f, 1, GPU_RAM + GPU_BACKING, 64) == 0x1100);
+    assert(gpu_attach(f, 2, GPU_RAM + GPU_BACKING + 128, 64) == 0x1100);
+    m.mutate_query = m.any_words = 1;
+    static const struct { unsigned count; uint32_t words[16]; int reaches; } streams[] = {
+        {1, {0}, 0},                                     /* NOP */
+        {3, {7u | 2u << 16, 1, 1}, 0},                   /* CLEAR: not a handle */
+        {14, {43u | 13u << 16, 1}, 1},                   /* TRANSFER3D */
+        {13, {9u | 12u << 16, 1}, 1},                    /* INLINE_WRITE */
+        {14, {17u | 13u << 16, 1, 0, 0, 0, 0, 9}, 1},    /* copy destination */
+        {14, {17u | 13u << 16, 9, 0, 0, 0, 0, 1}, 1},    /* copy source */
+        {15, {45u | 14u << 16, 1}, 1},                   /* copy transfer, first */
+        {15, {[0] = 45u | 14u << 16, [1] = 9, [13] = 1}, 0}, /* source offset, not a handle */
+        {15, {[0] = 45u | 14u << 16, [1] = 9, [12] = 1}, 1}, /* copy transfer, second */
+        {3, {50u | 1u << 16, 1, 0}, 1},                  /* GET_MEMORY_INFO */
+        {3, {63u | 2u << 16, 9, 1}, 1},                  /* RESOURCE_LAYOUT */
+        {4, {0, 7u | 9u << 16}, 1},                      /* does not frame */
+    };
+    for (unsigned i = 0; i < sizeof(streams) / sizeof(streams[0]); ++i) {
+        memset(one, 0x10, 64); memset(two, 0x20, 64); one[1] = (uint8_t)(0x80 + i);
+        const uint64_t in = f->gpu.stats.copied_from_guest, out = f->gpu.stats.copied_to_guest;
+        submit_words(f, streams[i].words, streams[i].count);
+        const uint64_t bytes = streams[i].reaches ? 128 : 64;
+        assert(f->gpu.stats.copied_from_guest - in == bytes);
+        assert(f->gpu.stats.copied_to_guest - out == bytes);
+        assert(one[0] == (streams[i].reaches ? 0x52 : 0x10) && two[0] == 0x53);
+        assert(one[1] == (uint8_t)(0x80 + i));
+        if (streams[i].reaches) assert(m.seen == (uint8_t)(0x80 + i));
+    }
+    teardown(f); puts("virtio-gpu: only reachable backing is exchanged around a submit PASS");
 }
 static void malformed_backing(void) {
     Mock m = {0}; GpuFixture *f = setup(&m); uint8_t p[72];
@@ -320,7 +368,7 @@ int main(void) {
 #ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
     submit_statistics();
 #endif
-    negotiation_and_caps(); legacy_capset_versions(); backing_and_lifetime(); malformed_backing();
+    negotiation_and_caps(); legacy_capset_versions(); backing_and_lifetime(); reachable_backing(); malformed_backing();
     timeout_once(); partial_backend_failure(); display_cursor_and_descriptor_rejection();
     puts("virtio-gpu regression: PASS (contract double; no physical/guest rendering claim)");
     return 0;

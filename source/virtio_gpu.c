@@ -27,6 +27,7 @@ typedef struct Resource {
     uint32_t entry_count;
     uint8_t *shadow;
     size_t backing_size, estimated_size;
+    int touched; /* the command in progress can reach this backing */
 } Resource;
 typedef struct GpuState {
     Resource *resources;
@@ -198,6 +199,40 @@ static Resource *resource(SkrVirtioGpu *d, uint32_t id) {
         if (state->resources[i].create.id == id) return &state->resources[i];
     return NULL;
 }
+static void touch(SkrVirtioGpu *d, uint32_t id) {
+    Resource *res = resource(d, id);
+    if (res) res->touched = 1;
+}
+/* Touches every resource named by a command that reaches guest backing, with
+ * the framing and handle offsets of virgl_protocol.h. A stream that does not
+ * frame touches everything. touch_all() is defined with the copies below. */
+static void touch_all(SkrVirtioGpu *d);
+static void touch_submit(SkrVirtioGpu *d, const uint32_t *words, size_t count) {
+    size_t length = 0;
+    for (size_t i = 0; i < count; i += 1 + length) {
+        const uint32_t *w = words + i;
+        length = w[0] >> 16;
+        if (length >= count - i) { touch_all(d); return; }
+        switch (w[0] & 0xff) {
+        case 9:  /* RESOURCE_INLINE_WRITE */
+        case 43: /* TRANSFER3D */
+        case 50: /* GET_MEMORY_INFO */
+            if (length >= 1) touch(d, w[1]);
+            break;
+        case 17: /* RESOURCE_COPY_REGION */
+            if (length >= 6) { touch(d, w[1]); touch(d, w[6]); }
+            break;
+        case 45: /* COPY_TRANSFER3D */
+            if (length >= 12) { touch(d, w[1]); touch(d, w[12]); }
+            break;
+        case 63: /* GET_PIPE_RESOURCE_LAYOUT */
+            if (length >= 2) { touch(d, w[1]); touch(d, w[2]); }
+            break;
+        default:
+            break;
+        }
+    }
+}
 static int context_slot(const SkrVirtioGpu *d, uint32_t id) {
     const GpuState *state = d->state;
     if (!id) return -1;
@@ -263,15 +298,32 @@ static void copy_backing(SkrVirtioGpu *d, Resource *res, int to_guest) {
     if (to_guest) d->stats.copied_to_guest += offset;
     else d->stats.copied_from_guest += offset;
 }
-static void copy_all(SkrVirtioGpu *d, int to_guest) {
+/* virglrenderer 1.3.0 reads or writes an attached backing only: at attach and
+ * detach of a VIRGL_BIND_CUSTOM resource; in a transfer, copy or information
+ * command that names the resource; and when it publishes a query result, which
+ * it accepts only into a VIRGL_BIND_CUSTOM resource. So the shadows exchanged
+ * with the guest around a command are the CUSTOM ones and the touched ones. */
+#define BIND_CUSTOM (UINT32_C(1) << 17)
+static void copy_reachable(SkrVirtioGpu *d, int to_guest) {
     GpuState *state = d->state;
-    for (uint32_t i = 0; i < d->limits.resources; ++i)
-        copy_backing(d, &state->resources[i], to_guest);
+    for (uint32_t i = 0; i < d->limits.resources; ++i) {
+        Resource *res = &state->resources[i];
+        if (res->touched || (res->create.bind & BIND_CUSTOM))
+            copy_backing(d, res, to_guest);
+    }
+}
+static void touch_all(SkrVirtioGpu *d) {
+    GpuState *state = d->state;
+    for (uint32_t i = 0; i < d->limits.resources; ++i) state->resources[i].touched = 1;
+}
+static void untouch_all(SkrVirtioGpu *d) {
+    GpuState *state = d->state;
+    for (uint32_t i = 0; i < d->limits.resources; ++i) state->resources[i].touched = 0;
 }
 static uint32_t begin(SkrVirtioGpu *d, const Request *request) {
     if (d->failed) return ERR_UNSPEC;
-    if (!all_backing_valid(d, request)) return ERR_PARAMETER;
-    copy_all(d, 0);
+    if (!all_backing_valid(d, request)) { untouch_all(d); return ERR_PARAMETER; }
+    copy_reachable(d, 0);
     return 0;
 }
 static uint32_t end(SkrVirtioGpu *d, SkrVirtioGpuResult result, uint32_t context) {
@@ -283,10 +335,12 @@ static uint32_t end(SkrVirtioGpu *d, SkrVirtioGpuResult result, uint32_t context
         d->failed = 1;
         d->last_backend_error = result;
         ++d->stats.backend_failures;
+        untouch_all(d);
         return result == SKR_VIRTIO_GPU_OUT_OF_MEMORY ? ERR_MEMORY : ERR_UNSPEC;
     }
     /* Also publishes renderer query results, not just explicit transfers. */
-    copy_all(d, 1);
+    copy_reachable(d, 1);
+    untouch_all(d);
     return OK_NODATA;
 }
 static void free_backing(SkrVirtioGpu *d, Resource *res) {
@@ -567,6 +621,7 @@ static uint32_t attach(SkrVirtioGpu *d, Request *r, Resource *res) {
     }
     res->entries = entries; res->entry_count = count; res->shadow = shadow;
     res->backing_size = size; state->backing_size += size;
+    res->touched = 1;
     copy_backing(d, res, 0);
     SkrVirtioGpuResult result = d->backend.attach_backing(d->backend.context, res->create.id, shadow, size);
 #ifdef SKR_DIAGNOSTIC_GPU_BACKING
@@ -658,6 +713,7 @@ static uint32_t control(SkrVirtioGpu *d, Request *r, uint64_t features,
             uint32_t *words = malloc(size ? size : 4);
             if (!words) return ERR_MEMORY;
             for (uint32_t i = 0; i < size / 4; ++i) words[i] = (uint32_t)get(p + 32 + 4u * i, 4);
+            touch_submit(d, words, size / 4);
             uint32_t error = begin(d, r);
             if (!error) error = end(d, d->backend.submit(cookie, ctx, words, size / 4), ctx);
 #ifdef SKR_DIAGNOSTIC_GPU_SUBMITS
@@ -689,6 +745,7 @@ static uint32_t control(SkrVirtioGpu *d, Request *r, uint64_t features,
         if (!res) return ERR_RESOURCE;
         if (type == ATTACH_BACKING) return attach(d, r, res);
         if (type == DETACH_BACKING && !res->shadow) return ERR_PARAMETER;
+        res->touched = 1;
         uint32_t error = begin(d, r); if (error) return error;
         error = end(d, type == UNREF ? d->backend.resource_unref(cookie, res->create.id)
                                      : d->backend.detach_backing(cookie, res->create.id), 0);
@@ -740,6 +797,7 @@ static uint32_t control(SkrVirtioGpu *d, Request *r, uint64_t features,
         if (!depth) depth = 1;
         if (t.x >= width || t.width > width - t.x || t.y >= height || t.height > height - t.y ||
             t.z >= depth || t.depth > depth - t.z) return ERR_PARAMETER;
+        res->touched = 1;
         uint32_t error = begin(d, r); if (error) return error;
         return end(d, d->backend.transfer(cookie, &t, type == FROM_HOST_3D), ctx);
     }
@@ -791,7 +849,7 @@ static SkrVirtioSplitDisposition request(void *context, unsigned queue, uint64_t
         if (!all_backing_valid(d, &r)) return SKR_VIRTIO_SPLIT_DEVICE_FAILED;
         ++d->stats.commands; *used_length = 0;
         if (!d->failed && d->backend.cursor) {
-            copy_all(d, 0);
+            copy_reachable(d, 0);
             (void)end(d, d->backend.cursor(d->backend.context, &c), 0);
         }
         return SKR_VIRTIO_SPLIT_COMPLETE;
