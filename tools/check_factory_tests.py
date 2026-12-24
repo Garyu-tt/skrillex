@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Run factory-intake tests and reject incomplete or misleading discovery."""
+import collections
 import io
 import sys
 import unittest
@@ -23,19 +24,51 @@ def test_ids(group):
             yield test.id()
 
 
+class RecordingResult(unittest.TextTestResult):
+    """Record the identities actually started by unittest, not just the count."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        self.started_ids = []
+
+    def startTest(self, test):
+        self.started_ids.append(test.id())
+        super().startTest(test)
+
+
 def run_complete(suite, required, stream=None):
     ids = list(test_ids(suite))
     expected = suite.countTestCases()
     if not ids or not required.issubset(ids) or len(ids) != len(set(ids)):
         raise ValueError("factory intake: missing required or duplicate test IDs")
-    result = unittest.TextTestRunner(stream=stream, verbosity=2).run(suite)
+    result = unittest.TextTestRunner(
+        stream=stream, verbosity=2, resultclass=RecordingResult
+    ).run(suite)
     if (not result.wasSuccessful() or result.testsRun != expected
+            or collections.Counter(result.started_ids) != collections.Counter(ids)
             or result.skipped or result.expectedFailures):
         raise ValueError("factory intake: incomplete or unsuccessful test run")
     return result
 
 
 class GuardTests(unittest.TestCase):
+    def test_same_count_wrong_identity(self):
+        class Fixture(unittest.TestCase):
+            def test_required(self):
+                pass
+
+            def test_other(self):
+                pass
+
+        class SubstitutingSuite(unittest.TestSuite):
+            def run(self, result, debug=False):
+                return unittest.TestSuite([Fixture("test_other")]).run(result, debug)
+
+        required = {Fixture("test_required").id()}
+        suite = SubstitutingSuite([Fixture("test_required")])
+        with self.assertRaises(ValueError):
+            run_complete(suite, required, io.StringIO())
+
     def test_valid_and_invalid(self):
         class Fixture(unittest.TestCase):
             def test_pass(self):
