@@ -45,6 +45,24 @@ class IntakeLookup(unittest.TestCase):
                 self.assertIn("factory intake:", err.getvalue())
                 self.assertIn(str(error), err.getvalue())
 
+    def test_deep_json_evidence_is_diagnostic(self):
+        import contextlib
+        import io
+        from tools.factory_intake import main
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "tools").mkdir()
+            path = root / "tools/factory-intake-r112.json"
+            path.write_text("[" * 10000 + "0" + "]" * 10000)
+            with self.assertRaisesRegex(ValueError, "JSON nesting"):
+                read(path)
+            err = io.StringIO()
+            with patch("sys.argv", ["factory_intake", "--root", str(root), "--archive", str(root)]), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as exc:
+                main()
+            self.assertEqual(exc.exception.code, 1)
+            self.assertIn("JSON nesting", err.getvalue())
+            self.assertNotIn("Traceback", err.getvalue())
+
     def test_current_blocker(self):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
     def test_register_shift(self):

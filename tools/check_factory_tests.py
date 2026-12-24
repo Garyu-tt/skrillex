@@ -11,6 +11,7 @@ import unittest
 
 REQUIRED = (
     "test_factory_intake.IntakeLookup.test_current_blocker",
+    "test_factory_intake.IntakeLookup.test_deep_json_evidence_is_diagnostic",
     "test_factory_intake.IntakeLookup.test_cli_evidence_errors_are_diagnostic",
     "test_factory_intake.IntakeLookup.test_invalid_opcode_query_precedes_archive_access",
     "test_factory_intake.IntakeLookup.test_registry_schema_type",

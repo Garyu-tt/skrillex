@@ -34,9 +34,12 @@ def finite_float(value):
     return number
 
 def parse_json(text):
-    return json.loads(text,
-                      object_pairs_hook=unique_object,
-                      parse_constant=invalid_constant, parse_float=finite_float)
+    try:
+        return json.loads(text,
+                          object_pairs_hook=unique_object,
+                          parse_constant=invalid_constant, parse_float=finite_float)
+    except RecursionError as exc:
+        raise ValueError("JSON nesting exceeds decoder capacity") from exc
 
 def read(path):
     return parse_json(path.read_text(encoding="utf-8"))
