@@ -193,7 +193,13 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
                 # size sentinels select the 64-bit descriptor even for small
                 # members. Accept the optional signature, including the case
                 # where an unsigned descriptor's CRC equals that signature.
-                compressed, uncompressed = struct.unpack_from("<II", archive, offset + 18)
+                crc, compressed, uncompressed = struct.unpack_from("<III", archive, offset + 14)
+                # Permit deferred zero placeholders, matching metadata and
+                # ZIP64 size sentinels, never contradictory nonzero values.
+                if (crc not in (0, item.CRC) or
+                        compressed not in (0, item.compress_size, 0xffffffff) or
+                        uncompressed not in (0, item.file_size, 0xffffffff)):
+                    raise ValueError("inconsistent diagnostic ZIP local header")
                 name_len, extra_len = struct.unpack_from("<HH", archive, offset + 26)
                 start = offset + 30 + name_len + extra_len + item.compress_size
                 limit = limits[offset]

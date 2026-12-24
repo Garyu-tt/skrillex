@@ -130,6 +130,20 @@ class VerifyPreOSArchive(unittest.TestCase):
                             n, e = struct.unpack_from("<HH", archive, item.header_offset + 26)
                             descriptor = item.header_offset + 30 + n + e + item.compress_size
                             self.assertEqual(archive[descriptor:descriptor+4], b"PK\x07\x08")
+                            # Bit 3 defers the definitive CRC and sizes to the
+                            # descriptor, but contradictory non-placeholder
+                            # local metadata must not be accepted.
+                            for field, value in ((14, item.CRC ^ 0x80000000),
+                                                 (18, item.compress_size + 1),
+                                                 (22, item.file_size + 1)):
+                                with self.subTest(closed=closed, method=method,
+                                                  zip64=zip64, member=item.filename,
+                                                  local_field=field):
+                                    damaged = bytearray(archive)
+                                    struct.pack_into("<I", damaged, item.header_offset + field, value)
+                                    with self.assertRaisesRegex(ValueError, "inconsistent diagnostic ZIP local header"):
+                                        verify(damaged, sha256(damaged), HEAD,
+                                               built_commit=BUILT, closed=closed)
                             for field in (4, 8, 16 if zip64 else 12):
                                 with self.subTest(closed=closed, method=method, zip64=zip64,
                                                   member=item.filename, field=field):
