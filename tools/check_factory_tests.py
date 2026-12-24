@@ -70,7 +70,9 @@ class RecordingResult(unittest.TextTestResult):
 def run_complete(suite, required, stream=None):
     ids = list(test_ids(suite))
     expected = suite.countTestCases()
-    if not ids or not required.issubset(ids) or len(ids) != len(set(ids)):
+    if (not required or not ids
+            or any(not isinstance(identity, str) or not identity.strip() for identity in ids)
+            or not required.issubset(ids) or len(ids) != len(set(ids))):
         raise ValueError("factory intake: missing required or duplicate test IDs")
     result = unittest.TextTestRunner(
         stream=stream, verbosity=2, resultclass=RecordingResult
@@ -85,6 +87,23 @@ def run_complete(suite, required, stream=None):
 
 
 class GuardTests(unittest.TestCase):
+    def test_invalid_discovery_identities(self):
+        class Fixture(unittest.TestCase):
+            def test_pass(self):
+                pass
+
+        class BlankIdentity(Fixture):
+            def id(self):
+                return " "
+
+        test = Fixture("test_pass")
+        for suite, required in (
+            (unittest.TestSuite([test]), set()),
+            (unittest.TestSuite([test, BlankIdentity("test_pass")]), {test.id()}),
+        ):
+            with self.subTest(required=required), self.assertRaises(ValueError):
+                run_complete(suite, required, io.StringIO())
+
     def test_same_count_wrong_identity(self):
         class Fixture(unittest.TestCase):
             def test_required(self):
