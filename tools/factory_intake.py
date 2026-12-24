@@ -122,6 +122,8 @@ def audit(root, archive, registry, helper=None, artifact=None):
                         ("archive_commit", 40), ("bundle_sha256", 64),
                         ("coverage_sha256", 64)):
         require(valid_hex_digest(registry.get(key), length), "invalid registry identity: " + key)
+    license_id = registry.get("source_license")
+    require(isinstance(license_id, str) and bool(license_id.strip()), "registry source license")
     families = registry.get("families")
     require(type(families) is list, "registry families list")
     seen = set()
@@ -131,6 +133,14 @@ def audit(root, archive, registry, helper=None, artifact=None):
         require(isinstance(identity, str) and bool(identity.strip()), "registry family id")
         require(identity not in seen, "duplicate registry family id")
         seen.add(identity)
+        opcodes = rule.get("opcode")
+        require(type(opcodes) is list and bool(opcodes) and
+                all(valid_hex_digest(op, 2) for op in opcodes) and
+                len(set(opcodes)) == len(opcodes), "registry opcode")
+        groups = rule.get("groups")
+        require(type(groups) is list and bool(groups) and
+                all(type(group) is int and 0 <= group <= 7 for group in groups) and
+                len(set(groups)) == len(groups), "registry groups")
         candidates = rule.get("candidate_prs")
         require(type(candidates) is list and
                 all(type(pr) is int and pr > 0 for pr in candidates), "registry candidate PRs")

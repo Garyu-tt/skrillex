@@ -26,6 +26,7 @@ REQUIRED = {
     "test_factory_intake.ManifestTypes.test_registry_family_shape_before_archive_access",
     "test_factory_intake.ManifestTypes.test_registry_requires_exact_hash_identities_before_archive_access",
     "test_factory_intake.ManifestTypes.test_shift_registry_metadata_precedes_archive_access",
+    "test_factory_intake.ManifestTypes.test_registry_lookup_metadata_precedes_archive_access",
 }
 
 

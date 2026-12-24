@@ -153,6 +153,21 @@ class ManifestTypes(unittest.TestCase):
                     audit(Path("."), Path("."), registry)
                 reader.assert_not_called()
 
+    def test_registry_lookup_metadata_precedes_archive_access(self):
+        family = REGISTRY["families"][0]
+        bad = []
+        for key, values in (("opcode", (None, "c0", [], ["C0"], ["zz"], ["c0", "c0"], [True])),
+                            ("groups", (None, "4", [], [True], [4.0], [-1], [8], [4, 4]))):
+            bad.extend(dict(REGISTRY, families=[dict(family, **{key: value})]) for value in values)
+            bad.append(dict(REGISTRY, families=[{k: v for k, v in family.items() if k != key}]))
+        for value in (None, "", " ", True, []):
+            bad.append(dict(REGISTRY, source_license=value))
+        for registry in bad:
+            with self.subTest(registry=registry), patch("tools.factory_intake.read") as reader:
+                with self.assertRaisesRegex(ValueError, "registry (opcode|groups|source license)"):
+                    audit(Path("."), Path("."), registry)
+                reader.assert_not_called()
+
     def test_shift_registry_metadata_precedes_archive_access(self):
         family = REGISTRY["families"][0]
         bad = [dict(family, receipt="../shift.json"), dict(family, receipt=None),
@@ -222,7 +237,7 @@ class ManifestTypes(unittest.TestCase):
     def test_shift_receipt_exact_scope_types(self):
         registry = {"schema": 1, "source_commit": "a" * 40, "source_tree": "b" * 40,
                     "bundle_sha256": "c" * 64, "source_license": "GPL", "coverage_sha256": "c" * 64,
-                    "archive_commit": "d" * 40, "families": [{"id": "shift", "candidate_prs": [],
+                    "archive_commit": "d" * 40, "families": [{"id": "shift", "candidate_prs": [], "opcode": ["c1"], "groups": [4],
                     "receipt": "shift.json", "templates": 1, "logical_sha256": "d" * 64,
                     "admission": "blocked"}]}
         cov = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
