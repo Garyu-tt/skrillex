@@ -201,6 +201,25 @@ class IntakeLookup(unittest.TestCase):
             self.assertTrue(swapped)
             self.assertEqual(backend_sha(backend), hashlib.sha256(b"unrelated").hexdigest())
 
+    def test_regular_evidence_replacement_before_open(self):
+        from tools.factory_intake import read_json_bytes, sha, snapshot_bundle
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            path, replacement = root / "evidence", root / "replacement"
+            real_open = os.open
+            for reader in (read_json_bytes, sha,
+                           lambda p: snapshot_bundle(p, root / "snapshot")):
+                path.write_bytes(b"original")
+                replacement.write_bytes(b"replacement")
+                def swap_at_open(candidate, *args, **kwargs):
+                    if candidate == path:
+                        replacement.replace(path)
+                    return real_open(candidate, *args, **kwargs)
+                with self.subTest(reader=reader), patch("tools.factory_intake.os.open", side_effect=swap_at_open):
+                    with self.assertRaisesRegex(ValueError, "evidence changed before open"):
+                        reader(path)
+                self.assertFalse((root / "snapshot").exists())
+
     def test_nonregular_evidence_rejected(self):
         # Use a subprocess timeout so a regression cannot hang the test runner.
         import sys

@@ -19,6 +19,7 @@ REQUIRED = (
     "test_factory_intake.IntakeLookup.test_backend_requires_regular_source_not_symlink",
     "test_factory_intake.IntakeLookup.test_backend_directory_swap_does_not_hash_unrelated_file",
     "test_factory_intake.IntakeLookup.test_backend_regular_file_replacement_before_open",
+    "test_factory_intake.IntakeLookup.test_regular_evidence_replacement_before_open",
     "test_factory_intake.IntakeLookup.test_deep_json_evidence_is_diagnostic",
     "test_factory_intake.IntakeLookup.test_cli_evidence_errors_are_diagnostic",
     "test_factory_intake.IntakeLookup.test_invalid_opcode_query_precedes_archive_access",

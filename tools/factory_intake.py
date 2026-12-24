@@ -45,8 +45,9 @@ def open_regular(path, *, nofollow=False):
         opened = os.fstat(fd)
         if not stat.S_ISREG(opened.st_mode):
             raise ValueError("evidence must be a regular file")
-        if nofollow and (metadata.st_dev, metadata.st_ino) != (opened.st_dev, opened.st_ino):
-            raise ValueError("backend source changed before open")
+        if (metadata.st_dev, metadata.st_ino) != (opened.st_dev, opened.st_ino):
+            raise ValueError("backend source changed before open" if nofollow
+                             else "evidence changed before open")
         return os.fdopen(fd, "rb")
     except BaseException:
         os.close(fd)
