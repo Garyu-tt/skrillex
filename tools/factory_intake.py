@@ -169,6 +169,8 @@ def audit(root, archive, registry, helper=None, artifact=None):
     for key in ("qualified", "catalog", "remaining"):
         require(type(coverage.get(key)) is int and coverage[key] >= 0,
                 "invalid manifest coverage count: " + key)
+    require(coverage["qualified"] + coverage["remaining"] == coverage["catalog"],
+            "manifest coverage partition")
     require(type(receipt["source_history_commits"]) is int and
             receipt["source_history_commits"] > 0, "invalid manifest source history count")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):

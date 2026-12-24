@@ -200,6 +200,17 @@ class ManifestTypes(unittest.TestCase):
                 digest.assert_not_called()
                 run.assert_not_called()
 
+    def test_manifest_partition_counts_before_bundle_access(self):
+        manifest = {k: REGISTRY[k] for k in ("source_commit", "source_tree", "bundle_sha256", "source_license")}
+        manifest.update(kind="immutable_factory_archive_not_runtime", source_history_commits=1)
+        for counts in ((1, 0, 0), (1, 3, 1), (2, 1, 1)):
+            receipt = dict(manifest, coverage=dict(zip(("qualified", "catalog", "remaining"), counts)))
+            with self.subTest(counts=counts), patch("tools.factory_intake.read", return_value=receipt), \
+                 patch("tools.factory_intake.sha") as digest:
+                with self.assertRaisesRegex(ValueError, "manifest coverage partition"):
+                    audit(Path("."), Path("."), REGISTRY)
+                digest.assert_not_called()
+
     def test_exact_manifest_integer_counts(self):
         registry = {"schema": 1, "source_commit": "a" * 40, "source_tree": "b" * 40,
                     "bundle_sha256": "c" * 64, "source_license": "GPL", "coverage_sha256": "c" * 64,
