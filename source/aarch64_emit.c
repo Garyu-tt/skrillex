@@ -19,8 +19,8 @@ enum {
     AARCH64_MACHINE_MISS_CONTEXT_OFFSET = 336,
     AARCH64_MACHINE_MISS_HANDLER_OFFSET = 344,
     AARCH64_GUEST_REFILL_WORDS = 10,
-    AARCH64_MACHINE_SET_FLAG_WORDS = 9,
-    AARCH64_MACHINE_UNDEFINE_FLAG_WORDS = 4,
+    AARCH64_MACHINE_SET_FLAG_WORDS = 5,
+    AARCH64_MACHINE_UNDEFINE_FLAG_WORDS = 3,
     AARCH64_MACHINE_FLAG_GUARD_WORDS = 2
 };
 
@@ -855,37 +855,21 @@ static void emit_machine_get_flag(
     emit_spill_store(output, offset, 9, instruction->result);
 }
 
-static uint32_t movz_x_word(unsigned destination, uint16_t immediate) {
-    return UINT32_C(0xd2800000) | (uint32_t)immediate << 5 |
-           (uint32_t)destination;
-}
-
 static void emit_machine_set_flag(
     uint8_t *output, size_t *offset, unsigned flag, UsirValue value) {
-    uint16_t mask = (uint16_t)(1u << flag);
     emit_spill_load(output, offset, 9, value);
+    /* flags and defined_flags are neighbours: ldp x10,x11,[x17,#flags] */
+    emit_word(output, offset, UINT32_C(0xa9402e2a) |
+                                  (uint32_t)(AARCH64_MACHINE_FLAGS_OFFSET / 8) << 15);
+    /* bfi x10,x9,#flag,#1 */
     emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
-                                   AARCH64_MACHINE_FLAGS_OFFSET, 3));
-    emit_word(output, offset, movz_x_word(11, mask));
-    /* bic x10,x10,x11 */
-    emit_word(output, offset, UINT32_C(0x8a2b014a));
-    /* orr x10,x10,x9,lsl #flag */
+              UINT32_C(0xb340012a) | ((64u - flag) & 63u) << 16);
+    /* orr x11,x11,#(1 << flag) */
     emit_word(output, offset,
-              UINT32_C(0xaa000000) | UINT32_C(9) << 16 |
-                  (uint32_t)flag << 10 | UINT32_C(10) << 5 |
-                  UINT32_C(10));
-    emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
-                                   AARCH64_MACHINE_FLAGS_OFFSET, 3));
-    emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
-                                   AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
-    /* orr x10,x10,x11 */
-    emit_word(output, offset, UINT32_C(0xaa0b014a));
-    emit_word(output, offset,
-              memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
-                                   AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
+              UINT32_C(0xb240016b) | ((64u - flag) & 63u) << 16);
+    /* stp x10,x11,[x17,#flags] */
+    emit_word(output, offset, UINT32_C(0xa9002e2a) |
+                                  (uint32_t)(AARCH64_MACHINE_FLAGS_OFFSET / 8) << 15);
 }
 
 static void emit_machine_flag_guard(uint8_t *output, size_t *offset,
@@ -900,10 +884,9 @@ static void emit_machine_undefine_flag(
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 9, 17,
                                    AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
+    /* and x9,x9,#~(1 << flag): 63 ones rotated so that the zero lands on the flag */
     emit_word(output, offset,
-              movz_x_word(10, (uint16_t)(1u << flag)));
-    /* bic x9,x9,x10 */
-    emit_word(output, offset, UINT32_C(0x8a2a0129));
+              UINT32_C(0x9240f929) | ((63u - flag) & 63u) << 16);
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
                                    AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3));
