@@ -10,6 +10,7 @@ import sys
 import unittest
 
 REQUIRED = (
+    "test_factory_intake.IntakeLookup.test_git_operations_are_bounded_and_timeout_is_diagnostic",
     "test_factory_intake.IntakeLookup.test_current_blocker",
     "test_factory_intake.IntakeLookup.test_json_evidence_size_limit",
     "test_factory_intake.IntakeLookup.test_bundle_snapshot_size_limit",

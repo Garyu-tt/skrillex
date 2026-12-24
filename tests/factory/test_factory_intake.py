@@ -13,6 +13,22 @@ from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_art
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
 class IntakeLookup(unittest.TestCase):
+    def test_git_operations_are_bounded_and_timeout_is_diagnostic(self):
+        import contextlib
+        import io
+        from tools.factory_intake import git, main
+        with patch("tools.factory_intake.subprocess.check_output", return_value="ok") as command:
+            self.assertEqual(git(Path("."), "cat-file", "-t", "abc"), "ok")
+            self.assertGreater(command.call_args.kwargs.get("timeout", 0), 0)
+        err = io.StringIO()
+        timeout = subprocess.TimeoutExpired(["git", "bundle", "verify"], 1)
+        with patch("sys.argv", ["factory_intake", "--archive", "missing"]), patch("tools.factory_intake.read", side_effect=timeout), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as exc:
+            main()
+        self.assertEqual(exc.exception.code, 1)
+        self.assertIn("factory intake:", err.getvalue())
+        self.assertIn("timed out", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
     def test_registry_schema_type(self):
         # Reject malformed registry metadata before touching the archive.
         with tempfile.TemporaryDirectory() as tmp:
