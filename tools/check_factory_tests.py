@@ -7,6 +7,9 @@ import unittest
 
 REQUIRED = {
     "test_factory_intake.IntakeLookup.test_current_blocker",
+    "test_factory_intake.IntakeLookup.test_registry_schema_type",
+    "test_factory_intake.ManifestTypes.test_exact_manifest_integer_counts",
+    "test_factory_intake.ManifestTypes.test_shift_receipt_exact_scope_types",
     "test_factory_intake.IntakeLookup.test_register_shift",
     "test_factory_intake.IntakeLookup.test_rejected",
     "test_factory_intake.HelperIndex.test_exact_lookup",

@@ -135,7 +135,11 @@ def audit(root, archive, registry, helper=None, artifact=None):
         if "receipt" in rule:
             proof = read(archive / rule["receipt"])
             meta = proof["metadata"]
-            require(meta["counts"] == {"model_proven": rule["templates"]} and not proof["blocked"], "shift receipt scope")
+            require(type(rule["templates"]) is int and rule["templates"] > 0 and
+                    isinstance(meta["counts"], dict) and set(meta["counts"]) == {"model_proven"} and
+                    type(meta["counts"]["model_proven"]) is int and
+                    meta["counts"]["model_proven"] == rule["templates"] and
+                    type(proof["blocked"]) is list and not proof["blocked"], "shift receipt scope")
             require(meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
             for path, key in (("source/usir.c", "usir_semantics_sha256"),
                               ("source/aarch64_emit.c", "native_emitter_sha256")):

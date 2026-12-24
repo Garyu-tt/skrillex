@@ -10,6 +10,14 @@ from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_art
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
 class IntakeLookup(unittest.TestCase):
+    def test_registry_schema_type(self):
+        # Reject malformed registry metadata before touching the archive.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for schema in (True, 1.0, "1", None):
+                with self.subTest(schema=schema), self.assertRaises(ValueError):
+                    audit(root, root, {"schema": schema})
+
     def test_current_blocker(self):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
     def test_register_shift(self):
@@ -127,6 +135,39 @@ class ManifestTypes(unittest.TestCase):
                 bad["coverage"][key] = wrong
                 with self.subTest(key=key, value=wrong), self.assertRaises(ValueError):
                     run(registry, bad)
+
+
+    def test_shift_receipt_exact_scope_types(self):
+        registry = {"schema": 1, "source_commit": "a", "source_tree": "b",
+                    "bundle_sha256": "c", "source_license": "GPL", "coverage_sha256": "c",
+                    "archive_commit": "d", "families": [{"id": "shift", "candidate_prs": [],
+                    "receipt": "shift.json", "templates": 1, "logical_sha256": "d",
+                    "admission": "blocked"}]}
+        cov = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+               "catalog_helpers": 0, "qualified_names": 0, "remaining_count": 0,
+               "qualified": {}, "remaining": [], "evidence": []}
+        receipt = {k: registry[k] for k in ("source_commit", "source_tree", "bundle_sha256", "source_license")}
+        receipt.update(kind="immutable_factory_archive_not_runtime",
+                       coverage={"qualified": 0, "catalog": 0, "remaining": 0}, source_history_commits=1)
+        proof = {"metadata": {"counts": {"model_proven": 1}, "logical_sha256": "d",
+                              "usir_semantics_sha256": "c", "native_emitter_sha256": "c"}, "blocked": []}
+        def run(reg, candidate):
+            with patch("tools.factory_intake.read", side_effect=[receipt, cov, candidate]), patch("tools.factory_intake.sha", return_value="c"), patch("tools.factory_intake.git", side_effect=["", "", "b", "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
+                return audit(Path("."), Path("."), reg)
+        self.assertEqual(run(registry, proof)["admitted"], 0)
+        for value in (True, 1.0, "1", 0):
+            bad = copy.deepcopy(proof)
+            bad["metadata"]["counts"]["model_proven"] = value
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                run(registry, bad)
+        for value in (None, False, 0, "", {}, ["blocked"]):
+            with self.subTest(blocked=value), self.assertRaises(ValueError):
+                run(registry, dict(proof, blocked=value))
+        for value in (True, 1.0, 0):
+            bad = copy.deepcopy(registry)
+            bad["families"][0]["templates"] = value
+            with self.subTest(templates=value), self.assertRaises(ValueError):
+                run(bad, proof)
 
 
 class ArtifactLookup(unittest.TestCase):
