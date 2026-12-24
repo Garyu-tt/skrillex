@@ -1,6 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import copy
 import json
+import os
+import subprocess
 import unittest
 import tempfile
 from unittest.mock import patch
@@ -126,6 +128,57 @@ class HelperIndex(unittest.TestCase):
 
 
 class ManifestTypes(unittest.TestCase):
+    def test_real_bundle_ignores_inherited_git_environment(self):
+        # Build an independent tiny archive, never executing its contents.
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            repo = root / "source"
+            repo.mkdir()
+            archive = root / "archive"
+            archive.mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.upper().startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull,
+                       GIT_CONFIG_SYSTEM=os.devnull)
+            def git_fixture(*args):
+                return subprocess.check_output(["git", "-C", str(repo), *args], env=env,
+                                               text=True).strip()
+            git_fixture("init", "-q", "--template=")
+            (repo / "sample.txt").write_text("fixture", encoding="utf-8")
+            git_fixture("add", "sample.txt")
+            git_fixture("-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+                        "-c", "commit.gpgsign=false", "commit", "-qm", "fixture")
+            commit = git_fixture("rev-parse", "HEAD")
+            tree = git_fixture("rev-parse", "HEAD^{tree}")
+            bundle = archive / "factory-r112.bundle"
+            git_fixture("bundle", "create", str(bundle), "HEAD")
+            cov = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+                   "catalog_helpers": 0, "qualified_names": 0, "remaining_count": 0,
+                   "qualified": {}, "remaining": [], "evidence": []}
+            (archive / "coverage.json").write_text(json.dumps(cov), encoding="utf-8")
+            from tools.factory_intake import sha
+            registry = dict(schema=1, source_commit=commit, source_tree=tree,
+                            archive_commit="a"*40, bundle_sha256=sha(bundle),
+                            coverage_sha256=sha(archive / "coverage.json"),
+                            source_license="fixture", families=[])
+            manifest = {k: registry[k] for k in ("source_commit", "source_tree", "bundle_sha256", "source_license")}
+            manifest.update(kind="immutable_factory_archive_not_runtime",
+                            coverage=dict(qualified=0, catalog=0, remaining=0), source_history_commits=1)
+            (archive / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            bad_config = root / "bad.gitconfig"
+            bad_config.write_text("[broken", encoding="utf-8")
+            wrong_dir = root / "must-not-be-created.git"
+            for inherited in ({"GIT_CONFIG_GLOBAL": str(bad_config)},
+                              {"GIT_DIR": str(wrong_dir)},
+                              {"GIT_CONFIG_COUNT": "1", "GIT_CONFIG_KEY_0": "core.bare",
+                               "GIT_CONFIG_VALUE_0": "invalid"}):
+                with self.subTest(inherited=inherited), patch.dict(os.environ, inherited):
+                    report = audit(root, archive, registry, artifact="sample.txt")
+                    self.assertFalse(wrong_dir.exists())
+                    self.assertEqual(report["source_inventory"]["paths"], 1)
+                    self.assertEqual(report["artifact_matches"], [
+                        {"path": "sample.txt", "status": "source_candidate_only", "runtime_admitted": False}])
+                    self.assertEqual(report["admitted"], 0)
+
     def test_registry_requires_exact_hash_identities_before_archive_access(self):
         for key in ("source_commit", "source_tree", "archive_commit",
                     "bundle_sha256", "coverage_sha256"):
