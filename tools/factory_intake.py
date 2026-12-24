@@ -122,8 +122,6 @@ def audit(root, archive, registry, helper=None, artifact=None):
     require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
     require(sha(archive / "coverage.json") == registry["coverage_sha256"], "coverage hash")
     cov = read(archive / "coverage.json")
-    require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
-    require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
     index = helper_index(cov)
     for key, expected in (("qualified", cov["qualified_names"]),
                           ("catalog", cov["catalog_helpers"]),

@@ -126,6 +126,24 @@ class HelperIndex(unittest.TestCase):
 
 
 class ManifestTypes(unittest.TestCase):
+    def test_audit_validates_coverage_before_access(self):
+        # A malformed coverage document must fail with a validation error,
+        # before any factory bundle is unpacked.
+        reg = {"schema": 1, "source_commit": "a", "source_tree": "b",
+               "bundle_sha256": "c", "source_license": "GPL", "coverage_sha256": "c"}
+        receipt = {k: reg[k] for k in ("source_commit", "source_tree",
+                                       "bundle_sha256", "source_license")}
+        receipt["kind"] = "immutable_factory_archive_not_runtime"
+        for cov in (None, [], {}, {"scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage"},
+                    {"scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+                     "catalog_helpers": 1, "qualified_names": None, "remaining_count": 1}):
+            with self.subTest(cov=cov), patch("tools.factory_intake.read", side_effect=[receipt, cov]), \
+                 patch("tools.factory_intake.sha", return_value="c"), \
+                 patch("tools.factory_intake.subprocess.run") as subprocess_run:
+                with self.assertRaises(ValueError):
+                    audit(Path("."), Path("."), reg)
+                subprocess_run.assert_not_called()
+
     def test_exact_manifest_integer_counts(self):
         registry = {"schema": 1, "source_commit": "a", "source_tree": "b",
                     "bundle_sha256": "c", "source_license": "GPL", "coverage_sha256": "c",
