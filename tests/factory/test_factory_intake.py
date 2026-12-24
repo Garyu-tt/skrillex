@@ -41,6 +41,14 @@ class IntakeLookup(unittest.TestCase):
                 audit(Path("."), Path("."), dict(REGISTRY, families=families[:-1]))
             reader.assert_called_once()
 
+    def test_registry_unsupported_opcode_precedes_archive_access(self):
+        family = REGISTRY["families"][0]
+        for opcodes in (["ff"], ["c0", "90"], ["80"]):
+            with self.subTest(opcodes=opcodes), patch("tools.factory_intake.read") as reader:
+                with self.assertRaisesRegex(ValueError, "registry opcode"):
+                    audit(Path("."), Path("."), dict(REGISTRY, families=[dict(family, opcode=opcodes)]))
+                reader.assert_not_called()
+
     def test_registry_schema_type(self):
         # Reject malformed registry metadata before touching the archive.
         with tempfile.TemporaryDirectory() as tmp:

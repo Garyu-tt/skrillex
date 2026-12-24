@@ -272,7 +272,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
         seen.add(identity)
         opcodes = rule.get("opcode")
         require(type(opcodes) is list and bool(opcodes) and
-                all(valid_hex_digest(op, 2) for op in opcodes) and
+                all(isinstance(op, str) and op in {"c0", "c1", "d0", "d1", "d2", "d3"} for op in opcodes) and
                 len(set(opcodes)) == len(opcodes), "registry opcode")
         groups = rule.get("groups")
         require(type(groups) is list and bool(groups) and
