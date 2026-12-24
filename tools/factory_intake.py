@@ -72,6 +72,7 @@ def backend_sha(path):
     require(not path.parent.is_symlink() and not path.is_symlink(),
             "backend must be a regular source file, not a symlink")
     with open_regular(path, nofollow=True) as stream:
+        opened = os.fstat(stream.fileno())
         while True:
             chunk = stream.read(min(1024 * 1024, MAX_BACKEND_BYTES - size + 1))
             if not chunk:
@@ -79,6 +80,10 @@ def backend_sha(path):
             size += len(chunk)
             require(size <= MAX_BACKEND_BYTES, "invalid backend size")
             digest.update(chunk)
+        observed = os.fstat(stream.fileno())
+        require((opened.st_size, opened.st_mtime_ns, opened.st_ctime_ns) ==
+                (observed.st_size, observed.st_mtime_ns, observed.st_ctime_ns),
+                "backend source changed during read")
     require(size > 0, "invalid backend size")
     return digest.hexdigest()
 

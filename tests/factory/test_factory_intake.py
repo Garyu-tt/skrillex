@@ -201,6 +201,31 @@ class IntakeLookup(unittest.TestCase):
             self.assertTrue(swapped)
             self.assertEqual(backend_sha(backend), hashlib.sha256(b"unrelated").hexdigest())
 
+    def test_backend_mutation_during_read_is_rejected(self):
+        from contextlib import contextmanager
+        from tools.factory_intake import backend_sha
+        with tempfile.TemporaryDirectory() as tmp:
+            backend = Path(tmp) / "usir.c"
+            backend.write_bytes(b"original")
+            real_fdopen = os.fdopen
+            @contextmanager
+            def mutate_after_read(fd, *args, **kwargs):
+                with real_fdopen(fd, *args, **kwargs) as stream:
+                    class Reader:
+                        def fileno(self):
+                            return stream.fileno()
+                        def read(self, count):
+                            data = stream.read(count)
+                            if data and backend.stat().st_size == 8:
+                                with backend.open("ab") as writer:
+                                    writer.write(b"changed")
+                            return data
+                    yield Reader()
+            with patch("tools.factory_intake.os.fdopen", side_effect=mutate_after_read):
+                with self.assertRaisesRegex(ValueError, "changed during read"):
+                    backend_sha(backend)
+            self.assertEqual(backend_sha(backend), hashlib.sha256(b"originalchanged").hexdigest())
+
     def test_nonregular_evidence_rejected(self):
         # Use a subprocess timeout so a regression cannot hang the test runner.
         import sys
