@@ -21,9 +21,25 @@ jobs:
           python3 - <<'PYTEST'
           import unittest
           suite = unittest.defaultTestLoader.discover('tests/factory', pattern='test_factory_intake.py')
+          def test_ids(group):
+              for test in group:
+                  if isinstance(test, unittest.TestSuite):
+                      yield from test_ids(test)
+                  else:
+                      yield test.id()
+          required = {
+              'test_factory_intake.IntakeLookup.test_current_blocker',
+              'test_factory_intake.IntakeLookup.test_register_shift',
+              'test_factory_intake.IntakeLookup.test_rejected',
+              'test_factory_intake.HelperIndex.test_exact_lookup',
+              'test_factory_intake.HelperIndex.test_invalid_catalog',
+              'test_factory_intake.HelperIndex.test_invalid_evidence',
+              'test_factory_intake.ArtifactLookup.test_exact_paths_and_basenames',
+          }
+          ids = list(test_ids(suite))
           expected = suite.countTestCases()
-          if expected < 7:
-              raise SystemExit('factory intake: fewer than seven required tests discovered')
+          if not required.issubset(ids) or len(ids) != len(set(ids)):
+              raise SystemExit('factory intake: missing required or duplicate test IDs')
           result = unittest.TextTestRunner(verbosity=2).run(suite)
           if (not result.wasSuccessful() or result.testsRun != expected
                   or result.skipped or result.expectedFailures):
