@@ -260,12 +260,12 @@ class ManifestTypes(unittest.TestCase):
         family = REGISTRY["families"][0]
         bad = [dict(family, receipt="../shift.json"), dict(family, receipt=None),
                dict(family, templates=True), dict(family, templates=0),
-               dict(family, logical_sha256="invalid")]
-        for key in ("receipt", "templates", "logical_sha256"):
+               dict(family, logical_sha256="invalid"), dict(family, receipt_sha256="invalid")]
+        for key in ("receipt", "templates", "logical_sha256", "receipt_sha256"):
             bad.append({k: v for k, v in family.items() if k != key})
         for rule in bad:
             with self.subTest(rule=rule), patch("tools.factory_intake.read") as reader:
-                with self.assertRaisesRegex(ValueError, "receipt filename|shift template count|shift proof identity|incomplete shift registry metadata"):
+                with self.assertRaisesRegex(ValueError, "receipt filename|shift template count|shift proof identity|shift receipt hash identity|incomplete shift registry metadata"):
                     audit(Path("."), Path("."), dict(REGISTRY, families=[rule]))
                 reader.assert_not_called()
 
@@ -360,7 +360,7 @@ class ManifestTypes(unittest.TestCase):
         registry = {"schema": 1, "source_commit": "a" * 40, "source_tree": "b" * 40,
                     "bundle_sha256": "c" * 64, "source_license": "GPL", "coverage_sha256": "c" * 64,
                     "archive_commit": "d" * 40, "families": [{"id": "shift", "candidate_prs": [], "opcode": ["c1"], "groups": [4],
-                    "receipt": "shift.json", "templates": 1, "logical_sha256": "d" * 64,
+                    "receipt": "shift.json", "templates": 1, "logical_sha256": "d" * 64, "receipt_sha256": "e" * 64,
                     "admission": "blocked"}]}
         cov = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
                "catalog_helpers": 0, "qualified_names": 0, "remaining_count": 0,
@@ -371,7 +371,7 @@ class ManifestTypes(unittest.TestCase):
         proof = {"metadata": {"counts": {"model_proven": 1}, "logical_sha256": "d" * 64,
                               "usir_semantics_sha256": "c" * 64, "native_emitter_sha256": "c" * 64}, "blocked": []}
         def run(reg, candidate):
-            with patch("tools.factory_intake.read", side_effect=[receipt, candidate]), patch("tools.factory_intake.read_verified", return_value=cov), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.snapshot_bundle"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
+            with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.read_verified", side_effect=[cov, candidate]), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.snapshot_bundle"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
                 return audit(Path("."), Path("."), reg)
         self.assertEqual(run(registry, proof)["admitted"], 0)
         # Validate both factory digests before touching either runtime backend.
@@ -380,7 +380,7 @@ class ManifestTypes(unittest.TestCase):
                 bad = copy.deepcopy(proof)
                 bad["metadata"][key] = value
                 with self.subTest(backend=key, value=value), \
-                     patch("tools.factory_intake.read", side_effect=[receipt, bad]), patch("tools.factory_intake.read_verified", return_value=cov), \
+                     patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.read_verified", side_effect=[cov, bad]), \
                      patch("tools.factory_intake.sha", return_value="c" * 64) as digest, \
                      patch("tools.factory_intake.snapshot_bundle"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), \
                      patch("tools.factory_intake.subprocess.run"), \
@@ -531,6 +531,24 @@ class RealBundleIsolation(unittest.TestCase):
                     self.assertEqual(report["artifact_matches"], [])
                     self.assertEqual(report["source_inventory"]["paths"], 3)
                     self.assertEqual(report["admitted"], 0)
+
+            # The logical proof identity alone cannot authenticate backend hashes.
+            proof = {"metadata": {"counts": {"model_proven": 1},
+                                  "logical_sha256": "d" * 64,
+                                  "usir_semantics_sha256": "a" * 64,
+                                  "native_emitter_sha256": "b" * 64}, "blocked": []}
+            proof_path = archive / "shift.json"
+            proof_path.write_text(json.dumps(proof), encoding="utf-8")
+            (source / "usir.c").write_text("runtime USIR")
+            (source / "aarch64_emit.c").write_text("runtime emitter")
+            with_proof = dict(registry, families=[{"id": "shift", "opcode": ["c1"], "groups": [4],
+                "candidate_prs": [], "admission": "blocked", "receipt": "shift.json",
+                "templates": 1, "logical_sha256": "d" * 64, "receipt_sha256": digest(proof_path)}])
+            self.assertFalse(audit(root, archive, with_proof)["families"][0]["backend_hashes"]["source/usir.c"]["exact"])
+            proof["metadata"]["usir_semantics_sha256"] = digest(source / "usir.c")
+            proof_path.write_text(json.dumps(proof), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "shift receipt hash"):
+                audit(root, archive, with_proof)
 
             # Simulate Git whose default object format is SHA-256. The
             # registry pins SHA-1 identities, so intake must select SHA-1
