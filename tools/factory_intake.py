@@ -116,11 +116,26 @@ def lookup_artifact(name, paths):
              "runtime_admitted": False} for path in sorted(matches)]
 
 def audit(root, archive, registry, helper=None, artifact=None):
-    require(type(registry["schema"]) is int and registry["schema"] == 1, "unknown registry schema")
+    require(type(registry) is dict, "registry object")
+    require(type(registry.get("schema")) is int and registry["schema"] == 1, "unknown registry schema")
     for key, length in (("source_commit", 40), ("source_tree", 40),
                         ("archive_commit", 40), ("bundle_sha256", 64),
                         ("coverage_sha256", 64)):
         require(valid_hex_digest(registry.get(key), length), "invalid registry identity: " + key)
+    families = registry.get("families")
+    require(type(families) is list, "registry families list")
+    seen = set()
+    for rule in families:
+        require(type(rule) is dict, "registry family object")
+        identity = rule.get("id")
+        require(isinstance(identity, str) and bool(identity.strip()), "registry family id")
+        require(identity not in seen, "duplicate registry family id")
+        seen.add(identity)
+        candidates = rule.get("candidate_prs")
+        require(type(candidates) is list and
+                all(type(pr) is int and pr > 0 for pr in candidates), "registry candidate PRs")
+        admission = rule.get("admission")
+        require(isinstance(admission, str) and bool(admission.strip()), "registry family admission")
     receipt = read(archive / "manifest.json")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)

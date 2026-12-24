@@ -136,6 +136,23 @@ class ManifestTypes(unittest.TestCase):
                         audit(Path("."), Path("."), invalid)
                     read_mock.assert_not_called()
 
+    def test_registry_family_shape_before_archive_access(self):
+        family = REGISTRY["families"][0]
+        invalid = [None, [], "", {}, dict(REGISTRY, families=None),
+                   dict(REGISTRY, families={}), dict(REGISTRY, families=[None]),
+                   dict(REGISTRY, families=[family, family])]
+        for key, value in (("id", ""), ("id", []), ("candidate_prs", None),
+                           ("candidate_prs", [True]), ("candidate_prs", [0]),
+                           ("admission", None), ("admission", "")):
+            invalid.append(dict(REGISTRY, families=[dict(family, **{key: value})]))
+        for key in ("id", "candidate_prs", "admission"):
+            invalid.append(dict(REGISTRY, families=[{k: v for k, v in family.items() if k != key}]))
+        for registry in invalid:
+            with self.subTest(registry=registry), patch("tools.factory_intake.read") as reader:
+                with self.assertRaises(ValueError):
+                    audit(Path("."), Path("."), registry)
+                reader.assert_not_called()
+
     def test_exact_manifest_integer_counts(self):
         registry = {"schema": 1, "source_commit": "a" * 40, "source_tree": "b" * 40,
                     "bundle_sha256": "c" * 64, "source_license": "GPL", "coverage_sha256": "c" * 64,
