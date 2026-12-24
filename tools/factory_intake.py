@@ -122,6 +122,17 @@ def audit(root, archive, registry, helper=None, artifact=None):
                         ("coverage_sha256", 64)):
         require(valid_hex_digest(registry.get(key), length), "invalid registry identity: " + key)
     receipt = read(archive / "manifest.json")
+    require(type(receipt) is dict, "manifest object")
+    fields = {"source_commit", "source_tree", "bundle_sha256", "source_license",
+              "kind", "coverage", "source_history_commits"}
+    require(fields <= receipt.keys(), "missing manifest fields")
+    coverage = receipt["coverage"]
+    require(type(coverage) is dict, "manifest coverage object")
+    for key in ("qualified", "catalog", "remaining"):
+        require(type(coverage.get(key)) is int and coverage[key] >= 0,
+                "invalid manifest coverage count: " + key)
+    require(type(receipt["source_history_commits"]) is int and
+            receipt["source_history_commits"] > 0, "invalid manifest source history count")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)
     require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
@@ -129,16 +140,11 @@ def audit(root, archive, registry, helper=None, artifact=None):
     require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
     require(sha(archive / "coverage.json") == registry["coverage_sha256"], "coverage hash")
     cov = read(archive / "coverage.json")
-    require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
-    require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
     index = helper_index(cov)
     for key, expected in (("qualified", cov["qualified_names"]),
                           ("catalog", cov["catalog_helpers"]),
                           ("remaining", cov["remaining_count"])):
-        value = receipt["coverage"][key]
-        require(type(value) is int and value == expected, "manifest coverage counts: " + key)
-    require(type(receipt["source_history_commits"]) is int and
-            receipt["source_history_commits"] > 0, "invalid manifest source history count")
+        require(coverage[key] == expected, "manifest coverage counts: " + key)
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)

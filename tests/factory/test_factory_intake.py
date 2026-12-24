@@ -136,6 +136,25 @@ class ManifestTypes(unittest.TestCase):
                         audit(Path("."), Path("."), invalid)
                     read_mock.assert_not_called()
 
+    def test_manifest_shape_before_bundle_access(self):
+        root = Path(".")
+        manifest = {k: REGISTRY[k] for k in ("source_commit", "source_tree", "bundle_sha256", "source_license")}
+        manifest.update(kind="immutable_factory_archive_not_runtime",
+                        coverage={"qualified": 0, "catalog": 0, "remaining": 0},
+                        source_history_commits=1)
+        invalid = [None, [], "", {}, dict(manifest, coverage=None),
+                   dict(manifest, coverage=[]), dict(manifest, coverage={}),
+                   dict(manifest, source_history_commits=True)]
+        for key in manifest:
+            invalid.append({k: v for k, v in manifest.items() if k != key})
+        for receipt in invalid:
+            with self.subTest(receipt=receipt), patch("tools.factory_intake.read", return_value=receipt), \
+                 patch("tools.factory_intake.sha") as digest, patch("tools.factory_intake.subprocess.run") as run:
+                with self.assertRaises(ValueError):
+                    audit(root, root, REGISTRY)
+                digest.assert_not_called()
+                run.assert_not_called()
+
     def test_exact_manifest_integer_counts(self):
         registry = {"schema": 1, "source_commit": "a" * 40, "source_tree": "b" * 40,
                     "bundle_sha256": "c" * 64, "source_license": "GPL", "coverage_sha256": "c" * 64,
