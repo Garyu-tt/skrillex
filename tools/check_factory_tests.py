@@ -10,15 +10,17 @@ import sys
 import unittest
 
 REQUIRED = (
+    "test_factory_intake.IntakeLookup.test_registry_family_count_budget_precedes_archive_access",
+    "test_factory_intake.IntakeLookup.test_git_operations_are_bounded_and_timeout_is_diagnostic",
     "test_factory_intake.IntakeLookup.test_current_blocker",
     "test_factory_intake.IntakeLookup.test_json_evidence_size_limit",
     "test_factory_intake.IntakeLookup.test_bundle_snapshot_size_limit",
     "test_factory_intake.IntakeLookup.test_nonregular_evidence_rejected",
     "test_factory_intake.IntakeLookup.test_hash_evidence_size_limit",
     "test_factory_intake.IntakeLookup.test_backend_requires_regular_source_not_symlink",
+    "test_factory_intake.IntakeLookup.test_backend_directory_swap_does_not_hash_unrelated_file",
     "test_factory_intake.IntakeLookup.test_deep_json_evidence_is_diagnostic",
     "test_factory_intake.IntakeLookup.test_cli_evidence_errors_are_diagnostic",
-    "test_factory_intake.IntakeLookup.test_git_evidence_commands_have_timeout",
     "test_factory_intake.IntakeLookup.test_invalid_opcode_query_precedes_archive_access",
     "test_factory_intake.IntakeLookup.test_registry_schema_type",
     "test_factory_intake.ManifestTypes.test_exact_manifest_integer_counts",
@@ -30,6 +32,7 @@ REQUIRED = (
     "test_factory_intake.HelperIndex.test_invalid_catalog",
     "test_factory_intake.HelperIndex.test_invalid_evidence",
     "test_factory_intake.ArtifactLookup.test_exact_paths_and_basenames",
+    "test_factory_intake.ArtifactLookup.test_invalid_artifact_query_precedes_archive_access",
     "test_factory_intake.ArtifactLookup.test_invalid_cli_queries_precede_registry_access",
     "test_factory_intake.HelperIndex.test_evidence_container_types",
     "test_factory_intake.HelperIndex.test_missing_required_evidence_fields",

@@ -13,6 +13,34 @@ from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_art
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
 class IntakeLookup(unittest.TestCase):
+    def test_git_operations_are_bounded_and_timeout_is_diagnostic(self):
+        import contextlib
+        import io
+        from tools.factory_intake import git, main
+        with patch("tools.factory_intake.subprocess.check_output", return_value="ok") as command:
+            self.assertEqual(git(Path("."), "cat-file", "-t", "abc"), "ok")
+            self.assertGreater(command.call_args.kwargs.get("timeout", 0), 0)
+        err = io.StringIO()
+        timeout = subprocess.TimeoutExpired(["git", "bundle", "verify"], 1)
+        with patch("sys.argv", ["factory_intake", "--archive", "missing"]), patch("tools.factory_intake.read", side_effect=timeout), contextlib.redirect_stderr(err), self.assertRaises(SystemExit) as exc:
+            main()
+        self.assertEqual(exc.exception.code, 1)
+        self.assertIn("factory intake:", err.getvalue())
+        self.assertIn("timed out", err.getvalue())
+        self.assertNotIn("Traceback", err.getvalue())
+
+    def test_registry_family_count_budget_precedes_archive_access(self):
+        family = REGISTRY["families"][0]
+        families = [dict(family, id=f"family-{i}") for i in range(129)]
+        with patch("tools.factory_intake.read") as reader:
+            with self.assertRaisesRegex(ValueError, "registry family count"):
+                audit(Path("."), Path("."), dict(REGISTRY, families=families))
+            reader.assert_not_called()
+        with patch("tools.factory_intake.read", side_effect=ValueError("archive reached")) as reader:
+            with self.assertRaisesRegex(ValueError, "archive reached"):
+                audit(Path("."), Path("."), dict(REGISTRY, families=families[:-1]))
+            reader.assert_called_once()
+
     def test_registry_schema_type(self):
         # Reject malformed registry metadata before touching the archive.
         with tempfile.TemporaryDirectory() as tmp:
@@ -44,23 +72,6 @@ class IntakeLookup(unittest.TestCase):
                 self.assertEqual(out.getvalue(), "")
                 self.assertIn("factory intake:", err.getvalue())
                 self.assertIn(str(error), err.getvalue())
-
-    def test_git_evidence_commands_have_timeout(self):
-        from tools.factory_intake import git, main
-        with patch("tools.factory_intake.subprocess.check_output", return_value="ok") as child:
-            self.assertEqual(git(Path("."), "bundle", "verify", "fixture"), "ok")
-            self.assertEqual(child.call_args.kwargs.get("timeout"), 60)
-        import contextlib
-        import io
-        error = subprocess.TimeoutExpired(["git", "bundle", "verify"], 60)
-        with patch("sys.argv", ["factory_intake", "--archive", "missing"]), \
-             patch("tools.factory_intake.read", side_effect=error), \
-             contextlib.redirect_stderr(io.StringIO()) as err, \
-             self.assertRaises(SystemExit) as exc:
-            main()
-        self.assertEqual(exc.exception.code, 1)
-        self.assertIn("factory intake:", err.getvalue())
-        self.assertIn("timed out", err.getvalue())
 
     def test_deep_json_evidence_is_diagnostic(self):
         import contextlib
@@ -152,6 +163,31 @@ class IntakeLookup(unittest.TestCase):
             source.symlink_to(root / "actual", target_is_directory=True)
             with self.assertRaisesRegex(ValueError, "backend.*regular"):
                 backend_sha(backend)
+
+    @unittest.skipUnless(os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW"), "requires POSIX directory descriptors")
+    def test_backend_directory_swap_does_not_hash_unrelated_file(self):
+        from tools.factory_intake import backend_sha
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            source.mkdir()
+            (source / "usir.c").write_bytes(b"original")
+            outside = root / "outside"
+            outside.mkdir()
+            (outside / "usir.c").write_bytes(b"unrelated")
+            real_open = os.open
+            swapped = False
+            def swap_at_open(path, flags, *args, **kwargs):
+                nonlocal swapped
+                if not swapped and Path(path).name in ("source", "usir.c"):
+                    swapped = True
+                    source.rename(root / "original")
+                    source.symlink_to(outside, target_is_directory=True)
+                return real_open(path, flags, *args, **kwargs)
+            with patch("tools.factory_intake.os.open", side_effect=swap_at_open):
+                with self.assertRaises((OSError, ValueError)):
+                    backend_sha(source / "usir.c")
+            self.assertTrue(swapped)
 
     def test_nonregular_evidence_rejected(self):
         # Use a subprocess timeout so a regression cannot hang the test runner.

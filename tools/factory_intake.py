@@ -12,23 +12,36 @@ import sys
 import tempfile
 from pathlib import Path
 
+MAX_REGISTRY_FAMILIES = 128
 MAX_JSON_BYTES = 16 * 1024 * 1024
 MAX_BACKEND_BYTES = 16 * 1024 * 1024
 # R112 is about 1.5 MB; cap the private copy independently of caller input.
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 # Bound hashing of backend source files as well as private bundle snapshots.
 MAX_HASH_BYTES = 64 * 1024 * 1024
-# Each Git invocation operates on the bounded private archive, not a live remote.
+# Bound each local Git invocation; the archive is evidence, never a running service.
 GIT_TIMEOUT_SECONDS = 60
+
+HAS_DIRECTORY_OPEN = os.open in os.supports_dir_fd and hasattr(os, "O_NOFOLLOW") and hasattr(os, "O_DIRECTORY")
 
 def open_regular(path, *, nofollow=False):
     """Reject special inputs; on POSIX a FIFO must not block before fstat."""
     metadata = path.lstat() if nofollow else path.stat()
     if not stat.S_ISREG(metadata.st_mode):
         raise ValueError("evidence must be a regular file")
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0)
-                 | getattr(os, "O_NONBLOCK", 0)
-                 | (getattr(os, "O_NOFOLLOW", 0) if nofollow else 0))
+    flags = (os.O_RDONLY | getattr(os, "O_BINARY", 0)
+             | getattr(os, "O_NONBLOCK", 0)
+             | (getattr(os, "O_NOFOLLOW", 0) if nofollow else 0))
+    if nofollow and HAS_DIRECTORY_OPEN:
+        # Anchor the source directory before opening the backend, so a
+        # concurrent replacement of that directory cannot redirect the read.
+        parent_fd = os.open(path.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            fd = os.open(path.name, flags, dir_fd=parent_fd)
+        finally:
+            os.close(parent_fd)
+    else:
+        fd = os.open(path, flags)
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError("evidence must be a regular file")
@@ -237,6 +250,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
     require(isinstance(license_id, str) and bool(license_id.strip()), "registry source license")
     families = registry.get("families")
     require(type(families) is list, "registry families list")
+    require(len(families) <= MAX_REGISTRY_FAMILIES, "invalid registry family count")
     seen = set()
     for rule in families:
         require(type(rule) is dict, "registry family object")
@@ -427,7 +441,7 @@ def main():
         report = audit(a.root, a.archive, registry, a.helper, a.artifact)
         if a.opcode is not None:
             report["matches"] = lookup(a.opcode, registry)
-    except (ValueError, OSError, subprocess.SubprocessError) as exc:
+    except (ValueError, OSError, subprocess.CalledProcessError, subprocess.TimeoutExpired) as exc:
         print(f"factory intake: {exc}", file=sys.stderr)
         raise SystemExit(1) from None
     print(json.dumps(report, sort_keys=True, indent=2))
