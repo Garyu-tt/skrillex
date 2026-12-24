@@ -479,6 +479,29 @@ static void check_live_register_access_faults(void) {
                reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
         assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
     }
+    /* Capacity remains immutable while I/O and its interrupt are pending.
+     * Exercise every supported aligned subword and every invalid access. */
+    const unsigned config_widths[] = {1, 2, 4, 8};
+    for (unsigned offset = 0; offset < 12; ++offset) {
+        for (unsigned j = 0; j < sizeof config_widths / sizeof config_widths[0]; ++j) {
+            const unsigned width = config_widths[j];
+            uint64_t value = sentinel;
+            const int valid = width <= 4 && offset % width == 0 && offset + width <= 8;
+            const SkrMachineStatus status = skr_machine_read_le(&f.machine,
+                MMIO_BASE + 0x100 + offset, width, &value);
+            if (valid) {
+                assert(status == SKR_MACHINE_OK && value == (offset == 0 ? 2u : 0u));
+            } else {
+                assert(status == SKR_MACHINE_DEVICE_FAULT && value == sentinel);
+            }
+            assert(skr_machine_write_le(&f.machine, MMIO_BASE + 0x100 + offset,
+                                        width, 0) == SKR_MACHINE_DEVICE_FAULT);
+            assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1 &&
+                   reg_read(&f, 0x070) == 15 && reg_read(&f, 0x044) == 1);
+            assert(!memcmp(before, f.ram, sizeof before) &&
+                   !memcmp(disk_before, f.disk, sizeof disk_before));
+        }
+    }
     reg_write(&f, 0x064, 1);
     reg_write(&f, 0x050, 0);
     assert(f.device.queue.completed == 2 && f.ram[SECOND_STATUS] == 0 &&
