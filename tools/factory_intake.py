@@ -12,8 +12,21 @@ def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
+def unique_object(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError("duplicate JSON key: " + key)
+        obj[key] = value
+    return obj
+
+def invalid_constant(value):
+    raise ValueError("nonstandard JSON constant: " + value)
+
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads(path.read_text(encoding="utf-8"),
+                      object_pairs_hook=unique_object,
+                      parse_constant=invalid_constant)
 
 def require(condition, message):
     if not condition:

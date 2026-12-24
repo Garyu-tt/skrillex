@@ -2,8 +2,9 @@
 import copy
 import json
 import unittest
+import tempfile
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, read
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -60,6 +61,18 @@ class HelperIndex(unittest.TestCase):
                     helper_index(invalid)
 
     def test_invalid_evidence(self):
+        # Exercise the actual on-disk JSON loader as well as the typed index.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            path.write_text('{"revision":"R1","nested":{"helpers":2}}', encoding="utf-8")
+            self.assertEqual(read(path), {"revision": "R1", "nested": {"helpers": 2}})
+            for raw in ('{"schema":2,"schema":1}',
+                        '{"nested":{"helpers":1,"helpers":2}}',
+                        '{"value":NaN}', '{"value":Infinity}', '{"value":-Infinity}'):
+                with self.subTest(raw=raw):
+                    path.write_text(raw, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        read(path)
         for key, value in (("helpers", 1), ("helpers", 2.0), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
             invalid = copy.deepcopy(self.coverage)
