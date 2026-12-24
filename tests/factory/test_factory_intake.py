@@ -8,7 +8,7 @@ import unittest
 import tempfile
 from unittest.mock import patch
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, read, audit
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, read, read_verified, audit
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -62,6 +62,23 @@ class IntakeLookup(unittest.TestCase):
             self.assertEqual(exc.exception.code, 1)
             self.assertIn("JSON nesting", err.getvalue())
             self.assertNotIn("Traceback", err.getvalue())
+
+    def test_json_evidence_size_limit(self):
+        # Both the ordinary and hash-pinned JSON reader must bound allocation.
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for data, accepted in ((b'{"a":1}', True), (b'{"a":1} ', False),
+                                   (b' ' * 64, False), (b'', False)):
+                with self.subTest(data=data):
+                    path.write_bytes(data)
+                    digest = hashlib.sha256(data).hexdigest()
+                    with patch("tools.factory_intake.MAX_JSON_BYTES", 7):
+                        for reader in (lambda: read(path), lambda: read_verified(path, digest)):
+                            if accepted:
+                                self.assertEqual(reader(), {"a": 1})
+                            else:
+                                with self.assertRaisesRegex(ValueError, "JSON evidence size"):
+                                    reader()
 
     def test_current_blocker(self):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
@@ -245,12 +262,14 @@ class ManifestTypes(unittest.TestCase):
             replacement = b'{"qualified": 2}'
             digest = hashlib.sha256(original).hexdigest()
             path.write_bytes(original)
-            def read_and_replace():
+            from tools.factory_intake import read_json_bytes
+            def read_and_replace(target):
+                data = read_json_bytes(target)
                 path.write_bytes(replacement)
-                return original
-            with patch.object(Path, "read_bytes", side_effect=read_and_replace) as reader:
+                return data
+            with patch("tools.factory_intake.read_json_bytes", side_effect=read_and_replace) as reader:
                 self.assertEqual(read_verified(path, digest), {"qualified": 1})
-                reader.assert_called_once_with()
+                reader.assert_called_once_with(path)
             with self.assertRaisesRegex(ValueError, "coverage hash"):
                 read_verified(path, digest)
             malformed = b'{"x":1,"x":2}'

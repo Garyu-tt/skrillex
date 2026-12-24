@@ -12,6 +12,8 @@ import sys
 import tempfile
 from pathlib import Path
 
+MAX_JSON_BYTES = 16 * 1024 * 1024
+
 def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
@@ -41,11 +43,17 @@ def parse_json(text):
     except RecursionError as exc:
         raise ValueError("JSON nesting exceeds decoder capacity") from exc
 
+def read_json_bytes(path):
+    with path.open("rb") as stream:
+        data = stream.read(MAX_JSON_BYTES + 1)
+    require(0 < len(data) <= MAX_JSON_BYTES, "invalid JSON evidence size")
+    return data
+
 def read(path):
-    return parse_json(path.read_text(encoding="utf-8"))
+    return parse_json(read_json_bytes(path).decode("utf-8"))
 
 def read_verified(path, expected):
-    data = path.read_bytes()
+    data = read_json_bytes(path)
     require(hashlib.sha256(data).hexdigest() == expected, "coverage hash")
     return parse_json(data.decode("utf-8"))
 
