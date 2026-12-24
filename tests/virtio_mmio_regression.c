@@ -241,10 +241,28 @@ static void check_negotiation_and_transfer(void) {
     setup_queue(&fixture, USED);
     reg_write(&fixture, 0x044, 1);
     assert(reg_read(&fixture, 0x044) == 1);
-    rejected_reg_write(&fixture, 0x0a0, 0);
-    reg_write(&fixture, 0x050, 0);
-    assert(ram_read(&fixture, USED + 2, 2) == 0 && fixture.ram[FIRST_STATUS] == 0xff);
-    reg_write(&fixture, 0x070, 15);
+    /* All queue geometry registers are immutable while ready, even before DRIVER_OK. */
+    uint8_t ready_ram[sizeof fixture.ram], ready_disk[sizeof fixture.disk];
+    memcpy(ready_ram, fixture.ram, sizeof ready_ram);
+    memcpy(ready_disk, fixture.disk, sizeof ready_disk);
+    const unsigned geometry_registers[] = {0x038, 0x080, 0x084, 0x090, 0x094, 0x0a0, 0x0a4};
+    for (unsigned phase = 0; phase < 2; ++phase) {
+        if (phase) reg_write(&fixture, 0x070, 15);
+        for (unsigned i = 0; i < sizeof geometry_registers / sizeof geometry_registers[0]; ++i)
+            rejected_reg_write(&fixture, geometry_registers[i], i == 0 ? 4 : 0);
+        assert(fixture.device.layout.size == 8 &&
+               fixture.device.layout.descriptors == RAM_BASE + DESCRIPTORS &&
+               fixture.device.layout.available == RAM_BASE + AVAILABLE &&
+               fixture.device.layout.used == RAM_BASE + USED);
+        assert(reg_read(&fixture, 0x044) == 1 && fixture.device.queue.completed == 0 &&
+               !skr_virtio_mmio_irq_pending(&fixture.device));
+        assert(!memcmp(ready_ram, fixture.ram, sizeof ready_ram) &&
+               !memcmp(ready_disk, fixture.disk, sizeof ready_disk));
+        if (!phase) {
+            reg_write(&fixture, 0x050, 0);
+            assert(ram_read(&fixture, USED + 2, 2) == 0 && fixture.ram[FIRST_STATUS] == 0xff);
+        }
+    }
     rejected_reg_write(&fixture, 0x050, 1);
     reg_write(&fixture, 0x050, 0);
     assert(ram_read(&fixture, USED + 2, 2) == 2);
