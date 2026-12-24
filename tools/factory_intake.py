@@ -105,17 +105,24 @@ def lookup_helper(name, index):
                             "runtime_admitted": False})
 
 
-def lookup_artifact(name, paths):
-    """Discover exact paths or basenames in the pinned tree; not a proof of support."""
-    require(isinstance(name, str) and name and not name.startswith("/") and
+def validate_artifact_query(name):
+    require(isinstance(name, str) and name and chr(0) not in name and
+            not name.startswith("/") and
             all(part not in ("", ".", "..") for part in name.split("/")),
             "invalid artifact query")
+
+
+def lookup_artifact(name, paths):
+    """Discover exact paths or basenames in the pinned tree; not a proof of support."""
+    validate_artifact_query(name)
     matches = [path for path in paths
                if path == name or ("/" not in name and path.rsplit("/", 1)[-1] == name)]
     return [{"path": path, "status": "source_candidate_only",
              "runtime_admitted": False} for path in sorted(matches)]
 
 def audit(root, archive, registry, helper=None, artifact=None):
+    if artifact is not None:
+        validate_artifact_query(artifact)
     require(type(registry) is dict, "registry object")
     require(type(registry.get("schema")) is int and registry["schema"] == 1, "unknown registry schema")
     for key, length in (("source_commit", 40), ("source_tree", 40),
