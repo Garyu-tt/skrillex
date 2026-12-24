@@ -6,6 +6,7 @@ import hashlib
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -212,7 +213,6 @@ def audit(root, archive, registry, helper=None, artifact=None):
         require(receipt[key] == registry[key], "archive " + key)
     require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
     bundle = archive / "factory-r112.bundle"
-    require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
     cov = read_verified(archive / "coverage.json", registry["coverage_sha256"])
     index = helper_index(cov)
     for key, expected in (("qualified", cov["qualified_names"]),
@@ -221,10 +221,15 @@ def audit(root, archive, registry, helper=None, artifact=None):
         require(coverage[key] == expected, "manifest coverage counts: " + key)
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
+        # Hash a private snapshot and give Git that same snapshot, never the
+        # mutable archive path. Copy in bounded chunks rather than into RAM.
+        snapshot = Path(tmp) / bundle.name
+        shutil.copyfile(bundle, snapshot)
+        require(sha(snapshot) == registry["bundle_sha256"], "bundle hash")
         subprocess.run(["git", "init", "--bare", "-q", "--template=", tmp],
                        check=True, env=git_env())
-        git(tmp, "bundle", "verify", str(bundle.resolve()))
-        git(tmp, "bundle", "unbundle", str(bundle.resolve()))
+        git(tmp, "bundle", "verify", str(snapshot.resolve()))
+        git(tmp, "bundle", "unbundle", str(snapshot.resolve()))
         commit = registry["source_commit"]
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
         require(int(git(tmp, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")

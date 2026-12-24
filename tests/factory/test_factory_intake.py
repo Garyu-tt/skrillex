@@ -285,7 +285,7 @@ class ManifestTypes(unittest.TestCase):
         def run(reg, receipt):
             with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.read_verified", return_value=cov), \
                  patch("tools.factory_intake.sha", return_value="c" * 64), \
-                 patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), \
+                 patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), \
                  patch("tools.factory_intake.subprocess.run"), \
                  patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
                 return audit(Path("."), Path("."), reg)
@@ -319,7 +319,7 @@ class ManifestTypes(unittest.TestCase):
         proof = {"metadata": {"counts": {"model_proven": 1}, "logical_sha256": "d" * 64,
                               "usir_semantics_sha256": "c" * 64, "native_emitter_sha256": "c" * 64}, "blocked": []}
         def run(reg, candidate):
-            with patch("tools.factory_intake.read", side_effect=[receipt, candidate]), patch("tools.factory_intake.read_verified", return_value=cov), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
+            with patch("tools.factory_intake.read", side_effect=[receipt, candidate]), patch("tools.factory_intake.read_verified", return_value=cov), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
                 return audit(Path("."), Path("."), reg)
         self.assertEqual(run(registry, proof)["admitted"], 0)
         # Validate both factory digests before touching either runtime backend.
@@ -330,7 +330,7 @@ class ManifestTypes(unittest.TestCase):
                 with self.subTest(backend=key, value=value), \
                      patch("tools.factory_intake.read", side_effect=[receipt, bad]), patch("tools.factory_intake.read_verified", return_value=cov), \
                      patch("tools.factory_intake.sha", return_value="c" * 64) as digest, \
-                     patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), \
+                     patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), \
                      patch("tools.factory_intake.subprocess.run"), \
                      patch("tools.factory_intake.subprocess.check_output", return_value=b"file\\0"):
                     with self.assertRaisesRegex(ValueError, "invalid shift backend digest"):
@@ -458,3 +458,20 @@ class RealBundleIsolation(unittest.TestCase):
                     self.assertFalse((root / "other-objects").exists())
                     self.assertEqual(git("-C", source, "rev-parse", "HEAD"), commit)
                     self.assertEqual(bad.read_text(encoding="utf-8"), "[invalid")
+
+
+            # A successful digest must authenticate the bytes Git actually sees.
+            from tools.factory_intake import sha as real_sha
+            original = bundle.read_bytes()
+            def replace_after_hash(path):
+                result = real_sha(path)
+                if path.name == bundle.name:
+                    bundle.write_bytes(b"changed after digest")
+                return result
+            try:
+                with patch("tools.factory_intake.sha", side_effect=replace_after_hash):
+                    report = audit(root, archive, registry, artifact="tracked")
+                self.assertEqual(report["artifact_matches"][0]["path"], "tracked")
+                self.assertEqual(bundle.read_bytes(), b"changed after digest")
+            finally:
+                bundle.write_bytes(original)
