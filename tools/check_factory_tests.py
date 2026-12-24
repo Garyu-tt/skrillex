@@ -27,6 +27,7 @@ REQUIRED = (
     "test_factory_intake.IntakeLookup.test_registry_family_count_budget_precedes_archive_access",
     "test_factory_intake.IntakeLookup.test_registry_unsupported_opcode_precedes_archive_access",
     "test_factory_intake.IntakeLookup.test_registry_candidate_pr_budget_precedes_archive_access",
+    "test_factory_intake.IntakeLookup.test_conflicting_receipt_hashes_precede_archive_access",
     "test_factory_intake.IntakeLookup.test_registry_schema_type",
     "test_factory_intake.ManifestTypes.test_exact_manifest_integer_counts",
     "test_factory_intake.ManifestTypes.test_shift_receipt_exact_scope_types",

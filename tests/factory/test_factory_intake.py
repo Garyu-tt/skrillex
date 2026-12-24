@@ -61,6 +61,18 @@ class IntakeLookup(unittest.TestCase):
                 audit(Path("."), Path("."), dict(REGISTRY, families=[dict(family, candidate_prs=list(range(1, 129)))]))
             reader.assert_called_once()
 
+    def test_conflicting_receipt_hashes_precede_archive_access(self):
+        family = REGISTRY["families"][0]
+        second = dict(family, id="second", receipt_sha256="0" * 64)
+        with patch("tools.factory_intake.read") as reader:
+            with self.assertRaisesRegex(ValueError, "conflicting receipt hash"):
+                audit(Path("."), Path("."), dict(REGISTRY, families=[family, second]))
+            reader.assert_not_called()
+        with patch("tools.factory_intake.read", side_effect=ValueError("archive reached")) as reader:
+            with self.assertRaisesRegex(ValueError, "archive reached"):
+                audit(Path("."), Path("."), dict(REGISTRY, families=[family, dict(family, id="second")]))
+            reader.assert_called_once()
+
     def test_registry_schema_type(self):
         # Reject malformed registry metadata before touching the archive.
         with tempfile.TemporaryDirectory() as tmp:

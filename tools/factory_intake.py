@@ -266,6 +266,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
     require(type(families) is list, "registry families list")
     require(len(families) <= MAX_REGISTRY_FAMILIES, "invalid registry family count")
     seen = set()
+    receipt_hashes = {}
     for rule in families:
         require(type(rule) is dict, "registry family object")
         identity = rule.get("id")
@@ -302,6 +303,8 @@ def audit(root, archive, registry, helper=None, artifact=None):
                     "invalid shift template count")
             require(valid_sha256(rule.get("logical_sha256")), "shift proof identity")
             require(valid_sha256(rule.get("receipt_sha256")), "shift receipt hash identity")
+            require(receipt_hashes.setdefault(filename, rule["receipt_sha256"]) == rule["receipt_sha256"],
+                    "conflicting receipt hash: " + filename)
     receipt = read(archive / "manifest.json")
     require(type(receipt) is dict, "manifest object")
     fields = {"source_commit", "source_tree", "bundle_sha256", "source_license",
