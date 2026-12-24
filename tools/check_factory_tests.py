@@ -30,19 +30,20 @@ REQUIRED = (
 )
 
 
-def test_ids(group):
+def discovered_tests(group):
     for test in group:
         if isinstance(test, unittest.TestSuite):
-            yield from test_ids(test)
+            yield from discovered_tests(test)
         else:
-            yield test.id()
+            yield test
 
 
 class RecordingResult(unittest.TextTestResult):
     """Record the identities actually started by unittest, not just the count."""
 
-    def __init__(self, *args, **kwargs):
+    def __init__(self, *args, expected_objects, **kwargs):
         super().__init__(*args, **kwargs)
+        self.expected_objects = expected_objects
         self.started_ids = []
         self.successful_ids = []
         self.stopped_ids = []
@@ -52,7 +53,8 @@ class RecordingResult(unittest.TextTestResult):
 
     def advance(self, test, previous, current):
         identity = test.id()
-        if self.lifecycle.get(identity) != previous:
+        if (self.expected_objects.get(identity) is not test
+                or self.lifecycle.get(identity) != previous):
             self.invalid_lifecycle = True
         self.lifecycle[identity] = current
 
@@ -81,7 +83,8 @@ class RecordingResult(unittest.TextTestResult):
 
 
 def run_complete(suite, required, stream=None):
-    ids = list(test_ids(suite))
+    tests = list(discovered_tests(suite))
+    ids = [test.id() for test in tests]
     expected = suite.countTestCases()
     if type(expected) is not int or expected != len(ids):
         raise ValueError("factory intake: inconsistent discovery count")
@@ -98,8 +101,12 @@ def run_complete(suite, required, stream=None):
     duplicates = sorted(identity for identity, count in counts.items() if count != 1)
     if missing or duplicates:
         raise ValueError(f"factory intake: missing required test IDs={missing}; duplicate test IDs={duplicates}")
+    # Keep the discovered objects alive; matching IDs alone cannot prove
+    # that a suite ran the same test instances it advertised.
+    expected_objects = dict(zip(ids, tests))
     result = unittest.TextTestRunner(
-        stream=stream, verbosity=2, resultclass=RecordingResult
+        stream=stream, verbosity=2,
+        resultclass=lambda *args: RecordingResult(*args, expected_objects=expected_objects),
     ).run(suite)
     if (result.invalid_lifecycle or not result.wasSuccessful() or result.testsRun != expected
             or collections.Counter(result.started_ids) != collections.Counter(ids)
@@ -207,6 +214,22 @@ class GuardTests(unittest.TestCase):
         suite = SubstitutingSuite([Fixture("test_required")])
         with self.assertRaises(ValueError):
             run_complete(suite, required, io.StringIO())
+
+    def test_same_id_different_test_object(self):
+        class Fixture(unittest.TestCase):
+            def test_required(self):
+                pass
+
+        discovered = Fixture("test_required")
+        replacement = Fixture("test_required")
+        self.assertEqual(discovered.id(), replacement.id())
+
+        class SubstitutingSuite(unittest.TestSuite):
+            def run(self, result, debug=False):
+                return unittest.TestSuite([replacement]).run(result, debug)
+
+        with self.assertRaisesRegex(ValueError, "incomplete or unsuccessful"):
+            run_complete(SubstitutingSuite([discovered]), {discovered.id()}, io.StringIO())
 
     def test_started_without_success(self):
         class Fixture(unittest.TestCase):
