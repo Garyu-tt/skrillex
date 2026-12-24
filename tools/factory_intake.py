@@ -136,6 +136,15 @@ def audit(root, archive, registry, helper=None, artifact=None):
                 all(type(pr) is int and pr > 0 for pr in candidates), "registry candidate PRs")
         admission = rule.get("admission")
         require(isinstance(admission, str) and bool(admission.strip()), "registry family admission")
+        if "receipt" in rule:
+            filename = rule["receipt"]
+            require(isinstance(filename, str) and filename.endswith(".json") and
+                    len(filename) > 5 and filename.isascii() and
+                    all(c.isalnum() or c in "._-" for c in filename),
+                    "invalid receipt filename")
+            require(type(rule.get("templates")) is int and rule["templates"] > 0,
+                    "invalid shift template count")
+            require(valid_sha256(rule.get("logical_sha256")), "shift proof identity")
     receipt = read(archive / "manifest.json")
     require(type(receipt) is dict, "manifest object")
     fields = {"source_commit", "source_tree", "bundle_sha256", "source_license",
@@ -176,10 +185,6 @@ def audit(root, archive, registry, helper=None, artifact=None):
         backend = {}
         if "receipt" in rule:
             filename = rule["receipt"]
-            require(isinstance(filename, str) and filename.endswith(".json") and
-                    len(filename) > 5 and filename.isascii() and
-                    all(c.isalnum() or c in "._-" for c in filename),
-                    "invalid receipt filename")
             proof = read(archive / filename)
             require(type(proof) is dict and {"metadata", "blocked"} <= proof.keys(),
                     "invalid shift receipt object or missing fields")

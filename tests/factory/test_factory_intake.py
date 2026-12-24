@@ -153,6 +153,19 @@ class ManifestTypes(unittest.TestCase):
                     audit(Path("."), Path("."), registry)
                 reader.assert_not_called()
 
+    def test_shift_registry_metadata_precedes_archive_access(self):
+        family = REGISTRY["families"][0]
+        bad = [dict(family, receipt="../shift.json"), dict(family, receipt=None),
+               dict(family, templates=True), dict(family, templates=0),
+               dict(family, logical_sha256="invalid")]
+        for key in ("templates", "logical_sha256"):
+            bad.append({k: v for k, v in family.items() if k != key})
+        for rule in bad:
+            with self.subTest(rule=rule), patch("tools.factory_intake.read") as reader:
+                with self.assertRaisesRegex(ValueError, "receipt filename|shift template count|shift proof identity"):
+                    audit(Path("."), Path("."), dict(REGISTRY, families=[rule]))
+                reader.assert_not_called()
+
     def test_manifest_shape_before_bundle_access(self):
         root = Path(".")
         manifest = {k: REGISTRY[k] for k in ("source_commit", "source_tree", "bundle_sha256", "source_license")}
