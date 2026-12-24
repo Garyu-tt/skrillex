@@ -698,6 +698,26 @@ class RealBundleIsolation(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "backend size"):
                     audit(root, archive, with_proof)
             self.assertFalse(audit(root, archive, with_proof)["families"][0]["backend_hashes"]["source/usir.c"]["exact"])
+            # A report must use one observed runtime hash per backend, even
+            # if two candidate families refer to it and the working tree changes.
+            two_rules = dict(with_proof, families=[with_proof["families"][0],
+                dict(with_proof["families"][0], id="shift-other")])
+            from tools.factory_intake import backend_sha as real_backend_sha
+            first_hash = digest(source / "usir.c")
+            def replace_backend_after_hash(path):
+                result = real_backend_sha(path)
+                if path.name == "usir.c":
+                    path.write_text("changed runtime USIR")
+                return result
+            try:
+                with patch("tools.factory_intake.backend_sha", side_effect=replace_backend_after_hash) as hashed:
+                    report = audit(root, archive, two_rules)
+                self.assertEqual([f["backend_hashes"]["source/usir.c"]["runtime"]
+                                  for f in report["families"]], [first_hash, first_hash])
+                self.assertEqual(hashed.call_count, 2)
+                self.assertEqual(report["admitted"], 0)
+            finally:
+                (source / "usir.c").write_text("runtime USIR")
             proof["metadata"]["usir_semantics_sha256"] = digest(source / "usir.c")
             proof_path.write_text(json.dumps(proof), encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "shift receipt hash"):

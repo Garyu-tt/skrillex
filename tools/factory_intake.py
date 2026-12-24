@@ -341,6 +341,8 @@ def audit(root, archive, registry, helper=None, artifact=None):
                 source_files.append(path)
         artifact_matches = lookup_artifact(artifact, source_files) if artifact is not None else None
     families = []
+    # Reuse the first observed digest across families in this report.
+    runtime_hashes = {}
     for rule in registry["families"]:
         backend = {}
         if "receipt" in rule:
@@ -364,7 +366,9 @@ def audit(root, archive, registry, helper=None, artifact=None):
             for _, key in backend_fields:
                 require(valid_sha256(meta[key]), "invalid shift backend digest: " + key)
             for path, key in backend_fields:
-                backend[path] = {"factory": meta[key], "runtime": backend_sha(root / path)}
+                if path not in runtime_hashes:
+                    runtime_hashes[path] = backend_sha(root / path)
+                backend[path] = {"factory": meta[key], "runtime": runtime_hashes[path]}
                 backend[path]["exact"] = backend[path]["factory"] == backend[path]["runtime"]
         families.append({"id": rule["id"], "candidate_prs": rule["candidate_prs"],
                          "backend_hashes": backend, "status": "not_admitted", "scope": rule["scope"],
