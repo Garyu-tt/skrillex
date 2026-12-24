@@ -183,9 +183,21 @@ static void check_feature_selector_isolation(void) {
         assert(f.device.driver_features == features && reg_read(&f, 0x070) == 3);
         assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
     }
-    reg_write(&f, 0x070, 11); assert(reg_read(&f, 0x070) == 11);
-    rejected_reg_write(&f, 0x020, 0);
+    /* Return from an unsupported selector; each valid write changes only its own word. */
+    reg_write(&f, 0x014, 0); assert(reg_read(&f, 0x010) == (1u << 5));
+    reg_write(&f, 0x014, 1); assert(reg_read(&f, 0x010) == 1);
+    reg_write(&f, 0x024, 0); reg_write(&f, 0x020, 0);
+    assert(f.device.driver_features == SKR_VIRTIO_MMIO_F_VERSION_1);
+    reg_write(&f, 0x020, 1u << 5);
+    reg_write(&f, 0x024, 1); reg_write(&f, 0x020, 0);
+    assert(f.device.driver_features == SKR_VIRTIO_BLOCK_F_RO);
+    reg_write(&f, 0x020, 1);
     assert(f.device.driver_features == features);
+    reg_write(&f, 0x070, 11); assert(reg_read(&f, 0x070) == 11);
+    for (uint32_t word = 0; word < 2; ++word) {
+        reg_write(&f, 0x024, word); rejected_reg_write(&f, 0x020, 0);
+        assert(f.device.driver_features == features);
+    }
     reg_write(&f, 0x070, 0);
     assert(f.device.driver_features == 0 && f.device.driver_feature_selector == 0 &&
            f.device.device_feature_selector == 0 && reg_read(&f, 0x010) == (1u << 5));
