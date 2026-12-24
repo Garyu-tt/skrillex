@@ -69,6 +69,14 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
 
+    def test_evidence_container_types(self):
+        empty = dict(self.coverage, catalog_helpers=1, qualified_names=0,
+                     qualified={}, remaining=["csrr"], evidence=[])
+        self.assertEqual(helper_index(empty)["csrr"]["status"], "not_qualified")
+        for bad in ({}, "", None, 0, False, [None], ["R1"], [[]]):
+            with self.subTest(evidence=bad), self.assertRaises(ValueError):
+                helper_index(dict(empty, evidence=bad))
+
     def test_invalid_evidence(self):
         # Exercise the actual on-disk JSON loader as well as the typed index.
         with tempfile.TemporaryDirectory() as tmp:
