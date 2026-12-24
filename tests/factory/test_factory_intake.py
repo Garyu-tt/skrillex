@@ -45,6 +45,8 @@ class HelperIndex(unittest.TestCase):
 
     def test_invalid_catalog(self):
         for key, value in (
+            ("schema", True), ("schema", 1.0), ("catalog_helpers", 3.0),
+            ("qualified_names", 2.0), ("remaining_count", True), ("remaining_count", 1.0),
             ("schema", 2), ("scope", "guest_isa"), ("catalog_helpers", 4),
             ("qualified_names", 1), ("remaining_count", 2),
             ("remaining", ["fadd_d"]), ("remaining", ["csrr", "csrr"]),
@@ -58,7 +60,7 @@ class HelperIndex(unittest.TestCase):
                     helper_index(invalid)
 
     def test_invalid_evidence(self):
-        for key, value in (("helpers", 1), ("cases_per_host", 0),
+        for key, value in (("helpers", 1), ("helpers", 2.0), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
             invalid = copy.deepcopy(self.coverage)
             invalid["evidence"][0][key] = value
