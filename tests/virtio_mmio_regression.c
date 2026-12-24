@@ -479,6 +479,18 @@ static void check_live_register_access_faults(void) {
                reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
         assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
     }
+    /* Discovery and SHM registers must remain read-only even during active I/O. */
+    const unsigned read_only[] = {0x000, 0x004, 0x008, 0x00c, 0x010, 0x034, 0x060, 0x0b0, 0x0b4, 0x0fc};
+    for (unsigned i = 0; i < sizeof read_only / sizeof read_only[0]; ++i) {
+        const unsigned offset = read_only[i];
+        const uint32_t original = reg_read(&f, offset);
+        rejected_reg_write(&f, offset, 0);
+        rejected_reg_write(&f, offset, UINT32_MAX);
+        assert(reg_read(&f, offset) == original);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x044) == 1 &&
+               reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
+    }
     /* Invalid ACKs containing the real USED bit must not clear it.
      * ConfigGeneration is read-only and independent of IRQ acknowledgement. */
     for (unsigned bit = 2; bit < 32; ++bit) {
