@@ -44,15 +44,23 @@ SkrX64RunStatus skr_x64_fixed_session_run(SkrX64FixedCacheSession *session,
     const SkrMachine *machine, const SkrX64MmuConfig *paging,
     const SkrX64SystemConfig *system, uint64_t code_start, size_t code_size,
     SkrX64SystemState *state, size_t budget, SkrX64RunResult *result);
+/* Packed entries start on a cache line: a hit reads the key below and the head
+ * of `lift`, one line each, out of a table far larger than the data cache. */
 typedef struct SkrX64FixedCacheEntry {
-    uint64_t pc, published_pe;
-    size_t available, limit, code_size;
+#ifdef SKR_X64_FIXED_CACHE_PACKED
+    _Alignas(64)
+#endif
+    uint64_t pc;
+    uint64_t published_pe;
+    size_t code_size;
+    uint32_t available, limit;
     int system;
+    uint32_t has_access; /* lift.memory_access.width != 0 */
 #ifdef SKR_X64_FIXED_CACHE_PACKED
     uint32_t uses;      /* hits since the code was last written */
+    uint32_t kept;      /* guest bytes that identify the block */
     uint64_t code_pos;  /* monotonic ring position of the code */
     uint8_t *guest;     /* in the ring, right after the code */
-    size_t kept;        /* guest bytes that identify the block */
 #endif
     SkrX64LiftResult lift;
 #ifndef SKR_X64_FIXED_CACHE_PACKED
@@ -280,14 +288,15 @@ static inline void skr_x64_fixed_cache_publish(SkrX64FixedCacheEntry *entry,
     if (code_size > SKR_X64_FIXED_CACHE_SLOT_BYTES) return;
 #endif
     entry->pc = pc;
-    entry->available = available;
-    entry->limit = limit;
+    entry->available = (uint32_t)available;
+    entry->limit = (uint32_t)limit;
     entry->system = system;
     entry->lift = *lift;
+    entry->has_access = lift->memory_access.width != 0;
 #ifdef SKR_X64_FIXED_CACHE_PACKED
     /* The bytes went into the ring with the code; the caller points at them. */
     (void)bytes;
-    entry->kept = skr_x64_fixed_cache_kept(lift, available, limit);
+    entry->kept = (uint32_t)skr_x64_fixed_cache_kept(lift, available, limit);
 #else
     memcpy(entry->bytes, bytes, available);
 #endif

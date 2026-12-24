@@ -4069,7 +4069,7 @@ static __attribute__((noinline)) int run_resident_block(
     }
     if (!size) return -1;
     SkrX64FixedCacheEntry *be = slots + first + way;
-    if (be->lift.memory_access.width || be->lift.end == SKR_X64_LIFT_RETURN ||
+    if (be->has_access || be->lift.end == SKR_X64_LIFT_RETURN ||
         be->lift.end == SKR_X64_LIFT_UNSUPPORTED)
         return -1;
     const uint8_t *guest = fetch_resident(space, pc, size);
