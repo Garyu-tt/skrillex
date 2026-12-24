@@ -147,7 +147,12 @@ def audit(root, archive, registry, helper=None, artifact=None):
     for rule in registry["families"]:
         backend = {}
         if "receipt" in rule:
-            proof = read(archive / rule["receipt"])
+            filename = rule["receipt"]
+            require(isinstance(filename, str) and filename.endswith(".json") and
+                    len(filename) > 5 and filename.isascii() and
+                    all(c.isalnum() or c in "._-" for c in filename),
+                    "invalid receipt filename")
+            proof = read(archive / filename)
             meta = proof["metadata"]
             require(type(rule["templates"]) is int and rule["templates"] > 0 and
                     isinstance(meta["counts"], dict) and set(meta["counts"]) == {"model_proven"} and

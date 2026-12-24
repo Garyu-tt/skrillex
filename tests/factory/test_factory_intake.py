@@ -195,6 +195,12 @@ class ManifestTypes(unittest.TestCase):
         for value in (None, False, 0, "", {}, ["blocked"]):
             with self.subTest(blocked=value), self.assertRaises(ValueError):
                 run(registry, dict(proof, blocked=value))
+        for value in ("../shift.json", "/shift.json", "sub/shift.json",
+                      "sub\\shift.json", ".", "", None, True):
+            bad = copy.deepcopy(registry)
+            bad["families"][0]["receipt"] = value
+            with self.subTest(receipt=value), self.assertRaisesRegex(ValueError, "receipt filename"):
+                run(bad, proof)
         for value in (True, 1.0, 0):
             bad = copy.deepcopy(registry)
             bad["families"][0]["templates"] = value
