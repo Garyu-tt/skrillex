@@ -249,7 +249,7 @@ static void check_negotiation_and_transfer(void) {
     for (unsigned phase = 0; phase < 2; ++phase) {
         if (phase) reg_write(&fixture, 0x070, 15);
         for (unsigned i = 0; i < sizeof geometry_registers / sizeof geometry_registers[0]; ++i)
-            rejected_reg_write(&fixture, geometry_registers[i], i == 0 ? 4 : 0);
+            rejected_reg_write(&fixture, geometry_registers[i], i == 0 ? 4 : UINT32_MAX);
         assert(fixture.device.layout.size == 8 &&
                fixture.device.layout.descriptors == RAM_BASE + DESCRIPTORS &&
                fixture.device.layout.available == RAM_BASE + AVAILABLE &&
@@ -281,6 +281,22 @@ static void check_negotiation_and_transfer(void) {
     reg_write(&fixture, 0x050, 0);
     assert(ram_read(&fixture, USED + 2, 2) == 2 && fixture.ram[FIRST_STATUS] == 0xff);
     reg_write(&fixture, 0x044, 0);
+    assert(reg_read(&fixture, 0x044) == 0);
+    /* Even when queue zero is paused, an absent queue cannot alter its geometry. */
+    memcpy(ready_ram, fixture.ram, sizeof ready_ram);
+    memcpy(ready_disk, fixture.disk, sizeof ready_disk);
+    reg_write(&fixture, 0x030, UINT32_MAX);
+    assert(reg_read(&fixture, 0x034) == 0 && reg_read(&fixture, 0x044) == 0);
+    for (unsigned i = 0; i < sizeof geometry_registers / sizeof geometry_registers[0]; ++i)
+        rejected_reg_write(&fixture, geometry_registers[i], i == 0 ? 4 : UINT32_MAX);
+    rejected_reg_write(&fixture, 0x044, 1);
+    assert(fixture.device.layout.size == 8 &&
+           fixture.device.layout.descriptors == RAM_BASE + DESCRIPTORS &&
+           fixture.device.layout.available == RAM_BASE + AVAILABLE &&
+           fixture.device.layout.used == RAM_BASE + USED && fixture.device.queue.completed == 2);
+    assert(!memcmp(ready_ram, fixture.ram, sizeof ready_ram) &&
+           !memcmp(ready_disk, fixture.disk, sizeof ready_disk) && !skr_virtio_mmio_irq_pending(&fixture.device));
+    reg_write(&fixture, 0x030, 0);
     assert(reg_read(&fixture, 0x044) == 0);
     ram_write(&fixture, AVAILABLE, 2, 1); /* Suppress used-buffer interrupts. */
     ram_write(&fixture, AVAILABLE + 8, 2, 0);
