@@ -20,6 +20,12 @@ REQUIRED = {
     "test_factory_intake.HelperIndex.test_invalid_catalog",
     "test_factory_intake.HelperIndex.test_invalid_evidence",
     "test_factory_intake.ArtifactLookup.test_exact_paths_and_basenames",
+    "test_factory_intake.HelperIndex.test_evidence_container_types",
+    "test_factory_intake.HelperIndex.test_missing_required_evidence_fields",
+    "test_factory_intake.ManifestTypes.test_manifest_shape_before_bundle_access",
+    "test_factory_intake.ManifestTypes.test_registry_family_shape_before_archive_access",
+    "test_factory_intake.ManifestTypes.test_registry_requires_exact_hash_identities_before_archive_access",
+    "test_factory_intake.ManifestTypes.test_shift_registry_metadata_precedes_archive_access",
 }
 
 
