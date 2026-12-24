@@ -234,6 +234,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
         git(tmp, "bundle", "verify", str(snapshot.resolve()))
         git(tmp, "bundle", "unbundle", str(snapshot.resolve()))
         commit = registry["source_commit"]
+        require(git(tmp, "cat-file", "-t", commit) == "commit", "source identity is not a commit")
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
         require(int(git(tmp, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
         paths = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "--name-only", "-z", commit],

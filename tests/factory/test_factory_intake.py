@@ -303,7 +303,7 @@ class ManifestTypes(unittest.TestCase):
         def run(reg, receipt):
             with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.read_verified", return_value=cov), \
                  patch("tools.factory_intake.sha", return_value="c" * 64), \
-                 patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), \
+                 patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), \
                  patch("tools.factory_intake.subprocess.run"), \
                  patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
                 return audit(Path("."), Path("."), reg)
@@ -337,7 +337,7 @@ class ManifestTypes(unittest.TestCase):
         proof = {"metadata": {"counts": {"model_proven": 1}, "logical_sha256": "d" * 64,
                               "usir_semantics_sha256": "c" * 64, "native_emitter_sha256": "c" * 64}, "blocked": []}
         def run(reg, candidate):
-            with patch("tools.factory_intake.read", side_effect=[receipt, candidate]), patch("tools.factory_intake.read_verified", return_value=cov), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
+            with patch("tools.factory_intake.read", side_effect=[receipt, candidate]), patch("tools.factory_intake.read_verified", return_value=cov), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
                 return audit(Path("."), Path("."), reg)
         self.assertEqual(run(registry, proof)["admitted"], 0)
         # Validate both factory digests before touching either runtime backend.
@@ -348,7 +348,7 @@ class ManifestTypes(unittest.TestCase):
                 with self.subTest(backend=key, value=value), \
                      patch("tools.factory_intake.read", side_effect=[receipt, bad]), patch("tools.factory_intake.read_verified", return_value=cov), \
                      patch("tools.factory_intake.sha", return_value="c" * 64) as digest, \
-                     patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "b" * 40, "1"]), \
+                     patch("tools.factory_intake.shutil.copyfile"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), \
                      patch("tools.factory_intake.subprocess.run"), \
                      patch("tools.factory_intake.subprocess.check_output", return_value=b"file\\0"):
                     with self.assertRaisesRegex(ValueError, "invalid shift backend digest"):
@@ -477,6 +477,24 @@ class RealBundleIsolation(unittest.TestCase):
                     self.assertEqual(git("-C", source, "rev-parse", "HEAD"), commit)
                     self.assertEqual(bad.read_text(encoding="utf-8"), "[invalid")
 
+
+            # A tag may peel to the expected tree and history but is not a commit.
+            git("-C", source, "-c", "user.name=Fixture", "-c",
+                "user.email=fixture@example.invalid", "tag", "-am", "fixture", "intake-tag")
+            tag = git("-C", source, "rev-parse", "intake-tag")
+            original_bundle = bundle.read_bytes()
+            original_manifest = (archive / "manifest.json").read_bytes()
+            try:
+                git("-C", source, "bundle", "create", bundle, "HEAD", "intake-tag")
+                tagged = dict(registry, source_commit=tag, bundle_sha256=digest(bundle))
+                (archive / "manifest.json").write_text(json.dumps(dict(
+                    manifest, source_commit=tag, bundle_sha256=tagged["bundle_sha256"])),
+                    encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "source identity is not a commit"):
+                    audit(root, archive, tagged)
+            finally:
+                bundle.write_bytes(original_bundle)
+                (archive / "manifest.json").write_bytes(original_manifest)
 
             # A successful digest must authenticate the bytes Git actually sees.
             from tools.factory_intake import sha as real_sha
