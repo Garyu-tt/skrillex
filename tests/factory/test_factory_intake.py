@@ -3,8 +3,9 @@ import copy
 import json
 import unittest
 import tempfile
+from unittest.mock import patch
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, read
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, read, audit
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -91,6 +92,41 @@ class HelperIndex(unittest.TestCase):
         invalid["evidence"].append(copy.deepcopy(invalid["evidence"][0]))
         with self.assertRaises(ValueError):
             helper_index(invalid)
+
+
+class ManifestTypes(unittest.TestCase):
+    def test_exact_manifest_integer_counts(self):
+        registry = {"schema": 1, "source_commit": "a", "source_tree": "b",
+                    "bundle_sha256": "c", "source_license": "GPL", "coverage_sha256": "c",
+                    "archive_commit": "d", "families": []}
+        cov = {"schema": 1, "scope": "bounded_helper_evidence_not_guest_isa_or_runtime_coverage",
+               "catalog_helpers": 1, "qualified_names": 0, "remaining_count": 1,
+               "qualified": {}, "remaining": ["helper"], "evidence": []}
+        manifest = {k: registry[k] for k in ("source_commit", "source_tree", "bundle_sha256", "source_license")}
+        manifest.update(kind="immutable_factory_archive_not_runtime",
+                        coverage={"qualified": 0, "catalog": 1, "remaining": 1},
+                        source_history_commits=1)
+
+        def run(reg, receipt):
+            with patch("tools.factory_intake.read", side_effect=[receipt, cov]), \
+                 patch("tools.factory_intake.sha", return_value="c"), \
+                 patch("tools.factory_intake.git", side_effect=["", "", "b", "1"]), \
+                 patch("tools.factory_intake.subprocess.run"), \
+                 patch("tools.factory_intake.subprocess.check_output", return_value=b"file\0"):
+                return audit(Path("."), Path("."), reg)
+
+        self.assertEqual(run(registry, manifest)["admitted"], 0)
+        for wrong in (True, 1.0):
+            with self.subTest(registry_schema=wrong), self.assertRaises(ValueError):
+                run(dict(registry, schema=wrong), manifest)
+            with self.subTest(history=wrong), self.assertRaises(ValueError):
+                run(registry, dict(manifest, source_history_commits=wrong))
+        for key, value in manifest["coverage"].items():
+            for wrong in (bool(value), float(value)):
+                bad = copy.deepcopy(manifest)
+                bad["coverage"][key] = wrong
+                with self.subTest(key=key, value=wrong), self.assertRaises(ValueError):
+                    run(registry, bad)
 
 
 class ArtifactLookup(unittest.TestCase):

@@ -99,7 +99,7 @@ def lookup_artifact(name, paths):
              "runtime_admitted": False} for path in sorted(matches)]
 
 def audit(root, archive, registry, helper=None, artifact=None):
-    require(registry["schema"] == 1, "unknown registry schema")
+    require(type(registry["schema"]) is int and registry["schema"] == 1, "unknown registry schema")
     receipt = read(archive / "manifest.json")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)
@@ -111,9 +111,13 @@ def audit(root, archive, registry, helper=None, artifact=None):
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
     index = helper_index(cov)
-    require(receipt["coverage"]["qualified"] == cov["qualified_names"] and
-            receipt["coverage"]["catalog"] == cov["catalog_helpers"] and
-            receipt["coverage"]["remaining"] == cov["remaining_count"], "manifest coverage counts")
+    for key, expected in (("qualified", cov["qualified_names"]),
+                          ("catalog", cov["catalog_helpers"]),
+                          ("remaining", cov["remaining_count"])):
+        value = receipt["coverage"][key]
+        require(type(value) is int and value == expected, "manifest coverage counts: " + key)
+    require(type(receipt["source_history_commits"]) is int and
+            receipt["source_history_commits"] > 0, "invalid manifest source history count")
     # Unbundle into a disposable bare repository. Do not check out or run any source.
     with tempfile.TemporaryDirectory(prefix="skr-factory-intake-") as tmp:
         subprocess.run(["git", "init", "--bare", "-q", tmp], check=True)
