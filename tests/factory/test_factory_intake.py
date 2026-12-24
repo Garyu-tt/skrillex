@@ -108,6 +108,34 @@ class IntakeLookup(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "hash evidence size"):
                     sha(path)
 
+    def test_backend_requires_regular_source_not_symlink(self):
+        from tools.factory_intake import backend_sha
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            source = root / "source"
+            source.mkdir()
+            backend = source / "usir.c"
+            external = root / "external.c"
+            external.write_bytes(b"code")
+            backend.symlink_to(external)
+            with self.assertRaisesRegex(ValueError, "backend.*regular"):
+                backend_sha(backend)
+            backend.unlink()
+            backend.write_bytes(b"code")
+            with patch("tools.factory_intake.MAX_BACKEND_BYTES", 4):
+                self.assertEqual(backend_sha(backend), hashlib.sha256(b"code").hexdigest())
+                backend.write_bytes(b"")
+                with self.assertRaisesRegex(ValueError, "backend size"):
+                    backend_sha(backend)
+                backend.write_bytes(b"12345")
+                with self.assertRaisesRegex(ValueError, "backend size"):
+                    backend_sha(backend)
+            backend.write_bytes(b"code")
+            source.rename(root / "actual")
+            source.symlink_to(root / "actual", target_is_directory=True)
+            with self.assertRaisesRegex(ValueError, "backend.*regular"):
+                backend_sha(backend)
+
     def test_nonregular_evidence_rejected(self):
         # Use a subprocess timeout so a regression cannot hang the test runner.
         import sys
@@ -600,6 +628,10 @@ class RealBundleIsolation(unittest.TestCase):
             with_proof = dict(registry, families=[{"id": "shift", "opcode": ["c1"], "groups": [4],
                 "candidate_prs": [], "admission": "blocked", "scope": "fixture", "receipt": "shift.json",
                 "templates": 1, "logical_sha256": "d" * 64, "receipt_sha256": digest(proof_path)}])
+            # Runtime backend sources must not be hashed without a read bound.
+            with patch("tools.factory_intake.MAX_BACKEND_BYTES", 4):
+                with self.assertRaisesRegex(ValueError, "backend size"):
+                    audit(root, archive, with_proof)
             self.assertFalse(audit(root, archive, with_proof)["families"][0]["backend_hashes"]["source/usir.c"]["exact"])
             proof["metadata"]["usir_semantics_sha256"] = digest(source / "usir.c")
             proof_path.write_text(json.dumps(proof), encoding="utf-8")

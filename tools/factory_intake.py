@@ -13,17 +13,20 @@ import tempfile
 from pathlib import Path
 
 MAX_JSON_BYTES = 16 * 1024 * 1024
+MAX_BACKEND_BYTES = 16 * 1024 * 1024
 # R112 is about 1.5 MB; cap the private copy independently of caller input.
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
 # Bound hashing of backend source files as well as private bundle snapshots.
 MAX_HASH_BYTES = 64 * 1024 * 1024
 
-def open_regular(path):
+def open_regular(path, *, nofollow=False):
     """Reject special inputs; on POSIX a FIFO must not block before fstat."""
-    if not stat.S_ISREG(path.stat().st_mode):
+    metadata = path.lstat() if nofollow else path.stat()
+    if not stat.S_ISREG(metadata.st_mode):
         raise ValueError("evidence must be a regular file")
     fd = os.open(path, os.O_RDONLY | getattr(os, "O_BINARY", 0)
-                 | getattr(os, "O_NONBLOCK", 0))
+                 | getattr(os, "O_NONBLOCK", 0)
+                 | (getattr(os, "O_NOFOLLOW", 0) if nofollow else 0))
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise ValueError("evidence must be a regular file")
@@ -44,6 +47,24 @@ def sha(path):
             count += len(chunk)
             require(count <= MAX_HASH_BYTES, "invalid hash evidence size")
             digest.update(chunk)
+
+def backend_sha(path):
+    """Bound runtime source hashing independently of the pinned bundle."""
+    digest = hashlib.sha256()
+    size = 0
+    require(not path.parent.is_symlink() and not path.is_symlink(),
+            "backend must be a regular source file, not a symlink")
+    with open_regular(path, nofollow=True) as stream:
+        while True:
+            chunk = stream.read(min(1024 * 1024, MAX_BACKEND_BYTES - size + 1))
+            if not chunk:
+                break
+            size += len(chunk)
+            require(size <= MAX_BACKEND_BYTES, "invalid backend size")
+            digest.update(chunk)
+    require(size > 0, "invalid backend size")
+    return digest.hexdigest()
+
 
 def snapshot_bundle(source, destination):
     """Copy at most the bounded archive size before Git consumes it."""
@@ -326,7 +347,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
             for _, key in backend_fields:
                 require(valid_sha256(meta[key]), "invalid shift backend digest: " + key)
             for path, key in backend_fields:
-                backend[path] = {"factory": meta[key], "runtime": sha(root / path)}
+                backend[path] = {"factory": meta[key], "runtime": backend_sha(root / path)}
                 backend[path]["exact"] = backend[path]["factory"] == backend[path]["runtime"]
         families.append({"id": rule["id"], "candidate_prs": rule["candidate_prs"],
                          "backend_hashes": backend, "status": "not_admitted", "scope": rule["scope"],

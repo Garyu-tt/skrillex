@@ -15,6 +15,7 @@ REQUIRED = (
     "test_factory_intake.IntakeLookup.test_bundle_snapshot_size_limit",
     "test_factory_intake.IntakeLookup.test_nonregular_evidence_rejected",
     "test_factory_intake.IntakeLookup.test_hash_evidence_size_limit",
+    "test_factory_intake.IntakeLookup.test_backend_requires_regular_source_not_symlink",
     "test_factory_intake.IntakeLookup.test_deep_json_evidence_is_diagnostic",
     "test_factory_intake.IntakeLookup.test_cli_evidence_errors_are_diagnostic",
     "test_factory_intake.IntakeLookup.test_invalid_opcode_query_precedes_archive_access",
