@@ -437,6 +437,57 @@ static void check_notify_with_absent_queue_selected(void) {
     assert(!skr_virtio_mmio_irq_pending(&f.device));
 }
 
+/* Malformed MMIO widths and alignment must not acknowledge or consume I/O. */
+static void check_live_register_access_faults(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 4, 2, 0);
+    ram_write(&f, AVAILABLE + 6, 2, 3);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+    ram_write(&f, AVAILABLE + 2, 2, 2);
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before); memcpy(disk_before, f.disk, sizeof disk_before);
+    const unsigned offsets[] = {0x044, 0x050, 0x064, 0x070};
+    const unsigned widths[] = {1, 2, 8};
+    for (unsigned i = 0; i < sizeof offsets / sizeof offsets[0]; ++i) {
+        for (unsigned j = 0; j < sizeof widths / sizeof widths[0]; ++j)
+            assert(skr_machine_write_le(&f.machine, MMIO_BASE + offsets[i], widths[j],
+                                        offsets[i] == 0x064 ? 1 : 0) == SKR_MACHINE_DEVICE_FAULT);
+        assert(skr_machine_write_le(&f.machine, MMIO_BASE + offsets[i] + 1, 4,
+                                    0) == SKR_MACHINE_DEVICE_FAULT);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x044) == 1 &&
+               reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
+    }
+    /* Malformed reads of live registers must preserve the caller's result and IRQ. */
+    const unsigned readable[] = {0x044, 0x060, 0x070};
+    const uint64_t sentinel = UINT64_C(0x123456789abcdef0);
+    for (unsigned i = 0; i < sizeof readable / sizeof readable[0]; ++i) {
+        for (unsigned j = 0; j < sizeof widths / sizeof widths[0]; ++j) {
+            uint64_t value = sentinel;
+            assert(skr_machine_read_le(&f.machine, MMIO_BASE + readable[i], widths[j],
+                                      &value) == SKR_MACHINE_DEVICE_FAULT && value == sentinel);
+        }
+        uint64_t value = sentinel;
+        assert(skr_machine_read_le(&f.machine, MMIO_BASE + readable[i] + 1, 4,
+                                  &value) == SKR_MACHINE_DEVICE_FAULT && value == sentinel);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x044) == 1 &&
+               reg_read(&f, 0x070) == 15 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before) && !memcmp(disk_before, f.disk, sizeof disk_before));
+    }
+    reg_write(&f, 0x064, 1);
+    reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 2 && f.ram[SECOND_STATUS] == 0 &&
+           reg_read(&f, 0x060) == 1);
+    assert(ram_read(&f, USED + 12, 4) == 3 && ram_read(&f, USED + 16, 4) == 513);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+}
+
 static void check_malformed_chain_and_reset(int config_first) {
     Fixture fixture;
     init(&fixture);
@@ -1055,6 +1106,7 @@ int main(void) {
     check_repeated_queue_ready_preserves_progress();
     check_shm_selector_preserves_live_queue();
     check_notify_with_absent_queue_selected();
+    check_live_register_access_faults();
     check_malformed_chain_and_reset(0);
     check_malformed_chain_and_reset(1);
     check_malformed_chain_and_reset(-1);
