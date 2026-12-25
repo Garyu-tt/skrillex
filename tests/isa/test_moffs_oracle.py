@@ -116,3 +116,21 @@ class MoffsOracleTests(unittest.TestCase):
                         with self.assertRaisesRegex(ValueError, "incorrect moffs data operands"):
                             verify(catalog)
                         run.assert_not_called()
+
+    def test_operand_layout_validation_preserves_auxiliary_items(self):
+        from copy import deepcopy
+        from check_moffs_bytes import check_data_operands
+
+        for opcode, form in zip(range(0xa0, 0xa4), forms()):
+            with self.subTest(opcode=opcode):
+                original = deepcopy(form["operands"][0])
+                auxiliary = {"slot": "REG1", "expression": "XED_REG_DS",
+                             "access": "r", "qualifiers": ["r", "IMPL"]}
+                # Additional implicit metadata must not affect the two data operands.
+                for position in range(3):
+                    layout = deepcopy(original)
+                    layout["items"].insert(position, deepcopy(auxiliary))
+                    form["operands"] = [deepcopy(original), layout]
+                    snapshot = deepcopy(form)
+                    check_data_operands(form, opcode)
+                    self.assertEqual(form, snapshot)
