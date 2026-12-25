@@ -217,13 +217,16 @@ int skr_x64_fixed_session_end(SkrX64FixedCacheSession *session)
  *
  * The interpreter it replaces walked the live tables on every access, and the
  * guest relies on that (verify_pte_remap), so stale entries are not allowed:
- * - every physical page a cached walk read is marked in `tables`;
- * - no write entry ever maps a marked page (marking a new one drops them all),
- *   so any guest store into a live table takes the walking path, sets `dirty`,
- *   and disables lookups until the flush at the next instruction boundary;
+ * - every physical page a cached walk read is marked in `tables`, and every
+ *   entry remembers the tables it was built from;
+ * - no write entry ever maps a marked page (marking a new one drops those that
+ *   do), so any guest store into a live table takes the walking path, records
+ *   the stored range, sets `dirty` and disables lookups; at the next
+ *   instruction boundary the entries built from the stored table slots go;
  * - exception delivery and descriptor updates store outside this path and set
- *   `dirty` themselves;
- * - MOV to CR0/CR3/CR4, INVLPG and an EFER.NXE change drop the entries. */
+ *   `dirty` themselves, which drops everything;
+ * - INVLPG drops the addressed page; MOV to CR0/CR3/CR4 and an EFER.NXE change
+ *   drop everything. */
 #ifndef SKR_X64_TLB_ENTRIES
 #define SKR_X64_TLB_ENTRIES 256u
 #endif
@@ -232,6 +235,7 @@ _Static_assert(!(SKR_X64_TLB_ENTRIES & (SKR_X64_TLB_ENTRIES - 1u)), "TLB geometr
 /* One bit per physical page: exact up to 2 GiB; higher pages alias, which only
  * costs extra flushes. */
 #define SKR_X64_TLB_TABLE_WORDS (1u << 13)
+#define SKR_X64_TLB_WRITTEN 4u
 /* Read table for the inline hit path (aarch64_tlb_probe.h): host address is
  * linear address plus addend. Holds only ordinary RAM pages that also have a live
  * read entry, and is emptied whenever lookups are disabled, because emitted code
@@ -252,6 +256,12 @@ typedef struct SkrX64Tlb {
     const uint8_t *exec_page[SKR_X64_TLB_ENTRIES];
     uint64_t tables[SKR_X64_TLB_TABLE_WORDS];
     unsigned dirty;
+    /* What each entry[][] was walked from, for precise invalidation. */
+    struct { uint64_t table[4]; uint8_t levels, large; } source[3][SKR_X64_TLB_ENTRIES];
+    /* Guest-physical ranges stored into marked pages since the last boundary;
+     * `full` asks for everything to go instead. */
+    struct { uint64_t begin, end; } written[SKR_X64_TLB_WRITTEN];
+    unsigned written_count, full;
 } SkrX64Tlb;
 static void tlb_drop_host(SkrX64Tlb *tlb) {
 #if SKR_X64_INLINE_MEMORY
@@ -265,7 +275,7 @@ static void tlb_flush(SkrX64Tlb *tlb) {
     if (tlb) {
         memset(tlb->entry, 0, sizeof tlb->entry);
         tlb_drop_host(tlb);
-        tlb->dirty = 0;
+        tlb->dirty = tlb->full = tlb->written_count = 0;
     }
 }
 #if SKR_X64_INLINE_MEMORY && defined(SKR_X64_INLINE_MEMORY_CHECK)
@@ -303,9 +313,66 @@ static void tlb_check_host(const SkrX64Tlb *tlb, const SkrMachine *machine) {
 static void tlb_reset(SkrX64Tlb *tlb) {
     if (tlb) memset(tlb, 0, sizeof *tlb);
 }
+static void tlb_drop_slot(SkrX64Tlb *tlb, unsigned access, size_t slot) {
+    tlb->entry[access][slot].tag = 0;
+#if SKR_X64_INLINE_MEMORY
+    /* A host entry only exists beside the C entry in the same slot. */
+    if (access == SKR_X64_MMU_READ)
+        tlb->host_read[0][slot].tag = tlb->host_read[1][slot].tag = 0;
+    if (access == SKR_X64_MMU_WRITE)
+        tlb->host_write[0][slot].tag = tlb->host_write[1][slot].tag = 0;
+#endif
+}
+/* INVLPG: every slice of the 2 MiB region, and every slice of a large page in
+ * the 1 GiB region, which covers whichever page size maps the address. */
+static void tlb_invalidate_page(SkrX64Tlb *tlb, uint64_t linear) {
+    for (unsigned access = 0; tlb && access < 3; ++access)
+        for (size_t slot = 0; slot < SKR_X64_TLB_ENTRIES; ++slot) {
+            const uint64_t tag = tlb->entry[access][slot].tag;
+            const unsigned shift = tlb->source[access][slot].large ? 30 : 21;
+            if (tag && tag >> shift == linear >> shift) tlb_drop_slot(tlb, access, slot);
+        }
+}
+static int tlb_built_from(const SkrX64Tlb *tlb, unsigned access, size_t slot,
+                          uint64_t begin, uint64_t end) {
+    const uint64_t linear = tlb->entry[access][slot].tag;
+    for (unsigned level = 0; level < tlb->source[access][slot].levels; ++level) {
+        const uint64_t at = (tlb->source[access][slot].table[level] << 12) +
+                            ((linear >> (39 - 9 * level)) & 0x1ff) * 8;
+        if (at < end && at + 8 > begin) return 1;
+    }
+    return 0;
+}
+static void tlb_written(SkrX64Tlb *tlb, uint64_t begin, uint64_t end) {
+    tlb->dirty = 1;
+    if (tlb->written_count == SKR_X64_TLB_WRITTEN) {
+        tlb->full = 1;
+        return;
+    }
+    tlb->written[tlb->written_count].begin = begin;
+    tlb->written[tlb->written_count++].end = end;
+}
+/* Instruction boundary: apply what the last instruction's stores invalidated. */
+static void tlb_settle(SkrX64Tlb *tlb) {
+    if (tlb->full) {
+        tlb_flush(tlb);
+        return;
+    }
+    for (unsigned access = 0; access < 3; ++access)
+        for (size_t slot = 0; slot < SKR_X64_TLB_ENTRIES; ++slot) {
+            if (!tlb->entry[access][slot].tag) continue;
+            for (unsigned i = 0; i < tlb->written_count; ++i)
+                if (tlb_built_from(tlb, access, slot, tlb->written[i].begin,
+                                   tlb->written[i].end)) {
+                    tlb_drop_slot(tlb, access, slot);
+                    break;
+                }
+        }
+    tlb->dirty = tlb->written_count = 0;
+}
 static void tlb_dirty(SkrX64Tlb *tlb) {
     if (tlb) {
-        tlb->dirty = 1;
+        tlb->dirty = tlb->full = 1;
         tlb_drop_host(tlb);
     }
 }
@@ -315,20 +382,23 @@ static int tlb_is_table(const SkrX64Tlb *tlb, uint64_t page) {
 static void tlb_fill(SkrX64Tlb *tlb, const SkrMachine *machine, const SkrX64MmuResult *walk,
                      SkrX64MmuAccess access,
                      size_t slot, uint64_t tag) {
-    int discovered = 0;
     for (unsigned i = 0; i < walk->table_levels; ++i) {
         const uint64_t page = walk->table_pages[i];
         if (tlb_is_table(tlb, page)) continue;
         tlb->tables[(page >> 6) & (SKR_X64_TLB_TABLE_WORDS - 1u)] |= UINT64_C(1) << (page & 63);
-        discovered = 1;
-    }
-    if (discovered) {
-        memset(tlb->entry, 0, sizeof tlb->entry);
-        tlb_drop_host(tlb);
+        /* Write entries made before the page was known to be a table. */
+        for (size_t other = 0; other < SKR_X64_TLB_ENTRIES; ++other)
+            if (tlb->entry[SKR_X64_MMU_WRITE][other].tag &&
+                tlb_is_table(tlb, tlb->entry[SKR_X64_MMU_WRITE][other].physical >> 12))
+                tlb_drop_slot(tlb, SKR_X64_MMU_WRITE, other);
     }
     if (access == SKR_X64_MMU_WRITE && tlb_is_table(tlb, walk->physical_address >> 12)) return;
     tlb->entry[access][slot].physical = walk->physical_address & ~UINT64_C(0xfff);
     tlb->entry[access][slot].tag = tag;
+    for (unsigned i = 0; i < walk->table_levels; ++i)
+        tlb->source[access][slot].table[i] = walk->table_pages[i];
+    tlb->source[access][slot].levels = (uint8_t)walk->table_levels;
+    tlb->source[access][slot].large = walk->page_size > 4096;
     if (access == SKR_X64_MMU_EXECUTE) {
         const uint8_t *host = NULL;
         tlb->exec_page[slot] =
@@ -514,12 +584,22 @@ static size_t physical_span(const AddressSpace *space, uint64_t linear, size_t s
     if (space->tlb) {
         if (!space->tlb->dirty && updates && updates->count == staged)
             tlb_fill(space->tlb, space->machine, &fault->walk, access, slot, tag);
-        if (access == SKR_X64_MMU_WRITE && tlb_is_table(space->tlb, *physical >> 12))
-            space->tlb->dirty = 1;
     }
 #endif
     uint64_t remaining = fault->walk.page_size -
                          (linear & (fault->walk.page_size - 1));
+#if SKR_X64_TLB_ENTRIES
+    if (space->tlb && access == SKR_X64_MMU_WRITE) {
+        /* A large guest page may cover several marked pages. */
+        const uint64_t begin = *physical,
+                       end = begin + (remaining < size ? remaining : (uint64_t)size);
+        for (uint64_t page = begin >> 12; page <= (end - 1) >> 12; ++page)
+            if (tlb_is_table(space->tlb, page)) {
+                tlb_written(space->tlb, begin, end);
+                break;
+            }
+    }
+#endif
     return remaining < size ? (size_t)remaining : size;
 }
 
@@ -3789,10 +3869,12 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             ++result->port_io_accesses;
         } else if (opcode == SKR_X64_SYSTEM_INVLPG) {
             uint64_t address = system_address(cpu, instruction, &result->machine);
+            if (canonical_span(address, 1)) {
 #if SKR_X64_TLB_ENTRIES
-            tlb_flush(space->tlb);
+                tlb_invalidate_page(space->tlb, address);
 #endif
-            if (canonical_span(address, 1)) invalidate_all_blocks(cache, result);
+                invalidate_all_blocks(cache, result);
+            }
         } else if (opcode == SKR_X64_SYSTEM_LIDT || opcode == SKR_X64_SYSTEM_LGDT) {
             uint64_t base = 0;
             uint16_t limit = 0;
@@ -4418,7 +4500,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         }
         uint64_t pc = result->guest_pc;
 #if SKR_X64_TLB_ENTRIES
-        if (space->tlb && space->tlb->dirty) tlb_flush(space->tlb);
+        if (space->tlb && space->tlb->dirty) tlb_settle(space->tlb);
 #if SKR_X64_INLINE_MEMORY && defined(SKR_X64_INLINE_MEMORY_CHECK)
         tlb_check_host(space->tlb, space->machine);
 #endif

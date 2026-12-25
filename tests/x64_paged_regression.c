@@ -7190,7 +7190,8 @@ static void verify_code_write_alias_refetch(SkrX64RunMode mode) {
 typedef enum PteRewrite {
     PTE_REPLACE_FRAME,
     PTE_RESET_ACCESSED,
-    PTE_DISABLE_EXECUTE
+    PTE_DISABLE_EXECUTE,
+    PTE_DROP_DIRECTORY
 } PteRewrite;
 
 static void verify_pte_remap(SkrX64RunMode mode, PteRewrite rewrite) {
@@ -7203,6 +7204,12 @@ static void verify_pte_remap(SkrX64RunMode mode, PteRewrite rewrite) {
     uint64_t replacement_entry = PTE_PRESENT | PTE_USER |
                                  (rewrite == PTE_REPLACE_FRAME ? REPLACEMENT_PA : CODE_PA1);
     if (rewrite == PTE_DISABLE_EXECUTE) replacement_entry |= PTE_NX;
+    if (rewrite == PTE_DROP_DIRECTORY) {
+        /* Clear the upper-level entry that the running code was walked through. */
+        leaf_table = TABLE_PA + 2 * PAGE;
+        leaf_offset = ((target >> 21) & UINT64_C(0x1ff)) * 8;
+        replacement_entry = 0;
+    }
     put_entry(&fixture, 3, TABLE_ALIAS_VA,
               leaf_table | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
 
@@ -7239,6 +7246,11 @@ static void verify_pte_remap(SkrX64RunMode mode, PteRewrite rewrite) {
         assert(status == SKR_X64_RUN_OK && result.cache_hits > 0);
         assert(result.instructions == 12 && result.guest_pc == target + sizeof original + 6);
         assert(result.machine.registers[0] == replacement_entry);
+    } else if (rewrite == PTE_DROP_DIRECTORY) {
+        /* The very next fetch, right after the store, must fault. */
+        assert(status == SKR_X64_RUN_PAGE_FAULT && result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+        assert(result.guest_pc == stub + 3);
+        return;
     } else {
         /* Revoke execute on the original physical frame without modifying its code bytes. */
         assert(status == SKR_X64_RUN_PAGE_FAULT && result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
@@ -7654,6 +7666,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_pte_remap(mode, PTE_REPLACE_FRAME);
     verify_pte_remap(mode, PTE_RESET_ACCESSED);
     verify_pte_remap(mode, PTE_DISABLE_EXECUTE);
+    verify_pte_remap(mode, PTE_DROP_DIRECTORY);
     verify_halt_and_wake(mode);
 }
 

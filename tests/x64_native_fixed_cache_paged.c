@@ -171,6 +171,7 @@ int main(void)
     verify_pte_remap(SKR_X64_RUN_NATIVE, PTE_REPLACE_FRAME);
     verify_pte_remap(SKR_X64_RUN_NATIVE, PTE_RESET_ACCESSED);
     verify_pte_remap(SKR_X64_RUN_NATIVE, PTE_DISABLE_EXECUTE);
+    verify_pte_remap(SKR_X64_RUN_NATIVE, PTE_DROP_DIRECTORY);
     verify_executable_leaf_alias(SKR_X64_RUN_NATIVE);
     puts("Fixed native cache: eight paging regression groups PASS");
     verify_system_register_shr_byte_immediate(SKR_X64_RUN_NATIVE);
