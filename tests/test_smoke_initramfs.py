@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Independent structural checks of the generated smoke boot fixture."""
 import gzip
+import os
+import platform
+import selectors
 from pathlib import Path
 import struct
 import subprocess
@@ -93,6 +96,25 @@ class SmokeInitramfsTest(unittest.TestCase):
             self.assertEqual(result.returncode, 2)
             self.assertIn("must be different files", result.stderr)
             self.assertEqual(output.read_bytes(), b"original")
+
+    @unittest.skipUnless(sys.platform == "linux" and platform.machine() == "x86_64",
+                         "requires a native x86-64 Linux host")
+    def test_native_init_writes_marker_and_remains_alive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            elf = Path(tmp) / "init.elf"
+            elf.write_bytes(smoke.make_init())
+            elf.chmod(0o700)
+            with subprocess.Popen([str(elf)], stdout=subprocess.PIPE,
+                                  stderr=subprocess.PIPE) as child:
+                try:
+                    with selectors.DefaultSelector() as selector:
+                        selector.register(child.stdout, selectors.EVENT_READ)
+                        self.assertTrue(selector.select(timeout=5), "no init output")
+                    self.assertEqual(os.read(child.stdout.fileno(), 4096), b"SKRILLEX_INIT_OK\n")
+                    self.assertIsNone(child.poll(), "init exited instead of waiting")
+                finally:
+                    child.kill()
+                    child.communicate(timeout=5)
 
     def test_cli_outputs_match_library(self):
         with tempfile.TemporaryDirectory() as tmp:
