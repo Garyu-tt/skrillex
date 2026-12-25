@@ -66,6 +66,12 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
 
+    def test_rejects_non_object_coverage(self):
+        for invalid in (None, [], "coverage"):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+
     def test_rejects_malformed_evidence_records(self):
         for revision in (True, 7, [], ""):
             invalid = copy.deepcopy(self.coverage)
