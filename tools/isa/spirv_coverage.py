@@ -38,6 +38,9 @@ def _evidence(value: object, where: str, repo_root: Path) -> list[str]:
     ):
         raise SpirvFormatError(f"{where}.evidence must be a list of non-empty strings")
     result = [str(item).strip() for item in value]
+    # Keep the trust boundary canonical when the checkout itself is reached
+    # through a symlink, matching the x86 ISA evidence validator.
+    repo_root = repo_root.resolve()
     for item in result:
         kind, separator, detail = item.partition(":")
         if not separator or kind not in {"test", "code", "command", "hardware", "external"}:
