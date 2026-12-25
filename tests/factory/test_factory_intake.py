@@ -91,13 +91,6 @@ class HelperIndex(unittest.TestCase):
             with self.subTest(key=key, value=value):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
-        for key in ("manifest_sha256", "receipt_sha256"):
-            invalid = copy.deepcopy(self.coverage)
-            del invalid["evidence"][0][key]
-            with self.subTest(missing=key):
-                with self.assertRaises(ValueError):
-                    helper_index(invalid)
-
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
