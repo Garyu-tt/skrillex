@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import json
+import os
 import re
 import subprocess
 
@@ -17,6 +18,11 @@ def audit(ref):
     # A shallow boundary silently truncates per-file --follow attribution.
     if git("rev-parse", "--is-shallow-repository").strip() == b"true":
         raise SystemExit("License inventory requires full Git history; shallow repository refused.")
+    # Legacy grafts override commit ancestry even with replacement refs disabled.
+    # Ask Git for the effective path (including GIT_GRAFT_FILE and worktrees).
+    grafts = git("rev-parse", "--path-format=absolute", "--git-path", "info/grafts")
+    if os.path.lexists(os.fsdecode(grafts.rstrip(b"\r\n"))):
+        raise SystemExit("License inventory requires original Git history; graft file refused.")
     # ``^0`` peels an annotated tag to a commit just like ``^{commit}``, but
     # Git for Windows' MSYS argument expansion removes brace expressions even
     # when Python passes argv directly.

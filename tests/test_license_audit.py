@@ -42,6 +42,41 @@ class LicenseAudit(unittest.TestCase):
             self.assertIn("shallow", result.stderr.lower())
             self.assertEqual(result.stdout, "")
 
+    def test_grafted_history_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            git("config", "user.name", "First")
+            (root / "file.txt").write_text("first", encoding="utf-8")
+            git("add", "file.txt")
+            git("commit", "-qm", "first")
+            git("config", "user.name", "Second")
+            (root / "file.txt").write_text("second", encoding="utf-8")
+            git("commit", "-qam", "second")
+            head = git("rev-parse", "HEAD")
+            graft = root / ".git" / "info" / "grafts"
+            graft.write_bytes(head)
+            for custom in (False, True):
+                with self.subTest(custom=custom):
+                    run_env = env.copy()
+                    if custom:
+                        custom_path = root / "custom-grafts"
+                        graft.rename(custom_path)
+                        run_env["GIT_GRAFT_FILE"] = str(custom_path)
+                    result = subprocess.run([sys.executable, str(AUDIT)], cwd=root,
+                                            env=run_env, capture_output=True, text=True)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("graft", result.stderr.lower())
+                    self.assertEqual(result.stdout, "")
+
     def test_tracked_paths_are_literal_and_follow_renames(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
