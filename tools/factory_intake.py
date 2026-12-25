@@ -29,7 +29,7 @@ def git(path, *args):
 
 def archive_member(archive, name):
     """Return a regular file contained by the archive directory; reject symlink traversal."""
-    require(isinstance(name, str) and bool(name) and "\\x00" not in name,
+    require(isinstance(name, str) and bool(name) and "\x00" not in name,
             "invalid archive member path")
     relative = Path(name)
     require(not relative.is_absolute() and relative.parts and
