@@ -30,6 +30,14 @@ class A64Tests(unittest.TestCase):
         data["instructions"][0]["name"]="A32"
         with self.assertRaises(ValueError):
             inventory(data,{})
+    def test_a64_root_must_be_instruction_set(self):
+        for kind in ("Instruction.InstructionGroup", "Instruction.Instruction"):
+            with self.subTest(kind=kind):
+                data = fixture()
+                data["instructions"][0]["_type"] = kind
+                with self.assertRaisesRegex(ValueError, "32-bit A64 root"):
+                    inventory(data, {})
+
     def test_duplicate(self):
         data=fixture()
         children=data["instructions"][0]["children"]

@@ -16,7 +16,8 @@ def inventory(document, profile):
     if document.get("_type") != "Instruction.Instructions":
         raise ValueError("unexpected AARCHMRS schema")
     roots = [node for node in document["instructions"] if node.get("name") == "A64"]
-    if len(roots) != 1 or roots[0].get("read_width") != 32:
+    if (len(roots) != 1 or roots[0].get("_type") != "Instruction.InstructionSet"
+            or roots[0].get("read_width") != 32):
         raise ValueError("expected exactly one 32-bit A64 root")
     rows, seen = [], set()
     allowed = {"Instruction.InstructionSet", "Instruction.InstructionGroup",
