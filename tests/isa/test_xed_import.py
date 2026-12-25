@@ -229,6 +229,26 @@ class CatalogAndCoverageTests(unittest.TestCase):
         with self.assertRaisesRegex(XedFormatError, "escapes the repository"):
             validate_support(self.catalog, support, self.xed_root)
 
+    def test_symlinked_repository_root_accepts_internal_evidence(self) -> None:
+        alias = self.xed_root.parent / "repository-link"
+        alias.symlink_to(self.xed_root, target_is_directory=True)
+        (self.xed_root / "evidence.py").write_text("# fixture\n", encoding="utf-8")
+        form_id = self.catalog["forms"][0]["id"]
+        support = empty_support()
+        support["forms"] = {
+            form_id: {
+                "decode": {
+                    "state": "partial",
+                    "evidence": ["code:evidence.py"],
+                },
+                "semantics": missing_stage(),
+                "translation": missing_stage(),
+                "verification": missing_stage(),
+            }
+        }
+        counts = validate_support(self.catalog, support, alias)
+        self.assertEqual(counts["decode"]["partial"], 1)
+
     def test_command_alone_cannot_mark_a_stage_verified(self) -> None:
         form_id = self.catalog["forms"][0]["id"]
         support = empty_support()
