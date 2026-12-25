@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
-"""Inventory tracked content and git authors; not a rights determination."""
+"""Inventory tracked content and git authors; not a rights determination.
+Non-UTF-8 Git pathnames also carry a reversible path_bytes_base64 field.
+"""
 import argparse
+import base64
 import hashlib
 import json
 import re
@@ -28,6 +31,12 @@ def audit(ref):
         path = path_bytes.decode("utf-8", "surrogateescape")
         record = {"path": path, "mode": mode, "object": oid,
                   "kind": kind, "review": "unverified"}
+        try:
+            path_bytes.decode("utf-8")
+        except UnicodeDecodeError:
+            # JSON strings cannot reliably carry arbitrary Git pathname bytes.
+            # Keep the display path readable and provide a reversible encoding.
+            record["path_bytes_base64"] = base64.b64encode(path_bytes).decode("ascii")
         if kind == "blob":
             data = git("cat-file", "blob", oid)
             record["sha256"] = hashlib.sha256(data).hexdigest()
