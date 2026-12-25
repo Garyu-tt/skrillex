@@ -2489,18 +2489,22 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
     const unsigned offset = BOOT_ENTRY_OFFSET + 0x30;
     const uint64_t rip = CODE_VA + offset;
     for (unsigned reverse = 0; reverse < 2; ++reverse) {
-        /* dword, qword, both word prefix orders, and REX.W overriding 66. */
-        for (unsigned variant = 0; variant < 5; ++variant) {
-            const unsigned bits = variant == 0 ? 32 : variant == 1 || variant == 4 ? 64 : 16;
-            for (unsigned pair = 0; pair < 32; ++pair) {
-                const unsigned src = pair % 16;
-                const unsigned dst = pair < 16 ? (src + 9) % 16 : src;
+        /* REX forms plus legacy dword and both word prefix orders without REX. */
+        for (unsigned variant = 0; variant < 8; ++variant) {
+            const unsigned legacy = variant >= 5;
+            const unsigned regs = legacy ? 8 : 16;
+            const unsigned bits = variant == 0 || variant == 5 ? 32 :
+                                  variant == 1 || variant == 4 ? 64 : 16;
+            for (unsigned pair = 0; pair < 2 * regs; ++pair) {
+                const unsigned src = pair % regs;
+                const unsigned dst = pair < regs ? (src + regs / 2 + 1) % regs : src;
                 uint8_t *code = fixture.control + offset;
                 size_t n = 0;
-                if (variant == 3) code[n++] = 0x66;
+                if (variant == 3 || variant == 7) code[n++] = 0x66;
                 code[n++] = 0xf3;
-                if (variant == 2 || variant == 4) code[n++] = 0x66;
-                code[n++] = (uint8_t)(0x40 | (bits == 64 ? 8 : 0) | ((dst >> 3) << 2) | (src >> 3));
+                if (variant == 2 || variant == 4 || variant == 6) code[n++] = 0x66;
+                if (!legacy)
+                    code[n++] = (uint8_t)(0x40 | (bits == 64 ? 8 : 0) | ((dst >> 3) << 2) | (src >> 3));
                 code[n++] = 0x0f;
                 code[n++] = reverse ? 0xbd : 0xbc;
                 code[n++] = (uint8_t)(0xc0 | ((dst & 7) << 3) | (src & 7));
