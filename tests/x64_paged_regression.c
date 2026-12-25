@@ -3997,7 +3997,7 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
                    sizeof initial.registers));
     assert(!memcmp(boundary.data, before, sizeof before));
     assert(get_entry(&boundary, 3, DATA_VA) == (first_entry & ~PTE_WRITE));
-    assert(get_entry(&boundary, 3, next_page) == second_entry);
+    assert(get_entry(&boundary, 3, next_page) == (second_entry | PTE_ACCESSED));
 
     put_entry(&boundary, 3, DATA_VA, first_entry);
     put_entry(&boundary, 3, next_page, second_entry);
