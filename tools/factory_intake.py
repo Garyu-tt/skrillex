@@ -17,6 +17,9 @@ MAX_REGISTRY_FAMILIES = 128
 # Bound report amplification from per-family PR references.
 MAX_CANDIDATE_PRS = 128
 MAX_JSON_BYTES = 16 * 1024 * 1024
+# R112 has 1131 helpers. Bound the number of expanded per-helper records,
+# independently of the size of the compact input JSON.
+MAX_HELPER_ENTRIES = 16384
 MAX_BACKEND_BYTES = 16 * 1024 * 1024
 # R112 is about 1.5 MB; cap the private copy independently of caller input.
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
@@ -192,6 +195,9 @@ def helper_index(cov):
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     qualified, remaining = cov["qualified"], cov["remaining"]
     require(isinstance(qualified, dict) and isinstance(remaining, list), "helper index types")
+    require(cov["catalog_helpers"] <= MAX_HELPER_ENTRIES and
+            len(qualified) + len(remaining) <= MAX_HELPER_ENTRIES,
+            "helper index budget")
     require(all(valid_helper_name(n) for n in list(qualified) + remaining), "helper name")
     require(len(qualified) == cov["qualified_names"], "qualified count")
     require(len(set(remaining)) == len(remaining) == cov["remaining_count"], "remaining count")

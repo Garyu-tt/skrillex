@@ -405,6 +405,23 @@ class HelperIndex(unittest.TestCase):
         valid = helper_index(dict(self.coverage, remaining=["_helper2"]))
         self.assertEqual(lookup_helper("_helper2", valid)["status"], "not_qualified")
 
+    def test_helper_index_budget_precedes_name_validation(self):
+        # A compact JSON can otherwise expand into a much larger dict of
+        # per-helper records. Check both declared and actual counts first.
+        for changes in ({"catalog_helpers": 4, "remaining_count": 2,
+                         "remaining": ["csrr", "extra"]},
+                        {"catalog_helpers": 4},
+                        {"remaining": ["csrr", "extra"]},
+                        {"qualified": {"a": "R1", "b": "R1", "c": "R1"}}):
+            with self.subTest(changes=changes), \
+                 patch("tools.factory_intake.MAX_HELPER_ENTRIES", 3, create=True), \
+                 patch("tools.factory_intake.valid_helper_name") as validate:
+                with self.assertRaisesRegex(ValueError, "helper index budget"):
+                    helper_index(dict(self.coverage, **changes))
+                validate.assert_not_called()
+        with patch("tools.factory_intake.MAX_HELPER_ENTRIES", 3, create=True):
+            self.assertEqual(len(helper_index(self.coverage)), 3)
+
     def test_invalid_catalog(self):
         for key, value in (
             ("schema", True), ("schema", 1.0), ("catalog_helpers", 3.0),
