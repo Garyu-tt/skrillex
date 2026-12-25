@@ -2511,9 +2511,10 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                 code[n++] = (uint8_t)(0xc0 | ((dst & 7) << 3) | (src & 7));
                 code[n] = 0xf4;
                 const uint64_t mask = UINT64_MAX >> (64 - bits);
-                /* Sweep every individual bit for two representative alias encodings,
-                 * without multiplying the full flags/register cross product. */
-                const unsigned extra = (pair == 0 || pair == regs * regs - 1) ? bits : 0;
+                /* Sweep individual bits for low/high register aliases and both
+                 * non-alias directions, including independent REX.R/B bits. */
+                const unsigned extra = (pair == 0 || pair == regs * regs - 1 ||
+                                        pair == regs - 1 || pair == regs * (regs - 1)) ? bits : 0;
                 for (unsigned flag_case = 0; flag_case < 32 + extra; ++flag_case) {
                     /* Zero, two set bits, lowest bit only, highest bit only. */
                     const unsigned single_bit = flag_case >= 32;
