@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 """Regress malformed moffs metadata before invoking an assembler."""
+import subprocess
 import unittest
 from unittest.mock import patch
 
@@ -90,8 +91,18 @@ class MoffsOracleTests(unittest.TestCase):
         catalog[0]["patterns"].append({
             "tokens": ["OTHER_MEMDISPv()"], "moffs_bits_by_address_size": None,
         })
-        verify(catalog)
-
+        # Keep the real assembler and objcopy, but require the full mode matrix.
+        with patch("check_moffs_bytes.subprocess.run", wraps=subprocess.run) as run:
+            verify(catalog)
+        assemblies = [call.kwargs["input"] for call in run.call_args_list
+                      if call.args[0][0] == "as"]
+        self.assertEqual(len(assemblies), 40)
+        self.assertEqual(len(set(assemblies)), 40)
+        for mode, count in ((16, 12), (32, 12), (64, 16)):
+            with self.subTest(mode=mode):
+                self.assertEqual(sum(f".code{mode}\n" in asm for asm in assemblies), count)
+        self.assertEqual(sum(call.args[0][0] == "objcopy"
+                             for call in run.call_args_list), 40)
 
     def test_each_opcode_rejects_the_other_three_operand_layouts(self):
         for dest in range(4):
