@@ -22,6 +22,8 @@ MAX_JSON_BYTES = 16 * 1024 * 1024
 MAX_HELPER_ENTRIES = 16384
 # The pinned R112 history has 123 commits.
 MAX_SOURCE_HISTORY = 4096
+# Cap expanded tree inventory separately from compressed bundle size.
+MAX_SOURCE_TREE_ENTRIES = 16384
 MAX_BACKEND_BYTES = 16 * 1024 * 1024
 # R112 is about 1.5 MB; cap the private copy independently of caller input.
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
@@ -372,8 +374,11 @@ def audit(root, archive, registry, helper=None, artifact=None):
         expected_history = receipt["source_history_commits"]
         require(int(git(tmp, "rev-list", "--count", f"--max-count={expected_history + 1}", commit))
                 == expected_history, "source history")
-        records = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "-z", commit],
-                                          env=git_env(), timeout=GIT_TIMEOUT_SECONDS).split(b"\0")
+        raw_records = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "-z", commit],
+                                              env=git_env(), timeout=GIT_TIMEOUT_SECONDS)
+        require(raw_records.count(b"\0") <= MAX_SOURCE_TREE_ENTRIES, "source tree entry budget")
+        records = raw_records.split(b"\0")
+        del raw_records
         paths, source_files = [], []
         for record in records:
             if not record:

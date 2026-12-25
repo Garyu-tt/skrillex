@@ -820,6 +820,12 @@ class RealBundleIsolation(unittest.TestCase):
                 audit(root, archive, registry)
                 self.assertTrue(any(call.args[1:4] == ("rev-list", "--count", "--max-count=2")
                                     for call in commands.call_args_list))
+            # Tree inventory expansion is bounded independently of bundle bytes.
+            with patch("tools.factory_intake.MAX_SOURCE_TREE_ENTRIES", 2):
+                with self.assertRaisesRegex(ValueError, "source tree entry budget"):
+                    audit(root, archive, registry)
+            with patch("tools.factory_intake.MAX_SOURCE_TREE_ENTRIES", 3):
+                self.assertEqual(audit(root, archive, registry)["source_inventory"]["paths"], 3)
             # An oversized archive must fail before any Git invocation.
             with patch("tools.factory_intake.MAX_BUNDLE_BYTES", bundle.stat().st_size - 1), \
                  patch("tools.factory_intake.subprocess.run") as runner:
