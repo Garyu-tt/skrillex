@@ -31,3 +31,44 @@ class A64Tests(unittest.TestCase):
         children.append(children[0])
         with self.assertRaises(ValueError):
             inventory(data,{})
+
+    def test_alias_instance_inheritance_and_sibling_isolation(self):
+        data = fixture()
+        group = data["instructions"][0]["children"][0]
+        group["operation_id"] = "inherited"
+        group["children"] = [
+            {"_type": "Instruction.InstructionAlias", "name": "ALIAS",
+             "condition": {"feature": "alias-only"}, "operation_id": "override",
+             "assembly": {"template": "ALIAS"}},
+            {"_type": "Instruction.InstructionInstance", "name": "INSTANCE",
+             "assertions": ["example"]},
+        ]
+        report = inventory(data, {})
+        self.assertEqual(report["entry_count"], 2)
+        rows = {r["path"][-1]: r for r in report["forms"]}
+        self.assertEqual(rows["ALIAS"]["operation"], "override")
+        self.assertEqual(rows["INSTANCE"]["operation"], "inherited")
+        self.assertEqual(rows["ALIAS"]["conditions"],
+                         [{"feature": "example"}, {"feature": "alias-only"}])
+        self.assertEqual(rows["INSTANCE"]["conditions"], [{"feature": "example"}])
+        self.assertEqual(rows["ALIAS"]["assembly"], {"template": "ALIAS"})
+        self.assertEqual(rows["INSTANCE"]["assertions"], ["example"])
+        self.assertEqual(len(rows["INSTANCE"]["encodings"]), 2)
+        group["children"].reverse()
+        self.assertEqual(report["forms"], inventory(data, {})["forms"])
+
+    def test_rejects_empty_unknown_and_ambiguous_roots(self):
+        for case in ("empty", "unknown", "duplicate", "width"):
+            with self.subTest(case=case):
+                data = fixture()
+                root = data["instructions"][0]
+                if case == "empty":
+                    root["children"] = []
+                elif case == "unknown":
+                    root["children"][0]["_type"] = "Instruction.Unrecognized"
+                elif case == "duplicate":
+                    data["instructions"].append(root)
+                else:
+                    root["read_width"] = 16
+                with self.assertRaises(ValueError):
+                    inventory(data, {})
