@@ -1,4 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
 import unittest
 from tools.isa.import_a64 import inventory
 
@@ -72,3 +77,54 @@ class A64Tests(unittest.TestCase):
                     root["read_width"] = 16
                 with self.assertRaises(ValueError):
                     inventory(data, {})
+
+    def test_cli_pinned_clean_checkout_and_repeatability(self):
+        from tools.isa.import_a64 import canonical
+
+        script = Path(__file__).resolve().parents[2] / "tools" / "isa" / "import_a64.py"
+        with tempfile.TemporaryDirectory(prefix="a64-cli-") as directory:
+            root = Path(directory)
+            source = root / "source with spaces"
+            source.mkdir()
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-C", str(source), *args], text=True,
+                    stderr=subprocess.PIPE, timeout=10).strip()
+            git("init", "-q")
+            git("config", "user.name", "Inventory fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            document = fixture()
+            catalog = source / "Instructions.json"
+            catalog.write_text(json.dumps(document), encoding="utf-8")
+            git("add", "Instructions.json")
+            git("commit", "-qm", "synthetic instruction catalog")
+            revision = git("rev-parse", "HEAD")
+            profile = {"source": {"revision": revision}, "name": "synthetic"}
+            profile_path = root / "profile.json"
+            profile_path.write_text(json.dumps(profile), encoding="utf-8")
+            output = root / "nested output" / "inventory.json"
+
+            def invoke():
+                return subprocess.run(
+                    [sys.executable, str(script), "--source-root", str(source),
+                     "--profile", str(profile_path), "--output", str(output)],
+                    cwd=root, capture_output=True, text=True, timeout=10)
+
+            expected = canonical(inventory(document, profile)) + b"\n"
+            for _ in range(2):
+                result = invoke()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(output.read_bytes(), expected)
+            catalog.write_text(json.dumps(document, indent=2), encoding="utf-8")
+            result = invoke()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("checkout is not clean", result.stderr)
+            self.assertEqual(output.read_bytes(), expected)
+            git("checkout", "--", "Instructions.json")
+            profile["source"]["revision"] = "0" * len(revision)
+            profile_path.write_text(json.dumps(profile), encoding="utf-8")
+            result = invoke()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("revision mismatch", result.stderr)
+            self.assertEqual(output.read_bytes(), expected)
