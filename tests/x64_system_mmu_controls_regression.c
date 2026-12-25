@@ -2511,15 +2511,20 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                 code[n++] = (uint8_t)(0xc0 | ((dst & 7) << 3) | (src & 7));
                 code[n] = 0xf4;
                 const uint64_t mask = UINT64_MAX >> (64 - bits);
-                for (unsigned flag_case = 0; flag_case < 32; ++flag_case) {
+                /* Sweep every individual bit for two representative alias encodings,
+                 * without multiplying the full flags/register cross product. */
+                const unsigned extra = (pair == 0 || pair == regs * regs - 1) ? bits : 0;
+                for (unsigned flag_case = 0; flag_case < 32 + extra; ++flag_case) {
                     /* Zero, two set bits, lowest bit only, highest bit only. */
-                    const unsigned pattern = flag_case & 3;
+                    const unsigned single_bit = flag_case >= 32;
+                    const unsigned pattern = single_bit ? 2 : flag_case & 3;
                     const unsigned nonzero = pattern != 0;
                     const unsigned direction = (flag_case >> 2) & 1;
                     const unsigned zero = (flag_case >> 3) & 1;
                     const unsigned interrupt = (flag_case >> 4) & 1;
                     SkrX64SystemState state = initial_state(0, rip);
-                    const unsigned low = pattern == 2 ? 0 : pattern == 3 ? bits - 1 : src % (bits / 2);
+                    const unsigned low = single_bit ? flag_case - 32 :
+                                         pattern == 2 ? 0 : pattern == 3 ? bits - 1 : src % (bits / 2);
                     const unsigned high = pattern >= 2 ? low : bits - 1 - low;
                     state.registers[src] = ~mask | (nonzero ?
                         (UINT64_C(1) << low) | (UINT64_C(1) << high) : 0);
