@@ -370,9 +370,32 @@ def canonical_json_bytes(value: object) -> bytes:
     ).encode("utf-8")
 
 
+def _reject_json_constant(value: str) -> None:
+    raise XedFormatError(f"non-standard JSON constant is not allowed: {value}")
+
+
+def _unique_json_object(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    result: dict[str, object] = {}
+    for key, value in pairs:
+        if key in result:
+            raise XedFormatError(f"duplicate JSON object key: {key}")
+        result[key] = value
+    return result
+
+
 def load_json(path: Path) -> object:
     try:
-        return json.loads(path.read_text(encoding="utf-8"))
+        text = path.read_bytes().decode("utf-8")
+    except UnicodeDecodeError as error:
+        raise XedFormatError(f"{path}: JSON is not UTF-8") from error
+    except OSError as error:
+        raise XedFormatError(f"cannot read {path}: {error}") from error
+    try:
+        return json.loads(
+            text,
+            object_pairs_hook=_unique_json_object,
+            parse_constant=_reject_json_constant,
+        )
     except json.JSONDecodeError as error:
         raise XedFormatError(f"{path}: invalid JSON: {error}") from error
 
