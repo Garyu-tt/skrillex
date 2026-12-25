@@ -548,9 +548,12 @@ static void check_system_memory_sar_word(UsirProgram *program) {
             .memory_base = pc
         };
         machine.registers[0] = pc + 1;
+        machine.registers[15] = UINT64_C(0x123456789abcdef0);
+        const uint64_t scratch_before = machine.registers[15];
         assert(skr_x64_memory_address(access, &machine) == pc + 1);
         assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
         assert(machine.exited && machine.next_pc == pc + sizeof code);
+        assert(machine.registers[15] == scratch_before);
         assert(ram[0] == 0xa5 && ram[1] == (uint8_t)cases[i].output &&
                ram[2] == (uint8_t)(cases[i].output >> 8) && ram[3] == 0x5a);
         uint64_t expected_flags = FLAG(DIRECTION);
@@ -589,6 +592,9 @@ static void check_system_memory_sar_word(UsirProgram *program) {
                                      program, &result) == USIR_STATUS_UNSUPPORTED);
     static const uint8_t dword_form[] = {0xd1, 0x38};
     assert(skr_x64_lift_system_block(dword_form, sizeof dword_form, pc, 1,
+                                     program, &result) == USIR_STATUS_UNSUPPORTED);
+    static const uint8_t shr_memory[] = {0x66, 0xd1, 0x2b};
+    assert(skr_x64_lift_system_block(shr_memory, sizeof shr_memory, pc, 1,
                                      program, &result) == USIR_STATUS_UNSUPPORTED);
 }
 
