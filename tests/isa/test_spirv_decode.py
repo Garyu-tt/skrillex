@@ -54,6 +54,29 @@ class SpirvDecodeTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(SpirvFormatError):
                 decode_module(data, {})
 
+    def test_unsigned_opcode_and_header_boundaries(self):
+        records = [
+            {"opcode": 0, "id": "spirv:opcode:0", "opname": "OpNop"},
+            {"opcode": 65535, "id": "spirv:opcode:65535", "opname": "OpSynthetic"},
+        ]
+        for entries in (records, list(reversed(records))):
+            opcodes = catalog_opcodes({"instructions": entries})
+            for prefix, order in (("<", "little"), (">", "big")):
+                with self.subTest(prefix=prefix, entries=entries):
+                    data = bytearray(module(0x00010000, 0x0002FFFF, 0xFFFFFFFF,
+                                            prefix=prefix, bound=0xFFFFFFFF))
+                    struct.pack_into(prefix + "I", data, 8, 0xFFFFFFFF)
+                    result = decode_module(bytes(data), opcodes)
+                    self.assertEqual((result.byte_order, result.generator, result.id_bound),
+                                     (order, 0xFFFFFFFF, 0xFFFFFFFF))
+                    first, last = result.instructions
+                    self.assertEqual((first.byte_offset, first.word_count, first.opcode,
+                                      first.catalog_id, first.operand_words),
+                                     (20, 1, 0, "spirv:opcode:0", ()))
+                    self.assertEqual((last.byte_offset, last.word_count, last.opcode,
+                                      last.catalog_id, last.operand_words),
+                                     (24, 2, 65535, "spirv:opcode:65535", (0xFFFFFFFF,)))
+
     def test_catalog_duplicates_are_rejected(self):
         record = {"opcode": 19, "id": "spirv:opcode:19", "opname": "OpTypeVoid"}
         with self.assertRaises(SpirvFormatError):
