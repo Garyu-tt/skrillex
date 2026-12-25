@@ -3985,9 +3985,9 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
                               &first_page_denied, 1, mode, &result) ==
            SKR_X64_RUN_INTERRUPT_FAULT);
     assert(!result.instructions && !result.mmio_accesses && !calls);
-    assert(result.memory_address == DATA_VA && result.memory_width == 2);
+    assert(result.memory_address == address && result.memory_width == 2);
     assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT &&
-           first_page_denied.cr2 == DATA_VA);
+           first_page_denied.cr2 == address);
     assert(result.mmu.page_fault_error ==
            (SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_PRESENT));
     assert(first_page_denied.rip == initial.rip &&
