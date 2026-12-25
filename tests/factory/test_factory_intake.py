@@ -57,6 +57,27 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
 
+    def test_rejects_boolean_or_non_integer_counts(self):
+        for key, value in (("schema", True), ("catalog_helpers", True),
+                           ("qualified_names", False), ("remaining_count", 1.0)):
+            with self.subTest(key=key):
+                invalid = copy.deepcopy(self.coverage)
+                invalid[key] = value
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+
+    def test_rejects_malformed_evidence_records(self):
+        for revision in (True, 7, [], ""):
+            invalid = copy.deepcopy(self.coverage)
+            invalid["evidence"][0]["revision"] = revision
+            with self.subTest(revision=revision):
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+        invalid = copy.deepcopy(self.coverage)
+        invalid["evidence"] = [None]
+        with self.assertRaises(ValueError):
+            helper_index(invalid)
+
     def test_invalid_evidence(self):
         for key, value in (("helpers", 1), ("cases_per_host", 0),
                            ("receipt_sha256", "not-a-digest")):
