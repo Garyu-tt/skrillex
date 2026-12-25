@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 #include "skrillex/x64_mmu.h"
+#include "../source/x64_mmu_internal.h"
 
 #include <assert.h>
 #include <stdio.h>
@@ -523,6 +524,23 @@ static void test_ad_failures(void) {
     assert(memcmp(before, fixture.tables, sizeof before) == 0);
 }
 
+static void test_ad_helper_null_arguments(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64MmuResult result;
+    assert(skr_x64_mmu_stage_ad(&fixture.machine, &fixture.config, lower_address,
+                                SKR_X64_MMU_READ, 0, &result, NULL) ==
+           SKR_X64_MMU_INVALID_ARGUMENT);
+
+    uint8_t source[2] = {0x12, 0x34};
+    uint8_t copy[2] = {0x56, 0x78};
+    skr_x64_mmu_apply_ad(NULL);
+    skr_x64_mmu_overlay_ad(NULL, source, copy, sizeof copy);
+    assert(copy[0] == 0x56 && copy[1] == 0x78);
+    skr_x64_mmu_overlay_ad(NULL, source, NULL, sizeof copy);
+    skr_x64_mmu_overlay_ad(NULL, NULL, copy, sizeof copy);
+}
+
 static int mmio_read(void *context, uint64_t offset, uint8_t *bytes, size_t size) {
     unsigned *calls = context;
     (void)offset;
@@ -598,6 +616,7 @@ int main(void) {
     test_ad_success();
     test_ad_large_pages_and_repeated_entry();
     test_ad_failures();
+    test_ad_helper_null_arguments();
     puts("AMD64 paging accessed and dirty updates: PASS");
     return 0;
 }
