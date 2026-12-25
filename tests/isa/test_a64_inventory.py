@@ -213,3 +213,37 @@ class A64Tests(unittest.TestCase):
         self.assertEqual(report["forms"], baseline["forms"])
         self.assertEqual(report["entry_count"], baseline["entry_count"])
         self.assertNotEqual(report["source_sha256"], baseline["source_sha256"])
+
+    @unittest.skipUnless(sys.platform.startswith("linux"), "requires POSIX C locale")
+    def test_cli_reads_utf8_independently_of_locale(self):
+        import os
+        from tools.isa.import_a64 import canonical
+        script = Path(__file__).resolve().parents[2] / "tools" / "isa" / "import_a64.py"
+        with tempfile.TemporaryDirectory(prefix="a64-utf8-") as directory:
+            root = Path(directory)
+            source = root / "source"
+            source.mkdir()
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-C", str(source), *args], text=True, timeout=10).strip()
+            git("init", "-q")
+            git("config", "user.name", "Inventory fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            document = fixture()
+            document["instructions"][0]["description"] = "Опис"
+            (source / "Instructions.json").write_text(
+                json.dumps(document, ensure_ascii=False), encoding="utf-8")
+            git("add", "Instructions.json")
+            git("commit", "-qm", "UTF-8 fixture")
+            profile = {"source": {"revision": git("rev-parse", "HEAD")}, "name": "Каталог"}
+            profile_path = root / "profile.json"
+            profile_path.write_text(json.dumps(profile, ensure_ascii=False), encoding="utf-8")
+            output = root / "inventory.json"
+            env = {**os.environ, "LC_ALL": "C", "PYTHONUTF8": "0", "PYTHONCOERCECLOCALE": "0"}
+            result = subprocess.run(
+                [sys.executable, str(script), "--source-root", str(source),
+                 "--profile", str(profile_path), "--output", str(output)],
+                env=env, capture_output=True, timeout=10)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertEqual(output.read_bytes(), canonical(inventory(document, profile)) + b"\n")
