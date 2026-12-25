@@ -71,6 +71,40 @@ class GapMatrixTests(unittest.TestCase):
             "missing": 1, "partial": 0, "implemented_unverified": 0,
             "verified": 0, "unsupported_by_design": 1})
 
+    def test_empty_catalog_has_explicit_zero_counts(self):
+        self.catalog["forms"] = []
+        self.support["forms"] = {}
+        report = build_gap_matrix(self.catalog, self.support, ROOT)
+        self.assertEqual(report["entry_count"], 0)
+        self.assertEqual(report["forms"], [])
+        self.assertEqual(report["families"], [])
+        zero_counts = dict.fromkeys(("missing", "partial", "implemented_unverified",
+                                    "verified", "unsupported_by_design"), 0)
+        self.assertEqual(report["stage_counts"], dict.fromkeys(
+            ("decode", "semantics", "translation", "verification"), zero_counts))
+
+    def test_missing_family_fields_have_consistent_unspecified_group(self):
+        first, second, third = self.catalog["forms"]
+        del first["extension"]
+        first["category"] = None
+        second["extension"] = ""
+        del second["category"]
+        report = build_gap_matrix(self.catalog, self.support, ROOT)
+        rows = {row["id"]: row for row in report["forms"]}
+        for form in (first, second):
+            row = rows[form["id"]]
+            self.assertEqual((row["extension"], row["category"]),
+                             ("UNSPECIFIED", "UNSPECIFIED"))
+        self.assertEqual((rows[third["id"]]["extension"], rows[third["id"]]["category"]),
+                         ("AVX", "SIMD"))
+        groups = {(g["extension"], g["category"]): g for g in report["families"]}
+        self.assertEqual(set(groups), {("AVX", "SIMD"), ("UNSPECIFIED", "UNSPECIFIED")})
+        unspecified = groups[("UNSPECIFIED", "UNSPECIFIED")]
+        self.assertEqual(unspecified["entries"], 2)
+        self.assertEqual(unspecified["stage_counts"]["decode"]["partial"], 1)
+        self.assertEqual(unspecified["stage_counts"]["decode"]["missing"], 1)
+        self.assertEqual(unspecified["stage_counts"]["translation"]["unsupported_by_design"], 1)
+
     def test_deterministic_order_and_no_unknown_ids(self):
         expected = build_gap_matrix(self.catalog, self.support, ROOT)
         self.catalog["forms"].reverse()
