@@ -364,33 +364,41 @@ def audit(root, archive, registry, helper=None, artifact=None):
     families = []
     # Reuse the first observed digest across families in this report.
     runtime_hashes = {}
+    receipt_backends = {}
     for rule in registry["families"]:
         backend = {}
         if "receipt" in rule:
             filename = rule["receipt"]
-            proof = read_verified(archive / filename, rule["receipt_sha256"], "shift receipt")
-            require(type(proof) is dict and {"metadata", "blocked"} <= proof.keys(),
-                    "invalid shift receipt object or missing fields")
-            meta = proof["metadata"]
-            require(type(meta) is dict and {"counts", "logical_sha256",
-                    "usir_semantics_sha256", "native_emitter_sha256"} <= meta.keys(),
-                    "invalid shift receipt metadata or missing fields")
-            require(type(rule["templates"]) is int and rule["templates"] > 0 and
-                    isinstance(meta["counts"], dict) and set(meta["counts"]) == {"model_proven"} and
-                    type(meta["counts"]["model_proven"]) is int and
-                    meta["counts"]["model_proven"] == rule["templates"] and
-                    type(proof["blocked"]) is list and not proof["blocked"], "shift receipt scope")
-            require(valid_sha256(meta["logical_sha256"]) and
-                    meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
-            backend_fields = (("source/usir.c", "usir_semantics_sha256"),
-                              ("source/aarch64_emit.c", "native_emitter_sha256"))
-            for _, key in backend_fields:
-                require(valid_sha256(meta[key]), "invalid shift backend digest: " + key)
-            for path, key in backend_fields:
-                if path not in runtime_hashes:
-                    runtime_hashes[path] = backend_sha(root / path)
-                backend[path] = {"factory": meta[key], "runtime": runtime_hashes[path]}
-                backend[path]["exact"] = backend[path]["factory"] == backend[path]["runtime"]
+            # The preflight has already required identical receipt hashes
+            # and scope for every reference to this name. Cache only the
+            # small validated backend result, not the parsed receipt.
+            if filename in receipt_backends:
+                backend = receipt_backends[filename]
+            else:
+                proof = read_verified(archive / filename, rule["receipt_sha256"], "shift receipt")
+                require(type(proof) is dict and {"metadata", "blocked"} <= proof.keys(),
+                        "invalid shift receipt object or missing fields")
+                meta = proof["metadata"]
+                require(type(meta) is dict and {"counts", "logical_sha256",
+                        "usir_semantics_sha256", "native_emitter_sha256"} <= meta.keys(),
+                        "invalid shift receipt metadata or missing fields")
+                require(type(rule["templates"]) is int and rule["templates"] > 0 and
+                        isinstance(meta["counts"], dict) and set(meta["counts"]) == {"model_proven"} and
+                        type(meta["counts"]["model_proven"]) is int and
+                        meta["counts"]["model_proven"] == rule["templates"] and
+                        type(proof["blocked"]) is list and not proof["blocked"], "shift receipt scope")
+                require(valid_sha256(meta["logical_sha256"]) and
+                        meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
+                backend_fields = (("source/usir.c", "usir_semantics_sha256"),
+                                  ("source/aarch64_emit.c", "native_emitter_sha256"))
+                for _, key in backend_fields:
+                    require(valid_sha256(meta[key]), "invalid shift backend digest: " + key)
+                for path, key in backend_fields:
+                    if path not in runtime_hashes:
+                        runtime_hashes[path] = backend_sha(root / path)
+                    backend[path] = {"factory": meta[key], "runtime": runtime_hashes[path]}
+                    backend[path]["exact"] = backend[path]["factory"] == backend[path]["runtime"]
+                receipt_backends[filename] = backend
         families.append({"id": rule["id"], "candidate_prs": rule["candidate_prs"],
                          "backend_hashes": backend, "status": "not_admitted", "scope": rule["scope"],
                          "reason": rule["admission"]})

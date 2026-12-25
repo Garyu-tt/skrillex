@@ -625,6 +625,14 @@ class ManifestTypes(unittest.TestCase):
             with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.read_verified", side_effect=[cov, candidate]), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.snapshot_bundle"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
                 return audit(Path("."), Path("."), reg)
         self.assertEqual(run(registry, proof)["admitted"], 0)
+        # Shared pinned receipt is consumed only once per report, regardless
+        # of how many families reference it.
+        shared = copy.deepcopy(registry)
+        shared["families"].append(dict(shared["families"][0], id="second"))
+        result = run(shared, proof)
+        self.assertEqual([f["id"] for f in result["families"]], ["shift", "second"])
+        self.assertEqual(result["families"][0]["backend_hashes"],
+                         result["families"][1]["backend_hashes"])
         # Validate both factory digests before touching either runtime backend.
         for key in ("usir_semantics_sha256", "native_emitter_sha256"):
             for value in (None, True, "z" * 64):
