@@ -9,6 +9,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 from tools.linux import make_smoke_initramfs as smoke
@@ -102,19 +103,49 @@ class SmokeInitramfsTest(unittest.TestCase):
     def test_native_init_writes_marker_and_remains_alive(self):
         with tempfile.TemporaryDirectory() as tmp:
             elf = Path(tmp) / "init.elf"
-            elf.write_bytes(smoke.make_init())
+            # Exercise the exact /init payload carried by the compressed archive.
+            rows = unpack_newc(gzip.decompress(smoke.make_initramfs(smoke.make_init())))
+            payload, = (row[2] for row in rows if row[0] == b"init")
+            elf.write_bytes(payload)
             elf.chmod(0o700)
             with subprocess.Popen([str(elf)], stdout=subprocess.PIPE,
                                   stderr=subprocess.PIPE) as child:
                 try:
                     with selectors.DefaultSelector() as selector:
                         selector.register(child.stdout, selectors.EVENT_READ)
-                        self.assertTrue(selector.select(timeout=5), "no init output")
-                    self.assertEqual(os.read(child.stdout.fileno(), 4096), b"SKRILLEX_INIT_OK\n")
+                        expected = b"SKRILLEX_INIT_OK\n"
+                        received = bytearray()
+                        deadline = time.monotonic() + 5
+                        while len(received) < len(expected):
+                            remaining = deadline - time.monotonic()
+                            self.assertGreater(remaining, 0, "incomplete init output")
+                            self.assertTrue(selector.select(timeout=remaining), "no init output")
+                            chunk = os.read(child.stdout.fileno(), 4096)
+                            self.assertTrue(chunk, "init closed stdout")
+                            received.extend(chunk)
+                    self.assertEqual(received, expected)
                     self.assertIsNone(child.poll(), "init exited instead of waiting")
                 finally:
                     child.kill()
                     child.communicate(timeout=5)
+
+    def test_cli_rejects_hardlinked_outputs_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            archive = Path(tmp) / "existing.gz"
+            elf = Path(tmp) / "existing.elf"
+            archive.write_bytes(b"previous artifact")
+            try:
+                os.link(archive, elf)
+            except OSError as error:
+                self.skipTest(f"hard links unavailable: {error}")
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "tools/linux/make_smoke_initramfs.py"),
+                 str(archive), "--init-elf", str(elf)],
+                capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 2, result.stderr)
+            self.assertIn("same file", result.stderr)
+            self.assertEqual(archive.read_bytes(), b"previous artifact")
+            self.assertEqual(elf.read_bytes(), b"previous artifact")
 
     def test_cli_outputs_match_library(self):
         with tempfile.TemporaryDirectory() as tmp:

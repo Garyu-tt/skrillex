@@ -57,6 +57,9 @@ def main():
     args = parser.parse_args()
     if args.init_elf and args.init_elf.resolve() == args.output.resolve():
         parser.error("output and --init-elf must be different files")
+    if (args.init_elf and args.output.exists() and args.init_elf.exists()
+            and args.output.samefile(args.init_elf)):
+        parser.error("output and --init-elf must not refer to the same file")
     init = make_init()
     args.output.write_bytes(make_initramfs(init))
     if args.init_elf:
