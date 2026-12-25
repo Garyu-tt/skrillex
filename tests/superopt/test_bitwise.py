@@ -41,6 +41,44 @@ class BitwiseTests(unittest.TestCase):
         self.assertEqual(truth_table(shared), 0)
         self.assertEqual(direct_instruction_count(shared), 2)
 
+    def test_candidate_corpus_against_independent_word_evaluation(self):
+        # Encode all truth assignments into separate lanes of a word and
+        # evaluate with ordinary bitwise operations, not the verifier's
+        # row-by-row implementation.
+        operations = {"IAND": int.__and__, "IOR": int.__or__, "IXOR": int.__xor__}
+        for inputs in ((), ("x",), ("x", "y"), ("x", "y", "z")):
+            rows = 1 << len(inputs)
+            mask = (1 << rows) - 1
+            words = {name: sum(1 << row for row in range(rows)
+                               if row & (1 << i))
+                     for i, name in enumerate(inputs)}
+            for candidate in candidate_graphs(inputs):
+                candidate = parse_graph(candidate.as_json())
+                values = []
+                for op, operand, *rest in candidate.nodes:
+                    if op == "INPUT":
+                        word = words[operand]
+                    elif op == "CONST":
+                        word = mask if operand == "ones" else 0
+                    else:
+                        word = operations[op](values[operand], values[rest[0]])
+                    values.append(word)
+                self.assertEqual(truth_table(candidate), values[candidate.output])
+                # Count reachable operations independently of the ranker.
+                reachable = set()
+                def walk(index):
+                    if index in reachable:
+                        return
+                    reachable.add(index)
+                    op, *args = candidate.nodes[index]
+                    if op in operations:
+                        for arg in args:
+                            walk(arg)
+                walk(candidate.output)
+                self.assertEqual(direct_instruction_count(candidate),
+                                 sum(candidate.nodes[i][0] in operations
+                                     for i in reachable))
+
     def test_model_training_is_deterministic(self):
         examples = candidate_graphs(("x", "y", "z"))
         self.assertLess(len(examples), 3 * 3 * 2 * 256 + 5)
