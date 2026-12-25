@@ -106,6 +106,54 @@ class VerifyPreOSArchive(unittest.TestCase):
                                         verify(damaged, sha256(damaged), HEAD,
                                                built_commit=BUILT, closed=closed)
 
+    def test_both_profiles_reject_inconsistent_local_crc_and_sizes(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as bundle:
+                files = {name: bundle.read(name) for name in bundle.namelist()}
+            for method in (zipfile.ZIP_STORED, zipfile.ZIP_DEFLATED):
+                stream = io.BytesIO()
+                with zipfile.ZipFile(stream, "w", compression=method) as bundle:
+                    for name, data in files.items():
+                        bundle.writestr(name, data)
+                archive = stream.getvalue()
+                self.assertEqual(verify(archive, sha256(archive), HEAD, closed=closed), digest)
+                with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                    item = bundle.getinfo("BUILD_INFO.txt")
+                    for offset, value in ((14, item.CRC), (18, item.compress_size),
+                                          (22, item.file_size)):
+                        with self.subTest(closed=closed, method=method, offset=offset):
+                            damaged = bytearray(archive)
+                            struct.pack_into("<I", damaged, item.header_offset + offset, value ^ 1)
+                            with self.assertRaisesRegex(ValueError, "inconsistent diagnostic ZIP local"):
+                                verify(damaged, sha256(damaged), HEAD, closed=closed)
+
+    def test_both_profiles_validate_local_zip64_sizes(self):
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as bundle:
+                files = {name: bundle.read(name) for name in bundle.namelist()}
+            stream = io.BytesIO()
+            with zipfile.ZipFile(stream, "w") as bundle:
+                for name, data in files.items():
+                    with bundle.open(name, "w", force_zip64=True) as member:
+                        member.write(data)
+            archive = stream.getvalue()
+            self.assertEqual(verify(archive, sha256(archive), HEAD, closed=closed), digest)
+            with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                item = bundle.getinfo("BUILD_INFO.txt")
+                local = item.header_offset
+                name_len, = struct.unpack_from("<H", archive, local + 26)
+                extra = local + 30 + name_len
+                for offset, fmt, value in ((extra, "<H", 2),
+                                           (extra + 4, "<Q", item.file_size + 1),
+                                           (extra + 12, "<Q", item.compress_size + 1)):
+                    with self.subTest(closed=closed, offset=offset):
+                        damaged = bytearray(archive)
+                        struct.pack_into(fmt, damaged, offset, value)
+                        with self.assertRaisesRegex(ValueError, "diagnostic ZIP local"):
+                            verify(damaged, sha256(damaged), HEAD, closed=closed)
+
     def test_both_profiles_reject_explicit_nonregular_zip_members(self):
         import stat
 

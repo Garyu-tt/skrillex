@@ -182,6 +182,40 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
             flags, method = struct.unpack_from("<HH", archive, offset + 6)
             if flags != item.flag_bits or method != item.compress_type:
                 raise ValueError("inconsistent diagnostic ZIP local header")
+            # Without a data descriptor, the local CRC and sizes must
+            # agree with the central directory, including ZIP64 placeholders.
+            if not flags & 8:
+                crc, compressed, uncompressed = struct.unpack_from("<III", archive, offset + 14)
+                if 0xffffffff in (compressed, uncompressed):
+                    name_len, extra_len = struct.unpack_from("<HH", archive, offset + 26)
+                    start = offset + 30 + name_len
+                    end = start + extra_len
+                    if end > len(archive):
+                        raise ValueError("invalid diagnostic ZIP local extra fields")
+                    zip64 = None
+                    while start + 4 <= end:
+                        kind, size = struct.unpack_from("<HH", archive, start)
+                        start += 4
+                        if start + size > end:
+                            raise ValueError("invalid diagnostic ZIP local extra fields")
+                        if kind == 1:
+                            if zip64 is not None:
+                                raise ValueError("duplicate diagnostic ZIP local ZIP64 extra")
+                            zip64 = archive[start:start + size]
+                        start += size
+                    if start != end or zip64 is None:
+                        raise ValueError("invalid diagnostic ZIP local ZIP64 extra")
+                    needed = 8 * ((uncompressed == 0xffffffff) + (compressed == 0xffffffff))
+                    if len(zip64) < needed:
+                        raise ValueError("invalid diagnostic ZIP local ZIP64 sizes")
+                    pos = 0
+                    if uncompressed == 0xffffffff:
+                        uncompressed, = struct.unpack_from("<Q", zip64, pos)
+                        pos += 8
+                    if compressed == 0xffffffff:
+                        compressed, = struct.unpack_from("<Q", zip64, pos)
+                if (crc, compressed, uncompressed) != (item.CRC, item.compress_size, item.file_size):
+                    raise ValueError("inconsistent diagnostic ZIP local CRC or sizes")
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
