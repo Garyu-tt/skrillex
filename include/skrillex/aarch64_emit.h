@@ -37,9 +37,11 @@ typedef struct SkrAarch64EmitResult {
     size_t failing_instruction;
     UsirOpcode failing_opcode;
     char error[192];
-    /* Machine emission only: no path through the code returns an error status,
-     * so a caller needs no copy of the machine to roll a failed block back. */
+    /* Machine emission only. With cannot_fail set and every bit of needs_defined
+     * set in the machine's defined_flags at entry, no path through the code
+     * returns an error status, so no copy is needed to roll the block back. */
     int cannot_fail;
+    uint32_t needs_defined;
 } SkrAarch64EmitResult;
 
 /*

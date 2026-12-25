@@ -1361,6 +1361,42 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
     return result->status;
 }
 
+/* A flag read fails only on an undefined flag. When every such read is of a
+ * flag the block has not undefined itself, its definedness is decided at entry. */
+static void classify_failure(const UsirProgram *program, const MachinePlan *plan,
+                             SkrAarch64EmitResult *result) {
+    uint32_t needs = 0, defined = 0, undefined = 0;
+    result->cannot_fail = 0;
+    result->needs_defined = 0;
+    if (plan->has_memory_fault_exit) return;
+    for (size_t index = 0; index < program->instruction_count; ++index) {
+        const UsirInstruction *instruction = &program->instructions[index];
+        const uint32_t bit = UINT32_C(1) << (instruction->auxiliary & 31u);
+        switch ((UsirOpcode)instruction->opcode) {
+        case USIR_OP_GET_FLAG:
+            if (undefined & bit) return;
+            if (!(defined & bit)) needs |= bit;
+            break;
+        case USIR_OP_SET_FLAG:
+            defined |= bit;
+            undefined &= ~bit;
+            break;
+        case USIR_OP_UNDEFINE_FLAG:
+        case USIR_OP_UNDEFINE_FLAG_IF:
+            undefined |= bit;
+            defined &= ~bit;
+            break;
+        case USIR_OP_SHL:
+        case USIR_OP_LSHR:
+        case USIR_OP_ASHR:
+            return; /* An out-of-range count is an error path. */
+        default:
+            break;
+        }
+    }
+    result->cannot_fail = 1;
+    result->needs_defined = needs;
+}
 SkrAarch64EmitStatus skr_aarch64_emit_machine(
     const UsirProgram *program, uint8_t *output, size_t output_capacity,
     SkrAarch64EmitResult *result) {
@@ -1377,7 +1413,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
     SkrAarch64EmitStatus status =
         preflight_machine(program, result, &plan);
     if (status != SKR_AARCH64_EMIT_OK) return status;
-    result->cannot_fail = !plan.has_undefined_exit && !plan.has_memory_fault_exit;
+    classify_failure(program, &plan, result);
     if (!output) return SKR_AARCH64_EMIT_OK;
     if (output_capacity < result->code_size)
         return fail_emit(result, SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL, SIZE_MAX,

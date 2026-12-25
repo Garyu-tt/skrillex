@@ -56,7 +56,8 @@ typedef struct SkrX64FixedCacheEntry {
     uint32_t available, limit;
     int system;
     uint16_t has_access;  /* lift.memory_access.width != 0 */
-    uint16_t cannot_fail; /* the emitted code never returns an error status */
+    uint8_t cannot_fail;  /* no error path once needs_defined flags are defined */
+    uint8_t needs_defined;
 #ifdef SKR_X64_FIXED_CACHE_PACKED
     uint32_t uses;      /* hits since the code was last written */
     uint32_t kept;      /* guest bytes that identify the block */
@@ -295,6 +296,7 @@ static inline void skr_x64_fixed_cache_publish(SkrX64FixedCacheEntry *entry,
     entry->lift = *lift;
     entry->has_access = lift->memory_access.width != 0;
     entry->cannot_fail = 0; /* The emitter's caller knows better. */
+    entry->needs_defined = 0;
 #ifdef SKR_X64_FIXED_CACHE_PACKED
     /* The bytes went into the ring with the code; the caller points at them. */
     (void)bytes;

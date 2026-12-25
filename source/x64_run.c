@@ -4195,7 +4195,8 @@ static __attribute__((noinline)) int run_resident_block(
     /* The block runs on the live state, so it is copied once, not four times.
      * The copy is what a block that failed part-way is rolled back to; a block
      * with no failing path needs none. */
-    const int rollback = !be->cannot_fail;
+    const int rollback = !be->cannot_fail ||
+        (result->machine.defined_flags & be->needs_defined) != be->needs_defined;
     UsirMachine before;
     if (rollback) before = result->machine;
     UsirMachine *const next = &result->machine;
@@ -5049,6 +5050,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                         limit, space->system != NULL, &lift, emission.code_size);
                     be->published_pe = pe;
                     be->cannot_fail = emission.cannot_fail != 0;
+                    be->needs_defined = (uint8_t)emission.needs_defined;
 #ifdef SKR_X64_FIXED_CACHE_PACKED
                     be->code_pos = position;
                     be->guest = slot + emission.code_size;
