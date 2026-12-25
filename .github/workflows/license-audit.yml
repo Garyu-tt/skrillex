@@ -1,7 +1,7 @@
 name: License provenance inventory
 on:
   push:
-    branches: [main]
+    branches: [main, codex/linux-system-next, 'chat/*', 'ci/*']
     paths:
       - '.github/workflows/license-audit.yml'
       - 'tools/license_audit.py'
