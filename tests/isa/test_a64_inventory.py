@@ -128,3 +128,47 @@ class A64Tests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("revision mismatch", result.stderr)
             self.assertEqual(output.read_bytes(), expected)
+
+    def test_identity_changes_only_with_identity_fields(self):
+        from copy import deepcopy
+        original = fixture()
+        baseline = inventory(original, {})
+        row = baseline["forms"][0]
+        def changed(mutator):
+            data = deepcopy(original)
+            leaf = data["instructions"][0]["children"][0]["children"][0]
+            mutator(leaf)
+            return inventory(data, {})
+        for field, value in (("assembly", {"template": "ADD"}),
+                             ("assertions", ["synthetic"]),
+                             ("description", "updated metadata")):
+            with self.subTest(field=field):
+                report = changed(lambda leaf: leaf.update({field: value}))
+                self.assertEqual(report["forms"][0]["id"], row["id"])
+                self.assertNotEqual(report["source_sha256"], baseline["source_sha256"])
+        for field, value in (("name", "ADD2"), ("operation_id", "other"),
+                             ("condition", {"feature": "other"}),
+                             ("encoding", {"width": 32, "values": [{"value": 1}]})):
+            with self.subTest(field=field):
+                report = changed(lambda leaf: leaf.update({field: value}))
+                self.assertNotEqual(report["forms"][0]["id"], row["id"])
+                self.assertEqual(report["forms"][0]["target_state"], "unclassified")
+
+    def test_equal_leaf_names_under_distinct_paths_are_distinct(self):
+        from copy import deepcopy
+        data = fixture()
+        root = data["instructions"][0]
+        other = deepcopy(root["children"][0])
+        other["name"] = "other group"
+        root["children"].append(other)
+        report = inventory(data, {})
+        self.assertEqual(report["entry_count"], 2)
+        rows = report["forms"]
+        self.assertEqual({r["path"][-1] for r in rows}, {"ADD"})
+        self.assertEqual({r["path"][-2] for r in rows}, {"integer", "other group"})
+        self.assertEqual(len({r["id"] for r in rows}), 2)
+        self.assertEqual([r["id"] for r in rows], sorted(r["id"] for r in rows))
+        root["children"].reverse()
+        reordered = inventory(data, {})
+        self.assertEqual(reordered["forms"], rows)
+        self.assertNotEqual(reordered["source_sha256"], report["source_sha256"])
