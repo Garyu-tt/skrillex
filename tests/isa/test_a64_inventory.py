@@ -293,3 +293,24 @@ class A64Tests(unittest.TestCase):
                         self.assertNotEqual(result.returncode, 0, result.stderr)
                         self.assertEqual(output.read_bytes(), previous)
                         self.assertFalse((root / "not-created").exists())
+
+    def test_canonical_key_order_and_profile_independence(self):
+        from tools.isa.import_a64 import canonical
+
+        def reverse_keys(value):
+            if isinstance(value, dict):
+                return {key: reverse_keys(value[key]) for key in reversed(value)}
+            if isinstance(value, list):
+                return [reverse_keys(item) for item in value]
+            return value
+
+        document = fixture()
+        profile = {"name": "synthetic", "source": {"revision": "fixture"}}
+        baseline = inventory(document, profile)
+        reordered = inventory(reverse_keys(document), reverse_keys(profile))
+        self.assertEqual(canonical(baseline), canonical(reordered))
+        other = inventory(document, {"name": "other target"})
+        self.assertEqual(other["forms"], baseline["forms"])
+        self.assertEqual(other["source_sha256"], baseline["source_sha256"])
+        self.assertNotEqual(canonical(other), canonical(baseline))
+        self.assertTrue(all(row["target_state"] == "unclassified" for row in other["forms"]))
