@@ -68,6 +68,35 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_streaming_zip_descriptors_match_central_directory(self):
+        class NonSeekable(io.BytesIO):
+            def seek(self, *args):
+                raise io.UnsupportedOperation("seek")
+
+        for closed in (False, True):
+            original, digest = fixture(closed=closed)
+            with zipfile.ZipFile(io.BytesIO(original)) as source:
+                files = {name: source.read(name) for name in source.namelist()}
+            for zip64 in (False, True):
+                stream = NonSeekable()
+                with zipfile.ZipFile(stream, "w", compression=zipfile.ZIP_DEFLATED) as bundle:
+                    for name, data in files.items():
+                        with bundle.open(name, "w", force_zip64=zip64) as member:
+                            member.write(data)
+                archive = stream.getvalue()
+                self.assertEqual(verify(archive, sha256(archive), HEAD, closed=closed), digest)
+                with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
+                    for item in bundle.infolist():
+                        name_len, extra_len = struct.unpack_from("<HH", archive, item.header_offset + 26)
+                        pos = item.header_offset + 30 + name_len + extra_len + item.compress_size
+                        self.assertEqual(archive[pos:pos+4], bytes((80, 75, 7, 8)))
+                        for field in (4, 8, 16 if zip64 else 12):
+                            with self.subTest(closed=closed, zip64=zip64, name=item.filename, field=field):
+                                damaged = bytearray(archive)
+                                damaged[pos + field] ^= 1
+                                with self.assertRaisesRegex(ValueError, "inconsistent diagnostic ZIP data descriptor"):
+                                    verify(damaged, sha256(damaged), HEAD, closed=closed)
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):

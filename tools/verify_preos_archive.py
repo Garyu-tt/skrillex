@@ -216,6 +216,22 @@ def verify(archive, expected_sha, source_head, *, built_commit=None, closed=Fals
                         compressed, = struct.unpack_from("<Q", zip64, pos)
                 if (crc, compressed, uncompressed) != (item.CRC, item.compress_size, item.file_size):
                     raise ValueError("inconsistent diagnostic ZIP local CRC or sizes")
+            else:
+                # Streaming writers put the CRC and sizes after the compressed
+                # payload. zipfile validates against the central directory,
+                # not this redundant descriptor; check both representations.
+                compressed, uncompressed = struct.unpack_from("<II", archive, offset + 18)
+                name_len, extra_len = struct.unpack_from("<HH", archive, offset + 26)
+                pos = offset + 30 + name_len + extra_len + item.compress_size
+                limit = min((other.header_offset for other in infos
+                             if other.header_offset > offset), default=bundle.start_dir)
+                fmt = "<IQQ" if 0xffffffff in (compressed, uncompressed) else "<III"
+                expected = struct.pack(fmt, item.CRC, item.compress_size, item.file_size)
+                signed = bytes((80, 75, 7, 8)) + expected
+                if not any(pos + len(record) <= limit and
+                           archive[pos:pos + len(record)] == record
+                           for record in (signed, expected)):
+                    raise ValueError("inconsistent diagnostic ZIP data descriptor")
         hashes = {}
         for line in bundle.read("SHA256SUMS").decode("ascii").splitlines():
             match = re.fullmatch(r"([0-9a-f]{64})  ([A-Za-z0-9_.-]+)", line)
