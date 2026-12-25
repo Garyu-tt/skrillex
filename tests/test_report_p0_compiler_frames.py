@@ -43,6 +43,30 @@ class CompilerFrames(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'runner boundary'):
             direct_frames(frames, edges)
 
+    def test_nonlexical_topology_and_unreachable_cycle(self):
+        # A compiler's symbols need not be in topological or lexical order.
+        names = (ENTRY, 'z', 'a', 'm', 'b')
+        possible = tuple(itertools.combinations(names, 2))
+        frames = {name: (size, 'static')
+                  for name, size in zip(names, (8, 16, 0, 16, 4))}
+        frames.update(unreachable1=(9999, 'dynamic'), unreachable2=(9999, 'static'))
+        for mask in range(1 << len(possible)):
+            edges = {name: set() for name in reversed(names)}
+            for bit, (source, target) in enumerate(possible):
+                if mask & (1 << bit):
+                    edges[source].add(target)
+            edges[ENTRY].add(INDIRECT)
+            edges.update(unreachable1={'unreachable2'}, unreachable2={'unreachable1'})
+            paths = [(ENTRY,)]
+            for path in paths:
+                paths.extend(path + (target,) for target in edges[path[-1]]
+                             if target != INDIRECT)
+            expected = max((sum(frames[name][0] for name in path), path)
+                           for path in paths)
+            reachable = len({name for path in paths for name in path})
+            with self.subTest(mask=mask):
+                self.assertEqual(direct_frames(frames, edges), (expected, reachable))
+
     def test_exhaustive_small_dags_against_path_enumeration(self):
         # Independent, intentionally simple path oracle for a bounded graph.
         # Exhaust every forward-edge subset and two frame-size profiles.
