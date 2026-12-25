@@ -121,6 +121,30 @@ class ArchiveMember(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "symlink"):
                 archive_member(root, "nested/manifest.json")
 
+    def test_rejects_internal_file_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "real-manifest.json"
+            target.write_text("{}", encoding="utf-8")
+            link = root / "manifest.json"
+            try:
+                link.symlink_to(target)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks unavailable")
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                archive_member(root, "manifest.json")
+
+    def test_rejects_dangling_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            link = root / "manifest.json"
+            try:
+                link.symlink_to(root / "missing.json")
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks unavailable")
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                archive_member(root, "manifest.json")
+
 
 if __name__ == "__main__":
     unittest.main()
