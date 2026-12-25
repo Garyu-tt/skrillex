@@ -46,6 +46,21 @@ class SpirvDecodeTests(unittest.TestCase):
             self.assertEqual((unknown.byte_offset, unknown.opcode), (28, 0xCDEF))
             self.assertIsNone(unknown.catalog_id)
 
+    def test_all_supported_versions_preserve_header_fields(self):
+        for prefix, order in (("<", "little"), (">", "big")):
+            for minor in range(7):
+                with self.subTest(order=order, minor=minor):
+                    words = (MAGIC, 0x00010000 | (minor << 8),
+                             0x12345678, 0x1234, 0)
+                    data = struct.pack(prefix + "5I", *words)
+                    decoded = decode_module(data, {})
+                    self.assertEqual(decoded.byte_order, order)
+                    self.assertEqual((decoded.version_major, decoded.version_minor),
+                                     (1, minor))
+                    self.assertEqual(decoded.generator, 0x12345678)
+                    self.assertEqual(decoded.id_bound, 0x1234)
+                    self.assertEqual(decoded.instructions, ())
+
     def test_malformed_headers_and_instruction_lengths(self):
         for data in (b"", b"X" + module()[1:], module() + b"x",
                      module(version=0x10010600), module(version=0x00010700),
