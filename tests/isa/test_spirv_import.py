@@ -219,6 +219,26 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
         self.assertEqual(counts["decode"]["verified"], 1)
         self.assertEqual(counts["semantics"]["missing"], 2)
 
+    def test_symlinked_repository_root_accepts_internal_evidence(self) -> None:
+        alias = self.root.parent / "repository-link"
+        alias.symlink_to(self.root, target_is_directory=True)
+        (self.root / "evidence.py").write_text("# fixture\n", encoding="utf-8")
+        support = empty_support(str(self.source["grammar_sha256"]))
+        support["forms"] = {
+            "spirv:opcode:5": {
+                "decode": {
+                    "state": "partial",
+                    "evidence": ["code:evidence.py"],
+                },
+                "validation": missing_stage(),
+                "semantics": missing_stage(),
+                "translation": missing_stage(),
+                "verification": missing_stage(),
+            }
+        }
+        counts = validate_support(self.catalog, support, alias)
+        self.assertEqual(counts["decode"]["partial"], 1)
+
     def test_evidence_path_cannot_escape_repository(self) -> None:
         support = empty_support(str(self.source["grammar_sha256"]))
         support["forms"] = {
