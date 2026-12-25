@@ -2505,13 +2505,17 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                 code[n++] = (uint8_t)(0xc0 | ((dst & 7) << 3) | (src & 7));
                 code[n] = 0xf4;
                 const uint64_t mask = UINT64_MAX >> (64 - bits);
-                for (unsigned nonzero = 0; nonzero < 2; ++nonzero) {
+                for (unsigned flag_case = 0; flag_case < 8; ++flag_case) {
+                    const unsigned nonzero = flag_case & 1;
+                    const unsigned direction = (flag_case >> 1) & 1;
+                    const unsigned zero = (flag_case >> 2) & 1;
                     SkrX64SystemState state = initial_state(0, rip);
                     const unsigned low = src % (bits / 2), high = bits - 1 - low;
                     state.registers[src] = ~mask | (nonzero ?
                         (UINT64_C(1) << low) | (UINT64_C(1) << high) : 0);
                     state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
-                    state.rflags = ALU_INITIAL_RFLAGS;
+                    state.rflags = (ALU_INITIAL_RFLAGS & ~(RFLAGS_DF | UINT64_C(0x40))) |
+                                   (direction ? RFLAGS_DF : 0) | (zero ? UINT64_C(0x40) : 0);
                     state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
                     uint64_t expected[16];
                     memcpy(expected, state.registers, sizeof expected);
@@ -2524,7 +2528,7 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                     assert(result.instructions == 1 && state.rip == rip + n);
                     assert(!memcmp(expected, state.registers, sizeof expected));
                     assert(((state.rflags >> 6) & 1u) == !nonzero);
-                    assert(state.rflags & RFLAGS_DF);
+                    assert(!!(state.rflags & RFLAGS_DF) == direction);
                     assert(state.defined_flags == ((UINT64_C(1) << USIR_FLAG_ZERO) |
                                                    (UINT64_C(1) << USIR_FLAG_DIRECTION)));
                     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
