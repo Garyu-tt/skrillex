@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+import json
 from pathlib import Path
 import shutil
 import struct
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
@@ -53,6 +55,37 @@ class SpirvDecodeTests(unittest.TestCase):
                      module(0x00030013, 1)):
             with self.subTest(data=data), self.assertRaises(SpirvFormatError):
                 decode_module(data, {})
+
+
+    def test_cli_json_from_external_cwd_in_both_byte_orders(self):
+        script = Path(__file__).resolve().parents[2] / "tools/isa/spirv_decode.py"
+        with TemporaryDirectory(prefix="spirv decode ") as work:
+            root = Path(work)
+            catalog = root / "catalog.json"
+            catalog.write_text(json.dumps({"instructions": [{
+                "opcode": 19, "id": "spirv:opcode:19", "opname": "OpTypeVoid",
+            }]}), encoding="utf-8")
+            original = catalog.read_bytes()
+            for prefix, order in (("<", "little"), (">", "big")):
+                with self.subTest(order=order):
+                    target = root / "module.spv"
+                    data = module(0x00020013, 1, 0x0001CDEF, prefix=prefix)
+                    target.write_bytes(data)
+                    args = [sys.executable, str(script), "--catalog", str(catalog), str(target)]
+                    result = subprocess.run(args, cwd=root, capture_output=True, text=True,
+                                            timeout=15, check=True)
+                    self.assertEqual(result.stderr, "")
+                    decoded = json.loads(result.stdout)
+                    self.assertEqual(decoded["byte_order"], order)
+                    self.assertEqual(decoded["instructions"], [
+                        {"byte_offset": 20, "word_count": 2, "opcode": 19,
+                         "catalog_id": "spirv:opcode:19", "opname": "OpTypeVoid",
+                         "operand_words": [1]},
+                        {"byte_offset": 28, "word_count": 1, "opcode": 0xCDEF,
+                         "catalog_id": None, "opname": None, "operand_words": []},
+                    ])
+                    self.assertEqual(target.read_bytes(), data)
+                    self.assertEqual(catalog.read_bytes(), original)
 
     def test_catalog_duplicates_are_rejected(self):
         record = {"opcode": 19, "id": "spirv:opcode:19", "opname": "OpTypeVoid"}
