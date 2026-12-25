@@ -508,6 +508,90 @@ static void check_dword_memory(UsirProgram *program) {
     assert(machine.registers[0] == UINT64_C(0x11223344));
 }
 
+static void check_system_memory_sar_word(UsirProgram *program) {
+    const uint8_t code[] = {0x66, 0xd1, 0x38}; /* sar word [rax], 1 */
+    const uint64_t pc = UINT64_C(0x100000);
+    const uint64_t initial_flags = FLAG(CARRY) | FLAG(OVERFLOW) | FLAG(AUXILIARY) |
+                                   FLAG(DIRECTION);
+    const struct {
+        uint16_t input;
+        uint16_t output;
+        unsigned carry;
+        unsigned sign;
+        unsigned zero;
+        unsigned parity;
+    } cases[] = {
+        {0x8001, 0xc000, 1, 1, 0, 1},
+        {0x0001, 0x0000, 1, 0, 1, 1},
+        {0x0000, 0x0000, 0, 0, 1, 1},
+        {0x7fff, 0x3fff, 1, 0, 0, 1},
+        {0x8000, 0xc000, 0, 1, 0, 1}
+    };
+
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_system_block(code, sizeof code, pc, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION &&
+           result.instruction_count == 1 && result.bytes_consumed == sizeof code);
+    const SkrX64MemoryAccess *access = &result.memory_access;
+    assert(access->width == 2 && access->is_store && access->is_read_modify_write &&
+           access->is_ram_only && !access->is_read_only_alu &&
+           access->segment == SKR_X64_ADDRESS_FLAT);
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        uint8_t ram[] = {0xa5, (uint8_t)cases[i].input,
+                         (uint8_t)(cases[i].input >> 8), 0x5a};
+        UsirMachine machine = {
+            .flags = initial_flags,
+            .defined_flags = ALL_FLAGS,
+            .memory = ram,
+            .memory_size = sizeof ram,
+            .memory_base = pc
+        };
+        machine.registers[0] = pc + 1;
+        assert(skr_x64_memory_address(access, &machine) == pc + 1);
+        assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+        assert(machine.exited && machine.next_pc == pc + sizeof code);
+        assert(ram[0] == 0xa5 && ram[1] == (uint8_t)cases[i].output &&
+               ram[2] == (uint8_t)(cases[i].output >> 8) && ram[3] == 0x5a);
+        uint64_t expected_flags = FLAG(DIRECTION);
+        if (cases[i].carry) expected_flags |= FLAG(CARRY);
+        if (cases[i].sign) expected_flags |= FLAG(SIGN);
+        if (cases[i].zero) expected_flags |= FLAG(ZERO);
+        if (cases[i].parity) expected_flags |= FLAG(PARITY);
+        assert((machine.flags & ~FLAG(AUXILIARY)) == expected_flags);
+        assert(machine.defined_flags == (ALL_FLAGS & ~FLAG(AUXILIARY)));
+    }
+
+    /* The staged read must fail before flags or RAM are changed. */
+    uint8_t short_ram[] = {0x01, 0x80};
+    UsirMachine fault = {
+        .flags = initial_flags,
+        .defined_flags = ALL_FLAGS,
+        .memory = short_ram,
+        .memory_size = 1,
+        .memory_base = pc + 1
+    };
+    fault.registers[0] = pc + 1;
+    assert(usir_execute(program, &fault, NULL) == USIR_STATUS_MEMORY_FAULT);
+    assert(fault.flags == initial_flags && fault.defined_flags == ALL_FLAGS);
+    assert(short_ram[0] == 0x01 && short_ram[1] == 0x80 && !fault.exited);
+
+    assert(skr_x64_lift_block(code, sizeof code, pc, program, &result) ==
+           USIR_STATUS_UNSUPPORTED);
+    static const uint8_t locked[] = {0xf0, 0x66, 0xd1, 0x38};
+    assert(skr_x64_lift_system_block(locked, sizeof locked, pc, 1, program, &result) ==
+           USIR_STATUS_UNSUPPORTED);
+    static const uint8_t register_form[] = {0x66, 0xd1, 0xf8};
+    assert(skr_x64_lift_system_block(register_form, sizeof register_form, pc, 1,
+                                     program, &result) == USIR_STATUS_UNSUPPORTED);
+    static const uint8_t other_group[] = {0x66, 0xd1, 0x30};
+    assert(skr_x64_lift_system_block(other_group, sizeof other_group, pc, 1,
+                                     program, &result) == USIR_STATUS_UNSUPPORTED);
+    static const uint8_t dword_form[] = {0xd1, 0x38};
+    assert(skr_x64_lift_system_block(dword_form, sizeof dword_form, pc, 1,
+                                     program, &result) == USIR_STATUS_UNSUPPORTED);
+}
+
 static void check_immediate_memory_moves(UsirProgram *program) {
     const uint64_t pc = UINT64_C(0x1400fffff);
     const uint64_t register_value = UINT64_C(0xd91a6f42e2c70a5d);
@@ -989,6 +1073,7 @@ int main(void) {
     check_memory_boundaries(&program);
     check_dword_memory(&program);
     check_immediate_memory_moves(&program);
+    check_system_memory_sar_word(&program);
     check_word_extended_register_or(&program);
     check_word_accumulator_and(&program);
     check_byte_register_moves(&program);
