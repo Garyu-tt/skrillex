@@ -73,6 +73,16 @@ class IntakeLookup(unittest.TestCase):
                 audit(Path("."), Path("."), dict(REGISTRY, families=[family, dict(family, id="second")]))
             reader.assert_called_once()
 
+    def test_conflicting_receipt_scope_precedes_archive_access(self):
+        family = REGISTRY["families"][0]
+        for changes in ({"templates": family["templates"] + 1},
+                        {"logical_sha256": "0" * 64}):
+            second = dict(family, id="second", **changes)
+            with self.subTest(changes=changes), patch("tools.factory_intake.read") as reader:
+                with self.assertRaisesRegex(ValueError, "conflicting receipt scope"):
+                    audit(Path("."), Path("."), dict(REGISTRY, families=[family, second]))
+                reader.assert_not_called()
+
     def test_registry_schema_type(self):
         # Reject malformed registry metadata before touching the archive.
         with tempfile.TemporaryDirectory() as tmp:
