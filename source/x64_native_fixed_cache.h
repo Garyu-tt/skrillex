@@ -86,7 +86,7 @@ static inline void skr_x64_fixed_cache_release(SkrX64FixedCacheLease *lease)
 }
 static inline size_t skr_x64_fixed_cache_index(uint64_t pc)
 {
-    return ((pc >> 1) ^ (pc >> 7)) % SKR_X64_FIXED_CACHE_SLOTS;
+    return ((pc >> 1) ^ (pc >> 7) ^ (pc >> 18)) % SKR_X64_FIXED_CACHE_SLOTS;
 }
 #if defined(SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD) && \
     (SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD != 1 || !defined(SKR_X64_FIXED_CACHE_DENSE))

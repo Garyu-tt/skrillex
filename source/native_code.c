@@ -326,8 +326,7 @@ static SkrNativeCodeStatus execute_fixed(
     if (published_pe != skr_native_code_fixed_pe())
         return skr_native_code_execute_machine(code, size, machine, result);
 #if defined(__aarch64__)
-    /* Context synchronization remains mandatory, even on a cache hit. */
-    __asm__ volatile("isb" ::: "memory");
+    /* This PE published the block itself and synchronized then. */
 #endif
     SkrNativeCode prepared = {
         .executable = (void *)(uintptr_t)code, .allocation_size = size
