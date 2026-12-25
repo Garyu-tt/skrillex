@@ -1377,6 +1377,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
     SkrAarch64EmitStatus status =
         preflight_machine(program, result, &plan);
     if (status != SKR_AARCH64_EMIT_OK) return status;
+    result->cannot_fail = !plan.has_undefined_exit && !plan.has_memory_fault_exit;
     if (!output) return SKR_AARCH64_EMIT_OK;
     if (output_capacity < result->code_size)
         return fail_emit(result, SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL, SIZE_MAX,

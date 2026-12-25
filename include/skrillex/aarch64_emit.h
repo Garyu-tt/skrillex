@@ -37,6 +37,9 @@ typedef struct SkrAarch64EmitResult {
     size_t failing_instruction;
     UsirOpcode failing_opcode;
     char error[192];
+    /* Machine emission only: no path through the code returns an error status,
+     * so a caller needs no copy of the machine to roll a failed block back. */
+    int cannot_fail;
 } SkrAarch64EmitResult;
 
 /*

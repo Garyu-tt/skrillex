@@ -4193,8 +4193,11 @@ static __attribute__((noinline)) int run_resident_block(
     FIXED_DIAG_INC(hit_prefix);
 
     /* The block runs on the live state, so it is copied once, not four times.
-     * The copy is what a block that failed part-way is rolled back to. */
-    const UsirMachine before = result->machine;
+     * The copy is what a block that failed part-way is rolled back to; a block
+     * with no failing path needs none. */
+    const int rollback = !be->cannot_fail;
+    UsirMachine before;
+    if (rollback) before = result->machine;
     UsirMachine *const next = &result->machine;
 #if SKR_X64_INLINE_MEMORY
     static const struct { uint64_t tag, addend; } no_load_table[SKR_X64_TLB_ENTRIES];
@@ -4239,7 +4242,7 @@ static __attribute__((noinline)) int run_resident_block(
     result->ir_status = execution.machine_status;
     const int failed = result->native_status != SKR_NATIVE_CODE_OK ||
                        result->ir_status != USIR_STATUS_OK || !next->exited || next->exception;
-    if (failed) result->machine = before;
+    if (failed && rollback) result->machine = before;
     if (result->native_status == SKR_NATIVE_CODE_UNAVAILABLE)
         return SKR_X64_RUN_NATIVE_UNAVAILABLE;
     if (failed) {
@@ -4957,7 +4960,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 status = SKR_X64_RUN_TRANSLATION_FAILED;
                 goto finish;
             }
-            SkrAarch64EmitResult emission;
+            SkrAarch64EmitResult emission = {0};
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
 #if defined(SKR_X64_FIXED_CACHE_PACKED)
             uint8_t *slot = scratch;
@@ -5045,6 +5048,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     skr_x64_fixed_cache_publish(be, pc, guest_bytes, available,
                         limit, space->system != NULL, &lift, emission.code_size);
                     be->published_pe = pe;
+                    be->cannot_fail = emission.cannot_fail != 0;
 #ifdef SKR_X64_FIXED_CACHE_PACKED
                     be->code_pos = position;
                     be->guest = slot + emission.code_size;
@@ -5131,7 +5135,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     if (result->ir_status == USIR_STATUS_OK) usir_program_prune(&program);
                     if (result->ir_status == USIR_STATUS_OK)
                         result->ir_status = skr_usir_eliminate_dead_values(&program, NULL);
-                    SkrAarch64EmitResult emission;
+                    SkrAarch64EmitResult emission = {0};
                     if (result->ir_status != USIR_STATUS_OK ||
                         skr_aarch64_emit_machine(&program, scratch,
                                                  X64_CODE_CAPACITY, &emission) !=
