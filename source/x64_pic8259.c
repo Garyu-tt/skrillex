@@ -19,6 +19,7 @@ static unsigned irq_rank(const SkrX64Pic8259Chip *chip, unsigned irq) {
     return (irq + IRQ_PER_CHIP - ((chip->lowest_priority + 1u) & 7u)) & 7u;
 }
 static int first_by_priority(const SkrX64Pic8259Chip *chip, uint8_t bits) {
+    if (!bits) return -1; /* Polled before every block; usually nothing is pending. */
     for (unsigned rank = 0; rank < IRQ_PER_CHIP; ++rank) {
         const unsigned irq = (chip->lowest_priority + 1u + rank) & 7u;
         if (bits & (uint8_t)(1u << irq)) return (int)irq;
