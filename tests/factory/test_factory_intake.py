@@ -55,7 +55,7 @@ class StrictJsonRead(unittest.TestCase):
                 read(path)
 
 
-class IntakeLookup:
+class IntakeLookup(unittest.TestCase):
     def test_current_blocker(self):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
     def test_register_shift(self):
