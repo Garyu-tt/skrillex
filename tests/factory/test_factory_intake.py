@@ -793,6 +793,8 @@ class RealBundleIsolation(unittest.TestCase):
                     report = audit(root, archive, registry, artifact=name)
                     self.assertEqual(report["artifact_matches"], [])
                     self.assertEqual(report["source_inventory"]["paths"], 3)
+                    self.assertEqual(report["source_inventory"]["regular_source_files"], 1)
+                    self.assertEqual(report["source_inventory"]["non_regular_entries"], 2)
                     self.assertEqual(report["admitted"], 0)
 
             # The logical proof identity alone cannot authenticate backend hashes.

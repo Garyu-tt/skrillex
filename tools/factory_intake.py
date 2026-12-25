@@ -408,7 +408,11 @@ def audit(root, archive, registry, helper=None, artifact=None):
             "helper_index": {"isa": "rv64", "indexed": len(index), "runtime_admitted": 0}}
     if helper is not None:
         report["helper_match"] = lookup_helper(helper, index)
-    report["source_inventory"] = {"paths": len(paths), "runtime_admitted": 0}
+    # Keep total tree entries distinct from actual archived regular files.
+    report["source_inventory"] = {"paths": len(paths),
+                                  "regular_source_files": len(source_files),
+                                  "non_regular_entries": len(paths) - len(source_files),
+                                  "runtime_admitted": 0}
     if artifact_matches is not None:
         report["artifact_matches"] = artifact_matches
     return report
