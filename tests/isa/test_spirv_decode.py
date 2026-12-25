@@ -54,6 +54,36 @@ class SpirvDecodeTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(SpirvFormatError):
                 decode_module(data, {})
 
+    def test_header_only_module_and_version_matrix(self):
+        # Framing accepts an empty instruction stream; semantic validity
+        # remains the responsibility of a separate SPIR-V validator.
+        for prefix, order in (("<", "little"), (">", "big")):
+            for minor in range(7):
+                with self.subTest(prefix=prefix, minor=minor):
+                    result = decode_module(
+                        module(prefix=prefix, version=0x10000 | (minor << 8)), {})
+                    self.assertEqual(
+                        (result.byte_order, result.version_major,
+                         result.version_minor, result.generator, result.id_bound),
+                        (order, 1, minor, 71, 3))
+                    self.assertEqual(result.instructions, ())
+
+    def test_many_instruction_offsets(self):
+        # Repeated single-word records still retain their own positions.
+        opcodes = catalog_opcodes({"instructions": [
+            {"opcode": 0, "id": "spirv:opcode:0", "opname": "OpNop"},
+        ]})
+        for prefix in ("<", ">"):
+            with self.subTest(prefix=prefix):
+                result = decode_module(module(*([0x10000] * 1024),
+                                              prefix=prefix), opcodes)
+                self.assertEqual(len(result.instructions), 1024)
+                for index, ins in enumerate(result.instructions):
+                    self.assertEqual(
+                        (ins.byte_offset, ins.word_count, ins.opcode,
+                         ins.catalog_id, ins.operand_words),
+                        (20 + 4 * index, 1, 0, "spirv:opcode:0", ()))
+
     def test_catalog_duplicates_are_rejected(self):
         record = {"opcode": 19, "id": "spirv:opcode:19", "opname": "OpTypeVoid"}
         with self.assertRaises(SpirvFormatError):
