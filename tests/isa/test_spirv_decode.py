@@ -54,6 +54,24 @@ class SpirvDecodeTests(unittest.TestCase):
             with self.subTest(data=data), self.assertRaises(SpirvFormatError):
                 decode_module(data, {})
 
+    def test_maximum_word_count_preserves_next_instruction_boundary(self):
+        count = 0xFFFF
+        operands = (0x01234567,) + (0,) * (count - 3) + (0xFEDCBA98,)
+        for prefix, order in (("<", "little"), (">", "big")):
+            with self.subTest(order=order):
+                data = module((count << 16) | 19, *operands,
+                              0x000100FD, prefix=prefix)
+                result = decode_module(data, {})
+                self.assertEqual(result.byte_order, order)
+                self.assertEqual(len(result.instructions), 2)
+                first, second = result.instructions
+                self.assertEqual((first.byte_offset, first.word_count, first.opcode),
+                                 (20, count, 19))
+                self.assertEqual(first.operand_words, operands)
+                self.assertEqual((second.byte_offset, second.word_count, second.opcode),
+                                 (20 + 4 * count, 1, 253))
+                self.assertEqual(second.operand_words, ())
+
     def test_catalog_duplicates_are_rejected(self):
         record = {"opcode": 19, "id": "spirv:opcode:19", "opname": "OpTypeVoid"}
         with self.assertRaises(SpirvFormatError):
