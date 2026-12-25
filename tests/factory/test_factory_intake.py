@@ -95,6 +95,14 @@ class ArchiveMember(unittest.TestCase):
             target.write_text("{}", encoding="utf-8")
             self.assertEqual(archive_member(root, "nested/manifest.json"), target.resolve())
 
+    def test_rejects_windows_and_ambiguous_member_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in (r"C:\Windows\win.ini", r"\\server\share\manifest.json",
+                         r"nested\..\manifest.json", "manifest.json\x00suffix"):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "invalid archive member path"):
+                    archive_member(root, name)
+
     def test_rejects_file_symlink(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
             root = Path(tmp)
