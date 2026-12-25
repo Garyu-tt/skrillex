@@ -617,6 +617,17 @@ class ManifestTypes(unittest.TestCase):
                 digest.assert_not_called()
                 run.assert_not_called()
 
+    def test_source_history_budget_precedes_bundle_access(self):
+        manifest = {k: REGISTRY[k] for k in ("source_commit", "source_tree", "bundle_sha256", "source_license")}
+        manifest.update(kind="immutable_factory_archive_not_runtime",
+                        coverage={"qualified": 0, "catalog": 0, "remaining": 0},
+                        source_history_commits=4097)
+        with patch("tools.factory_intake.read", return_value=manifest), \
+             patch("tools.factory_intake.read_verified") as coverage:
+            with self.assertRaisesRegex(ValueError, "source history budget"):
+                audit(Path("."), Path("."), REGISTRY)
+            coverage.assert_not_called()
+
     def test_manifest_partition_counts_before_bundle_access(self):
         manifest = {k: REGISTRY[k] for k in ("source_commit", "source_tree", "bundle_sha256", "source_license")}
         manifest.update(kind="immutable_factory_archive_not_runtime", source_history_commits=1)
@@ -803,6 +814,12 @@ class RealBundleIsolation(unittest.TestCase):
             manifest.update(kind="immutable_factory_archive_not_runtime", source_history_commits=1,
                             coverage={"qualified": 0, "catalog": 0, "remaining": 0})
             (archive / "manifest.json").write_text(json.dumps(manifest), encoding="utf-8")
+            # A short declaration must not permit arbitrarily long history traversal.
+            from tools import factory_intake
+            with patch("tools.factory_intake.git", wraps=factory_intake.git) as commands:
+                audit(root, archive, registry)
+                self.assertTrue(any(call.args[1:4] == ("rev-list", "--count", "--max-count=2")
+                                    for call in commands.call_args_list))
             # An oversized archive must fail before any Git invocation.
             with patch("tools.factory_intake.MAX_BUNDLE_BYTES", bundle.stat().st_size - 1), \
                  patch("tools.factory_intake.subprocess.run") as runner:

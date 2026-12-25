@@ -20,6 +20,8 @@ MAX_JSON_BYTES = 16 * 1024 * 1024
 # R112 has 1131 helpers. Bound the number of expanded per-helper records,
 # independently of the size of the compact input JSON.
 MAX_HELPER_ENTRIES = 16384
+# The pinned R112 history has 123 commits.
+MAX_SOURCE_HISTORY = 4096
 MAX_BACKEND_BYTES = 16 * 1024 * 1024
 # R112 is about 1.5 MB; cap the private copy independently of caller input.
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
@@ -342,6 +344,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
             "manifest coverage partition")
     require(type(receipt["source_history_commits"]) is int and
             receipt["source_history_commits"] > 0, "invalid manifest source history count")
+    require(receipt["source_history_commits"] <= MAX_SOURCE_HISTORY, "source history budget")
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)
     require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
@@ -366,7 +369,9 @@ def audit(root, archive, registry, helper=None, artifact=None):
         commit = registry["source_commit"]
         require(git(tmp, "cat-file", "-t", commit) == "commit", "source identity is not a commit")
         require(git(tmp, "rev-parse", commit + "^{tree}") == registry["source_tree"], "source tree")
-        require(int(git(tmp, "rev-list", "--count", commit)) == receipt["source_history_commits"], "source history")
+        expected_history = receipt["source_history_commits"]
+        require(int(git(tmp, "rev-list", "--count", f"--max-count={expected_history + 1}", commit))
+                == expected_history, "source history")
         records = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "-z", commit],
                                           env=git_env(), timeout=GIT_TIMEOUT_SECONDS).split(b"\0")
         paths, source_files = [], []
