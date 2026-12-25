@@ -19,6 +19,7 @@ from tools.isa.xed_model import (
     XedFormatError,
     build_catalog,
     canonical_json_bytes,
+    load_json,
     normalize_record,
     parse_records,
 )
@@ -95,6 +96,23 @@ class XedParserTests(unittest.TestCase):
     def test_unterminated_record_fails(self) -> None:
         with self.assertRaisesRegex(XedFormatError, "unterminated record"):
             parse_records("{\nICLASS: BAD\n", "bad.xed.txt")
+
+    def test_json_loader_rejects_duplicate_keys_at_every_depth(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "duplicate.json"
+            path.write_text('{"outer":{"value":1,"value":2}}', encoding="utf-8")
+            with self.assertRaisesRegex(XedFormatError, "duplicate JSON object key: value"):
+                load_json(path)
+
+    def test_json_loader_rejects_nonstandard_constants_and_invalid_utf8(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "input.json"
+            path.write_text('{"value":NaN}', encoding="utf-8")
+            with self.assertRaisesRegex(XedFormatError, "non-standard JSON constant"):
+                load_json(path)
+            path.write_bytes(b'{"value":"\xff"}')
+            with self.assertRaisesRegex(XedFormatError, "JSON is not UTF-8"):
+                load_json(path)
 
 
 class CatalogAndCoverageTests(unittest.TestCase):
