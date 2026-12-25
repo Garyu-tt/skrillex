@@ -25,6 +25,16 @@ class StrictJsonRead(unittest.TestCase):
             path.write_text('{"schema": 1, "evidence": [{"revision": "A"}]}', encoding="utf-8")
             self.assertEqual(read(path), {"schema": 1, "evidence": [{"revision": "A"}]})
 
+    def test_rejects_non_standard_numeric_constants(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for token in ("NaN", "Infinity", "-Infinity"):
+                path.write_text('{"nested": [' + token + ']}', encoding="utf-8")
+                with self.subTest(token=token), self.assertRaisesRegex(
+                    ValueError, "non-standard JSON constant"
+                ):
+                    read(path)
+
     def test_normalizes_invalid_utf8_to_value_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "evidence.json"
