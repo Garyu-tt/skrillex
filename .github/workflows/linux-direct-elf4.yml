@@ -13,6 +13,7 @@ on:
       - 'tests/linux_direct_cache_mmu_regression.c'
       - 'tests/test_linux_direct_progress_source.py'
       - 'tests/test_linux_direct_cache_mmu_source.py'
+      - 'tests/test_smoke_initramfs.py'
       - 'tests/x64_paged_regression.c'
       - 'tools/exoboot/**'
       - 'tools/linux/**'
@@ -29,6 +30,7 @@ on:
       - 'tests/linux_direct_cache_mmu_regression.c'
       - 'tests/test_linux_direct_progress_source.py'
       - 'tests/test_linux_direct_cache_mmu_source.py'
+      - 'tests/test_smoke_initramfs.py'
       - 'tests/x64_paged_regression.c'
       - 'tools/exoboot/**'
       - 'tools/linux/**'
@@ -127,7 +129,7 @@ jobs:
           build/linux-direct-cache-mmu
           qemu-aarch64 build/aarch64/linux-direct-cache-mmu
           python3 -m unittest tests.test_linux_direct_progress_source \
-            tests.test_linux_direct_cache_mmu_source
+            tests.test_linux_direct_cache_mmu_source tests.test_smoke_initramfs
 
       - name: Run the pinned replay when the exact kernel is provisioned
         shell: bash
