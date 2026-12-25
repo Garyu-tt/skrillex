@@ -95,6 +95,13 @@ class ArchiveMember(unittest.TestCase):
             target.write_text("{}", encoding="utf-8")
             self.assertEqual(archive_member(root, "nested/manifest.json"), target.resolve())
 
+    def test_rejects_invalid_member_name_types(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in (None, 7, "", "nested/\\x00manifest.json"):
+                with self.subTest(name=name):
+                    with self.assertRaisesRegex(ValueError, "invalid archive member path"):
+                        archive_member(tmp, name)
+
     def test_rejects_file_symlink(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
             root = Path(tmp)
