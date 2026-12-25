@@ -1,11 +1,37 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import copy
 import json
+import tempfile
 import unittest
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, read
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
+
+
+class StrictJsonRead(unittest.TestCase):
+    def test_rejects_duplicate_keys_at_any_object_depth(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            for payload in ('{"schema": 1, "schema": 2}',
+                            '{"evidence": [{"revision": "A", "revision": "B"}]}'):
+                path.write_text(payload, encoding="utf-8")
+                with self.subTest(payload=payload), self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+                    read(path)
+
+    def test_accepts_unique_keys(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            path.write_text('{"schema": 1, "evidence": [{"revision": "A"}]}', encoding="utf-8")
+            self.assertEqual(read(path), {"schema": 1, "evidence": [{"revision": "A"}]})
+
+    def test_normalizes_invalid_utf8_to_value_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            path.write_bytes(b'{"schema": 1, "value": "\xff"}')
+            with self.assertRaisesRegex(ValueError, "invalid JSON"):
+                read(path)
+
 
 class IntakeLookup(unittest.TestCase):
     def test_current_blocker(self):

@@ -12,8 +12,21 @@ def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
+def _unique_object(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("duplicate JSON key: " + key)
+        result[key] = value
+    return result
+
 def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
+    """Read strict UTF-8 JSON, rejecting duplicate keys at every object depth."""
+    try:
+        return json.loads(path.read_text(encoding="utf-8"),
+                          object_pairs_hook=_unique_object)
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+        raise ValueError(f"invalid JSON in {path}: {exc}") from exc
 
 def require(condition, message):
     if not condition:
@@ -21,7 +34,6 @@ def require(condition, message):
 
 def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
-
 
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
