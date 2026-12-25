@@ -255,3 +255,41 @@ class A64Tests(unittest.TestCase):
                 env=env, capture_output=True, timeout=10)
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(output.read_bytes(), canonical(inventory(document, profile)) + b"\n")
+
+    def test_cli_invalid_pinned_catalog_preserves_output(self):
+        script = Path(__file__).resolve().parents[2] / "tools" / "isa" / "import_a64.py"
+        with tempfile.TemporaryDirectory(prefix="a64-invalid-") as directory:
+            root = Path(directory)
+            source = root / "source"
+            source.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(
+                    ["git", "-C", str(source), *args], text=True, timeout=10).strip()
+
+            git("init", "-q")
+            git("config", "user.name", "Inventory fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "commit.gpgsign", "false")
+            profile = root / "profile.json"
+            output = root / "inventory.json"
+            previous = b"previous inventory\n"
+            output.write_bytes(previous)
+            invalid = fixture()
+            invalid["instructions"][0]["children"] = []
+            for payload in ("{", json.dumps(invalid)):
+                with self.subTest(payload=payload):
+                    (source / "Instructions.json").write_text(payload, encoding="utf-8")
+                    git("add", "Instructions.json")
+                    git("commit", "-qm", "invalid fixture")
+                    profile.write_text(json.dumps({"source": {"revision": git("rev-parse", "HEAD")}}),
+                                       encoding="utf-8")
+                    self.assertEqual(git("status", "--porcelain"), "")
+                    for target in (output, root / "not-created" / "inventory.json"):
+                        result = subprocess.run(
+                            [sys.executable, str(script), "--source-root", str(source),
+                             "--profile", str(profile), "--output", str(target)],
+                            capture_output=True, timeout=10)
+                        self.assertNotEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(output.read_bytes(), previous)
+                        self.assertFalse((root / "not-created").exists())
