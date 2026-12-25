@@ -172,3 +172,44 @@ class A64Tests(unittest.TestCase):
         reordered = inventory(data, {})
         self.assertEqual(reordered["forms"], rows)
         self.assertNotEqual(reordered["source_sha256"], report["source_sha256"])
+
+    def test_nested_instruction_and_instance_inherit_ordered_constraints(self):
+        data = fixture()
+        root = data["instructions"][0]
+        root["condition"] = {"feature": "root"}
+        group = root["children"][0]
+        leaf = group["children"][0]
+        leaf["condition"] = {"feature": "instruction"}
+        leaf["children"] = [
+            {"_type": "Instruction.InstructionInstance", "name": "INSTANCE",
+             "condition": {"feature": "instance"},
+             "encoding": {"width": 32, "values": [{"value": 3}]}},
+            {"_type": "Instruction.InstructionAlias", "name": "ALIAS",
+             "condition": None, "encoding": None, "operation_id": None},
+        ]
+        report = inventory(data, {})
+        self.assertEqual(report["entry_count"], 3)
+        rows = {row["path"][-1]: row for row in report["forms"]}
+        inherited = [{"feature": "root"}, {"feature": "example"},
+                     {"feature": "instruction"}]
+        self.assertEqual(rows["ADD"]["conditions"], inherited)
+        self.assertEqual(rows["ALIAS"]["conditions"], inherited)
+        self.assertEqual(rows["INSTANCE"]["conditions"],
+                         inherited + [{"feature": "instance"}])
+        self.assertEqual(rows["ALIAS"]["encodings"], rows["ADD"]["encodings"])
+        self.assertEqual(rows["INSTANCE"]["encodings"], rows["ADD"]["encodings"] +
+                         [{"width": 32, "values": [{"value": 3}]}])
+        self.assertEqual({row["operation"] for row in rows.values()}, {"add"})
+        self.assertEqual({row["target_state"] for row in rows.values()}, {"unclassified"})
+
+    def test_non_a64_root_does_not_enter_inventory(self):
+        data = fixture()
+        baseline = inventory(data, {})
+        data["instructions"].insert(0, {
+            "_type": "Instruction.InstructionSet", "name": "A32",
+            "read_width": 32, "children": [
+                {"_type": "Instruction.Instruction", "name": "UNRELATED"}]})
+        report = inventory(data, {})
+        self.assertEqual(report["forms"], baseline["forms"])
+        self.assertEqual(report["entry_count"], baseline["entry_count"])
+        self.assertNotEqual(report["source_sha256"], baseline["source_sha256"])
