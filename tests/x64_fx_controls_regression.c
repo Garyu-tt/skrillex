@@ -92,9 +92,9 @@ static void verify_fx_restores(SkrX64RunMode mode) {
 static void verify_mxcsr_values(SkrX64RunMode mode) {
     /* Every supported individual bit, all rounding modes, flags+unmasked exceptions,
      * and high reserved bits. The image's MXCSR_MASK never expands this CPU mask. */
-    uint32_t values[40]={0,0x1f80,0xffbf,0x3f,0x5f80,0x7f80,0x1f01,0x20000};
-    for(unsigned b=0;b<32;++b)values[8+b]=UINT32_C(1)<<b;
-    for(unsigned prefix=0;prefix<=16;++prefix)for(unsigned vi=0;vi<40;++vi) {
+    uint32_t values[42]={0,0x1f80,0xffbf,0x3f,0x5f80,0x7f80,0x1f01,0x20000,0xffff,0x9fc0};
+    for(unsigned b=0;b<32;++b)values[10+b]=UINT32_C(1)<<b;
+    for(unsigned prefix=0;prefix<=16;++prefix)for(unsigned vi=0;vi<42;++vi) {
         Fixture f;init(&f);SkrX64SystemState s=initial();const unsigned rex=prefix?0x3f+prefix:0;
         uint8_t code[4];size_t n=0;if(rex)code[n++]=(uint8_t)rex;
         code[n++]=0x0f;code[n++]=0xae;code[n++]=0x12;
@@ -102,7 +102,7 @@ static void verify_mxcsr_values(SkrX64RunMode mode) {
         fx_put(f.data+at,values[vi],4);const SkrX64SystemState before=s;
         uint8_t old[sizeof f.data];memcpy(old,f.data,sizeof old);SkrX64RunResult r;
         const SkrX64RunStatus result=run(&f,&s,code,n,0,mode,&r);
-        if(values[vi]&~UINT32_C(0xffbf)) {
+        if(values[vi]&~UINT32_C(0xffff)) {
             assert(result==SKR_X64_RUN_INTERRUPT_FAULT && !r.instructions && r.interrupt_vector==13);
             assert(s.rip==before.rip && !(leaf(&f,DATA_VA)&(PTE_A|PTE_D)));fx_unchanged(&s,&before);
         } else {
@@ -113,7 +113,7 @@ static void verify_mxcsr_values(SkrX64RunMode mode) {
         assert(!memcmp(old,f.data,sizeof old) && !f.mmio_calls);
         /* Store has the same m32 width under every REX.W/R/X/B prefix. */
         init(&f);s=before;s.fx.mxcsr=values[vi];const SkrX64SystemState store_before=s;
-        code[n-1]=0x1a;memcpy(old,f.data,sizeof old);fx_put(old+at,values[vi]&0xffbf,4);
+        code[n-1]=0x1a;memcpy(old,f.data,sizeof old);fx_put(old+at,values[vi]&0xffff,4);
         assert(run(&f,&s,code,n,0,mode,&r)==SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(r.instructions==1 && r.memory_width==4 && s.rip==before.rip+n);
         fx_unchanged(&s,&store_before);assert(!memcmp(old,f.data,sizeof old));
@@ -207,7 +207,7 @@ static void verify_fx_fault_delivery(SkrX64RunMode mode) {
         const uint8_t *code=fx_legacy;
         if(fault==0) {++s.registers[2];pte(&f,DATA_VA,0);} /* alignment before operand PF */
         if(fault==1)f.data[0x11b]|=0x80;
-        if(fault>=2) {code=mx_load;fx_put(f.data+0x100,fault==2?0x40:UINT32_C(0x80000000),4);}
+        if(fault>=2) {code=mx_load;fx_put(f.data+0x100,fault==2?UINT32_C(0x10000):UINT32_C(0x80000000),4);}
         const SkrX64SystemState before=s;uint8_t old[sizeof f.data];memcpy(old,f.data,sizeof old);
         SkrX64RunResult r;assert(run(&f,&s,code,3,1,mode,&r)==SKR_X64_RUN_HALTED);
         assert(r.instructions==1 && r.exception_entries==1 && r.interrupt_vector==13);

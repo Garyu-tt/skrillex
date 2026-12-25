@@ -3525,12 +3525,12 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
                  * architectural state commit before reserved-bit validation. */
                 copy_staged_data(&stage,1);
                 const uint32_t next = (uint32_t)string_value(stage.bytes,4);
-                if (next & ~UINT32_C(0xffbf))
+                if (next & ~SKR_X64_MXCSR_MASK)
                     return deliver_simd_fault(space,cpu,cache,result,13u);
                 skr_x64_mmu_apply_ad(&stage.updates);
                 cpu->fx.mxcsr = next;
             } else {
-                skr_x87_legacy_write_le(stage.bytes,cpu->fx.mxcsr & UINT32_C(0xffbf),4);
+                skr_x87_legacy_write_le(stage.bytes,cpu->fx.mxcsr & SKR_X64_MXCSR_MASK,4);
                 write_staged_data(&stage);
                 invalidate_all_blocks(cache,result);
             }
@@ -3551,7 +3551,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             AccessFault fault = {0};
             if (!stage_data(&checked,addr,sizeof image,restore?DATA_READ:DATA_WRITE,&stage,&fault))
                 return report_access_fault(result,&fault,0,SKR_X64_RUN_MEMORY_FAULT);
-            const uint32_t mxcsr_mask=0xffbf;
+            const uint32_t mxcsr_mask=SKR_X64_MXCSR_MASK;
             SkrX64X87Environment *fp=&cpu->x87;
             if (restore) {
                 for (size_t i=0;i<stage.part_count;++i) {
@@ -3624,7 +3624,7 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             skr_x87_legacy_write_le(image+20, x87->operand_selector, 2);
             skr_x87_legacy_write_le(image+24, cpu->fx.mxcsr, 4);
             memcpy(image+160,cpu->fx.xmm,sizeof cpu->fx.xmm);
-            skr_x87_legacy_write_le(image+28, 0xffbf, 4);
+            skr_x87_legacy_write_le(image+28, SKR_X64_MXCSR_MASK, 4);
             const unsigned top = (x87->status >> 11) & 7u;
             for (unsigned i = 0; i < 8; ++i)
                 memcpy(image+32+16u*i, x87->physical_registers[(top+i)&7u], 10u);

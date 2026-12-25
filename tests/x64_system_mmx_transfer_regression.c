@@ -56,7 +56,7 @@ static void encode_fx(uint8_t image[512],const SkrX64SystemState *s) {
         .tag=s->x87.tag,.mxcsr=s->fx.mxcsr};
     memcpy(f.st,s->x87.physical_registers,sizeof f.st);
     memcpy(f.xmm,s->fx.xmm,sizeof f.xmm);
-    memset(image,0,512); skr_fx64_encode(image,&f,0xffbf);
+    memset(image,0,512); skr_fx64_encode(image,&f,0xffff);
 }
 /* Exact synthetic opcode bytes execute on the host. Candidate code only
  * touches MMX, RAX and [RDX]. Host FX state and flags are restored before

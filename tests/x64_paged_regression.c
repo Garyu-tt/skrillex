@@ -7362,7 +7362,7 @@ static void verify_paged_fxrstor64(SkrX64RunMode mode) {
     original.st[5][8]=0xff; original.st[5][9]=0x3f;
     for(unsigned i=0;i<16;++i)
     for(unsigned j=0;j<16;++j)original.xmm[i][j]=(uint8_t)(i*17+j);
-    skr_fx64_encode(image,&original,0xffbf);
+    skr_fx64_encode(image,&original,0xffff);
     for(unsigned i=0;i<512;++i) f.data[(at+i)/PAGE][(at+i)%PAGE]=image[i];
     memcpy(f.code[0],restore,sizeof restore);
     const SkrX64SystemState init={.rip=CODE_VA,.rflags=0x403,.defined_flags=SKR_X64_SYSTEM_DEFINED_FLAGS,

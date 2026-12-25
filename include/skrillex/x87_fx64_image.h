@@ -14,6 +14,11 @@ typedef struct SkrX87Fx64Image {
     uint8_t xmm[16][16];
 } SkrX87Fx64Image;
 
+/* MXCSR bits the modeled CPU accepts and reports as MXCSR_MASK. Bit 6 is DAZ:
+ * every SSE2-era x86-64 CPU has it, and crtfastmath.o (-ffast-math) sets it
+ * at program start without probing, so refusing it kills stock binaries. */
+#define SKR_X64_MXCSR_MASK UINT32_C(0xffff)
+
 static inline uint64_t skr_fx64_read_pointer(const uint8_t *p) {
     return skr_x87_legacy_read_le(p,4) | (uint64_t)skr_x87_legacy_read_le(p+4,4)<<32;
 }
