@@ -39,6 +39,10 @@ def _validate_evidence(evidence: object, where: str, repo_root: Path) -> list[st
     ):
         raise XedFormatError(f"{where}.evidence must be a list of non-empty strings")
     normalized = [str(item).strip() for item in evidence]
+    # The caller may provide a symlinked checkout path. Resolve the trust root
+    # before comparing it with resolved evidence paths, otherwise valid files
+    # inside that checkout are incorrectly treated as escaping the repository.
+    repo_root = repo_root.resolve()
     for item in normalized:
         kind, separator, detail = item.partition(":")
         if not separator or kind not in {"test", "code", "command", "hardware", "external"}:
