@@ -773,6 +773,23 @@ class VerifyPreOSArchive(unittest.TestCase):
                     else:
                         _verify_closed_symbols(obj)
 
+    def test_closed_diagnostic_tables_cannot_claim_compression(self):
+        for index in (2, 3):  # linked string table and static symbol table
+            with self.subTest(index=index):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                struct.pack_into("<Q", obj, shoff + index * 64 + 8, 0x800)
+                archive, _ = fixture(closed=True, object_override=obj)
+                with self.assertRaisesRegex(ValueError, "compressed closed ELF diagnostic table"):
+                    verify(archive, sha256(archive), HEAD, closed=True)
+        # Reuse the string table as the section-name table.
+        obj = elf_fixture(with_symbols=True)
+        struct.pack_into("<H", obj, 62, 2)
+        shoff, = struct.unpack_from("<Q", obj, 40)
+        struct.pack_into("<Q", obj, shoff + 2 * 64 + 8, 0x800)
+        with self.assertRaisesRegex(ValueError, "compressed closed ELF diagnostic table"):
+            _verify_closed_symbols(obj)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):

@@ -51,6 +51,12 @@ def _verify_closed_symbols(obj):
         if alignment and alignment & (alignment - 1):
             raise ValueError("invalid closed ELF section alignment")
 
+    def check_diagnostic_table(entry):
+        check_alignment(entry)
+        # This bounded verifier parses table bytes directly, not ELF compression.
+        if entry[2] & 0x800:  # SHF_COMPRESSED
+            raise ValueError("compressed closed ELF diagnostic table")
+
     if section(0)[1] != 0:  # The reserved first section must be SHT_NULL.
         raise ValueError("closed ELF requires a null first section")
 
@@ -70,7 +76,7 @@ def _verify_closed_symbols(obj):
         if shstrndx >= shnum or section(shstrndx)[1] != 3:
             raise ValueError("invalid closed ELF section-name table index")
         names = section(shstrndx)
-        check_alignment(names)
+        check_diagnostic_table(names)
         names_offset, names_size = names[4:6]
         if (not 64 <= names_offset <= len(obj) or
                 not 1 <= names_size <= len(obj) - names_offset or
@@ -84,7 +90,7 @@ def _verify_closed_symbols(obj):
     tables = [section(index) for index in range(1, shnum) if section(index)[1] == 2]
     if len(tables) != 1:
         raise ValueError("closed ELF requires one static symbol table")
-    check_alignment(tables[0])
+    check_diagnostic_table(tables[0])
     _, _, _, _, offset, size, link, first_global, _, entsize = tables[0]
     if (entsize != 24 or size < 2 * entsize or size % entsize or
             not 64 <= offset <= len(obj) or size > len(obj) - offset):
@@ -94,7 +100,7 @@ def _verify_closed_symbols(obj):
     if not 0 < link < shnum or section(link)[1] != 3:
         raise ValueError("closed ELF symbol table requires a string table")
     strings = section(link)
-    check_alignment(strings)
+    check_diagnostic_table(strings)
     str_offset, str_size = strings[4:6]
     if (not 64 <= str_offset <= len(obj) or not 1 <= str_size <= len(obj) - str_offset or
             obj[str_offset] != 0 or obj[str_offset + str_size - 1] != 0):
