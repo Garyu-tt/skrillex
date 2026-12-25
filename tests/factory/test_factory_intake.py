@@ -49,6 +49,19 @@ class IntakeLookup(unittest.TestCase):
                     audit(Path("."), Path("."), dict(REGISTRY, families=[dict(family, opcode=opcodes)]))
                 reader.assert_not_called()
 
+    def test_registry_unsupported_shift_groups_precede_archive_access(self):
+        for family, groups, raw in (
+            (REGISTRY["families"][0], [6], "c1 f0 04"),
+            (REGISTRY["families"][1], [0], "d0 c0"),
+            (REGISTRY["families"][1], [3], "66 d1 d8"),
+        ):
+            registry = dict(REGISTRY, families=[dict(family, groups=groups)])
+            with self.subTest(raw=raw), patch("tools.factory_intake.read") as reader:
+                with self.assertRaisesRegex(ValueError, "registry groups"):
+                    audit(Path("."), Path("."), registry)
+                reader.assert_not_called()
+                self.assertEqual(lookup(raw, registry), [])
+
     def test_registry_candidate_pr_budget_precedes_archive_access(self):
         family = REGISTRY["families"][0]
         for candidates in (list(range(1, 130)), list(range(1, 130)) + [True]):

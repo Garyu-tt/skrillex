@@ -252,6 +252,14 @@ def lookup_artifact(name, paths):
     return [{"path": path, "status": "source_candidate_only",
              "runtime_admitted": False} for path in sorted(matches)]
 
+# Only the bounded group-2 forms described by the R112 registry are
+# candidates. /6 and rotations in the narrow one/CL family are not covered.
+SHIFT_GROUPS = {
+    **dict.fromkeys(("c0", "c1"), frozenset({0, 1, 2, 3, 4, 5, 7})),
+    **dict.fromkeys(("d0", "d1", "d2", "d3"), frozenset({4, 5, 7})),
+}
+
+
 def audit(root, archive, registry, helper=None, artifact=None):
     if helper is not None:
         validate_helper_query(helper)
@@ -279,11 +287,12 @@ def audit(root, archive, registry, helper=None, artifact=None):
         seen.add(identity)
         opcodes = rule.get("opcode")
         require(type(opcodes) is list and bool(opcodes) and
-                all(isinstance(op, str) and op in {"c0", "c1", "d0", "d1", "d2", "d3"} for op in opcodes) and
+                all(isinstance(op, str) and op in SHIFT_GROUPS for op in opcodes) and
                 len(set(opcodes)) == len(opcodes), "registry opcode")
         groups = rule.get("groups")
         require(type(groups) is list and bool(groups) and
-                all(type(group) is int and 0 <= group <= 7 for group in groups) and
+                all(type(group) is int and all(group in SHIFT_GROUPS[op] for op in opcodes)
+                    for group in groups) and
                 len(set(groups)) == len(groups), "registry groups")
         candidates = rule.get("candidate_prs")
         require(type(candidates) is list, "registry candidate PRs")
@@ -444,6 +453,8 @@ def lookup(raw, registry):
         if op in (0xd1,0xd3) and (not word or rex & 8):
             return []
     else:
+        return []
+    if group not in SHIFT_GROUPS[f"{op:02x}"]:
         return []
     return [f["id"] for f in registry["families"]
             if f"{op:02x}" in f["opcode"] and group in f["groups"]]
