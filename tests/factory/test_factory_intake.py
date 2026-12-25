@@ -804,6 +804,14 @@ class RealBundleIsolation(unittest.TestCase):
             # if two candidate families refer to it and the working tree changes.
             two_rules = dict(with_proof, families=[with_proof["families"][0],
                 dict(with_proof["families"][0], id="shift-other")])
+            # Shared proof files must be read and verified only once per
+            # report; retain no large parsed proof objects between families.
+            with patch("tools.factory_intake.read_verified", wraps=read_verified) as reader:
+                report = audit(root, archive, two_rules)
+            self.assertEqual([call.args[0].name for call in reader.call_args_list],
+                             ["coverage.json", "shift.json"])
+            self.assertEqual(len(report["families"]), 2)
+            self.assertEqual(report["admitted"], 0)
             from tools.factory_intake import backend_sha as real_backend_sha
             first_hash = digest(source / "usir.c")
             def replace_backend_after_hash(path):
