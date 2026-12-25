@@ -21,11 +21,11 @@ def _unique_object(pairs):
     return result
 
 def read(path):
-    """Read JSON while rejecting duplicate keys at every object depth."""
+    """Read strict UTF-8 JSON, rejecting duplicate keys at every object depth."""
     try:
         return json.loads(path.read_text(encoding="utf-8"),
                           object_pairs_hook=_unique_object)
-    except json.JSONDecodeError as exc:
+    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
         raise ValueError(f"invalid JSON in {path}: {exc}") from exc
 
 def require(condition, message):
