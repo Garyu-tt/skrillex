@@ -1,5 +1,9 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
+from contextlib import redirect_stdout
+import io
+import json
 from pathlib import Path
+import tempfile
 import sys
 import unittest
 
@@ -7,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[2]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from tools.isa.gaps import build_gap_matrix
+from tools.isa.gaps import build_gap_matrix, main
 from tools.isa.xed_model import XedFormatError
 
 
@@ -104,6 +108,30 @@ class GapMatrixTests(unittest.TestCase):
         self.assertEqual(unspecified["stage_counts"]["decode"]["partial"], 1)
         self.assertEqual(unspecified["stage_counts"]["decode"]["missing"], 1)
         self.assertEqual(unspecified["stage_counts"]["translation"]["unsupported_by_design"], 1)
+
+    def test_cli_writes_deterministic_json_to_nested_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            catalog = root / "catalog.json"
+            support = root / "support.json"
+            output = root / "reports" / "gap.json"
+            support.write_text(json.dumps(self.support), encoding="utf-8")
+            args = ["--catalog", str(catalog), "--support", str(support),
+                    "--repo-root", str(ROOT), "--output", str(output)]
+            outputs = []
+            for forms in (self.catalog["forms"], list(reversed(self.catalog["forms"]))):
+                fixture = dict(self.catalog, forms=forms)
+                catalog.write_text(json.dumps(fixture), encoding="utf-8")
+                before = (catalog.read_bytes(), support.read_bytes())
+                with redirect_stdout(io.StringIO()) as log:
+                    self.assertEqual(main(args), 0)
+                self.assertIn("Catalog scope all: 3 exact entries", log.getvalue())
+                self.assertEqual((catalog.read_bytes(), support.read_bytes()), before)
+                outputs.append(output.read_bytes())
+            self.assertEqual(outputs[0], outputs[1])
+            self.assertTrue(outputs[0].endswith(b"\n"))
+            self.assertEqual(json.loads(outputs[0]),
+                             build_gap_matrix(self.catalog, self.support, ROOT))
 
     def test_deterministic_order_and_no_unknown_ids(self):
         expected = build_gap_matrix(self.catalog, self.support, ROOT)
