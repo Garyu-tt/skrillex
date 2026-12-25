@@ -20,12 +20,17 @@ def _unique_object(pairs):
         result[key] = value
     return result
 
+def _reject_constant(token):
+    raise ValueError("non-standard JSON constant: " + token)
+
+
 def read(path):
     """Read strict UTF-8 JSON, rejecting duplicate keys at every object depth."""
     try:
         return json.loads(path.read_text(encoding="utf-8"),
-                          object_pairs_hook=_unique_object)
-    except (json.JSONDecodeError, UnicodeDecodeError) as exc:
+                          object_pairs_hook=_unique_object,
+                          parse_constant=_reject_constant)
+    except (json.JSONDecodeError, UnicodeDecodeError, ValueError) as exc:
         raise ValueError(f"invalid JSON in {path}: {exc}") from exc
 
 def require(condition, message):
