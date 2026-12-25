@@ -1,11 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 import copy
 import json
+import tempfile
 import unittest
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, archive_member
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
+
 
 class IntakeLookup(unittest.TestCase):
     def test_current_blocker(self):
@@ -82,3 +84,43 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class ArchiveMember(unittest.TestCase):
+    def test_accepts_regular_nested_member(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "nested").mkdir()
+            target = root / "nested" / "manifest.json"
+            target.write_text("{}", encoding="utf-8")
+            self.assertEqual(archive_member(root, "nested/manifest.json"), target.resolve())
+
+    def test_rejects_file_symlink(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
+            root = Path(tmp)
+            external = Path(outside) / "manifest.json"
+            external.write_text("{}", encoding="utf-8")
+            link = root / "manifest.json"
+            try:
+                link.symlink_to(external)
+            except (OSError, NotImplementedError):
+                self.skipTest("symlinks unavailable")
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                archive_member(root, "manifest.json")
+
+    def test_rejects_symlinked_parent_directory(self):
+        with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
+            root = Path(tmp)
+            external_dir = Path(outside)
+            (external_dir / "manifest.json").write_text("{}", encoding="utf-8")
+            link = root / "nested"
+            try:
+                link.symlink_to(external_dir, target_is_directory=True)
+            except (OSError, NotImplementedError):
+                self.skipTest("directory symlinks unavailable")
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                archive_member(root, "nested/manifest.json")
+
+
+if __name__ == "__main__":
+    unittest.main()
