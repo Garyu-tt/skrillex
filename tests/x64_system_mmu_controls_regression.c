@@ -2557,6 +2557,51 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
     }
 }
 
+static void verify_register_scan_sequence(SkrX64RunMode mode) {
+    /* BSF RAX,RDX; BSR RCX,RAX. The second scan consumes the first result. */
+    const uint8_t code[] = {0xf3, 0x48, 0x0f, 0xbc, 0xc2,
+                            0x48, 0x0f, 0xbd, 0xc8, 0xf4};
+    const struct { uint64_t input, first, second; unsigned zero; } cases[] = {
+        {UINT64_C(0x0004000000000200), 9, 3, 0},
+        {UINT64_C(1), 0, 17, 1},
+        {UINT64_C(0x8000000000000000), 63, 5, 0},
+        {0, 8, 3, 0}
+    };
+    const unsigned offset = BOOT_ENTRY_OFFSET + 0x30;
+    const uint64_t rip = CODE_VA + offset;
+    for (size_t i = 0; i < sizeof cases / sizeof cases[0]; ++i) {
+        for (unsigned split = 0; split < 2; ++split) {
+            Fixture fixture;
+            init_fixture(&fixture);
+            memcpy(fixture.control + offset, code, sizeof code);
+            SkrX64SystemState state = initial_state(0, rip);
+            state.registers[0] = 8;
+            state.registers[1] = 17;
+            state.registers[2] = cases[i].input;
+            state.rflags = ALU_INITIAL_RFLAGS;
+            uint64_t expected[16];
+            memcpy(expected, state.registers, sizeof expected);
+            expected[0] = cases[i].first;
+            expected[1] = cases[i].second;
+            SkrX64RunResult result;
+            if (split) {
+                assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+                assert(result.instructions == 1 && state.rip == rip + 5 && !result.memory_width);
+                assert(state.registers[0] == cases[i].first && state.registers[1] == 17);
+            }
+            assert(run(&fixture, &prepared, &state, split ? 1 : 2, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == (split ? 1u : 2u) && state.rip == rip + 9 && !result.memory_width);
+            assert(!memcmp(state.registers, expected, sizeof expected));
+            assert(!!(state.rflags & UINT64_C(0x40)) == cases[i].zero);
+            assert(state.rflags & RFLAGS_DF);
+            assert(state.rflags & SKR_X64_INTERRUPT_RFLAGS_IF);
+            assert(state.defined_flags == ((UINT64_C(1) << USIR_FLAG_ZERO) |
+                                           (UINT64_C(1) << USIR_FLAG_DIRECTION)));
+            if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks > 0);
+        }
+    }
+}
+
 static void verify_rip_relative_memory_inc_dec(SkrX64RunMode mode) {
     const uint64_t pointer = CODE_VA + 0xf4000;
     const uint64_t leaf = DATA_PA | PTE_PRESENT | PTE_WRITE;
@@ -3401,6 +3446,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_accumulator_al_or_immediate(mode);
     verify_register_bit_scan(mode);
     verify_f3_register_scans(mode);
+    verify_register_scan_sequence(mode);
     verify_rip_relative_memory_inc_dec(mode);
     verify_split_memory_inc_dec(mode, 0);
     verify_memory_inc_dec_aliases(mode, 0);
