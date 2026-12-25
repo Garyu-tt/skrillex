@@ -314,3 +314,42 @@ class A64Tests(unittest.TestCase):
         self.assertEqual(other["source_sha256"], baseline["source_sha256"])
         self.assertNotEqual(canonical(other), canonical(baseline))
         self.assertTrue(all(row["target_state"] == "unclassified" for row in other["forms"]))
+
+
+    def test_inventory_identity_digest_and_metadata_contract(self):
+        import hashlib
+        from copy import deepcopy
+
+        document = fixture()
+        leaf = document["instructions"][0]["children"][0]["children"][0]
+        leaf["description"] = "Synthetic instruction"
+        leaf["assembly"] = {"template": "ADD"}
+        leaf["assertions"] = ["example"]
+        profile = {"name": "fixture", "source": {"revision": "test"}}
+        before = deepcopy((document, profile))
+        report = inventory(document, profile)
+        row = report["forms"][0]
+        identity = {
+            "path": ["A64", "integer", "ADD"],
+            "kind": "Instruction.Instruction",
+            "encodings": [{"width": 32, "values": []}] * 3,
+            "conditions": [{"feature": "example"}],
+            "operation": "add",
+        }
+
+        def digest(value):
+            encoded = json.dumps(value, sort_keys=True, separators=(",", ":"),
+                                 ensure_ascii=False).encode("utf-8")
+            return hashlib.sha256(encoded).hexdigest()
+
+        self.assertEqual(row["id"], "a64:" + digest(identity)[:24])
+        self.assertEqual(report["source_sha256"], digest(document))
+        self.assertEqual({key: row[key] for key in identity}, identity)
+        self.assertEqual(row["metadata"], {
+            "_type": "Instruction.Instruction", "name": "ADD",
+            "operation_id": "add", "description": "Synthetic instruction",
+        })
+        self.assertEqual(row["assembly"], {"template": "ADD"})
+        self.assertEqual(row["assertions"], ["example"])
+        self.assertEqual(row["target_state"], "unclassified")
+        self.assertEqual((document, profile), before)
