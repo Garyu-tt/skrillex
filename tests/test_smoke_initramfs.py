@@ -71,6 +71,29 @@ class SmokeInitramfsTest(unittest.TestCase):
         self.assertEqual(rows[2][2], image)
         self.assertEqual([row[2] for row in (rows[0], rows[1], rows[3])], [b"", b"", b""])
 
+    def test_newc_padding_preserves_binary_payload(self):
+        for length in range(9):
+            with self.subTest(length=length):
+                payload = bytes(range(length))
+                raw = gzip.decompress(smoke.make_initramfs(payload))
+                rows = unpack_newc(raw)
+                self.assertEqual(rows[2][1][6], length)
+                self.assertEqual(rows[2][2], payload)
+                self.assertEqual(rows[-1][0], b"TRAILER!!!")
+                self.assertEqual(len(raw) % 4, 0)
+
+    def test_cli_rejects_same_output_path_without_overwriting(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "existing"
+            output.write_bytes(b"original")
+            result = subprocess.run(
+                [sys.executable, str(ROOT / "tools/linux/make_smoke_initramfs.py"),
+                 str(output), "--init-elf", str(output)],
+                capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("must be different files", result.stderr)
+            self.assertEqual(output.read_bytes(), b"original")
+
     def test_cli_outputs_match_library(self):
         with tempfile.TemporaryDirectory() as tmp:
             archive = Path(tmp) / "smoke.cpio.gz"
