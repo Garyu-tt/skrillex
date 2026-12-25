@@ -4,7 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, read
+from tools.factory_intake import archive_file, helper_index, lookup, lookup_helper, lookup_artifact, read
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -41,6 +41,75 @@ class StrictJsonRead(unittest.TestCase):
             path.write_bytes(b'{"schema": 1, "value": "\xff"}')
             with self.assertRaisesRegex(ValueError, "invalid JSON"):
                 read(path)
+
+
+class ArchiveMemberPath(unittest.TestCase):
+    def test_accepts_regular_nested_archive_member(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "archive"
+            (root / "proofs").mkdir(parents=True)
+            expected = root / "proofs" / "receipt.json"
+            expected.write_text("{}", encoding="utf-8")
+            self.assertEqual(archive_file(root, "proofs/receipt.json"), expected.resolve())
+
+    def test_rejects_parent_absolute_and_nonportable_paths(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "archive"
+            root.mkdir()
+            outside = Path(tmp) / "outside.json"
+            outside.write_text("{}", encoding="utf-8")
+            for relative in ("../outside.json", str(outside), "proofs\\receipt.json",
+                             "C:/outside.json", "proofs/receipt.json:stream",
+                             "proofs//receipt.json", "proofs/./receipt.json"):
+                with self.subTest(relative=relative), self.assertRaises(ValueError):
+                    archive_file(root, relative)
+
+    def test_accepts_symlink_that_stays_inside_archive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "archive"
+            (root / "real").mkdir(parents=True)
+            expected = root / "real" / "receipt.json"
+            expected.write_text("{}", encoding="utf-8")
+            try:
+                (root / "proofs").symlink_to(root / "real", target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"directory symlinks unavailable: {exc}")
+            self.assertEqual(archive_file(root, "proofs/receipt.json"), expected.resolve())
+
+    def test_rejects_symlink_escape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "archive"
+            root.mkdir()
+            outside = Path(tmp) / "outside.json"
+            outside.write_text("{}", encoding="utf-8")
+            try:
+                (root / "receipt.json").symlink_to(outside)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"symlinks unavailable: {exc}")
+            with self.assertRaisesRegex(ValueError, "escapes archive"):
+                archive_file(root, "receipt.json")
+
+    def test_rejects_directory_symlink_escape(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "archive"
+            root.mkdir()
+            outside = Path(tmp) / "outside"
+            outside.mkdir()
+            (outside / "receipt.json").write_text("{}", encoding="utf-8")
+            try:
+                (root / "proofs").symlink_to(outside, target_is_directory=True)
+            except (OSError, NotImplementedError) as exc:
+                self.skipTest(f"directory symlinks unavailable: {exc}")
+            with self.assertRaisesRegex(ValueError, "escapes archive"):
+                archive_file(root, "proofs/receipt.json")
+
+    def test_rejects_missing_and_directory_members(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "archive"
+            (root / "directory").mkdir(parents=True)
+            for relative in ("missing.json", "directory"):
+                with self.subTest(relative=relative), self.assertRaises(ValueError):
+                    archive_file(root, relative)
 
 
 class IntakeLookup(unittest.TestCase):
