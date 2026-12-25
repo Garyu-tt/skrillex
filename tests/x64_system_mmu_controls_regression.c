@@ -2492,8 +2492,9 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
         /* dword, qword, both word prefix orders, and REX.W overriding 66. */
         for (unsigned variant = 0; variant < 5; ++variant) {
             const unsigned bits = variant == 0 ? 32 : variant == 1 || variant == 4 ? 64 : 16;
-            for (unsigned src = 0; src < 16; ++src) {
-                unsigned dst = (src + 9) % 16;
+            for (unsigned pair = 0; pair < 32; ++pair) {
+                const unsigned src = pair % 16;
+                const unsigned dst = pair < 16 ? (src + 9) % 16 : src;
                 uint8_t *code = fixture.control + offset;
                 size_t n = 0;
                 if (variant == 3) code[n++] = 0x66;
@@ -2513,7 +2514,7 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                     const unsigned low = src % (bits / 2), high = bits - 1 - low;
                     state.registers[src] = ~mask | (nonzero ?
                         (UINT64_C(1) << low) | (UINT64_C(1) << high) : 0);
-                    state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
+                    if (dst != src) state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
                     state.rflags = (ALU_INITIAL_RFLAGS & ~(RFLAGS_DF | UINT64_C(0x40))) |
                                    (direction ? RFLAGS_DF : 0) | (zero ? UINT64_C(0x40) : 0);
                     state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
