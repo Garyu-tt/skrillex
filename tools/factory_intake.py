@@ -25,6 +25,7 @@ def git(path, *args):
 
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
+    require(isinstance(cov, dict), "coverage object")
     require(type(cov.get("schema")) is int and cov["schema"] == 1, "coverage schema")
     require(cov.get("scope") == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     qualified, remaining = cov.get("qualified"), cov.get("remaining")
