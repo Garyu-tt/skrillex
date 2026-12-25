@@ -47,7 +47,7 @@ def helper_index(cov):
         require(isinstance(revision, str) and revision and revision.isascii(), "evidence revision")
         require(revision not in evidence, "duplicate evidence revision")
         for key in ("manifest_sha256", "receipt_sha256"):
-            digest = entry[key]
+            digest = entry.get(key)
             require(isinstance(digest, str) and len(digest) == 64 and
                     all(c in "0123456789abcdef" for c in digest), "evidence digest")
         require(type(entry.get("helpers")) is int and entry["helpers"] >= 0, "evidence helper count")
