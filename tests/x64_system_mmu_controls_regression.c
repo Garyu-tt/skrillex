@@ -2495,9 +2495,10 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
             const unsigned regs = legacy ? 8 : 16;
             const unsigned bits = variant == 0 || variant == 5 ? 32 :
                                   variant == 1 || variant == 4 ? 64 : 16;
-            for (unsigned pair = 0; pair < 2 * regs; ++pair) {
+            /* Cover every register encoding, including all REX.R/B combinations. */
+            for (unsigned pair = 0; pair < regs * regs; ++pair) {
                 const unsigned src = pair % regs;
-                const unsigned dst = pair < regs ? (src + regs / 2 + 1) % regs : src;
+                const unsigned dst = pair / regs;
                 uint8_t *code = fixture.control + offset;
                 size_t n = 0;
                 if (variant == 3 || variant == 7) code[n++] = 0x66;
