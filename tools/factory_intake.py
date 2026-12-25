@@ -6,7 +6,7 @@ import hashlib
 import json
 import subprocess
 import tempfile
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 def sha(path):
     with path.open("rb") as f:
@@ -22,6 +22,28 @@ def _unique_object(pairs):
 
 def _reject_constant(token):
     raise ValueError("non-standard JSON constant: " + token)
+
+
+def archive_file(archive, relative):
+    """Resolve one regular archive member without allowing path/symlink escape."""
+    require(isinstance(relative, str) and relative and "\0" not in relative and
+            "\\" not in relative and ":" not in relative,
+            "invalid archive member path")
+    parts = relative.split("/")
+    require(all(part not in ("", ".", "..") for part in parts) and
+            not PurePosixPath(relative).is_absolute() and ":" not in parts[0],
+            "invalid archive member path")
+    root = archive.resolve()
+    try:
+        resolved = root.joinpath(*parts).resolve(strict=True)
+    except (OSError, RuntimeError) as exc:
+        raise ValueError("invalid archive member path: " + relative) from exc
+    try:
+        resolved.relative_to(root)
+    except ValueError as exc:
+        raise ValueError("archive member escapes archive: " + relative) from exc
+    require(resolved.is_file(), "archive member is not a regular file: " + relative)
+    return resolved
 
 
 def read(path):
@@ -101,14 +123,15 @@ def lookup_artifact(name, paths):
 
 def audit(root, archive, registry, helper=None, artifact=None):
     require(registry["schema"] == 1, "unknown registry schema")
-    receipt = read(archive / "manifest.json")
+    receipt = read(archive_file(archive, "manifest.json"))
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)
     require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
-    bundle = archive / "factory-r112.bundle"
+    bundle = archive_file(archive, "factory-r112.bundle")
+    coverage_path = archive_file(archive, "coverage.json")
     require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
-    require(sha(archive / "coverage.json") == registry["coverage_sha256"], "coverage hash")
-    cov = read(archive / "coverage.json")
+    require(sha(coverage_path) == registry["coverage_sha256"], "coverage hash")
+    cov = read(coverage_path)
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
     index = helper_index(cov)
@@ -130,7 +153,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
     for rule in registry["families"]:
         backend = {}
         if "receipt" in rule:
-            proof = read(archive / rule["receipt"])
+            proof = read(archive_file(archive, rule["receipt"]))
             meta = proof["metadata"]
             require(meta["counts"] == {"model_proven": rule["templates"]} and not proof["blocked"], "shift receipt scope")
             require(meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
