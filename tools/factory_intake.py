@@ -29,12 +29,26 @@ def git(path, *args):
 
 def archive_member(archive, name):
     """Return a regular file contained by the archive directory; reject symlink traversal."""
-    require(isinstance(name, str) and bool(name) and "\x00" not in name,
+    require(isinstance(name, str) and "\\" not in name and "\0" not in name,
             "invalid archive member path")
+    # Reject Windows drive/UNC syntax even when intake runs on POSIX. Such
+    # names can become absolute or traversing paths when the archive is later
+    # inspected on Windows.
+    from pathlib import PureWindowsPath
+    windows = PureWindowsPath(name)
     relative = Path(name)
-    require(not relative.is_absolute() and relative.parts and
-            all(part not in ("", ".", "..") for part in relative.parts),
-            "invalid archive member path")
+    reserved = {"CON", "PRN", "AUX", "NUL"}
+    reserved.update(f"COM{i}" for i in range(1, 10))
+    reserved.update(f"LPT{i}" for i in range(1, 10))
+    components_safe = all(
+        part not in ("", ".", "..")
+        and not part.endswith((".", " "))
+        and ":" not in part
+        and part.split(".", 1)[0].upper() not in reserved
+        for part in windows.parts
+    )
+    require(not windows.drive and not windows.root and not relative.is_absolute() and
+            relative.parts and components_safe, "invalid archive member path")
     root = Path(archive).resolve(strict=True)
     require(root.is_dir(), "archive directory")
     candidate = root / relative
