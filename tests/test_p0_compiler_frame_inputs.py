@@ -60,6 +60,23 @@ class CompilerFrameInputs(unittest.TestCase):
             self.assertIn('V2_REPORTED_DIRECT_CHAIN_BYTES=128\n', result.stdout)
 
 
+    def test_truncated_records_cannot_produce_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / 'fixture.ci'
+            script = Path(__file__).with_name('report_p0_compiler_frames.py')
+            base = node(ENTRY, 128) + edge(ENTRY, INDIRECT)
+            for record, diagnostic in ((node('leaf', 64), 'unreadable node'),
+                                       (edge(ENTRY, 'leaf'), 'unreadable edge')):
+                with self.subTest(diagnostic=diagnostic):
+                    # Required fields survive truncation, but the record does not.
+                    truncated = record.rstrip().removesuffix('}')
+                    path.write_text(base + (node('leaf', 64) if diagnostic == 'unreadable edge' else '') + truncated, encoding='utf-8')
+                    result = subprocess.run([sys.executable, str(script), str(path)],
+                                            capture_output=True, text=True)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertEqual(result.stdout, '')
+                    self.assertIn(diagnostic, result.stderr)
+
     def test_indented_edges_are_not_silently_omitted(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / 'fixture.ci'

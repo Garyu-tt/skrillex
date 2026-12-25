@@ -22,7 +22,7 @@ def collect(files):
             line = line.lstrip(" \t")
             if line.startswith("node:"):
                 node = NODE.match(line)
-                if node is None:
+                if node is None or not line.rstrip().endswith("}"):
                     raise ValueError(f"unreadable node in {file.name}")
                 name, label = node.groups()
                 info = FRAME.search(label)
@@ -32,7 +32,7 @@ def collect(files):
                     frames[name] = (int(info[1]), info[2])
             elif line.startswith("edge:"):
                 edge = EDGE.match(line)
-                if edge is None:
+                if edge is None or not line.rstrip().endswith("}"):
                     raise ValueError(f"unreadable edge in {file.name}")
                 edges[edge[1]].add(edge[2])
     return frames, edges

@@ -12,6 +12,7 @@ on:
       - 'tests/check_p0_witness_link.sh'
       - 'tests/report_p0_compiler_frames.py'
       - 'tests/test_report_p0_compiler_frames.py'
+      - 'tests/test_p0_compiler_frame_inputs.py'
       - 'tests/test_p0_witness_symbol_type.sh'
       - 'tests/native_code_regression.c'
       - 'tests/native_unhosted_refusal.c'
@@ -37,6 +38,7 @@ on:
       - 'tests/check_p0_witness_link.sh'
       - 'tests/report_p0_compiler_frames.py'
       - 'tests/test_report_p0_compiler_frames.py'
+      - 'tests/test_p0_compiler_frame_inputs.py'
       - 'tests/test_p0_witness_symbol_type.sh'
       - 'tests/native_code_regression.c'
       - 'tests/native_unhosted_refusal.c'
@@ -122,6 +124,7 @@ jobs:
             END { if (n != 1) exit 1 }
           ' "$out/preos/exoboot_p0_witness.su" | tee "$out/witness-stack.txt"
           python3 tests/test_report_p0_compiler_frames.py
+          python3 tests/test_p0_compiler_frame_inputs.py
           # GCC 13 can emit a partial-inline clone edge without its frame or
           # definition. Measure a SEPARATE, explicitly labeled compile profile;
           # the ordinary object linked and exercised below is unchanged.
