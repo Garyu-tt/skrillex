@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Exercise license inventory author attribution on real Git history."""
+import base64
 import json
 import os
 from pathlib import Path
@@ -59,7 +60,35 @@ class LicenseAudit(unittest.TestCase):
                 with self.subTest(path=path):
                     self.assertEqual(records[path]["git_authors"], authors)
                     self.assertEqual(records[path]["review"], "unverified")
+                    self.assertNotIn("path_bytes_base64", records[path])
             self.assertEqual(report["revision"], git("rev-parse", "HEAD").decode().strip())
+
+    @unittest.skipIf(os.name == "nt", "Git for Windows does not support arbitrary byte pathnames")
+    def test_non_utf8_git_path_has_reversible_json_encoding(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "Byte Path")
+            raw_path = b"invalid-\xff-name.txt"
+            fd = os.open(os.fsencode(root) + b"/" + raw_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+            with os.fdopen(fd, "wb") as target:
+                target.write(b"SPDX-License-Identifier: MIT\n")
+            git("add", "-A", "--", ".")
+            git("commit", "-qm", "add non-UTF-8 pathname")
+
+            encoded = subprocess.check_output([sys.executable, str(AUDIT)], cwd=root, env=env)
+            report = json.loads(encoded)
+            record = report["files"][0]
+            self.assertEqual(base64.b64decode(record["path_bytes_base64"], validate=True), raw_path)
+            self.assertEqual(os.fsencode(record["path"]), raw_path)
+            self.assertEqual(record["git_authors"], ["Byte Path <fixture@example.invalid>"])
 
 
 if __name__ == "__main__":

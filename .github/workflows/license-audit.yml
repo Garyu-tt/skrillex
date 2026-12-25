@@ -1,7 +1,17 @@
 name: License provenance inventory
 on:
+  push:
+    branches: [main, codex/linux-system-next, 'chat/*', 'ci/*']
+    paths:
+      - '.github/workflows/license-audit.yml'
+      - 'tools/license_audit.py'
+      - 'tests/test_license_audit.py'
   pull_request:
-    branches: [codex/linux-system-next]
+    branches: [main, codex/linux-system-next]
+    paths:
+      - '.github/workflows/license-audit.yml'
+      - 'tools/license_audit.py'
+      - 'tests/test_license_audit.py'
   workflow_dispatch:
 permissions:
   contents: read
@@ -14,7 +24,10 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - run: |
+      - name: Test literal and non-UTF-8 Git path handling
+        run: python3 -m unittest discover -s tests -p 'test_license_audit.py' -v
+      - name: Generate the source and author inventory
+        run: |
           python3 tools/license_audit.py --ref HEAD > /tmp/license-audit.json
           python3 - <<'PY'
           import json, collections
