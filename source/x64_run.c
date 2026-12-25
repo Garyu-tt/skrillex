@@ -310,8 +310,12 @@ static void tlb_check_host(const SkrX64Tlb *tlb, const SkrMachine *machine) {
     }
 }
 #endif
+/* The walk records in source[] and written[] are read only for a live tag or
+ * below written_count, so half of the structure need not be cleared. */
 static void tlb_reset(SkrX64Tlb *tlb) {
-    if (tlb) memset(tlb, 0, sizeof *tlb);
+    if (!tlb) return;
+    memset(tlb, 0, offsetof(SkrX64Tlb, source));
+    tlb->written_count = tlb->full = 0;
 }
 static void tlb_drop_slot(SkrX64Tlb *tlb, unsigned access, size_t slot) {
     tlb->entry[access][slot].tag = 0;
@@ -4261,6 +4265,11 @@ static __attribute__((noinline)) int run_resident_block(
 #else
     const size_t retired = block_retired(next, be->lift.instruction_count);
 #endif
+    /* The next block's cache entry is usually a miss: start it now. */
+    const SkrX64FixedCacheEntry *coming = slots + SKR_X64_FIXED_CACHE_WAYS *
+        (skr_x64_fixed_cache_index(next->next_pc) % SKR_X64_FIXED_CACHE_SETS);
+    __builtin_prefetch(coming);
+    __builtin_prefetch((const char *)coming + 64);
     *stalled = !retired;
     result->native_blocks += retired != 0; /* A block left before its first instruction ran none. */
     result->instructions += retired;
