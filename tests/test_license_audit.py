@@ -42,6 +42,30 @@ class LicenseAudit(unittest.TestCase):
             self.assertIn("shallow", result.stderr.lower())
             self.assertEqual(result.stdout, "")
 
+    def test_replacement_objects_do_not_change_inventory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "Original")
+            git("config", "commit.gpgsign", "false")
+            (root / "file.txt").write_text("original", encoding="utf-8")
+            git("add", "--", "file.txt")
+            git("commit", "-qm", "original")
+            original = git("rev-parse", "HEAD").decode().strip()
+            baseline = json.loads(subprocess.check_output([sys.executable, str(AUDIT)], cwd=root, env=env))
+            git("config", "user.name", "Replacement")
+            (root / "file.txt").write_text("replacement", encoding="utf-8")
+            git("commit", "-qam", "replacement")
+            replacement = git("rev-parse", "HEAD").decode().strip()
+            git("replace", original, replacement)
+            result = json.loads(subprocess.check_output([sys.executable, str(AUDIT), "--ref", original], cwd=root, env=env))
+            self.assertEqual(result, baseline)
+
     def test_tracked_paths_are_literal_and_follow_renames(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

@@ -11,7 +11,8 @@ SPDX = re.compile(r"SPDX-License-Identifier:\s*([^\r\n*<>]+)")
 NOTICE = re.compile(r"(?im)^.*(?:copyright\b|\(c\)\s*\d{4}).*$")
 
 def git(*args):
-    return subprocess.check_output(["git", *args])
+    # Replacement refs can silently substitute an object while retaining its original ID.
+    return subprocess.check_output(["git", "--no-replace-objects", *args])
 
 def audit(ref):
     # A shallow boundary silently truncates per-file --follow attribution.
