@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - qa/slot11-dec26-x64-paged-ci
+      - chat/slot11-dec26-sar-first-page-write-protect
       - fix/system-dword-or-imm32-20261216
     paths:
       - source/x64_lift.c
@@ -12,6 +13,7 @@ on:
       - .github/workflows/x64-paged-focused.yml
   pull_request:
     branches:
+      - qa/slot11-dec26-x64-paged-ci
       - fix/system-dword-or-imm32-20261216
     paths:
       - source/x64_lift.c
