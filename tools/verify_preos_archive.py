@@ -132,6 +132,10 @@ def _verify_closed_symbols(obj):
         if index < shnum:
             target = section(index)
             check_alignment(target)
+            # The bounded profile does not decompress sections; sh_size would
+            # describe encoded bytes, not the section-relative symbol extent.
+            if target[2] & 0x800:  # SHF_COMPRESSED
+                raise ValueError("compressed closed ELF referenced section")
             target_offset, target_size = target[4:6]
             # NOBITS reserves memory without occupying bytes in the object.
             if target[1] != 8 and (target_offset > len(obj) or

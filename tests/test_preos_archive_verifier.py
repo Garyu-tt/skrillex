@@ -790,6 +790,17 @@ class VerifyPreOSArchive(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "compressed closed ELF diagnostic table"):
             _verify_closed_symbols(obj)
 
+    def test_closed_referenced_section_cannot_claim_compression(self):
+        for kind in (1, 8):  # PROGBITS and NOBITS
+            with self.subTest(kind=kind):
+                obj = elf_fixture(with_symbols=True)
+                shoff, = struct.unpack_from("<Q", obj, 40)
+                struct.pack_into("<I", obj, shoff + 64 + 4, kind)
+                struct.pack_into("<Q", obj, shoff + 64 + 8, 0x800)
+                archive, _ = fixture(closed=True, object_override=obj)
+                with self.assertRaisesRegex(ValueError, "compressed closed ELF referenced section"):
+                    verify(archive, sha256(archive), HEAD, closed=True)
+
     def test_closed_requires_closed_core_marker(self):
         archive, _ = fixture(closed=True, core="amd64-only")
         with self.assertRaisesRegex(ValueError, "unexpected build metadata: CORE"):
