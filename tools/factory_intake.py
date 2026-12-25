@@ -50,8 +50,10 @@ def helper_index(cov):
             digest = entry.get(key)
             require(isinstance(digest, str) and len(digest) == 64 and
                     all(c in "0123456789abcdef" for c in digest), "evidence digest")
-        require(type(entry.get("helpers")) is int and entry["helpers"] >= 0, "evidence helper count")
-        require(type(entry.get("cases_per_host")) is int and entry["cases_per_host"] > 0, "case count")
+        helpers = entry.get("helpers")
+        require(type(helpers) is int and helpers >= 0, "evidence helper count")
+        cases_per_host = entry.get("cases_per_host")
+        require(type(cases_per_host) is int and cases_per_host > 0, "case count")
         evidence[revision] = entry
     counts = {}
     for revision in qualified.values():
