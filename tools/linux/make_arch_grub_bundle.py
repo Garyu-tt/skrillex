@@ -4,6 +4,7 @@
 import argparse
 import hashlib
 import re
+import stat
 from pathlib import Path
 import shutil
 import subprocess
@@ -84,6 +85,12 @@ def build(args):
             command.append("--directory=" + str(args.grub_directory))
         command.append("boot/grub/grub.cfg=" + str(config))
         subprocess.run(command, check=True)
+        try:
+            boot_info = boot.lstat()
+        except FileNotFoundError:
+            boot_info = None
+        if boot_info is None or not stat.S_ISREG(boot_info.st_mode) or not boot_info.st_size:
+            raise ValueError("GRUB did not produce a nonempty regular BOOTX64.EFI")
         files = sorted(path for path in root.rglob("*") if path.is_file())
         (root / "SHA256SUMS").write_text("".join(
             f"{digest(path)}  {path.relative_to(root).as_posix()}\n" for path in files),
