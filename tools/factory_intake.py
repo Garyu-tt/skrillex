@@ -8,19 +8,45 @@ import subprocess
 import tempfile
 from pathlib import Path
 
+
 def sha(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
 
+
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
+
 
 def require(condition, message):
     if not condition:
         raise ValueError(message)
 
+
 def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
+
+
+def archive_member(archive, name):
+    """Return a regular file contained by the archive directory; reject symlink traversal."""
+    relative = Path(name)
+    require(not relative.is_absolute() and relative.parts and
+            all(part not in ("", ".", "..") for part in relative.parts),
+            "invalid archive member path")
+    root = Path(archive).resolve(strict=True)
+    require(root.is_dir(), "archive directory")
+    candidate = root / relative
+    current = root
+    for part in relative.parts:
+        current = current / part
+        require(not current.is_symlink(), "archive symlink is not allowed: " + str(name))
+    try:
+        resolved = candidate.resolve(strict=True)
+        resolved.relative_to(root)
+    except (OSError, RuntimeError, ValueError) as exc:
+        raise ValueError("archive member is missing or escapes archive: " + str(name)) from exc
+    require(resolved.is_file(), "archive member is not a regular file: " + str(name))
+    return resolved
 
 
 def helper_index(cov):
@@ -57,6 +83,7 @@ def helper_index(cov):
             n: {"isa": "rv64", "helper": n, "status": "not_qualified",
                 "runtime_admitted": False} for n in remaining}
 
+
 def lookup_helper(name, index):
     """Exact helper symbol only; never infer equivalence to another guest ISA."""
     return index.get(name, {"isa": "rv64", "helper": name, "status": "unknown",
@@ -73,16 +100,18 @@ def lookup_artifact(name, paths):
     return [{"path": path, "status": "source_candidate_only",
              "runtime_admitted": False} for path in sorted(matches)]
 
+
 def audit(root, archive, registry, helper=None, artifact=None):
     require(registry["schema"] == 1, "unknown registry schema")
-    receipt = read(archive / "manifest.json")
+    receipt = read(archive_member(archive, "manifest.json"))
     for key in ("source_commit", "source_tree", "bundle_sha256", "source_license"):
         require(receipt[key] == registry[key], "archive " + key)
     require(receipt["kind"] == "immutable_factory_archive_not_runtime", "archive boundary")
-    bundle = archive / "factory-r112.bundle"
+    bundle = archive_member(archive, "factory-r112.bundle")
+    coverage = archive_member(archive, "coverage.json")
     require(sha(bundle) == registry["bundle_sha256"], "bundle hash")
-    require(sha(archive / "coverage.json") == registry["coverage_sha256"], "coverage hash")
-    cov = read(archive / "coverage.json")
+    require(sha(coverage) == registry["coverage_sha256"], "coverage hash")
+    cov = read(coverage)
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     require(cov["catalog_helpers"] == cov["qualified_names"] + cov["remaining_count"], "coverage count")
     index = helper_index(cov)
@@ -104,7 +133,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
     for rule in registry["families"]:
         backend = {}
         if "receipt" in rule:
-            proof = read(archive / rule["receipt"])
+            proof = read(archive_member(archive, rule["receipt"]))
             meta = proof["metadata"]
             require(meta["counts"] == {"model_proven": rule["templates"]} and not proof["blocked"], "shift receipt scope")
             require(meta["logical_sha256"] == rule["logical_sha256"], "shift proof identity")
@@ -125,6 +154,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
     if artifact_matches is not None:
         report["artifact_matches"] = artifact_matches
     return report
+
 
 def lookup(raw, registry):
     code = bytes.fromhex(raw)
@@ -157,6 +187,7 @@ def lookup(raw, registry):
     return [f["id"] for f in registry["families"]
             if f"{op:02x}" in f["opcode"] and group in f["groups"]]
 
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, default=Path("."))
@@ -170,6 +201,7 @@ def main():
     if a.opcode is not None:
         report["matches"] = lookup(a.opcode, registry)
     print(json.dumps(report, sort_keys=True, indent=2))
+
 
 if __name__ == "__main__":
     main()
