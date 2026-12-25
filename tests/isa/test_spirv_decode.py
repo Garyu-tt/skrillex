@@ -46,6 +46,29 @@ class SpirvDecodeTests(unittest.TestCase):
             self.assertEqual((unknown.byte_offset, unknown.opcode), (28, 0xCDEF))
             self.assertIsNone(unknown.catalog_id)
 
+    def test_repeated_opcode_annotations_and_unsigned_operand_words(self):
+        opcodes = catalog_opcodes({"instructions": [
+            {"opcode": 0, "id": "spirv:opcode:0", "opname": "OpNop"},
+            {"opcode": 19, "id": "spirv:opcode:19", "opname": "OpTypeVoid"},
+        ]})
+        for prefix in ("<", ">"):
+            with self.subTest(prefix=prefix):
+                decoded = decode_module(module(
+                    0x00010000, 0x00020013, 7,
+                    0x0003FFFF, 0x80000000, 0xFFFFFFFF,
+                    0x00020013, 8, 0x00010000,
+                    prefix=prefix, bound=9), opcodes)
+                actual = [(ins.byte_offset, ins.word_count, ins.opcode,
+                           ins.catalog_id, ins.opname, ins.operand_words)
+                          for ins in decoded.instructions]
+                self.assertEqual(actual, [
+                    (20, 1, 0, "spirv:opcode:0", "OpNop", ()),
+                    (24, 2, 19, "spirv:opcode:19", "OpTypeVoid", (7,)),
+                    (32, 3, 65535, None, None, (0x80000000, 0xFFFFFFFF)),
+                    (44, 2, 19, "spirv:opcode:19", "OpTypeVoid", (8,)),
+                    (52, 1, 0, "spirv:opcode:0", "OpNop", ()),
+                ])
+
     def test_malformed_headers_and_instruction_lengths(self):
         for data in (b"", b"X" + module()[1:], module() + b"x",
                      module(version=0x10010600), module(version=0x00010700),
