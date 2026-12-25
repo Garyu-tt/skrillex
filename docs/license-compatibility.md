@@ -12,7 +12,8 @@ permissions and git author identities do not prove copyright ownership.
 ## Required migration evidence
 
 1. Inventory the exact integration revision using
-   `python3 tools/license_audit.py > license-audit.json`.
+   `python3 tools/license_audit.py > license-audit.json`. Use a full Git
+   clone; the tool refuses shallow history rather than silently omitting authors.
 2. Review provenance of every required source/header, generated source,
    build input, vendored code, embedded asset and dependency. Check
    copyright notices, file history, imported code and applicable grants.

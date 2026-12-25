@@ -14,6 +14,8 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
+      - name: Test license inventory
+        run: python3 tests/test_license_audit.py
       - run: |
           python3 tools/license_audit.py --ref HEAD > /tmp/license-audit.json
           python3 - <<'PY'

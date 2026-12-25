@@ -13,6 +13,35 @@ AUDIT = Path(__file__).resolve().parents[1] / "tools" / "license_audit.py"
 
 
 class LicenseAudit(unittest.TestCase):
+    def test_shallow_history_is_refused(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            source = root / "source"
+            source.mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=source, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "Original")
+            git("config", "commit.gpgsign", "false")
+            (source / "file.txt").write_text("first", encoding="utf-8")
+            git("add", "--", "file.txt")
+            git("commit", "-qm", "first")
+            git("config", "user.name", "Second")
+            (source / "file.txt").write_text("second", encoding="utf-8")
+            git("commit", "-qam", "second")
+            clone = root / "shallow"
+            git("clone", "--quiet", "--depth=1", source.as_uri(), str(clone))
+            result = subprocess.run([sys.executable, str(AUDIT)], cwd=clone, env=env,
+                                    capture_output=True, text=True)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("shallow", result.stderr.lower())
+            self.assertEqual(result.stdout, "")
+
     def test_tracked_paths_are_literal_and_follow_renames(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

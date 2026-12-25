@@ -14,10 +14,13 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 def audit(ref):
+    # A shallow boundary silently truncates per-file --follow attribution.
+    if git("rev-parse", "--is-shallow-repository").strip() == b"true":
+        raise SystemExit("License inventory requires full Git history; shallow repository refused.")
     # ``^0`` peels an annotated tag to a commit just like ``^{commit}``, but
     # Git for Windows' MSYS argument expansion removes brace expressions even
     # when Python passes argv directly.
-    commit = git("rev-parse", "--verify", ref + "^0").decode().strip()
+    commit = git("rev-parse", "--verify", "--end-of-options", ref + "^0").decode().strip()
     raw = git("ls-tree", "-r", "-z", commit)
     result = []
     for entry in raw.split(b"\0"):
