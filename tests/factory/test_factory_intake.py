@@ -380,6 +380,18 @@ class HelperIndex(unittest.TestCase):
                 lookup_helper(name, index)
         self.assertEqual(lookup_helper("unknown_helper", index)["status"], "unknown")
 
+    def test_helper_symbols_require_identifier_start(self):
+        for name in ("7", "9fadd_d", "0xff"):
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(ValueError, "invalid helper query"):
+                    lookup_helper(name, {})
+                for field, value in (("remaining", [name]),
+                                     ("qualified", {name: "R1", "vadd_vv_b": "R1"})):
+                    with self.assertRaisesRegex(ValueError, "helper name"):
+                        helper_index(dict(self.coverage, **{field: value}))
+        valid = helper_index(dict(self.coverage, remaining=["_helper2"]))
+        self.assertEqual(lookup_helper("_helper2", valid)["status"], "not_qualified")
+
     def test_invalid_catalog(self):
         for key, value in (
             ("schema", True), ("schema", 1.0), ("catalog_helpers", 3.0),

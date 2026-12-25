@@ -37,6 +37,7 @@ REQUIRED = (
     "test_factory_intake.HelperIndex.test_exact_lookup",
     "test_factory_intake.HelperIndex.test_invalid_helper_query_precedes_archive_access",
     "test_factory_intake.HelperIndex.test_invalid_catalog",
+    "test_factory_intake.HelperIndex.test_helper_symbols_require_identifier_start",
     "test_factory_intake.HelperIndex.test_invalid_evidence",
     "test_factory_intake.ArtifactLookup.test_exact_paths_and_basenames",
     "test_factory_intake.ArtifactLookup.test_invalid_artifact_query_precedes_archive_access",

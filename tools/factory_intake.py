@@ -174,6 +174,12 @@ def valid_sha256(value):
     return valid_hex_digest(value, 64)
 
 
+def valid_helper_name(name):
+    return (isinstance(name, str) and bool(name) and name.isascii()
+            and (name[0].isalpha() or name[0] == "_")
+            and all(c.isalnum() or c == "_" for c in name))
+
+
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
     require(type(cov) is dict, "coverage object")
@@ -186,9 +192,7 @@ def helper_index(cov):
     require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     qualified, remaining = cov["qualified"], cov["remaining"]
     require(isinstance(qualified, dict) and isinstance(remaining, list), "helper index types")
-    require(all(isinstance(n, str) and n and n.isascii() and
-                all(c.isalnum() or c == "_" for c in n)
-                for n in list(qualified) + remaining), "helper name")
+    require(all(valid_helper_name(n) for n in list(qualified) + remaining), "helper name")
     require(len(qualified) == cov["qualified_names"], "qualified count")
     require(len(set(remaining)) == len(remaining) == cov["remaining_count"], "remaining count")
     require(not set(qualified).intersection(remaining), "overlapping helpers")
@@ -223,8 +227,7 @@ def helper_index(cov):
                 "runtime_admitted": False} for n in remaining}
 
 def validate_helper_query(name):
-    require(isinstance(name, str) and bool(name) and name.isascii() and
-            all(c.isalnum() or c == "_" for c in name), "invalid helper query")
+    require(valid_helper_name(name), "invalid helper query")
 
 
 def lookup_helper(name, index):
