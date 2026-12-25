@@ -422,6 +422,19 @@ class HelperIndex(unittest.TestCase):
         with patch("tools.factory_intake.MAX_HELPER_ENTRIES", 3, create=True):
             self.assertEqual(len(helper_index(self.coverage)), 3)
 
+    def test_evidence_count_cannot_exceed_qualified_helpers(self):
+        # Each evidence revision must account for at least one helper.
+        # Reject an impossible list before visiting arbitrary entries.
+        malformed = dict(self.coverage, evidence=[None, None, None])
+        with self.assertRaisesRegex(ValueError, "evidence count budget"):
+            helper_index(malformed)
+        two = copy.deepcopy(self.coverage)
+        first = two["evidence"][0]
+        first["helpers"] = 1
+        two["evidence"].append(dict(first, revision="R2"))
+        two["qualified"]["vadd_vv_b"] = "R2"
+        self.assertEqual(len(helper_index(two)), 3)
+
     def test_invalid_catalog(self):
         for key, value in (
             ("schema", True), ("schema", 1.0), ("catalog_helpers", 3.0),

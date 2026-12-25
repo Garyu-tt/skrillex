@@ -204,6 +204,7 @@ def helper_index(cov):
     require(not set(qualified).intersection(remaining), "overlapping helpers")
     require(len(qualified) + len(remaining) == cov["catalog_helpers"], "catalog count")
     require(type(cov["evidence"]) is list, "evidence list")
+    require(len(cov["evidence"]) <= len(qualified), "evidence count budget")
     evidence = {}
     for entry in cov["evidence"]:
         require(type(entry) is dict, "evidence entry object")
