@@ -95,12 +95,13 @@ class ArchiveMember(unittest.TestCase):
             target.write_text("{}", encoding="utf-8")
             self.assertEqual(archive_member(root, "nested/manifest.json"), target.resolve())
 
-    def test_rejects_invalid_member_name_types(self):
+    def test_rejects_windows_and_ambiguous_member_paths(self):
         with tempfile.TemporaryDirectory() as tmp:
-            for name in (None, 7, "", "nested/\x00manifest.json"):
-                with self.subTest(name=name):
-                    with self.assertRaisesRegex(ValueError, "invalid archive member path"):
-                        archive_member(tmp, name)
+            root = Path(tmp)
+            for name in (r"C:\Windows\win.ini", r"\\server\share\manifest.json",
+                         r"nested\..\manifest.json", "manifest.json\x00suffix"):
+                with self.subTest(name=name), self.assertRaisesRegex(ValueError, "invalid archive member path"):
+                    archive_member(root, name)
 
     def test_rejects_file_symlink(self):
         with tempfile.TemporaryDirectory() as tmp, tempfile.TemporaryDirectory() as outside:
@@ -151,6 +152,16 @@ class ArchiveMember(unittest.TestCase):
                 self.skipTest("symlinks unavailable")
             with self.assertRaisesRegex(ValueError, "symlink"):
                 archive_member(root, "manifest.json")
+
+    def test_rejects_windows_reserved_and_ambiguous_components(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("CON", "nul.txt", "nested/PRN.json", "name.", "name ",
+                         "nested/file:stream", "COM1.log", "LPT9"):
+                with self.subTest(name=name), self.assertRaisesRegex(
+                    ValueError, "invalid archive member path"
+                ):
+                    archive_member(root, name)
 
 
 if __name__ == "__main__":
