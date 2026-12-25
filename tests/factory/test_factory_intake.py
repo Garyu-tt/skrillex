@@ -28,7 +28,7 @@ class StrictJsonRead(unittest.TestCase):
     def test_normalizes_invalid_utf8_to_value_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "evidence.json"
-            path.write_bytes(b'{"schema": 1, "value": "\\xff"}')
+            path.write_bytes(b'{"schema": 1, "value": "\xff"}')
             with self.assertRaisesRegex(ValueError, "invalid JSON"):
                 read(path)
 
