@@ -656,7 +656,7 @@ class ManifestTypes(unittest.TestCase):
                  patch("tools.factory_intake.sha", return_value="c" * 64), \
                  patch("tools.factory_intake.snapshot_bundle"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), \
                  patch("tools.factory_intake.subprocess.run"), \
-                 patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
+                 patch("tools.factory_intake.source_tree_bytes", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
                 return audit(Path("."), Path("."), reg)
 
         self.assertEqual(run(registry, manifest)["admitted"], 0)
@@ -688,7 +688,7 @@ class ManifestTypes(unittest.TestCase):
         proof = {"metadata": {"counts": {"model_proven": 1}, "logical_sha256": "d" * 64,
                               "usir_semantics_sha256": "c" * 64, "native_emitter_sha256": "c" * 64}, "blocked": []}
         def run(reg, candidate):
-            with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.read_verified", side_effect=[cov, candidate]), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.snapshot_bundle"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
+            with patch("tools.factory_intake.read", return_value=receipt), patch("tools.factory_intake.read_verified", side_effect=[cov, candidate]), patch("tools.factory_intake.sha", return_value="c" * 64), patch("tools.factory_intake.snapshot_bundle"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), patch("tools.factory_intake.subprocess.run"), patch("tools.factory_intake.source_tree_bytes", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
                 return audit(Path("."), Path("."), reg)
         self.assertEqual(run(registry, proof)["admitted"], 0)
         # Validate both factory digests before touching either runtime backend.
@@ -701,7 +701,7 @@ class ManifestTypes(unittest.TestCase):
                      patch("tools.factory_intake.sha", return_value="c" * 64) as digest, \
                      patch("tools.factory_intake.snapshot_bundle"), patch("tools.factory_intake.git", side_effect=["", "", "commit", "b" * 40, "1"]), \
                      patch("tools.factory_intake.subprocess.run"), \
-                     patch("tools.factory_intake.subprocess.check_output", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
+                     patch("tools.factory_intake.source_tree_bytes", return_value=b"100644 blob " + b"a" * 40 + b"\tfile\0"):
                     with self.assertRaisesRegex(ValueError, "invalid shift backend digest"):
                         audit(Path("."), Path("."), registry)
                     self.assertEqual([call.args[0].name for call in digest.call_args_list],
@@ -825,6 +825,14 @@ class RealBundleIsolation(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "source tree entry budget"):
                     audit(root, archive, registry)
             with patch("tools.factory_intake.MAX_SOURCE_TREE_ENTRIES", 3):
+                self.assertEqual(audit(root, archive, registry)["source_inventory"]["paths"], 3)
+            # A small compressed tree can still expand into a large byte stream.
+            tree_bytes = subprocess.check_output(
+                ["git", "-C", str(source), "ls-tree", "-r", "-z", commit], env=clean)
+            with patch("tools.factory_intake.MAX_SOURCE_TREE_BYTES", len(tree_bytes) - 1):
+                with self.assertRaisesRegex(ValueError, "source tree byte budget"):
+                    audit(root, archive, registry)
+            with patch("tools.factory_intake.MAX_SOURCE_TREE_BYTES", len(tree_bytes)):
                 self.assertEqual(audit(root, archive, registry)["source_inventory"]["paths"], 3)
             # An oversized archive must fail before any Git invocation.
             with patch("tools.factory_intake.MAX_BUNDLE_BYTES", bundle.stat().st_size - 1), \

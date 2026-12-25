@@ -3,6 +3,7 @@
 """Read-only intake of immutable factory evidence; never imports or runs factory code."""
 import argparse
 from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import math
@@ -11,6 +12,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 MAX_REGISTRY_FAMILIES = 128
@@ -24,6 +26,8 @@ MAX_HELPER_ENTRIES = 16384
 MAX_SOURCE_HISTORY = 4096
 # Cap expanded tree inventory separately from compressed bundle size.
 MAX_SOURCE_TREE_ENTRIES = 16384
+# Bound the raw ls-tree stream before buffering or splitting it.
+MAX_SOURCE_TREE_BYTES = 16 * 1024 * 1024
 MAX_BACKEND_BYTES = 16 * 1024 * 1024
 # R112 is about 1.5 MB; cap the private copy independently of caller input.
 MAX_BUNDLE_BYTES = 64 * 1024 * 1024
@@ -171,6 +175,29 @@ def git_env():
 def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args],
                                    text=True, env=git_env(), timeout=GIT_TIMEOUT_SECONDS).strip()
+
+
+def source_tree_bytes(path, commit):
+    command = ["git", "-C", str(path), "ls-tree", "-r", "-z", commit]
+    deadline = time.monotonic() + GIT_TIMEOUT_SECONDS
+    # Read in a worker so a stalled pipe cannot defeat the Git timeout on
+    # either POSIX or Windows. Never buffer more than the cap plus one byte.
+    with subprocess.Popen(command, stdout=subprocess.PIPE, env=git_env()) as process:
+        with ThreadPoolExecutor(max_workers=1) as reader:
+            future = reader.submit(process.stdout.read, MAX_SOURCE_TREE_BYTES + 1)
+            try:
+                try:
+                    data = future.result(timeout=max(0, deadline - time.monotonic()))
+                except TimeoutError as exc:
+                    raise subprocess.TimeoutExpired(command, GIT_TIMEOUT_SECONDS) from exc
+                require(len(data) <= MAX_SOURCE_TREE_BYTES, "source tree byte budget")
+                code = process.wait(timeout=max(0, deadline - time.monotonic()))
+                if code:
+                    raise subprocess.CalledProcessError(code, command)
+                return data
+            finally:
+                if process.poll() is None:
+                    process.kill()
 
 
 def valid_hex_digest(value, length):
@@ -374,8 +401,7 @@ def audit(root, archive, registry, helper=None, artifact=None):
         expected_history = receipt["source_history_commits"]
         require(int(git(tmp, "rev-list", "--count", f"--max-count={expected_history + 1}", commit))
                 == expected_history, "source history")
-        raw_records = subprocess.check_output(["git", "-C", tmp, "ls-tree", "-r", "-z", commit],
-                                              env=git_env(), timeout=GIT_TIMEOUT_SECONDS)
+        raw_records = source_tree_bytes(tmp, commit)
         require(raw_records.count(b"\0") <= MAX_SOURCE_TREE_ENTRIES, "source tree entry budget")
         records = raw_records.split(b"\0")
         del raw_records
