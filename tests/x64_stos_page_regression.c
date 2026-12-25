@@ -272,9 +272,10 @@ static void callback_boundaries(void) {
             assert(fixture.stack[0][0] == 0xa5 && !result.instructions);
         } else {
             assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED && result.instructions == 1);
-            assert(state.registers[1] == (row == 1 ? 6 : 0));
-            assert(state.rip == CODE_VA + (row == 1 ? 1 : 2));
-            if (row < 2) assert(polls.calls == (row == 1 ? 3 : 8));
+            assert(state.registers[1] == 0);
+            assert(state.rip == CODE_VA + 2);
+            /* One poll for the A/D element, one for the chunk. */
+            if (row < 2) assert(polls.calls == 2);
 #ifdef SKR_LINUX_DIRECT_PROGRESS
             if (row == 4) assert(polls.calls == 8);
 #endif
@@ -283,7 +284,29 @@ static void callback_boundaries(void) {
     }
 }
 
+/* A router that rewrites the instruction is observed at the next chunk. */
+static void code_change_between_chunks(void) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    fixture.code[0] = 0xf3; fixture.code[1] = 0xaa;
+    SkrX64SystemState state = stos_state(1, 0, STACK_VA0, 2049);
+    state.rip = CODE_VA;
+    state.rflags |= SKR_X64_INTERRUPT_RFLAGS_IF;
+    Polls polls = {&fixture, 0, 1};
+    SkrX64SystemConfig system = {.idt = {.cs = BOOT_CS, .ss = BOOT_SS}, .lapic = &fixture.lapic,
+        .route_interrupts = route, .route_context = &polls};
+    SkrX64RunResult result;
+    /* The first run yields at the string quantum; the second sees the new code. */
+    for (unsigned run = 0; run < 2; ++run)
+        assert(skr_x64_run_system(&fixture.machine, &paging, &system, CODE_VA, sizeof fixture.code,
+            &state, 1, SKR_X64_RUN_REFERENCE, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(polls.calls == 3 && result.instructions == 1);
+    assert(state.registers[1] == 1025 && state.rip == CODE_VA + 1);
+    assert(fixture.stack[0][1022] == 0x11 && fixture.stack[0][1024] == 0xa5);
+}
+
 int main(void) {
+    code_change_between_chunks();
     widths_directions_and_yields();
     shared_quantum();
     page_faults();

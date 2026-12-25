@@ -67,12 +67,14 @@ static void preset_ad(CopyFixture *fixture) {
     }
 }
 
+static int interrupts_enabled;
 static SkrX64SystemState movs_state(unsigned width, int backward, uint64_t source,
                                    uint64_t destination, uint64_t count) {
     const unsigned offset = width == 1 ? REP_MOVS_BYTE : width == 2 ? REP_MOVS_WORD :
                             width == 4 ? REP_MOVS_DWORD : REP_MOVS_QWORD;
     SkrX64SystemState state = initial_state(CODE_VA + offset, STACK_VA0 + 128, 0);
     state.rflags &= ~(RFLAGS_DF | SKR_X64_INTERRUPT_RFLAGS_IF);
+    if (interrupts_enabled) state.rflags |= SKR_X64_INTERRUPT_RFLAGS_IF;
     if (backward) state.rflags |= RFLAGS_DF;
     state.registers[1] = count;
     state.registers[6] = source;
@@ -425,13 +427,37 @@ static void callback_boundaries(void) {
             CODE_VA, sizeof fixture.base.code, &state, 1, execution_mode, &result);
         assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED && result.instructions == 1 && !state.registers[1]);
         assert(!memcmp(fixture.source, fixture.destination, 8));
-        if (row < 3) assert(polls.calls == 8);
-        if (row == 3) assert(polls.calls == 0);
+        /* Callbacks and interrupts are polled between chunks, not elements. */
+        if (row < 3) assert(polls.calls == 1);
+        if (row == 3) assert(polls.calls == (interrupts_enabled ? 1u : 0u));
 #ifdef SKR_LINUX_DIRECT_PROGRESS
         if (row == 4) assert(polls.calls == 8);
 #endif
         record_run(&fixture, &state, &result, status);
     }
+}
+
+static void interrupts_polled_between_chunks(void) {
+    CopyFixture fixture;
+    init_copy(&fixture);
+    preset_ad(&fixture);
+    const int outer = interrupts_enabled;
+    interrupts_enabled = 1;
+    SkrX64SystemState state = movs_state(1, 0, SOURCE_VA, DESTINATION_VA, 2049);
+    Polls polls = {&fixture, 0, 0};
+    const SkrX64InterruptSource source = {&polls, peek_copy, accept_copy};
+    SkrX64SystemConfig system = {.idt = {.cs = BOOT_CS, .ss = BOOT_SS},
+        .lapic = &fixture.base.lapic, .interrupt_source = &source};
+    SkrX64RunResult result;
+    unsigned runs = 0;
+    do {
+        assert(skr_x64_run_system(&fixture.base.machine, &paging, &system, CODE_VA,
+            sizeof fixture.base.code, &state, 1, execution_mode, &result) ==
+            SKR_X64_RUN_BUDGET_EXHAUSTED);
+        ++runs;
+    } while (state.registers[1]);
+    assert(runs == 3 && polls.calls == 3 && !memcmp(fixture.source, fixture.destination, 2049));
+    interrupts_enabled = outer;
 }
 
 static void suite(SkrX64RunMode mode) {
@@ -445,6 +471,7 @@ static void suite(SkrX64RunMode mode) {
     code_and_table_aliases();
     ad_alias_reads();
     callback_boundaries();
+    interrupts_polled_between_chunks();
     printf("MOVS page semantics: mode=%u checkpoints=%u native=%u digest=%016llx PASS\n",
         mode, controls, native_controls, (unsigned long long)digest);
 }
@@ -458,6 +485,12 @@ int main(int argc, char **argv) {
     const uint64_t reference_digest = digest;
     suite(SKR_X64_RUN_NATIVE);
     assert(digest == reference_digest);
+#endif
+    /* The same contract must hold with interrupts enabled, as in user code. */
+    interrupts_enabled = 1;
+    suite(SKR_X64_RUN_REFERENCE);
+#if defined(__aarch64__)
+    suite(SKR_X64_RUN_NATIVE);
 #endif
     return 0;
 }

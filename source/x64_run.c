@@ -1405,8 +1405,9 @@ static int is_string_opcode(SkrX64SystemOpcode opcode) {
            opcode == SKR_X64_SYSTEM_LOAD_STRING || opcode == SKR_X64_SYSTEM_XLAT;
 }
 
-/* No callback or interrupt can interleave these writes. Each operand stays
- * inside one base page; no pointer survives the next outer loop. MOVS also
+/* One chunk is at most one string quantum and is atomic here: interrupts and
+ * device routing are polled between chunks, as they are between iterations on
+ * real fast-string hardware. Each operand stays inside one base page; no pointer survives the next outer loop. MOVS also
  * requires disjoint host backing, preserving element order for all aliases.
  * Unsafe windows fall back without publishing A/D bits or touching data. */
 static size_t execute_string_page(const AddressSpace *space,
@@ -1415,7 +1416,7 @@ static size_t execute_string_page(const AddressSpace *space,
                                 SkrX64RunResult *result, size_t limit) {
     const int copy = instruction->opcode == SKR_X64_SYSTEM_MOVE_STRING;
     if ((!copy && instruction->opcode != SKR_X64_SYSTEM_STORE_STRING) || !instruction->repeat ||
-        cpu->interrupt_enabled || !space->system || space->system->route_interrupts)
+        !space->system)
         return 0;
 #ifdef SKR_LINUX_DIRECT_PROGRESS
     if (space->system->progress_observer) return 0;
