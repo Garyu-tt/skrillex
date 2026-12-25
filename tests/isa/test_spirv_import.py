@@ -5,6 +5,7 @@ import copy
 import hashlib
 from pathlib import Path
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -160,6 +161,42 @@ class SpirvCatalogAndCoverageTests(unittest.TestCase):
     def test_catalog_generation_is_byte_deterministic(self) -> None:
         again = build_catalog(self.root, self.source)
         self.assertEqual(canonical_json_bytes(self.catalog), canonical_json_bytes(again))
+
+    def test_cli_output_check_and_stale_catalog_preservation(self) -> None:
+        lock = Path(self.temp.name) / "source-lock.json"
+        lock.write_bytes(canonical_json_bytes(self.source))
+        output = Path(self.temp.name) / "generated catalog" / "catalog.json"
+        script = REPO_ROOT / "tools" / "isa" / "import_spirv.py"
+        command = [
+            sys.executable, str(script), "--spirv-headers-root", str(self.root),
+            "--source-lock", str(lock),
+        ]
+
+        def invoke(flag: str):
+            return subprocess.run(
+                [*command, flag, str(output)], cwd=self.temp.name,
+                capture_output=True, text=True, timeout=20,
+            )
+
+        grammar = self.root / str(self.source["grammar_path"])
+        original = grammar.read_bytes()
+        generated = invoke("--output")
+        self.assertEqual(generated.returncode, 0, generated.stderr)
+        expected = canonical_json_bytes(self.catalog)
+        self.assertEqual(output.read_bytes(), expected)
+        self.assertIn("Imported 2 SPIR-V instructions", generated.stdout)
+        checked = invoke("--check")
+        self.assertEqual(checked.returncode, 0, checked.stderr)
+        self.assertEqual(output.read_bytes(), expected)
+
+        stale = b"stale catalog"
+        output.write_bytes(stale)
+        checked = invoke("--check")
+        self.assertEqual(checked.returncode, 2, checked.stderr)
+        self.assertIn("catalog is stale", checked.stderr)
+        self.assertEqual(output.read_bytes(), stale)
+        self.assertEqual(grammar.read_bytes(), original)
+        self.assertEqual(lock.read_bytes(), canonical_json_bytes(self.source))
 
     def test_pinned_grammar_digest_is_enforced(self) -> None:
         source = dict(self.source)
