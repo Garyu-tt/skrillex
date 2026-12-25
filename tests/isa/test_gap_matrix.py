@@ -45,6 +45,32 @@ class GapMatrixTests(unittest.TestCase):
         self.assertEqual(report["stage_counts"]["decode"]["verified"], 0)
         self.assertEqual(sum(g["entries"] for g in report["families"]), 3)
 
+    def test_family_stage_totals_match_individual_rows(self):
+        report = build_gap_matrix(self.catalog, self.support, ROOT)
+        stages = ("decode", "semantics", "translation", "verification")
+        states = ("missing", "partial", "implemented_unverified", "verified",
+                  "unsupported_by_design")
+        self.assertEqual(report["entry_count"], 3)
+        self.assertEqual([(f["extension"], f["category"], f["entries"])
+                          for f in report["families"]],
+                         [("AVX", "SIMD", 1), ("BASE", "BINARY", 2)])
+        for stage in stages:
+            for family in report["families"]:
+                rows = [r for r in report["forms"]
+                        if (r["extension"], r["category"]) ==
+                        (family["extension"], family["category"])]
+                expected = {state: sum(r["stages"][stage]["state"] == state
+                                       for r in rows) for state in states}
+                self.assertEqual(family["stage_counts"][stage], expected)
+                self.assertEqual(sum(expected.values()), family["entries"])
+            self.assertEqual(report["stage_counts"][stage], {
+                state: sum(f["stage_counts"][stage][state]
+                           for f in report["families"]) for state in states})
+            self.assertEqual(sum(report["stage_counts"][stage].values()), 3)
+        self.assertEqual(report["families"][1]["stage_counts"]["translation"], {
+            "missing": 1, "partial": 0, "implemented_unverified": 0,
+            "verified": 0, "unsupported_by_design": 1})
+
     def test_deterministic_order_and_no_unknown_ids(self):
         expected = build_gap_matrix(self.catalog, self.support, ROOT)
         self.catalog["forms"].reverse()
