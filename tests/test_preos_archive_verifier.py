@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-or-later
 import io
+import os
+import subprocess
+import tempfile
 from pathlib import Path
 import struct
 import sys
@@ -68,6 +71,34 @@ def fixture(entry=0, change_report=False, source=HEAD, built=BUILT, *,
 
 
 class VerifyPreOSArchive(unittest.TestCase):
+    def test_cli_refuses_nonregular_archive_without_blocking(self):
+        cli = Path(__file__).resolve().parents[1] / "tools" / "verify_preos_archive.py"
+        archive, digest = fixture()
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            valid = root / "valid.zip"
+            valid.write_bytes(archive)
+            def invoke(path):
+                return subprocess.run(
+                    [sys.executable, str(cli), str(path), "--sha256", sha256(archive),
+                     "--source-head", HEAD, "--built-commit", BUILT],
+                    capture_output=True, text=True, timeout=2)
+            accepted = invoke(valid)
+            self.assertEqual(accepted.returncode, 0, accepted.stderr)
+            self.assertIn(digest, accepted.stdout)
+            paths = [root]
+            if hasattr(os, "mkfifo"):
+                fifo = root / "blocked.zip"
+                os.mkfifo(fifo)
+                paths.append(fifo)
+            for path in paths:
+                with self.subTest(path=path):
+                    result = invoke(path)
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                    self.assertIn("Diagnostic archive not verified", result.stderr)
+
+
     def test_both_profiles_require_consistent_local_zip_headers(self):
         class NonSeekable(io.BytesIO):
             def seekable(self):

@@ -5,6 +5,7 @@
 import argparse
 import hashlib
 import io
+import os
 from pathlib import Path
 import re
 import stat
@@ -241,9 +242,18 @@ def main():
                         help="select the separate closed AMD64-only plain-RAM A57 archive")
     args = parser.parse_args()
     try:
-        with args.zip.open("rb") as source:
-            digest = verify(source.read(MAX_ZIP + 1), args.sha256, args.source_head,
-                            built_commit=args.built_commit, closed=args.closed)
+        # Open nonblocking on POSIX so a FIFO cannot stall the CLI before
+        # checking its type. Keep binary mode on Windows.
+        fd = os.open(args.zip, os.O_RDONLY | getattr(os, "O_NONBLOCK", 0)
+                     | getattr(os, "O_BINARY", 0))
+        try:
+            if not stat.S_ISREG(os.fstat(fd).st_mode):
+                raise ValueError("expected a regular diagnostic archive file")
+            with os.fdopen(fd, "rb", closefd=False) as source:
+                digest = verify(source.read(MAX_ZIP + 1), args.sha256, args.source_head,
+                                built_commit=args.built_commit, closed=args.closed)
+        finally:
+            os.close(fd)
     except (OSError, ValueError, RuntimeError, NotImplementedError, zipfile.BadZipFile) as error:
         parser.exit(2, f"Diagnostic archive not verified: {error}\n")
     print(f"Verified A57 diagnostic object SHA-256: {digest}")
