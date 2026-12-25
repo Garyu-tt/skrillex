@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
+import itertools
 import unittest
 
 from report_p0_compiler_frames import ENTRY, INDIRECT, direct_frames
@@ -41,6 +42,30 @@ class CompilerFrames(unittest.TestCase):
         edges['leaf'] = {INDIRECT}
         with self.assertRaisesRegex(ValueError, 'runner boundary'):
             direct_frames(frames, edges)
+
+    def test_exhaustive_small_dags_against_path_enumeration(self):
+        # Independent, intentionally simple path oracle for a bounded graph.
+        # Exhaust every forward-edge subset and two frame-size profiles.
+        names = (ENTRY, 'a', 'b', 'c', 'd')
+        possible = tuple(itertools.combinations(names, 2))
+        for sizes in ((0, 0, 0, 0, 0), (8, 0, 16, 16, 4)):
+            frames = {name: (size, 'static') for name, size in zip(names, sizes)}
+            for mask in range(1 << len(possible)):
+                edges = {name: set() for name in names}
+                for bit, (source, target) in enumerate(possible):
+                    if mask & (1 << bit):
+                        edges[source].add(target)
+                edges[ENTRY].add(INDIRECT)
+                paths = [(ENTRY,)]
+                for path in paths:
+                    paths.extend(path + (target,) for target in edges[path[-1]]
+                                 if target != INDIRECT)
+                expected = max((sum(frames[name][0] for name in path), path)
+                               for path in paths)
+                reachable = len({name for path in paths for name in path})
+                with self.subTest(mask=mask, sizes=sizes):
+                    self.assertEqual(direct_frames(frames, edges),
+                                     (expected, reachable))
 
 
 if __name__ == '__main__':
