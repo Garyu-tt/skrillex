@@ -175,6 +175,7 @@ SkrX64MmuStatus skr_x64_mmu_stage_ad(const SkrMachine *machine,
                                      uint64_t linear, SkrX64MmuAccess access,
                                      unsigned cpl, SkrX64MmuResult *result,
                                      SkrX64MmuAdUpdates *updates) {
+    if (!updates) return SKR_X64_MMU_INVALID_ARGUMENT;
     PageWalk walk = {0};
     SkrX64MmuStatus status = walk_pages(machine, config, linear, access, cpl,
                                         result, &walk);
@@ -204,6 +205,7 @@ SkrX64MmuStatus skr_x64_mmu_stage_ad(const SkrMachine *machine,
 }
 
 void skr_x64_mmu_apply_ad(const SkrX64MmuAdUpdates *updates) {
+    if (!updates) return;
     /* A/D live in the first byte of every little-endian paging entry. */
     for (size_t i = 0; i < updates->count; ++i)
         *updates->entries[i].target |= updates->entries[i].mask;
@@ -211,6 +213,7 @@ void skr_x64_mmu_apply_ad(const SkrX64MmuAdUpdates *updates) {
 
 void skr_x64_mmu_overlay_ad(const SkrX64MmuAdUpdates *updates, const uint8_t *source,
                             uint8_t *copy, size_t size) {
+    if (!updates || !source || !copy) return;
     for (size_t i = 0; i < updates->count; ++i) {
         const SkrX64MmuAdUpdate *update = &updates->entries[i];
         for (size_t offset = 0; offset < size; ++offset) {
