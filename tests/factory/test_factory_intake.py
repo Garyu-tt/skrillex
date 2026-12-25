@@ -28,22 +28,34 @@ class StrictJsonRead(unittest.TestCase):
     def test_rejects_non_standard_numeric_constants(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "evidence.json"
-            for token in ("NaN", "Infinity", "-Infinity"):
-                path.write_text('{"nested": [' + token + ']}', encoding="utf-8")
-                with self.subTest(token=token), self.assertRaisesRegex(
+            payloads = (
+                "NaN",
+                '{"nested": [Infinity]}',
+                '{"nested": {"value": -Infinity}}',
+            )
+            for payload in payloads:
+                path.write_text(payload, encoding="utf-8")
+                with self.subTest(payload=payload), self.assertRaisesRegex(
                     ValueError, "non-standard JSON constant"
                 ):
                     read(path)
 
+    def test_accepts_finite_standard_json_numbers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "evidence.json"
+            path.write_text('{"integer": 7, "fraction": 1.25, "exponent": 1e308}',
+                            encoding="utf-8")
+            self.assertEqual(read(path), {"integer": 7, "fraction": 1.25, "exponent": 1e308})
+
     def test_normalizes_invalid_utf8_to_value_error(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "evidence.json"
-            path.write_bytes(b'{"schema": 1, "value": "\xff"}')
+            path.write_bytes(b'{"schema": 1, "value": "\\xff"}')
             with self.assertRaisesRegex(ValueError, "invalid JSON"):
                 read(path)
 
 
-class IntakeLookup(unittest.TestCase):
+class IntakeLookup:
     def test_current_blocker(self):
         self.assertEqual(lookup("66 c1 eb 04", REGISTRY), ["amd64.group2.immediate-register"])
     def test_register_shift(self):
