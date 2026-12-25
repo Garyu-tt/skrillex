@@ -92,3 +92,9 @@ baseline и приём доказательств. Это результаты �
 ревизии, а не приёмка полного CPU-контракта. Детальные границы остаются в
 заметках по интеграции CPU и покрытию x87. На момент аудита опубликованных
 релизов не было; актуальное состояние показывает страница релизов.
+
+## Integration checkpoint / Контрольная точка — 25 December 2026
+
+[Direct-main VirtIO candidate #1823](https://github.com/Garyu-tt/skrillex/pull/1823) remains an open draft at head `80c23b17e9500fc9bc0fca536d1fefae688ede02`, targeting main `1c2abf6951c42711f78ae8029fa51998417aa80b`. GitHub reports it mergeable. Exact-head hosted runs succeeded: [Factory evidence intake](https://github.com/Garyu-tt/skrillex/actions/runs/51342193625), [Linux direct ELF4 runtime](https://github.com/Garyu-tt/skrillex/actions/runs/51342193615), and [Skrillex Universal](https://github.com/Garyu-tt/skrillex/actions/runs/51342193580). No independent approving review was recorded at inspection. This candidate overlaps #1806 and the #1816/#1820/#1821/#1822 lineage; do not merge overlapping alternatives separately. These runs are not a new physical Switch qualification or permission to merge.
+
+Кандидат VirtIO #1823 остаётся открытым черновиком. Три указанных запуска CI для зафиксированного head успешны; независимое одобрение не зарегистрировано. Пересекающиеся кандидаты нельзя сливать отдельно. Перед приёмкой необходимо заново проверить head, обязательные проверки, ревью и правила ветки. Новая аппаратная приёмка Switch не заявляется.
