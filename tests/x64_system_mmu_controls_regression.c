@@ -2511,20 +2511,22 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                 code[n++] = (uint8_t)(0xc0 | ((dst & 7) << 3) | (src & 7));
                 code[n] = 0xf4;
                 const uint64_t mask = UINT64_MAX >> (64 - bits);
-                for (unsigned flag_case = 0; flag_case < 16; ++flag_case) {
+                for (unsigned flag_case = 0; flag_case < 32; ++flag_case) {
                     /* Zero, two set bits, lowest bit only, highest bit only. */
                     const unsigned pattern = flag_case & 3;
                     const unsigned nonzero = pattern != 0;
                     const unsigned direction = (flag_case >> 2) & 1;
                     const unsigned zero = (flag_case >> 3) & 1;
+                    const unsigned interrupt = (flag_case >> 4) & 1;
                     SkrX64SystemState state = initial_state(0, rip);
                     const unsigned low = pattern == 2 ? 0 : pattern == 3 ? bits - 1 : src % (bits / 2);
                     const unsigned high = pattern >= 2 ? low : bits - 1 - low;
                     state.registers[src] = ~mask | (nonzero ?
                         (UINT64_C(1) << low) | (UINT64_C(1) << high) : 0);
                     if (dst != src) state.registers[dst] = UINT64_C(0xa55aa55abbccddee);
-                    state.rflags = (ALU_INITIAL_RFLAGS & ~(RFLAGS_DF | UINT64_C(0x40))) |
-                                   (direction ? RFLAGS_DF : 0) | (zero ? UINT64_C(0x40) : 0);
+                    state.rflags = (ALU_INITIAL_RFLAGS & ~(RFLAGS_DF | UINT64_C(0x40) | SKR_X64_INTERRUPT_RFLAGS_IF)) |
+                                   (direction ? RFLAGS_DF : 0) | (zero ? UINT64_C(0x40) : 0) |
+                                   (interrupt ? SKR_X64_INTERRUPT_RFLAGS_IF : 0);
                     state.defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS;
                     uint64_t expected[16];
                     memcpy(expected, state.registers, sizeof expected);
@@ -2534,10 +2536,12 @@ static void verify_f3_register_scans(SkrX64RunMode mode) {
                     }
                     SkrX64RunResult result;
                     assert(run(&fixture, &prepared, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
-                    assert(result.instructions == 1 && state.rip == rip + n);
+                    assert(result.instructions == 1 && state.rip == rip + n && !result.memory_width);
                     assert(!memcmp(expected, state.registers, sizeof expected));
                     assert(((state.rflags >> 6) & 1u) == !nonzero);
                     assert(!!(state.rflags & RFLAGS_DF) == direction);
+                    assert(!!(state.rflags & SKR_X64_INTERRUPT_RFLAGS_IF) == interrupt);
+                    assert(state.rflags & SKR_X64_INTERRUPT_RFLAGS_FIXED);
                     assert(state.defined_flags == ((UINT64_C(1) << USIR_FLAG_ZERO) |
                                                    (UINT64_C(1) << USIR_FLAG_DIRECTION)));
                     if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
