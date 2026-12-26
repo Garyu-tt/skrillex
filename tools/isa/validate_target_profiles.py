@@ -28,7 +28,10 @@ def load(path: Path):
     if len(raw) > MAX_PROFILE_BYTES:
         raise ValueError(f"{path}: profile exceeds {MAX_PROFILE_BYTES}-byte limit")
     text = raw.decode("utf-8")
-    value = json.loads(text, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+    try:
+        value = json.loads(text, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+    except RecursionError as error:
+        raise ValueError(f"{path}: profile JSON nesting exceeds parser limit") from error
     if not isinstance(value, dict):
         raise ValueError(f"{path}: profile must be an object")
     required = {"schema_version", "profile_id", "status", "source_isa", "target_cpu", "hardware_probe", "policy"}
