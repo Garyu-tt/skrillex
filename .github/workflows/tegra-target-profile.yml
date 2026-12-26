@@ -1,0 +1,28 @@
+name: Tegra target profile validation
+on:
+  push:
+    branches:
+      - chat/auto11-20261226-tegra-profile-validator-hardening
+    paths:
+      - 'isa/targets/**'
+      - 'tools/isa/validate_target_profiles.py'
+      - '.github/workflows/tegra-target-profile.yml'
+  pull_request:
+    paths:
+      - 'isa/targets/**'
+      - 'tools/isa/validate_target_profiles.py'
+      - '.github/workflows/tegra-target-profile.yml'
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile validator
+        run: python3 -m py_compile tools/isa/validate_target_profiles.py
+      - name: Validate profiles and adversarial schema cases
+        run: python3 -B tools/isa/validate_target_profiles.py
