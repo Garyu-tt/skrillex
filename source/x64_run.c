@@ -4137,6 +4137,20 @@ static int opens_block(const SkrX64SystemInstruction *instruction, const uint8_t
 #include <stdio.h>
 #include <stdlib.h>
 static uint64_t bs_blocks[8], bs_instr[8], bs_len[8], bs_side, bs_fall, bs_same_page[2];
+static uint32_t bs_one[1u << 16];
+static void bs_opcode(unsigned end, const uint8_t *b, size_t n) {
+    size_t i = 0;
+    while (i < n && (b[i] == 0x66 || b[i] == 0x67 || b[i] == 0xf0 || b[i] == 0xf2 || b[i] == 0xf3 ||
+                     b[i] == 0x2e || b[i] == 0x36 || b[i] == 0x3e || b[i] == 0x26 || b[i] == 0x64 || b[i] == 0x65))
+        ++i;
+    while (i < n && (b[i] & 0xf0) == 0x40) ++i;
+    if (i >= n) return;
+    unsigned op = b[i++];
+    if (op == 0x0f && i < n) op = 0x100u | b[i++];
+    const unsigned modrm = i < n ? b[i] : 0;
+    const unsigned mem = modrm < 0xc0, reg = (modrm >> 3) & 7u;
+    ++bs_one[(end & 7u) << 13 | op << 4 | reg << 1 | mem];
+}
 static void bs_print(void) {
     uint64_t b = 0, n = 0;
     for (int e = 0; e < 8; ++e) { b += bs_blocks[e]; n += bs_instr[e]; }
@@ -4149,6 +4163,14 @@ static void bs_print(void) {
             (unsigned long long)bs_same_page[1], (unsigned long long)bs_same_page[0]);
     for (int i = 0; i < 8; ++i) fprintf(stderr, " %llu", (unsigned long long)bs_len[i]);
     fprintf(stderr, "\n");
+    for (int rank = 0; rank < 60; ++rank) {
+        unsigned best = 0;
+        for (unsigned k = 1; k < (1u << 16); ++k) if (bs_one[k] > bs_one[best]) best = k;
+        if (!bs_one[best]) break;
+        fprintf(stderr, "BS one end=%u op=%03x reg=%u mem=%u n=%u\n", best >> 13, (best >> 4) & 0x1ff,
+                (best >> 1) & 7, best & 1, bs_one[best]);
+        bs_one[best] = 0;
+    }
 }
 static void bs_count(const SkrX64LiftResult *lift, size_t retired, uint64_t pc, uint64_t next_pc) {
     static int registered;
@@ -4360,6 +4382,7 @@ static __attribute__((noinline)) int run_resident_block(
     result->native_blocks += retired != 0; /* A block left before its first instruction ran none. */
     result->instructions += retired;
     bs_count(&be->lift, retired, pc, next->next_pc);
+    if (retired == 1) bs_opcode((unsigned)be->lift.end, guest, size);
     result->guest_pc = next->next_pc;
     return SKR_X64_RUN_OK;
 }
@@ -5334,6 +5357,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         result->machine = next;
         result->instructions += retired;
         bs_count(&lift, retired, pc, next.next_pc);
+        if (retired == 1) bs_opcode((unsigned)lift.end, guest_bytes, available);
         result->guest_pc = next.next_pc;
         if (!retired) {
             stalled = 1;
