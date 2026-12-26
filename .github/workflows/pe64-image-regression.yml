@@ -1,0 +1,33 @@
+name: PE64 image loader focused regression
+
+on:
+  push:
+    branches: ['qa/**', 'chat/**']
+    paths:
+      - 'tests/pe64_image_regression.c'
+      - 'source/pe64_image.c'
+      - 'include/skrillex/**'
+      - '.github/workflows/pe64-image-regression.yml'
+  pull_request:
+    paths:
+      - 'tests/pe64_image_regression.c'
+      - 'source/pe64_image.c'
+      - 'include/skrillex/**'
+      - '.github/workflows/pe64-image-regression.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  pe64-image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Compile PE64 image regression
+        run: |
+          mkdir -p build
+          cc -Iinclude -std=c11 -Wall -Wextra -Werror -Wpedantic \
+            tests/pe64_image_regression.c source/pe64_image.c \
+            -o build/pe64-image
+      - name: Run PE64 image regression
+        run: ./build/pe64-image
