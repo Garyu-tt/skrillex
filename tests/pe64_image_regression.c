@@ -58,6 +58,19 @@ static void make_fixture(uint8_t file[FILE_SIZE]) {
     memcpy(file + CODE_OFFSET, sample_code, sizeof sample_code);
 }
 
+static void check_invalid_arguments(void) {
+    uint8_t file[FILE_SIZE];
+    make_fixture(file);
+    SkrPe64Image image = {.base = UINT64_C(0x12345678), .entry = UINT64_C(0xabcdef)};
+    assert(skr_pe64_load(NULL, sizeof file, &image) == SKR_PE64_INVALID_ARGUMENT);
+    assert(!image.bytes && !image.size && image.base == UINT64_C(0x12345678) &&
+           image.entry == UINT64_C(0xabcdef));
+    assert(skr_pe64_load(file, sizeof file, NULL) == SKR_PE64_INVALID_ARGUMENT);
+    assert(skr_pe64_load(file, 0, &image) == SKR_PE64_INVALID_FORMAT);
+    assert(!image.bytes && !image.size && image.base == UINT64_C(0x12345678) &&
+           image.entry == UINT64_C(0xabcdef));
+}
+
 static void check_image(void) {
     uint8_t file[FILE_SIZE];
     make_fixture(file);
@@ -920,6 +933,7 @@ static void check_truncation(void) {
 }
 
 int main(void) {
+    check_invalid_arguments();
     check_image();
     check_zero_fill_and_top_of_address_space();
     check_oversized_file_is_rejected_before_parsing();
