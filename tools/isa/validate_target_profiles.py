@@ -14,8 +14,12 @@ def _unique_object(pairs):
     return result
 
 
+def _reject_constant(token):
+    raise ValueError(f"non-standard JSON numeric constant: {token}")
+
+
 def load(path: Path):
-    value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object)
+    value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object, parse_constant=_reject_constant)
     if not isinstance(value, dict):
         raise ValueError(f"{path}: profile must be an object")
     required = {"schema_version", "profile_id", "status", "source_isa", "target_cpu", "hardware_probe", "policy"}
@@ -76,6 +80,6 @@ def main():
 if __name__ == "__main__":
     try:
         main()
-    except (OSError, ValueError, json.JSONDecodeError) as error:
+    except (OSError, UnicodeError, ValueError, json.JSONDecodeError) as error:
         print(error, file=sys.stderr)
         raise SystemExit(1)
