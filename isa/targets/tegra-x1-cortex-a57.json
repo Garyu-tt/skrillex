@@ -15,9 +15,7 @@
     "soc": "NVIDIA Tegra X1",
     "architecture": "ARMv8-A",
     "execution_state": "A64",
-    "required_extensions": [
-      "A64"
-    ],
+    "required_extensions": [],
     "enabled_optional_extensions": [],
     "excluded_extensions": [
       "SVE",
