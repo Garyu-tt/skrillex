@@ -783,6 +783,20 @@ static void check_malformed_images(void) {
     }
 }
 
+static void check_reserved_identification_padding_is_ignored(void) {
+    /* The ABI reserves EI_PAD for future use and explicitly tells readers to
+       ignore it. Exercise every byte so future extensions remain compatible. */
+    for (size_t offset = 9; offset < 16; ++offset) {
+        uint8_t file[FILE_SIZE];
+        make_fixture(file);
+        file[offset] = (uint8_t)(0x80u + offset);
+        SkrElf64Image image = {0};
+        assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+        assert(image.bytes && image.code_size == LOAD_SIZE);
+        skr_elf64_free(&image);
+    }
+}
+
 static void check_malformed_separate_loads(void) {
     const struct {
         size_t offset;
@@ -902,6 +916,7 @@ int main(void) {
     check_relro_mapping_limit();
     check_top_of_address_space();
     check_malformed_images();
+    check_reserved_identification_padding_is_ignored();
     check_malformed_separate_loads();
     check_truncation();
     check_failure_preserves_output();
