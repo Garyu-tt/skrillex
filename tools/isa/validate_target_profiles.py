@@ -41,7 +41,9 @@ def load(path: Path):
     source = value["source_isa"]
     if not isinstance(source, dict):
         raise ValueError(f"{path}: source_isa must be an object")
-    if source.get("architecture") != "x86-64" or source.get("catalog_scope") not in {"base", "all"}:
+    catalog_scope = source.get("catalog_scope")
+    if (source.get("architecture") != "x86-64" or
+            not isinstance(catalog_scope, str) or catalog_scope not in {"base", "all"}):
         raise ValueError(f"{path}: unsupported source ISA declaration")
     if (not isinstance(source.get("catalog"), str) or not source["catalog"].strip() or
             not isinstance(source.get("catalog_revision"), str) or not source["catalog_revision"].strip()):
