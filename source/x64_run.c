@@ -4565,6 +4565,11 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
             active_space.cpl = cpu.idt.cs & 3u;
         }
+#if SKR_X64_INLINE_MEMORY
+        /* Only instructions that end a block change these. */
+        result->machine.segment_base[0] = cpu.segment_bases.fs;
+        result->machine.segment_base[1] = cpu.segment_bases.gs;
+#endif
         uint64_t pc = result->guest_pc;
 #if SKR_X64_TLB_ENTRIES
         if (space->tlb && space->tlb->dirty) tlb_settle(space->tlb);

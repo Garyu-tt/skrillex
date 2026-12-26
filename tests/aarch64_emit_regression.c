@@ -577,6 +577,7 @@ static void stateful_rejection_fixture(void) {
                        opcode == USIR_OP_GUEST_LOAD ||
                        opcode == USIR_OP_GUEST_STORE ||
                        opcode == USIR_OP_SIDE_EXIT_IF ||
+                       opcode == USIR_OP_SEGMENT_BASE ||
                        opcode == USIR_OP_STORE ||
                        opcode == USIR_OP_DISPATCH ||
                        opcode == USIR_OP_DISPATCH_IF;

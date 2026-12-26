@@ -3023,8 +3023,10 @@ static int emit_bit_test_flags(UsirProgram *program, UsirValue bit) {
     return 1;
 }
 
+/* guest_site nonzero is the GUEST_STORE auxiliary; zero writes through STORE. */
 static int lift_bit_test(UsirProgram *program, UsirValue address,
-                         UsirValue prior, const DecodedInstruction *instruction) {
+                         UsirValue prior, const DecodedInstruction *instruction,
+                         uint64_t site_pc, uint32_t guest_site) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     const UsirOpcode operation = instruction->operation;
     const int memory = instruction->kind == X64_MEMORY;
@@ -3052,7 +3054,9 @@ static int lift_bit_test(UsirProgram *program, UsirValue address,
     const UsirValue value = binary(program, operation, width, prior, operand);
     if (!memory) return value && write_move_register(program, width, instruction->source, 0, value);
     const UsirValue store[] = {address, value};
-    return value && usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK;
+    return value && usir_emit_effect(program, guest_site ? USIR_OP_GUEST_STORE : USIR_OP_STORE,
+                                     store, 2, guest_site ? site_pc : 0,
+                                     guest_site) == USIR_STATUS_OK;
 }
 
 static UsirValue shift_value(UsirProgram *program, const DecodedInstruction *instruction, UsirValue prior);
@@ -3068,7 +3072,6 @@ static int lift_bit_scan(UsirProgram *program, const DecodedInstruction *instruc
 static int guest_load_candidate(const DecodedInstruction *instruction) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     return !access->is_store && !access->is_read_modify_write && !access->is_bit_string &&
-           access->segment == SKR_X64_ADDRESS_FLAT && !instruction->memory_bit_immediate &&
            !instruction->memory_bit_scan && !instruction->compare_exchange &&
            !instruction->compare_exchange_pair;
 }
@@ -3076,8 +3079,30 @@ static int guest_load_candidate(const DecodedInstruction *instruction) {
 static int guest_store_candidate(const DecodedInstruction *instruction) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     return access->is_store && !access->is_read_modify_write && !access->is_bit_string &&
-           access->segment == SKR_X64_ADDRESS_FLAT && !instruction->memory_bit_immediate &&
-           !instruction->compare_exchange && !instruction->compare_exchange_pair;
+           !instruction->memory_bit_immediate && !instruction->compare_exchange &&
+           !instruction->compare_exchange_pair;
+}
+
+/* A LOCK prefix among the legacy prefixes. */
+static int locked_encoding(const uint8_t *code, size_t length) {
+    for (size_t i = 0; i < length; ++i) {
+        const uint8_t byte = code[i];
+        if (byte == 0xf0) return 1;
+        if (byte != 0x66 && byte != 0x67 && byte != 0xf2 && byte != 0xf3 && byte != 0x2e &&
+            byte != 0x36 && byte != 0x3e && byte != 0x26 && byte != 0x64 && byte != 0x65)
+            break;
+    }
+    return 0;
+}
+
+/* An unlocked read-modify-write of one operand: add, inc, btr and the like. A
+ * block never reaches MMIO, so the RAM-only forms qualify too. */
+static int guest_rmw_candidate(const DecodedInstruction *instruction, const uint8_t *code) {
+    const SkrX64MemoryAccess *access = &instruction->memory_access;
+    return access->is_store && access->is_read_modify_write && !access->is_bit_string &&
+           !instruction->exchange && !instruction->memory_bit_scan &&
+           !instruction->compare_exchange && !instruction->compare_exchange_pair &&
+           !locked_encoding(code, instruction->length);
 }
 
 /* PUSH r64, CALL rel32, POP r64, LEAVE and near RET in 64-bit mode touch only the
@@ -3173,17 +3198,27 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
     const SkrX64MemoryAccess *access = &instruction->memory_access;
     const unsigned width = instruction->width;
     /* The dispatcher projects a checked FS/GS or bit-string operand to offset zero. */
-    UsirValue address = access->segment == SKR_X64_ADDRESS_FLAT && !access->is_bit_string
-                            ? emit_effective_address(program, access, 64) : constant(program, 64, 0);
-    if (access->address32 && access->segment == SKR_X64_ADDRESS_FLAT)
+    /* A guest access computes its own linear address, segment base included. */
+    const int linear = !access->is_bit_string &&
+                       (access->segment == SKR_X64_ADDRESS_FLAT || site_index);
+    UsirValue address = linear ? emit_effective_address(program, access, 64)
+                               : constant(program, 64, 0);
+    if (access->address32 && linear)
         address = binary(program, USIR_OP_IAND, 64, address, constant(program, 64, UINT32_MAX));
+    if (address && linear && access->segment != SKR_X64_ADDRESS_FLAT) {
+        UsirValue base = usir_emit_value(program, USIR_OP_SEGMENT_BASE, usir_type_integer(64),
+                                         NULL, 0, 0, access->segment == SKR_X64_ADDRESS_GS);
+        address = base ? binary(program, USIR_OP_IADD, 64, address, base) : 0;
+    }
     if (!address) return 0;
     UsirValue prior = 0;
     if (!access->is_store || access->is_read_modify_write) {
         prior = usir_emit_value(
             program, site_index ? USIR_OP_GUEST_LOAD : USIR_OP_LOAD,
             usir_type_integer(access->width * 8u), &address, 1,
-            site_index ? site_pc : 0, site_index);
+            site_index ? site_pc : 0,
+            site_index && access->is_read_modify_write
+                ? site_index | position << 16 | USIR_GUEST_LOAD_WRITE : site_index);
         if (instruction->memory_bit_scan)
             return prior && lift_bit_scan(program, instruction, prior);
         if (instruction->compare_exchange)
@@ -3192,7 +3227,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
         if (instruction->compare_exchange_pair)
             return lift_compare_exchange_pair(program, address, prior);
         if (access->is_bit_string || instruction->memory_bit_immediate)
-            return lift_bit_test(program, address, prior, instruction);
+            return lift_bit_test(program, address, prior, instruction, site_pc,
+                                 site_index ? site_index | position << 16 : 0);
         if (access->load_register_width) return lift_extend_move(program, instruction, prior);
         if (access->is_read_only_alu && instruction->conditional_move)
             return lift_conditional_move(program, instruction, prior);
@@ -3234,10 +3270,10 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
                                  instruction->memory_negate ? value : prior,
                                  instruction->memory_negate ? prior : value);
     UsirValue inputs[] = {address, value};
-    /* A guest store is only selected for plain stores, which write nothing else. */
+    /* A guest store: plain, or the second half of a read-modify-write. */
     const UsirStatus stored =
         !value ? USIR_STATUS_INVALID_PROGRAM
-        : site_index && !access->is_read_modify_write
+        : site_index
             ? usir_emit_effect(program, USIR_OP_GUEST_STORE, inputs, 2, site_pc,
                                site_index | position << 16)
             : usir_emit_effect(program, USIR_OP_STORE, inputs, 2, 0, 0);
@@ -3949,7 +3985,7 @@ static int lift_register_effect(UsirProgram *program,
                              read_move_register(program, instruction->width, instruction->source, 0));
     case X64_BIT_TEST_REGISTER:
     case X64_BIT_TEST_IMMEDIATE:
-        return lift_bit_test(program, 0, 0, instruction);
+        return lift_bit_test(program, 0, 0, instruction, 0, 0);
     case X64_BIT_SCAN_FORWARD:
     case X64_BIT_SCAN_REVERSE:
         return lift_bit_scan(program, instruction, 0);
@@ -4036,7 +4072,8 @@ static int superblock_continues(const uint8_t *code, size_t code_size, size_t po
         next.kind == X64_RETURN)
         return 0;
     return next.kind != X64_MEMORY || guest_load_candidate(&next) ||
-           guest_store_candidate(&next);
+           guest_store_candidate(&next) ||
+           guest_rmw_candidate(&next, code + position);
 }
 #endif
 
@@ -4131,7 +4168,8 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
         }
         if (instruction.kind == X64_MEMORY && guest_loads &&
             (result->instruction_count || (guest_loads == 2 && instruction_limit > 1)) &&
-            (guest_load_candidate(&instruction) || guest_store_candidate(&instruction))) {
+            (guest_load_candidate(&instruction) || guest_store_candidate(&instruction) ||
+             guest_rmw_candidate(&instruction, code + position))) {
             if (!lift_memory(program, &instruction, guest_pc + (uint64_t)position,
                              result->instruction_count ? (uint32_t)result->instruction_count
                                                        : SKR_X64_FIRST_SITE,

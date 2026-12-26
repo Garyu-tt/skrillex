@@ -336,6 +336,7 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_EXTRACT_BIT:
     case USIR_OP_LOAD:
     case USIR_OP_GUEST_LOAD:
+    case USIR_OP_SEGMENT_BASE:
     case USIR_OP_ATOMIC_RMW:
     case USIR_OP_FADD:
     case USIR_OP_FSUB:
@@ -560,9 +561,16 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
                     byte_integer_type(instruction->type) &&
                     flat_address_type(input_type(program, instruction, 0));
             break;
+        case USIR_OP_SEGMENT_BASE:
+            valid = !instruction->input_count && instruction->auxiliary < 2 &&
+                    usir_type_equal(instruction->type, usir_type_integer(64));
+            break;
         case USIR_OP_GUEST_LOAD:
             valid = instruction->input_count == 1 && (instruction->auxiliary & 0xffffu) &&
-                    !(instruction->auxiliary & ~(USIR_GUEST_LOAD_CANONICAL | 0xffffu)) &&
+                    !(instruction->auxiliary &
+                      ~(instruction->auxiliary & USIR_GUEST_LOAD_WRITE
+                            ? UINT32_C(0x7fffffff)
+                            : USIR_GUEST_LOAD_CANONICAL | 0xffffu)) &&
                     (!(instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL) ||
                      usir_type_equal(instruction->type, usir_type_integer(64))) &&
                     byte_integer_type(instruction->type) &&
@@ -701,6 +709,7 @@ int usir_opcode_is_executable(UsirOpcode opcode) {
     case USIR_OP_EXTRACT_BIT:
     case USIR_OP_LOAD:
     case USIR_OP_GUEST_LOAD:
+    case USIR_OP_SEGMENT_BASE:
     case USIR_OP_STORE:
     case USIR_OP_GUEST_STORE:
     case USIR_OP_SIDE_EXIT_IF:
@@ -760,6 +769,9 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
             break;
         case USIR_OP_GET_REGISTER_SLICE:
             result = machine->registers[instruction->auxiliary] >> instruction->immediate;
+            break;
+        case USIR_OP_SEGMENT_BASE:
+            result = machine->segment_base[instruction->auxiliary];
             break;
         case USIR_OP_SET_REGISTER: {
             UsirType value_type =
@@ -898,13 +910,17 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
         case USIR_OP_GUEST_LOAD: {
             const unsigned bytes = bits / 8;
             const uint64_t address = input[0];
-            const uint64_t *table = machine->load_table;
+            const int writing = (instruction->auxiliary & USIR_GUEST_LOAD_WRITE) != 0;
+            const uint64_t *table = writing ? machine->store_table : machine->load_table;
             const size_t slot = (size_t)(address >> 12) & 255;
-            int hit = table && (address & 0xfff) <= 0x1000u - bytes &&
+            const int near_code = writing && address - (instruction->immediate -
+                ((instruction->auxiliary >> 16) & 0x3fffu) - 7) < USIR_GUEST_STORE_GUARD;
+            int hit = !near_code && table && (address & 0xfff) <= 0x1000u - bytes &&
                       table[2 * slot] == ((address & ~UINT64_C(0xfff)) | 1u);
             uint64_t host = hit ? address + table[2 * slot + 1] : 0;
-            if (!hit && machine->miss_handler)
-                host = machine->miss_handler(machine->miss_context, address, bytes);
+            if (!hit && !near_code && machine->miss_handler)
+                host = machine->miss_handler(machine->miss_context, address,
+                                             bytes | (writing ? 256u : 0u));
             hit = host != 0;
             if (hit) {
                 const uint8_t *src = (const uint8_t *)(uintptr_t)host;
@@ -928,7 +944,7 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
             const uint64_t *table = machine->store_table;
             const size_t slot = (size_t)(address >> 12) & 255;
             const uint64_t guarded =
-                instruction->immediate - (instruction->auxiliary >> 16) - 7;
+                instruction->immediate - ((instruction->auxiliary >> 16) & 0x3fffu) - 7;
             const int near_code = address - guarded < USIR_GUEST_STORE_GUARD;
             uint64_t host = 0;
             if (!near_code && table && (address & 0xfff) <= 0x1000u - bytes &&
@@ -1093,6 +1109,7 @@ const char *usir_opcode_name(UsirOpcode opcode) {
         "gpu_resource_store", "gpu_texture_sample", "get_register_slice",
         "set_register_slice", "set_flag_if", "undefine_flag_if",
         "zero_extend", "sign_extend", "guest_load", "guest_store",
+        "side_exit_if", "segment_base",
     };
     return opcode >= 0 && opcode < USIR_OP_COUNT ? names[opcode] : "invalid";
 }
@@ -1112,6 +1129,7 @@ enum { USIR_PRUNE_VALUES = 4096, USIR_PRUNED = 0xffff };
 static int usir_pure_value(UsirOpcode opcode) {
     switch (opcode) {
     case USIR_OP_CONSTANT:
+    case USIR_OP_SEGMENT_BASE:
     case USIR_OP_GET_REGISTER:
     case USIR_OP_GET_REGISTER_SLICE:
     case USIR_OP_IADD:

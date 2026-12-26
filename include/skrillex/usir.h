@@ -138,6 +138,8 @@ typedef enum UsirOpcode {
      * reporting `auxiliary` retired instructions in side_exit_retired: the taken
      * side of a conditional branch that a block continues past. */
     USIR_OP_SIDE_EXIT_IF,
+    /* The FS (auxiliary 0) or GS (1) base from UsirMachine.segment_base. */
+    USIR_OP_SEGMENT_BASE,
     USIR_OP_COUNT
 } UsirOpcode;
 
@@ -188,11 +190,18 @@ typedef struct UsirMachine {
      * zero to leave. It must not change guest registers, flags or control flow. */
     void *miss_context;
     uint64_t (*miss_handler)(void *context, uint64_t address, unsigned info);
+    /* FS and GS bases, read by USIR_OP_SEGMENT_BASE. */
+    uint64_t segment_base[2];
 } UsirMachine;
 
 /* USIR_OP_GUEST_LOAD auxiliary: low 16 bits are the retired count; this bit also
  * leaves the block unless the loaded 64-bit value is a canonical address. */
 #define USIR_GUEST_LOAD_CANONICAL UINT32_C(0x80000000)
+/* GUEST_LOAD of a read-modify-write operand: it asks for write access and
+ * leaves exactly when the following GUEST_STORE to the same address would, so
+ * that store cannot leave after flags have changed. auxiliary also holds the
+ * instruction's byte offset from bit 16, as for GUEST_STORE. */
+#define USIR_GUEST_LOAD_WRITE UINT32_C(0x40000000)
 /* GUEST_STORE leaves if address - (block start - 7) is below this: 64
  * instructions of 15 bytes plus the widest store. */
 #define USIR_GUEST_STORE_GUARD 967u

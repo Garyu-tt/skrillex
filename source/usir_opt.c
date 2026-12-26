@@ -246,6 +246,7 @@ UsirStatus skr_usir_fold_constants(UsirProgram *program,
 static int removable_value(UsirOpcode opcode) {
     switch (opcode) {
     case USIR_OP_CONSTANT:
+    case USIR_OP_SEGMENT_BASE:
     case USIR_OP_GET_REGISTER:
     case USIR_OP_GET_REGISTER_SLICE:
     case USIR_OP_IADD:

@@ -19,6 +19,7 @@ enum {
     AARCH64_MACHINE_STORE_TABLE_OFFSET = 328,
     AARCH64_MACHINE_MISS_CONTEXT_OFFSET = 336,
     AARCH64_MACHINE_MISS_HANDLER_OFFSET = 344,
+    AARCH64_MACHINE_SEGMENT_BASE_OFFSET = 352,
     AARCH64_GUEST_REFILL_WORDS = 10,
     AARCH64_MACHINE_SET_FLAG_WORDS = 5,
     AARCH64_MACHINE_UNDEFINE_FLAG_WORDS = 3,
@@ -113,7 +114,7 @@ static int add_words(size_t *total, size_t count) {
 }
 
 static uint64_t guest_store_guarded(const UsirInstruction *instruction) {
-    return instruction->immediate - (instruction->auxiliary >> 16) - 7;
+    return instruction->immediate - ((instruction->auxiliary >> 16) & 0x3fffu) - 7;
 }
 
 static size_t constant_word_count(uint64_t value, unsigned bits) {
@@ -176,6 +177,7 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_EXTRACT_BIT:
     case USIR_OP_LOAD:
     case USIR_OP_GUEST_LOAD:
+    case USIR_OP_SEGMENT_BASE:
     case USIR_OP_STORE:
     case USIR_OP_GUEST_STORE:
     case USIR_OP_SIDE_EXIT_IF:
@@ -381,6 +383,8 @@ _Static_assert(offsetof(UsirMachine, miss_context) == AARCH64_MACHINE_MISS_CONTE
                "UsirMachine.miss_context offset");
 _Static_assert(offsetof(UsirMachine, miss_handler) == AARCH64_MACHINE_MISS_HANDLER_OFFSET,
                "UsirMachine.miss_handler offset");
+_Static_assert(offsetof(UsirMachine, segment_base) == AARCH64_MACHINE_SEGMENT_BASE_OFFSET,
+               "UsirMachine.segment_base offset");
 
 static int machine_i1(UsirType type) {
     return usir_type_equal(type, usir_type_integer(1));
@@ -441,6 +445,7 @@ static int keeps_flags_pending(unsigned opcode) {
     case USIR_OP_ICMP_EQ: case USIR_OP_ICMP_ULT: case USIR_OP_CARRY_ADD:
     case USIR_OP_SELECT: case USIR_OP_OVERFLOW_ADD: case USIR_OP_OVERFLOW_SUB:
     case USIR_OP_AUX_CARRY: case USIR_OP_PARITY8: case USIR_OP_EXTRACT_BIT:
+    case USIR_OP_SEGMENT_BASE:
         return 1;
     default:
         return 0;
@@ -554,6 +559,9 @@ static SkrAarch64EmitStatus preflight_machine(
                 return unsupported_machine_type(
                     result, index, opcode,
                     "stateful register write type is not i32/i64");
+            emitted = 2;
+            break;
+        case USIR_OP_SEGMENT_BASE:
             emitted = 2;
             break;
         case USIR_OP_GET_REGISTER_SLICE:
@@ -701,6 +709,8 @@ static SkrAarch64EmitStatus preflight_machine(
             const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan);
             emitted = 2 + (bytes > 1 ? 11 : 8) + 2 +
                       (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL ? 3 : 0) + cold;
+            if (instruction->auxiliary & USIR_GUEST_LOAD_WRITE)
+                emitted += constant_word_count(guest_store_guarded(instruction), 64) + 3;
             plan->cold_words += cold;
             break;
         }
@@ -1387,9 +1397,27 @@ static void emit_machine_guest_load(
     const unsigned bytes = machine_memory_bytes(instruction->type);
     /* x9 address, x10 table, x12 host address; x11 and x13 are probe scratch. */
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    const int writing = (instruction->auxiliary & USIR_GUEST_LOAD_WRITE) != 0;
+    if (writing) {
+        /* The guard the following store applies; leaving here keeps that
+         * store from leaving after flags have changed. */
+        UsirInstruction guarded = *instruction;
+        guarded.result = 13;
+        guarded.type = usir_type_integer(64);
+        guarded.immediate = guest_store_guarded(instruction);
+        emit_constant(output, offset, &guarded);
+        emit_word(output, offset, UINT32_C(0xcb0d012d)); /* sub x13,x9,x13 */
+        emit_word(output, offset,
+                  UINT32_C(0xf100001f) | USIR_GUEST_STORE_GUARD << 10 |
+                      UINT32_C(13) << 5); /* cmp x13,#guard */
+        emit_word(output, offset,
+                  skr_tlb_probe_branch(3u, *offset / 4,
+                                       *cold / 4 + AARCH64_GUEST_REFILL_WORDS));
+    }
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
-                                   AARCH64_MACHINE_LOAD_TABLE_OFFSET, 3));
+                                   writing ? AARCH64_MACHINE_STORE_TABLE_OFFSET
+                                           : AARCH64_MACHINE_LOAD_TABLE_OFFSET, 3));
     const int canonical = (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL) != 0;
     /* A miss goes to the refill out of line. */
     const size_t miss = (*cold - *offset) / 4;
@@ -1413,7 +1441,7 @@ static void emit_machine_guest_load(
                                        *cold / 4 + AARCH64_GUEST_REFILL_WORDS));
     }
     emit_spill_store(output, offset, 11, instruction->result);
-    emit_guest_refill(output, cold, bytes, hit);
+    emit_guest_refill(output, cold, bytes | (writing ? 256u : 0u), hit);
     emit_machine_guest_exit(output, cold, instruction, plan);
 }
 
@@ -1601,6 +1629,12 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_SET_REGISTER:
             emit_machine_set_register(output, &offset, instruction);
+            break;
+        case USIR_OP_SEGMENT_BASE:
+            emit_word(output, &offset,
+                      memory_unsigned_word(UINT32_C(0xf9400000), 9, 17,
+                          AARCH64_MACHINE_SEGMENT_BASE_OFFSET + 8u * instruction->auxiliary, 3));
+            emit_spill_store(output, &offset, 9, instruction->result);
             break;
         case USIR_OP_GET_REGISTER_SLICE:
             emit_machine_get_register_slice(output, &offset, instruction);
