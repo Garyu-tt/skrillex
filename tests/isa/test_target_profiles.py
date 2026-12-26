@@ -80,6 +80,11 @@ def rejected_raw(name, raw):
     raise AssertionError(f"{name}: invalid raw JSON was accepted")
 
 
+def accepted_exact_nesting_limit():
+    raw = "[" * 64 + "0" + "]" * 64
+    MODULE._validate_json_nesting(raw)
+
+
 def rejected_excessive_nesting():
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "deeply-nested.json"
@@ -162,9 +167,10 @@ rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidenc
 accepted_exact_limit()
 rejected_oversized()
 rejected_excessive_nesting()
+accepted_exact_nesting_limit()
 accepted_brackets_inside_string()
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("40 target-profile validation cases passed")
+print("41 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
