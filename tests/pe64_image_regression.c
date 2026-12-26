@@ -116,6 +116,20 @@ static void check_zero_fill_and_top_of_address_space(void) {
     assert(!image.bytes);
 }
 
+static void check_oversized_file_is_rejected_before_parsing(void) {
+    uint8_t file[FILE_SIZE];
+    make_fixture(file);
+    SkrPe64Image image = {.base = UINT64_C(0x12345678), .entry = 0xabcdef};
+
+    /* Apply the host-input budget before reading any header. The fixture is
+       deliberately small: a claimed length does not prove bytes are accessible. */
+    assert(skr_pe64_load(file, (size_t)SKR_PE64_MAX_FILE_BYTES + 1, &image) ==
+           SKR_PE64_UNSUPPORTED);
+    assert(!image.bytes && !image.size && image.base == UINT64_C(0x12345678) &&
+           image.entry == UINT64_C(0xabcdef) && !image.code_start &&
+           !image.code_size && !image.section_count);
+}
+
 enum {
     MULTI_FILE_SIZE = 0xa00,
     MULTI_IMAGE_SIZE = 0x7000,
@@ -908,6 +922,7 @@ static void check_truncation(void) {
 int main(void) {
     check_image();
     check_zero_fill_and_top_of_address_space();
+    check_oversized_file_is_rejected_before_parsing();
     check_multisection_image();
     check_compact_image();
     check_compact_alignment();
