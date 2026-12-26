@@ -118,8 +118,8 @@ def load(path: Path):
         raise ValueError(f"{path}: optional features require a passed physical probe")
     if probe["status"] == "not-performed" and probe["evidence"]:
         raise ValueError(f"{path}: an unperformed probe cannot contain evidence")
-    if probe["status"] == "passed" and not probe["evidence"]:
-        raise ValueError(f"{path}: passed hardware probe requires evidence")
+    if probe["status"] in {"passed", "failed"} and not probe["evidence"]:
+        raise ValueError(f"{path}: completed hardware probe requires evidence")
     return value
 
 
