@@ -28,7 +28,7 @@ def _validate_json_nesting(text: str, max_depth: int = 64):
         if in_string:
             if escaped:
                 escaped = False
-            elif character == "\\\\":
+            elif character == "\\":
                 escaped = True
             elif character == '"':
                 in_string = False
