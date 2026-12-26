@@ -20,7 +20,7 @@ enum {
     AARCH64_MACHINE_MISS_CONTEXT_OFFSET = 336,
     AARCH64_MACHINE_MISS_HANDLER_OFFSET = 344,
     AARCH64_MACHINE_SEGMENT_BASE_OFFSET = 352,
-    AARCH64_GUEST_REFILL_WORDS = 10,
+    AARCH64_GUEST_REFILL_WORDS = 18,
     AARCH64_MACHINE_SET_FLAG_WORDS = 5,
     AARCH64_MACHINE_UNDEFINE_FLAG_WORDS = 3,
     AARCH64_MACHINE_FLAG_GUARD_WORDS = 2
@@ -1341,7 +1341,12 @@ static void emit_guest_refill(uint8_t *output, size_t *offset, unsigned info, si
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 16, 17,
                                    AARCH64_MACHINE_MISS_HANDLER_OFFSET, 3));
-    emit_word(output, offset, UINT32_C(0xb4000000) | 9u << 5 | 16u); /* cbz x16,exit */
+    emit_word(output, offset, UINT32_C(0xb4000000) | 17u << 5 | 16u); /* cbz x16,exit */
+    /* The values a block keeps in registers survive the call. */
+    emit_word(output, offset, UINT32_C(0xa9bc13e3));                 /* stp x3,x4,[sp,#-64]! */
+    emit_word(output, offset, UINT32_C(0xa9011be5));                 /* stp x5,x6,[sp,#16] */
+    emit_word(output, offset, UINT32_C(0xa90223e7));                 /* stp x7,x8,[sp,#32] */
+    emit_word(output, offset, UINT32_C(0xa9033fee));                 /* stp x14,x15,[sp,#48] */
     emit_word(output, offset, UINT32_C(0xa9bf7bf1));                 /* stp x17,x30,[sp,#-16]! */
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 0, 17,
@@ -1350,6 +1355,10 @@ static void emit_guest_refill(uint8_t *output, size_t *offset, unsigned info, si
     emit_word(output, offset, UINT32_C(0x52800002) | info << 5);     /* movz w2,#info */
     emit_word(output, offset, UINT32_C(0xd63f0200));                 /* blr x16 */
     emit_word(output, offset, UINT32_C(0xa8c17bf1));                 /* ldp x17,x30,[sp],#16 */
+    emit_word(output, offset, UINT32_C(0xa9411be5));                 /* ldp x5,x6,[sp,#16] */
+    emit_word(output, offset, UINT32_C(0xa94223e7));                 /* ldp x7,x8,[sp,#32] */
+    emit_word(output, offset, UINT32_C(0xa9433fee));                 /* ldp x14,x15,[sp,#48] */
+    emit_word(output, offset, UINT32_C(0xa8c413e3));                 /* ldp x3,x4,[sp],#64 */
     emit_word(output, offset, UINT32_C(0xaa0003ec));                 /* mov x12,x0 */
     const int64_t back = ((int64_t)hit - (int64_t)*offset) / 4;
     emit_word(output, offset,
@@ -1583,6 +1592,61 @@ static void classify_failure(const UsirProgram *program, const MachinePlan *plan
     result->cannot_fail = 1;
     result->needs_defined = needs;
 }
+/* Keep values in registers. Spill slots are reached only by the 64-bit
+ * `str/ldr x,[sp,#slot]` words of emit_spill_store/load, a value is stored once
+ * before its first use, and the only backward branch (a refill returning to its
+ * access) defines nothing, so a slot's textual span is its live range. Each
+ * access to a slot that gets a register becomes a move in place; the rest stay
+ * in the frame. Nothing else in a block uses x3-x8 or x15. */
+static void keep_in_registers(uint8_t *code, size_t size) {
+#ifndef SKR_AARCH64_NO_REGALLOC
+    static const uint8_t pool[] = {3, 4, 5, 6, 7, 8, 15};
+    enum { SLOTS = 512, POOL = sizeof pool };
+    uint16_t last[SLOTS];
+    uint8_t home[SLOTS];
+    unsigned held[POOL];
+    const size_t words = size / 4;
+    if (words > UINT16_MAX) return;
+    memset(last, 0, sizeof last);
+    memset(home, 0, sizeof home);
+    for (unsigned i = 0; i < POOL; ++i) held[i] = SLOTS;
+    for (size_t at = 0; at < words; ++at) {
+        uint32_t word;
+        memcpy(&word, code + at * 4, 4);
+        if ((word & UINT32_C(0xff8003e0)) == UINT32_C(0xf90003e0) &&
+            ((word >> 10) & 0xfffu) < SLOTS)
+            last[(word >> 10) & 0xfffu] = (uint16_t)at;
+    }
+    for (size_t at = 0; at < words; ++at) {
+        uint32_t word;
+        memcpy(&word, code + at * 4, 4);
+        if ((word & UINT32_C(0xff8003e0)) != UINT32_C(0xf90003e0)) continue;
+        const unsigned slot = (word >> 10) & 0xfffu, reg = word & 31u;
+        const int load = (word >> 22) & 1u;
+        if (slot >= SLOTS) continue;
+        /* The first store of a slot claims a register no live value holds. */
+        if (!home[slot] && !load) {
+            for (unsigned i = 0; i < POOL; ++i) {
+                if (held[i] == SLOTS || last[held[i]] < at) {
+                    held[i] = slot;
+                    home[slot] = pool[i];
+                    break;
+                }
+            }
+            if (!home[slot]) home[slot] = 0xff; /* stays in the frame */
+        }
+        if (!home[slot] || home[slot] == 0xff) continue;
+        const unsigned from = load ? home[slot] : reg;
+        const unsigned to = load ? reg : home[slot];
+        word = UINT32_C(0xaa0003e0) | (uint32_t)from << 16 | to; /* mov to,from */
+        memcpy(code + at * 4, &word, 4);
+    }
+#else
+    (void)code;
+    (void)size;
+#endif
+}
+
 SkrAarch64EmitStatus skr_aarch64_emit_machine(
     const UsirProgram *program, uint8_t *output, size_t output_capacity,
     SkrAarch64EmitResult *result) {
@@ -1751,6 +1815,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
                          USIR_OP_INVALID,
                          "internal stateful code size mismatch");
+    keep_in_registers(output, offset);
     result->status = SKR_AARCH64_EMIT_OK;
     result->error[0] = '\0';
     return result->status;

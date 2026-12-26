@@ -47,7 +47,7 @@ static void check_deterministic_artifact(void) {
     assert(!memcmp(artifact, header, sizeof header));
     assert(!memcmp(artifact + sizeof header, guest, 14));
     assert(!artifact[62] && !artifact[63]);
-    assert(checksum(artifact, size) == UINT64_C(0xc5239e009667081d));
+    assert(checksum(artifact, size) == UINT64_C(0xbba865c4b7cf3ff1));
 
     /* A caller may omit bytes that appear after the terminator. */
     assert(skr_x64_aot_build(guest, 14, guest_pc, again, sizeof again, &written) ==
