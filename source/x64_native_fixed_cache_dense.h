@@ -125,7 +125,8 @@ _Static_assert(SKR_X64_PACKED_BLOCK_BYTES >= 64 * 1024 + SKR_X64_FIXED_CACHE_WIN
  * together. The head moves before anything can use the new bytes. */
 static inline SkrAarch64EmitStatus skr_x64_packed_emit(
     const UsirProgram *program, uint8_t *arena, const uint8_t *guest, size_t kept,
-    uint8_t **code, uint64_t *position, SkrAarch64EmitResult *result)
+    const SkrAarch64Chain *chain, uint8_t **code, uint64_t *position,
+    SkrAarch64EmitResult *result)
 {
     uint64_t *head = skr_x64_packed_head(arena);
     const size_t offset = (size_t)(*head % SKR_X64_PACKED_RING_BYTES);
@@ -146,6 +147,9 @@ static inline SkrAarch64EmitStatus skr_x64_packed_emit(
         *position = *head;
         status = skr_aarch64_emit_machine(program, *code, largest, result);
     }
+    if (status == SKR_AARCH64_EMIT_OK && chain)
+        result->code_size = skr_aarch64_emit_chain(*code, result->code_size,
+            room < SKR_X64_PACKED_BLOCK_BYTES ? room - kept : largest, result, chain);
     /* A failed emission may have written anything inside its capacity. */
     if (status != SKR_AARCH64_EMIT_OK) {
         *head += room;

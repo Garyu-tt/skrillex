@@ -4148,6 +4148,40 @@ static inline size_t block_retired(const UsirMachine *machine, size_t whole) {
     (defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)) && \
     !defined(SKR_X64_REFERENCE_ONLY) && !defined(SKR_X64_PROFILE)
 #define X64_SHORT_PATH 1
+/* Blocks follow one another inside one guest page without coming back here
+ * (skrillex/aarch64_emit.h). A run of them is bounded so that interrupts and
+ * the clock are still looked at. */
+#if defined(SKR_X64_FIXED_CACHE_PACKED) && SKR_X64_TLB_ENTRIES && SKR_X64_INLINE_MEMORY && \
+    !defined(SKR_X64_DISK_CACHE) && !defined(SKR_X64_NO_CHAIN)
+#define X64_CHAIN 1
+#ifndef SKR_X64_CHAIN_LIMIT
+#define SKR_X64_CHAIN_LIMIT 32
+#endif
+/* Past this a block is due to be moved to the head, which the runner does. */
+#define X64_CHAIN_WINDOW (SKR_X64_PACKED_RING_BYTES - SKR_X64_PACKED_RING_BYTES / 4)
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+uint64_t skr_x64_chain_hops; /* for the tests */
+#endif
+
+/* The footer of a published block, or NULL when it has none. */
+static SkrAarch64ChainFooter *chain_footer(uint8_t *slot, size_t code_size) {
+    if (code_size < sizeof(SkrAarch64ChainFooter) || (code_size & 7)) return NULL;
+    SkrAarch64ChainFooter *footer =
+        (void *)(slot + code_size - sizeof(SkrAarch64ChainFooter));
+    return footer->magic == SKR_AARCH64_CHAIN_MAGIC ? footer : NULL;
+}
+
+/* `from` was just followed by the block at `pc`. A link is only a hint: the
+ * successor checks its own bytes, but it must lie in the same page. */
+static void chain_link(SkrAarch64ChainFooter *from, uint64_t pc,
+                       const uint8_t *slot, uint32_t entry_offset, uint64_t position) {
+    if ((from->pc ^ pc) >> 12) return;
+    unsigned at = from->link[0].entry && from->link[0].pc != pc;
+    from->link[at].entry = (uint64_t)(uintptr_t)(slot + entry_offset);
+    from->link[at].position = position;
+    from->link[at].pc = pc;
+}
+#endif
 /* The common block on its own: a paged native hit whose bytes sit in a resident
  * executable page and which stages no memory operand. It does for that block
  * exactly what the general loop does, in a frame small enough for the compiler
@@ -4156,7 +4190,9 @@ static inline size_t block_retired(const UsirMachine *machine, size_t whole) {
 static __attribute__((noinline)) int run_resident_block(
     const AddressSpace *space, SkrX64RunResult *result, SkrX64FixedCacheEntry *slots,
     uint8_t *victim, uint8_t *scratch, uint64_t pc, size_t available, size_t limit,
-    int *stalled) {
+    size_t remaining, unsigned *chained, int *stalled) {
+    (void)remaining;
+    (void)chained; /* Only chaining builds pass blocks over. */
     const int system = space->system != NULL;
 #ifdef SKR_X64_FIXED_CACHE_PACKED
     const uint64_t head = *skr_x64_packed_head(scratch);
@@ -4212,11 +4248,33 @@ static __attribute__((noinline)) int run_resident_block(
 #endif
     SkrNativeCodeResult execution;
     uint8_t *slot;
+#ifdef X64_CHAIN
+    /* The block executed just before this one, if nothing was emitted since. */
+    SkrAarch64ChainFooter *const from =
+        (SkrAarch64ChainFooter *)(uintptr_t)next->chain_from;
+    unsigned hops = 0;
+    int moved = 0;
+    next->chain_left = 0;
+    next->chain_from = 0;
+    next->chain_retired = 0;
+    next->chain_last = be->lift.instruction_count;
+    if (space->tlb && limit == SKR_X64_MAX_BLOCK_INSTRUCTIONS &&
+        remaining / SKR_X64_MAX_BLOCK_INSTRUCTIONS > SKR_X64_CHAIN_LIMIT) {
+        next->chain_page = guest - (size_t)(pc & 0xfff);
+        next->chain_head = skr_x64_packed_head(scratch);
+        next->chain_dirty = &space->tlb->dirty;
+        next->chain_left = hops = SKR_X64_CHAIN_LIMIT;
+    }
+#endif
 #ifdef SKR_X64_FIXED_CACHE_PACKED
     if (*skr_x64_packed_head(scratch) - be->code_pos >
             SKR_X64_PACKED_RING_BYTES - SKR_X64_PACKED_RING_BYTES / 4 &&
         be->uses >= 2) {
         slot = skr_x64_packed_promote(scratch, be);
+#ifdef X64_CHAIN
+        moved = 1; /* The move may have overwritten `from`. */
+        next->chain_from = (uint64_t)(uintptr_t)chain_footer(slot, be->code_size);
+#endif
         const uint64_t pe = skr_native_code_fixed_pe();
         result->native_status = skr_native_code_execute_machine(slot, be->code_size,
                                                                 next, &execution);
@@ -4224,8 +4282,16 @@ static __attribute__((noinline)) int run_resident_block(
     } else {
         slot = scratch + (size_t)(be->code_pos % SKR_X64_PACKED_RING_BYTES);
         if (be->uses != UINT32_MAX) ++be->uses;
+#ifdef X64_CHAIN
+        SkrAarch64ChainFooter *const own = chain_footer(slot, be->code_size);
+        next->chain_from = (uint64_t)(uintptr_t)own;
+#endif
         result->native_status = skr_native_code_execute_fixed_hit_in_place(
             slot, be->code_size, be->published_pe, next, &execution);
+#ifdef X64_CHAIN
+        if (from && own && own->entry_offset && !moved)
+            chain_link(from, pc, slot, own->entry_offset, be->code_pos);
+#endif
     }
 #else
 #ifdef SKR_X64_FIXED_CACHE_DENSE
@@ -4252,7 +4318,24 @@ static __attribute__((noinline)) int run_resident_block(
                    ? SKR_X64_RUN_MEMORY_FAULT : SKR_X64_RUN_EXECUTION_FAILED;
     }
 #if SKR_X64_INLINE_MEMORY
+#ifdef X64_CHAIN
+    /* Every block before the last one ran in full. */
+    hops -= next->chain_left;
+    next->chain_left = 0;
+    const size_t last = block_retired(next, next->chain_last);
+    const size_t retired = next->chain_retired + last;
+    *chained = hops;
+    result->cache_hits += hops;
+    result->native_blocks += hops;
+#ifdef SKR_DIAGNOSTIC_FIXED_CACHE
+    skr_x64_chain_hops += hops;
+    result->fixed_cache.lookups += hops;
+    result->fixed_cache.hit_prefix += hops;
+#endif
+#else
     const size_t retired = block_retired(next, be->lift.instruction_count);
+    const size_t last = retired;
+#endif
     next->load_table = NULL;
     next->store_table = NULL;
     next->miss_context = NULL;
@@ -4260,9 +4343,10 @@ static __attribute__((noinline)) int run_resident_block(
     next->side_exit_retired = 0;
 #else
     const size_t retired = block_retired(next, be->lift.instruction_count);
+    const size_t last = retired;
 #endif
-    *stalled = !retired;
-    result->native_blocks += retired != 0; /* A block left before its first instruction ran none. */
+    *stalled = !last;
+    result->native_blocks += last != 0; /* A block left before its first instruction ran none. */
     result->instructions += retired;
     result->guest_pc = next->next_pc;
     return SKR_X64_RUN_OK;
@@ -4533,15 +4617,20 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         (void)interpret_here; /* Only builds with a translated-block cache read it. */
 #ifdef X64_SHORT_PATH
         if (space->paging && mode == SKR_X64_RUN_NATIVE && !interpret_here) {
+            unsigned chained = 0;
             const int taken = run_resident_block(space, result, borrowed, borrowed_victim,
-                                                 scratch, pc, available, limit, &stalled);
+                                                 scratch, pc, available, limit, remaining,
+                                                 &chained, &stalled);
             if (taken >= 0) {
                 if (taken != SKR_X64_RUN_OK) {
                     status = (SkrX64RunStatus)taken;
                     goto finish;
                 }
+                /* The blocks passed over still count towards the next clock read. */
+                cpu.clock_polls_remaining -= chained < cpu.clock_polls_remaining
+                                                 ? chained : cpu.clock_polls_remaining;
                 if (stalled) {
-                    stalled_pc = pc;
+                    stalled_pc = result->guest_pc;
                 } else {
                     cpu.shadow = 0;
                     cpu.resume_flag = 0;
@@ -4549,6 +4638,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 continue;
             }
         }
+#ifdef X64_CHAIN
+        /* This path may emit over the last block's links. */
+        result->machine.chain_from = 0;
+#endif
 #endif
         uint8_t fetched[X64_DECODE_WINDOW];
         AccessFault fetch_fault = {0};
@@ -5002,8 +5095,23 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 FIXED_DIAG_INC(emit_attempts);
 #if defined(SKR_X64_FIXED_CACHE_PACKED)
                 FIXED_DIAG_INC(emitter_calls);
-                if (skr_x64_packed_emit(&program, scratch, guest_bytes, kept, &slot, &position,
-                                        &emission) !=
+                const SkrAarch64Chain *chain = NULL;
+#ifdef X64_CHAIN
+                /* Ends whose kept bytes are all that identifies the block. */
+                const SkrAarch64Chain links = {
+                    .pc = pc, .bytes = guest_bytes, .length = kept,
+                    .instructions = (uint32_t)lift.instruction_count,
+                    .successor = !lift.memory_access.width &&
+                        limit == SKR_X64_MAX_BLOCK_INSTRUCTIONS &&
+                        (lift.end == SKR_X64_LIFT_DIRECT_BRANCH ||
+                         lift.end == SKR_X64_LIFT_CONDITIONAL_BRANCH ||
+                         lift.end == SKR_X64_LIFT_INSTRUCTION_LIMIT ||
+                         lift.end == SKR_X64_LIFT_MEMORY_BOUNDARY),
+                    .ring_window = X64_CHAIN_WINDOW};
+                if (space->paging) chain = &links;
+#endif
+                if (skr_x64_packed_emit(&program, scratch, guest_bytes, kept, chain, &slot,
+                                        &position, &emission) !=
                         SKR_AARCH64_EMIT_OK) {
 #elif defined(SKR_X64_FIXED_CACHE_DENSE)
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE

@@ -184,6 +184,16 @@ typedef struct UsirMachine {
      * zero to leave. It must not change guest registers, flags or control flow. */
     void *miss_context;
     uint64_t (*miss_handler)(void *context, uint64_t address, unsigned info);
+    /* Block chaining, private to the x64 runner and zero otherwise. A block that
+     * ends goes on to a linked successor in the same guest page, without
+     * returning, while chain_left is not zero (skrillex/aarch64_emit.h). */
+    const uint8_t *chain_page;     /* host address of that guest page */
+    const uint64_t *chain_head;    /* code ring position */
+    const unsigned *chain_dirty;   /* nonzero: translations may have changed */
+    uint64_t chain_retired;        /* instructions of the blocks before the last */
+    uint64_t chain_last;           /* instructions of the last block entered */
+    uint64_t chain_from;           /* its SkrAarch64ChainFooter */
+    uint32_t chain_left;
 } UsirMachine;
 
 /* USIR_OP_GUEST_LOAD auxiliary: low 16 bits are the retired count; this bit also

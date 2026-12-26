@@ -40,6 +40,7 @@ typedef struct SkrAarch64EmitResult {
     /* Machine emission only. With cannot_fail set and every bit of needs_defined
      * set in the machine's defined_flags at entry, no path through the code
      * returns an error status, so no copy is needed to roll the block back. */
+    size_t chain_exit; /* byte offset of the dispatch's return, else 0 */
     int cannot_fail;
     uint32_t needs_defined;
 } SkrAarch64EmitResult;
@@ -71,6 +72,36 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
  * cache synchronization.
  */
 typedef UsirStatus (*SkrAarch64MachineFunction)(UsirMachine *machine);
+
+/* The last bytes of a chainable translation: two successor links, filled in by
+ * the runner as it sees the block followed, and what a predecessor needs. */
+typedef struct SkrAarch64ChainFooter {
+    struct {
+        uint64_t pc, entry, position, unused;
+    } link[2];
+    uint64_t pc;
+    uint32_t entry_offset; /* from the start of the code; 0: not a successor */
+    uint32_t magic;
+} SkrAarch64ChainFooter;
+#define SKR_AARCH64_CHAIN_MAGIC UINT32_C(0x4e494843)
+#define SKR_AARCH64_CHAIN_BYTES 640u /* room that always suffices */
+
+typedef struct SkrAarch64Chain {
+    uint64_t pc;
+    const uint8_t *bytes; /* the guest bytes that identify the block */
+    size_t length;
+    uint32_t instructions;
+    int successor;        /* may be entered from another block */
+    uint32_t ring_window; /* how far behind the ring head a target may be */
+} SkrAarch64Chain;
+
+/* Append the chaining stubs and footer to the `code_size` bytes of a block that
+ * skr_aarch64_emit_machine() produced with `result`. Returns the new size, or
+ * code_size when nothing was appended. A successor must have cannot_fail set:
+ * it checks its own guest bytes and needs_defined flags before running. */
+size_t skr_aarch64_emit_chain(uint8_t *code, size_t code_size, size_t capacity,
+                              const SkrAarch64EmitResult *result,
+                              const SkrAarch64Chain *chain);
 
 SkrAarch64EmitStatus skr_aarch64_emit_machine(
     const UsirProgram *program,

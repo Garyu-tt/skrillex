@@ -18,6 +18,13 @@ enum {
     AARCH64_MACHINE_STORE_TABLE_OFFSET = 328,
     AARCH64_MACHINE_MISS_CONTEXT_OFFSET = 336,
     AARCH64_MACHINE_MISS_HANDLER_OFFSET = 344,
+    AARCH64_MACHINE_CHAIN_PAGE_OFFSET = 352,
+    AARCH64_MACHINE_CHAIN_HEAD_OFFSET = 360,
+    AARCH64_MACHINE_CHAIN_DIRTY_OFFSET = 368,
+    AARCH64_MACHINE_CHAIN_RETIRED_OFFSET = 376,
+    AARCH64_MACHINE_CHAIN_LAST_OFFSET = 384,
+    AARCH64_MACHINE_CHAIN_FROM_OFFSET = 392,
+    AARCH64_MACHINE_CHAIN_LEFT_OFFSET = 400,
     AARCH64_GUEST_REFILL_WORDS = 10,
     AARCH64_MACHINE_SET_FLAG_WORDS = 5,
     AARCH64_MACHINE_UNDEFINE_FLAG_WORDS = 3,
@@ -371,6 +378,14 @@ _Static_assert(offsetof(UsirMachine, store_table) == AARCH64_MACHINE_STORE_TABLE
                "UsirMachine.store_table offset");
 _Static_assert(offsetof(UsirMachine, miss_context) == AARCH64_MACHINE_MISS_CONTEXT_OFFSET,
                "UsirMachine.miss_context offset");
+_Static_assert(offsetof(UsirMachine, chain_page) == AARCH64_MACHINE_CHAIN_PAGE_OFFSET &&
+               offsetof(UsirMachine, chain_head) == AARCH64_MACHINE_CHAIN_HEAD_OFFSET &&
+               offsetof(UsirMachine, chain_dirty) == AARCH64_MACHINE_CHAIN_DIRTY_OFFSET &&
+               offsetof(UsirMachine, chain_retired) == AARCH64_MACHINE_CHAIN_RETIRED_OFFSET &&
+               offsetof(UsirMachine, chain_last) == AARCH64_MACHINE_CHAIN_LAST_OFFSET &&
+               offsetof(UsirMachine, chain_from) == AARCH64_MACHINE_CHAIN_FROM_OFFSET &&
+               offsetof(UsirMachine, chain_left) == AARCH64_MACHINE_CHAIN_LEFT_OFFSET,
+               "machine chain offsets");
 _Static_assert(offsetof(UsirMachine, miss_handler) == AARCH64_MACHINE_MISS_HANDLER_OFFSET,
                "UsirMachine.miss_handler offset");
 
@@ -1520,10 +1535,12 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_DISPATCH:
             emit_machine_dispatch(output, &offset, instruction, &plan);
+            result->chain_exit = offset - 4;
             break;
         case USIR_OP_DISPATCH_IF:
             emit_machine_dispatch_if(output, &offset, instruction, &plan,
                                      value_type(program, instruction->inputs[1]).bits);
+            result->chain_exit = offset - 4;
             break;
         default:
             return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE,
@@ -1544,6 +1561,172 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
     result->status = SKR_AARCH64_EMIT_OK;
     result->error[0] = '\0';
     return result->status;
+}
+
+/* Chaining stubs. x17 is the machine and x30 the runner's return address
+ * throughout; x10..x16 are free between blocks and w0 keeps the status. */
+static void chain_word(uint8_t *code, size_t *offset, uint32_t word) {
+    emit_word(code, offset, word);
+}
+static void chain_machine(uint8_t *code, size_t *offset, uint32_t base,
+                          unsigned reg, unsigned at, unsigned scale) {
+    emit_word(code, offset, memory_unsigned_word(base, reg, 17, at, scale));
+}
+static void chain_constant(uint8_t *code, size_t *offset, unsigned reg,
+                           uint64_t value, unsigned bits) {
+    const uint32_t wide = bits == 64 ? UINT32_C(0x80000000) : 0;
+    chain_word(code, offset, wide | UINT32_C(0x52800000) |
+                             (uint32_t)(value & 0xffffu) << 5 | reg); /* movz */
+    for (unsigned half = 1; half < bits / 16; ++half) {
+        const uint32_t part = (uint32_t)(value >> (16 * half)) & 0xffffu;
+        if (part)
+            chain_word(code, offset, wide | UINT32_C(0x72800000) | half << 21 |
+                                     part << 5 | reg); /* movk */
+    }
+}
+/* Point the branch at `from` (b.cond, cbz or cbnz) to `to`. */
+static void chain_branch19(uint8_t *code, size_t from, size_t to) {
+    uint32_t word;
+    memcpy(&word, code + from, 4);
+    word |= ((uint32_t)((to - from) / 4) & 0x7ffffu) << 5;
+    memcpy(code + from, &word, 4);
+}
+static void chain_jump(uint8_t *code, size_t from, size_t to) {
+    size_t at = from;
+    chain_word(code, &at, UINT32_C(0x14000000) |
+                          ((uint32_t)(((int64_t)to - (int64_t)from) / 4) & 0x3ffffffu));
+}
+
+size_t skr_aarch64_emit_chain(uint8_t *code, size_t code_size, size_t capacity,
+                              const SkrAarch64EmitResult *result,
+                              const SkrAarch64Chain *chain) {
+    if (!code || !result || !chain || code_size < 8 || (code_size & 3) ||
+        capacity < code_size || capacity - code_size < SKR_AARCH64_CHAIN_BYTES)
+        return code_size;
+    const size_t page_at = (size_t)(chain->pc & 0xfff);
+    const int successor = chain->successor && result->cannot_fail && chain->length &&
+                          chain->length <= 64 && chain->length <= 4096 - page_at;
+    if (!result->chain_exit && !successor) return code_size;
+    size_t offset = code_size, give_up[8], patches = 0, footer_adr[2], adrs = 0;
+
+    if (result->chain_exit) {
+        chain_jump(code, result->chain_exit, offset); /* instead of ret */
+        chain_machine(code, &offset, UINT32_C(0xb9400000), 10,
+                      AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 2);
+        give_up[patches++] = offset;
+        chain_word(code, &offset, UINT32_C(0x34000000) | 10); /* cbz w10 */
+        chain_machine(code, &offset, UINT32_C(0xf9400000), 11,
+                      AARCH64_MACHINE_NEXT_PC_OFFSET, 3);
+        footer_adr[adrs++] = offset;
+        chain_word(code, &offset, UINT32_C(0x10000000) | 12); /* adr x12,footer */
+        chain_word(code, &offset, UINT32_C(0xf9400000) | 12u << 5 | 13); /* ldr x13,[x12] */
+        chain_word(code, &offset, UINT32_C(0xeb00001f) | 13u << 16 | 11u << 5);
+        const size_t first = offset;
+        chain_word(code, &offset, UINT32_C(0x54000000)); /* b.eq try */
+        chain_word(code, &offset, UINT32_C(0x91000000) | 32u << 10 | 12u << 5 | 12);
+        chain_word(code, &offset, UINT32_C(0xf9400000) | 12u << 5 | 13);
+        chain_word(code, &offset, UINT32_C(0xeb00001f) | 13u << 16 | 11u << 5);
+        give_up[patches++] = offset;
+        chain_word(code, &offset, UINT32_C(0x54000001)); /* b.ne */
+        chain_branch19(code, first, offset);
+        /* ldp x13,x14,[x12,#8] */
+        chain_word(code, &offset, UINT32_C(0xa9400000) | 1u << 15 | 14u << 10 |
+                                  12u << 5 | 13);
+        give_up[patches++] = offset;
+        chain_word(code, &offset, UINT32_C(0xb4000000) | 13); /* cbz x13: empty */
+        chain_machine(code, &offset, UINT32_C(0xf9400000), 15,
+                      AARCH64_MACHINE_CHAIN_HEAD_OFFSET, 3);
+        chain_word(code, &offset, UINT32_C(0xf9400000) | 15u << 5 | 15);
+        chain_word(code, &offset, UINT32_C(0xcb000000) | 14u << 16 | 15u << 5 | 15);
+        chain_constant(code, &offset, 16, chain->ring_window, 64);
+        chain_word(code, &offset, UINT32_C(0xeb00001f) | 16u << 16 | 15u << 5);
+        give_up[patches++] = offset;
+        chain_word(code, &offset, UINT32_C(0x54000008)); /* b.hi */
+        chain_machine(code, &offset, UINT32_C(0xf9400000), 15,
+                      AARCH64_MACHINE_CHAIN_DIRTY_OFFSET, 3);
+        chain_word(code, &offset, UINT32_C(0xb9400000) | 15u << 5 | 15);
+        give_up[patches++] = offset;
+        chain_word(code, &offset, UINT32_C(0x35000000) | 15); /* cbnz w15 */
+        chain_word(code, &offset, UINT32_C(0xd61f0000) | 13u << 5); /* br x13 */
+        for (size_t i = 0; i < patches; ++i) chain_branch19(code, give_up[i], offset);
+        chain_word(code, &offset, UINT32_C(0xd65f03c0)); /* ret */
+    }
+
+    size_t entry = 0;
+    if (successor) {
+        size_t refuse[12], refusals = 0;
+        entry = offset;
+        chain_machine(code, &offset, UINT32_C(0xf9400000), 10,
+                      AARCH64_MACHINE_CHAIN_PAGE_OFFSET, 3);
+        if (page_at)
+            chain_word(code, &offset, UINT32_C(0x91000000) | (uint32_t)page_at << 10 |
+                                      10u << 5 | 10);
+        for (size_t at = 0; at < chain->length;) {
+            const size_t left = chain->length - at;
+            const unsigned width = left >= 8 ? 8 : left >= 4 ? 4 : left >= 2 ? 2 : 1;
+            static const uint32_t load[9] = {0, 0x39400000, 0x79400000, 0,
+                                             0xb9400000, 0, 0, 0, 0xf9400000};
+            uint64_t value = 0;
+            for (unsigned i = 0; i < width; ++i)
+                value |= (uint64_t)chain->bytes[at + i] << (8 * i);
+            /* at is a multiple of width: every wider piece came before. */
+            chain_word(code, &offset, load[width] | (uint32_t)(at / width) << 10 |
+                                      10u << 5 | 11);
+            chain_constant(code, &offset, 12, value, width == 8 ? 64 : 32);
+            chain_word(code, &offset, (width == 8 ? UINT32_C(0xeb00001f)
+                                                  : UINT32_C(0x6b00001f)) |
+                                      12u << 16 | 11u << 5);
+            refuse[refusals++] = offset;
+            chain_word(code, &offset, UINT32_C(0x54000001)); /* b.ne */
+            at += width;
+        }
+        if (result->needs_defined) {
+            chain_machine(code, &offset, UINT32_C(0xf9400000), 11,
+                          AARCH64_MACHINE_DEFINED_FLAGS_OFFSET, 3);
+            chain_constant(code, &offset, 12, result->needs_defined, 64);
+            chain_word(code, &offset, UINT32_C(0xea20001f) | 11u << 16 |
+                                      12u << 5); /* bics xzr,x12,x11 */
+            refuse[refusals++] = offset;
+            chain_word(code, &offset, UINT32_C(0x54000001));
+        }
+        chain_machine(code, &offset, UINT32_C(0xb9400000), 11,
+                      AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 2);
+        chain_word(code, &offset, UINT32_C(0x51000000) | 1u << 10 | 11u << 5 | 11);
+        chain_machine(code, &offset, UINT32_C(0xb9000000), 11,
+                      AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 2);
+        chain_machine(code, &offset, UINT32_C(0xf9400000), 11,
+                      AARCH64_MACHINE_CHAIN_RETIRED_OFFSET, 3);
+        chain_machine(code, &offset, UINT32_C(0xf9400000), 12,
+                      AARCH64_MACHINE_CHAIN_LAST_OFFSET, 3);
+        chain_word(code, &offset, UINT32_C(0x8b000000) | 12u << 16 | 11u << 5 | 11);
+        chain_machine(code, &offset, UINT32_C(0xf9000000), 11,
+                      AARCH64_MACHINE_CHAIN_RETIRED_OFFSET, 3);
+        chain_constant(code, &offset, 12, chain->instructions, 64);
+        chain_machine(code, &offset, UINT32_C(0xf9000000), 12,
+                      AARCH64_MACHINE_CHAIN_LAST_OFFSET, 3);
+        footer_adr[adrs++] = offset;
+        chain_word(code, &offset, UINT32_C(0x10000000) | 12);
+        chain_machine(code, &offset, UINT32_C(0xf9000000), 12,
+                      AARCH64_MACHINE_CHAIN_FROM_OFFSET, 3);
+        chain_jump(code, offset, 4); /* the prologue, past mov x17,x0 */
+        offset += 4;
+        for (size_t i = 0; i < refusals; ++i) chain_branch19(code, refuse[i], offset);
+        chain_word(code, &offset, UINT32_C(0x52800000)); /* movz w0,#OK */
+        chain_word(code, &offset, UINT32_C(0xd65f03c0));
+    }
+
+    while (offset & 7) chain_word(code, &offset, UINT32_C(0xd503201f)); /* nop */
+    for (size_t i = 0; i < adrs; ++i) {
+        const uint32_t distance = (uint32_t)(offset - footer_adr[i]);
+        uint32_t word;
+        memcpy(&word, code + footer_adr[i], 4);
+        word |= (distance & 3u) << 29 | (distance >> 2) << 5;
+        memcpy(code + footer_adr[i], &word, 4);
+    }
+    const SkrAarch64ChainFooter footer = {.pc = chain->pc,
+        .entry_offset = (uint32_t)entry, .magic = SKR_AARCH64_CHAIN_MAGIC};
+    memcpy(code + offset, &footer, sizeof footer);
+    return offset + sizeof footer;
 }
 
 const char *skr_aarch64_emit_status_name(SkrAarch64EmitStatus status) {
