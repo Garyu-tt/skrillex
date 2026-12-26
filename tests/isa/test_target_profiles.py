@@ -134,6 +134,44 @@ def rejected_descriptor_cleanup_after_parent_open_failure():
         return True
 
 
+
+def rejected_final_open_failure_closes_parent_descriptor():
+    if os.name != "posix" or not getattr(os, "O_DIRECTORY", 0) or not getattr(os, "O_NOFOLLOW", 0) or os.open not in getattr(os, "supports_dir_fd", set()):
+        print("SKIP final-open cleanup test: descriptor-relative no-follow open unavailable")
+        return False
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "profile.json"
+        path.write_text(json.dumps(BASE), encoding="utf-8")
+        real_open = os.open
+        opened_directories = []
+
+        def fail_final_open(candidate, flags, *args, **kwargs):
+            if kwargs.get("dir_fd") is not None and candidate == path.name:
+                raise PermissionError("injected final profile open failure")
+            descriptor = real_open(candidate, flags, *args, **kwargs)
+            if flags & getattr(os, "O_DIRECTORY", 0):
+                opened_directories.append(descriptor)
+            return descriptor
+
+        try:
+            with patch("os.open", side_effect=fail_final_open):
+                MODULE.load(path)
+        except PermissionError as error:
+            if str(error) != "injected final profile open failure":
+                raise
+        else:
+            raise AssertionError("injected final profile open failure was not propagated")
+        if not opened_directories:
+            raise AssertionError("test did not observe the pinned parent directory descriptor")
+        for descriptor in opened_directories:
+            try:
+                os.fstat(descriptor)
+            except OSError:
+                continue
+            raise AssertionError("parent directory descriptor leaked after final open failure")
+        return True
+
+
 def rejected_symlink_swap_during_open():
     with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
         path = Path(directory) / "profile.json"
@@ -318,15 +356,17 @@ symlink_test_passed = rejected_symlink()
 parent_traversal_symlink_test_passed = rejected_parent_traversal_after_symlink()
 parent_directory_open_race_passed = rejected_parent_directory_swap_during_open()
 descriptor_cleanup_passed = rejected_descriptor_cleanup_after_parent_open_failure()
+final_open_cleanup_passed = rejected_final_open_failure_closes_parent_descriptor()
 symlink_directory_test_passed = rejected_symlink_directory()
 symlink_open_race_test_passed = rejected_symlink_swap_during_open()
 replacement_identity_fallback_passed = rejected_replaced_file_identity_fallback()
-print("21 target-profile validation cases passed")
+print("22 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent traversal after symlink rejection" if parent_traversal_symlink_test_passed else "SKIP parent traversal after symlink rejection")
 print("PASS parent-directory replacement race rejection" if parent_directory_open_race_passed else "SKIP parent-directory replacement race rejection")
 print("PASS symlink target-directory rejection" if symlink_directory_test_passed else "SKIP symlink target-directory rejection")
 print("PASS symlink-open race rejection" if symlink_open_race_test_passed else "SKIP symlink-open race rejection")
 print("PASS non-O_NOFOLLOW file-identity fallback" if replacement_identity_fallback_passed else "FAIL non-O_NOFOLLOW file-identity fallback")
-if not replacement_identity_fallback_passed:
+print("PASS final-open descriptor cleanup" if final_open_cleanup_passed else "SKIP final-open descriptor cleanup")
+if not replacement_identity_fallback_passed or (os.name == "posix" and getattr(os, "O_DIRECTORY", 0) and getattr(os, "O_NOFOLLOW", 0) and os.open in getattr(os, "supports_dir_fd", set()) and not final_open_cleanup_passed):
     raise SystemExit(1)
