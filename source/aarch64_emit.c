@@ -851,15 +851,17 @@ static SkrAarch64EmitStatus preflight_machine(
                              opcode, "generated code size overflows size_t");
     }
     words += flag_flush_words(&pending, plan);
+    /* words counts the cold side paths too; they are placed after the error
+     * epilogues, so those begin where the hot part ends. */
     if (plan->has_undefined_exit) {
-        plan->undefined_error_offset = words * 4;
+        plan->undefined_error_offset = (words - plan->cold_words) * 4;
         if (!add_words(&words, plan->adjust_words + 2))
             return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM,
                              SIZE_MAX, USIR_OP_INVALID,
                              "generated code size overflows size_t");
     }
     if (plan->has_memory_fault_exit) {
-        plan->memory_fault_offset = words * 4;
+        plan->memory_fault_offset = (words - plan->cold_words) * 4;
         if (!add_words(&words, plan->adjust_words + 2))
             return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM,
                              SIZE_MAX, USIR_OP_INVALID,

@@ -671,6 +671,41 @@ static void stateful_multiply_fixture(void) {
     }
 }
 
+/* A block with side paths placed after it and a failing flag read: the failure
+ * must reach its own epilogue, not somewhere inside a side path. */
+static void failure_past_side_paths_fixture(void) {
+    UsirProgram program;
+    usir_program_init(&program);
+    const UsirType i1 = usir_type_integer(1), i64 = usir_type_integer(64);
+    UsirValue no = constant(&program, i1, 0);
+    assert(no);
+    for (unsigned i = 0; i < 4; ++i)
+        assert(usir_emit_effect(&program, USIR_OP_SIDE_EXIT_IF, &no, 1, 0x3000, 1) ==
+               USIR_STATUS_OK);
+    UsirValue flag = usir_emit_value(&program, USIR_OP_GET_FLAG, i1, NULL, 0, 0,
+                                     USIR_FLAG_OVERFLOW);
+    const UsirValue choose[] = {flag, constant(&program, i64, 7), constant(&program, i64, 9)};
+    UsirValue chosen = usir_emit_value(&program, USIR_OP_SELECT, i64, choose, 3, 0, 0);
+    assert(flag && chosen && usir_emit_effect(&program, USIR_OP_SET_REGISTER, &chosen, 1, 0, 2) ==
+                                 USIR_STATUS_OK);
+    dispatch_to(&program, UINT32_C(0x2000));
+
+    UsirMachine reference = {.defined_flags = 0x1f};
+    reference.registers[2] = 5;
+#if defined(__aarch64__) && defined(__linux__)
+    UsirMachine generated = reference;
+#endif
+    assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_UNDEFINED_VALUE);
+    size_t code_size;
+    uint8_t *code = emit_machine_code(&program, &code_size);
+#if defined(__aarch64__) && defined(__linux__)
+    assert(execute_generated_machine(code, code_size, &generated) == USIR_STATUS_UNDEFINED_VALUE);
+    assert(generated.registers[2] == 5 && !generated.side_exit_retired);
+#endif
+    free(code);
+    usir_program_free(&program);
+}
+
 static void stateful_shift_fixture(UsirOpcode opcode) {
     for (unsigned width = 32; width <= 64; width *= 2) {
         const UsirType type = usir_type_integer(width);
@@ -1677,6 +1712,7 @@ int main(void) {
     direct_jump_fixture();
     undefined_flag_fixture();
 #endif
+    failure_past_side_paths_fixture();
     puts("AArch64 scalar and stateful USIR emission fixtures: PASS");
     return 0;
 }
