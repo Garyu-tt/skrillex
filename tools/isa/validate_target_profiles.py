@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Validate conservative, machine-readable source/target ISA profiles."""
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -58,8 +59,11 @@ def load(path: Path):
             raise ValueError(f"{path}: target_cpu.{key} is required")
     for key in ("required_extensions", "enabled_optional_extensions", "excluded_extensions"):
         items = target.get(key)
-        if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() or item != item.strip() for item in items):
-            raise ValueError(f"{path}: target_cpu.{key} must be a string list")
+        if not isinstance(items, list) or any(
+                not isinstance(item, str) or
+                re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", item, flags=re.ASCII) is None
+                for item in items):
+            raise ValueError(f"{path}: target_cpu.{key} must contain canonical ASCII extension identifiers")
         if len(items) != len(set(items)):
             raise ValueError(f"{path}: duplicate target_cpu.{key} entries")
     if set(target["enabled_optional_extensions"]) & set(target["excluded_extensions"]):
