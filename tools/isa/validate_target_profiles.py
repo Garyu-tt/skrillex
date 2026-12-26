@@ -57,7 +57,8 @@ def load(path: Path):
         raise ValueError(f"{path}: hardware_probe must be an object")
     evidence = probe.get("evidence")
     if (
-        probe.get("status") not in {"not-performed", "passed", "failed"}
+        not isinstance(probe.get("status"), str)
+        or probe.get("status") not in {"not-performed", "passed", "failed"}
         or not isinstance(evidence, list)
         or any(not isinstance(item, str) or not item.strip() for item in evidence)
     ):
