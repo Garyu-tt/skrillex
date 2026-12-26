@@ -4133,6 +4133,38 @@ static int opens_block(const SkrX64SystemInstruction *instruction, const uint8_t
 }
 #endif
 
+/* Temporary instrumentation, not for merging. */
+#include <stdio.h>
+#include <stdlib.h>
+static uint64_t bs_blocks[8], bs_instr[8], bs_len[8], bs_side, bs_fall, bs_fall_len[8], bs_same_page[2];
+static void bs_print(void) {
+    uint64_t b = 0, n = 0;
+    for (int e = 0; e < 8; ++e) { b += bs_blocks[e]; n += bs_instr[e]; }
+    fprintf(stderr, "BS blocks=%llu instr=%llu side=%llu\n", (unsigned long long)b,
+            (unsigned long long)n, (unsigned long long)bs_side);
+    for (int e = 0; e < 8; ++e)
+        fprintf(stderr, "BS end%d blocks=%llu instr=%llu\n", e, (unsigned long long)bs_blocks[e],
+                (unsigned long long)bs_instr[e]);
+    fprintf(stderr, "BS jcc_not_taken=%llu samepage=%llu otherpage=%llu\nBS len", (unsigned long long)bs_fall,
+            (unsigned long long)bs_same_page[1], (unsigned long long)bs_same_page[0]);
+    for (int i = 0; i < 8; ++i) fprintf(stderr, " %llu", (unsigned long long)bs_len[i]);
+    fprintf(stderr, "\n");
+}
+static void bs_count(const SkrX64LiftResult *lift, size_t retired, uint64_t pc, uint64_t next_pc) {
+    static int registered;
+    if (!registered) { registered = 1; atexit(bs_print); }
+    const unsigned e = (unsigned)lift->end & 7u;
+    ++bs_blocks[e];
+    bs_instr[e] += retired;
+    if (retired < lift->instruction_count) ++bs_side;
+    /* 1, 2, 3, 4, 5-8, 9-16, 17-32, more */
+    ++bs_len[retired <= 4 ? (retired ? retired - 1 : 0) : retired <= 8 ? 4 : retired <= 16 ? 5 : retired <= 32 ? 6 : 7];
+    if (e == SKR_X64_LIFT_CONDITIONAL_BRANCH && next_pc == lift->fallthrough_pc) {
+        ++bs_fall;
+        ++bs_same_page[(pc >> 12) == (next_pc >> 12)];
+    }
+}
+
 /* What a finished block retired: the side exit's count, if it took one. */
 static inline size_t block_retired(const UsirMachine *machine, size_t whole) {
 #if SKR_X64_INLINE_MEMORY
@@ -4327,6 +4359,7 @@ static __attribute__((noinline)) int run_resident_block(
     *stalled = !retired;
     result->native_blocks += retired != 0; /* A block left before its first instruction ran none. */
     result->instructions += retired;
+    bs_count(&be->lift, retired, pc, next->next_pc);
     result->guest_pc = next->next_pc;
     return SKR_X64_RUN_OK;
 }
@@ -5300,6 +5333,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
         result->machine = next;
         result->instructions += retired;
+        bs_count(&lift, retired, pc, next.next_pc);
         result->guest_pc = next.next_pc;
         if (!retired) {
             stalled = 1;
