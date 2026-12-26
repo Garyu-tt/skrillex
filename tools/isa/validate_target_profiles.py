@@ -28,7 +28,8 @@ def validate_value(value, source="<memory>"):
         raise ValueError(f"{source}: unsupported profile status")
 
     source_isa = require_object(value["source_isa"], f"{source}: source_isa")
-    scope = source_isa.get("catalog_scope")\n    if source_isa.get("architecture") != "x86-64" or not isinstance(scope, str) or scope not in {"base", "all"}:
+    scope = source_isa.get("catalog_scope")
+    if source_isa.get("architecture") != "x86-64" or not isinstance(scope, str) or scope not in {"base", "all"}:
         raise ValueError(f"{source}: unsupported source ISA declaration")
     revision = source_isa.get("catalog_revision")
     if not isinstance(revision, str) or re.fullmatch(r"[0-9a-f]{40}", revision) is None:
@@ -104,7 +105,9 @@ def self_test():
     rejected("boolean schema version", lambda p: p.__setitem__("schema_version", True))
     rejected("non-object source", lambda p: p.__setitem__("source_isa", []))
     rejected("non-object target", lambda p: p.__setitem__("target_cpu", None))
-    rejected("non-object probe", lambda p: p.__setitem__("hardware_probe", "passed"))\n    rejected("non-string probe status", lambda p: p["hardware_probe"].__setitem__("status", []))\n    rejected("non-string source scope", lambda p: p["source_isa"].__setitem__("catalog_scope", []))
+    rejected("non-object probe", lambda p: p.__setitem__("hardware_probe", "passed"))
+    rejected("non-string probe status", lambda p: p["hardware_probe"].__setitem__("status", []))
+    rejected("non-string source scope", lambda p: p["source_isa"].__setitem__("catalog_scope", []))
     rejected("non-object policy", lambda p: p.__setitem__("policy", []))
     rejected("unhashable extension entry", lambda p: p["target_cpu"]["required_extensions"].append([]))
     rejected("whitespace extension entry", lambda p: p["target_cpu"]["excluded_extensions"].append(" "))
