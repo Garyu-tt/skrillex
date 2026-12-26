@@ -124,7 +124,26 @@ def rejected_nesting_scan(name, raw):
 
 def accepted_mixed_nesting():
     MODULE._validate_json_nesting('{"outer":[{"inner":[]}]}')
-    
+
+
+def mixed_nesting(depth):
+    openings = ["{" if index % 2 == 0 else "[" for index in range(depth)]
+    closings = ["}" if opening == "{" else "]" for opening in reversed(openings)]
+    return "".join(openings) + "0" + "".join(closings)
+
+
+def accepted_mixed_nesting_limit():
+    MODULE._validate_json_nesting(mixed_nesting(64))
+
+
+def rejected_mixed_nesting_limit():
+    try:
+        MODULE._validate_json_nesting(mixed_nesting(65))
+    except ValueError as error:
+        if "nesting exceeds" in str(error):
+            return
+        raise
+    raise AssertionError("65-level mixed JSON nesting was accepted")
 
 def accepted_exact_limit():
     with tempfile.TemporaryDirectory() as directory:
@@ -194,12 +213,14 @@ accepted_brackets_inside_string()
 accepted_escaped_quote_and_brackets_inside_string()
 accepted_even_backslash_run_before_quote()
 accepted_mixed_nesting()
+accepted_mixed_nesting_limit()
+rejected_mixed_nesting_limit()
 rejected_nesting_scan("mismatched-nesting-delimiters", "[{]}")
 rejected_nesting_scan("unmatched-closing-delimiter", "}]")
 rejected_nesting_scan("unterminated-nesting", "[{")
 rejected_nesting_scan("unterminated-string", '"unfinished')
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("43 target-profile validation cases passed")
+print("45 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
