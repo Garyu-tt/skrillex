@@ -696,6 +696,15 @@ int main(int argc, char **argv) {
             {0, MIB, SKR_LINUX_E820_RESERVED},
             {MIB, ram_size - MIB, SKR_LINUX_E820_RAM}
         };
+        /* Linux takes its real-mode trampoline from RAM below 1 MiB and panics
+         * without it, before reaching userspace. The default map stays as it
+         * was so that earlier measurements remain comparable. */
+        const SkrLinuxE820Entry trampoline_map[] = {
+            {0, 0x10000, SKR_LINUX_E820_RESERVED},
+            {0x10000, 0x70000, SKR_LINUX_E820_RAM},
+            {0x80000, MIB - 0x80000, SKR_LINUX_E820_RESERVED},
+            {MIB, ram_size - MIB, SKR_LINUX_E820_RAM}
+        };
         const SkrLinuxBzImageOptions opts = {
             .command_line_address = COMMAND, .initrd_address = (uint32_t)initrd_at,
             .initrd_size = (uint32_t)initrd_size
@@ -703,7 +712,8 @@ int main(int argc, char **argv) {
         ram = calloc(1, ram_size);
         if (!ram) goto done;
         if (skr_linux_bzimage_build_zero_page_options(kernel, kernel_size, kernel_size,
-                map, 2, &opts, ram + BOOT) != SKR_LINUX_BZIMAGE_OK) {
+                apic ? trampoline_map : map,
+                apic ? 4 : 2, &opts, ram + BOOT) != SKR_LINUX_BZIMAGE_OK) {
             fprintf(stderr, "Boot parameters rejected\n");
             goto done;
         }
