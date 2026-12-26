@@ -90,6 +90,50 @@ def rejected_parent_directory_swap_during_open():
         return True
 
 
+def rejected_descriptor_cleanup_after_parent_open_failure():
+    if os.name != "posix" or not getattr(os, "O_DIRECTORY", 0) or not getattr(os, "O_NOFOLLOW", 0) or os.open not in getattr(os, "supports_dir_fd", set()):
+        print("SKIP descriptor cleanup test: descriptor-relative no-follow open unavailable")
+        return False
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "profile.json"
+        path.write_text(json.dumps(BASE), encoding="utf-8")
+        real_open = os.open
+        opened_directories = []
+        calls = 0
+
+        def fail_during_parent_walk(candidate, flags, *args, **kwargs):
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                descriptor = real_open(candidate, flags, *args, **kwargs)
+                opened_directories.append(descriptor)
+                return descriptor
+            if calls == 2:
+                descriptor = real_open(candidate, flags, *args, **kwargs)
+                opened_directories.append(descriptor)
+                return descriptor
+            if kwargs.get("dir_fd") is not None:
+                raise PermissionError("injected parent traversal failure")
+            return real_open(candidate, flags, *args, **kwargs)
+
+        try:
+            with patch("os.open", side_effect=fail_during_parent_walk):
+                MODULE.load(path)
+        except PermissionError:
+            pass
+        else:
+            raise AssertionError("injected parent traversal failure was not propagated")
+        if len(opened_directories) != 2:
+            raise AssertionError("test did not open two directory descriptors before failure")
+        for descriptor in opened_directories:
+            try:
+                os.fstat(descriptor)
+            except OSError:
+                continue
+            raise AssertionError("directory descriptor leaked after parent traversal failure")
+        return True
+
+
 def rejected_symlink_swap_during_open():
     with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
         path = Path(directory) / "profile.json"
@@ -273,6 +317,7 @@ rejected_oversized()
 symlink_test_passed = rejected_symlink()
 parent_traversal_symlink_test_passed = rejected_parent_traversal_after_symlink()
 parent_directory_open_race_passed = rejected_parent_directory_swap_during_open()
+descriptor_cleanup_passed = rejected_descriptor_cleanup_after_parent_open_failure()
 symlink_directory_test_passed = rejected_symlink_directory()
 symlink_open_race_test_passed = rejected_symlink_swap_during_open()
 replacement_identity_fallback_passed = rejected_replaced_file_identity_fallback()
