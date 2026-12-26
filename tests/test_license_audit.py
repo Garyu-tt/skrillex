@@ -151,7 +151,7 @@ class LicenseAudit(unittest.TestCase):
             git(root, "init", "-q")
             git(root, "config", "user.email", "super@example.invalid")
             git(root, "config", "user.name", "Superproject Author")
-            raw_module_path = b"vendor/module-\\xff"
+            raw_module_path = b"vendor/module-\xff"
             module_path = os.fsdecode(raw_module_path)
             git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q",
                 str(source), module_path)
