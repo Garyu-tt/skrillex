@@ -4137,9 +4137,15 @@ static int opens_block(const SkrX64SystemInstruction *instruction, const uint8_t
 #include <stdio.h>
 #include <stdlib.h>
 static uint64_t bs_blocks[8], bs_instr[8], bs_len[8], bs_side, bs_fall, bs_same_page[2];
-static uint32_t bs_one[1u << 16];
+static uint32_t bs_one[1u << 18];
 static void bs_opcode(unsigned end, const uint8_t *b, size_t n) {
     size_t i = 0;
+    unsigned seg = 0, lock = 0;
+    for (size_t k = 0; k < n && k < 4; ++k) {
+        if (b[k] == 0x64 || b[k] == 0x65) seg = 1;
+        else if (b[k] == 0xf0) lock = 1;
+        else if (b[k] != 0x66 && b[k] != 0x67 && b[k] != 0xf2 && b[k] != 0xf3 && b[k] != 0x2e && b[k] != 0x3e) break;
+    }
     while (i < n && (b[i] == 0x66 || b[i] == 0x67 || b[i] == 0xf0 || b[i] == 0xf2 || b[i] == 0xf3 ||
                      b[i] == 0x2e || b[i] == 0x36 || b[i] == 0x3e || b[i] == 0x26 || b[i] == 0x64 || b[i] == 0x65))
         ++i;
@@ -4149,7 +4155,7 @@ static void bs_opcode(unsigned end, const uint8_t *b, size_t n) {
     if (op == 0x0f && i < n) op = 0x100u | b[i++];
     const unsigned modrm = i < n ? b[i] : 0;
     const unsigned mem = modrm < 0xc0, reg = (modrm >> 3) & 7u;
-    ++bs_one[(end & 7u) << 13 | op << 4 | reg << 1 | mem];
+    ++bs_one[lock << 17 | seg << 16 | (end & 7u) << 13 | op << 4 | reg << 1 | mem];
 }
 static void bs_print(void) {
     uint64_t b = 0, n = 0;
@@ -4163,11 +4169,11 @@ static void bs_print(void) {
             (unsigned long long)bs_same_page[1], (unsigned long long)bs_same_page[0]);
     for (int i = 0; i < 8; ++i) fprintf(stderr, " %llu", (unsigned long long)bs_len[i]);
     fprintf(stderr, "\n");
-    for (int rank = 0; rank < 60; ++rank) {
+    for (int rank = 0; rank < 70; ++rank) {
         unsigned best = 0;
-        for (unsigned k = 1; k < (1u << 16); ++k) if (bs_one[k] > bs_one[best]) best = k;
+        for (unsigned k = 1; k < (1u << 18); ++k) if (bs_one[k] > bs_one[best]) best = k;
         if (!bs_one[best]) break;
-        fprintf(stderr, "BS one end=%u op=%03x reg=%u mem=%u n=%u\n", best >> 13, (best >> 4) & 0x1ff,
+        fprintf(stderr, "BS one lock=%u seg=%u end=%u op=%03x reg=%u mem=%u n=%u\n", best >> 17, (best >> 16) & 1, (best >> 13) & 7, (best >> 4) & 0x1ff,
                 (best >> 1) & 7, best & 1, bs_one[best]);
         bs_one[best] = 0;
     }
