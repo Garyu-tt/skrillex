@@ -416,6 +416,40 @@ static size_t guest_exit_words(const UsirInstruction *instruction, const Machine
     return constant_word_count(instruction->immediate, 64) + 5 + plan->adjust_words + 2;
 }
 
+/* Unconditional flag writes wait until something can see the flags, so that one
+ * ldp/stp of flags and defined_flags carries all of them. Only the operations
+ * listed here neither read the flags nor leave the block. */
+typedef struct {
+    unsigned mask;
+    UsirValue value[USIR_FLAG_COUNT];
+} PendingFlags;
+
+static int keeps_flags_pending(unsigned opcode) {
+    switch ((UsirOpcode)opcode) {
+    case USIR_OP_CONSTANT: case USIR_OP_GET_REGISTER: case USIR_OP_SET_REGISTER:
+    case USIR_OP_GET_REGISTER_SLICE: case USIR_OP_SET_REGISTER_SLICE:
+    case USIR_OP_ZERO_EXTEND: case USIR_OP_SIGN_EXTEND:
+    case USIR_OP_IADD: case USIR_OP_ISUB: case USIR_OP_IMUL:
+    case USIR_OP_IAND: case USIR_OP_IOR: case USIR_OP_IXOR:
+    case USIR_OP_ICMP_EQ: case USIR_OP_ICMP_ULT: case USIR_OP_CARRY_ADD:
+    case USIR_OP_SELECT: case USIR_OP_OVERFLOW_ADD: case USIR_OP_OVERFLOW_SUB:
+    case USIR_OP_AUX_CARRY: case USIR_OP_PARITY8: case USIR_OP_EXTRACT_BIT:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* One orr per run of adjacent flags: any run is a valid logical immediate. */
+static size_t flag_flush_words(unsigned mask) {
+    if (!mask) return 0;
+    size_t words = 2;
+    for (unsigned flag = 0; flag < USIR_FLAG_COUNT; ++flag)
+        if (mask >> flag & 1u)
+            words += 2u + (!flag || !(mask >> (flag - 1u) & 1u));
+    return words;
+}
+
 static SkrAarch64EmitStatus preflight_machine(
     const UsirProgram *program, SkrAarch64EmitResult *result,
     MachinePlan *plan) {
@@ -435,6 +469,7 @@ static SkrAarch64EmitStatus preflight_machine(
     plan->frame_size = (program->value_count * 8 + 15) & ~(size_t)15;
     plan->adjust_words = stack_adjust_word_count(plan->frame_size);
     size_t words = 3 + plan->adjust_words;
+    unsigned pending = 0; /* mirrors PendingFlags.mask in the emission loop */
     for (size_t index = 0; index < program->instruction_count; ++index) {
         const UsirInstruction *instruction = &program->instructions[index];
         UsirOpcode opcode = (UsirOpcode)instruction->opcode;
@@ -443,6 +478,11 @@ static SkrAarch64EmitStatus preflight_machine(
             return fail_emit_detail(result, SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE, index,
                                     opcode, "unsupported stateful USIR opcode ", usir_opcode_name(opcode),
                                     SIZE_MAX);
+        }
+
+        if (opcode != USIR_OP_SET_FLAG && !keeps_flags_pending(opcode)) {
+            words += flag_flush_words(pending);
+            pending = 0;
         }
 
         switch (opcode) {
@@ -502,6 +542,8 @@ static SkrAarch64EmitStatus preflight_machine(
             plan->has_undefined_exit = 1;
             break;
         case USIR_OP_SET_FLAG:
+            pending |= 1u << instruction->auxiliary;
+            break;
         case USIR_OP_SET_FLAG_IF:
             emitted = AARCH64_MACHINE_SET_FLAG_WORDS;
             if (opcode == USIR_OP_SET_FLAG_IF)
@@ -674,6 +716,7 @@ static SkrAarch64EmitStatus preflight_machine(
             return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, index,
                              opcode, "generated code size overflows size_t");
     }
+    words += flag_flush_words(pending);
     if (plan->has_undefined_exit) {
         plan->undefined_error_offset = words * 4;
         if (!add_words(&words, plan->adjust_words + 2))
@@ -874,6 +917,33 @@ static void emit_machine_set_flag(
     /* stp x10,x11,[x17,#flags] */
     emit_word(output, offset, UINT32_C(0xa9002e2a) |
                                   (uint32_t)(AARCH64_MACHINE_FLAGS_OFFSET / 8) << 15);
+}
+
+static void emit_flag_flush(uint8_t *output, size_t *offset, PendingFlags *pending) {
+    const unsigned mask = pending->mask;
+    if (!mask) return;
+    /* ldp x10,x11,[x17,#flags] */
+    emit_word(output, offset, UINT32_C(0xa9402e2a) |
+                                  (uint32_t)(AARCH64_MACHINE_FLAGS_OFFSET / 8) << 15);
+    for (unsigned flag = 0; flag < USIR_FLAG_COUNT; ++flag) {
+        if (!(mask >> flag & 1u)) continue;
+        emit_spill_load(output, offset, 9, pending->value[flag]);
+        /* bfi x10,x9,#flag,#1 */
+        emit_word(output, offset,
+                  UINT32_C(0xb340012a) | ((64u - flag) & 63u) << 16);
+    }
+    for (unsigned flag = 0; flag < USIR_FLAG_COUNT; ++flag) {
+        if (!(mask >> flag & 1u) || (flag && (mask >> (flag - 1u) & 1u))) continue;
+        unsigned length = 1;
+        while (flag + length < USIR_FLAG_COUNT && (mask >> (flag + length) & 1u)) ++length;
+        /* orr x11,x11,#run */
+        emit_word(output, offset, UINT32_C(0xb240016b) | ((64u - flag) & 63u) << 16 |
+                                      (length - 1u) << 10);
+    }
+    /* stp x10,x11,[x17,#flags] */
+    emit_word(output, offset, UINT32_C(0xa9002e2a) |
+                                  (uint32_t)(AARCH64_MACHINE_FLAGS_OFFSET / 8) << 15);
+    pending->mask = 0;
 }
 
 static void emit_machine_flag_guard(uint8_t *output, size_t *offset,
@@ -1417,8 +1487,12 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
     const size_t cold_start = result->code_size - plan.cold_words * 4;
     size_t cold = cold_start;
     emit_machine_prologue(output, &offset, &plan);
+    PendingFlags pending = {0, {0}};
     for (size_t index = 0; index < program->instruction_count; ++index) {
         const UsirInstruction *instruction = &program->instructions[index];
+        if (instruction->opcode != USIR_OP_SET_FLAG &&
+            !keeps_flags_pending(instruction->opcode))
+            emit_flag_flush(output, &offset, &pending);
         switch ((UsirOpcode)instruction->opcode) {
         case USIR_OP_CONSTANT:
             emit_machine_constant(output, &offset, instruction);
@@ -1447,15 +1521,15 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             emit_machine_get_flag(output, &offset, instruction, &plan);
             break;
         case USIR_OP_SET_FLAG:
-        case USIR_OP_SET_FLAG_IF: {
-            const int conditional = instruction->opcode == USIR_OP_SET_FLAG_IF;
-            if (conditional)
-                emit_machine_flag_guard(output, &offset, instruction->inputs[0],
-                                        AARCH64_MACHINE_SET_FLAG_WORDS);
-            emit_machine_set_flag(output, &offset, instruction->auxiliary,
-                                  instruction->inputs[conditional]);
+            pending.mask |= 1u << instruction->auxiliary;
+            pending.value[instruction->auxiliary] = instruction->inputs[0];
             break;
-        }
+        case USIR_OP_SET_FLAG_IF:
+            emit_machine_flag_guard(output, &offset, instruction->inputs[0],
+                                    AARCH64_MACHINE_SET_FLAG_WORDS);
+            emit_machine_set_flag(output, &offset, instruction->auxiliary,
+                                  instruction->inputs[1]);
+            break;
         case USIR_OP_UNDEFINE_FLAG:
         case USIR_OP_UNDEFINE_FLAG_IF:
             if (instruction->opcode == USIR_OP_UNDEFINE_FLAG_IF)
@@ -1526,6 +1600,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
                              "unsupported stateful USIR opcode");
         }
     }
+    emit_flag_flush(output, &offset, &pending);
     if (plan.has_undefined_exit)
         emit_machine_status_epilogue(
             output, &offset, &plan, USIR_STATUS_UNDEFINED_VALUE);
