@@ -1682,6 +1682,82 @@ static void borrowed_program_storage_fixture(void) {
     assert(!memcmp(&types[1], &type_sentinel, sizeof type_sentinel));
 }
 
+#if defined(__aarch64__) && defined(__linux__)
+/* Random code over the machine fields the pass tracks, run before and after it:
+ * the fields must end the same. map_generated() applies the pass, so the
+ * reference copy is mapped here. */
+static uint32_t peep_random(uint64_t *seed) {
+    *seed = *seed * UINT64_C(6364136223846793005) + 1;
+    return (uint32_t)(*seed >> 33);
+}
+
+static void peephole_fuzz_fixture(void) {
+    static const unsigned regs[] = {3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15};
+    uint64_t seed = 20261226;
+    for (unsigned round = 0; round < 20000; ++round) {
+        uint32_t code[128];
+        size_t n = 0;
+        code[n++] = UINT32_C(0xaa0003f1); /* mov x17,x0 */
+        for (unsigned r = 0; r < 13; ++r) /* movz xR,#value */
+            code[n++] = UINT32_C(0xd2800000) | (peep_random(&seed) & 0xffffu) << 5 | regs[r];
+        const size_t body = n + 4 + peep_random(&seed) % 48;
+        while (n < body) {
+            const uint32_t a = regs[peep_random(&seed) % 13], b = regs[peep_random(&seed) % 13];
+            const uint32_t slot = peep_random(&seed) % 4, wide = peep_random(&seed) & 1;
+            const unsigned kind = peep_random(&seed) % 9;
+            if (kind <= 1) /* ldr/str x|w R,[x17,#slot*8] */
+                code[n++] = (wide ? UINT32_C(0xf9000000) : UINT32_C(0xb9000000)) |
+                            (kind ? UINT32_C(0x00400000) : 0) |
+                            (wide ? slot : slot * 2) << 10 | 17u << 5 | a;
+            else if (kind == 2) /* str w R into the upper half of a field */
+                code[n++] = UINT32_C(0xb9000000) | (slot * 2 + 1) << 10 | 17u << 5 | a;
+            else if (kind == 3) /* stp/ldp x13,x14,[x17,#256] */
+                code[n++] = wide ? UINT32_C(0xa9103a2d) : UINT32_C(0xa9503a2d);
+            else if (kind == 4) /* mov xA,xB */
+                code[n++] = UINT32_C(0xaa0003e0) | b << 16 | a;
+            else if (kind == 5) /* add xA,xA,xB */
+                code[n++] = UINT32_C(0x8b000000) | b << 16 | a << 5 | a;
+            else if (kind == 6 && n + 3 < body) /* cbz xA, two words on */
+                code[n++] = UINT32_C(0xb4000000) | 3u << 5 | a;
+            else if (kind == 7) /* mov wA,wB */
+                code[n++] = UINT32_C(0x2a0003e0) | b << 16 | a;
+            else /* movz xA,#0 or #1 */
+                code[n++] = UINT32_C(0xd2800000) | wide << 5 | a;
+        }
+        /* Keep every register's value observable, then return. */
+        for (unsigned r = 0; r < 13; ++r)
+            if (r < 6 || r == 12)
+                code[n++] = UINT32_C(0xf9000000) | (8 + r) << 10 | 17u << 5 | regs[r];
+        code[n++] = UINT32_C(0x52800000); /* movz w0,#0 */
+        code[n++] = UINT32_C(0xd65f03c0); /* ret */
+
+        uint64_t plain[40], passed[40];
+        for (unsigned i = 0; i < 40; ++i)
+            plain[i] = passed[i] = (uint64_t)peep_random(&seed) << 32 | peep_random(&seed);
+        void *reference = mmap(NULL, sizeof code, PROT_READ | PROT_WRITE,
+                               MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+        assert(reference != MAP_FAILED);
+        memcpy(reference, code, n * 4);
+        assert(mprotect(reference, sizeof code, PROT_READ | PROT_EXEC) == 0);
+        __builtin___clear_cache((char *)reference, (char *)reference + n * 4);
+        void *shorter = map_generated((const uint8_t *)code, n * 4);
+        uint64_t (*run)(uint64_t *);
+        memcpy(&run, &reference, sizeof run);
+        run(plain);
+        memcpy(&run, &shorter, sizeof run);
+        run(passed);
+        if (memcmp(plain, passed, sizeof plain)) {
+            fprintf(stderr, "peephole changed round %u:", round);
+            for (size_t i = 0; i < n; ++i) fprintf(stderr, " %08x", code[i]);
+            fputc('\n', stderr);
+            abort();
+        }
+        assert(munmap(reference, sizeof code) == 0);
+        assert(munmap(shorter, n * 4) == 0);
+    }
+}
+#endif
+
 int main(void) {
     borrowed_program_storage_fixture();
     caller_scratch_fixture();
@@ -1714,6 +1790,7 @@ int main(void) {
     randomized_jcc_fixture(1);
     direct_jump_fixture();
     undefined_flag_fixture();
+    peephole_fuzz_fixture();
 #endif
     failure_past_side_paths_fixture();
     puts("AArch64 scalar and stateful USIR emission fixtures: PASS");
