@@ -71,6 +71,28 @@ static void check_invalid_arguments(void) {
            image.entry == UINT64_C(0xabcdef));
 }
 
+static void check_preloaded_output_is_preserved(void) {
+    uint8_t file[FILE_SIZE];
+    uint8_t sentinel[8] = {0xa5, 0x5a, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66};
+    make_fixture(file);
+    SkrPe64Image image = {
+        .bytes = sentinel, .size = sizeof sentinel, .base = UINT64_C(0x12345678),
+        .entry = UINT64_C(0xabcdef), .code_start = UINT64_C(0x11112222),
+        .code_size = 7, .section_count = 1,
+        .sections = {{.bytes = sentinel + 1, .base = UINT64_C(0x33334444),
+                      .size = 6, .file_size = 5, .permissions = SKR_PE64_SECTION_READ}}
+    };
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_INVALID_ARGUMENT);
+    assert(image.bytes == sentinel && image.size == sizeof sentinel);
+    assert(image.base == UINT64_C(0x12345678) && image.entry == UINT64_C(0xabcdef));
+    assert(image.code_start == UINT64_C(0x11112222) && image.code_size == 7);
+    assert(image.section_count == 1 && image.sections[0].bytes == sentinel + 1);
+    assert(image.sections[0].base == UINT64_C(0x33334444));
+    assert(image.sections[0].size == 6 && image.sections[0].file_size == 5);
+    assert(image.sections[0].permissions == SKR_PE64_SECTION_READ);
+    assert(!memcmp(sentinel, (const uint8_t[]){0xa5, 0x5a, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}, sizeof sentinel));
+}
+
 static void check_image(void) {
     uint8_t file[FILE_SIZE];
     make_fixture(file);
@@ -934,6 +956,7 @@ static void check_truncation(void) {
 
 int main(void) {
     check_invalid_arguments();
+    check_preloaded_output_is_preserved();
     check_image();
     check_zero_fill_and_top_of_address_space();
     check_oversized_file_is_rejected_before_parsing();
