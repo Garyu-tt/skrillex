@@ -4,6 +4,8 @@ import json
 import sys
 from pathlib import Path
 
+MAX_PROFILE_BYTES = 1_048_576
+
 
 def _unique_object(pairs):
     result = {}
@@ -19,7 +21,12 @@ def _reject_constant(token):
 
 
 def load(path: Path):
-    value = json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_unique_object, parse_constant=_reject_constant)
+    with path.open("rb") as stream:
+        raw = stream.read(MAX_PROFILE_BYTES + 1)
+    if len(raw) > MAX_PROFILE_BYTES:
+        raise ValueError(f"{path}: profile exceeds {MAX_PROFILE_BYTES}-byte limit")
+    text = raw.decode("utf-8")
+    value = json.loads(text, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
     if not isinstance(value, dict):
         raise ValueError(f"{path}: profile must be an object")
     required = {"schema_version", "profile_id", "status", "source_isa", "target_cpu", "hardware_probe", "policy"}
