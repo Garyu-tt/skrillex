@@ -4000,6 +4000,29 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     assert(get_entry(&boundary, 3, DATA_VA) == (first_entry & ~PTE_WRITE));
     assert(get_entry(&boundary, 3, next_page) == second_entry);
 
+    /* A not-present first page must also fault before the split write. */
+    const uint64_t absent_first = first_entry & ~PTE_PRESENT;
+    put_entry(&boundary, 3, DATA_VA, absent_first);
+    put_entry(&boundary, 3, next_page, second_entry);
+    SkrX64SystemState first_page_absent = initial;
+    assert(skr_x64_run_system(&boundary.machine, &boundary.config,
+                              &boundary_config, CODE_VA, sizeof exact,
+                              &first_page_absent, 1, mode, &result) ==
+           SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(!result.instructions && !result.mmio_accesses && !calls);
+    assert(result.memory_address == address && result.memory_width == 2);
+    assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT &&
+           first_page_absent.cr2 == address);
+    assert(result.mmu.page_fault_error == SKR_X64_MMU_PF_WRITE);
+    assert(first_page_absent.rip == initial.rip &&
+           first_page_absent.rflags == initial.rflags &&
+           first_page_absent.defined_flags == initial.defined_flags);
+    assert(!memcmp(first_page_absent.registers, initial.registers,
+                   sizeof initial.registers));
+    assert(!memcmp(boundary.data, before, sizeof before));
+    assert(get_entry(&boundary, 3, DATA_VA) == absent_first);
+    assert(get_entry(&boundary, 3, next_page) == second_entry);
+
     put_entry(&boundary, 3, DATA_VA, first_entry);
     put_entry(&boundary, 3, next_page, second_entry);
     SkrX64SystemState state = initial;
