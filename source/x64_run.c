@@ -4152,11 +4152,16 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
 }
 
 #if SKR_X64_INLINE_MEMORY
-/* The interpreter's ordinary stack instructions that translated code can open a
- * block with. */
+/* The interpreter's ordinary stack instructions and near indirect transfers that
+ * translated code can open a block with. */
 static int opens_block(const SkrX64SystemInstruction *instruction, const uint8_t *bytes,
-                       size_t size, uint64_t pc) {
+                       size_t size, uint64_t pc, size_t limit) {
     switch (instruction->opcode) {
+    case SKR_X64_SYSTEM_CALL_NEAR_MEMORY:
+    case SKR_X64_SYSTEM_JUMP_NEAR_MEMORY:
+        /* The lifter takes these as candidates only, which needs room for a
+         * second instruction, and does not add segment bases to them. */
+        return limit > 1 && instruction->address.segment == SKR_X64_ADDRESS_FLAT;
     case SKR_X64_SYSTEM_PUSH_REGISTER:
     case SKR_X64_SYSTEM_POP_REGISTER:
     case SKR_X64_SYSTEM_CALL_NEAR:
@@ -4737,7 +4742,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     if (probed && probe.opcode != SKR_X64_SYSTEM_NONE
 #if SKR_X64_INLINE_MEMORY
                         && !(mode == SKR_X64_RUN_NATIVE && !interpret_here &&
-                             opens_block(&probe, fetched, copied, pc))
+                             opens_block(&probe, fetched, copied, pc, limit))
 #endif
                         )
                         available = first;
@@ -4775,7 +4780,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             : (SkrX64SystemInstruction){0};
 #if SKR_X64_INLINE_MEMORY
         if (mode == SKR_X64_RUN_NATIVE && space->paging && !interpret_here &&
-            opens_block(&system_instruction, guest_bytes, available, pc))
+            opens_block(&system_instruction, guest_bytes, available, pc, limit))
             system_instruction = (SkrX64SystemInstruction){0};
 #endif
         if (fetch_short && system_instruction.incomplete) {
