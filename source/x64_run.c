@@ -4133,6 +4133,91 @@ static int opens_block(const SkrX64SystemInstruction *instruction, const uint8_t
 }
 #endif
 
+/* Temporary instrumentation, not for merging. */
+#include <stdio.h>
+#include <stdlib.h>
+static uint64_t bs_blocks[8], bs_instr[8], bs_len[8], bs_side, bs_fall, bs_same_page[2];
+static uint32_t bs_one[1u << 18];
+/* 0 RET, 1 CALL, 2 JMP completed by the dispatcher; 3 left to a block */
+static uint64_t bs_direct[4];
+/* 0 short path block in way 0, 1 in a later way, 2 no cache entry, 3 entry
+ * needs the general loop (memory/return/unsupported), 4 bytes differ */
+static uint64_t bs_short[5];
+/* block follows its predecessor: 0 new target, 1 same target as last time */
+static uint64_t bs_next[2];
+static struct { uint64_t pc, next; } bs_last[1u << 16];
+static uint64_t bs_prev_pc;
+static void bs_edge(uint64_t pc) {
+    if (bs_prev_pc) {
+        const size_t i = (size_t)((bs_prev_pc ^ bs_prev_pc >> 16) & 0xffffu);
+        ++bs_next[bs_last[i].pc == bs_prev_pc && bs_last[i].next == pc];
+        bs_last[i].pc = bs_prev_pc;
+        bs_last[i].next = pc;
+    }
+    bs_prev_pc = pc;
+}
+static void bs_opcode(unsigned end, const uint8_t *b, size_t n) {
+    size_t i = 0;
+    unsigned seg = 0, lock = 0;
+    for (size_t k = 0; k < n && k < 4; ++k) {
+        if (b[k] == 0x64 || b[k] == 0x65) seg = 1;
+        else if (b[k] == 0xf0) lock = 1;
+        else if (b[k] != 0x66 && b[k] != 0x67 && b[k] != 0xf2 && b[k] != 0xf3 && b[k] != 0x2e && b[k] != 0x3e) break;
+    }
+    while (i < n && (b[i] == 0x66 || b[i] == 0x67 || b[i] == 0xf0 || b[i] == 0xf2 || b[i] == 0xf3 ||
+                     b[i] == 0x2e || b[i] == 0x36 || b[i] == 0x3e || b[i] == 0x26 || b[i] == 0x64 || b[i] == 0x65))
+        ++i;
+    while (i < n && (b[i] & 0xf0) == 0x40) ++i;
+    if (i >= n) return;
+    unsigned op = b[i++];
+    if (op == 0x0f && i < n) op = 0x100u | b[i++];
+    const unsigned modrm = i < n ? b[i] : 0;
+    const unsigned mem = modrm < 0xc0, reg = (modrm >> 3) & 7u;
+    ++bs_one[lock << 17 | seg << 16 | (end & 7u) << 13 | op << 4 | reg << 1 | mem];
+}
+static void bs_print(void) {
+    uint64_t b = 0, n = 0;
+    for (int e = 0; e < 8; ++e) { b += bs_blocks[e]; n += bs_instr[e]; }
+    fprintf(stderr, "BS blocks=%llu instr=%llu side=%llu\n", (unsigned long long)b,
+            (unsigned long long)n, (unsigned long long)bs_side);
+    for (int e = 0; e < 8; ++e)
+        fprintf(stderr, "BS end%d blocks=%llu instr=%llu\n", e, (unsigned long long)bs_blocks[e],
+                (unsigned long long)bs_instr[e]);
+    fprintf(stderr, "BS jcc_not_taken=%llu samepage=%llu otherpage=%llu\nBS len", (unsigned long long)bs_fall,
+            (unsigned long long)bs_same_page[1], (unsigned long long)bs_same_page[0]);
+    for (int i = 0; i < 8; ++i) fprintf(stderr, " %llu", (unsigned long long)bs_len[i]);
+    fprintf(stderr, "\n");
+    fprintf(stderr, "BS direct ret=%llu call=%llu jmp=%llu\n", (unsigned long long)bs_direct[0],
+            (unsigned long long)bs_direct[1], (unsigned long long)bs_direct[2]);
+    fprintf(stderr, "BS short way0=%llu later=%llu miss=%llu general=%llu bytes=%llu\n",
+            (unsigned long long)bs_short[0], (unsigned long long)bs_short[1], (unsigned long long)bs_short[2],
+            (unsigned long long)bs_short[3], (unsigned long long)bs_short[4]);
+    fprintf(stderr, "BS next changed=%llu same=%llu\n", (unsigned long long)bs_next[0],
+            (unsigned long long)bs_next[1]);
+    for (int rank = 0; rank < 30; ++rank) {
+        unsigned best = 0;
+        for (unsigned k = 1; k < (1u << 18); ++k) if (bs_one[k] > bs_one[best]) best = k;
+        if (!bs_one[best]) break;
+        fprintf(stderr, "BS one lock=%u seg=%u end=%u op=%03x reg=%u mem=%u n=%u\n", best >> 17, (best >> 16) & 1, (best >> 13) & 7, (best >> 4) & 0x1ff,
+                (best >> 1) & 7, best & 1, bs_one[best]);
+        bs_one[best] = 0;
+    }
+}
+static void bs_count(const SkrX64LiftResult *lift, size_t retired, uint64_t pc, uint64_t next_pc) {
+    static int registered;
+    if (!registered) { registered = 1; atexit(bs_print); }
+    const unsigned e = (unsigned)lift->end & 7u;
+    ++bs_blocks[e];
+    bs_instr[e] += retired;
+    if (retired < lift->instruction_count) ++bs_side;
+    /* 1, 2, 3, 4, 5-8, 9-16, 17-32, more */
+    ++bs_len[retired <= 4 ? (retired ? retired - 1 : 0) : retired <= 8 ? 4 : retired <= 16 ? 5 : retired <= 32 ? 6 : 7];
+    if (e == SKR_X64_LIFT_CONDITIONAL_BRANCH && next_pc == lift->fallthrough_pc) {
+        ++bs_fall;
+        ++bs_same_page[(pc >> 12) == (next_pc >> 12)];
+    }
+}
+
 /* What a finished block retired: the side exit's count, if it took one. */
 static inline size_t block_retired(const UsirMachine *machine, size_t whole) {
 #if SKR_X64_INLINE_MEMORY
@@ -4206,6 +4291,8 @@ static inline int run_direct_transfer(const AddressSpace *space, SkrX64RunResult
     result->guest_pc = target;
     ++result->instructions;
     ++result->native_blocks;
+    ++bs_direct[opcode == 0xc3 ? 0 : opcode == 0xe8 ? 1 : 2];
+    bs_edge(pc);
     return 1;
 }
 #endif
@@ -4237,13 +4324,16 @@ static __attribute__((noinline)) int run_resident_block(
         size = skr_x64_fixed_cache_prefix_size(slots + first + way, pc, available, limit, system);
         if (size) break;
     }
-    if (!size) return -1;
+    if (!size) { ++bs_short[2]; return -1; }
     SkrX64FixedCacheEntry *be = slots + first + way;
     if (be->has_access || be->lift.end == SKR_X64_LIFT_RETURN ||
-        be->lift.end == SKR_X64_LIFT_UNSUPPORTED)
+        be->lift.end == SKR_X64_LIFT_UNSUPPORTED) {
+        ++bs_short[3];
         return -1;
+    }
     const uint8_t *guest = fetch_resident(space, pc, size);
-    if (!guest || memcmp(skr_x64_fixed_cache_bytes(be), guest, size)) return -1;
+    if (!guest || memcmp(skr_x64_fixed_cache_bytes(be), guest, size)) { ++bs_short[4]; return -1; }
+    ++bs_short[way != 0];
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
     const SkrX64RunMode mode = SKR_X64_RUN_NATIVE;
     for (unsigned skipped = 0; skipped < way; ++skipped)
@@ -4327,6 +4417,9 @@ static __attribute__((noinline)) int run_resident_block(
     *stalled = !retired;
     result->native_blocks += retired != 0; /* A block left before its first instruction ran none. */
     result->instructions += retired;
+    bs_count(&be->lift, retired, pc, next->next_pc);
+    bs_edge(pc);
+    if (retired == 1) bs_opcode((unsigned)be->lift.end, guest, size);
     result->guest_pc = next->next_pc;
     return SKR_X64_RUN_OK;
 }
@@ -5305,6 +5398,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
         result->machine = next;
         result->instructions += retired;
+        bs_count(&lift, retired, pc, next.next_pc);
+        if (retired == 1) bs_opcode((unsigned)lift.end, guest_bytes, available);
         result->guest_pc = next.next_pc;
         if (!retired) {
             stalled = 1;
