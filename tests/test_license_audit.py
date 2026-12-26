@@ -2,6 +2,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 """Exercise license inventory author attribution on real Git history."""
 import base64
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -118,7 +119,7 @@ class LicenseAudit(unittest.TestCase):
                 self.assertEqual(record["mode"], "120000")
                 self.assertEqual(record["kind"], "blob")
                 self.assertEqual(record["bytes"], len(link_bytes))
-                self.assertEqual(record["sha256"], __import__("hashlib").sha256(link_bytes).hexdigest())
+                self.assertEqual(record["sha256"], hashlib.sha256(link_bytes).hexdigest())
                 self.assertEqual(record["git_authors"], ["Symlink Author <symlink@example.invalid>"])
                 self.assertNotIn("path_bytes_base64", record)
             finally:
