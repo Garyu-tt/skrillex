@@ -129,6 +129,29 @@ def rejected_direct_parent_symlink():
     raise AssertionError("direct profile load followed a symlinked parent")
 
 
+
+def rejected_parent_traversal_after_symlink():
+    with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
+        root = Path(directory)
+        nested = Path(outside) / "nested"
+        nested.mkdir()
+        target = Path(outside) / "external.json"
+        target.write_text(json.dumps(BASE), encoding="utf-8")
+        alias = root / "alias"
+        try:
+            alias.symlink_to(nested, target_is_directory=True)
+        except (OSError, NotImplementedError) as error:
+            print(f"SKIP parent traversal symlink test: {error}")
+            return False
+        candidate = alias / ".." / "external.json"
+        try:
+            MODULE.load(candidate)
+        except ValueError as error:
+            return "parent traversal components" in str(error)
+    raise AssertionError("parent traversal after a symlink was accepted")
+
+
+
 def accepted(name, value):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / (name + ".json")
@@ -201,11 +224,13 @@ rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidenc
 accepted_exact_limit()
 rejected_oversized()
 symlink_test_passed = rejected_symlink()
+parent_traversal_symlink_test_passed = rejected_parent_traversal_after_symlink()
 symlink_directory_test_passed = rejected_symlink_directory()
 symlink_open_race_test_passed = rejected_symlink_swap_during_open()
 replacement_identity_fallback_passed = rejected_replaced_file_identity_fallback()
-print("19 target-profile validation cases passed")
+print("20 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
+print("PASS parent traversal after symlink rejection" if parent_traversal_symlink_test_passed else "SKIP parent traversal after symlink rejection")
 print("PASS symlink target-directory rejection" if symlink_directory_test_passed else "SKIP symlink target-directory rejection")
 print("PASS symlink-open race rejection" if symlink_open_race_test_passed else "SKIP symlink-open race rejection")
 print("PASS non-O_NOFOLLOW file-identity fallback" if replacement_identity_fallback_passed else "FAIL non-O_NOFOLLOW file-identity fallback")
