@@ -25,10 +25,14 @@ def git(path, *args):
 
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
-    require(cov["schema"] == 1, "coverage schema")
-    require(cov["scope"] == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
-    qualified, remaining = cov["qualified"], cov["remaining"]
+    require(isinstance(cov, dict), "coverage object")
+    require(type(cov.get("schema")) is int and cov["schema"] == 1, "coverage schema")
+    require(cov.get("scope") == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
+    qualified, remaining = cov.get("qualified"), cov.get("remaining")
     require(isinstance(qualified, dict) and isinstance(remaining, list), "helper index types")
+    for key in ("catalog_helpers", "qualified_names", "remaining_count"):
+        require(type(cov.get(key)) is int and cov[key] >= 0, "coverage " + key)
+    require(isinstance(cov.get("evidence"), list), "evidence list")
     require(all(isinstance(n, str) and n and n.isascii() and
                 all(c.isalnum() or c == "_" for c in n)
                 for n in list(qualified) + remaining), "helper name")
@@ -38,17 +42,20 @@ def helper_index(cov):
     require(len(qualified) + len(remaining) == cov["catalog_helpers"], "catalog count")
     evidence = {}
     for entry in cov["evidence"]:
-        revision = entry["revision"]
+        require(isinstance(entry, dict), "evidence entry")
+        revision = entry.get("revision")
+        require(isinstance(revision, str) and revision and revision.isascii(), "evidence revision")
         require(revision not in evidence, "duplicate evidence revision")
         for key in ("manifest_sha256", "receipt_sha256"):
             digest = entry[key]
             require(isinstance(digest, str) and len(digest) == 64 and
                     all(c in "0123456789abcdef" for c in digest), "evidence digest")
-        require(type(entry["cases_per_host"]) is int and entry["cases_per_host"] > 0, "case count")
+        require(type(entry.get("helpers")) is int and entry["helpers"] >= 0, "evidence helper count")
+        require(type(entry.get("cases_per_host")) is int and entry["cases_per_host"] > 0, "case count")
         evidence[revision] = entry
     counts = {}
     for revision in qualified.values():
-        require(revision in evidence, "missing helper evidence")
+        require(isinstance(revision, str) and revision in evidence, "missing helper evidence")
         counts[revision] = counts.get(revision, 0) + 1
     require(counts == {r: e["helpers"] for r, e in evidence.items()}, "revision helper counts")
     return {n: {"isa": "rv64", "helper": n, "status": "factory_qualified",
