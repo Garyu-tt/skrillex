@@ -43,3 +43,11 @@ jobs:
         run: |
           make build/aarch64/x64-paged
           qemu-aarch64 build/aarch64/x64-paged
+
+  switch-build:
+    runs-on: ubuntu-latest
+    container: devkitpro/devkita64:latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build Switch NRO
+        run: make switch
