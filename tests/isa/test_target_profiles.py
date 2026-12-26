@@ -102,6 +102,7 @@ def rejected_oversized():
 
 
 accepted("baseline", BASE)
+accepted("versioned-feature-identifier", {**BASE, "target_cpu": {**BASE["target_cpu"], "required_extensions": ["FEAT_SME2p1"]}})
 failed_probe = copy.deepcopy(BASE)
 failed_probe["hardware_probe"] = {"status": "failed", "device": "Nintendo Switch", "evidence": ["probe-log:cpu-features"]}
 accepted("failed-probe-with-evidence", failed_probe)
@@ -113,6 +114,11 @@ rejected("blank-excluded-feature", lambda p: p["target_cpu"].update(excluded_ext
 rejected("padded-required-feature", lambda p: p["target_cpu"].update(required_extensions=[" BASE "]))
 rejected("padded-enabled-feature", lambda p: p["target_cpu"].update(enabled_optional_extensions=[" CRC "]))
 rejected("padded-excluded-feature", lambda p: p["target_cpu"].update(excluded_extensions=[" SVE "]))
+rejected("embedded-space-extension", lambda p: p["target_cpu"].update(required_extensions=["FEAT AES"]))
+rejected("embedded-tab-extension", lambda p: p["target_cpu"].update(required_extensions=["FEAT\tAES"]))
+rejected("newline-extension", lambda p: p["target_cpu"].update(excluded_extensions=["SVE\n"]))
+rejected("non-ascii-extension", lambda p: p["target_cpu"].update(enabled_optional_extensions=["CRÇ"]))
+rejected("punctuation-extension", lambda p: p["target_cpu"].update(excluded_extensions=["SVE-2"]))
 rejected("enabled-and-excluded-feature", lambda p: p["target_cpu"].update(enabled_optional_extensions=["SVE"]))
 rejected("unprobed-evidence", lambda p: p["hardware_probe"].update(evidence=["unverified"]))
 rejected("passed-probe-without-evidence", lambda p: p["hardware_probe"].update(status="passed"))
@@ -143,6 +149,6 @@ accepted_exact_limit()
 rejected_oversized()
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("37 target-profile validation cases passed")
+print("43 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
