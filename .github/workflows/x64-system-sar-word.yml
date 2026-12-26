@@ -1,0 +1,32 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+name: x64 System word SAR memory regression
+on:
+  push:
+    branches: [chat/auto11-20261226-system-sar-word-memory]
+    paths:
+      - 'source/x64_lift.c'
+      - 'tests/x64_paged_regression.c'
+      - 'include/skrillex/**'
+      - 'source/usir.c'
+      - 'source/aarch64_emit.c'
+      - 'Makefile'
+      - '.github/workflows/x64-system-sar-word.yml'
+  pull_request:
+    branches: [qa/gs-add-architectural-rflags-1205]
+    paths:
+      - 'source/x64_lift.c'
+      - 'tests/x64_paged_regression.c'
+      - 'include/skrillex/**'
+      - 'source/usir.c'
+      - 'source/aarch64_emit.c'
+      - 'Makefile'
+      - '.github/workflows/x64-system-sar-word.yml'
+permissions:
+  contents: read
+jobs:
+  x64-paged:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and run paged x64 regression
+        run: make build/x64-paged && ./build/x64-paged
