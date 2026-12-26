@@ -1,0 +1,33 @@
+#!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Differential test of skrillex-run on an x86-64 build host with qemu-aarch64:
+# the same static x86-64 program runs on the processor and under the runtime.
+#   tests/runtime/run.sh <build-directory-with-aarch64/skrillex-run>
+set -eu
+build=${1:?build directory}
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+here=$(dirname "$0")
+cc -O2 -static -Wall -Werror "$here/process.c" -o "$work/process" -lm
+run="${QEMU_AARCH64:-qemu-aarch64} $build/aarch64/skrillex-run"
+failed=0
+check() { # name, command...
+    name=$1; shift
+    set +e
+    "$@" >"$work/native.out" 2>/dev/null; native=$?
+    SKRT=yes timeout 600 $run "$@" >"$work/run.out" 2>"$work/run.err"; got=$?
+    set -e
+    if [ "$native" = "$got" ] && cmp -s "$work/native.out" "$work/run.out"; then
+        echo "$name PASS"
+    else
+        echo "$name FAIL: status $got, expected $native"
+        diff "$work/native.out" "$work/run.out" | head -20 || true
+        head -20 "$work/run.err"
+        failed=1
+    fi
+}
+export SKRT=yes
+check "static program: memory, files, processes" "$work/process" first
+check "exec of a dynamic program" "$work/process" first exec
+check "dynamic shell pipeline" /bin/sh -c 'echo hi | tr a-z A-Z; for i in 1 2 3; do echo n=$i; done'
+exit $failed
