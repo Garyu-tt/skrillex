@@ -903,6 +903,7 @@ int main(void) {
     check_malformed_separate_loads();
     check_truncation();
     check_failure_preserves_output();
+    check_failure_output_atomicity_bit_sweep();
     puts("ELF64 x86-64 bounded image loading and segment permissions: PASS");
     return 0;
 }
