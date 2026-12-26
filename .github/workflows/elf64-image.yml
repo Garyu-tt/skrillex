@@ -1,0 +1,35 @@
+name: ELF64 image loader
+
+on:
+  pull_request:
+    paths:
+      - '.github/workflows/elf64-image.yml'
+      - 'Makefile'
+      - 'include/skrillex/elf64_image.h'
+      - 'source/elf64_image.c'
+      - 'tests/elf64_image_regression.c'
+  push:
+    branches:
+      - 'qa/**'
+    paths:
+      - '.github/workflows/elf64-image.yml'
+      - 'Makefile'
+      - 'include/skrillex/elf64_image.h'
+      - 'source/elf64_image.c'
+      - 'tests/elf64_image_regression.c'
+
+permissions:
+  contents: read
+
+jobs:
+  elf64-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build focused ELF64 regression
+        run: make build/elf64-image
+      - name: Run focused ELF64 regression
+        run: build/elf64-image
