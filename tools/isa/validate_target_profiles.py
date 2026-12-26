@@ -21,14 +21,15 @@ def _reject_constant(token):
 
 
 def _validate_json_nesting(text: str, max_depth: int = 64):
-    depth = 0
+    stack = []
     in_string = False
     escaped = False
+    matching_open = {"]": "[", "}": "{"}
     for character in text:
         if in_string:
             if escaped:
                 escaped = False
-            elif character == "\\":
+            elif character == "\\\\":
                 escaped = True
             elif character == '"':
                 in_string = False
@@ -36,11 +37,17 @@ def _validate_json_nesting(text: str, max_depth: int = 64):
         if character == '"':
             in_string = True
         elif character in "[{":
-            depth += 1
-            if depth > max_depth:
+            stack.append(character)
+            if len(stack) > max_depth:
                 raise ValueError(f"JSON nesting exceeds {max_depth} levels")
         elif character in "]}":
-            depth -= 1
+            if not stack or stack[-1] != matching_open[character]:
+                raise ValueError("mismatched JSON nesting delimiter")
+            stack.pop()
+    if in_string:
+        raise ValueError("unterminated JSON string")
+    if stack:
+        raise ValueError("unterminated JSON nesting")
 
 
 def load(path: Path):
