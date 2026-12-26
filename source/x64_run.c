@@ -4143,6 +4143,11 @@ static uint64_t bs_direct[4];
 /* 0 short path block in way 0, 1 in a later way, 2 no cache entry, 3 entry
  * needs the general loop (memory/return/unsupported), 4 bytes differ */
 static uint64_t bs_short[5];
+/* why the short path had no usable bytes: 0 block crosses a page, 1 the page is
+ * not in the execute table, 2 table dirty, 3 bytes really differ */
+static uint64_t bs_why[4];
+/* system instructions taken one at a time, by opcode */
+static uint64_t bs_sys[256];
 /* block follows its predecessor: 0 new target, 1 same target as last time */
 static uint64_t bs_next[2];
 static struct { uint64_t pc, next; } bs_last[1u << 16];
@@ -4192,9 +4197,13 @@ static void bs_print(void) {
     fprintf(stderr, "BS short way0=%llu later=%llu miss=%llu general=%llu bytes=%llu\n",
             (unsigned long long)bs_short[0], (unsigned long long)bs_short[1], (unsigned long long)bs_short[2],
             (unsigned long long)bs_short[3], (unsigned long long)bs_short[4]);
+    fprintf(stderr, "BS why cross=%llu table=%llu dirty=%llu differ=%llu\n", (unsigned long long)bs_why[0],
+            (unsigned long long)bs_why[1], (unsigned long long)bs_why[2], (unsigned long long)bs_why[3]);
+    for (int i = 0; i < 256; ++i)
+        if (bs_sys[i] > 2000) fprintf(stderr, "BS sys %d n=%llu\n", i, (unsigned long long)bs_sys[i]);
     fprintf(stderr, "BS next changed=%llu same=%llu\n", (unsigned long long)bs_next[0],
             (unsigned long long)bs_next[1]);
-    for (int rank = 0; rank < 30; ++rank) {
+    for (int rank = 0; rank < 6; ++rank) {
         unsigned best = 0;
         for (unsigned k = 1; k < (1u << 18); ++k) if (bs_one[k] > bs_one[best]) best = k;
         if (!bs_one[best]) break;
@@ -4332,7 +4341,12 @@ static __attribute__((noinline)) int run_resident_block(
         return -1;
     }
     const uint8_t *guest = fetch_resident(space, pc, size);
-    if (!guest || memcmp(skr_x64_fixed_cache_bytes(be), guest, size)) { ++bs_short[4]; return -1; }
+    if (!guest || memcmp(skr_x64_fixed_cache_bytes(be), guest, size)) {
+        ++bs_short[4];
+        ++bs_why[size > 4096u - (size_t)(pc & 0xfffu) ? 0 : !space->tlb || space->tlb->dirty ? 2
+                 : !guest ? 1 : 3];
+        return -1;
+    }
     ++bs_short[way != 0];
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
     const SkrX64RunMode mode = SKR_X64_RUN_NATIVE;
@@ -4841,6 +4855,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             goto memory_fault;
         }
         int system_opcode = system_instruction.opcode != SKR_X64_SYSTEM_NONE;
+        if (system_opcode) ++bs_sys[(unsigned)system_instruction.opcode & 255u];
         if (!system_opcode && cache_ready && !interpret_here &&
             skr_block_cache_lookup_prefix(&cache, &key, &view, &found) !=
                 SKR_BLOCK_CACHE_OK) {
