@@ -6,8 +6,14 @@
 #include <stdio.h>
 #include <sys/mman.h>
 
+#ifdef SKR_X64_VCPU_THREADS
+/* Each vCPU thread translates into its own arena; the report is the main one's. */
+static _Thread_local uint8_t *arena;
+static _Thread_local unsigned long count;
+#else
 static uint8_t *arena;
 static unsigned long count;
+#endif
 
 uint8_t *skr_x64_native_borrowed_test_arena(void)
 {

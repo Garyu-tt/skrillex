@@ -342,6 +342,14 @@ LD16_NATIVE_FLAGS = -Isource -Itools/linux -D_GNU_SOURCE -include tests/x64_nati
 	-mcpu=cortex-a57 -mno-outline-atomics -ffunction-sections -fdata-sections
 LD16_FIXED = tests/x64_native_fixed_cache_arena.c tests/x64_native_fixed_cache_config.h source/x64_native_fixed_cache.h
 
+$(BUILD_DIR)/aarch64/x64-vcpu-threads: tests/x64_vcpu_threads.c $(X64_TEST) $(LD16_FIXED) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_X64_VCPU_THREADS -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
+
+.PHONY: check-x64-vcpu-threads
+check-x64-vcpu-threads: $(BUILD_DIR)/aarch64/x64-vcpu-threads
+	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/x64-vcpu-threads"
+check-aarch64: check-x64-vcpu-threads
+
 $(BUILD_DIR)/x64-disk-cache: tests/x64_disk_cache_regression.c $(X64_TEST) $(X64_DISK_CACHE) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(X64_DISK_CACHE_FLAGS) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 

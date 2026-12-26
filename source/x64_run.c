@@ -126,6 +126,14 @@ _Static_assert((size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES) >= X64_CODE_CAPACITY,
                "native emitter arena must hold one complete x64 block");
 #endif
 
+/* One thread per vCPU: the borrowed translation cache and the TLB are then
+ * per thread. Freestanding images have no thread storage and leave this off. */
+#ifdef SKR_X64_VCPU_THREADS
+#define SKR_X64_VCPU_LOCAL _Thread_local
+#else
+#define SKR_X64_VCPU_LOCAL
+#endif
+
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
 #ifndef SKR_X64_NATIVE_BORROWED
 #error SKR_X64_NATIVE_FIXED_CACHE requires SKR_X64_NATIVE_BORROWED
@@ -141,17 +149,17 @@ _Static_assert(SKR_X64_FIXED_CACHE_SLOTS == 128, "fixed cache geometry mismatch"
 #endif
 _Static_assert((int)X64_DECODE_WINDOW == (int)SKR_X64_FIXED_CACHE_WINDOW,
     "fixed cache decode window mismatch");
-static SkrX64FixedCacheLease borrowed_arena_busy;
+static SKR_X64_VCPU_LOCAL SkrX64FixedCacheLease borrowed_arena_busy;
 #ifdef SKR_X64_FIXED_CACHE_DENSE
 /* Kept privately so a caller-modified session.arena cannot redirect reset. */
-static uintptr_t borrowed_storage_base;
+static SKR_X64_VCPU_LOCAL uintptr_t borrowed_storage_base;
 #else
-static SkrX64FixedCacheEntry borrowed_slots[SKR_X64_FIXED_CACHE_SLOTS];
+static SKR_X64_VCPU_LOCAL SkrX64FixedCacheEntry borrowed_slots[SKR_X64_FIXED_CACHE_SLOTS];
 #ifdef SKR_X64_FIXED_CACHE_2WAY
-static uint8_t borrowed_victim[SKR_X64_FIXED_CACHE_SETS];
+static SKR_X64_VCPU_LOCAL uint8_t borrowed_victim[SKR_X64_FIXED_CACHE_SETS];
 #endif
 #endif
-static SkrX64FixedCacheSession *borrowed_owner;
+static SKR_X64_VCPU_LOCAL SkrX64FixedCacheSession *borrowed_owner;
 
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
 #define FIXED_DIAG_INC(field) do { \
@@ -451,8 +459,8 @@ static void tlb_fill(SkrX64Tlb *tlb, const SkrMachine *machine, const SkrX64MmuR
 /* One static instance: the borrowed (production) build has no allocator, and
  * 76 KiB does not belong on its stack. A concurrent or re-entrant run simply
  * gets no TLB and walks. */
-static SkrX64Tlb tlb_storage;
-static unsigned char tlb_busy;
+static SKR_X64_VCPU_LOCAL SkrX64Tlb tlb_storage;
+static SKR_X64_VCPU_LOCAL unsigned char tlb_busy;
 /* Inline exclusives: freestanding images link no libgcc atomic helpers. */
 #if defined(__aarch64__)
 __attribute__((noinline, target("no-outline-atomics")))
