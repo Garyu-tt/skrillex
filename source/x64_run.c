@@ -757,13 +757,28 @@ static __attribute__((noinline, unused)) const uint8_t *refill_resident(
 
 /* Whether the executable bytes at `pc` are `expected`, looked at in place. A
  * block may run into the next page; each page is looked up on its own. */
+/* memcmp(a, b, size) == 0, without the call: blocks are a few words long. */
+static inline __attribute__((unused)) int same_guest_bytes(const uint8_t *a,
+                                                           const uint8_t *b, size_t size) {
+    uint64_t x, y, difference = 0;
+    if (size < 8) return !memcmp(a, b, size);
+    for (size_t at = 0; at + 8 < size; at += 8) {
+        memcpy(&x, a + at, 8);
+        memcpy(&y, b + at, 8);
+        difference |= x ^ y;
+    }
+    memcpy(&x, a + size - 8, 8);
+    memcpy(&y, b + size - 8, 8);
+    return !(difference | (x ^ y));
+}
+
 static inline __attribute__((unused)) int resident_matches(
     const AddressSpace *space, uint64_t pc, const uint8_t *expected, size_t size) {
     const size_t room = 4096 - (size_t)(pc & 0xfff);
     const size_t first = size < room ? size : room;
     const uint8_t *bytes = fetch_resident(space, pc, first);
     if (!bytes) bytes = refill_resident(space, pc, first);
-    if (!bytes || memcmp(expected, bytes, first)) return 0;
+    if (!bytes || !same_guest_bytes(expected, bytes, first)) return 0;
     if (size == first) return 1;
     bytes = fetch_resident(space, pc + first, size - first);
     if (!bytes) bytes = refill_resident(space, pc + first, size - first);
@@ -4356,15 +4371,27 @@ static inline int run_direct_transfer(const AddressSpace *space, SkrX64RunResult
 }
 #endif
 
+/* SKR_X64_CHAIN_BLOCKS: after one block, go straight on to the next while it is
+ * also a fast-path hit, instead of returning to the general loop. The value is
+ * the most blocks run between two visits there, which is how late an interrupt
+ * or a clock sample can be. Every block's guest bytes are still verified. */
+#ifndef SKR_X64_CHAIN_BLOCKS
+#define SKR_X64_CHAIN_BLOCKS 1
+#endif
+
 static __attribute__((noinline)) int run_resident_block(
     const AddressSpace *space, SkrX64RunResult *result, SkrX64FixedCacheEntry *slots,
     uint8_t *victim, uint8_t *scratch, uint64_t pc, size_t available, size_t limit,
-    int *stalled) {
+    uint64_t code_start, size_t code_size, size_t instruction_budget,
+    unsigned chain, int *stalled) {
     const int system = space->system != NULL;
+    int taken = -1; /* What to report if the next block is not for this path. */
+    for (;;) {
 #if SKR_X64_DIRECT_TRANSFERS && SKR_X64_INLINE_MEMORY && SKR_X64_TLB_ENTRIES
     if (system && space->tlb && !space->tlb->dirty && run_direct_transfer(space, result, pc)) {
         *stalled = 0;
-        return SKR_X64_RUN_OK;
+        taken = SKR_X64_RUN_OK;
+        goto advance;
     }
 #endif
 #ifdef SKR_X64_FIXED_CACHE_PACKED
@@ -4383,12 +4410,12 @@ static __attribute__((noinline)) int run_resident_block(
         size = skr_x64_fixed_cache_prefix_size(slots + first + way, pc, available, limit, system);
         if (size) break;
     }
-    if (!size) return -1;
+    if (!size) return taken;
     SkrX64FixedCacheEntry *be = slots + first + way;
     if (be->has_access || be->lift.end == SKR_X64_LIFT_RETURN ||
         be->lift.end == SKR_X64_LIFT_UNSUPPORTED)
-        return -1;
-    if (!resident_matches(space, pc, skr_x64_fixed_cache_bytes(be), size)) return -1;
+        return taken;
+    if (!resident_matches(space, pc, skr_x64_fixed_cache_bytes(be), size)) return taken;
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
     const SkrX64RunMode mode = SKR_X64_RUN_NATIVE;
     for (unsigned skipped = 0; skipped < way; ++skipped)
@@ -4473,7 +4500,22 @@ static __attribute__((noinline)) int run_resident_block(
     result->native_blocks += retired != 0; /* A block left before its first instruction ran none. */
     result->instructions += retired;
     result->guest_pc = next->next_pc;
-    return SKR_X64_RUN_OK;
+    taken = SKR_X64_RUN_OK;
+    if (!retired) return taken;
+#if SKR_X64_DIRECT_TRANSFERS && SKR_X64_INLINE_MEMORY && SKR_X64_TLB_ENTRIES
+advance:
+#endif
+    if (!--chain || result->instructions >= instruction_budget) return taken;
+    pc = result->guest_pc;
+    if (pc < code_start || pc - code_start >= code_size) return taken;
+    available = code_size - (size_t)(pc - code_start);
+    if (available > X64_DECODE_WINDOW) available = X64_DECODE_WINDOW;
+    limit = instruction_budget - result->instructions;
+    if (limit > SKR_X64_MAX_BLOCK_INSTRUCTIONS) limit = SKR_X64_MAX_BLOCK_INSTRUCTIONS;
+#if SKR_X64_TLB_ENTRIES
+    if (space->tlb && space->tlb->dirty) return taken;
+#endif
+    }
 }
 #endif
 
@@ -4747,14 +4789,17 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #ifdef X64_SHORT_PATH
         if (space->paging && mode == SKR_X64_RUN_NATIVE && !interpret_here) {
             const int taken = run_resident_block(space, result, borrowed, borrowed_victim,
-                                                 scratch, pc, available, limit, &stalled);
+                                                 scratch, pc, available, limit,
+                                                 code_start, code_size, instruction_budget,
+                                                 cpu.shadow ? 1 : SKR_X64_CHAIN_BLOCKS,
+                                                 &stalled);
             if (taken >= 0) {
                 if (taken != SKR_X64_RUN_OK) {
                     status = (SkrX64RunStatus)taken;
                     goto finish;
                 }
                 if (stalled) {
-                    stalled_pc = pc;
+                    stalled_pc = result->guest_pc;
                 } else {
                     cpu.shadow = 0;
                     cpu.resume_flag = 0;
