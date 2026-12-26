@@ -5,6 +5,7 @@ on:
     branches:
       - qa/slot11-dec26-x64-paged-ci
       - chat/slot11-dec26-sar-first-page-write-protect
+      - chat/sar-first-page-not-present-20261226
       - fix/system-dword-or-imm32-20261216
     paths:
       - source/x64_lift.c
