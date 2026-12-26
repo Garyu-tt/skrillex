@@ -125,6 +125,49 @@ class LicenseAudit(unittest.TestCase):
             finally:
                 outside.unlink(missing_ok=True)
 
+    @unittest.skipIf(os.name == "nt", "POSIX submodule fixture uses local file transport")
+    def test_gitlink_is_recorded_without_traversing_submodule_tree(self):
+        with tempfile.TemporaryDirectory() as directory:
+            base = Path(directory)
+            root = base / "superproject"
+            source = base / "source"
+            root.mkdir()
+            source.mkdir()
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"),
+                       GIT_ALLOW_PROTOCOL="file")
+
+            def git(cwd, *args):
+                return subprocess.check_output(["git", *args], cwd=cwd, env=env)
+
+            git(source, "init", "-q")
+            git(source, "config", "user.email", "submodule@example.invalid")
+            git(source, "config", "user.name", "Submodule Author")
+            (source / "secret-license.txt").write_text(
+                "SPDX-License-Identifier: Proprietary\n", encoding="utf-8")
+            git(source, "add", "--", ".")
+            git(source, "commit", "-qm", "submodule payload")
+
+            git(root, "init", "-q")
+            git(root, "config", "user.email", "super@example.invalid")
+            git(root, "config", "user.name", "Superproject Author")
+            git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q",
+                str(source), "vendor/module")
+            git(root, "add", "--", ".")
+            git(root, "commit", "-qm", "add gitlink")
+
+            report = json.loads(subprocess.check_output(
+                [sys.executable, str(AUDIT)], cwd=root, env=env))
+            records = {item["path"]: item for item in report["files"]}
+            self.assertEqual(set(records), {".gitmodules", "vendor/module"})
+            record = records["vendor/module"]
+            self.assertEqual(record["mode"], "160000")
+            self.assertEqual(record["kind"], "commit")
+            self.assertIn("object", record)
+            self.assertNotIn("sha256", record)
+            self.assertNotIn("git_authors", record)
+            self.assertNotIn("secret-license.txt", json.dumps(report))
+
 
 if __name__ == "__main__":
     unittest.main()
