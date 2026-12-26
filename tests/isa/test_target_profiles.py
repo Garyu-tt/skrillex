@@ -108,6 +108,11 @@ def accepted_escaped_quote_and_brackets_inside_string():
     value["profile_id"] = 'brackets [ { ] } and quote " safely'
     accepted("escaped-quote-and-brackets-inside-string", value)
 
+def accepted_even_backslash_run_before_quote():
+    value = copy.deepcopy(BASE)
+    value["profile_id"] = 'two backslashes \\\\ then quote " and brackets [ { ] }'
+    accepted("even-backslash-run-before-quote", value)
+
 
 def accepted_exact_limit():
     with tempfile.TemporaryDirectory() as directory:
@@ -175,8 +180,9 @@ rejected_excessive_nesting()
 accepted_exact_nesting_limit()
 accepted_brackets_inside_string()
 accepted_escaped_quote_and_brackets_inside_string()
+accepted_even_backslash_run_before_quote()
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("42 target-profile validation cases passed")
+print("43 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
