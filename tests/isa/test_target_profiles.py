@@ -32,6 +32,26 @@ def rejected_symlink():
     raise AssertionError("symbolic-link target profile was accepted")
 
 
+def rejected_parent_symlink():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        real = root / "inside" / "targets"
+        real.mkdir(parents=True)
+        link = root / "isa"
+        try:
+            link.symlink_to(root / "inside", target_is_directory=True)
+        except (OSError, NotImplementedError) as error:
+            print(f"SKIP parent symlink test: {error}")
+            return False
+        try:
+            MODULE._reject_symlink_components(Path("isa/targets"), root)
+        except ValueError as error:
+            if "symbolic-link" in str(error):
+                return True
+            raise
+    raise AssertionError("symlinked parent directory was accepted")
+
+
 def accepted(name, value):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / (name + ".json")
@@ -104,5 +124,7 @@ rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidenc
 accepted_exact_limit()
 rejected_oversized()
 symlink_test_passed = rejected_symlink()
+parent_symlink_test_passed = rejected_parent_symlink()
 print("19 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
+print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
