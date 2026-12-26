@@ -241,6 +241,77 @@ static void check_negotiation_and_transfer(void) {
     assert(!skr_virtio_mmio_irq_pending(&fixture.device));
 }
 
+/* Repeating QueueReady=1 must neither reset a live ring nor consume work. */
+static void check_repeated_queue_ready_preserves_progress(void) {
+    for (unsigned suppress = 0; suppress <= 1; ++suppress) {
+        Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+        request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+        ram_write(&f, AVAILABLE + 2, 2, 1);
+        reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15);
+        reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, USED + 2, 2) == 1 && f.ram[FIRST_STATUS] == 0);
+        assert(reg_read(&f, 0x060) == 1);
+        request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+        ram_write(&f, AVAILABLE, 2, suppress);
+        ram_write(&f, AVAILABLE + 6, 2, 3);
+        ram_write(&f, AVAILABLE + 2, 2, 2);
+        uint8_t before[sizeof f.ram]; memcpy(before, f.ram, sizeof before);
+        for (unsigned repeat = 0; repeat < 3; ++repeat) {
+            reg_write(&f, 0x044, 1);
+            assert(reg_read(&f, 0x044) == 1 && reg_read(&f, 0x070) == 15);
+            assert(reg_read(&f, 0x060) == 1 && !memcmp(before, f.ram, sizeof before));
+        }
+        reg_write(&f, 0x064, 1);
+        reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, USED + 2, 2) == 2);
+        assert(ram_read(&f, USED + 12, 4) == 3 && ram_read(&f, USED + 16, 4) == 513);
+        assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+        assert(f.ram[SECOND_STATUS] == 0);
+        assert(reg_read(&f, 0x060) == (suppress ? 0u : 1u));
+        memcpy(before, f.ram, sizeof before);
+        reg_write(&f, 0x044, 1); reg_write(&f, 0x050, 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+}
+
+/* A device without shared-memory regions must not disturb live I/O on SHMSel. */
+static void check_shm_selector_preserves_live_queue(void) {
+    static const uint32_t selectors[] = {0, 1, 0x80000000u, UINT32_MAX};
+    Fixture f;
+    init(&f);
+    negotiate(&f);
+    setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1);
+    reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(f.ram[FIRST_STATUS] == 0 && reg_read(&f, 0x060) == 1);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 6, 2, 3);
+    ram_write(&f, AVAILABLE + 2, 2, 2);
+    uint8_t before[sizeof f.ram];
+    memcpy(before, f.ram, sizeof before);
+    for (size_t i = 0; i < sizeof selectors / sizeof selectors[0]; ++i) {
+        reg_write(&f, 0x0ac, selectors[i]);
+        assert(reg_read(&f, 0x0b0) == UINT32_MAX);
+        assert(reg_read(&f, 0x0b4) == UINT32_MAX);
+        assert(reg_read(&f, 0x044) == 1 && reg_read(&f, 0x070) == 15);
+        assert(reg_read(&f, 0x060) == 1 && skr_virtio_mmio_irq_pending(&f.device));
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+    reg_write(&f, 0x064, 1);
+    reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 2);
+    assert(ram_read(&f, USED + 12, 4) == 3 && ram_read(&f, USED + 16, 4) == 513);
+    assert(f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(reg_read(&f, 0x060) == 1);
+    memcpy(before, f.ram, sizeof before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+}
+
 static void check_malformed_chain_and_reset(void) {
     Fixture fixture;
     init(&fixture);
@@ -257,6 +328,9 @@ static void check_malformed_chain_and_reset(void) {
     assert(fixture.ram[FIRST_STATUS] == 0);
     assert(reg_read(&fixture, 0x070) == (15 | 64));
     assert(reg_read(&fixture, 0x060) == 3);
+    rejected_reg_write(&fixture, 0x064, UINT32_C(0x80000003));
+    assert(reg_read(&fixture, 0x060) == 3 && skr_virtio_mmio_irq_pending(&fixture.device));
+    assert(ram_read(&fixture, USED + 2, 2) == 1);
     reg_write(&fixture, 0x064, 1);
     assert(reg_read(&fixture, 0x060) == 2 && skr_virtio_mmio_irq_pending(&fixture.device));
     reg_write(&fixture, 0x064, 2);
@@ -284,10 +358,521 @@ static void check_malformed_chain_and_reset(void) {
     assert(ram_read(&fixture, USED + 2, 2) == 0 && !skr_virtio_mmio_irq_pending(&fixture.device));
 }
 
+/* Suppressing used-ring interrupts must not suppress configuration faults. */
+static void check_suppressed_completion_then_fault(void) {
+    Fixture f;
+    init(&f);
+    negotiate(&f);
+    setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE, 2, 1); /* VIRTQ_AVAIL_F_NO_INTERRUPT */
+    ram_write(&f, AVAILABLE + 2, 2, 2);
+    ram_write(&f, AVAILABLE + 4, 2, 0);
+    ram_write(&f, AVAILABLE + 6, 2, 8); /* Invalid second head. */
+    reg_write(&f, 0x044, 1);
+    reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && ram_read(&f, USED + 2, 2) == 1);
+    assert(ram_read(&f, USED + 4, 4) == 0 &&
+           ram_read(&f, USED + 8, 4) == SECTOR_BYTES + 1);
+    assert(f.ram[FIRST_STATUS] == 0 && f.ram[SECOND_STATUS] == 0xff);
+    assert(!memcmp(f.ram + FIRST_DATA, f.disk, SECTOR_BYTES));
+    assert(reg_read(&f, 0x070) == (15 | SKR_VIRTIO_MMIO_NEEDS_RESET));
+    assert(reg_read(&f, 0x060) == SKR_VIRTIO_MMIO_IRQ_CONFIG);
+    reg_write(&f, 0x064, SKR_VIRTIO_MMIO_IRQ_USED);
+    assert(reg_read(&f, 0x060) == SKR_VIRTIO_MMIO_IRQ_CONFIG);
+    reg_write(&f, 0x064, SKR_VIRTIO_MMIO_IRQ_CONFIG);
+    assert(!skr_virtio_mmio_irq_pending(&f.device));
+    ram_write(&f, AVAILABLE + 6, 2, 3);
+    uint8_t before[sizeof f.ram];
+    memcpy(before, f.ram, sizeof before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before) &&
+           f.device.queue.completed == 1 &&
+           !skr_virtio_mmio_irq_pending(&f.device));
+    /* A full reset must allow the driver to submit just the unfinished request. */
+    reg_write(&f, 0x070, 0);
+    assert(reg_read(&f, 0x070) == 0 && reg_read(&f, 0x060) == 0);
+    assert(reg_read(&f, 0x044) == 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+    ram_write(&f, AVAILABLE, 2, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    ram_write(&f, AVAILABLE + 4, 2, 3);
+    negotiate(&f);
+    setup_queue(&f, USED);
+    reg_write(&f, 0x044, 1);
+    reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && ram_read(&f, USED + 2, 2) == 1);
+    assert(ram_read(&f, USED + 4, 4) == 3 &&
+           ram_read(&f, USED + 8, 4) == SECTOR_BYTES + 1);
+    assert(f.ram[FIRST_STATUS] == 0 && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + FIRST_DATA, before + FIRST_DATA, SECTOR_BYTES));
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(reg_read(&f, 0x060) == SKR_VIRTIO_MMIO_IRQ_USED);
+    reg_write(&f, 0x064, SKR_VIRTIO_MMIO_IRQ_USED);
+    memcpy(before, f.ram, sizeof before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before) &&
+           f.device.queue.completed == 1 && !skr_virtio_mmio_irq_pending(&f.device));
+}
+
+/* QueueReady must not write through a host alias of the read-only disk. */
+static void check_used_ring_disk_alias(void) {
+    const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
+    for (unsigned offset = 0; offset <= 512; offset += 512) {
+        Fixture f;
+        init(&f);
+        uint8_t before[sizeof f.disk], ram_before[sizeof f.ram];
+        memcpy(before, f.disk, sizeof before);
+        assert(skr_machine_map_ram(&f.machine, alias, f.disk, sizeof f.disk,
+                                   SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        negotiate(&f);
+        setup_queue(&f, USED);
+        reg_write(&f, 0x0a0, (uint32_t)(alias + offset));
+        reg_write(&f, 0x0a4, (uint32_t)((alias + offset) >> 32));
+        memcpy(ram_before, f.ram, sizeof ram_before);
+        rejected_reg_write(&f, 0x044, 1);
+        assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 11);
+        assert(!f.device.queue.machine && !skr_virtio_mmio_irq_pending(&f.device));
+        assert(!memcmp(f.disk, before, sizeof before));
+        assert(!memcmp(f.ram, ram_before, sizeof ram_before));
+
+        setup_queue(&f, USED);
+        request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 1);
+        ram_write(&f, AVAILABLE + 2, 2, 1);
+        reg_write(&f, 0x044, 1);
+        reg_write(&f, 0x070, 15);
+        reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, USED + 2, 2) == 1 && f.ram[FIRST_STATUS] == 0);
+        assert(!memcmp(f.ram + FIRST_DATA, before + SECTOR_BYTES, SECTOR_BYTES));
+        assert(!memcmp(f.disk, before, sizeof before));
+    }
+}
+
+/* Test partial overlap and exact adjacency on both sides of the image. */
+static void check_used_ring_disk_boundary(void) {
+    enum { IMAGE = 0x900, IMAGE_BYTES = 2 * SECTOR_BYTES, RING_BYTES = 68 };
+    const unsigned offsets[] = {IMAGE - RING_BYTES + 4, IMAGE + IMAGE_BYTES - 4,
+                                IMAGE - RING_BYTES, IMAGE + IMAGE_BYTES};
+    for (unsigned i = 0; i < 4; ++i) {
+        Fixture f;
+        init(&f);
+        memcpy(f.ram + IMAGE, f.disk, IMAGE_BYTES);
+        assert(skr_virtio_block_init(&f.block, f.ram + IMAGE, IMAGE_BYTES));
+        negotiate(&f);
+        setup_queue(&f, offsets[i]);
+        request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 1);
+        ram_write(&f, AVAILABLE + 2, 2, 1);
+        uint8_t before[sizeof f.ram];
+        memcpy(before, f.ram, sizeof before);
+        if (i < 2) {
+            rejected_reg_write(&f, 0x044, 1);
+            assert(reg_read(&f, 0x044) == 0 && !f.device.queue.machine);
+            assert(!memcmp(f.ram, before, sizeof before));
+            setup_queue(&f, USED);
+        }
+        unsigned used = i < 2 ? USED : offsets[i];
+        reg_write(&f, 0x044, 1);
+        reg_write(&f, 0x070, 15);
+        reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, used + 2, 2) == 1 && f.ram[FIRST_STATUS] == 0);
+        assert(!memcmp(f.ram + FIRST_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+        assert(!memcmp(f.ram + IMAGE, f.disk, IMAGE_BYTES));
+        reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, used + 2, 2) == 1);
+    }
+}
+
+/* Reject a disk alias without losing paused queue progress or pending IRQ. */
+static void check_paused_disk_alias_refusal(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
+    assert(skr_machine_map_ram(&f.machine, alias, f.disk, sizeof f.disk,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 1 && reg_read(&f, 0x060) == 1);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 6, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 2);
+    reg_write(&f, 0x044, 0);
+    reg_write(&f, 0x0a0, (uint32_t)alias); reg_write(&f, 0x0a4, (uint32_t)(alias >> 32));
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before); memcpy(disk_before, f.disk, sizeof disk_before);
+    rejected_reg_write(&f, 0x044, 1);
+    assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 15);
+    assert(reg_read(&f, 0x060) == 1 && f.device.queue.completed == 1);
+    assert(!memcmp(f.ram, before, sizeof before) && !memcmp(f.disk, disk_before, sizeof disk_before));
+    setup_queue(&f, USED); reg_write(&f, 0x044, 1);
+    assert(ram_read(&f, USED + 2, 2) == 1);
+    reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 2 && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(f.disk, disk_before, sizeof disk_before));
+    memcpy(before, f.ram, sizeof before); reg_write(&f, 0x050, 0);
+    assert(!memcmp(f.ram, before, sizeof before));
+}
+
+/* A read-only used-ring mapping must be rejected before any queue write. */
+static void check_readonly_used_ring_refusal(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    uint8_t read_only[128], before[sizeof read_only], ram_before[sizeof f.ram];
+    memset(read_only, 0xa7, sizeof read_only);
+    memcpy(before, read_only, sizeof before);
+    const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
+    assert(skr_machine_map_ram(&f.machine, alias, read_only, sizeof read_only,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 1);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x0a0, (uint32_t)alias);
+    reg_write(&f, 0x0a4, (uint32_t)(alias >> 32));
+    memcpy(ram_before, f.ram, sizeof ram_before);
+    rejected_reg_write(&f, 0x044, 1);
+    assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 11);
+    assert(!f.device.queue.machine && !skr_virtio_mmio_irq_pending(&f.device));
+    assert(!memcmp(read_only, before, sizeof before));
+    assert(!memcmp(f.ram, ram_before, sizeof ram_before));
+    setup_queue(&f, USED);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 1 && f.ram[FIRST_STATUS] == 0);
+    assert(!memcmp(f.ram + FIRST_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(read_only, before, sizeof before));
+    memcpy(ram_before, f.ram, sizeof ram_before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(f.ram, ram_before, sizeof ram_before));
+}
+
+/* A failed split-ring reconfiguration must keep paused progress and IRQ. */
+static void check_paused_unreadable_driver_ring(void) {
+    for (unsigned reg = 0x080; reg <= 0x0a0; reg += 0x10) {
+        Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+        uint8_t write_only[128], alias_before[sizeof write_only], before[sizeof f.ram];
+        const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
+        memset(write_only, 0x9b, sizeof write_only);
+        memcpy(alias_before, write_only, sizeof alias_before);
+        assert(skr_machine_map_ram(&f.machine, alias, write_only, sizeof write_only,
+                                   (reg == 0x0a0 ? SKR_MACHINE_READ : SKR_MACHINE_WRITE)) == SKR_MACHINE_OK);
+        request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+        ram_write(&f, AVAILABLE + 2, 2, 1);
+        reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+        request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+        ram_write(&f, AVAILABLE + 6, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 2);
+        reg_write(&f, 0x044, 0);
+        reg_write(&f, reg, (uint32_t)alias);
+        reg_write(&f, reg + 4, (uint32_t)(alias >> 32));
+        memcpy(before, f.ram, sizeof before);
+        rejected_reg_write(&f, 0x044, 1);
+        assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 15);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(!memcmp(alias_before, write_only, sizeof alias_before));
+        setup_queue(&f, USED); reg_write(&f, 0x044, 1);
+        assert(ram_read(&f, USED + 2, 2) == 1);
+        reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
+        assert(ram_read(&f, USED + 2, 2) == 2 && f.ram[SECOND_STATUS] == 0);
+        assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+        assert(!memcmp(alias_before, write_only, sizeof alias_before));
+        assert(reg_read(&f, 0x060) == 1);
+        memcpy(before, f.ram, sizeof before); reg_write(&f, 0x050, 0);
+        assert(!memcmp(before, f.ram, sizeof before));
+    }
+}
+
+/* Distinct guest addresses can still alias a live queue's host memory. */
+static void check_paused_ring_host_alias(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
+    assert(skr_machine_map_ram(&f.machine, alias, f.ram + DESCRIPTORS, 128,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 6, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 2);
+    reg_write(&f, 0x044, 0);
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before);
+    memcpy(disk_before, f.disk, sizeof disk_before);
+    for (unsigned reg = 0x090; reg <= 0x0a0; reg += 0x10) {
+        reg_write(&f, reg, (uint32_t)alias); reg_write(&f, reg + 4, (uint32_t)(alias >> 32));
+        rejected_reg_write(&f, 0x044, 1);
+        assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 15);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+        setup_queue(&f, USED);
+    }
+    reg_write(&f, 0x044, 1);
+    assert(ram_read(&f, USED + 2, 2) == 1);
+    reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 2 && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(reg_read(&f, 0x060) == 1);
+    memcpy(before, f.ram, sizeof before); reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+}
+
+/* Misaligned queue reactivation preserves pending progress. */
+static void check_paused_misaligned_ring(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 6, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 2);
+    reg_write(&f, 0x044, 0);
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before);
+    memcpy(disk_before, f.disk, sizeof disk_before);
+    const unsigned regs[] = {0x080, 0x090, 0x0a0};
+    const uint64_t addrs[] = {RAM_BASE + DESCRIPTORS, RAM_BASE + AVAILABLE, RAM_BASE + USED};
+    for (unsigned i = 0; i < 3; ++i) {
+        const unsigned reg = regs[i];
+        const uint64_t alias = addrs[i] + 1;
+        reg_write(&f, reg, (uint32_t)alias); reg_write(&f, reg + 4, (uint32_t)(alias >> 32));
+        rejected_reg_write(&f, 0x044, 1);
+        assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 15);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+        setup_queue(&f, USED);
+    }
+    reg_write(&f, 0x044, 1);
+    assert(ram_read(&f, USED + 2, 2) == 1);
+    reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 2 && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(reg_read(&f, 0x060) == 1);
+    memcpy(before, f.ram, sizeof before); reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+}
+
+/* A mapping one byte shorter than any ring must preserve paused progress. */
+static void check_paused_truncated_ring(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 6, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 2);
+    reg_write(&f, 0x044, 0);
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before);
+    memcpy(disk_before, f.disk, sizeof disk_before);
+    const unsigned regs[] = {0x080, 0x090, 0x0a0};
+    const size_t sizes[] = {127, 19, 67};
+    uint8_t truncated[3][128], saved[sizeof truncated];
+    memset(truncated, 0xa5, sizeof truncated);
+    memcpy(saved, truncated, sizeof saved);
+    for (unsigned i = 0; i < 3; ++i) {
+        const unsigned reg = regs[i];
+        const uint64_t alias = RAM_BASE + UINT64_C(0x10000) + i * 0x100;
+        assert(skr_machine_map_ram(&f.machine, alias, truncated[i], sizes[i],
+                                   SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+        reg_write(&f, reg, (uint32_t)alias); reg_write(&f, reg + 4, (uint32_t)(alias >> 32));
+        rejected_reg_write(&f, 0x044, 1);
+        assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 15);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+        assert(!memcmp(saved, truncated, sizeof saved));
+        setup_queue(&f, USED);
+    }
+    reg_write(&f, 0x044, 1);
+    assert(ram_read(&f, USED + 2, 2) == 1);
+    reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 2 && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(reg_read(&f, 0x060) == 1);
+    memcpy(before, f.ram, sizeof before); reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+    assert(!memcmp(saved, truncated, sizeof saved));
+}
+
+/* Repeated reactivation refusal for a read-only used ring must not consume pending work. */
+static void check_paused_readonly_used_ring(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 6, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 2);
+    reg_write(&f, 0x044, 0);
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before);
+    memcpy(disk_before, f.disk, sizeof disk_before);
+    uint8_t read_only[68], saved[sizeof read_only];
+    memset(read_only, 0x6b, sizeof read_only);
+    memcpy(saved, read_only, sizeof saved);
+    const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
+    assert(skr_machine_map_ram(&f.machine, alias, read_only, sizeof read_only,
+                               SKR_MACHINE_READ) == SKR_MACHINE_OK);
+    reg_write(&f, 0x0a0, (uint32_t)alias); reg_write(&f, 0x0a4, (uint32_t)(alias >> 32));
+    for (unsigned retry = 0; retry < 2; ++retry) {
+        rejected_reg_write(&f, 0x044, 1);
+        reg_write(&f, 0x050, 0);
+        assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x070) == 15);
+        assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+        assert(!memcmp(before, f.ram, sizeof before));
+        assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+        assert(!memcmp(saved, read_only, sizeof saved));
+    }
+    /* Accessing an absent queue must not alter the paused queue or its IRQ. */
+    const SkrVirtioSplitLayout refused_layout = f.device.layout;
+    const SkrVirtioSplitLayout committed_layout = f.device.queue.layout;
+    reg_write(&f, 0x030, 1);
+    assert(reg_read(&f, 0x034) == 0 && reg_read(&f, 0x044) == 0);
+    rejected_reg_write(&f, 0x044, 1);
+    rejected_reg_write(&f, 0x044, 0);
+    rejected_reg_write(&f, 0x050, 1);
+    /* Configuration writes to the absent queue must not leak into queue zero. */
+    rejected_reg_write(&f, 0x038, 16);
+    const unsigned address_registers[] = {0x080, 0x084, 0x090, 0x094, 0x0a0, 0x0a4};
+    for (unsigned i = 0; i < sizeof address_registers / sizeof address_registers[0]; ++i)
+        rejected_reg_write(&f, address_registers[i], UINT32_C(0xdeadbeef));
+    assert(f.device.layout.size == refused_layout.size &&
+           f.device.layout.descriptors == refused_layout.descriptors &&
+           f.device.layout.available == refused_layout.available &&
+           f.device.layout.used == refused_layout.used);
+    assert(f.device.queue.layout.size == committed_layout.size &&
+           f.device.queue.layout.descriptors == committed_layout.descriptors &&
+           f.device.queue.layout.available == committed_layout.available &&
+           f.device.queue.layout.used == committed_layout.used);
+    assert(reg_read(&f, 0x060) == SKR_VIRTIO_MMIO_IRQ_USED);
+    assert(f.device.queue.completed == 1);
+    assert(!memcmp(before, f.ram, sizeof before));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(!memcmp(saved, read_only, sizeof saved));
+    reg_write(&f, 0x030, 0);
+    /* Acknowledge the previous completion while the queue is still paused.
+     * Another refused activation and notification cannot recreate that IRQ. */
+    reg_write(&f, 0x064, 1);
+    assert(reg_read(&f, 0x060) == 0);
+    rejected_reg_write(&f, 0x044, 1);
+    reg_write(&f, 0x050, 0);
+    assert(reg_read(&f, 0x044) == 0 && reg_read(&f, 0x060) == 0);
+    assert(f.device.queue.completed == 1);
+    assert(!memcmp(before, f.ram, sizeof before));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(!memcmp(saved, read_only, sizeof saved));
+    setup_queue(&f, USED);
+    reg_write(&f, 0x044, 1);
+    assert(ram_read(&f, USED + 2, 2) == 1);
+    assert(reg_read(&f, 0x060) == 0); reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 2 && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, f.disk + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(reg_read(&f, 0x060) == 1);
+    memcpy(before, f.ram, sizeof before); reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+    assert(!memcmp(saved, read_only, sizeof saved));
+}
+
+/* Reset after an image-alias refusal must clear the rejected layout. */
+static void check_disk_alias_reset_recovery(void) {
+    Fixture f;
+    init(&f);
+    const uint64_t alias = RAM_BASE + UINT64_C(0x10000);
+    assert(skr_machine_map_ram(&f.machine, alias, f.disk, sizeof f.disk,
+                               SKR_MACHINE_READ | SKR_MACHINE_WRITE) == SKR_MACHINE_OK);
+    negotiate(&f);
+    setup_queue(&f, USED);
+    reg_write(&f, 0x0a0, (uint32_t)alias);
+    reg_write(&f, 0x0a4, (uint32_t)(alias >> 32));
+    uint8_t disk_before[sizeof f.disk], ram_before[sizeof f.ram];
+    memcpy(disk_before, f.disk, sizeof disk_before);
+    memcpy(ram_before, f.ram, sizeof ram_before);
+    rejected_reg_write(&f, 0x044, 1);
+    rejected_reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x070, 0);
+    assert(reg_read(&f, 0x070) == 0 && reg_read(&f, 0x044) == 0);
+    assert(reg_read(&f, 0x060) == 0 && !f.device.queue.machine);
+    assert(!memcmp(f.disk, disk_before, sizeof disk_before));
+    assert(!memcmp(f.ram, ram_before, sizeof ram_before));
+    negotiate(&f);
+    rejected_reg_write(&f, 0x044, 1); /* Old configuration must not survive reset. */
+    setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 1);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1);
+    reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(ram_read(&f, USED + 2, 2) == 1 && f.ram[FIRST_STATUS] == 0);
+    assert(!memcmp(f.ram + FIRST_DATA, disk_before + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(f.disk, disk_before, sizeof disk_before));
+    assert(reg_read(&f, 0x060) == SKR_VIRTIO_MMIO_IRQ_USED);
+    reg_write(&f, 0x064, SKR_VIRTIO_MMIO_IRQ_USED);
+    memcpy(ram_before, f.ram, sizeof ram_before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(f.ram, ram_before, sizeof ram_before));
+    assert(!skr_virtio_mmio_irq_pending(&f.device));
+}
+
+/* Driver FAILED must freeze pending work until a full device reset. */
+static void check_failed_queue_reset(void) {
+    Fixture f; init(&f); negotiate(&f); setup_queue(&f, USED);
+    request(&f, 0, FIRST_HEADER, FIRST_DATA, FIRST_STATUS, 0);
+    ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+    request(&f, 3, SECOND_HEADER, SECOND_DATA, SECOND_STATUS, 1);
+    ram_write(&f, AVAILABLE + 6, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 2);
+    uint8_t before[sizeof f.ram], disk_before[sizeof f.disk];
+    memcpy(before, f.ram, sizeof before); memcpy(disk_before, f.disk, sizeof disk_before);
+    reg_write(&f, 0x070, 15 | SKR_VIRTIO_MMIO_FAILED);
+    rejected_reg_write(&f, 0x070, 15);
+    reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && reg_read(&f, 0x060) == 1);
+    reg_write(&f, 0x044, 0);
+    rejected_reg_write(&f, 0x044, 1);
+    rejected_reg_write(&f, 0x038, 16);
+    reg_write(&f, 0x064, 1); reg_write(&f, 0x050, 0);
+    assert(!skr_virtio_mmio_irq_pending(&f.device) && f.device.queue.completed == 1);
+    assert(f.ram[SECOND_STATUS] == 0xff && !memcmp(before, f.ram, sizeof before));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    reg_write(&f, 0x070, 0);
+    assert(!f.device.queue.machine && reg_read(&f, 0x070) == 0 && reg_read(&f, 0x060) == 0);
+    assert(!memcmp(before, f.ram, sizeof before));
+    negotiate(&f); setup_queue(&f, USED);
+    ram_write(&f, AVAILABLE + 4, 2, 3); ram_write(&f, AVAILABLE + 2, 2, 1);
+    reg_write(&f, 0x044, 1); reg_write(&f, 0x070, 15); reg_write(&f, 0x050, 0);
+    assert(f.device.queue.completed == 1 && f.ram[SECOND_STATUS] == 0);
+    assert(!memcmp(f.ram + SECOND_DATA, disk_before + SECTOR_BYTES, SECTOR_BYTES));
+    assert(!memcmp(disk_before, f.disk, sizeof disk_before));
+    assert(reg_read(&f, 0x060) == 1);
+    reg_write(&f, 0x064, 1); memcpy(before, f.ram, sizeof before);
+    reg_write(&f, 0x050, 0);
+    assert(!memcmp(before, f.ram, sizeof before) && !skr_virtio_mmio_irq_pending(&f.device));
+}
+
 int main(void) {
     check_discovery_and_register_access();
     check_negotiation_and_transfer();
+    check_repeated_queue_ready_preserves_progress();
+    check_shm_selector_preserves_live_queue();
     check_malformed_chain_and_reset();
+    check_suppressed_completion_then_fault();
+    check_used_ring_disk_alias();
+    check_used_ring_disk_boundary();
+    check_paused_disk_alias_refusal();
+    check_readonly_used_ring_refusal();
+    check_paused_unreadable_driver_ring();
+    check_paused_ring_host_alias();
+    check_paused_misaligned_ring();
+    check_paused_truncated_ring();
+    check_paused_readonly_used_ring();
+    check_disk_alias_reset_recovery();
+    check_failed_queue_reset();
     puts("VirtIO-MMIO modern block negotiation, transfer, IRQ and reset: PASS");
     return 0;
 }

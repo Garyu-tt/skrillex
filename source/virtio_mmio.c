@@ -90,6 +90,22 @@ static int layout_equal(SkrVirtioSplitLayout first, SkrVirtioSplitLayout second)
            first.available == second.available && first.used == second.used;
 }
 
+/* The split-ring initializer writes its used header. Check the host span
+ * before that write, including aliases at distinct guest physical addresses. */
+static int used_ring_disjoint_from_image(const SkrVirtioMmio *device) {
+    if (!device->layout.size || device->layout.size > SKR_VIRTIO_SPLIT_MAX_SIZE)
+        return 0;
+    size_t size = 4 + 8 * (size_t)device->layout.size;
+    uint8_t *bytes;
+    if (skr_machine_ram_write_span(device->machine, device->layout.used, size,
+                                   &bytes) != SKR_MACHINE_OK)
+        return 0;
+    uintptr_t ring = (uintptr_t)bytes;
+    uintptr_t image = (uintptr_t)device->block->image;
+    return ring < image ? image - ring >= size
+                        : ring - image >= device->block->size;
+}
+
 static int write_queue_ready(SkrVirtioMmio *device, uint32_t value) {
     if (device->queue_selector != 0 || value > 1) return 0;
     if (!value) {
@@ -100,7 +116,8 @@ static int write_queue_ready(SkrVirtioMmio *device, uint32_t value) {
         return 0;
     if (!device->ready &&
         (!device->queue.machine || !layout_equal(device->queue.layout, device->layout))) {
-        if (skr_virtio_split_init(&device->queue, device->machine, device->layout) !=
+        if (!used_ring_disjoint_from_image(device) ||
+            skr_virtio_split_init(&device->queue, device->machine, device->layout) !=
             SKR_VIRTIO_SPLIT_OK)
             return 0;
     }
