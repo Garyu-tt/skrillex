@@ -30,6 +30,17 @@ def rejected(name, mutate):
     raise AssertionError(f"{name}: invalid profile was accepted")
 
 
+def rejected_raw(name, raw):
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / (name + ".json")
+        path.write_text(raw, encoding="utf-8")
+        try:
+            MODULE.load(path)
+        except ValueError:
+            return
+    raise AssertionError(f"{name}: invalid raw JSON was accepted")
+
+
 accepted("baseline", BASE)
 failed_probe = copy.deepcopy(BASE)
 failed_probe["hardware_probe"] = {"status": "failed", "device": "Nintendo Switch", "evidence": ["probe-log:cpu-features"]}
@@ -44,4 +55,7 @@ rejected("string-source-object", lambda p: p.update(source_isa=[]))
 rejected("null-target-object", lambda p: p.update(target_cpu=None))
 rejected("list-probe-object", lambda p: p.update(hardware_probe=[]))
 rejected("string-policy-object", lambda p: p.update(policy="strict"))
-print("7 target-profile validation cases passed")
+raw = json.dumps(BASE)
+rejected_raw("duplicate-top-level-key", raw[:-1] + ',"schema_version":1}')
+rejected_raw("non-standard-nan", raw.replace('"coverage_complete": false', '"coverage_complete": NaN'))
+print("13 target-profile validation cases passed")
