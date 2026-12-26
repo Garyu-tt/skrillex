@@ -265,10 +265,6 @@ SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
         file[6] != ELF_CURRENT_VERSION ||
         (file[7] != ELF_SYSTEM_V_ABI && file[7] != ELF_GNU_ABI) || file[8] != 0)
         return SKR_ELF64_UNSUPPORTED;
-    /* EI_PAD is reserved and must remain zero; accepting private data here
-       makes otherwise identical ELF headers ambiguous to downstream tools. */
-    for (size_t i = 9; i < 16; ++i)
-        if (file[i] != 0) return SKR_ELF64_INVALID_FORMAT;
     if (le16(file + 16) != ELF_EXECUTABLE ||
         le16(file + 18) != ELF_MACHINE_X86_64 ||
         le32(file + 20) != ELF_CURRENT_VERSION || le32(file + 48) != 0)
