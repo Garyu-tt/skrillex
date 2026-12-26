@@ -178,6 +178,7 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_GUEST_LOAD:
     case USIR_OP_STORE:
     case USIR_OP_GUEST_STORE:
+    case USIR_OP_SIDE_EXIT_IF:
     case USIR_OP_DISPATCH:
     case USIR_OP_DISPATCH_IF:
         return 1;
@@ -730,6 +731,17 @@ static SkrAarch64EmitStatus preflight_machine(
                     "stateful store requires i32/i64 address and i8/i16/i32/i64 value");
             emitted = 18 + 2 * bytes + (address.bits == 64 && bytes > 1 ? 3 : 0);
             plan->has_memory_fault_exit = 1;
+            break;
+        }
+        case USIR_OP_SIDE_EXIT_IF:
+            if (!machine_i1(value_type(program, instruction->inputs[0])))
+                return unsupported_machine_type(result, index, opcode,
+                                                "side exit requires an i1 condition");
+        {
+            /* Condition and branch; the exit is a side path. */
+            const size_t exit_words = guest_exit_words(instruction, plan);
+            emitted = 2 + exit_words;
+            plan->cold_words += exit_words;
             break;
         }
         case USIR_OP_DISPATCH:
@@ -1673,6 +1685,13 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_STORE:
             emit_machine_store(output, &offset, program, instruction, &plan);
+            break;
+        case USIR_OP_SIDE_EXIT_IF:
+            emit_spill_load(output, &offset, 9, instruction->inputs[0]);
+            emit_word(output, &offset,
+                      UINT32_C(0x35000000) | /* cbnz w9, the exit */
+                          ((uint32_t)((cold - offset) / 4) & 0x7ffffu) << 5 | 9u);
+            emit_machine_guest_exit(output, &cold, instruction, &plan);
             break;
         case USIR_OP_DISPATCH:
             emit_machine_dispatch(output, &offset, instruction, &plan);

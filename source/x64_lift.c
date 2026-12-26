@@ -4014,6 +4014,32 @@ typedef enum LiftProfile {
     X64_SYSTEM
 } LiftProfile;
 
+#ifndef SKR_X64_SUPERBLOCK
+#define SKR_X64_SUPERBLOCK 1
+#endif
+#if SKR_X64_SUPERBLOCK
+enum { SUPERBLOCK_EXITS = 8 };
+/* Whether a block may continue past a conditional branch into the instruction
+ * at `position`: it must be one the block keeps, lie on the block's first page
+ * (nothing is fetched further on behalf of a path that may never run), and not
+ * be a transfer the system interpreter has to take. */
+static int superblock_continues(const uint8_t *code, size_t code_size, size_t position,
+                                uint64_t guest_pc) {
+    if (position >= code_size) return 0;
+    const uint64_t pc = guest_pc + (uint64_t)position;
+    const size_t page_left = 4096 - (size_t)(pc & 0xfff);
+    const size_t room = code_size - position < page_left ? code_size - position : page_left;
+    if ((pc ^ guest_pc) >> 12) return 0;
+    if (stack_access_length(code + position, room, pc)) return 1;
+    DecodedInstruction next;
+    if (decode(code + position, room, pc, 1, &next) != DECODE_SUPPORTED ||
+        next.kind == X64_RETURN)
+        return 0;
+    return next.kind != X64_MEMORY || guest_load_candidate(&next) ||
+           guest_store_candidate(&next);
+}
+#endif
+
 static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
                                    uint64_t guest_pc, size_t instruction_limit,
                                    LiftProfile profile, int guest_loads,
@@ -4031,6 +4057,11 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
     size_t position = 0;
     UsirValue condition = 0;
     UsirValue returned = 0;
+#if SKR_X64_SUPERBLOCK
+    /* Instructions up to and including the last branch continued past. */
+    size_t continued_at = 0;
+    unsigned continued = 0;
+#endif
     while (position < code_size && result->instruction_count < instruction_limit) {
         result->stop_offset = position;
         result->stop_opcode = code[position];
@@ -4133,6 +4164,23 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
                 result->end = SKR_X64_LIFT_CONDITIONAL_BRANCH;
                 condition = branch_condition(program, instruction.condition);
                 if (!condition) goto emit_failed;
+#if SKR_X64_SUPERBLOCK
+                if (guest_loads && continued < SUPERBLOCK_EXITS &&
+                    result->instruction_count < instruction_limit &&
+                    superblock_continues(code, code_size, position, guest_pc)) {
+                    const uint64_t taken = result->branch_pc +
+                                           (uint64_t)instruction.immediate;
+                    if (usir_emit_effect(program, USIR_OP_SIDE_EXIT_IF, &condition, 1,
+                                         taken, (uint32_t)result->instruction_count) !=
+                        USIR_STATUS_OK)
+                        goto emit_failed;
+                    condition = 0;
+                    result->end = SKR_X64_LIFT_INPUT_END;
+                    ++continued;
+                    continued_at = result->instruction_count;
+                    continue;
+                }
+#endif
             } else {
                 result->end = instruction.kind == X64_JMP
                                   ? SKR_X64_LIFT_DIRECT_BRANCH : SKR_X64_LIFT_RETURN;
@@ -4142,6 +4190,17 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
         }
         if (!lift_register_effect(program, &instruction)) goto emit_failed;
     }
+
+#if SKR_X64_SUPERBLOCK
+    /* Only an ending identified by its own bytes keeps the cached block on the
+     * short path. Otherwise stop at the last branch continued past. */
+    if (continued_at && result->end != SKR_X64_LIFT_DIRECT_BRANCH &&
+        result->end != SKR_X64_LIFT_CONDITIONAL_BRANCH &&
+        !(result->end == SKR_X64_LIFT_INPUT_END && position < code_size &&
+          result->instruction_count == instruction_limit))
+        return lift_block_limit(code, code_size, guest_pc, continued_at, profile,
+                                guest_loads, program, result);
+#endif
 
     if (result->end == SKR_X64_LIFT_INPUT_END) {
         result->stop_offset = position;

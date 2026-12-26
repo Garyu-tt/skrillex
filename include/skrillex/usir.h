@@ -134,6 +134,10 @@ typedef enum UsirOpcode {
      * when the target is near the block's own code. auxiliary also holds, from
      * bit 16, the byte offset of the instruction from the start of the block. */
     USIR_OP_GUEST_STORE,
+    /* When the i1 input is true, the program ends with next_pc = `immediate`,
+     * reporting `auxiliary` retired instructions in side_exit_retired: the taken
+     * side of a conditional branch that a block continues past. */
+    USIR_OP_SIDE_EXIT_IF,
     USIR_OP_COUNT
 } UsirOpcode;
 

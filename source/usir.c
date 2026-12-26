@@ -357,6 +357,7 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_UNDEFINE_FLAG_IF:
     case USIR_OP_STORE:
     case USIR_OP_GUEST_STORE:
+    case USIR_OP_SIDE_EXIT_IF:
     case USIR_OP_FENCE:
     case USIR_OP_DISPATCH:
     case USIR_OP_DISPATCH_IF:
@@ -581,6 +582,12 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
                     flat_address_type(input_type(program, instruction, 0)) &&
                     byte_integer_type(input_type(program, instruction, 1));
             break;
+        case USIR_OP_SIDE_EXIT_IF:
+            valid = !instruction->result && instruction->input_count == 1 &&
+                    instruction->auxiliary && instruction->auxiliary <= 0xffffu &&
+                    usir_type_equal(input_type(program, instruction, 0),
+                                    usir_type_integer(1));
+            break;
         case USIR_OP_DISPATCH:
             valid = !instruction->result && instruction->input_count == 1 &&
                     integer_type(input_type(program, instruction, 0));
@@ -696,6 +703,7 @@ int usir_opcode_is_executable(UsirOpcode opcode) {
     case USIR_OP_GUEST_LOAD:
     case USIR_OP_STORE:
     case USIR_OP_GUEST_STORE:
+    case USIR_OP_SIDE_EXIT_IF:
     case USIR_OP_DISPATCH:
     case USIR_OP_DISPATCH_IF:
     case USIR_OP_RETURN:
@@ -952,6 +960,14 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
                 dst[byte] = (uint8_t)(input[1] >> (byte * 8));
             break;
         }
+        case USIR_OP_SIDE_EXIT_IF:
+            if (input[0]) {
+                machine->next_pc = instruction->immediate;
+                machine->side_exit_retired = instruction->auxiliary;
+                machine->exited = 1;
+                goto done;
+            }
+            break;
         case USIR_OP_DISPATCH:
             machine->next_pc = input[0];
             machine->exited = 1;
