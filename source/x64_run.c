@@ -4888,16 +4888,24 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             FIXED_DIAG_INC(lift_attempts);
 #endif
             SKR_PROF_START(prof_lift);
-            result->ir_status = space->system
+            /* 64 instructions can need more IR than the program holds
+             * (xxhash in a guest kernel does). End such a block earlier;
+             * the cache entry still answers for the requested limit. */
+            for (size_t lift_limit = limit;; lift_limit /= 2) {
+                result->ir_status = space->system
 #if SKR_X64_INLINE_MEMORY
-                ? (mode == SKR_X64_RUN_NATIVE && space->paging && !interpret_here
-                       ? skr_x64_lift_system_block_stack_first
-                       : skr_x64_lift_system_block_guest_memory)(
-                      key.source, key.source_size, pc, limit, &program, &lift)
+                    ? (mode == SKR_X64_RUN_NATIVE && space->paging && !interpret_here
+                           ? skr_x64_lift_system_block_stack_first
+                           : skr_x64_lift_system_block_guest_memory)(
+                          key.source, key.source_size, pc, lift_limit, &program, &lift)
 #else
-                ? skr_x64_lift_system_block(key.source, key.source_size, pc, limit, &program, &lift)
+                    ? skr_x64_lift_system_block(key.source, key.source_size, pc, lift_limit, &program, &lift)
 #endif
-                : skr_x64_lift_block_limit(key.source, key.source_size, pc, limit, &program, &lift);
+                    : skr_x64_lift_block_limit(key.source, key.source_size, pc, lift_limit, &program, &lift);
+                if ((result->ir_status != USIR_STATUS_INVALID_PROGRAM &&
+                     result->ir_status != USIR_STATUS_OUT_OF_MEMORY) || lift_limit <= 1)
+                    break;
+            }
             SKR_PROF_STOP(SKR_PROF_LIFT, prof_lift);
             if (result->ir_status != USIR_STATUS_OK) {
 #if defined(SKR_X64_NATIVE_FIXED_CACHE) && defined(SKR_DIAGNOSTIC_FIXED_CACHE)

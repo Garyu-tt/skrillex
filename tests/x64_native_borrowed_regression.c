@@ -178,6 +178,20 @@ static void verify_multi_block_run(void) {
 #endif
 }
 
+/* 63 flag-producing multiplies need more IR than the borrowed program holds.
+ * The run must end the block earlier rather than report a failed translation. */
+static void verify_long_block(void) {
+    static uint8_t code[63 * 4 + 1];
+    for (size_t i = 0; i < 63; ++i)
+        memcpy(code + i * 4, "\x48\x0f\xaf\xc3", 4); /* imul rax,rbx */
+    code[63 * 4] = 0xc3;
+    SkrX64RunResult result;
+    assert(skr_x64_run_code(code, sizeof code, GUEST_PC, GUEST_PC, 100,
+                            SKR_X64_RUN_REFERENCE, &result) == SKR_X64_RUN_OK);
+    assert(result.instructions == 64);
+    assert(result.guest_pc == GUEST_PC + sizeof code);
+}
+
 int main(void) {
     assert(SKR_NATIVE_CODE_BARE_METAL_BYTES == TEST_ARENA_BYTES);
     assert(skr_native_code_capability() ==
@@ -191,6 +205,7 @@ int main(void) {
     assert(reference.instructions == 2);
     assert(reference.native_blocks == 0);
     assert(reference.cache_hits == 0);
+    verify_long_block();
 
 #if !defined(__aarch64__) || !defined(__linux__)
     verify_capability_refusal(
