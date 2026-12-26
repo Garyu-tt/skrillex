@@ -211,6 +211,14 @@ static int external_open(const SkrX64ApicBus *bus, unsigned cpu) {
            (!enabled(a) || (!(a->lvt_lint0 & LVT_MASKED) && (a->lvt_lint0 & LVT_MODE) == LVT_EXTINT));
 }
 
+int skr_x64_apic_bus_pending(const SkrX64ApicBus *bus, unsigned cpu) {
+    if (!bus || cpu >= bus->count) return 0;
+    const SkrX64Apic *a = &bus->cpu[cpu];
+    if (enabled(a) && (highest(a->irr) & 0xf0u) > (priority(a) & 0xf0u)) return 1;
+    uint8_t vector;
+    return external_open(bus, cpu) && bus->external->peek(bus->external->context, &vector);
+}
+
 static int source_peek(void *context, uint8_t *vector) {
     const SkrX64ApicPort *port = context;
     SkrX64ApicBus *bus = port->bus;
@@ -234,8 +242,15 @@ static int source_accept(void *context, unsigned vector) {
     if (a->offered_external)
         return external_open(bus, port->cpu) &&
                bus->external->accept(bus->external->context, vector);
+#ifdef SKR_X64_VCPU_THREADS
+    /* Another processor may raise a higher vector between the offer and the
+     * acknowledge. The offered vector is already chosen, as on hardware. */
+    if (vector > 255 || !(a->irr[vector / 32] & (UINT32_C(1) << (vector % 32))) ||
+        (vector & 0xf0u) <= (priority(a) & 0xf0u)) return 0;
+#else
     const unsigned pending = highest(a->irr);
     if (!pending || pending != vector || (pending & 0xf0u) <= (priority(a) & 0xf0u)) return 0;
+#endif
     a->irr[vector / 32] &= ~(UINT32_C(1) << (vector % 32));
     a->isr[vector / 32] |= UINT32_C(1) << (vector % 32);
     return 1;

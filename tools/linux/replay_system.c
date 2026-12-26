@@ -39,6 +39,9 @@ static void com1_irq(void *context, unsigned level) {
     (void)skr_x64_pic8259_set_irq(context, SKR_X64_UART16550_COM1_IRQ, level);
 }
 
+static SkrMachineStatus port_devices(ReplayDevices *s, uint16_t port, unsigned width,
+                                     unsigned write, uint32_t *value);
+
 typedef struct ReplayBus {
     ReplayDevices *devices;
     const SkrX64RunResult *result;
@@ -62,6 +65,12 @@ static SkrMachineStatus ports(void *opaque, uint16_t port, unsigned width,
         if (!skr_linux_replay_host_tsc_read(&bus->host_clock, &sampled))
             return SKR_MACHINE_DEVICE_FAULT;
     } else skr_linux_replay_sync(&bus->clock, retired);
+    return port_devices(s, port, width, write, value);
+}
+
+/* The port map itself, without time accounting. */
+static SkrMachineStatus port_devices(ReplayDevices *s, uint16_t port, unsigned width,
+                                     unsigned write, uint32_t *value) {
     SkrMachineStatus device = skr_x64_pic8259_port_io(&s->pic, port, width, write, value);
     if (device != SKR_MACHINE_UNMAPPED) return device;
     device = skr_x64_pit8254_port_io(&s->pit, port, width, write, value);
@@ -165,11 +174,22 @@ SkrX64MmuConfig replay_paging(int profile16) {
     };
 }
 
+#ifdef SKR_X64_VCPU_THREADS
+#include "replay_smp.h"
+#endif
+
 int replay_execute(SkrMachine *machine, ReplayDevices *serial,
                    const ReplayConfig *config, ReplayExecution *out) {
     if (!machine || !serial || !config || !out || !config->budget ||
         !config->max_calls || !serial->transmit ||
         (config->host_clock && (!config->host_clock->now_ns || !config->host_clock->wait_ns))) return 0;
+    if (config->cpus > 1) {
+#ifdef SKR_X64_VCPU_THREADS
+        return smp_execute(machine, serial, config, out);
+#else
+        return 0;
+#endif
+    }
     const int profile16 = config->profile16;
     const SkrX64InterruptSource pic_source = skr_x64_pic8259_source(&serial->pic);
     SkrX64InterruptSource interrupt_source = pic_source;

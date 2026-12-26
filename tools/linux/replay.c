@@ -193,7 +193,8 @@ static void show_statistics(void *context, const ReplayStatistics *stats) {
 /* Guest time uses a separate, explicitly selected provider. Runtime statistics
  * and --rtc-host alone never change deterministic guest timing. */
 static int host_monotonic_now(void *context, uint64_t *value) {
-    (void)context;
+    /* --clock-slow: guest time runs this many times slower than the host's. */
+    const unsigned *slow = context;
     struct timespec now;
     if (clock_gettime(CLOCK_MONOTONIC, &now)) {
         perror("Cannot sample host monotonic clock"); return 0;
@@ -206,7 +207,7 @@ static int host_monotonic_now(void *context, uint64_t *value) {
         seconds * SKR_REPLAY_NS_PER_SECOND > UINT64_MAX - fraction) {
         fputs("Host monotonic timestamp overflows uint64 nanoseconds\n", stderr); return 0;
     }
-    *value = seconds * SKR_REPLAY_NS_PER_SECOND + fraction;
+    *value = (seconds * SKR_REPLAY_NS_PER_SECOND + fraction) / *slow;
     return 1;
 }
 static int host_monotonic_wait(void *context, uint64_t requested) {
@@ -346,6 +347,8 @@ int main(int argc, char **argv) {
     unsigned gpu_device = 0;
     unsigned cycles_per_tick = 0;
     int apic = 0;
+    unsigned cpus = 1, clock_slow = 1;
+    int seen_clock_slow = 0;
     const int maximum_argc = 21
 #ifdef SKR_REPLAY_KERNEL_ZSTD
         + 3
@@ -405,6 +408,19 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--apic")) {
             if (apic) invalid_option = 1;
             apic = 1;
+        } else if (!strncmp(argv[i], "--cpus=", 7)) {
+#ifdef SKR_X64_VCPU_THREADS
+            if (cpus != 1 || !number(argv[i] + 7, &value) || value < 2 ||
+                value > SKR_X64_APIC_BUS_MAX_CPUS) invalid_option = 1;
+            else cpus = (unsigned)value;
+#else
+            invalid_option = 1;
+#endif
+        } else if (!strncmp(argv[i], "--clock-slow=", 13)) {
+            if (seen_clock_slow || !number(argv[i] + 13, &value) || !value || value > 1000)
+                invalid_option = 1;
+            else clock_slow = (unsigned)value;
+            seen_clock_slow = 1;
         } else if (!strcmp(argv[i], "--clock-host-monotonic")) {
             if (clock_host) invalid_option = 1;
             clock_host = 1;
@@ -545,6 +561,12 @@ int main(int argc, char **argv) {
                                             || installed_mode
 #endif
                                             ))) invalid_option = 1;
+    /* A slowed clock is for emulated runs, where real-time ticks arrive faster
+     * than the guest can handle them. */
+    if (seen_clock_slow && !clock_host) invalid_option = 1;
+    /* Several CPU threads share one host clock and the APIC bus. */
+    if (cpus > 1 && (!apic || !clock_host || profile16 || strcmp(argv[5], "native")))
+        invalid_option = 1;
 #ifdef SKR_LD16_HOST_MEASURE
     if (!invalid_option && (!profile16 || strcmp(argv[5], "reference") ||
         serial_input || custom || disk_path || media_path || net_user || rtc_host || gpu_api ||
@@ -554,7 +576,7 @@ int main(int argc, char **argv) {
     if (invalid_option) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
-                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--clock-host-monotonic] [--apic] [--tick-cycles=N] "
+                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--clock-host-monotonic] [--clock-slow=N] [--apic] [--cpus=N] [--tick-cycles=N] "
 #ifdef REPLAY_INSTALLED_MIB
                         "[--" REPLAY_INSTALLED_NAME "] "
 #endif
@@ -718,7 +740,7 @@ int main(int argc, char **argv) {
             goto done;
         }
         /* The last KiB of base memory, where a guest without ACPI looks. */
-        if (apic && !skr_x64_mptable_build(ram + 0x9fc00, 0x400, 0x9fc00, 1,
+        if (apic && !skr_x64_mptable_build(ram + 0x9fc00, 0x400, 0x9fc00, cpus,
                                            UINT32_C(0x600), UINT32_C(1) << 9)) {
             fprintf(stderr, "MP table does not fit\n");
             goto done;
@@ -860,7 +882,7 @@ int main(int argc, char **argv) {
     if (services.gpu) statistics.gpu = &services.gpu->device;
 #endif
     const SkrLinuxReplayHostTimeSource time_source = {
-        .now_ns = host_monotonic_now, .wait_ns = host_monotonic_wait
+        .now_ns = host_monotonic_now, .wait_ns = host_monotonic_wait, .context = &clock_slow
     };
     const ReplayConfig config = {
 #ifdef SKR_REPLAY_KERNEL_ZSTD
@@ -878,6 +900,7 @@ int main(int argc, char **argv) {
         .host_clock = clock_host ? &time_source : NULL,
         .cycles_per_tick = cycles_per_tick,
         .apic = apic,
+        .cpus = cpus,
 #if defined(SKR_REPLAY_NET_USER) || defined(SKR_REPLAY_GPU_VIRGL) || defined(SKR_REPLAY_INPUT_EVDEV)
         .service = services.network || services.gpu || services.input_count ? host_service : NULL,
         .service_context = &services
@@ -919,6 +942,7 @@ int main(int argc, char **argv) {
     if (cycles_per_tick)
         fprintf(stderr, "clock-retired tick-cycles=%u tsc-hz=%u device-hz=%u\n", cycles_per_tick,
                 SKR_X64_RTC_HZ * cycles_per_tick, SKR_X64_RTC_HZ);
+    if (clock_slow > 1) fprintf(stderr, "clock-slow=%u\n", clock_slow);
     if (clock_host)
         fprintf(stderr, "clock-host-monotonic tsc-hz=%u device-hz=%u idle-wait-max-ns=%u\n",
                 SKR_X64_RTC_HZ * (paired_boot ? SKR_LD16_CYCLES_PER_TICK : 1u),

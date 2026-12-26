@@ -2532,6 +2532,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             registers[2] = identity.edx;
             if ((uint32_t)leaf == 1 && space->system && space->system->advertise_apic)
                 registers[2] |= UINT64_C(1) << 9;
+#ifdef SKR_X64_VCPU_THREADS
+            if ((uint32_t)leaf == 1 && space->system)
+                registers[3] |= (uint64_t)space->system->apic_id << 24;
+#endif
         } else if (opcode == SKR_X64_SYSTEM_RDTSC) {
             uint64_t value;
             if (!read_system_tsc(space, cpu, result, &value)) return SKR_X64_RUN_CLOCK_FAULT;

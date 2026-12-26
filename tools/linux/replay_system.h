@@ -58,6 +58,9 @@ typedef struct ReplayConfig {
     unsigned cycles_per_tick;
     /* Local APIC of one CPU with its timer, the PIC on LINT0. */
     int apic;
+    /* One thread per vCPU (SKR_X64_VCPU_THREADS builds). 0 or 1: one CPU.
+     * More needs apic and host_clock. */
+    unsigned cpus;
 } ReplayConfig;
 
 int replay_devices_init(ReplayDevices *serial,

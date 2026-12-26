@@ -165,7 +165,7 @@ REPLAY_COMPRESSED_BLOCK = tools/linux/replay_compressed_disk.c tools/linux/repla
 REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(REPLAY_COMPRESSED_BLOCK) \
 	$(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
 REPLAY_RNG_SEED = tools/linux/replay_rng_seed.c tools/linux/replay_rng_seed.h $(LINUX_BZIMAGE) $(MACHINE)
-REPLAY_PLATFORM = source/x64_apic_bus.c include/skrillex/x64_apic_bus.h tools/linux/replay_code_fingerprint.h source/linux_direct_sha256.h tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_host_clock.h tools/linux/replay_stats.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h tools/linux/replay_input.h tools/linux/evdev_input.h $(REPLAY_RNG_SEED) $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
+REPLAY_PLATFORM = source/x64_apic_bus.c include/skrillex/x64_apic_bus.h source/x64_ap_boot.c include/skrillex/x64_ap_boot.h tools/linux/replay_smp.h tools/linux/replay_code_fingerprint.h source/linux_direct_sha256.h tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_host_clock.h tools/linux/replay_stats.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h tools/linux/replay_input.h tools/linux/evdev_input.h $(REPLAY_RNG_SEED) $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
 
 .PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
@@ -361,6 +361,15 @@ $(BUILD_DIR)/aarch64/x64-vcpu-atomics: tests/x64_vcpu_atomics.c tests/x64_system
 check-x64-vcpu-atomics: $(BUILD_DIR)/aarch64/x64-vcpu-atomics
 	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/x64-vcpu-atomics"
 check-aarch64: check-x64-vcpu-atomics
+
+# Application processor start-up (16/32-bit) and the handover to the translator.
+$(BUILD_DIR)/aarch64/x64-ap-boot: tests/x64_ap_boot_regression.c source/x64_ap_boot.c $(X64_TEST) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -UNDEBUG -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+.PHONY: check-x64-ap-boot
+check-x64-ap-boot: $(BUILD_DIR)/aarch64/x64-ap-boot
+	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/x64-ap-boot"
+check-aarch64: check-x64-ap-boot
 
 $(BUILD_DIR)/x64-disk-cache: tests/x64_disk_cache_regression.c $(X64_TEST) $(X64_DISK_CACHE) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(X64_DISK_CACHE_FLAGS) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"

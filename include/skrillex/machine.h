@@ -59,6 +59,12 @@ typedef struct SkrMachineRegion {
 typedef struct SkrMachine {
     SkrMachineRegion regions[SKR_MACHINE_MAX_REGIONS];
     size_t region_count;
+#ifdef SKR_X64_VCPU_THREADS
+    /* Serializes MMIO between vCPU threads: enter is 1 before a device
+     * callback and 0 after it. NULL leaves MMIO unguarded. */
+    void (*mmio_guard)(void *context, int enter);
+    void *mmio_guard_context;
+#endif
 } SkrMachine;
 
 SkrMachineStatus skr_machine_map_ram(SkrMachine *machine, uint64_t base,

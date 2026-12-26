@@ -232,6 +232,9 @@ typedef struct SkrX64SystemConfig {
     /* Set the APIC bit of CPUID leaf 1. Only for a caller whose LAPIC has the
      * timer and LVT registers a guest then uses. */
     unsigned advertise_apic;
+#ifdef SKR_X64_VCPU_THREADS
+    unsigned apic_id; /* This vCPU's ID in CPUID leaf 1. */
+#endif
 #ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
     /* Only for full 48-bit system spans. Allow execution in the other
      * canonical half under exactly the same fetch and paging checks. */

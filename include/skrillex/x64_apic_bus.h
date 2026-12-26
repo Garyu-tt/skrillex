@@ -60,6 +60,8 @@ int skr_x64_apic_bus_write(SkrX64ApicBus *bus, unsigned cpu, unsigned offset,
 int skr_x64_apic_bus_raise(SkrX64ApicBus *bus, unsigned cpu, unsigned vector);
 /* The interrupt source the run loop polls for one CPU. */
 SkrX64InterruptSource skr_x64_apic_bus_source(SkrX64ApicBus *bus, unsigned cpu);
+/* Whether one CPU has an interrupt to take. Unlike peek it changes nothing. */
+int skr_x64_apic_bus_pending(const SkrX64ApicBus *bus, unsigned cpu);
 /* Advances every running timer by `cycles` APIC bus cycles. */
 void skr_x64_apic_bus_advance(SkrX64ApicBus *bus, uint64_t cycles);
 /* Returns 1 once after a SIPI and gives the real-mode start address. */

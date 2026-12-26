@@ -122,6 +122,15 @@ SkrMachineStatus skr_machine_ram_write_span(const SkrMachine *machine,
     return find_ram(machine, address, size, SKR_MACHINE_WRITE, bytes);
 }
 
+static void guard_mmio(const SkrMachine *machine, int enter) {
+#ifdef SKR_X64_VCPU_THREADS
+    if (machine->mmio_guard) machine->mmio_guard(machine->mmio_guard_context, enter);
+#else
+    (void)machine;
+    (void)enter;
+#endif
+}
+
 SkrMachineStatus skr_machine_read(const SkrMachine *machine, uint64_t address,
                                   void *bytes, size_t size) {
     if (!bytes) return SKR_MACHINE_INVALID_ARGUMENT;
@@ -131,9 +140,12 @@ SkrMachineStatus skr_machine_read(const SkrMachine *machine, uint64_t address,
     if (status != SKR_MACHINE_OK) return status;
 
     uint64_t offset = address - region->base;
-    if (!region->ram)
-        return region->read(region->context, offset, bytes, size)
-                   ? SKR_MACHINE_OK : SKR_MACHINE_DEVICE_FAULT;
+    if (!region->ram) {
+        guard_mmio(machine, 1);
+        const int accepted = region->read(region->context, offset, bytes, size);
+        guard_mmio(machine, 0);
+        return accepted ? SKR_MACHINE_OK : SKR_MACHINE_DEVICE_FAULT;
+    }
     memmove(bytes, region->ram + (size_t)offset, size);
     return SKR_MACHINE_OK;
 }
@@ -147,9 +159,12 @@ SkrMachineStatus skr_machine_write(const SkrMachine *machine, uint64_t address,
     if (status != SKR_MACHINE_OK) return status;
 
     uint64_t offset = address - region->base;
-    if (!region->ram)
-        return region->write(region->context, offset, bytes, size)
-                   ? SKR_MACHINE_OK : SKR_MACHINE_DEVICE_FAULT;
+    if (!region->ram) {
+        guard_mmio(machine, 1);
+        const int accepted = region->write(region->context, offset, bytes, size);
+        guard_mmio(machine, 0);
+        return accepted ? SKR_MACHINE_OK : SKR_MACHINE_DEVICE_FAULT;
+    }
     memmove(region->ram + (size_t)offset, bytes, size);
     return SKR_MACHINE_OK;
 }
