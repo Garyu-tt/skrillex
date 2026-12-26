@@ -238,6 +238,38 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     assert(leaf_ad(&split_fixture, DATA_VA) == 0);
     assert(leaf_ad(&split_fixture, DATA_VA + PAGE) == 0);
 
+    /* A read-only first page must abort a split RMW before either page is dirtied. */
+    Fixture first_page_protected;
+    init_fixture(&first_page_protected);
+    memcpy(first_page_protected.code[0], instruction, sizeof instruction);
+    registers[12] = DATA_VA + PAGE - 0x1d;
+    first_page_protected.data[0][PAGE - 1] = 0x01;
+    first_page_protected.data[1][0] = 0x80;
+    const uint8_t first_page_before[2] = {
+        first_page_protected.data[0][PAGE - 1],
+        first_page_protected.data[1][0]
+    };
+    put_entry(&first_page_protected, 3, DATA_VA,
+              DATA_PA0 | PTE_PRESENT | PTE_USER | PTE_NX);
+    SkrX64Lapic first_page_lapic;
+    SkrX64SystemConfig first_page_config;
+    init_sar_system(&first_page_protected, &first_page_lapic, &first_page_config);
+    SkrX64SystemState first_page_state = {
+        .registers = {[12] = registers[12]}, .rip = CODE_VA,
+        .rflags = fixed, .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    assert(skr_x64_run_system(&first_page_protected.machine,
+        &first_page_protected.config, &first_page_config, CODE_VA, 2 * PAGE,
+        &first_page_state, 2, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(first_page_state.cr2 == DATA_VA + PAGE - 1);
+    assert(first_page_state.rip == CODE_VA + 1 && result.instructions == 1);
+    assert(first_page_state.rflags == (fixed | UINT64_C(0x400)));
+    assert(first_page_state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+    assert(first_page_protected.data[0][PAGE - 1] == first_page_before[0]);
+    assert(first_page_protected.data[1][0] == first_page_before[1]);
+    assert(leaf_ad(&first_page_protected, DATA_VA) == 0);
+    assert(leaf_ad(&first_page_protected, DATA_VA + PAGE) == 0);
+
     /* The memory form is RAM-only; MMIO callbacks must not be reached. */
     Fixture mmio_fixture;
     init_fixture(&mmio_fixture);
