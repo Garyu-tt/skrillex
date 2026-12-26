@@ -4428,13 +4428,18 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
     UsirValue address = returned ? returned : constant(program, 64, result->branch_pc);
     if (!address) goto emit_failed;
     UsirStatus status;
+#ifdef SKR_X64_CHAIN_LINKS
+    const uint32_t retires = (uint32_t)result->instruction_count; /* for the exit's count */
+#else
+    const uint32_t retires = 0;
+#endif
     if (condition) {
         UsirValue fallthrough = constant(program, 64, result->fallthrough_pc);
         if (!fallthrough) goto emit_failed;
         UsirValue inputs[] = {condition, address, fallthrough};
-        status = usir_emit_effect(program, USIR_OP_DISPATCH_IF, inputs, 3, 0, 0);
+        status = usir_emit_effect(program, USIR_OP_DISPATCH_IF, inputs, 3, 0, retires);
     } else {
-        status = usir_emit_effect(program, USIR_OP_DISPATCH, &address, 1, 0, 0);
+        status = usir_emit_effect(program, USIR_OP_DISPATCH, &address, 1, 0, retires);
     }
     if (status != USIR_STATUS_OK) goto emit_failed;
     return USIR_STATUS_OK;

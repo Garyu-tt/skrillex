@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-or-later */
 #include "aarch64_tlb_probe.h"
 #include "skrillex/aarch64_emit.h"
+#include "x64_lift_internal.h" /* SKR_X64_FIRST_SITE */
 
 #include <stddef.h>
 #include <string.h>
@@ -21,6 +22,15 @@ enum {
     AARCH64_MACHINE_MISS_HANDLER_OFFSET = 344,
     AARCH64_MACHINE_SEGMENT_BASE_OFFSET = 352,
     AARCH64_MACHINE_XMM_OFFSET = 368,
+    AARCH64_MACHINE_CHAIN_LEFT_OFFSET = 376,
+    AARCH64_MACHINE_CHAIN_TABLE_OFFSET = 384,
+#ifdef SKR_X64_CHAIN_LINKS
+    AARCH64_CHAIN_COUNT_WORDS = 3,
+    AARCH64_CHAIN_LINK_WORDS = 10, /* on top of the counting words */
+#else
+    AARCH64_CHAIN_COUNT_WORDS = 0,
+    AARCH64_CHAIN_LINK_WORDS = 0,
+#endif
     AARCH64_GUEST_REFILL_WORDS = 18,
 #ifdef SKR_X64_VCPU_THREADS
     AARCH64_GUEST_ORDER_WORDS = 1, /* one dmb per guest load and store */
@@ -402,6 +412,11 @@ _Static_assert(offsetof(UsirMachine, miss_handler) == AARCH64_MACHINE_MISS_HANDL
                "UsirMachine.miss_handler offset");
 _Static_assert(offsetof(UsirMachine, segment_base) == AARCH64_MACHINE_SEGMENT_BASE_OFFSET,
                "UsirMachine.segment_base offset");
+_Static_assert(offsetof(UsirMachine, chain_left) == AARCH64_MACHINE_CHAIN_LEFT_OFFSET &&
+                   offsetof(UsirMachine, chain_table) == AARCH64_MACHINE_CHAIN_TABLE_OFFSET,
+               "UsirMachine chain offsets");
+_Static_assert(USIR_CHAIN_ENTRIES == 4096u && USIR_CHAIN_MARGIN == 64,
+               "chain lookup encodings");
 _Static_assert(offsetof(UsirMachine, xmm) == AARCH64_MACHINE_XMM_OFFSET,
                "UsirMachine.xmm offset");
 
@@ -443,7 +458,8 @@ static SkrAarch64EmitStatus unsupported_machine_type(
 }
 
 static size_t guest_exit_words(const UsirInstruction *instruction, const MachinePlan *plan) {
-    return constant_word_count(instruction->immediate, 64) + 5 + plan->adjust_words + 2;
+    return constant_word_count(instruction->immediate, 64) + 5 + plan->adjust_words + 2 +
+           AARCH64_CHAIN_COUNT_WORDS;
 }
 
 /* Unconditional flag writes wait until something can see the flags, so that one
@@ -795,7 +811,10 @@ static SkrAarch64EmitStatus preflight_machine(
                                                 "side exit requires an i1 condition");
         {
             /* Condition and branch; the exit is a side path. */
-            const size_t exit_words = guest_exit_words(instruction, plan);
+            const size_t exit_words =
+                guest_exit_words(instruction, plan) +
+                ((instruction->auxiliary & 0xffffu) == SKR_X64_FIRST_SITE
+                     ? 0 : AARCH64_CHAIN_LINK_WORDS);
             emitted = 2 + exit_words;
             plan->cold_words += exit_words;
             break;
@@ -806,7 +825,7 @@ static SkrAarch64EmitStatus preflight_machine(
                 return unsupported_machine_type(
                     result, index, opcode,
                     "stateful dispatch target type is not i32/i64");
-            emitted = 6 + plan->adjust_words;
+            emitted = 6 + plan->adjust_words + AARCH64_CHAIN_COUNT_WORDS + AARCH64_CHAIN_LINK_WORDS;
             break;
         case USIR_OP_DISPATCH_IF:
             if (!machine_i1(
@@ -816,7 +835,7 @@ static SkrAarch64EmitStatus preflight_machine(
                 return unsupported_machine_type(
                     result, index, opcode,
                     "stateful conditional dispatch types are invalid");
-            emitted = 10 + plan->adjust_words;
+            emitted = 10 + plan->adjust_words + AARCH64_CHAIN_COUNT_WORDS + AARCH64_CHAIN_LINK_WORDS;
             break;
         default:
             return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE,
@@ -1348,17 +1367,54 @@ static void emit_machine_store(
     }
 }
 
-static void emit_machine_success_epilogue(
-    uint8_t *output, size_t *offset, const MachinePlan *plan) {
+
+/* The successful end of a block: count what it retired and, for a next PC held
+ * in x<pc> that a block is known to begin at, go on there. The frame is already
+ * gone and x17 is the machine, which is all the block's entry after its first
+ * instruction expects. Zero pc only counts. */
+static void emit_machine_exit(uint8_t *output, size_t *offset, const MachinePlan *plan,
+                              unsigned retired, unsigned pc) {
+#ifdef SKR_X64_CHAIN_LINKS
+    emit_stack_adjust(output, offset, plan->frame_size, 0);
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 11, 17,
+                                   AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
+    emit_word(output, offset, UINT32_C(0xd100016b) | (retired & 0xfffu) << 10); /* sub x11,x11,#n */
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 11, 17,
+                                   AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
+    if (pc) {
+        const size_t done = *offset / 4 + AARCH64_CHAIN_LINK_WORDS;
+        emit_word(output, offset,
+                  UINT32_C(0xf100017f) | USIR_CHAIN_MARGIN << 10); /* cmp x11,#margin */
+        emit_word(output, offset, skr_tlb_probe_branch(11u, *offset / 4, done)); /* b.lt */
+        /* eor x12,x<pc>,x<pc>,lsr #12; and x12,x12,#0xfff */
+        emit_word(output, offset, UINT32_C(0xca40300c) | pc << 16 | pc << 5);
+        emit_word(output, offset, UINT32_C(0x92402d8c));
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0xf9400000), 13, 17,
+                                       AARCH64_MACHINE_CHAIN_TABLE_OFFSET, 3));
+        emit_word(output, offset, UINT32_C(0x8b0c11ad)); /* add x13,x13,x12,lsl #4 */
+        emit_word(output, offset, UINT32_C(0xa94041ae)); /* ldp x14,x16,[x13] */
+        emit_word(output, offset, UINT32_C(0xeb0001df) | pc << 16); /* cmp x14,x<pc> */
+        emit_word(output, offset, skr_tlb_probe_branch(1u, *offset / 4, done)); /* b.ne */
+        emit_word(output, offset, UINT32_C(0xd61f0200)); /* br x16 */
+    }
+    emit_word(output, offset, UINT32_C(0x52800000)); /* movz w0,#OK */
+    emit_word(output, offset, UINT32_C(0xd65f03c0)); /* ret */
+#else
+    (void)retired;
+    (void)pc;
     emit_stack_adjust(output, offset, plan->frame_size, 0);
     emit_word(output, offset, UINT32_C(0x52800000)); /* movz w0,#OK */
     emit_word(output, offset, UINT32_C(0xd65f03c0)); /* ret */
+#endif
 }
 
 /* Leave before the instruction at guest address `immediate`. */
 static void emit_machine_guest_exit(uint8_t *output, size_t *offset,
                                     const UsirInstruction *instruction,
-                                    const MachinePlan *plan) {
+                                    const MachinePlan *plan, int linkable) {
     UsirInstruction pc = *instruction;
     pc.result = 9;
     pc.type = usir_type_integer(64);
@@ -1376,7 +1432,11 @@ static void emit_machine_guest_exit(uint8_t *output, size_t *offset,
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xb9000000), 10, 17,
                                    AARCH64_MACHINE_EXITED_OFFSET, 2));
-    emit_machine_success_epilogue(output, offset, plan);
+    const unsigned retired = instruction->auxiliary & 0xffffu;
+    const int nothing = retired == SKR_X64_FIRST_SITE;
+    /* Following an exit that retired nothing would never use up the span. */
+    emit_machine_exit(output, offset, plan, nothing ? 0 : retired,
+                      linkable && !nothing ? 9u : 0u);
 }
 
 /* A table miss: ask miss_handler for the host address of x9. On success x12
@@ -1445,7 +1505,7 @@ static void emit_machine_guest_store(
         emit_word(output, offset, UINT32_C(0xd5033abf)); /* dmb ishst */
     emit_word(output, offset, store | UINT32_C(12) << 5 | UINT32_C(11));
     emit_guest_refill(output, cold, bytes | 256u, hit);
-    emit_machine_guest_exit(output, cold, instruction, plan);
+    emit_machine_guest_exit(output, cold, instruction, plan, 0);
 }
 
 static void emit_machine_guest_load(
@@ -1501,7 +1561,7 @@ static void emit_machine_guest_load(
     }
     emit_spill_store(output, offset, 11, instruction->result);
     emit_guest_refill(output, cold, bytes | (writing ? 256u : 0u), hit);
-    emit_machine_guest_exit(output, cold, instruction, plan);
+    emit_machine_guest_exit(output, cold, instruction, plan, 0);
 }
 
 /* XMM registers are not values of the block: each operation goes to the guest's
@@ -1567,7 +1627,7 @@ static void emit_machine_xmm_access(uint8_t *output, size_t *offset,
                   memory_unsigned_word(UINT32_C(0x3d800000), 0, 10, reg * 16, 4));
     }
     emit_guest_refill(output, cold, bytes | (store ? 256u : 0u), hit);
-    emit_machine_guest_exit(output, cold, instruction, plan);
+    emit_machine_guest_exit(output, cold, instruction, plan, 0);
 }
 
 static void emit_machine_xmm_op(uint8_t *output, size_t *offset,
@@ -1618,7 +1678,7 @@ static void emit_machine_dispatch(
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xb9000000), 10, 17,
                                    AARCH64_MACHINE_EXITED_OFFSET, 2));
-    emit_machine_success_epilogue(output, offset, plan);
+    emit_machine_exit(output, offset, plan, instruction->auxiliary & 0xfffu, 9u);
 }
 
 static void emit_machine_dispatch_if(
@@ -1642,7 +1702,7 @@ static void emit_machine_dispatch_if(
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xb9000000), 11, 17,
                                    AARCH64_MACHINE_EXITED_OFFSET, 2));
-    emit_machine_success_epilogue(output, offset, plan);
+    emit_machine_exit(output, offset, plan, instruction->auxiliary & 0xfffu, 10u);
 }
 
 static void emit_machine_status_epilogue(
@@ -1985,7 +2045,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             emit_word(output, &offset,
                       UINT32_C(0x35000000) | /* cbnz w9, the exit */
                           ((uint32_t)((cold - offset) / 4) & 0x7ffffu) << 5 | 9u);
-            emit_machine_guest_exit(output, &cold, instruction, &plan);
+            emit_machine_guest_exit(output, &cold, instruction, &plan, 1);
             break;
         case USIR_OP_DISPATCH:
             emit_machine_dispatch(output, &offset, instruction, &plan);

@@ -10,7 +10,8 @@
 
 #define GUEST_PAGE UINT64_C(4096)
 /* Guest protection bits, as in the x86-64 and ARM64 PROT_*. */
-enum { GUEST_R = 1, GUEST_W = 2, GUEST_X = 4, GUEST_MAPPED = 8 };
+enum { GUEST_R = 1, GUEST_W = 2, GUEST_X = 4, GUEST_MAPPED = 8,
+       GUEST_SHARED = 16 }; /* another mapping may change these bytes */
 
 typedef struct Guest {
     uint8_t *ram;         /* guest address 0 */

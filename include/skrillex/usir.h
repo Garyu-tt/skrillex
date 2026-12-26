@@ -157,6 +157,11 @@ typedef enum UsirOpcode {
 
 #define USIR_MAX_INPUTS 4u
 
+/* Entries of UsirMachine.chain_table: {uint64_t pc; uint64_t entry}, indexed by
+ * (pc ^ pc >> 12) & (size - 1). */
+#define USIR_CHAIN_ENTRIES 4096u
+#define USIR_CHAIN_MARGIN 64 /* never less than a block retires */
+
 /* reserved of USIR_OP_XMM_LOAD/STORE. */
 #define USIR_XMM(reg, bytes) ((uint8_t)((reg) | ((bytes) == 16 ? 2u : (bytes) == 8 ? 1u : 0u) << 4))
 #define USIR_XMM_REGISTER(x) ((x) & 15u)
@@ -225,6 +230,11 @@ typedef struct UsirMachine {
     uint64_t segment_base[2];
     /* The sixteen XMM registers, 16 bytes each, read by USIR_OP_XMM_*. */
     uint8_t *xmm;
+    /* SKR_X64_CHAIN_LINKS: every exit subtracts what it retired from
+     * chain_left. While at least a block's worth remains, an exit with a known
+     * next PC looks it up in chain_table and enters that block directly. */
+    int64_t chain_left;
+    const void *chain_table;
 } UsirMachine;
 
 /* USIR_OP_GUEST_LOAD auxiliary: low 16 bits are the retired count; this bit also

@@ -109,7 +109,8 @@ static int64_t sys_mmap(Guest *g, uint64_t address, uint64_t length, uint64_t pr
              flags & MAP_ANONYMOUS ? -1 : fd, (off_t)offset) == MAP_FAILED) {
         return -errno;
     }
-    guest_set_prot(g, address, length, GUEST_MAPPED | (unsigned)(prot & 7));
+    guest_set_prot(g, address, length, GUEST_MAPPED | (unsigned)(prot & 7) |
+                                           (flags & MAP_SHARED ? GUEST_SHARED : 0));
     return (int64_t)address;
 }
 
@@ -132,7 +133,9 @@ static int64_t sys_mprotect(Guest *g, uint64_t address, uint64_t length, uint64_
     if (address >= g->size || length > g->size - address) return -ENOMEM;
     for (uint64_t a = address; a < address + length; a += GUEST_PAGE)
         if (!g->prot[a >> 12]) return -ENOMEM;
-    guest_set_prot(g, address, length, GUEST_MAPPED | (unsigned)(prot & 7));
+    for (uint64_t a = address; a < address + length; a += GUEST_PAGE)
+        guest_set_prot(g, a, GUEST_PAGE,
+                       GUEST_MAPPED | (unsigned)(prot & 7) | (g->prot[a >> 12] & GUEST_SHARED));
     return 0;
 }
 

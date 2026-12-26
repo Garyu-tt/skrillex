@@ -37,6 +37,7 @@ void guest_set_prot(Guest *g, uint64_t address, uint64_t length, unsigned prot) 
         uint64_t entry = 0;
         if (prot & (GUEST_R | GUEST_W | GUEST_X))
             entry = a | 1u | 4u | (prot & GUEST_W ? 2u : 0) |
+                    (prot & GUEST_SHARED ? 0x200u : 0) | /* software bit: translator */
                     (prot & GUEST_X ? 0 : UINT64_C(1) << 63);
         put64(pte(g, a), entry);
     }

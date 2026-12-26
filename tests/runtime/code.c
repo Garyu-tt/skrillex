@@ -5,6 +5,7 @@
 #define _GNU_SOURCE
 #include <stdint.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/wait.h>
@@ -24,6 +25,63 @@ static __attribute__((noinline)) void through(uintptr_t target) {
                      : "memory", "cc", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11");
 }
 static void nothing(void) {}
+
+/* mov $value,%eax; ret */
+static void put_return(uint8_t *at, unsigned value) {
+    const uint8_t code[] = {0xb8, (uint8_t)value, 0, 0, 0, 0xc3};
+    memcpy(at, code, sizeof code);
+}
+
+/* A loop whose call is in the program text, so that it can be linked straight
+ * to a target that is not writable. write is where the target's immediate can
+ * be changed, if anywhere, without leaving the loop for the kernel. */
+static __attribute__((noinline)) unsigned loop(Fn f, volatile uint8_t *write) {
+    unsigned sum = 0;
+    for (int i = 0; i < 400; ++i) {
+        if (write && i >= 200) *write = (uint8_t)(i & 63);
+        sum = sum * 31 + f();
+    }
+    return sum;
+}
+
+/* Code that is executable but not writable, changed every way it can be. */
+static int linked_code(void) {
+    uint8_t *q = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    if (q == MAP_FAILED) return 1;
+    put_return(q, 7);
+    if (mprotect(q, 4096, PROT_READ | PROT_EXEC)) return 1;
+    printf("linked %08x\n", loop((Fn)(uintptr_t)q, NULL));
+    if (mprotect(q, 4096, PROT_READ | PROT_WRITE)) return 1;
+    q[1] = 11;
+    if (mprotect(q, 4096, PROT_READ | PROT_EXEC)) return 1;
+    printf("linked, reprotected %08x\n", loop((Fn)(uintptr_t)q, NULL));
+    if (mmap(q, 4096, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED, -1, 0) !=
+        (void *)q) return 1;
+    put_return(q, 13);
+    if (mprotect(q, 4096, PROT_READ | PROT_EXEC)) return 1;
+    printf("linked, replaced %08x\n", loop((Fn)(uintptr_t)q, NULL));
+
+    /* Writable and executable at once: changed by a plain store in the loop. */
+    if (mprotect(q, 4096, PROT_READ | PROT_WRITE | PROT_EXEC)) return 1;
+    printf("written in place %08x\n", loop((Fn)(uintptr_t)q, q + 1));
+
+    /* The same page twice: writable here, executable there. */
+    char name[] = "/tmp/skrillex-code-XXXXXX";
+    const int fd = mkstemp(name);
+    if (fd < 0) return 1;
+    unlink(name);
+    if (ftruncate(fd, 4096)) return 1;
+    uint8_t *w = mmap(NULL, 4096, PROT_READ | PROT_WRITE, MAP_SHARED, fd, 0);
+    uint8_t *x = mmap(NULL, 4096, PROT_READ | PROT_EXEC, MAP_SHARED, fd, 0);
+    if (w == MAP_FAILED || x == MAP_FAILED) return 1;
+    put_return(w, 17);
+    printf("written through another mapping %08x\n", loop((Fn)(uintptr_t)x, w + 1));
+    /* A shared page stays shared however its protection changes. */
+    if (mprotect(x, 4096, PROT_READ) || mprotect(x, 4096, PROT_READ | PROT_EXEC)) return 1;
+    printf("and after reprotection %08x\n", loop((Fn)(uintptr_t)x, w + 1));
+    close(fd);
+    return 0;
+}
 
 static unsigned one(void) { return 1; }
 static unsigned two(void) { return 2; }
@@ -92,6 +150,8 @@ int main(void) {
         mixed = mixed * 31 + a + 3 * b + 5 * c;
     }
     printf("register transfers %016llx\n", (unsigned long long)mixed);
+
+    if (linked_code()) return 1;
 
     /* A non-canonical target faults, translated or not. */
     fflush(stdout);
