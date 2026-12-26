@@ -104,9 +104,13 @@ def load(path: Path):
     if not isinstance(probe, dict):
         raise ValueError(f"{path}: hardware_probe must be an object")
     probe_status = probe.get("status")
+    device = probe.get("device")
     evidence = probe.get("evidence")
     if not isinstance(probe_status, str) or probe_status not in {"not-performed", "passed", "failed"}:
         raise ValueError(f"{path}: invalid hardware probe status")
+    if (not isinstance(device, str) or not device.strip() or device != device.strip() or
+            any(ord(char) < 32 or ord(char) == 127 for char in device)):
+        raise ValueError(f"{path}: hardware probe device must be a canonical non-empty string")
     if not isinstance(evidence, list) or any(not isinstance(item, str) or not item.strip() for item in evidence):
         raise ValueError(f"{path}: hardware probe evidence must be a list of non-empty strings")
     policy = value["policy"]
