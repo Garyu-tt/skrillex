@@ -2,6 +2,7 @@
 #include "skrillex/elf64_image.h"
 
 #include <assert.h>
+#include <stddef.h>
 #include <stdio.h>
 #include <string.h>
 
@@ -202,6 +203,50 @@ static void check_image(void) {
            !image.segments[0].bytes);
     skr_elf64_free(&image);
     skr_elf64_free(NULL);
+}
+
+static void check_output_requires_zero_initialization(void) {
+    uint8_t file[FILE_SIZE];
+    make_fixture(file);
+    const struct Field { size_t offset; size_t size; } fields[] = {
+        {offsetof(SkrElf64Image, bytes), sizeof(((SkrElf64Image *)0)->bytes)},
+        {offsetof(SkrElf64Image, size), sizeof(((SkrElf64Image *)0)->size)},
+        {offsetof(SkrElf64Image, base), sizeof(((SkrElf64Image *)0)->base)},
+        {offsetof(SkrElf64Image, entry), sizeof(((SkrElf64Image *)0)->entry)},
+        {offsetof(SkrElf64Image, code_start), sizeof(((SkrElf64Image *)0)->code_start)},
+        {offsetof(SkrElf64Image, code_size), sizeof(((SkrElf64Image *)0)->code_size)},
+        {offsetof(SkrElf64Image, segment_count), sizeof(((SkrElf64Image *)0)->segment_count)},
+        {offsetof(SkrElf64Image, segments) + offsetof(SkrElf64Segment, bytes), sizeof(((SkrElf64Segment *)0)->bytes)},
+        {offsetof(SkrElf64Image, segments) + offsetof(SkrElf64Segment, base), sizeof(((SkrElf64Segment *)0)->base)},
+        {offsetof(SkrElf64Image, segments) + offsetof(SkrElf64Segment, size), sizeof(((SkrElf64Segment *)0)->size)},
+        {offsetof(SkrElf64Image, segments) + offsetof(SkrElf64Segment, file_size), sizeof(((SkrElf64Segment *)0)->file_size)},
+        {offsetof(SkrElf64Image, segments) + offsetof(SkrElf64Segment, permissions), sizeof(((SkrElf64Segment *)0)->permissions)}
+    };
+    for (size_t i = 0; i < sizeof fields / sizeof *fields; ++i) {
+        SkrElf64Image image = {0};
+        ((uint8_t *)&image)[fields[i].offset + fields[i].size - 1] = 1;
+        SkrElf64Image before = image;
+        assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_INVALID_ARGUMENT);
+        assert(memcmp(&image, &before, sizeof image) == 0);
+    }
+    const struct Field segment_fields[] = {
+        {offsetof(SkrElf64Segment, bytes), sizeof(((SkrElf64Segment *)0)->bytes)},
+        {offsetof(SkrElf64Segment, base), sizeof(((SkrElf64Segment *)0)->base)},
+        {offsetof(SkrElf64Segment, size), sizeof(((SkrElf64Segment *)0)->size)},
+        {offsetof(SkrElf64Segment, file_size), sizeof(((SkrElf64Segment *)0)->file_size)},
+        {offsetof(SkrElf64Segment, permissions), sizeof(((SkrElf64Segment *)0)->permissions)}
+    };
+    for (size_t segment = 0; segment < SKR_ELF64_MAX_SEGMENTS; ++segment) {
+        for (size_t field = 0; field < sizeof segment_fields / sizeof *segment_fields; ++field) {
+            SkrElf64Image image = {0};
+            size_t offset = offsetof(SkrElf64Image, segments) +
+                            segment * sizeof(SkrElf64Segment) + segment_fields[field].offset;
+            ((uint8_t *)&image)[offset + segment_fields[field].size - 1] = 1;
+            SkrElf64Image before = image;
+            assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_INVALID_ARGUMENT);
+            assert(memcmp(&image, &before, sizeof image) == 0);
+        }
+    }
 }
 
 static void check_separate_load_segments(void) {
@@ -828,6 +873,7 @@ static void check_truncation(void) {
 
 int main(void) {
     check_image();
+    check_output_requires_zero_initialization();
     check_separate_load_segments();
     check_compact_load_segments();
     check_supported_metadata_and_alignments();
