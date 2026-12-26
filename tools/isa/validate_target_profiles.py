@@ -36,7 +36,7 @@ def load(path: Path):
         raise ValueError(f"{path}: source_isa must be an object")
     if source.get("architecture") != "x86-64" or source.get("catalog_scope") not in {"base", "all"}:
         raise ValueError(f"{path}: unsupported source ISA declaration")
-    if not isinstance(source.get("coverage_complete"), bool) or not source.get("catalog_revision"):
+    if not isinstance(source.get("coverage_complete"), bool) or not isinstance(source.get("catalog_revision"), str) or not source["catalog_revision"].strip():
         raise ValueError(f"{path}: source catalog must be pinned and completeness explicit")
     target = value["target_cpu"]
     if not isinstance(target, dict):
@@ -55,7 +55,12 @@ def load(path: Path):
     probe = value["hardware_probe"]
     if not isinstance(probe, dict):
         raise ValueError(f"{path}: hardware_probe must be an object")
-    if probe.get("status") not in {"not-performed", "passed", "failed"} or not isinstance(probe.get("evidence"), list):
+    evidence = probe.get("evidence")
+    if (
+        probe.get("status") not in {"not-performed", "passed", "failed"}
+        or not isinstance(evidence, list)
+        or any(not isinstance(item, str) or not item.strip() for item in evidence)
+    ):
         raise ValueError(f"{path}: invalid hardware probe record")
     policy = value["policy"]
     if not isinstance(policy, dict):
@@ -64,9 +69,9 @@ def load(path: Path):
         raise ValueError(f"{path}: policy must not claim unprobed physical support")
     if probe["status"] != "passed" and target["enabled_optional_extensions"]:
         raise ValueError(f"{path}: optional features require a passed physical probe")
-    if probe["status"] == "not-performed" and probe["evidence"]:
+    if probe["status"] == "not-performed" and evidence:
         raise ValueError(f"{path}: an unperformed probe cannot contain evidence")
-    if probe["status"] == "passed" and not probe["evidence"]:
+    if probe["status"] == "passed" and not evidence:
         raise ValueError(f"{path}: passed hardware probe requires evidence")
     return value
 
