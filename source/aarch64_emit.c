@@ -2016,30 +2016,16 @@ static size_t peep_target(uint32_t w, int width, size_t at) {
     return at + (size_t)(ptrdiff_t)offset;
 }
 
-static void peep_liveness(const uint8_t *code, size_t words, uint32_t *live) {
-    memset(live, 0, (words + 1) * sizeof *live);
-    for (int changed = 1; changed;) {
-        changed = 0;
-        for (size_t at = words; at--;) {
-            uint32_t w;
-            memcpy(&w, code + at * 4, 4);
-            const PeepInsn i = peep_decode(w);
-            uint32_t out = i.falls ? live[at + 1] : 0;
-            if (i.branch) {
-                const size_t target = peep_target(w, i.branch, at);
-                out |= target <= words ? live[target] : UINT32_MAX;
-            }
-            const uint32_t in = i.reads | (out & ~i.writes);
-            if (in != live[at]) {
-                live[at] = in;
-                changed = 1;
-            }
-        }
-    }
-}
+/* What the pass needs about one word, decoded once: translation time counts.
+ * Only x9-x11 need liveness, kept as three bits. */
+typedef struct PeepWord {
+    uint32_t writes;
+    uint16_t target; /* of a branch, in words */
+    uint8_t use, rename, retarget, falls, branch, stop;
+} PeepWord;
 
-/* live[] is indexed by the word's live-in; what is live after a mov is the
- * live-in of the word after it. */
+static uint8_t peep_scratch(uint32_t mask) { return mask >> 9 & 7u; }
+
 static int peep_move(uint32_t w, unsigned *to, unsigned *from) {
     if ((w & 0xffe0ffe0u) != 0xaa0003e0u) return 0;
     *to = w & 31u;
@@ -2047,76 +2033,94 @@ static int peep_move(uint32_t w, unsigned *to, unsigned *from) {
     return *to != 31 && *from != 31;
 }
 
+static void peep_record(PeepWord *word, uint32_t w) {
+    const PeepInsn i = peep_decode(w);
+    word->writes = i.writes;
+    word->use = peep_scratch(i.reads);
+    word->rename = i.rename;
+    word->retarget = i.retarget;
+    word->falls = i.falls;
+    word->branch = (uint8_t)i.branch;
+    word->stop = i.reads == UINT32_MAX; /* may also write anything */
+}
+
 size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
     const size_t words = size / 4;
     if (!words || words > PEEP_MAX) return size;
-    uint32_t live[PEEP_MAX + 1];
+    PeepWord info[PEEP_MAX];
+    uint8_t label[PEEP_MAX + 1], live[PEEP_MAX + 1];
     uint16_t moved[PEEP_MAX + 1];
-    uint8_t label[PEEP_MAX + 1];
-    const uint32_t scratch = UINT32_C(7) << 9;
     memset(label, 0, words + 1);
     for (size_t at = 0; at < words; ++at) {
         uint32_t w;
         memcpy(&w, code + at * 4, 4);
         const PeepInsn i = peep_decode(w);
         if (i.pinned) return size;
+        peep_record(&info[at], w);
         if (i.branch) {
             const size_t target = peep_target(w, i.branch, at);
             if (target > words) return size;
+            info[at].target = (uint16_t)target;
             label[target] = 1;
         }
     }
-    const uint32_t nop = PEEP_NOP;
-    for (int round = 0; round < 3; ++round) {
-        /* op scratch,...; mov home,scratch  ->  op home,... */
-        peep_liveness(code, words, live);
-        for (size_t at = 1; at + 1 < words; ++at) {
-            uint32_t w, next;
-            unsigned to, from;
-            memcpy(&w, code + at * 4, 4);
-            memcpy(&next, code + at * 4 + 4, 4);
-            if (label[at + 1] || !peep_move(next, &to, &from) || !(scratch & peep_bit(from)))
-                continue;
-            const PeepInsn i = peep_decode(w);
-            if (!i.retarget || i.writes != peep_bit(from) || (live[at + 2] & peep_bit(from)))
-                continue;
-            w = (w & ~31u) | to;
-            memcpy(code + at * 4, &w, 4);
-            memcpy(code + at * 4 + 4, &nop, 4);
-        }
-        /* mov scratch,home: later readers in the straight line name home. */
-        for (size_t at = 1; at < words; ++at) {
-            uint32_t w;
-            unsigned to, from;
-            memcpy(&w, code + at * 4, 4);
-            if (!peep_move(w, &to, &from) || !(scratch & peep_bit(to))) continue;
-            for (size_t use = at + 1; use < words && !label[use]; ++use) {
+    /* mov scratch,home: later readers in the straight line name home. */
+    for (size_t at = 1; at < words; ++at) {
+        uint32_t w;
+        unsigned to, from;
+        memcpy(&w, code + at * 4, 4);
+        if (!peep_move(w, &to, &from) || to - 9 > 2) continue;
+        for (size_t use = at + 1; use < words && !label[use] && !info[use].stop; ++use) {
+            if (info[use].use & 1u << (to - 9)) {
+                const uint8_t rename = info[use].rename;
                 memcpy(&w, code + use * 4, 4);
+                if ((rename & PEEP_RN) && (w >> 5 & 31u) == to)
+                    w = (w & ~(31u << 5)) | from << 5;
+                if ((rename & PEEP_RM) && (w >> 16 & 31u) == to)
+                    w = (w & ~(31u << 16)) | from << 16;
+                if ((rename & PEEP_RA) && (w >> 10 & 31u) == to)
+                    w = (w & ~(31u << 10)) | from << 10;
+                if ((rename & PEEP_RT) && (w & 31u) == to) w = (w & ~31u) | from;
+                memcpy(code + use * 4, &w, 4);
                 const PeepInsn i = peep_decode(w);
-                if (i.reads == UINT32_MAX) break; /* may also write anything */
-                if (i.reads & peep_bit(to)) {
-                    if ((i.rename & PEEP_RN) && (w >> 5 & 31u) == to)
-                        w = (w & ~(31u << 5)) | from << 5;
-                    if ((i.rename & PEEP_RM) && (w >> 16 & 31u) == to)
-                        w = (w & ~(31u << 16)) | from << 16;
-                    if ((i.rename & PEEP_RA) && (w >> 10 & 31u) == to)
-                        w = (w & ~(31u << 10)) | from << 10;
-                    if ((i.rename & PEEP_RT) && (w & 31u) == to)
-                        w = (w & ~31u) | from;
-                    memcpy(code + use * 4, &w, 4);
-                }
-                if (!i.falls || (i.writes & (peep_bit(to) | peep_bit(from)))) break;
+                info[use].use = peep_scratch(i.reads);
             }
+            if (!info[use].falls || (info[use].writes & (UINT32_C(1) << to | UINT32_C(1) << from)))
+                break;
         }
-        peep_liveness(code, words, live);
-        for (size_t at = 1; at < words; ++at) {
-            uint32_t w;
-            unsigned to, from;
-            memcpy(&w, code + at * 4, 4);
-            if (peep_move(w, &to, &from) &&
-                (to == from || ((scratch & peep_bit(to)) && !(live[at + 1] & peep_bit(to)))))
-                memcpy(code + at * 4, &nop, 4);
+    }
+    /* live[at]: scratch registers read on some path from word at. */
+    memset(live, 0, words + 1);
+    for (int changed = 1; changed;) {
+        changed = 0;
+        for (size_t at = words; at--;) {
+            const PeepWord *i = &info[at];
+            uint8_t out = i->falls ? live[at + 1] : 0;
+            if (i->branch) out |= live[i->target];
+            const uint8_t in = i->use | (out & ~peep_scratch(i->writes));
+            changed |= in != live[at];
+            live[at] = in;
         }
+    }
+    const uint32_t nop = PEEP_NOP;
+    for (size_t at = 1; at < words; ++at) {
+        uint32_t w, previous;
+        unsigned to, from;
+        memcpy(&w, code + at * 4, 4);
+        if (!peep_move(w, &to, &from)) continue;
+        if (to == from || (to - 9 <= 2 && !(live[at + 1] & 1u << (to - 9)))) {
+            memcpy(code + at * 4, &nop, 4);
+            continue;
+        }
+        /* op scratch,...; mov home,scratch  ->  op home,... */
+        if (from - 9 > 2 || label[at] || at < 2 || (live[at + 1] & 1u << (from - 9)) ||
+            !info[at - 1].retarget || info[at - 1].writes != UINT32_C(1) << from)
+            continue;
+        memcpy(&previous, code + at * 4 - 4, 4);
+        if ((previous & 31u) != from) continue;
+        previous = (previous & ~31u) | to;
+        memcpy(code + at * 4 - 4, &previous, 4);
+        memcpy(code + at * 4, &nop, 4);
     }
     size_t kept = 0;
     for (size_t at = 0; at < words; ++at) {
@@ -2130,12 +2134,10 @@ size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
         uint32_t w;
         memcpy(&w, code + at * 4, 4);
         if (w == PEEP_NOP) continue;
-        const PeepInsn i = peep_decode(w);
-        if (i.branch) {
-            const unsigned shift = i.branch == 26 ? 0 : 5;
-            const uint32_t mask = (UINT32_C(1) << i.branch) - 1;
-            const uint32_t offset =
-                (uint32_t)(moved[peep_target(w, i.branch, at)] - moved[at]) & mask;
+        if (info[at].branch) {
+            const unsigned shift = info[at].branch == 26 ? 0 : 5;
+            const uint32_t mask = (UINT32_C(1) << info[at].branch) - 1;
+            const uint32_t offset = (uint32_t)(moved[info[at].target] - moved[at]) & mask;
             w = (w & ~(mask << shift)) | offset << shift;
         }
         memcpy(code + (size_t)moved[at] * 4, &w, 4);
