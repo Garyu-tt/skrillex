@@ -41,6 +41,16 @@ def rejected_raw(name, raw):
     raise AssertionError(f"{name}: invalid raw JSON was accepted")
 
 
+def accepted_exact_limit():
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "exact-limit.json"
+        raw = json.dumps(BASE, separators=(",", ":")).encode("utf-8")
+        if len(raw) > MODULE.MAX_PROFILE_BYTES:
+            raise AssertionError("baseline profile unexpectedly exceeds limit")
+        path.write_bytes(raw + b" " * (MODULE.MAX_PROFILE_BYTES - len(raw)))
+        MODULE.load(path)
+
+
 def rejected_oversized():
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "oversized.json"
@@ -72,5 +82,6 @@ rejected_raw("escaped-equivalent-duplicate", raw.replace('"profile_id":', '"prof
 rejected_raw("nan-at-root", raw.replace('"schema_version": 1', '"schema_version": NaN', 1))
 rejected_raw("positive-infinity-nested", raw.replace('"evidence": []', '"evidence": [Infinity]', 1))
 rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidence": [-Infinity]', 1))
+accepted_exact_limit()
 rejected_oversized()
-print("18 target-profile validation cases passed")
+print("19 target-profile validation cases passed")
