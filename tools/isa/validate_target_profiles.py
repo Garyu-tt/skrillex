@@ -8,6 +8,7 @@ import sys
 from pathlib import Path
 
 MAX_PROFILE_BYTES = 1_048_576
+_SUPPORTS_DIR_FD_OPEN = os.open in getattr(os, "supports_dir_fd", set())
 
 
 def _unique_object(pairs):
@@ -27,7 +28,7 @@ def _open_profile_descriptor(path: Path, flags: int) -> int:
     directory_flag = getattr(os, "O_DIRECTORY", 0)
     nofollow = getattr(os, "O_NOFOLLOW", 0)
     if (os.name != "posix" or not directory_flag or not nofollow or
-            os.open not in getattr(os, "supports_dir_fd", set())):
+            not _SUPPORTS_DIR_FD_OPEN):
         return os.open(path, flags)
 
     absolute = path.absolute()
