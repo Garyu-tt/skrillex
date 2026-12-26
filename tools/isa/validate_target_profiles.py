@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """Validate conservative, machine-readable source/target ISA profiles."""
 import json
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -23,8 +25,17 @@ def _reject_constant(token):
 def load(path: Path):
     if path.is_symlink():
         raise ValueError(f"{path}: symbolic-link target profiles are not allowed")
-    with path.open("rb") as stream:
-        raw = stream.read(MAX_PROFILE_BYTES + 1)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    descriptor = os.open(path, flags)
+    try:
+        if not stat.S_ISREG(os.fstat(descriptor).st_mode):
+            raise ValueError(f"{path}: target profile must be a regular file")
+        with os.fdopen(descriptor, "rb") as stream:
+            descriptor = -1
+            raw = stream.read(MAX_PROFILE_BYTES + 1)
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
     if len(raw) > MAX_PROFILE_BYTES:
         raise ValueError(f"{path}: profile exceeds {MAX_PROFILE_BYTES}-byte limit")
     text = raw.decode("utf-8")
