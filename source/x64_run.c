@@ -4209,6 +4209,9 @@ static inline size_t block_retired(const UsirMachine *machine, size_t whole) {
     (defined(SKR_X64_FIXED_CACHE_2WAY) || defined(SKR_X64_FIXED_CACHE_4WAY)) && \
     !defined(SKR_X64_REFERENCE_ONLY) && !defined(SKR_X64_PROFILE)
 #define X64_SHORT_PATH 1
+#ifndef SKR_X64_CHAIN
+#define SKR_X64_CHAIN 16u
+#endif
 /* The common block on its own: a paged native hit whose bytes sit in a resident
  * executable page and which stages no memory operand. It does for that block
  * exactly what the general loop does, in a frame small enough for the compiler
@@ -4671,10 +4674,50 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 }
                 if (stalled) {
                     stalled_pc = pc;
-                } else {
-                    cpu.shadow = 0;
-                    cpu.resume_flag = 0;
+                    continue;
                 }
+                cpu.shadow = 0;
+                cpu.resume_flag = 0;
+                /* Following blocks run from here while nothing the loop head
+                 * looks after can have changed: translated blocks and direct
+                 * transfers leave CPL, segment bases, interrupt state and the
+                 * cache alone. The loop head still runs every SKR_X64_CHAIN
+                 * blocks, which bounds how late an interrupt is taken. */
+                unsigned chained = 1;
+                for (; chained < SKR_X64_CHAIN; ++chained) {
+                    const uint64_t next = result->guest_pc;
+                    uint64_t start = code_start;
+#ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
+                    if (paired)
+                        start = next >> 63 ? UINT64_C(0xffff800000000000) : 0;
+#endif
+                    if (next < start || next - start >= code_size ||
+                        (space->tlb && space->tlb->dirty))
+                        break;
+                    const size_t left = instruction_budget - result->instructions;
+                    if (!left) break;
+                    size_t bytes = code_size - (size_t)(next - start);
+                    if (bytes > X64_DECODE_WINDOW) bytes = X64_DECODE_WINDOW;
+                    const int more = run_resident_block(
+                        space, result, borrowed, borrowed_victim, scratch, next, bytes,
+                        left < SKR_X64_MAX_BLOCK_INSTRUCTIONS ? left
+                                                              : SKR_X64_MAX_BLOCK_INSTRUCTIONS,
+                        &stalled);
+                    if (more < 0) break;
+                    if (more != SKR_X64_RUN_OK) {
+                        status = (SkrX64RunStatus)more;
+                        goto finish;
+                    }
+                    if (stalled) {
+                        stalled_pc = next;
+                        break;
+                    }
+                }
+                /* The clock is sampled per block, as without chaining. */
+                if (space->system)
+                    cpu.clock_polls_remaining =
+                        cpu.clock_polls_remaining > chained - 1u
+                            ? cpu.clock_polls_remaining - (chained - 1u) : 0;
                 continue;
             }
         }
