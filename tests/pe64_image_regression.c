@@ -141,6 +141,12 @@ static void check_oversized_file_is_rejected_before_parsing(void) {
     assert(!image.bytes && !image.size && image.base == UINT64_C(0x12345678) &&
            image.entry == UINT64_C(0xabcdef) && !image.code_start &&
            !image.code_size && !image.section_count);
+
+    /* A hostile claimed length must be rejected before any input dereference. */
+    assert(skr_pe64_load(file, SIZE_MAX, &image) == SKR_PE64_UNSUPPORTED);
+    assert(!image.bytes && !image.size && image.base == UINT64_C(0x12345678) &&
+           image.entry == UINT64_C(0xabcdef) && !image.code_start &&
+           !image.code_size && !image.section_count);
 }
 
 enum {
