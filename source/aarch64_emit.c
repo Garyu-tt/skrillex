@@ -360,6 +360,7 @@ typedef struct MachinePlan {
     size_t memory_fault_offset;
     int has_undefined_exit;
     int has_memory_fault_exit;
+    size_t cold_words; /* side paths of guest accesses, placed after the block */
 } MachinePlan;
 
 _Static_assert(offsetof(UsirMachine, load_table) == AARCH64_MACHINE_LOAD_TABLE_OFFSET,
@@ -409,6 +410,10 @@ static SkrAarch64EmitStatus unsupported_machine_type(
     const char *message) {
     return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_TYPE, index,
                      opcode, message);
+}
+
+static size_t guest_exit_words(const UsirInstruction *instruction, const MachinePlan *plan) {
+    return constant_word_count(instruction->immediate, 64) + 5 + plan->adjust_words + 2;
 }
 
 static SkrAarch64EmitStatus preflight_machine(
@@ -604,13 +609,13 @@ static SkrAarch64EmitStatus preflight_machine(
                 return unsupported_machine_type(
                     result, index, opcode,
                     "guest load requires i64 address and i8/i16/i32/i64 value");
-            /* address, table, probe, load, result, skip; then the side exit:
-             * pc, store pc, count, store count, exited, store, epilogue. */
-            emitted = 2 + (bytes > 1 ? 11 : 8) + 3 +
-                      (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL ? 3 : 0) +
-                      AARCH64_GUEST_REFILL_WORDS +
-                      constant_word_count(instruction->immediate, 64) + 5 +
-                      plan->adjust_words + 2;
+            /* address, table, probe, load, result; out of line: refill and the
+             * side exit (pc, store pc, count, store count, exited, store,
+             * epilogue). */
+            const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan);
+            emitted = 2 + (bytes > 1 ? 11 : 8) + 2 +
+                      (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL ? 3 : 0) + cold;
+            plan->cold_words += cold;
             break;
         }
         case USIR_OP_GUEST_STORE: {
@@ -622,12 +627,11 @@ static SkrAarch64EmitStatus preflight_machine(
                     result, index, opcode,
                     "guest store requires i64 address and i8/i16/i32/i64 value");
             /* address, guard constant, sub, cmp, branch, table, probe, value,
-             * store, skip, side exit. */
+             * store; out of line: refill and the side exit. */
+            const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan);
             emitted = 1 + constant_word_count(guest_store_guarded(instruction), 64) + 3 +
-                      AARCH64_GUEST_REFILL_WORDS +
-                      1 + (bytes > 1 ? 11 : 8) + 3 +
-                      constant_word_count(instruction->immediate, 64) + 5 +
-                      plan->adjust_words + 2;
+                      1 + (bytes > 1 ? 11 : 8) + 2 + cold;
+            plan->cold_words += cold;
             break;
         }
         case USIR_OP_STORE: {
@@ -1129,10 +1133,6 @@ static void emit_machine_success_epilogue(
     emit_word(output, offset, UINT32_C(0xd65f03c0)); /* ret */
 }
 
-static size_t guest_exit_words(const UsirInstruction *instruction, const MachinePlan *plan) {
-    return constant_word_count(instruction->immediate, 64) + 5 + plan->adjust_words + 2;
-}
-
 /* Leave before the instruction at guest address `immediate`. */
 static void emit_machine_guest_exit(uint8_t *output, size_t *offset,
                                     const UsirInstruction *instruction,
@@ -1182,7 +1182,7 @@ static void emit_guest_refill(uint8_t *output, size_t *offset, unsigned info, si
 
 static void emit_machine_guest_store(
     uint8_t *output, size_t *offset, const UsirProgram *program,
-    const UsirInstruction *instruction, const MachinePlan *plan) {
+    const UsirInstruction *instruction, const MachinePlan *plan, size_t *cold) {
     const unsigned bytes =
         machine_memory_bytes(value_type(program, instruction->inputs[1]));
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
@@ -1195,17 +1195,15 @@ static void emit_machine_guest_store(
     emit_word(output, offset,
               UINT32_C(0xf100001f) | USIR_GUEST_STORE_GUARD << 10 |
                   UINT32_C(13) << 5); /* cmp x13,#guard */
-    const size_t probe_words = bytes > 1 ? 11 : 8;
-    const size_t stub_words = guest_exit_words(instruction, plan);
-    /* b.lo over the table load, probe, value load, store, skip branch and refill. */
+    /* b.lo to the side exit, past the refill. */
     emit_word(output, offset,
-              skr_tlb_probe_branch(3u, 0, probe_words + 5 + AARCH64_GUEST_REFILL_WORDS));
+              skr_tlb_probe_branch(3u, *offset / 4, *cold / 4 + AARCH64_GUEST_REFILL_WORDS));
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
                                    AARCH64_MACHINE_STORE_TABLE_OFFSET, 3));
     uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
     const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
-                                                   bytes, 0, probe_words + 3);
+                                                   bytes, 0, (*cold - *offset) / 4);
     for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
     const size_t hit = *offset;
     emit_spill_load(output, offset, 11, instruction->inputs[1]);
@@ -1213,26 +1211,22 @@ static void emit_machine_guest_store(
                          : bytes == 4 ? UINT32_C(0xb9000000)
                          : bytes == 2 ? UINT32_C(0x79000000) : UINT32_C(0x39000000);
     emit_word(output, offset, store | UINT32_C(12) << 5 | UINT32_C(11));
-    emit_word(output, offset, branch_word(*offset, *offset +
-              (stub_words + AARCH64_GUEST_REFILL_WORDS + 1) * 4));
-    emit_guest_refill(output, offset, bytes | 256u, hit);
-    emit_machine_guest_exit(output, offset, instruction, plan);
+    emit_guest_refill(output, cold, bytes | 256u, hit);
+    emit_machine_guest_exit(output, cold, instruction, plan);
 }
 
 static void emit_machine_guest_load(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction,
-    const MachinePlan *plan) {
+    const MachinePlan *plan, size_t *cold) {
     const unsigned bytes = machine_memory_bytes(instruction->type);
     /* x9 address, x10 table, x12 host address; x11 and x13 are probe scratch. */
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
                                    AARCH64_MACHINE_LOAD_TABLE_OFFSET, 3));
-    const size_t probe_words = bytes > 1 ? 11 : 8;
     const int canonical = (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL) != 0;
-    /* The miss target follows the load, the optional address check, the spill
-     * store and the skip branch. */
-    const size_t miss = probe_words + 3 + (canonical ? 3 : 0);
+    /* A miss goes to the refill out of line. */
+    const size_t miss = (*cold - *offset) / 4;
     uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
     const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
                                                    bytes, 0, miss);
@@ -1249,14 +1243,12 @@ static void emit_machine_guest_load(
                   UINT32_C(0xeb00001f) | UINT32_C(11) << 16 | UINT32_C(13) << 5);
         /* A non-canonical value leaves; it is not a table miss. */
         emit_word(output, offset,
-                  skr_tlb_probe_branch(1u, 0, 3 + AARCH64_GUEST_REFILL_WORDS));
+                  skr_tlb_probe_branch(1u, *offset / 4,
+                                       *cold / 4 + AARCH64_GUEST_REFILL_WORDS));
     }
     emit_spill_store(output, offset, 11, instruction->result);
-    const size_t stub_words = guest_exit_words(instruction, plan);
-    emit_word(output, offset, branch_word(*offset, *offset +
-              (stub_words + AARCH64_GUEST_REFILL_WORDS + 1) * 4));
-    emit_guest_refill(output, offset, bytes, hit);
-    emit_machine_guest_exit(output, offset, instruction, plan);
+    emit_guest_refill(output, cold, bytes, hit);
+    emit_machine_guest_exit(output, cold, instruction, plan);
 }
 
 static void emit_machine_dispatch(
@@ -1421,6 +1413,9 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
                          "stateful AArch64 output buffer is too small");
 
     size_t offset = 0;
+    /* The hot path stays contiguous; the guest access side paths follow it. */
+    const size_t cold_start = result->code_size - plan.cold_words * 4;
+    size_t cold = cold_start;
     emit_machine_prologue(output, &offset, &plan);
     for (size_t index = 0; index < program->instruction_count; ++index) {
         const UsirInstruction *instruction = &program->instructions[index];
@@ -1510,10 +1505,10 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             emit_machine_load(output, &offset, program, instruction, &plan);
             break;
         case USIR_OP_GUEST_LOAD:
-            emit_machine_guest_load(output, &offset, instruction, &plan);
+            emit_machine_guest_load(output, &offset, instruction, &plan, &cold);
             break;
         case USIR_OP_GUEST_STORE:
-            emit_machine_guest_store(output, &offset, program, instruction, &plan);
+            emit_machine_guest_store(output, &offset, program, instruction, &plan, &cold);
             break;
         case USIR_OP_STORE:
             emit_machine_store(output, &offset, program, instruction, &plan);
@@ -1537,7 +1532,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
     if (plan.has_memory_fault_exit)
         emit_machine_status_epilogue(
             output, &offset, &plan, USIR_STATUS_MEMORY_FAULT);
-    if (offset != result->code_size)
+    if (offset != cold_start || cold != result->code_size)
         return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
                          USIR_OP_INVALID,
                          "internal stateful code size mismatch");
