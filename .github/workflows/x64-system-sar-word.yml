@@ -2,10 +2,11 @@
 name: x64 System word SAR memory regression
 on:
   push:
-    branches: [chat/auto11-20261226-system-sar-word-memory]
+    branches: [chat/auto11-20261226-system-sar-word-memory, chat/aarch64-i16-shift-qualification-20261226]
     paths:
       - 'source/x64_lift.c'
       - 'tests/x64_paged_regression.c'
+      - 'tests/aarch64_emit_regression.c'
       - 'include/skrillex/**'
       - 'source/usir.c'
       - 'source/aarch64_emit.c'
@@ -16,6 +17,7 @@ on:
     paths:
       - 'source/x64_lift.c'
       - 'tests/x64_paged_regression.c'
+      - 'tests/aarch64_emit_regression.c'
       - 'include/skrillex/**'
       - 'source/usir.c'
       - 'source/aarch64_emit.c'
@@ -43,6 +45,8 @@ jobs:
         run: |
           make build/aarch64/x64-paged
           qemu-aarch64 build/aarch64/x64-paged
+          make build/aarch64/emitter
+          qemu-aarch64 build/aarch64/emitter
 
   switch-build:
     runs-on: ubuntu-latest
