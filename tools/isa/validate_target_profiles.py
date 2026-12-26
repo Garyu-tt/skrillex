@@ -12,14 +12,18 @@ def load(path: Path):
     required = {"schema_version", "profile_id", "status", "source_isa", "target_cpu", "hardware_probe", "policy"}
     if set(value) != required:
         raise ValueError(f"{path}: top-level keys differ: missing={sorted(required-set(value))}, extra={sorted(set(value)-required)}")
-    if value["schema_version"] != 1 or not isinstance(value["profile_id"], str) or not value["profile_id"].strip():
+    if type(value["schema_version"]) is not int or value["schema_version"] != 1 or not isinstance(value["profile_id"], str) or not value["profile_id"].strip():
         raise ValueError(f"{path}: invalid schema version or profile id")
     source = value["source_isa"]
+    if not isinstance(source, dict):
+        raise ValueError(f"{path}: source_isa must be an object")
     if source.get("architecture") != "x86-64" or source.get("catalog_scope") not in {"base", "all"}:
         raise ValueError(f"{path}: unsupported source ISA declaration")
     if not isinstance(source.get("coverage_complete"), bool) or not source.get("catalog_revision"):
         raise ValueError(f"{path}: source catalog must be pinned and completeness explicit")
     target = value["target_cpu"]
+    if not isinstance(target, dict):
+        raise ValueError(f"{path}: target_cpu must be an object")
     for key in ("vendor", "microarchitecture", "soc", "architecture", "execution_state"):
         if not isinstance(target.get(key), str) or not target[key].strip():
             raise ValueError(f"{path}: target_cpu.{key} is required")
@@ -32,9 +36,13 @@ def load(path: Path):
     if set(target["enabled_optional_extensions"]) & set(target["excluded_extensions"]):
         raise ValueError(f"{path}: an extension cannot be enabled and excluded")
     probe = value["hardware_probe"]
+    if not isinstance(probe, dict):
+        raise ValueError(f"{path}: hardware_probe must be an object")
     if probe.get("status") not in {"not-performed", "passed", "failed"} or not isinstance(probe.get("evidence"), list):
         raise ValueError(f"{path}: invalid hardware probe record")
     policy = value["policy"]
+    if not isinstance(policy, dict):
+        raise ValueError(f"{path}: policy must be an object")
     if policy.get("unknown_features") != "disabled" or policy.get("physical_support_claim") is not (probe["status"] == "passed"):
         raise ValueError(f"{path}: policy must not claim unprobed physical support")
     if probe["status"] != "passed" and target["enabled_optional_extensions"]:
