@@ -641,6 +641,24 @@ static uint64_t inline_tlb_miss(void *context, uint64_t linear, unsigned info) {
 #endif
 
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
+/* A block is checked against guest bytes on every dispatch and is a few words
+ * long: compare it in place of a library call. Reads stay inside both ranges. */
+static inline int same_guest_bytes(const uint8_t *a, const uint8_t *b, size_t size) {
+    uint64_t x, y, differs = 0;
+    if (size >= 8) {
+        for (size_t at = 0; at + 8 < size; at += 8) {
+            memcpy(&x, a + at, 8);
+            memcpy(&y, b + at, 8);
+            differs |= x ^ y;
+        }
+        memcpy(&x, a + size - 8, 8);
+        memcpy(&y, b + size - 8, 8);
+        return !(differs | (x ^ y));
+    }
+    for (size_t at = 0; at < size; ++at) differs |= (uint64_t)(a[at] ^ b[at]);
+    return !differs;
+}
+
 /* Executable bytes of a page the TLB already holds, without a walk or a region
  * search. NULL sends the caller to fetch_paged(), which reports faults. A hit
  * needs no accessed bit: an entry is only filled when none was outstanding. */
@@ -4180,7 +4198,7 @@ static __attribute__((noinline)) int run_resident_block(
         be->lift.end == SKR_X64_LIFT_UNSUPPORTED)
         return -1;
     const uint8_t *guest = fetch_resident(space, pc, size);
-    if (!guest || memcmp(skr_x64_fixed_cache_bytes(be), guest, size)) return -1;
+    if (!guest || !same_guest_bytes(skr_x64_fixed_cache_bytes(be), guest, size)) return -1;
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
     const SkrX64RunMode mode = SKR_X64_RUN_NATIVE;
     for (unsigned skipped = 0; skipped < way; ++skipped)
@@ -4600,8 +4618,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #else
                 const uint8_t *direct = fetch_resident(space, pc, prefix_size);
                 if ((direct || fetch_paged(space, pc, prefix_size, fetched, &fetch_fault) == prefix_size) &&
-                    !memcmp(skr_x64_fixed_cache_bytes(candidate),
-                            direct ? direct : fetched, prefix_size)) {
+                    same_guest_bytes(skr_x64_fixed_cache_bytes(candidate),
+                                     direct ? direct : fetched, prefix_size)) {
 #endif
                     if (direct) {
                         memcpy(fetched, direct, prefix_size);
