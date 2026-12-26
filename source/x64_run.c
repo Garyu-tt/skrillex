@@ -4153,11 +4153,74 @@ static inline size_t block_retired(const UsirMachine *machine, size_t whole) {
  * exactly what the general loop does, in a frame small enough for the compiler
  * to keep in registers. -1 means nothing was done and the general loop must
  * take the block; otherwise the value is the run status, OK for a retired one. */
+#ifndef SKR_X64_DIRECT_TRANSFERS
+#define SKR_X64_DIRECT_TRANSFERS 1
+#endif
+#if SKR_X64_DIRECT_TRANSFERS && SKR_X64_INLINE_MEMORY && SKR_X64_TLB_ENTRIES
+/* A block that begins with RET, JMP or CALL rel is that instruction alone and
+ * needs no translated code: the kernel's return thunk is such a RET. Zero leaves
+ * anything but a plain completion (a table miss, an unaligned stack, a
+ * non-canonical target, bytes not resident) to the translated block, which
+ * reports faults and fills the tables. */
+static inline int run_direct_transfer(const AddressSpace *space, SkrX64RunResult *result,
+                                      uint64_t pc) {
+    const uint8_t *code = fetch_resident(space, pc, 1);
+    if (!code) return 0;
+    const uint8_t opcode = *code;
+    if (opcode != 0xc3 && opcode != 0xe8 && opcode != 0xe9 && opcode != 0xeb) return 0;
+    const size_t length = opcode == 0xc3 ? 1 : opcode == 0xeb ? 2 : 5;
+    if (length > 1 && !(code = fetch_resident(space, pc, length))) return 0;
+    uint64_t target = pc + length;
+    if (opcode == 0xeb) {
+        target += (uint64_t)(int64_t)(int8_t)code[1];
+    } else if (opcode != 0xc3) {
+        uint32_t displacement;
+        memcpy(&displacement, code + 1, sizeof displacement);
+        target += (uint64_t)(int64_t)(int32_t)displacement;
+    }
+    SkrX64Tlb *tlb = space->tlb;
+    uint64_t *rsp = &result->machine.registers[4];
+    if (opcode == 0xc3 || opcode == 0xe8) {
+        const uint64_t address = opcode == 0xc3 ? *rsp : *rsp - 8;
+        if (address & 7u) return 0;
+        const size_t slot = (size_t)(address >> 12) & (SKR_X64_TLB_ENTRIES - 1u);
+        const uint64_t tag = (address & ~UINT64_C(0xfff)) | 1u;
+        const unsigned user = space->cpl == 3;
+        if (opcode == 0xc3) {
+            if (tlb->host_read[user][slot].tag != tag) return 0;
+            memcpy(&target, (const void *)(uintptr_t)(address + tlb->host_read[user][slot].addend),
+                   sizeof target);
+            if (!canonical_span(target, 1)) return 0;
+            *rsp = address + 8;
+        } else {
+            if (!canonical_span(target, 1) || tlb->host_write[user][slot].tag != tag) return 0;
+            const uint64_t pushed = pc + length;
+            memcpy((void *)(uintptr_t)(address + tlb->host_write[user][slot].addend), &pushed,
+                   sizeof pushed);
+            *rsp = address;
+        }
+    } else if (!canonical_span(target, 1)) {
+        return 0;
+    }
+    result->machine.next_pc = target;
+    result->guest_pc = target;
+    ++result->instructions;
+    ++result->native_blocks;
+    return 1;
+}
+#endif
+
 static __attribute__((noinline)) int run_resident_block(
     const AddressSpace *space, SkrX64RunResult *result, SkrX64FixedCacheEntry *slots,
     uint8_t *victim, uint8_t *scratch, uint64_t pc, size_t available, size_t limit,
     int *stalled) {
     const int system = space->system != NULL;
+#if SKR_X64_DIRECT_TRANSFERS && SKR_X64_INLINE_MEMORY && SKR_X64_TLB_ENTRIES
+    if (system && space->tlb && !space->tlb->dirty && run_direct_transfer(space, result, pc)) {
+        *stalled = 0;
+        return SKR_X64_RUN_OK;
+    }
+#endif
 #ifdef SKR_X64_FIXED_CACHE_PACKED
     const uint64_t head = *skr_x64_packed_head(scratch);
 #endif

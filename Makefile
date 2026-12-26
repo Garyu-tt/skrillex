@@ -1719,6 +1719,14 @@ $(BUILD_DIR)/aarch64/x64-guest-memory: tests/x64_guest_memory.c source/x64_lift.
 $(BUILD_DIR)/aarch64/aarch64-tlb-probe: tests/aarch64_tlb_probe.c source/aarch64_tlb_probe.h | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -static $< $(LDFLAGS) -o "$@"
 
+# Direct RET/JMP/CALL in the dispatcher, built the way the console runner is.
+AARCH64_TESTS += x64-direct-transfer
+$(BUILD_DIR)/aarch64/x64-direct-transfer: tests/x64_direct_transfer_regression.c tests/x64_paged_regression.c $(X64_TEST) $(LD16_FIXED) source/x64_native_fixed_cache_dense.h $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_X64_FIXED_CACHE_DENSE=1 \
+		-DSKR_X64_FIXED_CACHE_2WAY=1 -DSKR_X64_FIXED_CACHE_PACKED=1 -DSKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD=1 \
+		-DSKR_X64_INLINE_MEMORY=1 -DSKR_X64_INLINE_MEMORY_CHECK -static -UNDEBUG \
+		$(filter-out tests/x64_paged_regression.c,$(filter %.c,$^)) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
+
 AARCH64_TESTS += x64-superblock
 $(BUILD_DIR)/aarch64/x64-superblock: tests/x64_superblock_regression.c source/x64_lift.c source/usir.c source/aarch64_emit.c $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) -Isource $(CFLAGS) $(PEDANTIC) -UNDEBUG -static tests/x64_superblock_regression.c source/x64_lift.c source/usir.c source/aarch64_emit.c $(LDFLAGS) -o "$@"
