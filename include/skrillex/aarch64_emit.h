@@ -80,6 +80,12 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
 
 int skr_aarch64_opcode_is_supported(UsirOpcode opcode);
 int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode);
+/* Optional pass over code just emitted by skr_aarch64_emit_machine: names the
+ * registers values live in instead of copying them through scratch registers,
+ * and closes the gaps. Returns the new size, never larger; unchanged if the
+ * code is too large or holds something it cannot move. */
+size_t skr_aarch64_drop_moves(uint8_t *code, size_t size);
+
 const char *skr_aarch64_emit_status_name(SkrAarch64EmitStatus status);
 
 #ifdef __cplusplus

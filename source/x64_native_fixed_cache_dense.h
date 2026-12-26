@@ -151,6 +151,9 @@ static inline SkrAarch64EmitStatus skr_x64_packed_emit(
         *head += room;
         return status;
     }
+#ifdef SKR_AARCH64_COPYPROP
+    result->code_size = skr_aarch64_drop_moves(*code, result->code_size);
+#endif
     memcpy(*code + result->code_size, guest, kept);
     *head += (result->code_size + kept + 63u) & ~(size_t)63u;
     return status;

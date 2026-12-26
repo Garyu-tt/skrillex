@@ -1880,6 +1880,269 @@ static void keep_in_registers(uint8_t *code, size_t size) {
 #endif
 }
 
+/* keep_in_registers leaves every value passing through x9-x11 on its way to or
+ * from its own register. Let readers and writers name that register directly
+ * and drop the moves that become dead. */
+enum { PEEP_MAX = 8192 };
+#define PEEP_NOP UINT32_C(0xd503201f)
+enum { PEEP_RN = 1, PEEP_RM = 2, PEEP_RT = 4, PEEP_RA = 8 };
+
+typedef struct PeepInsn {
+    uint32_t reads, writes; /* x0..x30 */
+    uint8_t rename;         /* source fields that may name another register */
+    uint8_t retarget;       /* bits 0..4 are a pure destination */
+    uint8_t falls;          /* control may reach the next word */
+    uint8_t pinned;         /* PC-relative in a way compaction does not rewrite */
+    int8_t branch;          /* 0, or the width of the branch offset: 26, 19, 14 */
+} PeepInsn;
+
+static uint32_t peep_bit(unsigned reg) { return reg == 31 ? 0 : UINT32_C(1) << reg; }
+
+static PeepInsn peep_decode(uint32_t w) {
+    const unsigned rd = w & 31u, rn = w >> 5 & 31u, ra = w >> 10 & 31u, rm = w >> 16 & 31u;
+    PeepInsn i = {0, 0, 0, 0, 1, 0, 0};
+#define PEEP_READ(field, flag) (i.reads |= peep_bit(field), i.rename |= (field) == 31 ? 0 : (flag))
+#define PEEP_DEFINE() (i.writes |= peep_bit(rd), i.retarget = rd != 31)
+    if ((w & 0x1f000000u) == 0x10000000u) { /* adr, adrp */
+        i.reads = UINT32_MAX;
+        i.pinned = 1;
+    } else if ((w & 0x1f800000u) == 0x11000000u || (w & 0x1f800000u) == 0x12000000u) {
+        PEEP_READ(rn, PEEP_RN);
+        PEEP_DEFINE();
+    } else if ((w & 0x1f800000u) == 0x12800000u) { /* movn, movz, movk */
+        if ((w >> 29 & 3u) == 3u) {
+            i.reads |= peep_bit(rd);
+            i.writes |= peep_bit(rd);
+        } else
+            PEEP_DEFINE();
+    } else if ((w & 0x1f800000u) == 0x13000000u) { /* bitfield */
+        PEEP_READ(rn, PEEP_RN);
+        if ((w >> 29 & 3u) == 1u) { /* bfm keeps part of rd */
+            i.reads |= peep_bit(rd);
+            i.writes |= peep_bit(rd);
+        } else
+            PEEP_DEFINE();
+    } else if ((w & 0x1f800000u) == 0x13800000u || (w & 0x1f000000u) == 0x0a000000u ||
+               (w & 0x1f000000u) == 0x0b000000u || (w & 0x1fe00000u) == 0x1a800000u ||
+               ((w & 0x1fe00000u) == 0x1ac00000u && !(w & 0x40000000u))) {
+        PEEP_READ(rn, PEEP_RN);
+        PEEP_READ(rm, PEEP_RM);
+        PEEP_DEFINE();
+    } else if ((w & 0x1fe00000u) == 0x1ac00000u) { /* one source */
+        PEEP_READ(rn, PEEP_RN);
+        PEEP_DEFINE();
+    } else if ((w & 0x1f000000u) == 0x1b000000u) { /* three sources */
+        PEEP_READ(rn, PEEP_RN);
+        PEEP_READ(rm, PEEP_RM);
+        PEEP_READ(ra, PEEP_RA);
+        PEEP_DEFINE();
+    } else if ((w & 0x3a000000u) == 0x28000000u) { /* register pair */
+        const int writeback = w >> 23 & 1u;
+        PEEP_READ(rn, writeback ? 0 : PEEP_RN);
+        if (writeback) i.writes |= peep_bit(rn);
+        if (!(w & 0x04000000u)) {
+            if (w >> 22 & 1u)
+                i.writes |= peep_bit(rd) | peep_bit(ra);
+            else {
+                PEEP_READ(rd, PEEP_RT);
+                PEEP_READ(ra, PEEP_RA);
+            }
+        }
+    } else if ((w & 0x3a000000u) == 0x38000000u) { /* load or store register */
+        const int unsigned_offset = w >> 24 & 1u;
+        const int indexed = !unsigned_offset && (w & 0x00200c00u) == 0x00200800u;
+        const int writeback = !unsigned_offset && !(w & 0x00200000u) && (w >> 10 & 1u);
+        if (!unsigned_offset && (w & 0x00200000u) && !indexed) {
+            i.reads = UINT32_MAX;
+            return i;
+        }
+        PEEP_READ(rn, writeback ? 0 : PEEP_RN);
+        if (writeback) i.writes |= peep_bit(rn);
+        if (indexed) PEEP_READ(rm, PEEP_RM);
+        if (!(w & 0x04000000u)) {
+            if (!(w >> 22 & 3u))
+                PEEP_READ(rd, PEEP_RT);
+            else if (!((w >> 30) == 3u && (w >> 22 & 3u) == 2u)) { /* not prfm */
+                i.writes |= peep_bit(rd);
+                i.retarget = rd != 31 && !writeback;
+            }
+        }
+    } else if ((w & 0x3fa00000u) == 0x08800000u) { /* ldar, stlr */
+        PEEP_READ(rn, PEEP_RN);
+        if (w >> 22 & 1u)
+            PEEP_DEFINE();
+        else
+            PEEP_READ(rd, PEEP_RT);
+    } else if ((w & 0x3b000000u) == 0x18000000u) { /* load literal */
+        i.reads = UINT32_MAX;
+        i.pinned = 1;
+    } else if ((w & 0xfc000000u) == 0x14000000u) { /* b */
+        i.branch = 26;
+        i.falls = 0;
+    } else if ((w & 0xfc000000u) == 0x94000000u) { /* bl */
+        i.reads = UINT32_MAX;
+        i.pinned = 1;
+    } else if ((w & 0xff000010u) == 0x54000000u) { /* b.cond */
+        i.branch = 19;
+    } else if ((w & 0x7e000000u) == 0x34000000u) { /* cbz, cbnz */
+        PEEP_READ(rd, PEEP_RT);
+        i.branch = 19;
+    } else if ((w & 0x7e000000u) == 0x36000000u) { /* tbz, tbnz */
+        PEEP_READ(rd, PEEP_RT);
+        i.branch = 14;
+    } else if ((w & 0xfffffc1fu) == 0xd65f0000u) { /* ret: the status */
+        i.reads = peep_bit(0) | peep_bit(rn);
+        i.falls = 0;
+    } else if ((w & 0xfffffc1fu) == 0xd61f0000u) { /* br: the next block */
+        i.reads = peep_bit(0) | peep_bit(17) | peep_bit(rn);
+        i.falls = 0;
+    } else if ((w & 0xfffffc1fu) == 0xd63f0000u) { /* blr: a C call */
+        i.reads = UINT32_C(0x1ff) | peep_bit(16) | peep_bit(17) | peep_bit(rn);
+        i.writes = UINT32_C(0x4007ffff);
+    } else if (w == PEEP_NOP || (w & 0xfffff01fu) == 0xd503301fu) {
+        /* nop, dmb and friends */
+    } else {
+        i.reads = UINT32_MAX; /* anything else may use any register */
+    }
+#undef PEEP_READ
+#undef PEEP_DEFINE
+    return i;
+}
+
+static size_t peep_target(uint32_t w, int width, size_t at) {
+    const unsigned shift = width == 26 ? 0 : 5;
+    const uint32_t field = w >> shift & ((UINT32_C(1) << width) - 1);
+    const int32_t offset = (int32_t)(field << (32 - width)) >> (32 - width);
+    return at + (size_t)(ptrdiff_t)offset;
+}
+
+static void peep_liveness(const uint8_t *code, size_t words, uint32_t *live) {
+    memset(live, 0, (words + 1) * sizeof *live);
+    for (int changed = 1; changed;) {
+        changed = 0;
+        for (size_t at = words; at--;) {
+            uint32_t w;
+            memcpy(&w, code + at * 4, 4);
+            const PeepInsn i = peep_decode(w);
+            uint32_t out = i.falls ? live[at + 1] : 0;
+            if (i.branch) {
+                const size_t target = peep_target(w, i.branch, at);
+                out |= target <= words ? live[target] : UINT32_MAX;
+            }
+            const uint32_t in = i.reads | (out & ~i.writes);
+            if (in != live[at]) {
+                live[at] = in;
+                changed = 1;
+            }
+        }
+    }
+}
+
+/* live[] is indexed by the word's live-in; what is live after a mov is the
+ * live-in of the word after it. */
+static int peep_move(uint32_t w, unsigned *to, unsigned *from) {
+    if ((w & 0xffe0ffe0u) != 0xaa0003e0u) return 0;
+    *to = w & 31u;
+    *from = w >> 16 & 31u;
+    return *to != 31 && *from != 31;
+}
+
+size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
+    const size_t words = size / 4;
+    if (!words || words > PEEP_MAX) return size;
+    uint32_t live[PEEP_MAX + 1];
+    uint16_t moved[PEEP_MAX + 1];
+    uint8_t label[PEEP_MAX + 1];
+    const uint32_t scratch = UINT32_C(7) << 9;
+    memset(label, 0, words + 1);
+    for (size_t at = 0; at < words; ++at) {
+        uint32_t w;
+        memcpy(&w, code + at * 4, 4);
+        const PeepInsn i = peep_decode(w);
+        if (i.pinned) return size;
+        if (i.branch) {
+            const size_t target = peep_target(w, i.branch, at);
+            if (target > words) return size;
+            label[target] = 1;
+        }
+    }
+    const uint32_t nop = PEEP_NOP;
+    for (int round = 0; round < 3; ++round) {
+        /* op scratch,...; mov home,scratch  ->  op home,... */
+        peep_liveness(code, words, live);
+        for (size_t at = 1; at + 1 < words; ++at) {
+            uint32_t w, next;
+            unsigned to, from;
+            memcpy(&w, code + at * 4, 4);
+            memcpy(&next, code + at * 4 + 4, 4);
+            if (label[at + 1] || !peep_move(next, &to, &from) || !(scratch & peep_bit(from)))
+                continue;
+            const PeepInsn i = peep_decode(w);
+            if (!i.retarget || i.writes != peep_bit(from) || (live[at + 2] & peep_bit(from)))
+                continue;
+            w = (w & ~31u) | to;
+            memcpy(code + at * 4, &w, 4);
+            memcpy(code + at * 4 + 4, &nop, 4);
+        }
+        /* mov scratch,home: later readers in the straight line name home. */
+        for (size_t at = 1; at < words; ++at) {
+            uint32_t w;
+            unsigned to, from;
+            memcpy(&w, code + at * 4, 4);
+            if (!peep_move(w, &to, &from) || !(scratch & peep_bit(to))) continue;
+            for (size_t use = at + 1; use < words && !label[use]; ++use) {
+                memcpy(&w, code + use * 4, 4);
+                const PeepInsn i = peep_decode(w);
+                if (i.reads == UINT32_MAX) break; /* may also write anything */
+                if (i.reads & peep_bit(to)) {
+                    if ((i.rename & PEEP_RN) && (w >> 5 & 31u) == to)
+                        w = (w & ~(31u << 5)) | from << 5;
+                    if ((i.rename & PEEP_RM) && (w >> 16 & 31u) == to)
+                        w = (w & ~(31u << 16)) | from << 16;
+                    if ((i.rename & PEEP_RA) && (w >> 10 & 31u) == to)
+                        w = (w & ~(31u << 10)) | from << 10;
+                    if ((i.rename & PEEP_RT) && (w & 31u) == to)
+                        w = (w & ~31u) | from;
+                    memcpy(code + use * 4, &w, 4);
+                }
+                if (!i.falls || (i.writes & (peep_bit(to) | peep_bit(from)))) break;
+            }
+        }
+        peep_liveness(code, words, live);
+        for (size_t at = 1; at < words; ++at) {
+            uint32_t w;
+            unsigned to, from;
+            memcpy(&w, code + at * 4, 4);
+            if (peep_move(w, &to, &from) &&
+                (to == from || ((scratch & peep_bit(to)) && !(live[at + 1] & peep_bit(to)))))
+                memcpy(code + at * 4, &nop, 4);
+        }
+    }
+    size_t kept = 0;
+    for (size_t at = 0; at < words; ++at) {
+        uint32_t w;
+        memcpy(&w, code + at * 4, 4);
+        moved[at] = (uint16_t)kept;
+        kept += w != PEEP_NOP;
+    }
+    moved[words] = (uint16_t)kept;
+    for (size_t at = 0; at < words; ++at) {
+        uint32_t w;
+        memcpy(&w, code + at * 4, 4);
+        if (w == PEEP_NOP) continue;
+        const PeepInsn i = peep_decode(w);
+        if (i.branch) {
+            const unsigned shift = i.branch == 26 ? 0 : 5;
+            const uint32_t mask = (UINT32_C(1) << i.branch) - 1;
+            const uint32_t offset =
+                (uint32_t)(moved[peep_target(w, i.branch, at)] - moved[at]) & mask;
+            w = (w & ~(mask << shift)) | offset << shift;
+        }
+        memcpy(code + (size_t)moved[at] * 4, &w, 4);
+    }
+    return kept * 4;
+}
+
 SkrAarch64EmitStatus skr_aarch64_emit_machine(
     const UsirProgram *program, uint8_t *output, size_t output_capacity,
     SkrAarch64EmitResult *result) {

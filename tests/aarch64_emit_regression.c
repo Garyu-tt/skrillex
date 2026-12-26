@@ -19,6 +19,9 @@ static void *map_generated(const uint8_t *code, size_t code_size) {
                         MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
     assert(memory != MAP_FAILED);
     memcpy(memory, code, code_size);
+    /* Every fixture that runs code runs it through the optional pass too. */
+    const size_t shorter = skr_aarch64_drop_moves(memory, code_size);
+    assert(shorter <= code_size && shorter % 4 == 0);
     assert(mprotect(memory, code_size, PROT_READ | PROT_EXEC) == 0);
     __builtin___clear_cache((char *)memory, (char *)memory + code_size);
     return memory;
