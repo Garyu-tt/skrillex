@@ -25,8 +25,10 @@
 
 ## Этапы
 
-1. Один vCPU с local APIC: убрать `nolapic`, проверить загрузку ядра. Шина из
-   `claude/smp` (`x64_apic_bus`, `count=1`) и MP-таблица.
+1. Один vCPU с local APIC. Проверено на консоли: просто убрать `nolapic` мало,
+   гость пишет «No local APIC present». В CPUID нет бита APIC, а `x64_lapic.c`
+   знает только ID, TPR, PPR, SVR и EOI — без таймера и LVT. Нужно подключить
+   шину из `claude/smp` (`x64_apic_bus`, `count=1`), бит CPUID и MP-таблицу.
 2. Состояние на vCPU: своя TLB, свой кэш блоков и арена кода. Результаты стенда
    для одного vCPU не должны измениться.
 3. Атомарность: запись операнда `LOCK`/`XCHG` через compare-exchange на хосте,
