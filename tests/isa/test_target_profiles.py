@@ -114,6 +114,14 @@ def accepted_even_backslash_run_before_quote():
     accepted("even-backslash-run-before-quote", value)
 
 
+def rejected_nesting_scan(name, raw):
+    try:
+        MODULE._validate_json_nesting(raw)
+    except ValueError:
+        return
+    raise AssertionError(f"{name}: malformed JSON nesting was accepted")
+
+
 def accepted_exact_limit():
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "exact-limit.json"
@@ -181,6 +189,10 @@ accepted_exact_nesting_limit()
 accepted_brackets_inside_string()
 accepted_escaped_quote_and_brackets_inside_string()
 accepted_even_backslash_run_before_quote()
+rejected_nesting_scan("mismatched-nesting-delimiters", "[{]}")
+rejected_nesting_scan("unmatched-closing-delimiter", "}]")
+rejected_nesting_scan("unterminated-nesting", "[{")
+rejected_nesting_scan("unterminated-string", '"unfinished')
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
 print("43 target-profile validation cases passed")
