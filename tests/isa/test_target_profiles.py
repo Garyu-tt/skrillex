@@ -6,6 +6,7 @@ import json
 import os
 import tempfile
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 SPEC = importlib.util.spec_from_file_location("validate_target_profiles", ROOT / "tools/isa/validate_target_profiles.py")
@@ -56,6 +57,56 @@ def rejected_symlink_directory():
             raise AssertionError("symlinked target profile directory was accepted")
         finally:
             os.chdir(previous)
+
+
+def rejected_symlink_swap_during_open():
+    with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
+        path = Path(directory) / "profile.json"
+        target = Path(outside) / "external.json"
+        path.write_text(json.dumps(BASE), encoding="utf-8")
+        target.write_text(json.dumps(BASE), encoding="utf-8")
+        try:
+            target_link = Path(directory) / "replacement.json"
+            target_link.symlink_to(target)
+        except (OSError, NotImplementedError) as error:
+            print(f"SKIP symlink-open race test: {error}")
+            return False
+        real_open = os.open
+        swapped = False
+
+        def replace_before_open(candidate, flags, *args, **kwargs):
+            nonlocal swapped
+            if Path(candidate) == path and not swapped:
+                swapped = True
+                path.unlink()
+                path.symlink_to(target)
+            return real_open(candidate, flags, *args, **kwargs)
+
+        try:
+            with patch("os.open", side_effect=replace_before_open):
+                MODULE.load(path)
+        except (OSError, ValueError):
+            return swapped
+        raise AssertionError("profile symlink introduced immediately before open was accepted")
+
+
+def rejected_replaced_file_identity_fallback():
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "profile.json"
+        replacement = Path(directory) / "replacement.json"
+        path.write_text(json.dumps(BASE), encoding="utf-8")
+        replacement.write_text(json.dumps(BASE), encoding="utf-8")
+        real_open = os.open
+
+        def open_replacement(candidate, flags, *args, **kwargs):
+            return real_open(replacement, flags, *args, **kwargs)
+
+        try:
+            with patch.object(os, "O_NOFOLLOW", 0, create=True), patch("os.open", side_effect=open_replacement):
+                MODULE.load(path)
+        except ValueError as error:
+            return "changed while opening" in str(error)
+        raise AssertionError("opened replacement file identity was not checked")
 
 
 def accepted(name, value):
@@ -131,6 +182,12 @@ accepted_exact_limit()
 rejected_oversized()
 symlink_test_passed = rejected_symlink()
 symlink_directory_test_passed = rejected_symlink_directory()
+symlink_open_race_test_passed = rejected_symlink_swap_during_open()
+replacement_identity_fallback_passed = rejected_replaced_file_identity_fallback()
 print("19 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS symlink target-directory rejection" if symlink_directory_test_passed else "SKIP symlink target-directory rejection")
+print("PASS symlink-open race rejection" if symlink_open_race_test_passed else "SKIP symlink-open race rejection")
+print("PASS non-O_NOFOLLOW file-identity fallback" if replacement_identity_fallback_passed else "FAIL non-O_NOFOLLOW file-identity fallback")
+if not replacement_identity_fallback_passed:
+    raise SystemExit(1)
