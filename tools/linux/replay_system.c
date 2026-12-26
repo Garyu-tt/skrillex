@@ -324,7 +324,9 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
 #endif
         if (status == SKR_X64_RUN_INVALID_PC && canonical(state.rip) &&
             ((state.rip >> 63) != (start >> 63)) && result.instructions &&
-            ++transitions <= 64) continue;
+            /* A guest that reaches userspace crosses halves on every system
+             * call; with --apic it is booted that far, so max_calls bounds it. */
+            (config->apic || ++transitions <= 64)) continue;
         break;
     }
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
