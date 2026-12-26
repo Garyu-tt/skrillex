@@ -4000,6 +4000,30 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     assert(get_entry(&boundary, 3, DATA_VA) == (first_entry & ~PTE_WRITE));
     assert(get_entry(&boundary, 3, next_page) == second_entry);
 
+    /* A write-protected second page must fault without committing the first
+       page's bytes or deferred A/D updates. */
+    put_entry(&boundary, 3, DATA_VA, first_entry);
+    put_entry(&boundary, 3, next_page, second_entry & ~PTE_WRITE);
+    SkrX64SystemState second_page_denied = initial;
+    assert(skr_x64_run_system(&boundary.machine, &boundary.config,
+                              &boundary_config, CODE_VA, sizeof exact,
+                              &second_page_denied, 1, mode, &result) ==
+           SKR_X64_RUN_INTERRUPT_FAULT);
+    assert(!result.instructions && !result.mmio_accesses && !calls);
+    assert(result.memory_address == next_page && result.memory_width == 2);
+    assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT &&
+           second_page_denied.cr2 == next_page);
+    assert(result.mmu.page_fault_error ==
+           (SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_PRESENT));
+    assert(second_page_denied.rip == initial.rip &&
+           second_page_denied.rflags == initial.rflags &&
+           second_page_denied.defined_flags == initial.defined_flags);
+    assert(!memcmp(second_page_denied.registers, initial.registers,
+                   sizeof initial.registers));
+    assert(!memcmp(boundary.data, before, sizeof before));
+    assert(get_entry(&boundary, 3, DATA_VA) == first_entry);
+    assert(get_entry(&boundary, 3, next_page) == (second_entry & ~PTE_WRITE));
+
     put_entry(&boundary, 3, DATA_VA, first_entry);
     put_entry(&boundary, 3, next_page, second_entry);
     SkrX64SystemState state = initial;
