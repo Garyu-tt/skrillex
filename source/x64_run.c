@@ -9,6 +9,9 @@
 #include "skrillex/usir_opt.h"
 #endif
 #endif
+#ifdef SKR_X64_FLAG_FORWARD
+#include "skrillex/usir_opt.h"
+#endif
 #include "x64_profile.h"
 #include "x64_lift_internal.h"
 #include "x64_mmu_internal.h"
@@ -5398,6 +5401,12 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                 } else {
 #endif
                 usir_program_prune(&program);
+#ifdef SKR_X64_FLAG_FORWARD
+                if (skr_usir_forward_flags(&program, NULL) != USIR_STATUS_OK) {
+                    status = SKR_X64_RUN_TRANSLATION_FAILED;
+                    goto finish;
+                }
+#endif
                 FIXED_DIAG_INC(emit_attempts);
 #if defined(SKR_X64_FIXED_CACHE_PACKED)
                 FIXED_DIAG_INC(emitter_calls);

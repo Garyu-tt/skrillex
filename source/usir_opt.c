@@ -312,3 +312,49 @@ UsirStatus skr_usir_eliminate_dead_values(UsirProgram *program, size_t *removed)
     free(live);
     return USIR_STATUS_OK;
 }
+
+UsirStatus skr_usir_forward_flags(UsirProgram *program, size_t *forwarded) {
+    if (forwarded) *forwarded = 0;
+    UsirStatus status = usir_validate(program, NULL, 0);
+    if (status != USIR_STATUS_OK || !program->value_count) return status;
+
+    UsirValue *renamed = calloc(program->value_count + 1, sizeof *renamed);
+    if (!renamed) return USIR_STATUS_OUT_OF_MEMORY;
+    UsirValue written[USIR_FLAG_COUNT] = {0};
+    size_t kept = 0, value_count = 0;
+    for (size_t i = 0; i < program->instruction_count; ++i) {
+        UsirInstruction insn = program->instructions[i];
+        for (unsigned j = 0; j < insn.input_count; ++j)
+            insn.inputs[j] = renamed[insn.inputs[j]];
+        switch ((UsirOpcode)insn.opcode) {
+        case USIR_OP_SET_FLAG:
+            written[insn.auxiliary] = insn.inputs[0];
+            break;
+        case USIR_OP_SET_FLAG_IF:
+        case USIR_OP_UNDEFINE_FLAG:
+        case USIR_OP_UNDEFINE_FLAG_IF:
+            written[insn.auxiliary] = 0;
+            break;
+        case USIR_OP_GET_FLAG:
+            if (written[insn.auxiliary]) {
+                renamed[insn.result] = written[insn.auxiliary];
+                continue;
+            }
+            break;
+        default:
+            break;
+        }
+        if (insn.result) {
+            const UsirValue next = (UsirValue)++value_count;
+            renamed[insn.result] = next;
+            program->value_types[next - 1] = insn.type;
+            insn.result = next;
+        }
+        program->instructions[kept++] = insn;
+    }
+    if (forwarded) *forwarded = program->instruction_count - kept;
+    program->instruction_count = kept;
+    program->value_count = value_count;
+    free(renamed);
+    return USIR_STATUS_OK;
+}

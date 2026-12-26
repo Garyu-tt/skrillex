@@ -276,12 +276,57 @@ static void integer_extension_optimization_fixture(UsirOpcode opcode) {
     usir_program_free(&program);
 }
 
+/* A flag read after a write of the same flag takes the written value; after a
+ * conditional write or an undefinition it still reads the machine. */
+static void flag_forwarding_fixture(void) {
+    static const UsirOpcode between[] = {USIR_OP_INVALID, USIR_OP_SET_FLAG_IF,
+                                         USIR_OP_UNDEFINE_FLAG};
+    for (unsigned kind = 0; kind < 3; ++kind) {
+        UsirProgram program;
+        usir_program_init(&program);
+        const UsirType i1 = usir_type_integer(1), i64 = usir_type_integer(64);
+        UsirValue one = constant(&program, i1, 1);
+        UsirValue zero = constant(&program, i1, 0);
+        assert(usir_emit_effect(&program, USIR_OP_SET_FLAG, &one, 1, 0,
+                                USIR_FLAG_ZERO) == USIR_STATUS_OK);
+        if (between[kind] == USIR_OP_SET_FLAG_IF) {
+            const UsirValue inputs[] = {one, zero};
+            assert(usir_emit_effect(&program, USIR_OP_SET_FLAG_IF, inputs, 2, 0,
+                                    USIR_FLAG_ZERO) == USIR_STATUS_OK);
+        } else if (between[kind] == USIR_OP_UNDEFINE_FLAG) {
+            assert(usir_emit_effect(&program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0,
+                                    USIR_FLAG_ZERO) == USIR_STATUS_OK);
+        }
+        UsirValue read = usir_emit_value(&program, USIR_OP_GET_FLAG, i1, NULL, 0, 0,
+                                         USIR_FLAG_ZERO);
+        const UsirValue choose[] = {read, constant(&program, i64, 1),
+                                    constant(&program, i64, 0)};
+        UsirValue wide = usir_emit_value(&program, USIR_OP_SELECT, i64, choose, 3, 0, 0);
+        assert(read && wide);
+        assert(usir_emit_effect(&program, USIR_OP_RETURN, &wide, 1, 0, 0) == USIR_STATUS_OK);
+
+        const UsirStatus expected = kind == 2 ? USIR_STATUS_UNDEFINED_VALUE : USIR_STATUS_OK;
+        UsirMachine before = {0}, after = {0};
+        const uint64_t was = execute(&program, &before, expected);
+        size_t forwarded = 99;
+        assert(skr_usir_forward_flags(&program, &forwarded) == USIR_STATUS_OK);
+        assert(forwarded == (kind == 0));
+        assert(usir_validate(&program, NULL, 0) == USIR_STATUS_OK);
+        assert(execute(&program, &after, expected) == was);
+        assert(before.flags == after.flags && before.defined_flags == after.defined_flags);
+        if (kind == 0) assert(was == 1);
+        if (kind == 1) assert(was == 0);
+        usir_program_reset(&program);
+    }
+}
+
 int main(void) {
     differential_constants_fixture();
     state_and_undefined_fixture();
     flag_primitive_fixture();
     dead_values_fixture();
     same_operand_fixture();
+    flag_forwarding_fixture();
     integer_extension_optimization_fixture(USIR_OP_ZERO_EXTEND);
     integer_extension_optimization_fixture(USIR_OP_SIGN_EXTEND);
     puts("USIR conservative constant folding fixtures: PASS");

@@ -29,6 +29,11 @@ UsirStatus skr_usir_fold_constants(UsirProgram *program,
  * The pass renumbers retained SSA values and keeps all observable operations
  * in their original order. On success, removed receives the number removed.
  */
+/* A GET_FLAG that follows an unconditional SET_FLAG of the same flag reads the
+ * value just written, which is defined: use that value instead. A conditional
+ * write or an undefinition ends it. The SET_FLAG stays. */
+UsirStatus skr_usir_forward_flags(UsirProgram *program, size_t *forwarded);
+
 UsirStatus skr_usir_eliminate_dead_values(UsirProgram *program, size_t *removed);
 
 #ifdef __cplusplus
