@@ -2044,88 +2044,6 @@ static void peep_record(PeepWord *word, uint32_t w) {
     word->stop = i.reads == UINT32_MAX; /* may also write anything */
 }
 
-#ifdef SKR_AARCH64_SLOT_FORWARD
-/* A load of a machine field whose value a register still holds becomes a move.
- * Tracked: the 8-byte fields below offset 272 (guest registers, the flag pair).
- * A load or store this does not recognise forgets everything. */
-enum { PEEP_SLOTS = 34, PEEP_REJOIN = 0xc1f8 }; /* x3-x8, x14, x15 */
-typedef struct PeepSlots {
-    uint32_t held; /* registers that may hold a slot */
-    uint8_t reg[PEEP_SLOTS], bytes[PEEP_SLOTS]; /* bytes: 0 unknown, 4, 8 */
-} PeepSlots;
-
-static void peep_forget(PeepSlots *s, uint32_t regs) {
-    if (!(s->held & regs)) return;
-    s->held &= ~regs;
-    for (unsigned i = 0; i < PEEP_SLOTS; ++i)
-        if (s->bytes[i] && regs & UINT32_C(1) << s->reg[i]) s->bytes[i] = 0;
-}
-
-static void peep_hold(PeepSlots *s, unsigned slot, unsigned reg, unsigned bytes) {
-    s->reg[slot] = (uint8_t)reg;
-    s->bytes[slot] = (uint8_t)bytes;
-    s->held |= UINT32_C(1) << reg;
-}
-
-/* One word, given the registers it writes; the word to emit in its place. */
-static uint32_t peep_forward(PeepSlots *s, uint32_t w, uint32_t writes) {
-    const unsigned rt = w & 31u, base = w >> 5 & 31u;
-    if ((w & 0x0a000000u) != 0x08000000u) { /* neither a load nor a store */
-        peep_forget(s, writes);
-        return w;
-    }
-    if ((w & 0x3f000000u) == 0x39000000u) { /* integer, unsigned offset */
-        const unsigned size = w >> 30, opc = w >> 22 & 3u;
-        const unsigned at = (w >> 10 & 0xfffu) << size, slot = at / 8;
-        const int field = base == 17 && slot < PEEP_SLOTS;
-        if (!opc) { /* store */
-            if (base == 31) return w;
-            if (base != 17) goto unknown;
-            if (!field) return w;
-            s->bytes[slot] = 0;
-            if (size >= 2 && !(at % 8) && rt != 31) peep_hold(s, slot, rt, 1u << size);
-            return w;
-        }
-        if (!field || opc != 1 || size < 2 || at % 8 || rt == 31) {
-            peep_forget(s, writes);
-            return w;
-        }
-        if (s->bytes[slot] >= 1u << size) {
-            const unsigned from = s->reg[slot];
-            if (size == 3 && from == rt) return PEEP_NOP;
-            w = (size == 3 ? UINT32_C(0xaa0003e0) : UINT32_C(0x2a0003e0)) |
-                (uint32_t)from << 16 | rt;
-        }
-        peep_forget(s, writes);
-        if (!s->bytes[slot]) peep_hold(s, slot, rt, 1u << size);
-        return w;
-    }
-    if (w == UINT32_C(0xa9103a2d)) { /* stp x13,x14,[x17,#256] */
-        peep_hold(s, 32, 13, 8);
-        peep_hold(s, 33, 14, 8);
-        return w;
-    }
-    if (w == UINT32_C(0xa9503a2d)) { /* ldp x13,x14,[x17,#256] */
-        if (s->bytes[32] == 8 && s->reg[32] == 13 && s->bytes[33] == 8 && s->reg[33] == 14)
-            return PEEP_NOP;
-        peep_forget(s, writes);
-        peep_hold(s, 32, 13, 8);
-        peep_hold(s, 33, 14, 8);
-        return w;
-    }
-    if ((w & 0x3f800000u) == 0x29000000u) { /* integer pair, signed offset */
-        if (w & UINT32_C(1) << 22) {
-            peep_forget(s, writes);
-            return w;
-        }
-        if (base == 31) return w;
-    }
-unknown:
-    memset(s, 0, sizeof *s);
-    return w;
-}
-#endif
-
 size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
     const size_t words = size / 4;
     if (!words || words > PEEP_MAX) return size;
@@ -2143,30 +2061,9 @@ size_t skr_aarch64_drop_moves(uint8_t *code, size_t size) {
             const size_t target = peep_target(w, i.branch, at);
             if (target > words) return size;
             info[at].target = (uint16_t)target;
-            /* 1: only reached back from a refill (cbnz x12), else 2 or 3. */
-            label[target] |= target < at && (w & 0xff00001fu) == 0xb500000cu ? 1 : 2;
+            label[target] = 1;
         }
     }
-#ifdef SKR_AARCH64_SLOT_FORWARD
-    PeepSlots slots = {0};
-    for (size_t at = 0; at < words; ++at) {
-        if (!at || !info[at - 1].falls || label[at] & 2)
-            memset(&slots, 0, sizeof slots);
-        else if (label[at]) /* the refill keeps these registers, no others */
-            peep_forget(&slots, ~(uint32_t)PEEP_REJOIN);
-        if (info[at].stop || info[at].writes & UINT32_C(1) << 17) {
-            memset(&slots, 0, sizeof slots);
-            continue;
-        }
-        uint32_t w;
-        memcpy(&w, code + at * 4, 4);
-        const uint32_t put = peep_forward(&slots, w, info[at].writes);
-        if (put != w) {
-            memcpy(code + at * 4, &put, 4);
-            peep_record(&info[at], put);
-        }
-    }
-#endif
     /* mov scratch,home: later readers in the straight line name home. */
     for (size_t at = 1; at < words; ++at) {
         uint32_t w;
