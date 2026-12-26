@@ -4311,6 +4311,13 @@ static inline size_t block_retired(const UsirMachine *machine, size_t whole) {
  * exactly what the general loop does, in a frame small enough for the compiler
  * to keep in registers. -1 means nothing was done and the general loop must
  * take the block; otherwise the value is the run status, OK for a retired one. */
+/* SKR_X64_CHAIN_BLOCKS: after one block, go straight on to the next while it is
+ * also a fast-path hit, instead of returning to the general loop. The value is
+ * the most blocks run between two visits there, which is how late an interrupt
+ * or a clock sample can be. Every block's guest bytes are still verified. */
+#ifndef SKR_X64_CHAIN_BLOCKS
+#define SKR_X64_CHAIN_BLOCKS 1
+#endif
 #ifndef SKR_X64_DIRECT_TRANSFERS
 #define SKR_X64_DIRECT_TRANSFERS 1
 #endif
@@ -4325,17 +4332,34 @@ static inline int run_direct_transfer(const AddressSpace *space, SkrX64RunResult
     const uint8_t *code = fetch_resident(space, pc, 1);
     if (!code) code = refill_resident(space, pc, 1);
     if (!code) return 0;
-    const uint8_t opcode = *code;
-    if (opcode != 0xc3 && opcode != 0xe8 && opcode != 0xe9 && opcode != 0xeb) return 0;
-    const size_t length = opcode == 0xc3 ? 1 : opcode == 0xeb ? 2 : 5;
-    if (length > 1 && !(code = fetch_resident(space, pc, length))) return 0;
-    uint64_t target = pc + length;
-    if (opcode == 0xeb) {
-        target += (uint64_t)(int64_t)(int8_t)code[1];
-    } else if (opcode != 0xc3) {
-        uint32_t displacement;
-        memcpy(&displacement, code + 1, sizeof displacement);
-        target += (uint64_t)(int64_t)(int32_t)displacement;
+    uint8_t opcode = *code;
+    uint64_t target;
+    size_t length;
+#if SKR_X64_CHAIN_BLOCKS > 1
+    /* CALL and JMP through a register (FF /2 and /4, mod 11), with an optional
+     * REX.B or NOTRACK prefix: how function pointers and jump tables leave. */
+    const size_t prefix = opcode == 0x41 || opcode == 0x3e;
+    if (opcode == 0xff || prefix) {
+        length = 2 + prefix;
+        if (!(code = fetch_resident(space, pc, length)) || code[prefix] != 0xff) return 0;
+        const uint8_t modrm = code[prefix + 1];
+        if ((modrm & 0xf8) != 0xd0 && (modrm & 0xf8) != 0xe0) return 0;
+        target = result->machine.registers[(modrm & 7) + (code[0] == 0x41 ? 8 : 0)];
+        opcode = (modrm & 0xf8) == 0xd0 ? 0xe8 : 0xe9;
+    } else
+#endif
+    {
+        if (opcode != 0xc3 && opcode != 0xe8 && opcode != 0xe9 && opcode != 0xeb) return 0;
+        length = opcode == 0xc3 ? 1 : opcode == 0xeb ? 2 : 5;
+        if (length > 1 && !(code = fetch_resident(space, pc, length))) return 0;
+        target = pc + length;
+        if (opcode == 0xeb) {
+            target += (uint64_t)(int64_t)(int8_t)code[1];
+        } else if (opcode != 0xc3) {
+            uint32_t displacement;
+            memcpy(&displacement, code + 1, sizeof displacement);
+            target += (uint64_t)(int64_t)(int32_t)displacement;
+        }
     }
     SkrX64Tlb *tlb = space->tlb;
     uint64_t *rsp = &result->machine.registers[4];
@@ -4369,14 +4393,6 @@ static inline int run_direct_transfer(const AddressSpace *space, SkrX64RunResult
     ++result->native_blocks;
     return 1;
 }
-#endif
-
-/* SKR_X64_CHAIN_BLOCKS: after one block, go straight on to the next while it is
- * also a fast-path hit, instead of returning to the general loop. The value is
- * the most blocks run between two visits there, which is how late an interrupt
- * or a clock sample can be. Every block's guest bytes are still verified. */
-#ifndef SKR_X64_CHAIN_BLOCKS
-#define SKR_X64_CHAIN_BLOCKS 1
 #endif
 
 static __attribute__((noinline)) int run_resident_block(
@@ -4413,7 +4429,7 @@ static __attribute__((noinline)) int run_resident_block(
     if (!size) return taken;
     SkrX64FixedCacheEntry *be = slots + first + way;
     if (be->has_access || be->lift.end == SKR_X64_LIFT_RETURN ||
-        be->lift.end == SKR_X64_LIFT_UNSUPPORTED)
+        (SKR_X64_CHAIN_BLOCKS <= 1 && be->lift.end == SKR_X64_LIFT_UNSUPPORTED))
         return taken;
     if (!resident_matches(space, pc, skr_x64_fixed_cache_bytes(be), size)) return taken;
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE

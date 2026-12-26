@@ -148,6 +148,15 @@ static inline size_t skr_x64_fixed_cache_prefix_size(
     case SKR_X64_LIFT_MEMORY_INSTRUCTION:
     case SKR_X64_LIFT_INSTRUCTION_LIMIT:
         return entry->lift.bytes_consumed;
+#if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
+    /* A block that stops before an instruction the lifter does not take is
+     * still right for as long as its own bytes are: the general loop reads that
+     * instruction afresh. At worst a changed one is no longer drawn into the
+     * block. Without this every block before an SSE instruction or an indirect
+     * call misses the fast path. */
+    case SKR_X64_LIFT_UNSUPPORTED:
+        return entry->lift.bytes_consumed;
+#endif
 #ifdef SKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD
     case SKR_X64_LIFT_MEMORY_BOUNDARY: {
         /* lift_block_limit stopped before a successfully decoded memory

@@ -9,6 +9,7 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 here=$(dirname "$0")
 cc -O2 -static -Wall -Werror "$here/process.c" -o "$work/process" -lm
+cc -O2 -static -Wall -Werror "$here/code.c" -o "$work/code"
 run="${QEMU_AARCH64:-qemu-aarch64} $build/aarch64/skrillex-run"
 failed=0
 check() { # name, command...
@@ -28,6 +29,7 @@ check() { # name, command...
 }
 export SKRT=yes
 check "static program: memory, files, processes" "$work/process" first
+check "patched code and register transfers" "$work/code"
 check "exec of a dynamic program" "$work/process" first exec
 check "dynamic shell pipeline" /bin/sh -c 'echo hi | tr a-z A-Z; for i in 1 2 3; do echo n=$i; done'
 exit $failed
