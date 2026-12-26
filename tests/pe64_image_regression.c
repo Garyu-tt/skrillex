@@ -66,9 +66,10 @@ static void check_invalid_arguments(void) {
     assert(!image.bytes && !image.size && image.base == UINT64_C(0x12345678) &&
            image.entry == UINT64_C(0xabcdef));
     assert(skr_pe64_load(file, sizeof file, NULL) == SKR_PE64_INVALID_ARGUMENT);
+    memset(&image, 0, sizeof image);
     assert(skr_pe64_load(file, 0, &image) == SKR_PE64_INVALID_FORMAT);
-    assert(!image.bytes && !image.size && image.base == UINT64_C(0x12345678) &&
-           image.entry == UINT64_C(0xabcdef));
+    assert(!image.bytes && !image.size && !image.base && !image.entry &&
+           !image.code_start && !image.code_size && !image.section_count);
 }
 
 static void check_preloaded_output_is_preserved(void) {
@@ -91,6 +92,20 @@ static void check_preloaded_output_is_preserved(void) {
     assert(image.sections[0].size == 6 && image.sections[0].file_size == 5);
     assert(image.sections[0].permissions == SKR_PE64_SECTION_READ);
     assert(!memcmp(sentinel, (const uint8_t[]){0xa5, 0x5a, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66}, sizeof sentinel));
+}
+
+static void check_partial_output_metadata_is_rejected(void) {
+    uint8_t file[FILE_SIZE];
+    make_fixture(file);
+    SkrPe64Image image = {.base = UINT64_C(0x12345678)};
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_INVALID_ARGUMENT);
+    assert(!image.bytes && !image.size && image.base == UINT64_C(0x12345678));
+
+    memset(&image, 0, sizeof image);
+    image.sections[SKR_PE64_MAX_SECTIONS - 1].permissions = SKR_PE64_SECTION_READ;
+    assert(skr_pe64_load(file, sizeof file, &image) == SKR_PE64_INVALID_ARGUMENT);
+    assert(!image.bytes && !image.size && !image.base && !image.section_count);
+    assert(image.sections[SKR_PE64_MAX_SECTIONS - 1].permissions == SKR_PE64_SECTION_READ);
 }
 
 static void check_image(void) {
@@ -154,15 +169,14 @@ static void check_zero_fill_and_top_of_address_space(void) {
 static void check_oversized_file_is_rejected_before_parsing(void) {
     uint8_t file[FILE_SIZE];
     make_fixture(file);
-    SkrPe64Image image = {.base = UINT64_C(0x12345678), .entry = 0xabcdef};
+    SkrPe64Image image = {0};
 
     /* Apply the host-input budget before reading any header. The fixture is
        deliberately small: a claimed length does not prove bytes are accessible. */
     assert(skr_pe64_load(file, (size_t)SKR_PE64_MAX_FILE_BYTES + 1, &image) ==
            SKR_PE64_UNSUPPORTED);
-    assert(!image.bytes && !image.size && image.base == UINT64_C(0x12345678) &&
-           image.entry == UINT64_C(0xabcdef) && !image.code_start &&
-           !image.code_size && !image.section_count);
+    assert(!image.bytes && !image.size && !image.base && !image.entry &&
+           !image.code_start && !image.code_size && !image.section_count);
 }
 
 enum {
@@ -957,6 +971,7 @@ static void check_truncation(void) {
 int main(void) {
     check_invalid_arguments();
     check_preloaded_output_is_preserved();
+    check_partial_output_metadata_is_rejected();
     check_image();
     check_zero_fill_and_top_of_address_space();
     check_oversized_file_is_rejected_before_parsing();

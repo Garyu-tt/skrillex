@@ -285,9 +285,22 @@ static SkrPe64Status validate_debug_build_id(const uint8_t *file, const SkrPe64I
     return SKR_PE64_OK;
 }
 
+static int output_is_empty(const SkrPe64Image *out) {
+    if (out->bytes || out->size || out->base || out->entry || out->code_start ||
+        out->code_size || out->section_count)
+        return 0;
+    for (size_t i = 0; i < SKR_PE64_MAX_SECTIONS; ++i) {
+        const SkrPe64Section *section = &out->sections[i];
+        if (section->bytes || section->base || section->size || section->file_size ||
+            section->permissions)
+            return 0;
+    }
+    return 1;
+}
+
 SkrPe64Status skr_pe64_load(const uint8_t *file, size_t file_size,
                             SkrPe64Image *out) {
-    if (!file || !out || out->bytes) return SKR_PE64_INVALID_ARGUMENT;
+    if (!file || !out || !output_is_empty(out)) return SKR_PE64_INVALID_ARGUMENT;
     if (file_size > SKR_PE64_MAX_FILE_BYTES) return SKR_PE64_UNSUPPORTED;
     if (file_size < DOS_HEADER_SIZE || le16(file) != 0x5a4d)
         return SKR_PE64_INVALID_FORMAT;
