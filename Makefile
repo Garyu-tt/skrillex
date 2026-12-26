@@ -1734,6 +1734,13 @@ $(BUILD_DIR)/aarch64/x64-guest-rmw: tests/x64_guest_rmw_regression.c tests/x64_p
 		-DSKR_X64_INLINE_MEMORY=1 -DSKR_X64_INLINE_MEMORY_CHECK -static -UNDEBUG \
 		$(filter-out tests/x64_paged_regression.c,$(filter %.c,$^)) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
 
+AARCH64_TESTS += x64-page-cross
+$(BUILD_DIR)/aarch64/x64-page-cross: tests/x64_page_cross_regression.c tests/x64_paged_regression.c $(X64_TEST) $(LD16_FIXED) source/x64_native_fixed_cache_dense.h $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_X64_FIXED_CACHE_DENSE=1 \
+		-DSKR_X64_FIXED_CACHE_2WAY=1 -DSKR_X64_FIXED_CACHE_PACKED=1 -DSKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD=1 \
+		-DSKR_X64_INLINE_MEMORY=1 -DSKR_X64_INLINE_MEMORY_CHECK -static -UNDEBUG \
+		$(filter-out tests/x64_paged_regression.c,$(filter %.c,$^)) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
+
 AARCH64_TESTS += x64-superblock
 $(BUILD_DIR)/aarch64/x64-superblock: tests/x64_superblock_regression.c source/x64_lift.c source/usir.c source/aarch64_emit.c $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) -Isource $(CFLAGS) $(PEDANTIC) -UNDEBUG -static tests/x64_superblock_regression.c source/x64_lift.c source/usir.c source/aarch64_emit.c $(LDFLAGS) -o "$@"

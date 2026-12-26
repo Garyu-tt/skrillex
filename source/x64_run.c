@@ -707,6 +707,42 @@ static int stage_fetch_ad(const AddressSpace *space, uint64_t start, size_t size
     return 1;
 }
 
+#ifdef SKR_X64_NATIVE_FIXED_CACHE
+/* Walk once for a page the execute table does not hold. Nothing is committed: a
+ * walk that would have to set an accessed bit fills nothing and returns NULL,
+ * and the general path does it. */
+static __attribute__((noinline, unused)) const uint8_t *refill_resident(
+    const AddressSpace *space, uint64_t linear, size_t size) {
+#if SKR_X64_TLB_ENTRIES
+    if (space->tlb && !space->tlb->dirty && size <= 4096 - (size_t)(linear & 0xfff)) {
+        AccessFault fault = {0};
+        SkrX64MmuAdUpdates updates = {0};
+        if (stage_fetch_ad(space, linear, size, &fault, &updates) && !updates.count)
+            return fetch_resident(space, linear, size);
+    }
+#endif
+    (void)space;
+    (void)linear;
+    (void)size;
+    return NULL;
+}
+
+/* Whether the executable bytes at `pc` are `expected`, looked at in place. A
+ * block may run into the next page; each page is looked up on its own. */
+static inline __attribute__((unused)) int resident_matches(
+    const AddressSpace *space, uint64_t pc, const uint8_t *expected, size_t size) {
+    const size_t room = 4096 - (size_t)(pc & 0xfff);
+    const size_t first = size < room ? size : room;
+    const uint8_t *bytes = fetch_resident(space, pc, first);
+    if (!bytes) bytes = refill_resident(space, pc, first);
+    if (!bytes || memcmp(expected, bytes, first)) return 0;
+    if (size == first) return 1;
+    bytes = fetch_resident(space, pc + first, size - first);
+    if (!bytes) bytes = refill_resident(space, pc + first, size - first);
+    return bytes && !memcmp(expected + first, bytes, size - first);
+}
+#endif
+
 static int stage_data(const AddressSpace *space, uint64_t linear, size_t size,
                        DataAccess access, DataStage *stage, AccessFault *fault) {
     fault->linear = linear;
@@ -4165,6 +4201,7 @@ static inline size_t block_retired(const UsirMachine *machine, size_t whole) {
 static inline int run_direct_transfer(const AddressSpace *space, SkrX64RunResult *result,
                                       uint64_t pc) {
     const uint8_t *code = fetch_resident(space, pc, 1);
+    if (!code) code = refill_resident(space, pc, 1);
     if (!code) return 0;
     const uint8_t opcode = *code;
     if (opcode != 0xc3 && opcode != 0xe8 && opcode != 0xe9 && opcode != 0xeb) return 0;
@@ -4242,8 +4279,7 @@ static __attribute__((noinline)) int run_resident_block(
     if (be->has_access || be->lift.end == SKR_X64_LIFT_RETURN ||
         be->lift.end == SKR_X64_LIFT_UNSUPPORTED)
         return -1;
-    const uint8_t *guest = fetch_resident(space, pc, size);
-    if (!guest || memcmp(skr_x64_fixed_cache_bytes(be), guest, size)) return -1;
+    if (!resident_matches(space, pc, skr_x64_fixed_cache_bytes(be), size)) return -1;
 #ifdef SKR_DIAGNOSTIC_FIXED_CACHE
     const SkrX64RunMode mode = SKR_X64_RUN_NATIVE;
     for (unsigned skipped = 0; skipped < way; ++skipped)
