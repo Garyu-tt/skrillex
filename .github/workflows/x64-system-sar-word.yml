@@ -30,3 +30,16 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build and run paged x64 regression
         run: make build/x64-paged && ./build/x64-paged
+
+  aarch64-execution:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install AArch64 cross compiler and QEMU
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-aarch64-linux-gnu qemu-user
+      - name: Build and execute paged x64 regression under AArch64 QEMU
+        run: |
+          make build/aarch64/x64-paged
+          qemu-aarch64 build/aarch64/x64-paged
