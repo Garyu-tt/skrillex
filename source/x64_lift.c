@@ -3192,6 +3192,44 @@ static int lift_indirect_transfer(UsirProgram *program, const SkrX64SystemInstru
     return 1;
 }
 
+#if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
+/* CALL or JMP through a register, as the last instruction of a block that
+ * reached it. A non-canonical target leaves before the instruction, for the
+ * interpreter to fault. */
+static int lift_register_transfer(UsirProgram *program, const SkrX64SystemInstruction *instruction,
+                                  uint64_t site_pc, uint32_t site_index, uint32_t position,
+                                  UsirValue *target) {
+    UsirValue value = read_move_register(program, 64, instruction->register_index & 15u, 0);
+    UsirValue bias = constant(program, 64, UINT64_C(0x0000800000000000));
+    UsirValue count = constant(program, 64, 48);
+    UsirValue zero = constant(program, 64, 0);
+    if (!value || !bias || !count || !zero) return 0;
+    UsirValue high = binary(program, USIR_OP_LSHR, 64,
+                            binary(program, USIR_OP_IADD, 64, value, bias), count);
+    UsirValue inputs[] = {zero, high};
+    UsirValue outside = high ? usir_emit_value(program, USIR_OP_ICMP_ULT, usir_type_integer(1),
+                                               inputs, 2, 0, 0) : 0;
+    if (!outside || usir_emit_effect(program, USIR_OP_SIDE_EXIT_IF, &outside, 1, site_pc,
+                                     site_index) != USIR_STATUS_OK)
+        return 0;
+    if (instruction->opcode == SKR_X64_SYSTEM_CALL_NEAR_REGISTER) {
+        /* The target was read before the push, as CALL RSP needs. */
+        UsirValue stack = read_move_register(program, 64, 4, 0);
+        UsirValue eight = constant(program, 64, 8);
+        if (!stack || !eight) return 0;
+        UsirValue next = binary(program, USIR_OP_ISUB, 64, stack, eight);
+        UsirValue pushed = constant(program, 64, site_pc + instruction->length);
+        if (!next || !pushed) return 0;
+        UsirValue store[] = {next, pushed};
+        if (usir_emit_effect(program, USIR_OP_GUEST_STORE, store, 2, site_pc,
+                             site_index | position << 16) != USIR_STATUS_OK ||
+            !write_move_register(program, 64, 4, 0, next)) return 0;
+    }
+    *target = value;
+    return 1;
+}
+#endif
+
 #ifdef SKR_X64_XMM_BLOCKS
 /* The XMM moves and bitwise operations a block can hold. These are the ones
  * whose whole effect is data movement: no MXCSR, no flags, and no faults beyond
@@ -4167,6 +4205,10 @@ static int superblock_continues(const uint8_t *code, size_t code_size, size_t po
     const size_t room = code_size - position < page_left ? code_size - position : page_left;
     if ((pc ^ guest_pc) >> 12) return 0;
     if (stack_access_length(code + position, room, pc)) return 1;
+#ifdef SKR_X64_XMM_BLOCKS
+    const SkrX64SystemInstruction vector = skr_x64_decode_system(code + position, room, pc);
+    if (vector.length && skr_x64_xmm_liftable(&vector)) return 1;
+#endif
     DecodedInstruction next;
     if (decode(code + position, room, pc, 1, &next) != DECODE_SUPPORTED ||
         next.kind == X64_RETURN)
@@ -4255,6 +4297,22 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
                 result->end = SKR_X64_LIFT_DIRECT_BRANCH;
                 break;
             }
+#if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
+            if (result->instruction_count &&
+                (transfer.opcode == SKR_X64_SYSTEM_CALL_NEAR_REGISTER ||
+                 transfer.opcode == SKR_X64_SYSTEM_JUMP_NEAR_REGISTER)) {
+                if (!lift_register_transfer(program, &transfer, guest_pc + (uint64_t)position,
+                                            (uint32_t)result->instruction_count,
+                                            (uint32_t)position, &returned))
+                    goto emit_failed;
+                position += transfer.length;
+                ++result->instruction_count;
+                result->fallthrough_pc = guest_pc + (uint64_t)position;
+                result->branch_pc = result->fallthrough_pc;
+                result->end = SKR_X64_LIFT_DIRECT_BRANCH;
+                break;
+            }
+#endif
 #ifdef SKR_X64_XMM_BLOCKS
             if (transfer.length && skr_x64_xmm_liftable(&transfer)) {
                 if (!lift_xmm(program, &transfer, guest_pc + (uint64_t)position,
@@ -4351,6 +4409,9 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
     /* Only an ending identified by its own bytes keeps the cached block on the
      * short path. Otherwise stop at the last branch continued past. */
     if (continued_at && result->end != SKR_X64_LIFT_DIRECT_BRANCH &&
+#if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
+        !(result->end == SKR_X64_LIFT_UNSUPPORTED && !result->needs_more) &&
+#endif
         result->end != SKR_X64_LIFT_CONDITIONAL_BRANCH &&
         !(result->end == SKR_X64_LIFT_INPUT_END && position < code_size &&
           result->instruction_count == instruction_limit))

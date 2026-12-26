@@ -18,6 +18,13 @@ static unsigned call_many(Fn f, int times) {
     return sum;
 }
 
+/* A register call that ends a longer block. */
+static __attribute__((noinline)) void through(uintptr_t target) {
+    __asm__ volatile("sub $128,%%rsp; call *%%rax; add $128,%%rsp" :: "a"(target)
+                     : "memory", "cc", "rcx", "rdx", "rsi", "rdi", "r8", "r9", "r10", "r11");
+}
+static void nothing(void) {}
+
 static unsigned one(void) { return 1; }
 static unsigned two(void) { return 2; }
 
@@ -85,6 +92,20 @@ int main(void) {
         mixed = mixed * 31 + a + 3 * b + 5 * c;
     }
     printf("register transfers %016llx\n", (unsigned long long)mixed);
+
+    /* A non-canonical target faults, translated or not. */
+    fflush(stdout);
+    const pid_t wild = fork();
+    if (wild < 0) return 1;
+    if (!wild) {
+        for (int i = 0; i < 200; ++i) through((uintptr_t)nothing);
+        through(UINT64_C(0x0000800000000000));
+        _exit(0);
+    }
+    int ended = 0;
+    if (waitpid(wild, &ended, 0) != wild) return 1;
+    printf("non-canonical call: %s\n",
+           WIFEXITED(ended) && !WEXITSTATUS(ended) ? "ran" : "stopped");
 
     /* A page that is no longer executable must stop, however hot it was. */
     printf("before protect %08x\n", call_many(f, 200));
