@@ -91,5 +91,39 @@ class LicenseAudit(unittest.TestCase):
             self.assertEqual(record["git_authors"], ["Byte Path <fixture@example.invalid>"])
 
 
+    @unittest.skipIf(os.name == "nt", "symlink fixture requires POSIX permissions")
+    def test_symlink_is_inventoried_as_link_blob_without_following_target(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "symlink@example.invalid")
+            git("config", "user.name", "Symlink Author")
+            outside = root.parent / (root.name + "-outside-secret.txt")
+            outside.write_text("must not be inventoried through the link\n", encoding="utf-8")
+            try:
+                os.symlink(os.fsencode(outside), os.fsencode(root / "external-link"))
+                git("add", "-A", "--", ".")
+                git("commit", "-qm", "add symlink without target")
+
+                report = json.loads(subprocess.check_output([sys.executable, str(AUDIT)], cwd=root, env=env))
+                self.assertEqual([item["path"] for item in report["files"]], ["external-link"])
+                record = report["files"][0]
+                link_bytes = os.fsencode(os.readlink(root / "external-link"))
+                self.assertEqual(record["mode"], "120000")
+                self.assertEqual(record["kind"], "blob")
+                self.assertEqual(record["bytes"], len(link_bytes))
+                self.assertEqual(record["sha256"], __import__("hashlib").sha256(link_bytes).hexdigest())
+                self.assertEqual(record["git_authors"], ["Symlink Author <symlink@example.invalid>"])
+                self.assertNotIn("path_bytes_base64", record)
+            finally:
+                outside.unlink(missing_ok=True)
+
+
 if __name__ == "__main__":
     unittest.main()
