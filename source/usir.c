@@ -337,6 +337,7 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_LOAD:
     case USIR_OP_GUEST_LOAD:
     case USIR_OP_SEGMENT_BASE:
+    case USIR_OP_XMM_GET:
     case USIR_OP_ATOMIC_RMW:
     case USIR_OP_FADD:
     case USIR_OP_FSUB:
@@ -358,6 +359,10 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_UNDEFINE_FLAG_IF:
     case USIR_OP_STORE:
     case USIR_OP_GUEST_STORE:
+    case USIR_OP_XMM_LOAD:
+    case USIR_OP_XMM_STORE:
+    case USIR_OP_XMM_OP:
+    case USIR_OP_XMM_SET:
     case USIR_OP_SIDE_EXIT_IF:
     case USIR_OP_FENCE:
     case USIR_OP_DISPATCH:
@@ -576,6 +581,33 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
                     byte_integer_type(instruction->type) &&
                     usir_type_equal(input_type(program, instruction, 0),
                                     usir_type_integer(64));
+            break;
+        case USIR_OP_XMM_LOAD:
+        case USIR_OP_XMM_STORE:
+            valid = !instruction->result && instruction->input_count == 1 &&
+                    (instruction->auxiliary & 0xffffu) &&
+                    ((instruction->reserved >> 4) & 3u) < 3u &&
+                    usir_type_equal(input_type(program, instruction, 0),
+                                    usir_type_integer(64));
+            break;
+        case USIR_OP_XMM_OP:
+            valid = !instruction->result && !instruction->input_count &&
+                    (instruction->auxiliary & 0xffu) < 16u &&
+                    ((instruction->auxiliary >> 8) & 0xffu) < 16u &&
+                    (instruction->auxiliary >> 16) < USIR_XMM_KINDS;
+            break;
+        case USIR_OP_XMM_GET:
+            valid = !instruction->input_count && instruction->auxiliary < 16u &&
+                    (usir_type_equal(instruction->type, usir_type_integer(32)) ||
+                     usir_type_equal(instruction->type, usir_type_integer(64)));
+            break;
+        case USIR_OP_XMM_SET:
+            valid = !instruction->result && instruction->input_count == 1 &&
+                    instruction->auxiliary < 16u &&
+                    (usir_type_equal(input_type(program, instruction, 0),
+                                     usir_type_integer(32)) ||
+                     usir_type_equal(input_type(program, instruction, 0),
+                                     usir_type_integer(64)));
             break;
         case USIR_OP_GUEST_STORE:
             valid = !instruction->result && instruction->input_count == 2 &&
@@ -1109,7 +1141,8 @@ const char *usir_opcode_name(UsirOpcode opcode) {
         "gpu_resource_store", "gpu_texture_sample", "get_register_slice",
         "set_register_slice", "set_flag_if", "undefine_flag_if",
         "zero_extend", "sign_extend", "guest_load", "guest_store",
-        "side_exit_if", "segment_base",
+        "side_exit_if", "segment_base", "xmm_load", "xmm_store", "xmm_op",
+        "xmm_get", "xmm_set",
     };
     return opcode >= 0 && opcode < USIR_OP_COUNT ? names[opcode] : "invalid";
 }

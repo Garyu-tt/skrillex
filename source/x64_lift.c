@@ -3192,6 +3192,106 @@ static int lift_indirect_transfer(UsirProgram *program, const SkrX64SystemInstru
     return 1;
 }
 
+#ifdef SKR_X64_XMM_BLOCKS
+/* The XMM moves and bitwise operations a block can hold. These are the ones
+ * whose whole effect is data movement: no MXCSR, no flags, and no faults beyond
+ * those of a plain access. CR0 and CR4 must allow SSE, which the define's user,
+ * a runtime for user programs, guarantees. */
+typedef struct XmmPlan {
+    enum { XMM_NONE, XMM_LOAD, XMM_STORE, XMM_REGISTERS, XMM_TO_GPR, XMM_FROM_GPR } kind;
+    unsigned bytes, reg, source, operation;
+    int aligned, high;
+} XmmPlan;
+
+static XmmPlan xmm_plan(const SkrX64SystemInstruction *in) {
+    XmmPlan p = {.kind = XMM_NONE, .bytes = 16, .reg = in->register_index & 15u,
+                 .source = (unsigned)(in->immediate & 15u)};
+    switch (in->opcode) {
+    case SKR_X64_SYSTEM_SSE_MOVE_LOAD:
+        p.kind = XMM_LOAD; p.bytes = in->width; p.aligned = in->alignment == 16; break;
+    case SKR_X64_SYSTEM_SSE_MOVE_STORE:
+        p.kind = XMM_STORE; p.bytes = in->width; p.aligned = in->alignment == 16;
+        p.high = in->width == 8 && in->immediate == 8; break;
+    case SKR_X64_SYSTEM_MOVAPS_XMM_MEMORY:
+    case SKR_X64_SYSTEM_MOVDQA_XMM_MEMORY: p.kind = XMM_LOAD; p.aligned = 1; break;
+    case SKR_X64_SYSTEM_MOVUPS_XMM_MEMORY:
+    case SKR_X64_SYSTEM_MOVDQU_XMM_MEMORY: p.kind = XMM_LOAD; break;
+    case SKR_X64_SYSTEM_MOVD_XMM_MEMORY: p.kind = XMM_LOAD; p.bytes = 4; break;
+    case SKR_X64_SYSTEM_MOVQ_XMM_MEMORY: p.kind = XMM_LOAD; p.bytes = 8; break;
+    case SKR_X64_SYSTEM_MOVAPS_XMM_STORE: p.kind = XMM_STORE; p.aligned = 1; break;
+    case SKR_X64_SYSTEM_MOVUPS_XMM_STORE: p.kind = XMM_STORE; break;
+    case SKR_X64_SYSTEM_MOVQ_XMM_STORE: p.kind = XMM_STORE; p.bytes = 8; break;
+    case SKR_X64_SYSTEM_SSE_MOVE_REGISTER:
+        p.kind = XMM_REGISTERS;
+        p.operation = in->width == 4 ? USIR_XMM_MOVE_LOW32
+                    : in->width == 8 ? USIR_XMM_MOVE_LOW64 : USIR_XMM_MOVE;
+        break;
+    case SKR_X64_SYSTEM_MOVDQA_REGISTER: p.kind = XMM_REGISTERS; p.operation = USIR_XMM_MOVE; break;
+    case SKR_X64_SYSTEM_MOVQ_XMM_REGISTER: p.kind = XMM_REGISTERS; p.operation = USIR_XMM_MOVQ; break;
+    case SKR_X64_SYSTEM_PXOR_REGISTER: p.kind = XMM_REGISTERS; p.operation = USIR_XMM_XOR; break;
+    case SKR_X64_SYSTEM_POR_REGISTER: p.kind = XMM_REGISTERS; p.operation = USIR_XMM_OR; break;
+    case SKR_X64_SYSTEM_PAND_REGISTER: p.kind = XMM_REGISTERS; p.operation = USIR_XMM_AND; break;
+    case SKR_X64_SYSTEM_PUNPCKLQDQ_REGISTER:
+        p.kind = XMM_REGISTERS; p.operation = USIR_XMM_UNPACK_LOW64; break;
+    case SKR_X64_SYSTEM_MOVD_GPR_XMM:
+    case SKR_X64_SYSTEM_MOVQ_GPR_XMM:
+        p.kind = XMM_TO_GPR; p.bytes = in->opcode == SKR_X64_SYSTEM_MOVQ_GPR_XMM ? 8 : 4; break;
+    case SKR_X64_SYSTEM_MOVD_XMM_REGISTER:
+    case SKR_X64_SYSTEM_MOVQ_XMM_GPR:
+        p.kind = XMM_FROM_GPR; p.bytes = in->opcode == SKR_X64_SYSTEM_MOVQ_XMM_GPR ? 8 : 4; break;
+    default: break;
+    }
+    if ((p.kind == XMM_LOAD || p.kind == XMM_STORE) &&
+        (in->address32 || in->address.address32 ||
+         (p.bytes != 4 && p.bytes != 8 && p.bytes != 16)))
+        p.kind = XMM_NONE;
+    return p;
+}
+
+int skr_x64_xmm_liftable(const SkrX64SystemInstruction *instruction) {
+    return xmm_plan(instruction).kind != XMM_NONE;
+}
+
+static int lift_xmm(UsirProgram *program, const SkrX64SystemInstruction *in,
+                    uint64_t site_pc, uint32_t site_index, uint32_t position) {
+    const XmmPlan p = xmm_plan(in);
+    if (p.kind == XMM_REGISTERS)
+        return usir_emit_effect(program, USIR_OP_XMM_OP, NULL, 0, 0,
+                                p.reg | p.source << 8 | p.operation << 16) == USIR_STATUS_OK;
+    if (p.kind == XMM_TO_GPR) {
+        UsirValue value = usir_emit_value(program, USIR_OP_XMM_GET,
+                                          usir_type_integer(p.bytes * 8), NULL, 0, 0, p.reg);
+        return value && write_move_register(program, p.bytes * 8,
+                                            (unsigned)(in->immediate & 15u), 0, value);
+    }
+    if (p.kind == XMM_FROM_GPR) {
+        UsirValue value = read_move_register(program, p.bytes * 8,
+                                             (unsigned)(in->immediate & 15u), 0);
+        return value && usir_emit_effect(program, USIR_OP_XMM_SET, &value, 1, 0, p.reg) ==
+                            USIR_STATUS_OK;
+    }
+    UsirValue address = emit_effective_address(program, &in->address, 64);
+    const int fs = in->source_segment == SKR_X64_ADDRESS_FS ||
+                   in->address.segment == SKR_X64_ADDRESS_FS;
+    const int gs = !fs && (in->source_segment == SKR_X64_ADDRESS_GS ||
+                           in->address.segment == SKR_X64_ADDRESS_GS);
+    if (address && (fs || gs)) {
+        UsirValue base = usir_emit_value(program, USIR_OP_SEGMENT_BASE, usir_type_integer(64),
+                                         NULL, 0, 0, (uint32_t)gs);
+        address = base ? binary(program, USIR_OP_IADD, 64, address, base) : 0;
+    }
+    const int store = p.kind == XMM_STORE;
+    if (!address ||
+        usir_emit_effect(program, store ? USIR_OP_XMM_STORE : USIR_OP_XMM_LOAD, &address, 1,
+                         site_pc, site_index | (store ? position << 16 : 0)) != USIR_STATUS_OK)
+        return 0;
+    program->instructions[program->instruction_count - 1].reserved =
+        (uint8_t)(USIR_XMM(p.reg, p.bytes) | (p.aligned ? USIR_XMM_ALIGNED : 0) |
+                  (p.high ? USIR_XMM_HIGH : 0));
+    return 1;
+}
+#endif
+
 /* site_index nonzero selects USIR_OP_GUEST_LOAD for a candidate. */
 static int lift_memory(UsirProgram *program, const DecodedInstruction *instruction,
                        uint64_t site_pc, uint32_t site_index, uint32_t position) {
@@ -4155,6 +4255,20 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
                 result->end = SKR_X64_LIFT_DIRECT_BRANCH;
                 break;
             }
+#ifdef SKR_X64_XMM_BLOCKS
+            if (transfer.length && skr_x64_xmm_liftable(&transfer)) {
+                if (!lift_xmm(program, &transfer, guest_pc + (uint64_t)position,
+                              result->instruction_count ? (uint32_t)result->instruction_count
+                                                        : SKR_X64_FIRST_SITE,
+                              (uint32_t)position))
+                    goto emit_failed;
+                position += transfer.length;
+                ++result->instruction_count;
+                result->fallthrough_pc = guest_pc + (uint64_t)position;
+                result->branch_pc = result->fallthrough_pc;
+                continue;
+            }
+#endif
         }
         if (decoded != DECODE_SUPPORTED ||
             (profile == X64_SYSTEM && instruction.kind == X64_RETURN)) {

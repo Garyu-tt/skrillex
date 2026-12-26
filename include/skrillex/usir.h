@@ -140,10 +140,41 @@ typedef enum UsirOpcode {
     USIR_OP_SIDE_EXIT_IF,
     /* The FS (auxiliary 0) or GS (1) base from UsirMachine.segment_base. */
     USIR_OP_SEGMENT_BASE,
+    /* XMM state (UsirMachine.xmm), used only by the native runtime's blocks.
+     * For the guest forms, reserved is USIR_XMM(register, bytes) with the
+     * alignment and high-half bits, and immediate and auxiliary are those of
+     * USIR_OP_GUEST_LOAD/STORE. A load zero-extends to 128 bits. */
+    USIR_OP_XMM_LOAD,
+    USIR_OP_XMM_STORE,
+    /* auxiliary: destination | source << 8 | UsirXmmKind << 16. */
+    USIR_OP_XMM_OP,
+    /* The low i32 or i64 of XMM register `auxiliary`. */
+    USIR_OP_XMM_GET,
+    /* XMM register `auxiliary` becomes the zero-extended i32 or i64 input. */
+    USIR_OP_XMM_SET,
     USIR_OP_COUNT
 } UsirOpcode;
 
 #define USIR_MAX_INPUTS 4u
+
+/* reserved of USIR_OP_XMM_LOAD/STORE. */
+#define USIR_XMM(reg, bytes) ((uint8_t)((reg) | ((bytes) == 16 ? 2u : (bytes) == 8 ? 1u : 0u) << 4))
+#define USIR_XMM_REGISTER(x) ((x) & 15u)
+#define USIR_XMM_BYTES(x) (4u << (((x) >> 4) & 3u))
+#define USIR_XMM_ALIGNED 0x40u  /* leave unless the address is 16-byte aligned */
+#define USIR_XMM_HIGH 0x80u     /* store the upper eight bytes */
+
+typedef enum UsirXmmKind {
+    USIR_XMM_MOVE = 0, /* all 128 bits */
+    USIR_XMM_MOVE_LOW32,
+    USIR_XMM_MOVE_LOW64,
+    USIR_XMM_MOVQ, /* low 64 bits, upper cleared */
+    USIR_XMM_XOR,
+    USIR_XMM_OR,
+    USIR_XMM_AND,
+    USIR_XMM_UNPACK_LOW64,
+    USIR_XMM_KINDS
+} UsirXmmKind;
 
 typedef struct UsirInstruction {
     uint16_t opcode;
@@ -192,6 +223,8 @@ typedef struct UsirMachine {
     uint64_t (*miss_handler)(void *context, uint64_t address, unsigned info);
     /* FS and GS bases, read by USIR_OP_SEGMENT_BASE. */
     uint64_t segment_base[2];
+    /* The sixteen XMM registers, 16 bytes each, read by USIR_OP_XMM_*. */
+    uint8_t *xmm;
 } UsirMachine;
 
 /* USIR_OP_GUEST_LOAD auxiliary: low 16 bits are the retired count; this bit also

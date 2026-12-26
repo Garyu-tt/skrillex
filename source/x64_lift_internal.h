@@ -270,6 +270,8 @@ UsirStatus skr_x64_lift_system_block_stack_first(const uint8_t *code, size_t cod
     uint64_t guest_pc, size_t instruction_limit, UsirProgram *program, SkrX64LiftResult *result);
 /* Length of an encoding those blocks take, or zero. */
 size_t skr_x64_stack_access_length(const uint8_t *code, size_t size, uint64_t pc);
+/* SKR_X64_XMM_BLOCKS: nonzero if a block can hold this decoded XMM instruction. */
+int skr_x64_xmm_liftable(const SkrX64SystemInstruction *instruction);
 UsirStatus skr_x64_lift_system_block(const uint8_t *code, size_t code_size,
                                     uint64_t guest_pc, size_t instruction_limit,
                                     UsirProgram *program,

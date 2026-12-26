@@ -20,6 +20,7 @@ enum {
     AARCH64_MACHINE_MISS_CONTEXT_OFFSET = 336,
     AARCH64_MACHINE_MISS_HANDLER_OFFSET = 344,
     AARCH64_MACHINE_SEGMENT_BASE_OFFSET = 352,
+    AARCH64_MACHINE_XMM_OFFSET = 368,
     AARCH64_GUEST_REFILL_WORDS = 18,
 #ifdef SKR_X64_VCPU_THREADS
     AARCH64_GUEST_ORDER_WORDS = 1, /* one dmb per guest load and store */
@@ -122,6 +123,12 @@ static uint64_t guest_store_guarded(const UsirInstruction *instruction) {
     return instruction->immediate - ((instruction->auxiliary >> 16) & 0x3fffu) - 7;
 }
 
+/* As guest_store_guarded, for a store that may be 16 bytes long: the window
+ * starts eight bytes earlier and is compared as eight bytes longer. */
+static uint64_t xmm_store_guarded(const UsirInstruction *instruction) {
+    return guest_store_guarded(instruction) - 8;
+}
+
 static size_t constant_word_count(uint64_t value, unsigned bits) {
     size_t words = 1;
     if (bits == 32) value &= UINT32_MAX;
@@ -185,6 +192,11 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_SEGMENT_BASE:
     case USIR_OP_STORE:
     case USIR_OP_GUEST_STORE:
+    case USIR_OP_XMM_LOAD:
+    case USIR_OP_XMM_STORE:
+    case USIR_OP_XMM_OP:
+    case USIR_OP_XMM_GET:
+    case USIR_OP_XMM_SET:
     case USIR_OP_SIDE_EXIT_IF:
     case USIR_OP_DISPATCH:
     case USIR_OP_DISPATCH_IF:
@@ -390,6 +402,8 @@ _Static_assert(offsetof(UsirMachine, miss_handler) == AARCH64_MACHINE_MISS_HANDL
                "UsirMachine.miss_handler offset");
 _Static_assert(offsetof(UsirMachine, segment_base) == AARCH64_MACHINE_SEGMENT_BASE_OFFSET,
                "UsirMachine.segment_base offset");
+_Static_assert(offsetof(UsirMachine, xmm) == AARCH64_MACHINE_XMM_OFFSET,
+               "UsirMachine.xmm offset");
 
 static int machine_i1(UsirType type) {
     return usir_type_equal(type, usir_type_integer(1));
@@ -451,6 +465,9 @@ static int keeps_flags_pending(unsigned opcode) {
     case USIR_OP_SELECT: case USIR_OP_OVERFLOW_ADD: case USIR_OP_OVERFLOW_SUB:
     case USIR_OP_AUX_CARRY: case USIR_OP_PARITY8: case USIR_OP_EXTRACT_BIT:
     case USIR_OP_SEGMENT_BASE:
+    case USIR_OP_XMM_OP:
+    case USIR_OP_XMM_GET:
+    case USIR_OP_XMM_SET:
         return 1;
     default:
         return 0;
@@ -735,6 +752,30 @@ static SkrAarch64EmitStatus preflight_machine(
             plan->cold_words += cold;
             break;
         }
+        case USIR_OP_XMM_LOAD:
+        case USIR_OP_XMM_STORE: {
+            const int store = opcode == USIR_OP_XMM_STORE;
+            const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan);
+            const size_t align = instruction->reserved & USIR_XMM_ALIGNED ? 2 : 0;
+            /* address, table, probe, [order], then pointer and two moves. */
+            emitted = 1 + align + 1 + 11 + AARCH64_GUEST_ORDER_WORDS + 3 + cold;
+            if (store)
+                emitted += constant_word_count(xmm_store_guarded(instruction), 64) + 3;
+            plan->cold_words += cold;
+            break;
+        }
+        case USIR_OP_XMM_OP: {
+            const unsigned kind = instruction->auxiliary >> 16;
+            emitted = kind == USIR_XMM_XOR || kind == USIR_XMM_OR || kind == USIR_XMM_AND
+                          ? 5 : 3;
+            break;
+        }
+        case USIR_OP_XMM_GET:
+            emitted = 3;
+            break;
+        case USIR_OP_XMM_SET:
+            emitted = value_type(program, instruction->inputs[0]).bits == 32 ? 4 : 3;
+            break;
         case USIR_OP_STORE: {
             UsirType stored =
                 value_type(program, instruction->inputs[1]);
@@ -1463,6 +1504,109 @@ static void emit_machine_guest_load(
     emit_machine_guest_exit(output, cold, instruction, plan);
 }
 
+/* XMM registers are not values of the block: each operation goes to the guest's
+ * register file, through x10, with v0 and v1 as scratch. */
+static void emit_xmm_base(uint8_t *output, size_t *offset) {
+    emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                                   AARCH64_MACHINE_XMM_OFFSET, 3));
+}
+
+static void emit_machine_xmm_access(uint8_t *output, size_t *offset,
+                                    const UsirInstruction *instruction,
+                                    const MachinePlan *plan, size_t *cold) {
+    const int store = instruction->opcode == USIR_OP_XMM_STORE;
+    const unsigned bytes = USIR_XMM_BYTES(instruction->reserved);
+    const unsigned reg = USIR_XMM_REGISTER(instruction->reserved);
+    const unsigned high = instruction->reserved & USIR_XMM_HIGH ? 8 : 0;
+    const size_t exit_word = *cold / 4 + AARCH64_GUEST_REFILL_WORDS;
+    emit_spill_load(output, offset, 9, instruction->inputs[0]);
+    if (instruction->reserved & USIR_XMM_ALIGNED) {
+        emit_word(output, offset, UINT32_C(0xf2400d3f)); /* tst x9,#15 */
+        emit_word(output, offset, skr_tlb_probe_branch(1u, *offset / 4, exit_word));
+    }
+    if (store) {
+        UsirInstruction guarded = *instruction;
+        guarded.result = 13;
+        guarded.type = usir_type_integer(64);
+        guarded.immediate = xmm_store_guarded(instruction);
+        emit_constant(output, offset, &guarded);
+        emit_word(output, offset, UINT32_C(0xcb0d012d)); /* sub x13,x9,x13 */
+        emit_word(output, offset,
+                  UINT32_C(0xf100001f) | (USIR_GUEST_STORE_GUARD + 8) << 10 |
+                      UINT32_C(13) << 5); /* cmp x13,#guard+8 */
+        emit_word(output, offset, skr_tlb_probe_branch(3u, *offset / 4, exit_word));
+    }
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                   store ? AARCH64_MACHINE_STORE_TABLE_OFFSET
+                                         : AARCH64_MACHINE_LOAD_TABLE_OFFSET, 3));
+    uint32_t probe[SKR_AARCH64_TLB_PROBE_MAX_WORDS];
+    const size_t used = skr_aarch64_emit_tlb_probe(probe, 0, 9, 10, 12, 11, 13,
+                                                   bytes, 0, (*cold - *offset) / 4);
+    for (size_t i = 0; i < used; ++i) emit_word(output, offset, probe[i]);
+    const size_t hit = *offset;
+    /* ldr/str s, d or q: opcode and the log2 of the access size. */
+    const unsigned scale = bytes == 16 ? 4 : bytes == 8 ? 3 : 2;
+    const uint32_t load = bytes == 16 ? UINT32_C(0x3dc00000)
+                        : bytes == 8 ? UINT32_C(0xfd400000) : UINT32_C(0xbd400000);
+    const uint32_t save = bytes == 16 ? UINT32_C(0x3d800000)
+                        : bytes == 8 ? UINT32_C(0xfd000000) : UINT32_C(0xbd000000);
+    if (store) {
+        emit_xmm_base(output, offset);
+        emit_word(output, offset, memory_unsigned_word(load, 0, 10, reg * 16 + high, scale));
+        if (AARCH64_GUEST_ORDER_WORDS)
+            emit_word(output, offset, UINT32_C(0xd5033abf)); /* dmb ishst */
+        emit_word(output, offset, memory_unsigned_word(save, 0, 12, 0, scale));
+    } else {
+        emit_word(output, offset, memory_unsigned_word(load, 0, 12, 0, scale));
+        if (AARCH64_GUEST_ORDER_WORDS)
+            emit_word(output, offset, UINT32_C(0xd50339bf)); /* dmb ishld */
+        emit_xmm_base(output, offset);
+        /* The shorter loads cleared the rest of q0. */
+        emit_word(output, offset,
+                  memory_unsigned_word(UINT32_C(0x3d800000), 0, 10, reg * 16, 4));
+    }
+    emit_guest_refill(output, cold, bytes | (store ? 256u : 0u), hit);
+    emit_machine_guest_exit(output, cold, instruction, plan);
+}
+
+static void emit_machine_xmm_op(uint8_t *output, size_t *offset,
+                                const UsirInstruction *instruction) {
+    const unsigned to = (instruction->auxiliary & 0xffu) * 16;
+    const unsigned from = ((instruction->auxiliary >> 8) & 0xffu) * 16;
+    const unsigned kind = instruction->auxiliary >> 16;
+    emit_xmm_base(output, offset);
+    switch (kind) {
+    case USIR_XMM_MOVE_LOW32:
+        emit_word(output, offset, memory_unsigned_word(UINT32_C(0xb9400000), 11, 10, from, 2));
+        emit_word(output, offset, memory_unsigned_word(UINT32_C(0xb9000000), 11, 10, to, 2));
+        break;
+    case USIR_XMM_MOVE_LOW64:
+    case USIR_XMM_UNPACK_LOW64:
+        emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9400000), 11, 10, from, 3));
+        emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9000000), 11, 10,
+                                      to + (kind == USIR_XMM_UNPACK_LOW64 ? 8 : 0), 3));
+        break;
+    case USIR_XMM_MOVE:
+    case USIR_XMM_MOVQ:
+        emit_word(output, offset,
+                  memory_unsigned_word(kind == USIR_XMM_MOVQ ? UINT32_C(0xfd400000)
+                                                             : UINT32_C(0x3dc00000),
+                                       0, 10, from, kind == USIR_XMM_MOVQ ? 3 : 4));
+        emit_word(output, offset, memory_unsigned_word(UINT32_C(0x3d800000), 0, 10, to, 4));
+        break;
+    default:
+        emit_word(output, offset, memory_unsigned_word(UINT32_C(0x3dc00000), 0, 10, to, 4));
+        emit_word(output, offset, memory_unsigned_word(UINT32_C(0x3dc00000), 1, 10, from, 4));
+        /* eor, orr, and v0.16b,v0.16b,v1.16b */
+        emit_word(output, offset, kind == USIR_XMM_XOR ? UINT32_C(0x6e211c00)
+                                  : kind == USIR_XMM_OR ? UINT32_C(0x4ea11c00)
+                                                        : UINT32_C(0x4e211c00));
+        emit_word(output, offset, memory_unsigned_word(UINT32_C(0x3d800000), 0, 10, to, 4));
+        break;
+    }
+}
+
 static void emit_machine_dispatch(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction,
     const MachinePlan *plan) {
@@ -1792,6 +1936,31 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_STORE:
             emit_machine_store(output, &offset, program, instruction, &plan);
+            break;
+        case USIR_OP_XMM_LOAD:
+        case USIR_OP_XMM_STORE:
+            emit_machine_xmm_access(output, &offset, instruction, &plan, &cold);
+            break;
+        case USIR_OP_XMM_OP:
+            emit_machine_xmm_op(output, &offset, instruction);
+            break;
+        case USIR_OP_XMM_GET: {
+            const unsigned bytes = machine_memory_bytes(instruction->type);
+            emit_xmm_base(output, &offset);
+            emit_word(output, &offset,
+                      memory_unsigned_word(bytes == 8 ? UINT32_C(0xf9400000)
+                                                      : UINT32_C(0xb9400000),
+                                           9, 10, instruction->auxiliary * 16, bytes == 8 ? 3 : 2));
+            emit_spill_store(output, &offset, 9, instruction->result);
+            break;
+        }
+        case USIR_OP_XMM_SET:
+            emit_spill_load(output, &offset, 9, instruction->inputs[0]);
+            if (value_type(program, instruction->inputs[0]).bits == 32)
+                emit_word(output, &offset, UINT32_C(0x2a0903e9)); /* mov w9,w9 */
+            emit_xmm_base(output, &offset);
+            /* stp x9,xzr,[x10,#reg*16] */
+            emit_word(output, &offset, UINT32_C(0xa9007d49) | (instruction->auxiliary * 2) << 15);
             break;
         case USIR_OP_SIDE_EXIT_IF:
             emit_spill_load(output, &offset, 9, instruction->inputs[0]);

@@ -4286,7 +4286,12 @@ static int opens_block(const SkrX64SystemInstruction *instruction, const uint8_t
     case SKR_X64_SYSTEM_LEAVE:
         return skr_x64_stack_access_length(bytes, size, pc) == instruction->length;
     default:
+#ifdef SKR_X64_XMM_BLOCKS
+        /* As the lifter: a block's first guest access needs a second slot. */
+        return limit > 1 && skr_x64_xmm_liftable(instruction);
+#else
         return 0;
+#endif
     }
 }
 #endif
@@ -4702,6 +4707,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                      .last_general_protection_retirement = SIZE_MAX};
 #ifdef SKR_DIAGNOSTIC_TRACK_OS_XMM
     cpu.last_fp_fault_retirement = SIZE_MAX;
+#endif
+#ifdef SKR_X64_XMM_BLOCKS
+    result->machine.xmm = &cpu.fx.xmm[0][0]; /* Cleared again before returning. */
 #endif
     if (space->state) {
         import_rflags(&result->machine, space->state->rflags, space->state->defined_flags);
@@ -5572,6 +5580,9 @@ memory_fault:
     status = cpu.halted ? SKR_X64_RUN_HALTED : SKR_X64_RUN_BUDGET_EXHAUSTED;
 
 finish:
+#ifdef SKR_X64_XMM_BLOCKS
+    result->machine.xmm = NULL;
+#endif
     SKR_PROF_STOP(SKR_PROF_RUN, prof_run);
     if (space->state) {
         if (space->system->tsc_clock && status != SKR_X64_RUN_CLOCK_FAULT) {

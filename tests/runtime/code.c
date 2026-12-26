@@ -49,6 +49,25 @@ int main(void) {
     for (int i = 0; i < 100; ++i) { p[256 + 5] = 1; total += g(p + 256); }
     printf("self-patching %u\n", total);
 
+    /* The same through a 16-byte store: eight bytes written over the block's
+     * own last mov and ret, from eight bytes before the changed one. */
+    static const uint8_t wide[] = {0xf3, 0x0f, 0x6f, 0x06,       /* movdqu (%rsi),%xmm0 */
+                                   0xf3, 0x0f, 0x7f, 0x47, 0x08, /* movdqu %xmm0,8(%rdi) */
+                                   0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90,
+                                   0xb8, 0x01, 0, 0, 0, 0xc3};   /* mov $1,%eax; ret */
+    memcpy(p + 512, wide, sizeof wide);
+    unsigned (*h)(uint8_t *, const uint8_t *) =
+        (unsigned (*)(uint8_t *, const uint8_t *))(uintptr_t)(p + 512);
+    uint8_t patch[16];
+    memcpy(patch, p + 512 + 8, sizeof patch);
+    total = 0;
+    for (int i = 0; i < 100; ++i) {
+        p[512 + 17] = 1;
+        patch[9] = (uint8_t)(i | 2); /* the immediate, at offset 17 */
+        total += h(p + 512, patch);
+    }
+    printf("self-patching wide %u\n", total);
+
     /* Register calls and jumps, with and without REX. */
     Fn table[2] = {one, two};
     uint64_t mixed = 0;
