@@ -69,6 +69,25 @@ int main(void) {
         assert(native.side_exit_retired == retired[n] && reference.side_exit_retired == retired[n]);
     }
     usir_program_free(&program);
+
+    /* A short forward jump is followed; a backward one and a far one end the block. */
+    static const uint8_t jumps[] = {
+        0x48, 0x83, 0xc1, 0x01,       /* add rcx,1 */
+        0xeb, 0x02,                   /* jmp +2 */
+        0x0f, 0x0b,                   /* skipped */
+        0x48, 0x83, 0xc1, 0x02,       /* add rcx,2 */
+        0xeb, 0xf2,                   /* jmp back to the start */
+    };
+    usir_program_init(&program);
+    assert(skr_x64_lift_system_block_stack_first(jumps, sizeof jumps, 0x1000, 64, &program,
+                                                 &lifted) == USIR_STATUS_OK);
+    assert(lifted.instruction_count == 4 && lifted.bytes_consumed == sizeof jumps);
+    assert(lifted.end == SKR_X64_LIFT_DIRECT_BRANCH && lifted.branch_pc == 0x1000);
+    UsirMachine machine;
+    memset(&machine, 0, sizeof machine);
+    assert(usir_execute(&program, &machine, NULL) == USIR_STATUS_OK);
+    assert(machine.registers[1] == 3 && machine.next_pc == 0x1000);
+    usir_program_free(&program);
     puts("x64 superblock side exits: PASS");
     return 0;
 }

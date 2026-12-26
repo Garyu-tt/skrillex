@@ -4018,7 +4018,7 @@ typedef enum LiftProfile {
 #define SKR_X64_SUPERBLOCK 1
 #endif
 #if SKR_X64_SUPERBLOCK
-enum { SUPERBLOCK_EXITS = 8 };
+enum { SUPERBLOCK_EXITS = 8, SUPERBLOCK_GAP = 64 };
 /* Whether a block may continue past a conditional branch into the instruction
  * at `position`: it must be one the block keeps, lie on the block's first page
  * (nothing is fetched further on behalf of a path that may never run), and not
@@ -4184,6 +4184,21 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
             } else {
                 result->end = instruction.kind == X64_JMP
                                   ? SKR_X64_LIFT_DIRECT_BRANCH : SKR_X64_LIFT_RETURN;
+#if SKR_X64_SUPERBLOCK
+                /* A short jump forward: go on at its target. The skipped bytes
+                 * stay inside the block's checked range. */
+                if (instruction.kind == X64_JMP && guest_loads && continued < SUPERBLOCK_EXITS &&
+                    result->instruction_count < instruction_limit &&
+                    (uint64_t)instruction.immediate <= SUPERBLOCK_GAP &&
+                    superblock_continues(code, code_size,
+                                         position + (size_t)instruction.immediate, guest_pc)) {
+                    position += (size_t)instruction.immediate;
+                    result->end = SKR_X64_LIFT_INPUT_END;
+                    ++continued;
+                    continued_at = result->instruction_count;
+                    continue;
+                }
+#endif
             }
             result->branch_pc += instruction.immediate;
             break;
