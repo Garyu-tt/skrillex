@@ -90,6 +90,25 @@ def rejected_symlink_swap_during_open():
         raise AssertionError("profile symlink introduced immediately before open was accepted")
 
 
+def rejected_replaced_file_identity_fallback():
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "profile.json"
+        replacement = Path(directory) / "replacement.json"
+        path.write_text(json.dumps(BASE), encoding="utf-8")
+        replacement.write_text(json.dumps(BASE), encoding="utf-8")
+        real_open = os.open
+
+        def open_replacement(candidate, flags, *args, **kwargs):
+            return real_open(replacement, flags, *args, **kwargs)
+
+        try:
+            with patch.object(os, "O_NOFOLLOW", 0, create=True), patch("os.open", side_effect=open_replacement):
+                MODULE.load(path)
+        except ValueError as error:
+            return "changed while opening" in str(error)
+        raise AssertionError("opened replacement file identity was not checked")
+
+
 def accepted(name, value):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / (name + ".json")
@@ -164,7 +183,11 @@ rejected_oversized()
 symlink_test_passed = rejected_symlink()
 symlink_directory_test_passed = rejected_symlink_directory()
 symlink_open_race_test_passed = rejected_symlink_swap_during_open()
+replacement_identity_fallback_passed = rejected_replaced_file_identity_fallback()
 print("19 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS symlink target-directory rejection" if symlink_directory_test_passed else "SKIP symlink target-directory rejection")
 print("PASS symlink-open race rejection" if symlink_open_race_test_passed else "SKIP symlink-open race rejection")
+print("PASS non-O_NOFOLLOW file-identity fallback" if replacement_identity_fallback_passed else "FAIL non-O_NOFOLLOW file-identity fallback")
+if not replacement_identity_fallback_passed:
+    raise SystemExit(1)
