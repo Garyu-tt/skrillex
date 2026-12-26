@@ -1718,3 +1718,8 @@ $(BUILD_DIR)/aarch64/x64-guest-memory: tests/x64_guest_memory.c source/x64_lift.
 
 $(BUILD_DIR)/aarch64/aarch64-tlb-probe: tests/aarch64_tlb_probe.c source/aarch64_tlb_probe.h | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -D_GNU_SOURCE -static $< $(LDFLAGS) -o "$@"
+
+# Test lists grow in the included fragments above, after the check rules were
+# read; name them as prerequisites again so a clean tree builds them.
+check: $(addprefix $(BUILD_DIR)/,$(HOST_TESTS))
+check-aarch64: $(addprefix $(BUILD_DIR)/aarch64/,$(AARCH64_TESTS))
