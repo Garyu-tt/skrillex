@@ -196,6 +196,7 @@ rejected("unperformed-probe-with-enabled-optional-extension", lambda p: (
     p["hardware_probe"].update(status="not-performed", evidence=[])
 ))
 rejected("passed-probe-without-evidence", lambda p: p["hardware_probe"].update(status="passed"))
+rejected("failed-probe-without-evidence", lambda p: p["hardware_probe"].update(status="failed", evidence=[]))
 rejected("false-physical-claim", lambda p: p["policy"].update(physical_support_claim=True))
 rejected("boolean-schema-version", lambda p: p.update(schema_version=True))
 rejected("string-source-object", lambda p: p.update(source_isa=[]))
