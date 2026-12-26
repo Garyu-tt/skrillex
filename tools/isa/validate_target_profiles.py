@@ -41,8 +41,11 @@ def load(path: Path):
         raise ValueError(f"{path}: source_isa must be an object")
     if source.get("architecture") != "x86-64" or source.get("catalog_scope") not in {"base", "all"}:
         raise ValueError(f"{path}: unsupported source ISA declaration")
-    if not isinstance(source.get("coverage_complete"), bool) or not source.get("catalog_revision"):
-        raise ValueError(f"{path}: source catalog must be pinned and completeness explicit")
+    if (not isinstance(source.get("catalog"), str) or not source["catalog"].strip() or
+            not isinstance(source.get("catalog_revision"), str) or not source["catalog_revision"].strip()):
+        raise ValueError(f"{path}: source catalog name and revision must be non-empty strings")
+    if not isinstance(source.get("coverage_complete"), bool):
+        raise ValueError(f"{path}: source catalog completeness must be explicit")
     target = value["target_cpu"]
     if not isinstance(target, dict):
         raise ValueError(f"{path}: target_cpu must be an object")
