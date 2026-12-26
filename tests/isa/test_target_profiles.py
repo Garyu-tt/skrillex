@@ -22,12 +22,12 @@ def rejected_symlink():
             link.symlink_to(target)
         except (OSError, NotImplementedError) as error:
             print(f"SKIP symlink target-profile test: {error}")
-            return
+            return False
         try:
             MODULE.load(link)
         except ValueError as error:
             if "symbolic-link" in str(error):
-                return
+                return True
             raise
     raise AssertionError("symbolic-link target profile was accepted")
 
@@ -103,5 +103,6 @@ rejected_raw("positive-infinity-nested", raw.replace('"evidence": []', '"evidenc
 rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidence": [-Infinity]', 1))
 accepted_exact_limit()
 rejected_oversized()
-rejected_symlink()
-print("20 target-profile validation cases passed (plus optional symlink case)")
+symlink_test_passed = rejected_symlink()
+print("19 target-profile validation cases passed")
+print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
