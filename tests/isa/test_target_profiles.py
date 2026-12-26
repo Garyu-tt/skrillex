@@ -109,6 +109,26 @@ def rejected_replaced_file_identity_fallback():
         raise AssertionError("opened replacement file identity was not checked")
 
 
+def rejected_direct_parent_symlink():
+    with tempfile.TemporaryDirectory() as directory:
+        root = Path(directory)
+        real = root / "real"
+        real.mkdir()
+        target = real / "profile.json"
+        target.write_text(json.dumps(BASE), encoding="utf-8")
+        alias = root / "alias"
+        try:
+            alias.symlink_to(real, target_is_directory=True)
+        except (OSError, NotImplementedError) as error:
+            print(f"SKIP direct parent symlink test: {error}")
+            return False
+        try:
+            MODULE.load(alias / "profile.json")
+        except ValueError as error:
+            return "symbolic-link path component" in str(error)
+    raise AssertionError("direct profile load followed a symlinked parent")
+
+
 def accepted(name, value):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / (name + ".json")
