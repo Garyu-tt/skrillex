@@ -141,6 +141,7 @@ rejected_raw("nan-at-root", raw.replace('"schema_version": 1', '"schema_version"
 rejected_raw("positive-infinity-nested", raw.replace('"evidence": []', '"evidence": [Infinity]', 1))
 rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidence": [-Infinity]', 1))
 rejected_raw("excessive-json-nesting", "[" * 2000 + "0" + "]" * 2000)
+rejected_raw("excessive-json-object-nesting", "{\"k\":" * 1200 + "0" + "}" * 1200)
 accepted_exact_limit()
 rejected_oversized()
 symlink_test_passed = rejected_symlink()
