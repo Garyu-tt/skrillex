@@ -76,15 +76,31 @@ def load(path: Path):
     return value
 
 
+def _reject_symlink_components(path: Path, repository_root: Path):
+    root = repository_root.resolve()
+    candidate = path if path.is_absolute() else root / path
+    try:
+        relative = candidate.relative_to(root)
+    except ValueError:
+        raise ValueError(f"{path}: path escapes repository")
+    current = root
+    for component in relative.parts:
+        current = current / component
+        if current.is_symlink():
+            raise ValueError(f"{current}: symbolic-link path component is not allowed")
+        try:
+            current.resolve(strict=True).relative_to(root)
+        except (OSError, ValueError):
+            raise ValueError(f"{current}: path is missing or escapes repository")
+
+
 def main():
     repository_root = Path.cwd().resolve()
     target_directory = Path("isa/targets")
-    if target_directory.is_symlink():
-        raise SystemExit(f"{target_directory}: target profile directory must not be a symlink")
     try:
-        target_directory.resolve().relative_to(repository_root)
-    except ValueError:
-        raise SystemExit(f"{target_directory}: target profile directory escapes repository")
+        _reject_symlink_components(target_directory, repository_root)
+    except ValueError as error:
+        raise SystemExit(str(error))
     paths = sorted(target_directory.glob("*.json"))
     if not paths:
         raise SystemExit("no target profiles found")
