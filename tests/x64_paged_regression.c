@@ -140,7 +140,7 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
         Fixture fixture;
         init_fixture(&fixture);
         memcpy(fixture.code[0], instruction, sizeof instruction);
-        uint64_t registers[16] = {[12] = DATA_VA + 0x1c};
+        uint64_t registers[16] = {[12] = DATA_VA};
         fixture.data[0][0x1b] = 0xa7;
         fixture.data[0][0x1c] = (uint8_t)cases[sample].input;
         fixture.data[0][0x1d] = (uint8_t)(cases[sample].input >> 8);
@@ -172,7 +172,7 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     Fixture protected_fixture;
     init_fixture(&protected_fixture);
     memcpy(protected_fixture.code[0], instruction, sizeof instruction);
-    uint64_t registers[16] = {[12] = DATA_VA + 0x1c};
+    uint64_t registers[16] = {[12] = DATA_VA};
     protected_fixture.data[0][0x1c] = 0x01;
     protected_fixture.data[0][0x1d] = 0x80;
     const uint8_t before[2] = {protected_fixture.data[0][0x1c], protected_fixture.data[0][0x1d]};
@@ -215,7 +215,7 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     Fixture split_fixture;
     init_fixture(&split_fixture);
     memcpy(split_fixture.code[0], instruction, sizeof instruction);
-    registers[12] = DATA_VA + PAGE - 1;
+    registers[12] = DATA_VA + PAGE - 0x1d;
     split_fixture.data[0][PAGE - 1] = 0x01;
     split_fixture.data[1][0] = 0x80;
     const uint8_t split_before[2] = {split_fixture.data[0][PAGE - 1], split_fixture.data[1][0]};
@@ -249,7 +249,7 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     SkrX64SystemConfig mmio_config;
     init_sar_system(&mmio_fixture, &mmio_lapic, &mmio_config);
     SkrX64SystemState mmio_state = {
-        .registers = {[12] = DATA_VA + 0x1c}, .rip = CODE_VA,
+        .registers = {[12] = DATA_VA}, .rip = CODE_VA,
         .rflags = fixed, .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
     };
     assert(skr_x64_run_system(&mmio_fixture.machine, &mmio_fixture.config,
