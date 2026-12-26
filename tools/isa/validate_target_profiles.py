@@ -23,11 +23,32 @@ def _reject_constant(token):
     raise ValueError(f"non-standard JSON numeric constant: {token}")
 
 
+def _open_profile_descriptor(path: Path, flags: int) -> int:
+    directory_flag = getattr(os, "O_DIRECTORY", 0)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    if (os.name != "posix" or not directory_flag or not nofollow or
+            os.open not in getattr(os, "supports_dir_fd", set())):
+        return os.open(path, flags)
+
+    absolute = path.absolute()
+    parts = absolute.parts
+    directory_fd = os.open(parts[0], os.O_RDONLY | directory_flag)
+    try:
+        for component in parts[1:-1]:
+            next_fd = os.open(component, os.O_RDONLY | directory_flag | nofollow,
+                              dir_fd=directory_fd)
+            os.close(directory_fd)
+            directory_fd = next_fd
+        return os.open(parts[-1], flags, dir_fd=directory_fd)
+    finally:
+        os.close(directory_fd)
+
+
 def _read_regular_profile(path: Path) -> bytes:
     nofollow = getattr(os, "O_NOFOLLOW", 0)
     flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) | nofollow
     try:
-        descriptor = os.open(path, flags)
+        descriptor = _open_profile_descriptor(path, flags)
     except OSError as error:
         if nofollow and error.errno in {errno.ELOOP, getattr(errno, "EMLINK", errno.ELOOP)}:
             raise ValueError(f"{path}: symbolic-link target profiles are not allowed") from error
