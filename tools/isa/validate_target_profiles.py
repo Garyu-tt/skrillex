@@ -49,6 +49,8 @@ def _read_regular_profile(path: Path) -> bytes:
 
 
 def _reject_symlink_path_components(path: Path):
+    if ".." in path.parts:
+        raise ValueError(f"{path}: parent traversal components are not allowed")
     candidate = path.absolute()
     for component in reversed(candidate.parents):
         if component.is_symlink():
