@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import json
+import os
 import tempfile
 from pathlib import Path
 
@@ -30,6 +31,22 @@ def rejected_symlink():
                 return True
             raise
     raise AssertionError("symbolic-link target profile was accepted")
+
+
+def rejected_non_regular_file():
+    if not hasattr(os, "mkfifo"):
+        print("SKIP FIFO target-profile test: mkfifo is unavailable")
+        return False
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "profile.fifo"
+        os.mkfifo(path)
+        try:
+            MODULE.load(path)
+        except ValueError as error:
+            if "regular file" in str(error):
+                return True
+            raise
+    raise AssertionError("non-regular target profile was accepted")
 
 
 def accepted(name, value):
@@ -104,5 +121,7 @@ rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidenc
 accepted_exact_limit()
 rejected_oversized()
 symlink_test_passed = rejected_symlink()
+fifo_test_passed = rejected_non_regular_file()
 print("19 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
+print("PASS non-regular target-profile rejection" if fifo_test_passed else "SKIP non-regular target-profile rejection")
