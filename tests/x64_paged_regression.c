@@ -290,6 +290,26 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     assert(leaf_ad(&first_page_protected, DATA_VA) == 0);
     assert(leaf_ad(&first_page_protected, DATA_VA + PAGE) == 0);
 
+    /* Repair only the first page and retry the same split RMW. */
+    put_entry(&first_page_protected, 3, DATA_VA,
+              DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+    SkrX64SystemState first_page_retry_state = {
+        .registers = {[12] = registers[12]}, .rip = CODE_VA + 1,
+        .rflags = fixed | UINT64_C(0x400),
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    assert(skr_x64_run_system(&first_page_protected.machine,
+        &first_page_protected.config, &first_page_config, CODE_VA, 2 * PAGE,
+        &first_page_retry_state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 &&
+           first_page_retry_state.rip == CODE_VA + sizeof instruction);
+    assert(first_page_protected.data[0][PAGE - 1] == 0x00);
+    assert(first_page_protected.data[1][0] == 0xc0);
+    assert((first_page_retry_state.rflags & UINT64_C(0x0cc5)) == UINT64_C(0x485));
+    assert(first_page_retry_state.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~AF));
+    assert(leaf_ad(&first_page_protected, DATA_VA) == (PTE_ACCESSED | PTE_DIRTY));
+    assert(leaf_ad(&first_page_protected, DATA_VA + PAGE) == (PTE_ACCESSED | PTE_DIRTY));
+
     /* The memory form is RAM-only; MMIO callbacks must not be reached. */
     Fixture mmio_fixture;
     init_fixture(&mmio_fixture);
