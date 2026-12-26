@@ -229,6 +229,9 @@ typedef struct SkrX64SystemConfig {
      * but overrides LAPIC polling and permits lapic to be NULL. */
     const SkrX64InterruptSource *interrupt_source;
     const SkrX64TscClock *tsc_clock; /* NULL preserves deterministic time. */
+    /* Set the APIC bit of CPUID leaf 1. Only for a caller whose LAPIC has the
+     * timer and LVT registers a guest then uses. */
+    unsigned advertise_apic;
 #ifdef SKR_X64_SYSTEM_CANONICAL_PAIR
     /* Only for full 48-bit system spans. Allow execution in the other
      * canonical half under exactly the same fetch and paging checks. */

@@ -345,6 +345,7 @@ int main(int argc, char **argv) {
     const char *output_options = NULL;
     unsigned gpu_device = 0;
     unsigned cycles_per_tick = 0;
+    int apic = 0;
     const int maximum_argc = 21
 #ifdef SKR_REPLAY_KERNEL_ZSTD
         + 3
@@ -401,6 +402,9 @@ int main(int argc, char **argv) {
         } else if (!strcmp(argv[i], "--rtc-host")) {
             if (rtc_host) invalid_option = 1;
             rtc_host = 1;
+        } else if (!strcmp(argv[i], "--apic")) {
+            if (apic) invalid_option = 1;
+            apic = 1;
         } else if (!strcmp(argv[i], "--clock-host-monotonic")) {
             if (clock_host) invalid_option = 1;
             clock_host = 1;
@@ -550,7 +554,7 @@ int main(int argc, char **argv) {
     if (invalid_option) {
         fprintf(stderr, "Usage: %s bzImage initrd-or-- RAM-MiB instruction-budget reference|native "
                         "[--max-calls=N] [--progress=N] [--disk-ro=RAW|--disk-rw=RAW] [--serial-stdin] "
-                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--clock-host-monotonic] [--tick-cycles=N] "
+                        "[--media-ro=IMAGE] [--profile16] [--cmdline=TEXT] [--rtc-host] [--clock-host-monotonic] [--apic] [--tick-cycles=N] "
 #ifdef REPLAY_INSTALLED_MIB
                         "[--" REPLAY_INSTALLED_NAME "] "
 #endif
@@ -701,6 +705,12 @@ int main(int argc, char **argv) {
         if (skr_linux_bzimage_build_zero_page_options(kernel, kernel_size, kernel_size,
                 map, 2, &opts, ram + BOOT) != SKR_LINUX_BZIMAGE_OK) {
             fprintf(stderr, "Boot parameters rejected\n");
+            goto done;
+        }
+        /* The last KiB of base memory, where a guest without ACPI looks. */
+        if (apic && !skr_x64_mptable_build(ram + 0x9fc00, 0x400, 0x9fc00, 1,
+                                           UINT32_C(0x600), UINT32_C(1) << 9)) {
+            fprintf(stderr, "MP table does not fit\n");
             goto done;
         }
         memcpy(ram + COMMAND, cmdline, strlen(cmdline) + 1);
@@ -857,6 +867,7 @@ int main(int argc, char **argv) {
         .statistics_context = &statistics,
         .host_clock = clock_host ? &time_source : NULL,
         .cycles_per_tick = cycles_per_tick,
+        .apic = apic,
 #if defined(SKR_REPLAY_NET_USER) || defined(SKR_REPLAY_GPU_VIRGL) || defined(SKR_REPLAY_INPUT_EVDEV)
         .service = services.network || services.gpu || services.input_count ? host_service : NULL,
         .service_context = &services

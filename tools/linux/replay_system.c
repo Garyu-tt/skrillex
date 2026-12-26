@@ -118,6 +118,31 @@ static int canonical(uint64_t address) {
            address >= UINT64_C(0xffff800000000000);
 }
 
+/* The APIC timer's input clock, in cycles per device tick: about 19 MHz. A
+ * guest rejects a timer it calibrates below a few MHz. */
+enum { APIC_PER_TICK = 16 };
+
+static void apic_advance(void *context, uint64_t ticks) {
+    skr_x64_apic_bus_advance(context, ticks * APIC_PER_TICK);
+}
+static uint64_t apic_deadline(void *context) {
+    const SkrX64Apic *a = &((const SkrX64ApicBus *)context)->cpu[0];
+    if (!a->current_count || (a->lvt_timer & (1u << 16))) return 0;
+    const unsigned code = (a->divide & 3u) | ((a->divide >> 1) & 4u);
+    const uint64_t cycles = (uint64_t)a->current_count * (code == 7 ? 1u : 2u << code) -
+                            a->divide_remainder;
+    return (cycles + APIC_PER_TICK - 1) / APIC_PER_TICK;
+}
+static int apic_peek(void *context, SkrX64Pic8259 *pic, uint64_t ticks, uint8_t *vector) {
+    SkrX64ApicBus copy = *(const SkrX64ApicBus *)context;
+    const SkrX64InterruptSource external = skr_x64_pic8259_source(pic);
+    copy.external = &external;
+    const SkrX64InterruptSource source = skr_x64_apic_bus_source(&copy, 0);
+    copy.port[0].bus = &copy;
+    skr_x64_apic_bus_advance(&copy, ticks * APIC_PER_TICK);
+    return source.peek(source.context, vector);
+}
+
 int replay_devices_init(ReplayDevices *serial,
                         int (*transmit)(void *, uint8_t), void *opaque) {
     if (!serial || !transmit) return 0;
@@ -146,15 +171,30 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
         !config->max_calls || !serial->transmit ||
         (config->host_clock && (!config->host_clock->now_ns || !config->host_clock->wait_ns))) return 0;
     const int profile16 = config->profile16;
-    const SkrX64InterruptSource interrupt_source = skr_x64_pic8259_source(&serial->pic);
+    const SkrX64InterruptSource pic_source = skr_x64_pic8259_source(&serial->pic);
+    SkrX64InterruptSource interrupt_source = pic_source;
     const SkrX64MmuConfig paging = replay_paging(profile16);
-    if (skr_x64_lapic_map(&serial->lapic, machine, SKR_X64_LAPIC_BASE) != SKR_MACHINE_OK)
+    if (config->apic) {
+        if (!skr_x64_apic_bus_init(&serial->apic, 1, &pic_source) ||
+            skr_x64_apic_bus_map(&serial->apic, machine) != SKR_MACHINE_OK)
+            return 0;
+        interrupt_source = skr_x64_apic_bus_source(&serial->apic, 0);
+        /* The bus owns the MMIO page; this only answers IA32_APIC_BASE. */
+        serial->lapic = (SkrX64Lapic){.mapped = 1,
+            .base_msr = SKR_X64_LAPIC_BASE | SKR_X64_APIC_BASE_BSP |
+                        SKR_X64_APIC_BASE_GLOBAL_ENABLE};
+    } else if (skr_x64_lapic_map(&serial->lapic, machine, SKR_X64_LAPIC_BASE) !=
+               SKR_MACHINE_OK) {
         return 0;
+    }
+    const SkrLinuxReplayApic apic_clock = {.advance = apic_advance,
+        .deadline = apic_deadline, .peek = apic_peek, .context = &serial->apic};
     SkrX64RunResult result = {0};
     ReplayBus bus = {.devices = serial, .result = &result,
         .clock = {.pit = &serial->pit, .pic = &serial->pic,
                   .rtc = &serial->rtc, .uart = &serial->uart, .divided = profile16,
-                  .cycles_per_tick = config->cycles_per_tick}};
+                  .cycles_per_tick = config->cycles_per_tick,
+                  .apic = config->apic ? &apic_clock : NULL}};
     bus.host_clock = (SkrLinuxReplayHostClock){.source = config->host_clock, .devices = &bus.clock};
     const SkrX64TscClock tsc_clock = {.read = skr_linux_replay_host_tsc_read,
         .write = skr_linux_replay_host_tsc_write, .context = &bus.host_clock};
@@ -166,6 +206,7 @@ int replay_execute(SkrMachine *machine, ReplayDevices *serial,
                 .gdtr_limit = 31, .gdtr_loaded = 1},
         .lapic = &serial->lapic, .port_io = ports, .port_io_context = &bus,
         .interrupt_source = &interrupt_source,
+        .advertise_apic = !!config->apic,
         .tsc_clock = config->host_clock ? &tsc_clock : NULL
     };
     SkrX64SystemState state = {

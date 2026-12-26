@@ -76,6 +76,7 @@ static inline int skr_linux_replay_host_tsc_read(void *context, uint64_t *value)
         (void)skr_x64_pit8254_advance(devices->pit, devices->pic, ticks);
         if (devices->rtc) skr_x64_rtc_advance(devices->rtc, devices->pic, ticks);
         if (devices->uart) skr_x64_uart16550_advance(devices->uart, ticks);
+        if (devices->apic) devices->apic->advance(devices->apic->context, ticks);
     }
     *value = cycles + clock->offset;
     return 1;
@@ -98,7 +99,7 @@ static inline uint64_t skr_linux_replay_host_deadline(const SkrLinuxReplayClock 
     SkrX64Rtc rtc;
     SkrX64Uart16550 uart;
     SkrLinuxReplayClock probe = *clock;
-    probe.pit = &pit; probe.pic = &pic;
+    probe.pit = &pit; probe.pic = &pic; probe.probe = 1;
     if (clock->rtc) { rtc = *clock->rtc; rtc.pic = &pic; probe.rtc = &rtc; }
     if (clock->uart) {
         uart = *clock->uart;
@@ -124,7 +125,9 @@ static inline int skr_linux_replay_host_wait(SkrLinuxReplayHostClock *clock,
     if (!skr_linux_replay_host_tsc_read(clock, &sampled)) return -1;
     state->tsc = sampled;
     uint8_t vector;
-    if (skr_x64_pic8259_peek(clock->devices->pic, &vector)) {
+    const SkrLinuxReplayApic *apic = clock->devices->apic;
+    if (apic ? apic->peek(apic->context, clock->devices->pic, 0, &vector)
+             : skr_x64_pic8259_peek(clock->devices->pic, &vector)) {
         ++idle->pending_wakes;
         return 1;
     }

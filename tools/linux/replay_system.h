@@ -6,6 +6,7 @@
 #include "replay_stats.h"
 #include "skrillex/x64_pci_config.h"
 #include "skrillex/x64_uart16550.h"
+#include "skrillex/x64_apic_bus.h"
 #include "skrillex/linux_direct16.h"
 
 typedef struct ReplayDevices {
@@ -18,6 +19,7 @@ typedef struct ReplayDevices {
     SkrX64Pic8259 pic;
     SkrX64Pit8254 pit;
     SkrX64Rtc rtc;
+    SkrX64ApicBus apic; /* Used with ReplayConfig.apic. */
 } ReplayDevices;
 
 typedef struct ReplayExecution {
@@ -54,6 +56,8 @@ typedef struct ReplayConfig {
     /* Retired instructions per device tick with the divided clock; 0 = 8.
      * Deterministic clock only. */
     unsigned cycles_per_tick;
+    /* Local APIC of one CPU with its timer, the PIC on LINT0. */
+    int apic;
 } ReplayConfig;
 
 int replay_devices_init(ReplayDevices *serial,

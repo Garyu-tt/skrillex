@@ -2448,12 +2448,15 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
             cpu->segment_bases.kernel_gs = previous_gs;
         } else if (opcode == SKR_X64_SYSTEM_CPUID) {
             uint64_t *registers = result->machine.registers;
+            const uint64_t leaf = registers[0];
             SkrX64CpuidResult identity = skr_x64_cpuid(
-                space->paging_capabilities, (uint32_t)registers[0], (uint32_t)registers[1]);
+                space->paging_capabilities, (uint32_t)leaf, (uint32_t)registers[1]);
             registers[0] = identity.eax;
             registers[3] = identity.ebx;
             registers[1] = identity.ecx;
             registers[2] = identity.edx;
+            if ((uint32_t)leaf == 1 && space->system && space->system->advertise_apic)
+                registers[2] |= UINT64_C(1) << 9;
         } else if (opcode == SKR_X64_SYSTEM_RDTSC) {
             uint64_t value;
             if (!read_system_tsc(space, cpu, result, &value)) return SKR_X64_RUN_CLOCK_FAULT;

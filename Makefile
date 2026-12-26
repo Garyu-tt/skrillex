@@ -94,9 +94,9 @@ LINUX_DIRECT16_LAYOUT_TEST = $(LINUX_DIRECT16_SOURCES) $(VIRTIO_MMIO) tools/linu
 LINUX_DIRECT_SOURCES = $(LINUX_DIRECT_PLATFORM_SOURCES)
 HOST_TESTS = legacy usir usir-opt emitter cache pipeline native native-bare-metal translated-pe memory-transaction \
 	pe64-image elf64-image linux-bzimage x64-lift translated-x64 machine x64-aot virtio-split virtio-block \
-	virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config x64-native-borrowed linux-direct-report linux-direct-progress linux-direct-cache-mmu
+	virtio-mmio x64-mmu x64-paged x64-lapic x64-apic-bus x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config x64-native-borrowed linux-direct-report linux-direct-progress linux-direct-cache-mmu
 AARCH64_TESTS = emitter native translated-pe translated-x64 x64-native-borrowed linux-bzimage machine x64-aot virtio-split \
-	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-progress linux-direct-cache-mmu
+	virtio-block virtio-mmio x64-mmu x64-paged x64-lapic x64-apic-bus x64-interrupt x64-pic-pit x64-pit-hlt-wake x64-uart16550 x64-virtio-machine x64-system-fault x64-system-cr3 x64-system-gdt x64-system-segments x64-system-tss x64-system-privilege x64-syscall x64-system-syscall x64-system-fs-gs x64-cpuid x64-system-cpuid x64-system-mmu-controls x64-system-stack x64-system-port-io x64-pci-config linux-direct-report linux-direct-progress linux-direct-cache-mmu
 
 EXODUS_TESTS = exodus-alu-matrix exodus-cmpxchg exodus-muldiv exodus-shift-matrix \
                exodus-double-shift exodus-exchange replay-disk x64-rtc
@@ -165,7 +165,7 @@ REPLAY_COMPRESSED_BLOCK = tools/linux/replay_compressed_disk.c tools/linux/repla
 REPLAY_DISK = tools/linux/replay_disk.c tools/linux/replay_disk.h $(REPLAY_COMPRESSED_BLOCK) \
 	$(VIRTIO_MMIO) $(X64_LEGACY_IRQ)
 REPLAY_RNG_SEED = tools/linux/replay_rng_seed.c tools/linux/replay_rng_seed.h $(LINUX_BZIMAGE) $(MACHINE)
-REPLAY_PLATFORM = tools/linux/replay_code_fingerprint.h source/linux_direct_sha256.h tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_host_clock.h tools/linux/replay_stats.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h tools/linux/replay_input.h tools/linux/evdev_input.h $(REPLAY_RNG_SEED) $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
+REPLAY_PLATFORM = source/x64_apic_bus.c include/skrillex/x64_apic_bus.h tools/linux/replay_code_fingerprint.h source/linux_direct_sha256.h tools/linux/replay_system.c tools/linux/replay_system.h tools/linux/replay_host_clock.h tools/linux/replay_stats.h tools/linux/replay_profile16.c tools/linux/replay_profile16.h tools/linux/replay_input.h tools/linux/evdev_input.h $(REPLAY_RNG_SEED) $(LINUX_DIRECT16_SOURCES) $(REPLAY_DISK) $(X64_UART) $(X64_RTC) $(X64_PCI_CONFIG)
 SYSTEM_MATRIX = tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(HEADERS)
 
 .PHONY: all host check check-aarch64 check-native-bare-metal-aarch64 \
@@ -776,6 +776,9 @@ $(BUILD_DIR)/aarch64/virtio-input: tests/virtio_input_regression.c $(VIRTIO_INPU
 $(BUILD_DIR)/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
+$(BUILD_DIR)/x64-apic-bus: tests/x64_apic_bus_regression.c source/x64_apic_bus.c $(MACHINE) $(HEADERS) | $(BUILD_DIR)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
 $(BUILD_DIR)/x64-lapic: tests/x64_lapic_regression.c $(X64_LAPIC) $(MACHINE) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
@@ -1306,6 +1309,9 @@ $(BUILD_DIR)/aarch64/virtio-mmio: tests/virtio_mmio_regression.c $(VIRTIO_MMIO) 
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-mmu: tests/x64_mmu_regression.c $(X64_MMU) $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
+
+$(BUILD_DIR)/aarch64/x64-apic-bus: tests/x64_apic_bus_regression.c source/x64_apic_bus.c $(MACHINE) $(HEADERS) | $(BUILD_DIR)/aarch64
 	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) -static $(filter %.c,$^) $(LDFLAGS) -o "$@"
 
 $(BUILD_DIR)/aarch64/x64-lapic: tests/x64_lapic_regression.c $(X64_LAPIC) $(MACHINE) $(HEADERS) | $(BUILD_DIR)/aarch64

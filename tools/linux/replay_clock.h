@@ -22,6 +22,15 @@ typedef struct SkrLinuxReplayIdle {
  * IA32_TSC is guest-writable and cannot measure elapsed time. */
 enum { SKR_LD16_CYCLES_PER_TICK = 8, SKR_REPLAY_MAX_CYCLES_PER_TICK = 4096 };
 _Static_assert(SKR_X64_RTC_HZ == SKR_X64_UART16550_TICK_HZ, "device clock mismatch");
+/* A local APIC in front of the PIC (--apic). Ticks are device ticks; peek asks
+ * whether an interrupt would be deliverable with that PIC after `ticks` more,
+ * without changing the live APIC. */
+typedef struct SkrLinuxReplayApic {
+    void (*advance)(void *context, uint64_t ticks);
+    uint64_t (*deadline)(void *context); /* 0: no timer interrupt is coming. */
+    int (*peek)(void *context, SkrX64Pic8259 *pic, uint64_t ticks, uint8_t *vector);
+    void *context;
+} SkrLinuxReplayApic;
 typedef struct SkrLinuxReplayClock {
     SkrX64Pit8254 *pit;
     SkrX64Pic8259 *pic;
@@ -33,6 +42,8 @@ typedef struct SkrLinuxReplayClock {
     /* 0 keeps the 8:1 LD16 ratio. A larger value slows guest time against
      * retired instructions, so that stock service timeouts stay reachable. */
     unsigned cycles_per_tick;
+    const SkrLinuxReplayApic *apic; /* NULL: the PIC alone. */
+    int probe; /* A copy made to find a deadline: leave the APIC alone. */
 } SkrLinuxReplayClock;
 
 static inline unsigned skr_linux_replay_cycles_per_tick(const SkrLinuxReplayClock *clock) {
@@ -53,6 +64,7 @@ static inline void skr_linux_replay_sync(SkrLinuxReplayClock *clock, uint64_t re
     (void)skr_x64_pit8254_advance(clock->pit, clock->pic, ticks);
     if (clock->rtc) skr_x64_rtc_advance(clock->rtc, clock->pic, ticks);
     if (clock->uart) skr_x64_uart16550_advance(clock->uart, ticks);
+    if (clock->apic) clock->apic->advance(clock->apic->context, ticks);
 }
 
 static inline int skr_linux_replay_commit_slice(
@@ -82,7 +94,9 @@ static inline int skr_linux_replay_clock_wake(SkrLinuxReplayClock *clock,
         !(state->rflags & SKR_X64_INTERRUPT_RFLAGS_IF))
         return 0;
     uint8_t vector;
-    if (skr_x64_pic8259_peek(pic, &vector)) {
+    const SkrLinuxReplayApic *apic = clock->apic;
+    if (apic ? apic->peek(apic->context, pic, 0, &vector)
+             : skr_x64_pic8259_peek(pic, &vector)) {
         if (idle) ++idle->pending_wakes;
         return 1;
     }
@@ -90,7 +104,8 @@ static inline int skr_linux_replay_clock_wake(SkrLinuxReplayClock *clock,
      * prevent the later eligible IRQ, or advance time on its own. */
     const uint64_t timer = skr_x64_pit8254_deadline(pit);
     const uint64_t serial = uart ? skr_x64_uart16550_deadline(uart) : 0;
-    uint64_t deadlines[] = {timer, skr_x64_rtc_deadline(rtc), serial};
+    const uint64_t local = apic ? apic->deadline(apic->context) : 0;
+    uint64_t deadlines[] = {timer, skr_x64_rtc_deadline(rtc), serial, local};
     const unsigned count = sizeof deadlines / sizeof deadlines[0];
     for (unsigned i = 1; i < count; ++i) {
         const uint64_t d = deadlines[i];
@@ -119,20 +134,23 @@ static inline int skr_linux_replay_clock_wake(SkrLinuxReplayClock *clock,
             probe.irq_context = &next_pic;
             skr_x64_uart16550_advance(&probe, ticks);
         }
-        if (!skr_x64_pic8259_peek(&next_pic, &vector)) continue;
+        if (!(apic ? apic->peek(apic->context, &next_pic, ticks, &vector)
+                   : skr_x64_pic8259_peek(&next_pic, &vector))) continue;
         if (!idle) return 1;
         *pit = next_pit;
         if (rtc) { next_rtc.pic = pic; *rtc = next_rtc; }
         /* Commit once through the original callback, never the probe's. */
         if (uart) skr_x64_uart16550_advance(uart, ticks);
         *pic = next_pic;
+        if (apic && !clock->probe) apic->advance(apic->context, ticks);
         /* An actual advance ends exactly on a peripheral edge. A queued
          * IRQ above consumes no time and therefore preserves phase. */
         state->tsc += clock->divided ? ticks * skr_linux_replay_cycles_per_tick(clock) - clock->phase : ticks;
         clock->phase = 0;
         idle->ticks += ticks;
         /* At a shared deadline the PIC resolves priority and masks. */
-        if (ticks == serial && vector == pic->master.vector_base + SKR_X64_UART16550_COM1_IRQ)
+        if (ticks == local) ++idle->pit_wakes; /* The APIC timer. */
+        else if (ticks == serial && vector == pic->master.vector_base + SKR_X64_UART16550_COM1_IRQ)
             ++idle->uart_wakes;
         else if (ticks == timer && vector == pic->master.vector_base &&
                  !(pic->master.imr & 1)) ++idle->pit_wakes;
