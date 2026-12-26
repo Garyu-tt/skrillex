@@ -9,7 +9,7 @@ on:
       - 'source/pe64_image.c'
       - 'tests/pe64_image_regression.c'
   push:
-    branches: ['chat/auto11-20261226-pe64-file-budget-test']
+    branches: ['**']
     paths:
       - '.github/workflows/pe64-image-focused.yml'
       - 'Makefile'
