@@ -221,6 +221,11 @@ rejected("uppercase-probe-status", lambda p: p["hardware_probe"].update(status="
 rejected("unicode-hyphen-probe-status", lambda p: p["hardware_probe"].update(status="not‐performed"))
 rejected("non-string-probe-evidence", lambda p: p["hardware_probe"].update(evidence=[{"source": "probe"}]))
 rejected("blank-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["  "]))
+rejected("padded-probe-evidence", lambda p: p["hardware_probe"].update(evidence=[" probe-log "]))
+rejected("c0-control-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe\nlog"]))
+rejected("c1-control-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe\u0085log"]))
+rejected("zero-width-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe\u200blog"]))
+rejected("bidi-format-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe\u202elog"]))
 rejected("oversized-probe-evidence-count", lambda p: p["hardware_probe"].update(evidence=["x"] * (MODULE.MAX_PROBE_EVIDENCE_ITEMS + 1)))
 rejected("oversized-probe-evidence-item", lambda p: p["hardware_probe"].update(evidence=["x" * (MODULE.MAX_PROBE_EVIDENCE_ITEM_CHARS + 1)]))
 def accepted_probe_evidence_limits():
