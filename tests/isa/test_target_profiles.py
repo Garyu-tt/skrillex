@@ -68,6 +68,19 @@ def rejected(name, mutate):
         return
     raise AssertionError(f"{name}: invalid profile was accepted")
 
+def accepted_disjoint_extension_classes():
+    value = copy.deepcopy(BASE)
+    value["target_cpu"]["required_extensions"] = ["SSE2"]
+    value["target_cpu"]["enabled_optional_extensions"] = ["CRC32"]
+    value["target_cpu"]["excluded_extensions"] = ["SVE", "LSE"]
+    value["hardware_probe"] = {
+        "status": "passed",
+        "device": "synthetic test fixture",
+        "evidence": ["fixture:disjoint-extension-classes"]
+    }
+    value["policy"]["physical_support_claim"] = True
+    accepted("disjoint-extension-classes", value)
+
 
 def rejected_raw(name, raw):
     with tempfile.TemporaryDirectory() as directory:
@@ -157,6 +170,7 @@ def rejected_oversized():
 
 
 accepted("baseline", BASE)
+accepted_disjoint_extension_classes()
 failed_probe = copy.deepcopy(BASE)
 failed_probe["hardware_probe"] = {"status": "failed", "device": "Nintendo Switch", "evidence": ["probe-log:cpu-features"]}
 accepted("failed-probe-with-evidence", failed_probe)
@@ -212,6 +226,6 @@ rejected_nesting_scan("unterminated-nesting", "[{")
 rejected_nesting_scan("unterminated-string", '"unfinished')
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("46 target-profile validation cases passed")
+print("47 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
