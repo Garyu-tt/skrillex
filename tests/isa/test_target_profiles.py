@@ -136,7 +136,7 @@ rejected("non-string-probe-evidence", lambda p: p["hardware_probe"].update(evide
 rejected("blank-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["  "]))
 raw = json.dumps(BASE)
 rejected_raw("duplicate-top-level-key", raw.replace('"schema_version": 1,', '"schema_version": 1, "schema_version": 1,', 1))
-rejected_raw("escaped-equivalent-duplicate", raw.replace('"profile_id":', '"profile_id": "shadow", "profile\u005fid":', 1))
+rejected_raw("escaped-equivalent-duplicate", raw.replace('"profile_id":', '"profile_id": "shadow", "profile\\u005fid":', 1))
 rejected_raw("nan-at-root", raw.replace('"schema_version": 1', '"schema_version": NaN', 1))
 rejected_raw("positive-infinity-nested", raw.replace('"evidence": []', '"evidence": [Infinity]', 1))
 rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidence": [-Infinity]', 1))
