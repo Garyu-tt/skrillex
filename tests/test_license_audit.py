@@ -151,16 +151,20 @@ class LicenseAudit(unittest.TestCase):
             git(root, "init", "-q")
             git(root, "config", "user.email", "super@example.invalid")
             git(root, "config", "user.name", "Superproject Author")
+            raw_module_path = b"vendor/module-\xff"
+            module_path = os.fsdecode(raw_module_path)
             git(root, "-c", "protocol.file.allow=always", "submodule", "add", "-q",
-                str(source), "vendor/module")
+                str(source), module_path)
             git(root, "add", "--", ".")
-            git(root, "commit", "-qm", "add gitlink")
+            git(root, "commit", "-qm", "add gitlink with non-UTF-8 path")
 
             report = json.loads(subprocess.check_output(
                 [sys.executable, str(AUDIT)], cwd=root, env=env))
             records = {item["path"]: item for item in report["files"]}
-            self.assertEqual(set(records), {".gitmodules", "vendor/module"})
-            record = records["vendor/module"]
+            self.assertEqual(set(records), {".gitmodules", module_path})
+            record = records[module_path]
+            self.assertEqual(base64.b64decode(record["path_bytes_base64"], validate=True),
+                             raw_module_path)
             self.assertEqual(record["mode"], "160000")
             self.assertEqual(record["kind"], "commit")
             self.assertIn("object", record)
