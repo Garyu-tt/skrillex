@@ -733,13 +733,6 @@ static void check_malformed_images(void) {
         {"ident version", 6, 1, 0, SKR_ELF64_UNSUPPORTED},
         {"unsupported OS ABI", 7, 1, 9, SKR_ELF64_UNSUPPORTED},
         {"unsupported ABI version", 8, 1, 1, SKR_ELF64_UNSUPPORTED},
-        {"nonzero ELF identification padding byte 9", 9, 1, 1, SKR_ELF64_INVALID_FORMAT},
-        {"nonzero ELF identification padding byte 10", 10, 1, 1, SKR_ELF64_INVALID_FORMAT},
-        {"nonzero ELF identification padding byte 11", 11, 1, 1, SKR_ELF64_INVALID_FORMAT},
-        {"nonzero ELF identification padding byte 12", 12, 1, 1, SKR_ELF64_INVALID_FORMAT},
-        {"nonzero ELF identification padding byte 13", 13, 1, 1, SKR_ELF64_INVALID_FORMAT},
-        {"nonzero ELF identification padding byte 14", 14, 1, 1, SKR_ELF64_INVALID_FORMAT},
-        {"nonzero ELF identification padding byte 15", 15, 1, 1, SKR_ELF64_INVALID_FORMAT},
         {"shared object", 16, 2, 3, SKR_ELF64_UNSUPPORTED},
         {"wrong ISA", 18, 2, 183, SKR_ELF64_UNSUPPORTED},
         {"ELF version", 20, 4, 0, SKR_ELF64_UNSUPPORTED},
@@ -787,6 +780,20 @@ static void check_malformed_images(void) {
         if (status != cases[i].expected)
             fprintf(stderr, "%s: %s\n", cases[i].description, skr_elf64_status_name(status));
         assert(status == cases[i].expected && !image.bytes && !image.entry);
+    }
+}
+
+static void check_reserved_identification_padding_is_ignored(void) {
+    /* The ABI reserves EI_PAD for future use and explicitly tells readers to
+       ignore it. Exercise every byte so future extensions remain compatible. */
+    for (size_t offset = 9; offset < 16; ++offset) {
+        uint8_t file[FILE_SIZE];
+        make_fixture(file);
+        file[offset] = (uint8_t)(0x80u + offset);
+        SkrElf64Image image = {0};
+        assert(skr_elf64_load(file, sizeof file, &image) == SKR_ELF64_OK);
+        assert(image.bytes && image.code_size == LOAD_SIZE);
+        skr_elf64_free(&image);
     }
 }
 
@@ -909,6 +916,7 @@ int main(void) {
     check_relro_mapping_limit();
     check_top_of_address_space();
     check_malformed_images();
+    check_reserved_identification_padding_is_ignored();
     check_malformed_separate_loads();
     check_truncation();
     check_failure_preserves_output();
