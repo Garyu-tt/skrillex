@@ -93,8 +93,13 @@ def load(path: Path):
             raise ValueError(f"{path}: target_cpu.{key} must be a string list")
         if len(items) != len(set(items)):
             raise ValueError(f"{path}: duplicate target_cpu.{key} entries")
-    if set(target["enabled_optional_extensions"]) & set(target["excluded_extensions"]):
-        raise ValueError(f"{path}: an extension cannot be enabled and excluded")
+    required_extensions = set(target["required_extensions"])
+    optional_extensions = set(target["enabled_optional_extensions"])
+    excluded_extensions = set(target["excluded_extensions"])
+    if (required_extensions & optional_extensions or
+            required_extensions & excluded_extensions or
+            optional_extensions & excluded_extensions):
+        raise ValueError(f"{path}: required, optional and excluded extensions must be disjoint")
     probe = value["hardware_probe"]
     if not isinstance(probe, dict):
         raise ValueError(f"{path}: hardware_probe must be an object")
