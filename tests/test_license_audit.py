@@ -61,6 +61,37 @@ class LicenseAudit(unittest.TestCase):
                     self.assertEqual(records[path]["review"], "unverified")
             self.assertEqual(report["revision"], git("rev-parse", "HEAD").decode().strip())
 
+    def test_symlink_blob_is_inventoried_without_following_target(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
+            root = Path(directory)
+            external = Path(outside) / "private.txt"
+            external.write_text("external secret\n", encoding="utf-8")
+            env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+            env.update(GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=str(root / "no-config"))
+
+            def git(*args):
+                return subprocess.check_output(["git", *args], cwd=root, env=env)
+
+            git("init", "-q")
+            git("config", "user.email", "fixture@example.invalid")
+            git("config", "user.name", "Fixture")
+            link = root / "external-link.txt"
+            try:
+                link.symlink_to(external)
+            except (OSError, NotImplementedError) as error:
+                self.skipTest(f"symlink creation unavailable: {error}")
+            git("add", "--", "external-link.txt")
+            git("commit", "-qm", "track symlink")
+
+            report = json.loads(subprocess.check_output([sys.executable, str(AUDIT)], cwd=root, env=env))
+            self.assertEqual(len(report["files"]), 1)
+            record = report["files"][0]
+            self.assertEqual(record["path"], "external-link.txt")
+            self.assertEqual(record["mode"], "120000")
+            self.assertEqual(record["kind"], "blob")
+            self.assertEqual(record["bytes"], len(os.fsencode(external)))
+            self.assertNotIn("external secret", json.dumps(report))
+
 
 if __name__ == "__main__":
     unittest.main()
