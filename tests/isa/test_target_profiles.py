@@ -126,6 +126,15 @@ def accepted_mixed_nesting():
     MODULE._validate_json_nesting('{"outer":[{"inner":[]}]}')
     
 
+def accepted_backslash_parity_matrix():
+    for count in range(9):
+        value = {"profile_id": ("\\" * count) + '" [ { ] }'}
+        raw = json.dumps(value)
+        MODULE._validate_json_nesting(raw)
+        if json.loads(raw) != value:
+            raise AssertionError(f"backslash parity round-trip failed for {count}")
+
+
 def accepted_exact_limit():
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "exact-limit.json"
@@ -194,12 +203,13 @@ accepted_brackets_inside_string()
 accepted_escaped_quote_and_brackets_inside_string()
 accepted_even_backslash_run_before_quote()
 accepted_mixed_nesting()
+accepted_backslash_parity_matrix()
 rejected_nesting_scan("mismatched-nesting-delimiters", "[{]}")
 rejected_nesting_scan("unmatched-closing-delimiter", "}]")
 rejected_nesting_scan("unterminated-nesting", "[{")
 rejected_nesting_scan("unterminated-string", '"unfinished')
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("43 target-profile validation cases passed")
+print("44 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
