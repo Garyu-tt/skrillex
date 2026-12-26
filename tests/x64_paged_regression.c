@@ -148,9 +148,14 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
         fixture.data[0][0x1d] = (uint8_t)(cases[sample].input >> 8);
         fixture.data[0][0x1e] = 0x5a;
         SkrX64RunResult result;
-        assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
-            CODE_VA, 2 * PAGE, CODE_VA, registers, 2, mode, &result) ==
-            SKR_X64_RUN_BUDGET_EXHAUSTED);
+        SkrX64RunStatus status = skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
+            CODE_VA, 2 * PAGE, CODE_VA, registers, 2, mode, &result);
+        if (status != SKR_X64_RUN_BUDGET_EXHAUSTED)
+            fprintf(stderr, "SAR word status=%d instructions=%zu pc=%llx opcode=%x ir=%d mmu=%d memory=%d width=%u\n",
+                    status, result.instructions, (unsigned long long)result.guest_pc,
+                    result.stop_opcode, result.ir_status, result.mmu_status,
+                    result.memory_status, result.memory_width);
+        assert(status == SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(result.instructions == 2 && result.guest_pc == CODE_VA + sizeof instruction);
         assert(result.memory_address == DATA_VA + 0x1c && result.memory_width == 2);
         assert(fixture.data[0][0x1b] == 0xa7 && fixture.data[0][0x1e] == 0x5a);
