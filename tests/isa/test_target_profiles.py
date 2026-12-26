@@ -13,6 +13,25 @@ SPEC.loader.exec_module(MODULE)
 BASE = json.loads((ROOT / "isa/targets/tegra-x1-cortex-a57.json").read_text(encoding="utf-8"))
 
 
+def rejected_symlink():
+    with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
+        target = Path(outside) / "external.json"
+        target.write_text(json.dumps(BASE), encoding="utf-8")
+        link = Path(directory) / "linked.json"
+        try:
+            link.symlink_to(target)
+        except (OSError, NotImplementedError) as error:
+            print(f"SKIP symlink target-profile test: {error}")
+            return
+        try:
+            MODULE.load(link)
+        except ValueError as error:
+            if "symbolic-link" in str(error):
+                return
+            raise
+    raise AssertionError("symbolic-link target profile was accepted")
+
+
 def accepted(name, value):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / (name + ".json")
@@ -84,4 +103,5 @@ rejected_raw("positive-infinity-nested", raw.replace('"evidence": []', '"evidenc
 rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidence": [-Infinity]', 1))
 accepted_exact_limit()
 rejected_oversized()
-print("19 target-profile validation cases passed")
+rejected_symlink()
+print("20 target-profile validation cases passed (plus optional symlink case)")
