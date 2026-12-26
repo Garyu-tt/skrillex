@@ -80,6 +80,25 @@ def rejected_raw(name, raw):
     raise AssertionError(f"{name}: invalid raw JSON was accepted")
 
 
+def rejected_excessive_nesting():
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "deeply-nested.json"
+        path.write_text("[" * 65 + "0" + "]" * 65, encoding="utf-8")
+        try:
+            MODULE.load(path)
+        except ValueError as error:
+            if "nesting exceeds" in str(error):
+                return
+            raise
+    raise AssertionError("excessively nested JSON was accepted")
+
+
+def accepted_brackets_inside_string():
+    value = copy.deepcopy(BASE)
+    value["profile_id"] = "[" * 80 + "]" * 80
+    accepted("brackets-inside-string", value)
+
+
 def accepted_exact_limit():
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / "exact-limit.json"
@@ -142,8 +161,10 @@ rejected_raw("positive-infinity-nested", raw.replace('"evidence": []', '"evidenc
 rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidence": [-Infinity]', 1))
 accepted_exact_limit()
 rejected_oversized()
+rejected_excessive_nesting()
+accepted_brackets_inside_string()
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("38 target-profile validation cases passed")
+print("40 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")

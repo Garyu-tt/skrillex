@@ -20,6 +20,29 @@ def _reject_constant(token):
     raise ValueError(f"non-standard JSON numeric constant: {token}")
 
 
+def _validate_json_nesting(text: str, max_depth: int = 64):
+    depth = 0
+    in_string = False
+    escaped = False
+    for character in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif character == "\\":
+                escaped = True
+            elif character == '"':
+                in_string = False
+            continue
+        if character == '"':
+            in_string = True
+        elif character in "[{":
+            depth += 1
+            if depth > max_depth:
+                raise ValueError(f"JSON nesting exceeds {max_depth} levels")
+        elif character in "]}":
+            depth -= 1
+
+
 def load(path: Path):
     if path.is_symlink():
         raise ValueError(f"{path}: symbolic-link target profiles are not allowed")
@@ -28,6 +51,7 @@ def load(path: Path):
     if len(raw) > MAX_PROFILE_BYTES:
         raise ValueError(f"{path}: profile exceeds {MAX_PROFILE_BYTES}-byte limit")
     text = raw.decode("utf-8")
+    _validate_json_nesting(text)
     value = json.loads(text, object_pairs_hook=_unique_object, parse_constant=_reject_constant)
     if not isinstance(value, dict):
         raise ValueError(f"{path}: profile must be an object")
