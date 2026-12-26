@@ -60,6 +60,10 @@ def _reject_symlink_path_components(path: Path):
 
 
 def load(path: Path):
+    try:
+        path = Path(path)
+    except (TypeError, ValueError, OSError) as error:
+        raise ValueError("target profile path must be a valid path-like value") from error
     _reject_symlink_path_components(path)
     if path.is_symlink():
         raise ValueError(f"{path}: symbolic-link target profiles are not allowed")

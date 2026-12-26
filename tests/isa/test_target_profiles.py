@@ -152,6 +152,19 @@ def rejected_parent_traversal_after_symlink():
 
 
 
+def rejected_invalid_path_inputs():
+    for candidate in (None, object(), b"profile.json"):
+        try:
+            MODULE.load(candidate)
+        except ValueError as error:
+            if "path-like" not in str(error):
+                raise AssertionError("invalid path input returned an unrelated error")
+        except Exception as error:
+            raise AssertionError(f"invalid path input leaked {type(error).__name__}") from error
+        else:
+            raise AssertionError("invalid path input was accepted")
+
+
 def accepted(name, value):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / (name + ".json")
@@ -201,6 +214,7 @@ def rejected_oversized():
     raise AssertionError("oversized profile was accepted")
 
 
+rejected_invalid_path_inputs()
 accepted("baseline", BASE)
 failed_probe = copy.deepcopy(BASE)
 failed_probe["hardware_probe"] = {"status": "failed", "device": "Nintendo Switch", "evidence": ["probe-log:cpu-features"]}
@@ -228,7 +242,7 @@ parent_traversal_symlink_test_passed = rejected_parent_traversal_after_symlink()
 symlink_directory_test_passed = rejected_symlink_directory()
 symlink_open_race_test_passed = rejected_symlink_swap_during_open()
 replacement_identity_fallback_passed = rejected_replaced_file_identity_fallback()
-print("20 target-profile validation cases passed")
+print("23 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent traversal after symlink rejection" if parent_traversal_symlink_test_passed else "SKIP parent traversal after symlink rejection")
 print("PASS symlink target-directory rejection" if symlink_directory_test_passed else "SKIP symlink target-directory rejection")
