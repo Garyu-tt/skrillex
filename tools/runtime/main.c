@@ -3,6 +3,9 @@
 #include "guest.h"
 #include <errno.h>
 #include <inttypes.h>
+#include <signal.h>
+#include <sys/time.h>
+#include <ucontext.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -13,6 +16,37 @@
 #endif
 
 extern char **environ;
+
+/* --sample=FILE: where the host CPU is, a thousand times per CPU second, as raw
+ * 64-bit program counters. Symbolize with addr2line against this binary;
+ * addresses outside its text are translated guest code. */
+#define SAMPLE_LIMIT (1u << 20)
+static uint64_t *samples;
+static volatile sig_atomic_t sample_count;
+static void sample(int signal, siginfo_t *info, void *context) {
+    (void)signal; (void)info;
+#ifdef __aarch64__
+    if ((unsigned)sample_count < SAMPLE_LIMIT)
+        samples[sample_count++] = ((ucontext_t *)context)->uc_mcontext.pc;
+#else
+    (void)context;
+#endif
+}
+static int sample_start(void) {
+    samples = malloc(SAMPLE_LIMIT * sizeof *samples);
+    struct sigaction action = {.sa_sigaction = sample, .sa_flags = SA_SIGINFO | SA_RESTART};
+    const struct itimerval every = {{0, 1000}, {0, 1000}};
+    return samples && !sigaction(SIGPROF, &action, NULL) &&
+           !setitimer(ITIMER_PROF, &every, NULL);
+}
+static void sample_write(const char *path) {
+    const struct itimerval off = {{0, 0}, {0, 0}};
+    setitimer(ITIMER_PROF, &off, NULL);
+    FILE *f = fopen(path, "wb");
+    if (!f) return;
+    fwrite(samples, sizeof *samples, (size_t)sample_count, f);
+    fclose(f);
+}
 
 static uint64_t now_ns(void) {
     struct timespec t;
@@ -115,7 +149,7 @@ static void report_fault(const Guest *g, const Engine *e, SkrX64RunStatus status
 }
 
 static int usage(void) {
-    fprintf(stderr, "usage: skrillex-run [--root=DIR] [--mem=MiB] [--stats] [--trace]"
+    fprintf(stderr, "usage: skrillex-run [--root=DIR] [--mem=MiB] [--stats] [--trace] [--sample=FILE]"
 #ifdef SKR_RUNTIME_DYNAMIC
             " [--engine=FILE] [--watch]"
 #endif
@@ -129,6 +163,7 @@ int main(int argc, char **argv) {
     Engine engine = {0};
     uint64_t memory = UINT64_C(2048) << 20;
     int stats = 0, watch = 0, i = 1;
+    const char *sample_path = NULL;
 #ifdef SKR_RUNTIME_DYNAMIC
     static char default_engine[4096];
     const ssize_t self = readlink("/proc/self/exe", default_engine, sizeof default_engine - 32);
@@ -144,6 +179,7 @@ int main(int argc, char **argv) {
         else if (!strncmp(a, "--mem=", 6)) memory = strtoull(a + 6, NULL, 10) << 20;
         else if (!strcmp(a, "--stats")) stats = 1;
         else if (!strcmp(a, "--trace")) g->trace = 2;
+        else if (!strncmp(a, "--sample=", 9)) sample_path = a + 9;
 #ifdef SKR_RUNTIME_DYNAMIC
         else if (!strncmp(a, "--engine=", 9)) engine.path = a + 9;
         else if (!strcmp(a, "--watch")) watch = 1;
@@ -174,6 +210,7 @@ int main(int argc, char **argv) {
     g->config = (SkrX64SystemConfig){
         .idt = {.cs = 16, .ss = 24}, .interrupt_source = &source, .tsc_clock = &clock};
 
+    if (sample_path && !sample_start()) return 126;
     const uint64_t start = now_ns();
     uint64_t next_watch = 0;
     static SkrX64RunResult result;
@@ -199,6 +236,7 @@ int main(int argc, char **argv) {
         g->status = 128 + 11;
         break;
     }
+    if (sample_path) sample_write(sample_path);
     if (stats) {
         const double seconds = (double)(now_ns() - start) * 1e-9;
         fprintf(stderr, "skrillex-run: %.3f s, %" PRIu64 " guest instructions, "
