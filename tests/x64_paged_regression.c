@@ -107,6 +107,77 @@ static SkrX64RunStatus run(const Fixture *fixture, uint64_t entry,
                                      64, mode, result);
 }
 
+static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
+    static const uint8_t instruction[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    const uint64_t CF = UINT64_C(1) << USIR_FLAG_CARRY;
+    const uint64_t PF = UINT64_C(1) << USIR_FLAG_PARITY;
+    const uint64_t ZF = UINT64_C(1) << USIR_FLAG_ZERO;
+    const uint64_t SF = UINT64_C(1) << USIR_FLAG_SIGN;
+    const uint64_t OF = UINT64_C(1) << USIR_FLAG_OVERFLOW;
+    const uint64_t AF = UINT64_C(1) << USIR_FLAG_AUXILIARY;
+    const struct { uint16_t input, output; uint64_t flags; } cases[] = {
+        {0x0001, 0x0000, CF | PF | ZF},
+        {0x8001, 0xc000, CF | PF | SF},
+        {0x0002, 0x0001, 0}
+    };
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        memcpy(fixture.code[0], instruction, sizeof instruction);
+        uint64_t registers[16] = {[12] = DATA_VA + 0x1c};
+        fixture.data[0][0x1c] = (uint8_t)cases[sample].input;
+        fixture.data[0][0x1d] = (uint8_t)(cases[sample].input >> 8);
+        SkrX64RunResult result;
+        assert(skr_x64_run_machine_paged(&fixture.machine, &fixture.config, 3,
+            CODE_VA, 2 * PAGE, CODE_VA, registers, 1, mode, &result) ==
+            SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && result.guest_pc == CODE_VA + sizeof instruction);
+        assert(result.memory_address == DATA_VA + 0x1c && result.memory_width == 2);
+        assert(fixture.data[0][0x1c] == (uint8_t)cases[sample].output);
+        assert(fixture.data[0][0x1d] == (uint8_t)(cases[sample].output >> 8));
+        assert((result.machine.flags & (CF | PF | ZF | SF | OF)) == cases[sample].flags);
+        assert(result.machine.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~AF));
+        assert(result.machine.registers[12] == registers[12]);
+        assert(leaf_ad(&fixture, DATA_VA) == (PTE_ACCESSED | PTE_DIRTY));
+    }
+
+    /* A protected first page must reject the whole RMW without changing bytes or A/D. */
+    Fixture protected_fixture;
+    init_fixture(&protected_fixture);
+    memcpy(protected_fixture.code[0], instruction, sizeof instruction);
+    uint64_t registers[16] = {[12] = DATA_VA + 0x1c};
+    protected_fixture.data[0][0x1c] = 0x01;
+    protected_fixture.data[0][0x1d] = 0x80;
+    const uint8_t before[2] = {protected_fixture.data[0][0x1c], protected_fixture.data[0][0x1d]};
+    put_entry(&protected_fixture, 3, DATA_VA,
+              DATA_PA0 | PTE_PRESENT | PTE_USER | PTE_NX);
+    SkrX64RunResult result;
+    assert(skr_x64_run_machine_paged(&protected_fixture.machine, &protected_fixture.config, 3,
+        CODE_VA, 2 * PAGE, CODE_VA, registers, 1, mode, &result) == SKR_X64_RUN_PAGE_FAULT);
+    assert(result.guest_pc == CODE_VA && result.instructions == 0);
+    assert(!memcmp(before, protected_fixture.data[0] + 0x1c, sizeof before));
+    assert(leaf_ad(&protected_fixture, DATA_VA) == 0);
+
+    /* A split word write must preflight both pages before publishing either byte. */
+    Fixture split_fixture;
+    init_fixture(&split_fixture);
+    memcpy(split_fixture.code[0], instruction, sizeof instruction);
+    registers[12] = DATA_VA + PAGE - 1;
+    split_fixture.data[0][PAGE - 1] = 0x01;
+    split_fixture.data[1][0] = 0x80;
+    const uint8_t split_before[2] = {split_fixture.data[0][PAGE - 1], split_fixture.data[1][0]};
+    put_entry(&split_fixture, 3, DATA_VA + PAGE,
+              DATA_PA1 | PTE_PRESENT | PTE_USER | PTE_NX);
+    assert(skr_x64_run_machine_paged(&split_fixture.machine, &split_fixture.config, 3,
+        CODE_VA, 2 * PAGE, CODE_VA, registers, 1, mode, &result) == SKR_X64_RUN_PAGE_FAULT);
+    assert(result.mmu.linear_address == DATA_VA + PAGE);
+    assert(result.memory_address == DATA_VA + PAGE && result.memory_width == 2);
+    assert(split_fixture.data[0][PAGE - 1] == split_before[0]);
+    assert(split_fixture.data[1][0] == split_before[1]);
+    assert(leaf_ad(&split_fixture, DATA_VA) == 0);
+    assert(leaf_ad(&split_fixture, DATA_VA + PAGE) == 0);
+}
+
 static void verify_cross_page_instruction(SkrX64RunMode mode) {
     Fixture fixture;
     init_fixture(&fixture);
@@ -5003,6 +5074,7 @@ static void verify_halt_and_wake(SkrX64RunMode mode) {
 }
 
 static void verify_all(SkrX64RunMode mode) {
+    verify_system_word_memory_sar_one(mode);
     verify_cross_page_instruction(mode);
     verify_speculative_boundary(mode);
     verify_cross_page_store(mode);
