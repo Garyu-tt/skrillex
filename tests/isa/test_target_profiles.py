@@ -221,6 +221,18 @@ rejected("uppercase-probe-status", lambda p: p["hardware_probe"].update(status="
 rejected("unicode-hyphen-probe-status", lambda p: p["hardware_probe"].update(status="not‐performed"))
 rejected("non-string-probe-evidence", lambda p: p["hardware_probe"].update(evidence=[{"source": "probe"}]))
 rejected("blank-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["  "]))
+rejected("oversized-probe-evidence-count", lambda p: p["hardware_probe"].update(evidence=["x"] * (MODULE.MAX_PROBE_EVIDENCE_ITEMS + 1)))
+rejected("oversized-probe-evidence-item", lambda p: p["hardware_probe"].update(evidence=["x" * (MODULE.MAX_PROBE_EVIDENCE_ITEM_CHARS + 1)]))
+def accepted_probe_evidence_limits():
+    value = copy.deepcopy(BASE)
+    value["hardware_probe"] = {
+        "status": "passed",
+        "device": "synthetic test fixture",
+        "evidence": ["x" * MODULE.MAX_PROBE_EVIDENCE_ITEM_CHARS] * MODULE.MAX_PROBE_EVIDENCE_ITEMS,
+    }
+    value["policy"]["physical_support_claim"] = True
+    accepted("probe-evidence-exact-limits", value)
+accepted_probe_evidence_limits()
 raw = json.dumps(BASE)
 rejected_raw("duplicate-top-level-key", raw.replace('"schema_version": 1,', '"schema_version": 1, "schema_version": 1,', 1))
 rejected_raw("escaped-equivalent-duplicate", raw.replace('"profile_id":', '"profile_id": "shadow", "profile\\u005fid":', 1))
@@ -242,6 +254,6 @@ rejected_nesting_scan("unterminated-nesting", "[{")
 rejected_nesting_scan("unterminated-string", '"unfinished')
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("53 target-profile validation cases passed")
+print("56 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")

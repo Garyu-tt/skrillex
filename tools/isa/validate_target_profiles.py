@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 
 MAX_PROFILE_BYTES = 1_048_576
+MAX_PROBE_EVIDENCE_ITEMS = 64
+MAX_PROBE_EVIDENCE_ITEM_CHARS = 4096
 
 
 def _unique_object(pairs):
@@ -107,8 +109,14 @@ def load(path: Path):
     evidence = probe.get("evidence")
     if not isinstance(probe_status, str) or probe_status not in {"not-performed", "passed", "failed"}:
         raise ValueError(f"{path}: invalid hardware probe status")
-    if not isinstance(evidence, list) or any(not isinstance(item, str) or not item.strip() for item in evidence):
-        raise ValueError(f"{path}: hardware probe evidence must be a list of non-empty strings")
+    if (not isinstance(evidence, list) or len(evidence) > MAX_PROBE_EVIDENCE_ITEMS or
+            any(not isinstance(item, str) or not item.strip() or
+                len(item) > MAX_PROBE_EVIDENCE_ITEM_CHARS for item in evidence)):
+        raise ValueError(
+            f"{path}: hardware probe evidence must contain at most "
+            f"{MAX_PROBE_EVIDENCE_ITEMS} non-empty strings of at most "
+            f"{MAX_PROBE_EVIDENCE_ITEM_CHARS} characters"
+        )
     policy = value["policy"]
     if not isinstance(policy, dict):
         raise ValueError(f"{path}: policy must be an object")
