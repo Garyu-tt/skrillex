@@ -5399,6 +5399,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         result->machine = next;
         result->instructions += retired;
         bs_count(&lift, retired, pc, next.next_pc);
+        bs_edge(pc);
         if (retired == 1) bs_opcode((unsigned)lift.end, guest_bytes, available);
         result->guest_pc = next.next_pc;
         if (!retired) {
