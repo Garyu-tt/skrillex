@@ -59,6 +59,37 @@ def rejected_symlink_directory():
             os.chdir(previous)
 
 
+def rejected_parent_directory_swap_during_open():
+    if os.name != "posix" or not getattr(os, "O_DIRECTORY", 0) or not getattr(os, "O_NOFOLLOW", 0) or os.open not in getattr(os, "supports_dir_fd", set()):
+        print("SKIP parent-directory open race test: descriptor-relative no-follow open unavailable")
+        return False
+    with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
+        root = Path(directory)
+        parent = root / "profiles"
+        parent.mkdir()
+        moved = root / "profiles-original"
+        path = parent / "profile.json"
+        path.write_text(json.dumps(BASE), encoding="utf-8")
+        external = Path(outside) / "profile.json"
+        external.write_text(json.dumps({**BASE, "profile_id": "external"}), encoding="utf-8")
+        real_open = os.open
+        swapped = False
+
+        def replace_parent_before_final_open(candidate, flags, *args, **kwargs):
+            nonlocal swapped
+            if candidate == "profile.json" and kwargs.get("dir_fd") is not None and not swapped:
+                swapped = True
+                parent.rename(moved)
+                parent.symlink_to(outside, target_is_directory=True)
+            return real_open(candidate, flags, *args, **kwargs)
+
+        with patch("os.open", side_effect=replace_parent_before_final_open):
+            loaded = MODULE.load(path)
+        if not swapped or loaded["profile_id"] != BASE["profile_id"]:
+            raise AssertionError("profile open followed a replaced parent-directory symlink")
+        return True
+
+
 def rejected_symlink_swap_during_open():
     with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
         path = Path(directory) / "profile.json"
@@ -225,12 +256,14 @@ accepted_exact_limit()
 rejected_oversized()
 symlink_test_passed = rejected_symlink()
 parent_traversal_symlink_test_passed = rejected_parent_traversal_after_symlink()
+parent_directory_open_race_passed = rejected_parent_directory_swap_during_open()
 symlink_directory_test_passed = rejected_symlink_directory()
 symlink_open_race_test_passed = rejected_symlink_swap_during_open()
 replacement_identity_fallback_passed = rejected_replaced_file_identity_fallback()
-print("20 target-profile validation cases passed")
+print("21 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent traversal after symlink rejection" if parent_traversal_symlink_test_passed else "SKIP parent traversal after symlink rejection")
+print("PASS parent-directory replacement race rejection" if parent_directory_open_race_passed else "SKIP parent-directory replacement race rejection")
 print("PASS symlink target-directory rejection" if symlink_directory_test_passed else "SKIP symlink target-directory rejection")
 print("PASS symlink-open race rejection" if symlink_open_race_test_passed else "SKIP symlink-open race rejection")
 print("PASS non-O_NOFOLLOW file-identity fallback" if replacement_identity_fallback_passed else "FAIL non-O_NOFOLLOW file-identity fallback")
