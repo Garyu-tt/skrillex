@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Validate conservative, machine-readable source/target ISA profiles."""
 import json
+import unicodedata
 import sys
 from pathlib import Path
 
@@ -110,8 +111,10 @@ def load(path: Path):
     if not isinstance(probe_status, str) or probe_status not in {"not-performed", "passed", "failed"}:
         raise ValueError(f"{path}: invalid hardware probe status")
     if (not isinstance(evidence, list) or len(evidence) > MAX_PROBE_EVIDENCE_ITEMS or
-            any(not isinstance(item, str) or not item.strip() or
-                len(item) > MAX_PROBE_EVIDENCE_ITEM_CHARS for item in evidence)):
+            any(not isinstance(item, str) or not item.strip() or item != item.strip() or
+                len(item) > MAX_PROBE_EVIDENCE_ITEM_CHARS or
+                any(unicodedata.category(char) in {'Cc', 'Cf'} for char in item)
+                for item in evidence)):
         raise ValueError(
             f"{path}: hardware probe evidence must contain at most "
             f"{MAX_PROBE_EVIDENCE_ITEMS} non-empty strings of at most "
