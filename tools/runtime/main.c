@@ -39,9 +39,39 @@ static int sample_start(void) {
     return samples && !sigaction(SIGPROF, &action, NULL) &&
            !setitimer(ITIMER_PROF, &every, NULL);
 }
+
+/* FILE.code: each sampled 4 KiB page of translated code, as its 64-bit address
+ * followed by its bytes, so that the samples can be read as instructions. */
+static void sample_code_write(const char *path) {
+    char name[4096], line[512];
+    if (snprintf(name, sizeof name, "%s.code", path) >= (int)sizeof name) return;
+    FILE *f = fopen(name, "wb"), *maps = fopen("/proc/self/maps", "r");
+    while (f && maps && fgets(line, sizeof line, maps)) {
+        unsigned long long start, end;
+        char access[5];
+        if (sscanf(line, "%llx-%llx %4s", &start, &end, access) != 3 || access[2] != 'x' ||
+            strchr(line, '[') || (strchr(line, '/') && !strstr(line, "/memfd:")))
+            continue; /* the programme's own text, libraries and the vdso */
+        static uint8_t seen[1 << 16];
+        const unsigned long long pages = (end - start) >> 12;
+        if (pages > sizeof seen) continue;
+        memset(seen, 0, (size_t)pages);
+        for (long i = 0; i < sample_count; ++i)
+            if (samples[i] >= start && samples[i] < end) seen[(samples[i] - start) >> 12] = 1;
+        for (uint64_t page = 0; page < pages; ++page) {
+            if (!seen[page]) continue;
+            const uint64_t address = start + (page << 12);
+            fwrite(&address, sizeof address, 1, f);
+            fwrite((const void *)(uintptr_t)address, 1, 4096, f);
+        }
+    }
+    if (maps) fclose(maps);
+    if (f) fclose(f);
+}
 static void sample_write(const char *path) {
     const struct itimerval off = {{0, 0}, {0, 0}};
     setitimer(ITIMER_PROF, &off, NULL);
+    sample_code_write(path);
     FILE *f = fopen(path, "wb");
     if (!f) return;
     fwrite(samples, sizeof *samples, (size_t)sample_count, f);
