@@ -4176,8 +4176,13 @@ static SkrAarch64ChainFooter *chain_footer(uint8_t *slot, size_t code_size) {
 static void chain_link(SkrAarch64ChainFooter *from, uint64_t pc,
                        const uint8_t *slot, uint32_t entry_offset, uint64_t position) {
     if ((from->pc ^ pc) >> 12) return;
-    unsigned at = from->link[0].entry && from->link[0].pc != pc;
-    from->link[at].entry = (uint64_t)(uintptr_t)(slot + entry_offset);
+    const unsigned at = from->link[0].entry && from->link[0].pc != pc;
+    const uint64_t entry = (uint64_t)(uintptr_t)(slot + entry_offset);
+    /* The footer sits among code: leave it alone when it already says so. */
+    if (from->link[at].entry == entry && from->link[at].position == position &&
+        from->link[at].pc == pc)
+        return;
+    from->link[at].entry = entry;
     from->link[at].position = position;
     from->link[at].pc = pc;
 }
