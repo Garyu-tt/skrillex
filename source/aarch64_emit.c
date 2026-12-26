@@ -1711,6 +1711,19 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
 
 /* A flag read fails only on an undefined flag. When every such read is of a
  * flag the block has not undefined itself, its definedness is decided at entry. */
+#if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
+/* Whether `value`, defined before instruction `use`, is a constant below `bound`. */
+static int constant_below(const UsirProgram *program, size_t use, UsirValue value,
+                          uint64_t bound) {
+    while (use--) {
+        const UsirInstruction *definition = &program->instructions[use];
+        if (definition->result == value)
+            return definition->opcode == USIR_OP_CONSTANT && definition->immediate < bound;
+    }
+    return 0;
+}
+#endif
+
 static void classify_failure(const UsirProgram *program, const MachinePlan *plan,
                              SkrAarch64EmitResult *result) {
     uint32_t needs = 0, defined = 0, undefined = 0;
@@ -1737,6 +1750,11 @@ static void classify_failure(const UsirProgram *program, const MachinePlan *plan
         case USIR_OP_SHL:
         case USIR_OP_LSHR:
         case USIR_OP_ASHR:
+#if defined(SKR_X64_CHAIN_BLOCKS) && SKR_X64_CHAIN_BLOCKS > 1
+            /* A constant count in range never takes the error path. */
+            if (constant_below(program, index, instruction->inputs[1], instruction->type.bits))
+                break;
+#endif
             return; /* An out-of-range count is an error path. */
         default:
             break;
