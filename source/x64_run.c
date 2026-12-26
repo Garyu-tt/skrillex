@@ -4136,7 +4136,7 @@ static int opens_block(const SkrX64SystemInstruction *instruction, const uint8_t
 /* Temporary instrumentation, not for merging. */
 #include <stdio.h>
 #include <stdlib.h>
-static uint64_t bs_blocks[8], bs_instr[8], bs_len[8], bs_side, bs_fall, bs_fall_len[8], bs_same_page[2];
+static uint64_t bs_blocks[8], bs_instr[8], bs_len[8], bs_side, bs_fall, bs_same_page[2];
 static void bs_print(void) {
     uint64_t b = 0, n = 0;
     for (int e = 0; e < 8; ++e) { b += bs_blocks[e]; n += bs_instr[e]; }
