@@ -38,7 +38,18 @@ def rejected_raw(name, raw):
             MODULE.load(path)
         except ValueError:
             return
-    raise AssertionError(f"{name}: duplicate JSON key was accepted")
+    raise AssertionError(f"{name}: invalid raw JSON was accepted")
+
+
+def rejected_oversized():
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / "oversized.json"
+        path.write_bytes(b" " * (MODULE.MAX_PROFILE_BYTES + 1))
+        try:
+            MODULE.load(path)
+        except ValueError:
+            return
+    raise AssertionError("oversized profile was accepted")
 
 
 accepted("baseline", BASE)
@@ -61,4 +72,5 @@ rejected_raw("escaped-equivalent-duplicate", raw.replace('"profile_id":', '"prof
 rejected_raw("nan-at-root", raw.replace('"schema_version": 1', '"schema_version": NaN', 1))
 rejected_raw("positive-infinity-nested", raw.replace('"evidence": []', '"evidence": [Infinity]', 1))
 rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidence": [-Infinity]', 1))
-print("17 target-profile validation cases passed")
+rejected_oversized()
+print("18 target-profile validation cases passed")
