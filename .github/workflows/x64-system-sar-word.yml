@@ -2,7 +2,7 @@
 name: x64 System word SAR memory regression
 on:
   push:
-    branches: [chat/auto11-20261226-system-sar-word-memory]
+    branches: ['**']
     paths:
       - 'source/x64_lift.c'
       - 'tests/x64_paged_regression.c'
