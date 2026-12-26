@@ -1,0 +1,62 @@
+#!/usr/bin/env python3
+"""Validate conservative, machine-readable source/target ISA profiles."""
+import json
+import sys
+from pathlib import Path
+
+
+def load(path: Path):
+    value = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(value, dict):
+        raise ValueError(f"{path}: profile must be an object")
+    required = {"schema_version", "profile_id", "status", "source_isa", "target_cpu", "hardware_probe", "policy"}
+    if set(value) != required:
+        raise ValueError(f"{path}: top-level keys differ: missing={sorted(required-set(value))}, extra={sorted(set(value)-required)}")
+    if value["schema_version"] != 1 or not isinstance(value["profile_id"], str) or not value["profile_id"].strip():
+        raise ValueError(f"{path}: invalid schema version or profile id")
+    source = value["source_isa"]
+    if source.get("architecture") != "x86-64" or source.get("catalog_scope") not in {"base", "all"}:
+        raise ValueError(f"{path}: unsupported source ISA declaration")
+    if not isinstance(source.get("coverage_complete"), bool) or not source.get("catalog_revision"):
+        raise ValueError(f"{path}: source catalog must be pinned and completeness explicit")
+    target = value["target_cpu"]
+    for key in ("vendor", "microarchitecture", "soc", "architecture", "execution_state"):
+        if not isinstance(target.get(key), str) or not target[key].strip():
+            raise ValueError(f"{path}: target_cpu.{key} is required")
+    for key in ("required_extensions", "enabled_optional_extensions", "excluded_extensions"):
+        items = target.get(key)
+        if not isinstance(items, list) or any(not isinstance(item, str) or not item for item in items):
+            raise ValueError(f"{path}: target_cpu.{key} must be a string list")
+        if len(items) != len(set(items)):
+            raise ValueError(f"{path}: duplicate target_cpu.{key} entries")
+    if set(target["enabled_optional_extensions"]) & set(target["excluded_extensions"]):
+        raise ValueError(f"{path}: an extension cannot be enabled and excluded")
+    probe = value["hardware_probe"]
+    if probe.get("status") not in {"not-performed", "passed", "failed"} or not isinstance(probe.get("evidence"), list):
+        raise ValueError(f"{path}: invalid hardware probe record")
+    policy = value["policy"]
+    if policy.get("unknown_features") != "disabled" or policy.get("physical_support_claim") is not (probe["status"] == "passed"):
+        raise ValueError(f"{path}: policy must not claim unprobed physical support")
+    if probe["status"] != "passed" and (target["enabled_optional_extensions"] or probe["evidence"]):
+        raise ValueError(f"{path}: optional features/evidence require a passed physical probe")
+    if probe["status"] == "passed" and not probe["evidence"]:
+        raise ValueError(f"{path}: passed hardware probe requires evidence")
+    return value
+
+
+def main():
+    paths = sorted(Path("isa/targets").glob("*.json"))
+    if not paths:
+        raise SystemExit("no target profiles found")
+    for path in paths:
+        load(path)
+        print(f"PASS {path}")
+    print(f"{len(paths)} target profiles validated")
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        print(error, file=sys.stderr)
+        raise SystemExit(1)
