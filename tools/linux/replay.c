@@ -540,7 +540,7 @@ int main(int argc, char **argv) {
                                       : mib > 1024)) invalid_option = 1;
     /* The host monotonic clock has its own fixed ratio, and the slower ratio
      * only exists where the device clock is divided at all. */
-    if (cycles_per_tick && (clock_host || !(profile16
+    if (cycles_per_tick && (clock_host || !(profile16 || apic
 #ifdef REPLAY_INSTALLED_MIB
                                             || installed_mode
 #endif
