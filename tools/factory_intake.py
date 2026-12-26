@@ -26,6 +26,11 @@ def git(path, *args):
 def helper_index(cov):
     """Validate and index every named RV64 helper without importing factory code."""
     require(isinstance(cov, dict), "coverage object")
+    required_fields = {
+        "schema", "scope", "catalog_helpers", "qualified_names",
+        "remaining_count", "qualified", "remaining", "evidence",
+    }
+    require(required_fields.issubset(cov), "coverage required fields")
     require(type(cov.get("schema")) is int and cov["schema"] == 1, "coverage schema")
     require(cov.get("scope") == "bounded_helper_evidence_not_guest_isa_or_runtime_coverage", "coverage scope")
     qualified, remaining = cov.get("qualified"), cov.get("remaining")
@@ -43,11 +48,16 @@ def helper_index(cov):
     evidence = {}
     for entry in cov["evidence"]:
         require(isinstance(entry, dict), "evidence entry")
+        evidence_fields = {
+            "revision", "helpers", "cases_per_host",
+            "manifest_sha256", "receipt_sha256",
+        }
+        require(evidence_fields.issubset(entry), "evidence required fields")
         revision = entry.get("revision")
         require(isinstance(revision, str) and revision and revision.isascii(), "evidence revision")
         require(revision not in evidence, "duplicate evidence revision")
         for key in ("manifest_sha256", "receipt_sha256"):
-            digest = entry[key]
+            digest = entry.get(key)
             require(isinstance(digest, str) and len(digest) == 64 and
                     all(c in "0123456789abcdef" for c in digest), "evidence digest")
         require(type(entry.get("helpers")) is int and entry["helpers"] >= 0, "evidence helper count")
