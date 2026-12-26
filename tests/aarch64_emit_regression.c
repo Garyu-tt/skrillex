@@ -440,16 +440,17 @@ static void stateful_lift_fixture(void) {
         0xb8, 0x78, 0x56, 0x34, 0x12, /* mov eax,12345678h */
         0x89, 0xc1                    /* mov ecx,eax */
     };
+    /* Each value lives once, so all three take x3 in turn. */
     static const uint32_t expected[] = {
         UINT32_C(0xaa0003f1), UINT32_C(0xb9012e3f),
         UINT32_C(0xb9012a3f), UINT32_C(0xd10083ff),
         UINT32_C(0x528acf09), UINT32_C(0x72a24689),
-        UINT32_C(0xf90003e9), UINT32_C(0xf94003e9),
+        UINT32_C(0xaa0903e3), UINT32_C(0xaa0303e9),
         UINT32_C(0xf9000229), UINT32_C(0xb9400229),
-        UINT32_C(0xf90007e9), UINT32_C(0xf94007e9),
+        UINT32_C(0xaa0903e3), UINT32_C(0xaa0303e9),
         UINT32_C(0xf9000629), UINT32_C(0x528000e9),
-        UINT32_C(0x72a00809), UINT32_C(0xf9000be9),
-        UINT32_C(0xf9400be9), UINT32_C(0xf9009229),
+        UINT32_C(0x72a00809), UINT32_C(0xaa0903e3),
+        UINT32_C(0xaa0303e9), UINT32_C(0xf9009229),
         UINT32_C(0x5280002a), UINT32_C(0xb9012e2a),
         UINT32_C(0x910083ff), UINT32_C(0x52800000),
         UINT32_C(0xd65f03c0)};
