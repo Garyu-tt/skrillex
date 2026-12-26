@@ -3,6 +3,7 @@
 import copy
 import importlib.util
 import json
+import os
 import tempfile
 from pathlib import Path
 
@@ -30,6 +31,31 @@ def rejected_symlink():
                 return True
             raise
     raise AssertionError("symbolic-link target profile was accepted")
+
+
+def rejected_symlink_directory():
+    with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
+        repository = Path(directory)
+        isa = repository / "isa"
+        isa.mkdir()
+        link = isa / "targets"
+        try:
+            link.symlink_to(outside, target_is_directory=True)
+        except (OSError, NotImplementedError) as error:
+            print(f"SKIP symlink target-directory test: {error}")
+            return False
+        previous = Path.cwd()
+        try:
+            os.chdir(repository)
+            try:
+                MODULE.main()
+            except SystemExit as error:
+                if "target profile directory must not be a symlink" in str(error):
+                    return True
+                raise
+            raise AssertionError("symlinked target profile directory was accepted")
+        finally:
+            os.chdir(previous)
 
 
 def accepted(name, value):
@@ -104,5 +130,7 @@ rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidenc
 accepted_exact_limit()
 rejected_oversized()
 symlink_test_passed = rejected_symlink()
+symlink_directory_test_passed = rejected_symlink_directory()
 print("19 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
+print("PASS symlink target-directory rejection" if symlink_directory_test_passed else "SKIP symlink target-directory rejection")
