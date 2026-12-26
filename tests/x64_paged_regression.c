@@ -238,6 +238,26 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     assert(leaf_ad(&split_fixture, DATA_VA) == 0);
     assert(leaf_ad(&split_fixture, DATA_VA + PAGE) == 0);
 
+    /* Repair only the second page and retry the same split RMW exactly once. */
+    put_entry(&split_fixture, 3, DATA_VA + PAGE,
+              DATA_PA1 | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+    SkrX64SystemState split_retry_state = {
+        .registers = {[12] = registers[12]}, .rip = CODE_VA + 1,
+        .rflags = fixed | UINT64_C(0x400),
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    assert(skr_x64_run_system(&split_fixture.machine, &split_fixture.config,
+        &split_config, CODE_VA, 2 * PAGE, &split_retry_state, 1, mode, &result) ==
+        SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 &&
+           split_retry_state.rip == CODE_VA + sizeof instruction);
+    assert(split_fixture.data[0][PAGE - 1] == 0x00);
+    assert(split_fixture.data[1][0] == 0xc0);
+    assert((split_retry_state.rflags & UINT64_C(0x0cc5)) == UINT64_C(0x485));
+    assert(split_retry_state.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~AF));
+    assert(leaf_ad(&split_fixture, DATA_VA) == (PTE_ACCESSED | PTE_DIRTY));
+    assert(leaf_ad(&split_fixture, DATA_VA + PAGE) == (PTE_ACCESSED | PTE_DIRTY));
+
     /* A read-only first page must abort a split RMW before either page is dirtied. */
     Fixture first_page_protected;
     init_fixture(&first_page_protected);
