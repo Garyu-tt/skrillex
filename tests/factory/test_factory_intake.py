@@ -3,7 +3,8 @@ import copy
 import json
 import unittest
 from pathlib import Path
-from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact
+from tempfile import TemporaryDirectory
+from tools.factory_intake import helper_index, lookup, lookup_helper, lookup_artifact, read
 
 REGISTRY = json.loads(Path("tools/factory-intake-r112.json").read_text())
 
@@ -127,3 +128,25 @@ class ArtifactLookup(unittest.TestCase):
         for bad in ("", "../shift.c", "/source/shift.c", "source//shift.c"):
             with self.assertRaises(ValueError):
                 lookup_artifact(bad, paths)
+
+
+class StrictJsonRead(unittest.TestCase):
+    def test_rejects_duplicate_top_level_members(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "manifest.json"
+            path.write_text('{"schema":1,"schema":2}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate JSON object member: schema"):
+                read(path)
+
+    def test_rejects_duplicate_nested_members(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "coverage.json"
+            path.write_text('{"evidence":[{"revision":"R1","revision":"R2"}]}', encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "duplicate JSON object member: revision"):
+                read(path)
+
+    def test_accepts_distinct_members_and_nested_objects(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "valid.json"
+            path.write_text('{"schema":1,"metadata":{"schema":2,"name":"rv64"}}', encoding="utf-8")
+            self.assertEqual(read(path), {"schema": 1, "metadata": {"schema": 2, "name": "rv64"}})
