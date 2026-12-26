@@ -13,6 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Validate conservative source/target CPU profiles
+        run: python3 -B tools/isa/validate_target_profiles.py
+        # The following step exercises rejection and probe-evidence boundaries.
+      - name: Test target profile validation boundaries
+        run: python3 -B tests/isa/test_target_profiles.py
       - name: Install SPIRV-Tools
         run: |
           sudo apt-get update

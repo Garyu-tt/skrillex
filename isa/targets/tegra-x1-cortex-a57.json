@@ -1,0 +1,35 @@
+{
+  "schema_version": 1,
+  "profile_id": "nvidia-tegra-x1-cortex-a57",
+  "status": "conservative-baseline",
+  "source_isa": {
+    "architecture": "x86-64",
+    "catalog": "intel-xed",
+    "catalog_revision": "65b44abb914477fa25fbe78f0dcc6abd4d6586f1",
+    "catalog_scope": "base",
+    "coverage_complete": false
+  },
+  "target_cpu": {
+    "vendor": "Arm",
+    "microarchitecture": "Cortex-A57",
+    "soc": "NVIDIA Tegra X1",
+    "architecture": "ARMv8-A",
+    "execution_state": "A64",
+    "required_extensions": [],
+    "enabled_optional_extensions": [],
+    "excluded_extensions": [
+      "SVE",
+      "LSE"
+    ]
+  },
+  "hardware_probe": {
+    "status": "not-performed",
+    "device": "Nintendo Switch",
+    "evidence": []
+  },
+  "policy": {
+    "unknown_features": "disabled",
+    "later_architecture_extensions": "reject-unless-probed-and-qualified",
+    "physical_support_claim": false
+  }
+}

@@ -1,0 +1,42 @@
+#!/usr/bin/env python3
+"""Negative and positive tests for target CPU profile validation."""
+import copy
+import importlib.util
+import json
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+SPEC = importlib.util.spec_from_file_location("validate_target_profiles", ROOT / "tools/isa/validate_target_profiles.py")
+MODULE = importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(MODULE)
+BASE = json.loads((ROOT / "isa/targets/tegra-x1-cortex-a57.json").read_text(encoding="utf-8"))
+
+
+def accepted(name, value):
+    with tempfile.TemporaryDirectory() as directory:
+        path = Path(directory) / (name + ".json")
+        path.write_text(json.dumps(value), encoding="utf-8")
+        MODULE.load(path)
+
+
+def rejected(name, mutate):
+    value = copy.deepcopy(BASE)
+    mutate(value)
+    try:
+        accepted(name, value)
+    except ValueError:
+        return
+    raise AssertionError(f"{name}: invalid profile was accepted")
+
+
+accepted("baseline", BASE)
+failed_probe = copy.deepcopy(BASE)
+failed_probe["hardware_probe"] = {"status": "failed", "device": "Nintendo Switch", "evidence": ["probe-log:cpu-features"]}
+accepted("failed-probe-with-evidence", failed_probe)
+rejected("duplicate-excluded-feature", lambda p: p["target_cpu"].update(excluded_extensions=["SVE", "SVE"]))
+rejected("enabled-and-excluded-feature", lambda p: p["target_cpu"].update(enabled_optional_extensions=["SVE"]))
+rejected("unprobed-evidence", lambda p: p["hardware_probe"].update(evidence=["unverified"]))
+rejected("passed-probe-without-evidence", lambda p: p["hardware_probe"].update(status="passed"))
+rejected("false-physical-claim", lambda p: p["policy"].update(physical_support_claim=True))
+print("7 target-profile validation cases passed")
