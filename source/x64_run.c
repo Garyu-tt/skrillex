@@ -816,6 +816,16 @@ static int stage_data(const AddressSpace *space, uint64_t linear, size_t size,
     return 1;
 }
 
+/* Guest memory order between vCPU threads: x86 keeps loads in order and stores
+ * after what came before them; this host does not. */
+#ifdef SKR_X64_VCPU_THREADS
+#define GUEST_LOADED() __atomic_thread_fence(__ATOMIC_ACQUIRE)
+#define GUEST_STORING() __atomic_thread_fence(__ATOMIC_RELEASE)
+#else
+#define GUEST_LOADED() ((void)0)
+#define GUEST_STORING() ((void)0)
+#endif
+
 static void copy_staged_data(DataStage *stage, int overlay_ad) {
     for (size_t part = 0; part < stage->part_count; ++part) {
         const RamPart *read = &stage->parts[part];
@@ -823,6 +833,7 @@ static void copy_staged_data(DataStage *stage, int overlay_ad) {
         memcpy(copy, read->source, read->size);
         if (overlay_ad) skr_x64_mmu_overlay_ad(&stage->updates, read->source, copy, read->size);
     }
+    GUEST_LOADED();
 }
 
 static void read_staged_data(DataStage *stage) {
@@ -832,11 +843,65 @@ static void read_staged_data(DataStage *stage) {
 
 static void write_staged_data(const DataStage *stage) {
     skr_x64_mmu_apply_ad(&stage->updates);
+    GUEST_STORING();
     for (size_t part = 0; part < stage->part_count; ++part) {
         const RamPart *write = &stage->parts[part];
         memcpy(write->destination, stage->bytes + write->offset, write->size);
     }
 }
+
+#ifdef SKR_X64_VCPU_THREADS
+/* Commit a LOCK or XCHG destination only if it still holds what the
+ * instruction read. Zero leaves memory alone and the instruction runs again.
+ * An operand that crosses an aligned qword (a split lock) excludes only other
+ * split locks. Guest RAM is page aligned. */
+static int commit_atomic_data(const DataStage *stage, const uint8_t *prior, unsigned width) {
+    static int split_lock; /* shared by every vCPU */
+    typedef uint16_t __attribute__((may_alias)) Word16;
+    typedef uint32_t __attribute__((may_alias)) Word32;
+    typedef uint64_t __attribute__((may_alias)) Word64;
+    skr_x64_mmu_apply_ad(&stage->updates);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    uint8_t *to = stage->parts[0].destination;
+    const uintptr_t at = (uintptr_t)to;
+    uint64_t old = 0, fresh = 0;
+    memcpy(&old, prior, width);
+    memcpy(&fresh, stage->bytes, width);
+    int done = 0;
+#define SKR_CAS(type) do { type expected = (type)old; \
+        done = __atomic_compare_exchange_n((type *)at, &expected, (type)fresh, 0, \
+                                           __ATOMIC_SEQ_CST, __ATOMIC_RELAXED); } while (0)
+    if (stage->part_count == 1 && !(at & (width - 1u))) {
+        if (width == 1) SKR_CAS(uint8_t);
+        else if (width == 2) SKR_CAS(Word16);
+        else if (width == 4) SKR_CAS(Word32);
+        else SKR_CAS(Word64);
+    } else if (stage->part_count == 1 && (at & 7u) + width <= 8u) {
+        Word64 *word = (Word64 *)(at & ~(uintptr_t)7);
+        const unsigned shift = (unsigned)(at & 7u) * 8u;
+        const uint64_t mask = ((UINT64_C(1) << width * 8u) - 1u) << shift;
+        uint64_t seen = __atomic_load_n(word, __ATOMIC_RELAXED);
+        while (!done && (seen & mask) == old << shift)
+            done = __atomic_compare_exchange_n(word, &seen, (seen & ~mask) | fresh << shift, 0,
+                                               __ATOMIC_SEQ_CST, __ATOMIC_RELAXED);
+    } else {
+        while (__atomic_exchange_n(&split_lock, 1, __ATOMIC_ACQUIRE)) {}
+        done = 1;
+        for (size_t part = 0; part < stage->part_count; ++part) {
+            const RamPart *write = &stage->parts[part];
+            done &= !memcmp(write->destination, prior + write->offset, write->size);
+        }
+        for (size_t part = 0; done && part < stage->part_count; ++part) {
+            const RamPart *write = &stage->parts[part];
+            memcpy(write->destination, stage->bytes + write->offset, write->size);
+        }
+        __atomic_store_n(&split_lock, 0, __ATOMIC_RELEASE);
+    }
+#undef SKR_CAS
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+    return done;
+}
+#endif
 
 static SkrX64RunStatus report_access_fault(SkrX64RunResult *result,
                                              const AccessFault *fault,
@@ -1689,7 +1754,9 @@ static SkrX64RunStatus execute_string_element(const AddressSpace *space,
         return SKR_X64_RUN_EXECUTION_FAILED;
     }
 
+    GUEST_STORING();
     const size_t completed = execute_string_page(space, instruction, cpu, cache, result, limit);
+    GUEST_LOADED();
     if (completed) {
         *again = registers[1] != 0;
         *unfinished = completed - !*again;
@@ -4263,11 +4330,13 @@ static inline int run_direct_transfer(const AddressSpace *space, SkrX64RunResult
             if (tlb->host_read[user][slot].tag != tag) return 0;
             memcpy(&target, (const void *)(uintptr_t)(address + tlb->host_read[user][slot].addend),
                    sizeof target);
+            GUEST_LOADED();
             if (!canonical_span(target, 1)) return 0;
             *rsp = address + 8;
         } else {
             if (!canonical_span(target, 1) || tlb->host_write[user][slot].tag != tag) return 0;
             const uint64_t pushed = pc + length;
+            GUEST_STORING();
             memcpy((void *)(uintptr_t)(address + tlb->host_write[user][slot].addend), &pushed,
                    sizeof pushed);
             *rsp = address;
@@ -5014,6 +5083,9 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         next.miss_handler = inline_tlb_miss;
 #endif
         DataStage stage = {0};
+#ifdef SKR_X64_VCPU_THREADS
+        uint8_t atomic_prior[8] = {0};
+#endif
         const SkrX64MemoryAccess *access = &lift.memory_access;
         if (access->width) {
             if (lift.instruction_count != 1 ||
@@ -5090,6 +5162,10 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             }
             if (kind == DATA_READ) read_staged_data(&stage);
             else if (kind == DATA_READ_MODIFY_WRITE) copy_staged_data(&stage, 1);
+#ifdef SKR_X64_VCPU_THREADS
+            if (access->is_read_modify_write == SKR_X64_MEMORY_ATOMIC)
+                memcpy(atomic_prior, stage.bytes, access->width);
+#endif
             next.memory = stage.bytes;
             /* Segmented and bit-string operands use a zero-based checked buffer. */
             next.memory_base = access->segment == SKR_X64_ADDRESS_FLAT && !access->is_bit_string
@@ -5359,6 +5435,12 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
         }
         if (found) ++result->cache_hits;
         if (access->is_store) {
+#ifdef SKR_X64_VCPU_THREADS
+            /* Nothing has retired: registers and flags stay as they were. */
+            if (access->is_read_modify_write == SKR_X64_MEMORY_ATOMIC) {
+                if (!commit_atomic_data(&stage, atomic_prior, access->width)) continue;
+            } else
+#endif
             write_staged_data(&stage);
             if (cache_ready && !space->paging) {
                 size_t invalidated = 0;

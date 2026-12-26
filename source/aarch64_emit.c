@@ -21,6 +21,11 @@ enum {
     AARCH64_MACHINE_MISS_HANDLER_OFFSET = 344,
     AARCH64_MACHINE_SEGMENT_BASE_OFFSET = 352,
     AARCH64_GUEST_REFILL_WORDS = 18,
+#ifdef SKR_X64_VCPU_THREADS
+    AARCH64_GUEST_ORDER_WORDS = 1, /* one dmb per guest load and store */
+#else
+    AARCH64_GUEST_ORDER_WORDS = 0,
+#endif
     AARCH64_MACHINE_SET_FLAG_WORDS = 5,
     AARCH64_MACHINE_UNDEFINE_FLAG_WORDS = 3,
     AARCH64_MACHINE_FLAG_GUARD_WORDS = 2
@@ -707,7 +712,7 @@ static SkrAarch64EmitStatus preflight_machine(
              * side exit (pc, store pc, count, store count, exited, store,
              * epilogue). */
             const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan);
-            emitted = 2 + (bytes > 1 ? 11 : 8) + 2 +
+            emitted = 2 + (bytes > 1 ? 11 : 8) + 2 + AARCH64_GUEST_ORDER_WORDS +
                       (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL ? 3 : 0) + cold;
             if (instruction->auxiliary & USIR_GUEST_LOAD_WRITE)
                 emitted += constant_word_count(guest_store_guarded(instruction), 64) + 3;
@@ -726,7 +731,7 @@ static SkrAarch64EmitStatus preflight_machine(
              * store; out of line: refill and the side exit. */
             const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan);
             emitted = 1 + constant_word_count(guest_store_guarded(instruction), 64) + 3 +
-                      1 + (bytes > 1 ? 11 : 8) + 2 + cold;
+                      1 + (bytes > 1 ? 11 : 8) + 2 + AARCH64_GUEST_ORDER_WORDS + cold;
             plan->cold_words += cold;
             break;
         }
@@ -1395,6 +1400,8 @@ static void emit_machine_guest_store(
     const uint32_t store = bytes == 8 ? UINT32_C(0xf9000000)
                          : bytes == 4 ? UINT32_C(0xb9000000)
                          : bytes == 2 ? UINT32_C(0x79000000) : UINT32_C(0x39000000);
+    if (AARCH64_GUEST_ORDER_WORDS)
+        emit_word(output, offset, UINT32_C(0xd5033abf)); /* dmb ishst */
     emit_word(output, offset, store | UINT32_C(12) << 5 | UINT32_C(11));
     emit_guest_refill(output, cold, bytes | 256u, hit);
     emit_machine_guest_exit(output, cold, instruction, plan);
@@ -1439,6 +1446,8 @@ static void emit_machine_guest_load(
                         : bytes == 4 ? UINT32_C(0xb9400000)
                         : bytes == 2 ? UINT32_C(0x79400000) : UINT32_C(0x39400000);
     emit_word(output, offset, load | UINT32_C(12) << 5 | UINT32_C(11));
+    if (AARCH64_GUEST_ORDER_WORDS)
+        emit_word(output, offset, UINT32_C(0xd50339bf)); /* dmb ishld */
     if (canonical) {
         /* sbfx x13,x11,#0,#48 ; cmp x13,x11 ; b.ne stub (spill store, branch) */
         emit_word(output, offset, UINT32_C(0x9340bc00) | UINT32_C(11) << 5 | UINT32_C(13));

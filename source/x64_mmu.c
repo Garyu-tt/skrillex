@@ -227,8 +227,19 @@ SkrX64MmuStatus skr_x64_mmu_stage_ad(const SkrMachine *machine,
 
 void skr_x64_mmu_apply_ad(const SkrX64MmuAdUpdates *updates) {
     /* A/D live in the first byte of every little-endian paging entry. */
-    for (size_t i = 0; i < updates->count; ++i)
+    for (size_t i = 0; i < updates->count; ++i) {
+#ifdef SKR_X64_VCPU_THREADS
+        /* Another vCPU may have unmapped the entry since the walk; bits set in
+         * a non-present entry would corrupt what the guest keeps there. */
+        uint8_t seen = __atomic_load_n(updates->entries[i].target, __ATOMIC_RELAXED);
+        while ((seen & 1u) &&
+               !__atomic_compare_exchange_n(updates->entries[i].target, &seen,
+                   (uint8_t)(seen | updates->entries[i].mask), 0,
+                   __ATOMIC_SEQ_CST, __ATOMIC_RELAXED)) {}
+#else
         *updates->entries[i].target |= updates->entries[i].mask;
+#endif
+    }
 }
 
 int skr_x64_mmu_tables_disjoint(const SkrMachine *machine,

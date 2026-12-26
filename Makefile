@@ -350,6 +350,18 @@ check-x64-vcpu-threads: $(BUILD_DIR)/aarch64/x64-vcpu-threads
 	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/x64-vcpu-threads"
 check-aarch64: check-x64-vcpu-threads
 
+# LOCK and XCHG between two vCPU threads, built the way the console runner is.
+$(BUILD_DIR)/aarch64/x64-vcpu-atomics: tests/x64_vcpu_atomics.c tests/x64_system_mmu_controls_regression.c $(X64_TEST) $(LD16_FIXED) source/x64_native_fixed_cache_dense.h $(HEADERS) | $(BUILD_DIR)/aarch64
+	$(CROSS_CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(LD16_NATIVE_FLAGS) -DSKR_X64_FIXED_CACHE_DENSE=1 \
+		-DSKR_X64_FIXED_CACHE_2WAY=1 -DSKR_X64_FIXED_CACHE_PACKED=1 -DSKR_X64_FIXED_CACHE_MEMORY_LOOKAHEAD=1 \
+		-DSKR_X64_INLINE_MEMORY=1 -DSKR_X64_VCPU_THREADS -UNDEBUG -static \
+		$(filter-out tests/x64_system_mmu_controls_regression.c,$(filter %.c,$^)) $(LDFLAGS) -pthread -Wl,--gc-sections -o "$@"
+
+.PHONY: check-x64-vcpu-atomics
+check-x64-vcpu-atomics: $(BUILD_DIR)/aarch64/x64-vcpu-atomics
+	$(QEMU_AARCH64) "$(BUILD_DIR)/aarch64/x64-vcpu-atomics"
+check-aarch64: check-x64-vcpu-atomics
+
 $(BUILD_DIR)/x64-disk-cache: tests/x64_disk_cache_regression.c $(X64_TEST) $(X64_DISK_CACHE) $(HEADERS) | $(BUILD_DIR)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(PEDANTIC) $(X64_DISK_CACHE_FLAGS) -UNDEBUG $(filter %.c,$^) $(LDFLAGS) -o "$@"
 

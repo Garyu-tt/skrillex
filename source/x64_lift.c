@@ -4194,6 +4194,10 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
             if (!lift_memory(program, &instruction, 0, 0, 0)) goto emit_failed;
             result->end = SKR_X64_LIFT_MEMORY_INSTRUCTION;
             result->memory_access = instruction.memory_access;
+            if (instruction.memory_access.is_read_modify_write &&
+                (instruction.exchange ||
+                 locked_encoding(code + position - instruction.length, instruction.length)))
+                result->memory_access.is_read_modify_write = SKR_X64_MEMORY_ATOMIC;
             break;
         }
         if (instruction.kind == X64_JMP || instruction.kind == X64_JCC ||
