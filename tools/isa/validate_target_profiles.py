@@ -1,6 +1,9 @@
 #!/usr/bin/env python3
 """Validate conservative, machine-readable source/target ISA profiles."""
+import errno
 import json
+import os
+import stat
 import sys
 from pathlib import Path
 
@@ -20,11 +23,35 @@ def _reject_constant(token):
     raise ValueError(f"non-standard JSON numeric constant: {token}")
 
 
+def _read_regular_profile(path: Path) -> bytes:
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    flags = os.O_RDONLY | getattr(os, "O_BINARY", 0) | getattr(os, "O_NONBLOCK", 0) | nofollow
+    try:
+        descriptor = os.open(path, flags)
+    except OSError as error:
+        if nofollow and error.errno in {errno.ELOOP, getattr(errno, "EMLINK", errno.ELOOP)}:
+            raise ValueError(f"{path}: symbolic-link target profiles are not allowed") from error
+        raise
+    try:
+        opened = os.fstat(descriptor)
+        if not stat.S_ISREG(opened.st_mode):
+            raise ValueError(f"{path}: target profile must be a regular file")
+        if not nofollow:
+            current = path.lstat()
+            if (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino):
+                raise ValueError(f"{path}: target profile changed while opening")
+        with os.fdopen(descriptor, "rb") as stream:
+            descriptor = -1
+            return stream.read(MAX_PROFILE_BYTES + 1)
+    finally:
+        if descriptor >= 0:
+            os.close(descriptor)
+
+
 def load(path: Path):
     if path.is_symlink():
         raise ValueError(f"{path}: symbolic-link target profiles are not allowed")
-    with path.open("rb") as stream:
-        raw = stream.read(MAX_PROFILE_BYTES + 1)
+    raw = _read_regular_profile(path)
     if len(raw) > MAX_PROFILE_BYTES:
         raise ValueError(f"{path}: profile exceeds {MAX_PROFILE_BYTES}-byte limit")
     text = raw.decode("utf-8")
