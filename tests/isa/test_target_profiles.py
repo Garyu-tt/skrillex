@@ -107,7 +107,13 @@ def rejected_symlink_swap_during_open():
 
         def replace_before_open(candidate, flags, *args, **kwargs):
             nonlocal swapped
-            if Path(candidate) == path and not swapped:
+            # The hardened implementation opens the parent directory once and
+            # then addresses the final component relative to that descriptor.
+            # Intercept that basename form so this race test still exercises
+            # the final-component O_NOFOLLOW check instead of silently missing
+            # the open after the implementation moved to dir_fd traversal.
+            if (candidate == path.name and kwargs.get("dir_fd") is not None
+                    and not swapped):
                 swapped = True
                 path.unlink()
                 path.symlink_to(target)
@@ -116,8 +122,18 @@ def rejected_symlink_swap_during_open():
         try:
             with patch("os.open", side_effect=replace_before_open):
                 MODULE.load(path)
-        except (OSError, ValueError):
-            return swapped
+        except ValueError as error:
+            if not swapped:
+                raise AssertionError("final-component replacement hook was not reached") from error
+            if "symbolic-link" not in str(error):
+                raise AssertionError("final-component symlink was rejected for an unexpected reason") from error
+            return True
+        except OSError as error:
+            if not swapped:
+                raise AssertionError("final-component replacement hook was not reached") from error
+            if error.errno not in {getattr(os, "ELOOP", 40), 40}:
+                raise AssertionError("final-component symlink failed for an unexpected OS error") from error
+            return True
         raise AssertionError("profile symlink introduced immediately before open was accepted")
 
 
