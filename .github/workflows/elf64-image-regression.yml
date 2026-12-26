@@ -1,0 +1,37 @@
+name: ELF64 image loader regression
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/elf64-image-regression.yml'
+      - 'Makefile'
+      - 'include/skrillex/elf64_image.h'
+      - 'source/elf64_image.c'
+      - 'tests/elf64_image_regression.c'
+  push:
+    branches: ['qa/**']
+    paths:
+      - '.github/workflows/elf64-image-regression.yml'
+      - 'Makefile'
+      - 'include/skrillex/elf64_image.h'
+      - 'source/elf64_image.c'
+      - 'tests/elf64_image_regression.c'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  elf64-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build and run strict ELF64 loader regression
+        run: |
+          set -eu
+          make build/elf64-image CFLAGS='-std=c11 -O2 -g -fsanitize=undefined -fno-sanitize-recover=all' LDFLAGS='-fsanitize=undefined -fno-sanitize-recover=all'
+          ./build/elf64-image

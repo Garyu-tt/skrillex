@@ -826,6 +826,67 @@ static void check_truncation(void) {
     assert(!image.bytes);
 }
 
+static void check_failure_preserves_output(void) {
+    const struct Failure {
+        const char *name;
+        size_t claimed_size;
+        size_t mutation_offset;
+        unsigned mutation_width;
+        uint64_t mutation_value;
+        int null_file;
+        SkrElf64Status expected;
+    } cases[] = {
+        {"bad ELF signature", FILE_SIZE, 0, 4, 0, 0, SKR_ELF64_INVALID_FORMAT},
+        {"unsupported machine", FILE_SIZE, 18, 2, 183, 0, SKR_ELF64_UNSUPPORTED},
+        {"SIZE_MAX claimed input", SIZE_MAX, 0, 0, 0, 0, SKR_ELF64_UNSUPPORTED},
+        {"null input", FILE_SIZE, 0, 0, 0, 1, SKR_ELF64_INVALID_ARGUMENT}
+    };
+    for (size_t i = 0; i < sizeof cases / sizeof *cases; ++i) {
+        uint8_t file[FILE_SIZE];
+        make_fixture(file);
+        if (cases[i].mutation_width)
+            put_le(file + cases[i].mutation_offset, cases[i].mutation_value,
+                   cases[i].mutation_width);
+
+        SkrElf64Image image;
+        memset(&image, 0xa5, sizeof image);
+        image.bytes = NULL; /* Keep the loader's ownership precondition valid. */
+        SkrElf64Image before;
+        memcpy(&before, &image, sizeof image);
+        const uint8_t *input = cases[i].null_file ? NULL : file;
+        SkrElf64Status status = skr_elf64_load(input, cases[i].claimed_size, &image);
+        if (status != cases[i].expected)
+            fprintf(stderr, "%s: %s\n", cases[i].name, skr_elf64_status_name(status));
+        assert(status == cases[i].expected);
+        assert(!memcmp(&image, &before, sizeof image));
+    }
+}
+
+static void check_failure_output_atomicity_bit_sweep(void) {
+    /* Flip every bit in the ELF header and first two program headers.  Each
+       rejected mutation must leave the caller-owned output byte-for-byte intact. */
+    enum { HEADER_AND_PROGRAM_BYTES = 64 + 2 * PROGRAM_SIZE };
+    for (size_t offset = 0; offset < HEADER_AND_PROGRAM_BYTES; ++offset) {
+        for (unsigned bit = 0; bit < 8; ++bit) {
+            uint8_t file[FILE_SIZE];
+            make_fixture(file);
+            file[offset] ^= (uint8_t)(1u << bit);
+
+            SkrElf64Image image;
+            memset(&image, 0xa5, sizeof image);
+            image.bytes = NULL;
+            SkrElf64Image before;
+        memcpy(&before, &image, sizeof image);
+            SkrElf64Status status = skr_elf64_load(file, sizeof file, &image);
+            if (status != SKR_ELF64_OK) {
+                assert(!memcmp(&image, &before, sizeof image));
+            } else {
+                skr_elf64_free(&image);
+            }
+        }
+    }
+}
+
 int main(void) {
     check_image();
     check_separate_load_segments();
@@ -843,6 +904,8 @@ int main(void) {
     check_malformed_images();
     check_malformed_separate_loads();
     check_truncation();
+    check_failure_preserves_output();
+    check_failure_output_atomicity_bit_sweep();
     puts("ELF64 x86-64 bounded image loading and segment permissions: PASS");
     return 0;
 }
