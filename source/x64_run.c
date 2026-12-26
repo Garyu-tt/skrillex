@@ -236,6 +236,7 @@ _Static_assert(!(SKR_X64_TLB_ENTRIES & (SKR_X64_TLB_ENTRIES - 1u)), "TLB geometr
  * costs extra flushes. */
 #define SKR_X64_TLB_TABLE_WORDS (1u << 13)
 #define SKR_X64_TLB_WRITTEN 4u
+#define SKR_X64_TLB_MARKED 256u
 /* Read table for the inline hit path (aarch64_tlb_probe.h): host address is
  * linear address plus addend. Holds only ordinary RAM pages that also have a live
  * read entry, and is emptied whenever lookups are disabled, because emitted code
@@ -255,6 +256,10 @@ typedef struct SkrX64Tlb {
      * NULL when it is not plain executable RAM. Valid only under that tag. */
     const uint8_t *exec_page[SKR_X64_TLB_ENTRIES];
     uint64_t tables[SKR_X64_TLB_TABLE_WORDS];
+    /* The words of `tables` that have a bit, so that emptying them does not
+     * touch the rest. A count past the list means all of them. */
+    uint16_t marked[SKR_X64_TLB_MARKED];
+    unsigned marked_count;
     unsigned dirty;
     /* What each entry[][] was walked from, for precise invalidation. */
     struct { uint64_t table[4]; uint8_t levels, large; } source[3][SKR_X64_TLB_ENTRIES];
@@ -310,8 +315,18 @@ static void tlb_check_host(const SkrX64Tlb *tlb, const SkrMachine *machine) {
     }
 }
 #endif
+/* Every run starts here, so only what is read without a live tag is cleared:
+ * the tags, the page-table marks and the pending state. exec_page[] and source[]
+ * mean nothing until their entry's tag is set again. */
 static void tlb_reset(SkrX64Tlb *tlb) {
-    if (tlb) memset(tlb, 0, sizeof *tlb);
+    if (!tlb) return;
+    tlb_drop_host(tlb);
+    memset(tlb->entry, 0, sizeof tlb->entry);
+    if (tlb->marked_count > SKR_X64_TLB_MARKED)
+        memset(tlb->tables, 0, sizeof tlb->tables);
+    else
+        for (unsigned i = 0; i < tlb->marked_count; ++i) tlb->tables[tlb->marked[i]] = 0;
+    tlb->marked_count = tlb->dirty = tlb->full = tlb->written_count = 0;
 }
 static void tlb_drop_slot(SkrX64Tlb *tlb, unsigned access, size_t slot) {
     tlb->entry[access][slot].tag = 0;
@@ -385,7 +400,12 @@ static void tlb_fill(SkrX64Tlb *tlb, const SkrMachine *machine, const SkrX64MmuR
     for (unsigned i = 0; i < walk->table_levels; ++i) {
         const uint64_t page = walk->table_pages[i];
         if (tlb_is_table(tlb, page)) continue;
-        tlb->tables[(page >> 6) & (SKR_X64_TLB_TABLE_WORDS - 1u)] |= UINT64_C(1) << (page & 63);
+        const uint16_t word = (uint16_t)((page >> 6) & (SKR_X64_TLB_TABLE_WORDS - 1u));
+        if (!tlb->tables[word] && tlb->marked_count <= SKR_X64_TLB_MARKED) {
+            if (tlb->marked_count < SKR_X64_TLB_MARKED) tlb->marked[tlb->marked_count] = word;
+            ++tlb->marked_count;
+        }
+        tlb->tables[word] |= UINT64_C(1) << (page & 63);
         /* Write entries made before the page was known to be a table. */
         for (size_t other = 0; other < SKR_X64_TLB_ENTRIES; ++other)
             if (tlb->entry[SKR_X64_MMU_WRITE][other].tag &&
