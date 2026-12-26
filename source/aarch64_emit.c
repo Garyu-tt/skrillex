@@ -707,7 +707,7 @@ static SkrAarch64EmitStatus preflight_machine(
              * side exit (pc, store pc, count, store count, exited, store,
              * epilogue). */
             const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan);
-            emitted = 2 + (bytes > 1 ? 11 : 8) + 2 +
+            emitted = 1 + 2 + (bytes > 1 ? 11 : 8) + 2 +
                       (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL ? 3 : 0) + cold;
             if (instruction->auxiliary & USIR_GUEST_LOAD_WRITE)
                 emitted += constant_word_count(guest_store_guarded(instruction), 64) + 3;
@@ -725,7 +725,7 @@ static SkrAarch64EmitStatus preflight_machine(
             /* address, guard constant, sub, cmp, branch, table, probe, value,
              * store; out of line: refill and the side exit. */
             const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan);
-            emitted = 1 + constant_word_count(guest_store_guarded(instruction), 64) + 3 +
+            emitted = 1 + 1 + constant_word_count(guest_store_guarded(instruction), 64) + 3 +
                       1 + (bytes > 1 ? 11 : 8) + 2 + cold;
             plan->cold_words += cold;
             break;
@@ -1395,6 +1395,7 @@ static void emit_machine_guest_store(
     const uint32_t store = bytes == 8 ? UINT32_C(0xf9000000)
                          : bytes == 4 ? UINT32_C(0xb9000000)
                          : bytes == 2 ? UINT32_C(0x79000000) : UINT32_C(0x39000000);
+    emit_word(output, offset, UINT32_C(0xd5033abf)); /* dmb ishst: store-store */
     emit_word(output, offset, store | UINT32_C(12) << 5 | UINT32_C(11));
     emit_guest_refill(output, cold, bytes | 256u, hit);
     emit_machine_guest_exit(output, cold, instruction, plan);
@@ -1439,6 +1440,7 @@ static void emit_machine_guest_load(
                         : bytes == 4 ? UINT32_C(0xb9400000)
                         : bytes == 2 ? UINT32_C(0x79400000) : UINT32_C(0x39400000);
     emit_word(output, offset, load | UINT32_C(12) << 5 | UINT32_C(11));
+    emit_word(output, offset, UINT32_C(0xd50339bf)); /* dmb ishld: load-load, load-store */
     if (canonical) {
         /* sbfx x13,x11,#0,#48 ; cmp x13,x11 ; b.ne stub (spill store, branch) */
         emit_word(output, offset, UINT32_C(0x9340bc00) | UINT32_C(11) << 5 | UINT32_C(13));
