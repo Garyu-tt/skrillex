@@ -1,0 +1,31 @@
+name: ISA target profile validation
+on:
+  push:
+    branches: ["**"]
+    paths:
+      - "isa/targets/**"
+      - "tools/isa/validate_target_profiles.py"
+      - "tests/isa/test_target_profiles.py"
+      - ".github/workflows/isa-target-profile.yml"
+  pull_request:
+    branches: [main, "qa/**"]
+    paths:
+      - "isa/targets/**"
+      - "tools/isa/validate_target_profiles.py"
+      - "tests/isa/test_target_profiles.py"
+      - ".github/workflows/isa-target-profile.yml"
+permissions:
+  contents: read
+jobs:
+  target-profile:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Validate target profiles
+        run: python3 -B tools/isa/validate_target_profiles.py
+      - name: Test target profile validation boundaries
+        run: python3 -B tests/isa/test_target_profiles.py
