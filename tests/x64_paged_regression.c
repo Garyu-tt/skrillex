@@ -2651,14 +2651,17 @@ static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
         }
     }
 
-    static const struct { uint8_t bytes[4]; unsigned length; } rejected[] = {
+    static const struct { uint8_t bytes[8]; unsigned length; } rejected[] = {
         {{0xc0, 0x2b, 0x06}, 3},       /* Memory SHR. */
         {{0xc0, 0xe0, 0x06}, 3},       /* SHL. */
         {{0xc0, 0xf8, 0x06}, 3},       /* SAR. */
         {{0xc0, 0xc8, 0x06}, 3},       /* ROR. */
         {{0xd0, 0xe8}, 2},             /* Implicit count. */
         {{0xd2, 0xe8}, 2},             /* CL count. */
-        {{0xf0, 0xc0, 0xe8, 0x06}, 4}  /* LOCK. */
+        {{0xf0, 0xc0, 0xe8, 0x06}, 4}, /* LOCK. */
+        {{0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 6}, /* System word memory SAR /7: not implemented. */
+        {{0x66, 0x49, 0xd1, 0x7c, 0x24, 0x1c}, 6}, /* REX.W does not widen operand16 SAR. */
+        {{0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7} /* LOCK memory SAR remains unsupported. */
     };
     for (size_t sample = 0; sample < sizeof rejected / sizeof rejected[0]; ++sample) {
         const unsigned length = rejected[sample].length;
