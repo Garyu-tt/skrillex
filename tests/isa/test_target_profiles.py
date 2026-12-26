@@ -187,6 +187,14 @@ rejected("enabled-and-excluded-feature", lambda p: p["target_cpu"].update(enable
 rejected("required-and-optional-feature", lambda p: p["target_cpu"].update(required_extensions=["BASE"], enabled_optional_extensions=["BASE"]))
 rejected("required-and-excluded-feature", lambda p: p["target_cpu"].update(required_extensions=["BASE"], excluded_extensions=["BASE"]))
 rejected("unprobed-evidence", lambda p: p["hardware_probe"].update(evidence=["unverified"]))
+rejected("failed-probe-with-enabled-optional-extension", lambda p: (
+    p["target_cpu"].update(enabled_optional_extensions=["CRC32"]),
+    p["hardware_probe"].update(status="failed", evidence=["probe-log:cpu-features"])
+))
+rejected("unperformed-probe-with-enabled-optional-extension", lambda p: (
+    p["target_cpu"].update(enabled_optional_extensions=["CRC32"]),
+    p["hardware_probe"].update(status="not-performed", evidence=[])
+))
 rejected("passed-probe-without-evidence", lambda p: p["hardware_probe"].update(status="passed"))
 rejected("false-physical-claim", lambda p: p["policy"].update(physical_support_claim=True))
 rejected("boolean-schema-version", lambda p: p.update(schema_version=True))
@@ -226,6 +234,6 @@ rejected_nesting_scan("unterminated-nesting", "[{")
 rejected_nesting_scan("unterminated-string", '"unfinished')
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("47 target-profile validation cases passed")
+print("49 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
