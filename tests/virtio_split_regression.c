@@ -291,6 +291,19 @@ static void check_index_rollover(void) {
         for (unsigned head = 0; head < SIZE; ++head)
             offer(&fixture, (uint16_t)head);
         for (unsigned head = 0; head < SIZE; ++head) {
+            if (calls == UINT16_MAX) {
+                uint8_t used_before[sizeof fixture.used];
+                memcpy(used_before, fixture.used, sizeof used_before);
+                descriptor(&fixture, head, INPUT_ADDRESS, 1, NEXT, (uint16_t)head);
+                for (unsigned retry = 0; retry < 2; ++retry) {
+                    int interrupt = 1;
+                    assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, &interrupt) ==
+                           SKR_VIRTIO_SPLIT_MALFORMED);
+                    assert(!interrupt && calls == UINT16_MAX && fixture.queue.completed == UINT16_MAX);
+                    assert(!memcmp(used_before, fixture.used, sizeof used_before));
+                }
+                descriptor(&fixture, head, UINT64_MAX, 0, 0, 0);
+            }
             assert(skr_virtio_split_service(&fixture.queue, empty_request, &calls, NULL) ==
                    SKR_VIRTIO_SPLIT_OK);
             assert(get(fixture.used + 4 + head * 8, 4) == head &&
