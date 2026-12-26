@@ -36,6 +36,8 @@ def load(path: Path):
         raise ValueError(f"{path}: top-level keys differ: missing={sorted(required-set(value))}, extra={sorted(set(value)-required)}")
     if type(value["schema_version"]) is not int or value["schema_version"] != 1 or not isinstance(value["profile_id"], str) or not value["profile_id"].strip():
         raise ValueError(f"{path}: invalid schema version or profile id")
+    if not isinstance(value["status"], str) or not value["status"].strip():
+        raise ValueError(f"{path}: status must be a non-empty string")
     source = value["source_isa"]
     if not isinstance(source, dict):
         raise ValueError(f"{path}: source_isa must be an object")
@@ -63,8 +65,12 @@ def load(path: Path):
     probe = value["hardware_probe"]
     if not isinstance(probe, dict):
         raise ValueError(f"{path}: hardware_probe must be an object")
-    if probe.get("status") not in {"not-performed", "passed", "failed"} or not isinstance(probe.get("evidence"), list):
-        raise ValueError(f"{path}: invalid hardware probe record")
+    probe_status = probe.get("status")
+    evidence = probe.get("evidence")
+    if not isinstance(probe_status, str) or probe_status not in {"not-performed", "passed", "failed"}:
+        raise ValueError(f"{path}: invalid hardware probe status")
+    if not isinstance(evidence, list) or any(not isinstance(item, str) or not item.strip() for item in evidence):
+        raise ValueError(f"{path}: hardware probe evidence must be a list of non-empty strings")
     policy = value["policy"]
     if not isinstance(policy, dict):
         raise ValueError(f"{path}: policy must be an object")
