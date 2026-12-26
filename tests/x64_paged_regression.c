@@ -126,7 +126,7 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     const uint64_t SF = UINT64_C(1) << USIR_FLAG_SIGN;
     const uint64_t AF = UINT64_C(1) << USIR_FLAG_AUXILIARY;
     const uint64_t DF_USIR = UINT64_C(1) << USIR_FLAG_DIRECTION;
-    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED;
+    const uint64_t fixed = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF;
     const struct { uint16_t input, output; uint64_t usir_flags, rflags; } cases[] = {
         {0x0000, 0x0000, PF | ZF, 0x044},
         {0x0001, 0x0000, CF | PF | ZF, 0x045},
@@ -162,6 +162,7 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
         assert(fixture.data[0][0x1d] == (uint8_t)(cases[sample].output >> 8));
         assert(result.machine.flags == (cases[sample].usir_flags | DF_USIR));
         assert((state.rflags & UINT64_C(0x0cc5)) == (cases[sample].rflags | UINT64_C(0x400)));
+        assert(state.rflags & SKR_X64_INTERRUPT_RFLAGS_IF);
         assert(state.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~AF));
         assert(result.machine.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~AF));
         assert(!memcmp(state.registers, registers, sizeof registers));
