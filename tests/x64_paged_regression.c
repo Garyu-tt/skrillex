@@ -5158,8 +5158,45 @@ static void verify_halt_and_wake(SkrX64RunMode mode) {
     assert(isr == (UINT64_C(1) << (vector % 32))); /* IRETQ does not acknowledge the APIC. */
 }
 
+
+static void verify_system_word_memory_sar_rejections(SkrX64RunMode mode) {
+    static const struct { uint8_t bytes[8]; size_t length; } rejected[] = {
+        {{0x66,0x41,0xd1,0x74,0x24,0x1c},6},       /* group /6: SHR, not SAR */
+        {{0xf0,0x66,0x41,0xd1,0x7c,0x24,0x1c},7},  /* LOCK is unsupported */
+        {{0x2e,0x66,0x41,0xd1,0x7c,0x24,0x1c},7}, /* segment override is unsupported */
+        {{0x66,0x41,0xc1,0x7c,0x24,0x1c,0x01},7}, /* immediate-count memory form */
+        {{0x66,0x41,0xd1,0xfc},4}                 /* register destination */
+    };
+    for (size_t i = 0; i < sizeof rejected / sizeof rejected[0]; ++i) {
+        Fixture fixture;
+        init_fixture(&fixture);
+        memcpy(fixture.code[0], rejected[i].bytes, rejected[i].length);
+        fixture.data[0][0x1c] = 0x35;
+        fixture.data[0][0x1d] = 0x91;
+        SkrX64Lapic lapic = {0};
+        assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+        const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+        SkrX64SystemState state = {
+            .registers = {[12] = DATA_VA}, .rip = CODE_VA,
+            .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF,
+            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+        };
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+            2 * PAGE, &state, 1, mode, &result) == SKR_X64_RUN_UNSUPPORTED_GUEST);
+        assert(!result.instructions && state.rip == CODE_VA);
+        assert(!result.memory_width && !result.mmio_accesses);
+        assert(fixture.data[0][0x1c] == 0x35 && fixture.data[0][0x1d] == 0x91);
+        assert(state.registers[12] == DATA_VA);
+        assert(state.rflags == (SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF));
+        assert(state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
+        assert(leaf_ad(&fixture, DATA_VA) == 0);
+    }
+}
+
 static void verify_all(SkrX64RunMode mode) {
     verify_system_word_memory_sar_one(mode);
+    verify_system_word_memory_sar_rejections(mode);
     verify_cross_page_instruction(mode);
     verify_speculative_boundary(mode);
     verify_cross_page_store(mode);
