@@ -6,6 +6,7 @@ on:
       - '.github/workflows/license-audit.yml'
       - 'tools/license_audit.py'
       - 'tests/test_license_audit.py'
+      - 'tests/test_license_audit.py'
   pull_request:
     branches: [main, codex/linux-system-next]
     paths:
