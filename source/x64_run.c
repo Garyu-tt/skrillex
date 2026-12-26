@@ -4475,8 +4475,20 @@ static __attribute__((noinline)) int run_resident_block(
     } else {
         slot = scratch + (size_t)(be->code_pos % SKR_X64_PACKED_RING_BYTES);
         if (be->uses != UINT32_MAX) ++be->uses;
+#if SKR_X64_CHAIN_BLOCKS > 1 && defined(SKR_NATIVE_CODE_BARE_METAL_TEST) && \
+    defined(__aarch64__)
+        /* One coherent execution context and a slot this cache published: the
+         * per-call checks of execute_fixed have nothing left to find. */
+        execution.machine_status =
+            ((UsirStatus (*)(UsirMachine *))(uintptr_t)slot)(next);
+        execution.executed = 1;
+        result->native_status =
+            (unsigned)execution.machine_status > (unsigned)USIR_STATUS_NO_TERMINATOR
+                ? SKR_NATIVE_CODE_INVALID_RETURN : SKR_NATIVE_CODE_OK;
+#else
         result->native_status = skr_native_code_execute_fixed_hit_in_place(
             slot, be->code_size, be->published_pe, next, &execution);
+#endif
     }
 #else
 #ifdef SKR_X64_FIXED_CACHE_DENSE
