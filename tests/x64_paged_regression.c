@@ -181,6 +181,15 @@ static void verify_system_word_memory_sar_one(SkrX64RunMode mode) {
     assert(result.machine.flags == DF && result.machine.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
     assert(!memcmp(before, protected_fixture.data[0] + 0x1c, sizeof before));
     assert(leaf_ad(&protected_fixture, DATA_VA) == 0);
+    put_entry(&protected_fixture, 3, DATA_VA,
+              DATA_PA0 | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+    assert(skr_x64_run_machine_paged(&protected_fixture.machine, &protected_fixture.config, 3,
+        CODE_VA, 2 * PAGE, CODE_VA, registers, 2, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 2 && result.guest_pc == CODE_VA + sizeof instruction);
+    assert(protected_fixture.data[0][0x1c] == 0x00 && protected_fixture.data[0][0x1d] == 0xc0);
+    assert(result.machine.flags == (DF | CF | PF | SF));
+    assert(result.machine.defined_flags == (SKR_X64_SYSTEM_DEFINED_FLAGS & ~AF));
+    assert(leaf_ad(&protected_fixture, DATA_VA) == (PTE_ACCESSED | PTE_DIRTY));
 
     /* A split word write must preflight both pages before publishing either byte. */
     Fixture split_fixture;
