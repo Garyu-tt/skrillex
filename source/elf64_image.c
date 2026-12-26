@@ -255,9 +255,22 @@ static SkrElf64Status apply_relro(SkrElf64Image *image, uint64_t raw_offsets[],
     return SKR_ELF64_INVALID_FORMAT;
 }
 
+static int image_output_is_empty(const SkrElf64Image *image) {
+    if (!image || image->bytes || image->size || image->base || image->entry ||
+        image->code_start || image->code_size || image->segment_count)
+        return 0;
+    for (size_t i = 0; i < SKR_ELF64_MAX_SEGMENTS; ++i) {
+        const SkrElf64Segment *segment = &image->segments[i];
+        if (segment->bytes || segment->base || segment->size || segment->file_size ||
+            segment->permissions)
+            return 0;
+    }
+    return 1;
+}
+
 SkrElf64Status skr_elf64_load(const uint8_t *file, size_t file_size,
                               SkrElf64Image *out) {
-    if (!file || !out || out->bytes) return SKR_ELF64_INVALID_ARGUMENT;
+    if (!file || !image_output_is_empty(out)) return SKR_ELF64_INVALID_ARGUMENT;
     if (file_size > SKR_ELF64_MAX_FILE_BYTES) return SKR_ELF64_UNSUPPORTED;
     if (file_size < ELF_HEADER_SIZE || le32(file) != UINT32_C(0x464c457f))
         return SKR_ELF64_INVALID_FORMAT;
