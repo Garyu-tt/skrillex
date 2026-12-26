@@ -72,6 +72,24 @@ class HelperIndex(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     helper_index(invalid)
 
+    def test_rejects_missing_coverage_fields(self):
+        for key in ("schema", "scope", "qualified", "remaining", "evidence",
+                    "catalog_helpers", "qualified_names", "remaining_count"):
+            with self.subTest(key=key):
+                invalid = copy.deepcopy(self.coverage)
+                del invalid[key]
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+
+    def test_rejects_missing_evidence_fields(self):
+        for key in ("revision", "helpers", "cases_per_host",
+                    "manifest_sha256", "receipt_sha256"):
+            with self.subTest(key=key):
+                invalid = copy.deepcopy(self.coverage)
+                del invalid["evidence"][0][key]
+                with self.assertRaises(ValueError):
+                    helper_index(invalid)
+
     def test_rejects_malformed_evidence_records(self):
         for revision in (True, 7, [], ""):
             invalid = copy.deepcopy(self.coverage)
