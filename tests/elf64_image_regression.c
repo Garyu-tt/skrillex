@@ -861,6 +861,30 @@ static void check_failure_preserves_output(void) {
     }
 }
 
+static void check_failure_output_atomicity_bit_sweep(void) {
+    /* Flip every bit in the ELF header and first two program headers.  Each
+       rejected mutation must leave the caller-owned output byte-for-byte intact. */
+    enum { HEADER_AND_PROGRAM_BYTES = 64 + 2 * PROGRAM_SIZE };
+    for (size_t offset = 0; offset < HEADER_AND_PROGRAM_BYTES; ++offset) {
+        for (unsigned bit = 0; bit < 8; ++bit) {
+            uint8_t file[FILE_SIZE];
+            make_fixture(file);
+            file[offset] ^= (uint8_t)(1u << bit);
+
+            SkrElf64Image image;
+            memset(&image, 0xa5, sizeof image);
+            image.bytes = NULL;
+            SkrElf64Image before = image;
+            SkrElf64Status status = skr_elf64_load(file, sizeof file, &image);
+            if (status != SKR_ELF64_OK) {
+                assert(!memcmp(&image, &before, sizeof image));
+            } else {
+                skr_elf64_free(&image);
+            }
+        }
+    }
+}
+
 int main(void) {
     check_image();
     check_separate_load_segments();
