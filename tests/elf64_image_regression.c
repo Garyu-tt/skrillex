@@ -850,8 +850,9 @@ static void check_failure_preserves_output(void) {
 
         SkrElf64Image image;
         memset(&image, 0xa5, sizeof image);
-        image.bytes = NULL; /* A non-null allocation is rejected as an invalid argument. */
-        SkrElf64Image before = image;
+        image.bytes = NULL; /* Keep the loader's ownership precondition valid. */
+        SkrElf64Image before;
+        memcpy(&before, &image, sizeof image);
         const uint8_t *input = cases[i].null_file ? NULL : file;
         SkrElf64Status status = skr_elf64_load(input, cases[i].claimed_size, &image);
         if (status != cases[i].expected)
@@ -874,7 +875,8 @@ static void check_failure_output_atomicity_bit_sweep(void) {
             SkrElf64Image image;
             memset(&image, 0xa5, sizeof image);
             image.bytes = NULL;
-            SkrElf64Image before = image;
+            SkrElf64Image before;
+        memcpy(&before, &image, sizeof image);
             SkrElf64Status status = skr_elf64_load(file, sizeof file, &image);
             if (status != SKR_ELF64_OK) {
                 assert(!memcmp(&image, &before, sizeof image));
