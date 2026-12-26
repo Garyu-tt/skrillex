@@ -48,7 +48,17 @@ def _read_regular_profile(path: Path) -> bytes:
             os.close(descriptor)
 
 
+def _reject_symlink_path_components(path: Path):
+    candidate = path.absolute()
+    for component in reversed(candidate.parents):
+        if component.is_symlink():
+            raise ValueError(f"{component}: symbolic-link path component is not allowed")
+    if candidate.is_symlink():
+        raise ValueError(f"{candidate}: symbolic-link target profiles are not allowed")
+
+
 def load(path: Path):
+    _reject_symlink_path_components(path)
     if path.is_symlink():
         raise ValueError(f"{path}: symbolic-link target profiles are not allowed")
     raw = _read_regular_profile(path)
