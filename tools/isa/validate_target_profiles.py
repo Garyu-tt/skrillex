@@ -21,6 +21,8 @@ def _reject_constant(token):
 
 
 def load(path: Path):
+    if path.is_symlink():
+        raise ValueError(f"{path}: symbolic-link target profiles are not allowed")
     with path.open("rb") as stream:
         raw = stream.read(MAX_PROFILE_BYTES + 1)
     if len(raw) > MAX_PROFILE_BYTES:
@@ -75,7 +77,15 @@ def load(path: Path):
 
 
 def main():
-    paths = sorted(Path("isa/targets").glob("*.json"))
+    repository_root = Path.cwd().resolve()
+    target_directory = Path("isa/targets")
+    if target_directory.is_symlink():
+        raise SystemExit(f"{target_directory}: target profile directory must not be a symlink")
+    try:
+        target_directory.resolve().relative_to(repository_root)
+    except ValueError:
+        raise SystemExit(f"{target_directory}: target profile directory escapes repository")
+    paths = sorted(target_directory.glob("*.json"))
     if not paths:
         raise SystemExit("no target profiles found")
     for path in paths:
