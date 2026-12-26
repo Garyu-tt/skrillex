@@ -37,8 +37,10 @@ def load(path: Path):
     policy = value["policy"]
     if policy.get("unknown_features") != "disabled" or policy.get("physical_support_claim") is not (probe["status"] == "passed"):
         raise ValueError(f"{path}: policy must not claim unprobed physical support")
-    if probe["status"] != "passed" and (target["enabled_optional_extensions"] or probe["evidence"]):
-        raise ValueError(f"{path}: optional features/evidence require a passed physical probe")
+    if probe["status"] != "passed" and target["enabled_optional_extensions"]:
+        raise ValueError(f"{path}: optional features require a passed physical probe")
+    if probe["status"] == "not-performed" and probe["evidence"]:
+        raise ValueError(f"{path}: an unperformed probe cannot contain evidence")
     if probe["status"] == "passed" and not probe["evidence"]:
         raise ValueError(f"{path}: passed hardware probe requires evidence")
     return value
