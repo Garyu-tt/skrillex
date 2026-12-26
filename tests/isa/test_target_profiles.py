@@ -127,13 +127,16 @@ def accepted_mixed_nesting():
 
 
 def mixed_nesting(depth):
-    openings = ["{" if index % 2 == 0 else "[" for index in range(depth)]
-    closings = ["}" if opening == "{" else "]" for opening in reversed(openings)]
-    return "".join(openings) + "0" + "".join(closings)
+    value = "0"
+    for index in reversed(range(depth)):
+        value = '{"k":' + value + '}' if index % 2 == 0 else '[' + value + ']'
+    return value
 
 
 def accepted_mixed_nesting_limit():
-    MODULE._validate_json_nesting(mixed_nesting(64))
+    raw = mixed_nesting(64)
+    MODULE._validate_json_nesting(raw)
+    json.loads(raw)
 
 
 def rejected_mixed_nesting_limit():
