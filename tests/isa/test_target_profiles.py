@@ -296,6 +296,20 @@ def accepted_nfc_across_all_identifier_locations():
 
 
 accepted_nfc_across_all_identifier_locations()
+def accepted_json_nesting_preserves_whitespace_in_strings():
+    samples = (
+        "spaces [ and { nested } brackets ] stay inside the JSON string",
+        "two backslashes \\\\ then quote \" and more spaces",
+    )
+    for sample in samples:
+        value = {"profile_id": sample}
+        raw = json.dumps(value)
+        MODULE._validate_json_nesting(raw)
+        if json.loads(raw) != value:
+            raise AssertionError("JSON nesting scan changed a string containing whitespace")
+
+
+accepted_json_nesting_preserves_whitespace_in_strings()
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
 print("93 target-profile validation cases passed")
