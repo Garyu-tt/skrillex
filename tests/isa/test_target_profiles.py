@@ -266,6 +266,6 @@ for target_field in ("vendor", "microarchitecture", "soc", "architecture", "exec
 
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("73 target-profile validation cases passed")
+print("83 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
