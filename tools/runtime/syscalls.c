@@ -355,57 +355,14 @@ done:
     return rc;
 }
 
-/* The calls that run without leaving the translator: they touch neither the
- * mappings nor segment bases. Kept apart from dispatch(), whose frame and code
- * are large enough to show in their cost. */
-static int64_t frequent(Guest *g, uint64_t nr, const uint64_t a[6]) {
-    void *m;
-    switch (nr) {
-    case 0: m = OUT(a[1], a[2]); NEED(m); return HOST(SYS_read, a[0], m, a[2]);
-    case 1: m = IN(a[1], a[2]); NEED(m); return HOST(SYS_write, a[0], m, a[2]);
-    case 5: {
-        struct stat st;
-        if (fstat((int)a[0], &st)) return -errno;
-        return put_stat(g, a[1], &st);
-    }
-    case 8: return HOST(SYS_lseek, a[0], a[1], a[2]);
-    case 17: m = OUT(a[1], a[2]); NEED(m); return HOST(SYS_pread64, a[0], m, a[2], a[3]);
-    case 18: m = IN(a[1], a[2]); NEED(m); return HOST(SYS_pwrite64, a[0], m, a[2], a[3]);
-    case 24: return HOST(SYS_sched_yield);
-    case 39: return getpid();
-    case 96: {
-        void *tv = OUT(a[0], 16), *tz = OUT(a[1], 8);
-        NEED_OPTIONAL(a[0], tv); NEED_OPTIONAL(a[1], tz);
-        return HOST(SYS_gettimeofday, tv, tz);
-    }
-    case 102: return getuid();
-    case 104: return getgid();
-    case 107: return geteuid();
-    case 108: return getegid();
-    case 110: return getppid();
-    case 186: return HOST(SYS_gettid);
-    case 201: {
-        const time_t now = time(NULL);
-        if (a[0]) { int64_t *out = OUT(a[0], 8); NEED(out); *out = now; }
-        return now;
-    }
-    case 228: m = OUT(a[1], 16); NEED_OPTIONAL(a[1], m);
-        return HOST(SYS_clock_gettime, a[0], m);
-    case 318: m = OUT(a[0], a[1]); NEED(m); return HOST(SYS_getrandom, m, a[1], a[2]);
-    default: return -ENOSYS;
-    }
-}
-
 /* Returns the call's result; -ENOSYS marks what is not implemented. */
 static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) {
     char p1[4096], p2[4096];
     const char *s, *t;
     void *m;
     switch (nr) {
-    case 0: case 1: case 5: case 8: case 17: case 18: case 24: case 39: case 96:
-    case 102: case 104: case 107: case 108: case 110: case 186: case 201: case 228:
-    case 318:
-        return frequent(g, nr, a);
+    case 0: m = OUT(a[1], a[2]); NEED(m); return HOST(SYS_read, a[0], m, a[2]);
+    case 1: m = IN(a[1], a[2]); NEED(m); return HOST(SYS_write, a[0], m, a[2]);
     case 2: s = path_at(g, a[0], p1, sizeof p1); NEED(s);
         return HOST(SYS_openat, AT_FDCWD, s, open_flags_in(a[1]), a[2]);
     case 3: return HOST(SYS_close, a[0]);
@@ -415,8 +372,14 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
         if (nr == 4 ? stat(s, &st) : lstat(s, &st)) return -errno;
         return put_stat(g, a[1], &st);
     }
+    case 5: {
+        struct stat st;
+        if (fstat((int)a[0], &st)) return -errno;
+        return put_stat(g, a[1], &st);
+    }
     case 7: m = OUT(a[0], a[1] * sizeof(struct pollfd)); if (a[1] && !m) return -EFAULT;
         return host_result(poll(m, a[1], (int)a[2]));
+    case 8: return HOST(SYS_lseek, a[0], a[1], a[2]);
     case 9: return sys_mmap(g, a[0], a[1], a[2], a[3], (int)a[4], a[5]);
     case 10: return sys_mprotect(g, a[0], a[1], a[2]);
     case 11: return sys_munmap(g, a[0], a[1]);
@@ -456,6 +419,8 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
     case 282: case 289: m = IN(a[1], 8); NEED(m);
         return HOST(SYS_signalfd4, a[0], m, a[2], nr == 289 ? a[3] : 0);
     case 16: return sys_ioctl(g, (int)a[0], a[1], a[2]);
+    case 17: m = OUT(a[1], a[2]); NEED(m); return HOST(SYS_pread64, a[0], m, a[2], a[3]);
+    case 18: m = IN(a[1], a[2]); NEED(m); return HOST(SYS_pwrite64, a[0], m, a[2], a[3]);
     case 19: case 20: {
         struct iovec iov[1024];
         const int rc = get_iov(g, a[1], a[2], nr == 19 ? GUEST_W : GUEST_R, iov);
@@ -494,6 +459,7 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
         if (n == -EINTR && mask) signals_after_wait(temporary, old);
         return n;
     }
+    case 24: return HOST(SYS_sched_yield);
     case 25: return sys_mremap(g, a[0], a[1], a[2], a[3]);
     case 28: /* madvise: only DONTNEED changes what the program sees. */
         if (a[2] != MADV_DONTNEED) return 0;
@@ -512,6 +478,7 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
         if (nr == 35) return HOST(SYS_nanosleep, in, out);
         return HOST(SYS_clock_nanosleep, a[0], a[1], in, out);
     }
+    case 39: return getpid();
     case 41: return HOST(SYS_socket, a[0], a[1], a[2]);
     case 42: m = IN(a[1], a[2]); NEED(m); return HOST(SYS_connect, a[0], m, a[2]);
     case 43: case 288: case 51: case 52: {
@@ -612,13 +579,23 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
         return host_result(chown(s, (uid_t)a[1], (gid_t)a[2]));
     case 93: return HOST(SYS_fchown, a[0], a[1], a[2]);
     case 95: return umask((mode_t)a[0]);
+    case 96: {
+        void *tv = OUT(a[0], 16), *tz = OUT(a[1], 8);
+        NEED_OPTIONAL(a[0], tv); NEED_OPTIONAL(a[1], tz);
+        return HOST(SYS_gettimeofday, tv, tz);
+    }
     case 97: m = OUT(a[1], 16); NEED(m); return HOST(SYS_prlimit64, 0, a[0], NULL, m);
     case 98: m = OUT(a[1], 144); NEED(m); return HOST(SYS_getrusage, a[0], m);
     case 99: m = OUT(a[0], 112); NEED(m); return HOST(SYS_sysinfo, m);
     case 100: m = OUT(a[0], 32); NEED_OPTIONAL(a[0], m); return HOST(SYS_times, m);
+    case 102: return getuid();
+    case 104: return getgid();
     case 105: return HOST(SYS_setuid, a[0]);
     case 106: return HOST(SYS_setgid, a[0]);
+    case 107: return geteuid();
+    case 108: return getegid();
     case 109: return HOST(SYS_setpgid, a[0], a[1]);
+    case 110: return getppid();
     case 111: return HOST(SYS_getpgid, 0);
     case 112: return HOST(SYS_setsid);
     case 115: m = OUT(a[1], a[0] * 4); NEED_OPTIONAL(a[0], m); return HOST(SYS_getgroups, a[0], m);
@@ -636,6 +613,7 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
             *out = a[0] == 0x1003 ? g->state->segment_bases.fs : g->state->segment_bases.gs;
         } else return -EINVAL;
         return 0;
+    case 186: return HOST(SYS_gettid);
     case 191: case 192: { /* getxattr, lgetxattr */
         s = path_at(g, a[0], p1, sizeof p1); t = guest_string(g, a[1]); NEED(s); NEED(t);
         m = OUT(a[2], a[3]); if (a[3] && !m) return -EFAULT;
@@ -649,6 +627,11 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
         return HOST(nr == 194 ? SYS_listxattr : SYS_llistxattr, s, m, a[2]);
     case 196: m = OUT(a[1], a[2]); if (a[2] && !m) return -EFAULT;
         return HOST(SYS_flistxattr, a[0], m, a[2]);
+    case 201: {
+        const time_t now = time(NULL);
+        if (a[0]) { int64_t *out = OUT(a[0], 8); NEED(out); *out = now; }
+        return now;
+    }
     case 202: { /* futex: the host's, on the same memory */
         const int operation = (int)a[1] & 127;
         uint32_t *word = OUT(a[0], 4); NEED(word);
@@ -683,8 +666,8 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
     case 224: m = OUT(a[1], 32); NEED(m); return HOST(SYS_timer_gettime, a[0], m);
     case 225: return HOST(SYS_timer_getoverrun, a[0]);
     case 226: return HOST(SYS_timer_delete, a[0]);
-    case 229: m = OUT(a[1], 16); NEED_OPTIONAL(a[1], m);
-        return HOST(SYS_clock_getres, a[0], m);
+    case 228: case 229: m = OUT(a[1], 16); NEED_OPTIONAL(a[1], m);
+        return HOST(nr == 228 ? SYS_clock_gettime : SYS_clock_getres, a[0], m);
     case 232: case 281: {
         if ((int)a[2] <= 0 || a[2] > 4096) return -EINVAL;
         X64EpollEvent *out = OUT(a[1], a[2] * sizeof *out); NEED(out);
@@ -770,6 +753,7 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
         void *out = OUT(a[3], 16); NEED_OPTIONAL(a[3], out);
         return HOST(SYS_prlimit64, a[0], a[1], in, out);
     }
+    case 318: m = OUT(a[0], a[1]); NEED(m); return HOST(SYS_getrandom, m, a[1], a[2]);
     case 332: {
         s = path_at(g, a[1], p1, sizeof p1); NEED(s);
         m = OUT(a[4], 256); NEED(m); /* struct statx is the same everywhere */
@@ -873,7 +857,8 @@ int guest_syscall_in_run(void *context, uint64_t *r) {
     if (g->trace == 2 || guest_self->queued || ((g->multi || g->caught) && may_block(nr, r[RSI])))
         return 0;
     const uint64_t a[6] = {r[RDI], r[RSI], r[RDX], r[R10], r[R8], r[R9]};
+    int known = 1;
     ++g->syscalls;
-    r[RAX] = (uint64_t)frequent(g, nr, a);
+    r[RAX] = (uint64_t)dispatch(g, nr, a, &known);
     return 1;
 }
