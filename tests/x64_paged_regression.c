@@ -3273,7 +3273,7 @@ static void verify_system_memory_sarw_by_one(SkrX64RunMode mode) {
         assert((state.defined_flags & (CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF)) ==
                (defined & (CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF)));
         assert(!(state.defined_flags & CMP_AF));
-        assert((state.rflags & ~UINT64_C(0x8c5)) == ((preserved | UINT64_C(0x8d5)) & ~UINT64_C(0x8c5)));
+        assert((state.rflags & ~UINT64_C(0x8d5)) == ((preserved | UINT64_C(0x8d5)) & ~UINT64_C(0x8d5)));
     }
 }
 
@@ -3286,7 +3286,8 @@ static void verify_system_sarw_unsupported_neighbors(SkrX64RunMode mode) {
         {{0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7}, /* FS override */
         {{0x66, 0x41, 0xd3, 0x7c, 0x24, 0x1c}, 6},      /* count from CL */
         {{0x66, 0x41, 0xc1, 0x7c, 0x24, 0x1c, 0x01}, 7}, /* immediate-count form */
-        {{0x67, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7} /* address-size override */
+        {{0x67, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7}, /* address-size override */
+        {{0x66, 0x41, 0xd1, 0xfc}, 4} /* register destination */
     };
     for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
         Fixture fixture;

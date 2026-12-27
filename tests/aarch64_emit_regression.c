@@ -728,6 +728,90 @@ static void stateful_shift_fixture(UsirOpcode opcode) {
     }
 }
 
+static void stateful_narrow_shift_fixture(UsirOpcode opcode) {
+    const uint64_t operands[] = {UINT64_C(0x8001), UINT64_C(0x7fff)};
+    const uint64_t counts[] = {0, 1, 2, 15, 16, 17, UINT64_C(0x10003), UINT16_MAX};
+    const UsirType i16 = usir_type_integer(16);
+    const UsirType i32 = usir_type_integer(32);
+    for (size_t operand_index = 0;
+         operand_index < sizeof operands / sizeof operands[0]; ++operand_index) {
+        for (size_t count_index = 0;
+             count_index < sizeof counts / sizeof counts[0]; ++count_index) {
+            UsirProgram program;
+            usir_program_init(&program);
+            const UsirValue source = constant(&program, i32, UINT32_C(0x1000));
+            const UsirValue loaded = usir_emit_value(
+                &program, USIR_OP_LOAD, i16, &source, 1, 0, 0);
+            const UsirValue count = constant(&program, i16, counts[count_index]);
+            const UsirValue shifted = binary(&program, opcode, i16, loaded, count);
+            const UsirValue destination = constant(&program, i32, UINT32_C(0x1002));
+            const UsirValue store[] = {destination, shifted};
+            assert(source && loaded && count && shifted && destination);
+            assert(usir_emit_effect(&program, USIR_OP_STORE, store, 2, 0, 0) ==
+                   USIR_STATUS_OK);
+            dispatch_to(&program, UINT32_C(0x2000));
+            assert(usir_validate(&program, NULL, 0) == USIR_STATUS_OK);
+
+            size_t code_size;
+            uint8_t *code = emit_machine_code(&program, &code_size);
+            const uint32_t operation = opcode == USIR_OP_SHL
+                ? UINT32_C(0x1aca2129)
+                : opcode == USIR_OP_LSHR ? UINT32_C(0x1aca2529)
+                                          : UINT32_C(0x1aca2929);
+            expect_word_sequence(code, code_size, &operation, 1);
+            const uint32_t input_extension = opcode == USIR_OP_ASHR
+                ? UINT32_C(0x13003d29) : UINT32_C(0x53003d29);
+            const uint32_t output_extension = UINT32_C(0x53003d29);
+            expect_word_sequence(code, code_size, &input_extension, 1);
+            expect_word_sequence(code, code_size, &output_extension, 1);
+
+            uint8_t reference_memory[4] = {
+                (uint8_t)operands[operand_index],
+                (uint8_t)(operands[operand_index] >> 8), 0xa5, 0x5a
+            };
+            uint8_t generated_memory[4];
+            memcpy(generated_memory, reference_memory, sizeof generated_memory);
+            UsirMachine reference = {
+                .memory = reference_memory, .memory_size = sizeof reference_memory,
+                .memory_base = UINT32_C(0x1000)
+            };
+            UsirMachine generated = reference;
+            generated.memory = generated_memory;
+            const uint16_t operand = (uint16_t)operands[operand_index];
+            const uint64_t shift = counts[count_index] & UINT16_MAX;
+            const UsirStatus expected_status = shift < 16
+                ? USIR_STATUS_OK : USIR_STATUS_UNDEFINED_VALUE;
+            uint16_t expected = operand;
+            if (expected_status == USIR_STATUS_OK) {
+                if (opcode == USIR_OP_SHL)
+                    expected = (uint16_t)(operand << shift);
+                else if (opcode == USIR_OP_LSHR ||
+                         !(operand & UINT16_C(0x8000)))
+                    expected = (uint16_t)(operand >> shift);
+                else
+                    expected = (uint16_t)~((uint16_t)~operand >> shift);
+            }
+            assert(usir_execute(&program, &reference, NULL) == expected_status);
+            assert(reference.memory[0] == (uint8_t)operand);
+            assert(reference.memory[1] == (uint8_t)(operand >> 8));
+            assert(reference.memory[2] == (expected_status == USIR_STATUS_OK
+                ? (uint8_t)expected : (uint8_t)0xa5));
+            assert(reference.memory[3] == (expected_status == USIR_STATUS_OK
+                ? (uint8_t)(expected >> 8) : (uint8_t)0x5a));
+#if defined(__aarch64__) && defined(__linux__)
+            assert(execute_generated_machine(code, code_size, &generated) ==
+                   expected_status);
+            assert_machine_state_equal(&generated, &reference);
+            assert(!memcmp(generated_memory, reference_memory, sizeof reference_memory));
+#else
+            (void)generated;
+#endif
+            free(code);
+            usir_program_free(&program);
+        }
+    }
+}
+
 static void stateful_narrow_alu_fixture(UsirOpcode operation) {
     enum {
         CF = 1u << USIR_FLAG_CARRY, PF = 1u << USIR_FLAG_PARITY, AF = 1u << USIR_FLAG_AUXILIARY,
@@ -1540,6 +1624,9 @@ int main(void) {
     stateful_shift_fixture(USIR_OP_LSHR);
     stateful_shift_fixture(USIR_OP_SHL);
     stateful_shift_fixture(USIR_OP_ASHR);
+    stateful_narrow_shift_fixture(USIR_OP_SHL);
+    stateful_narrow_shift_fixture(USIR_OP_LSHR);
+    stateful_narrow_shift_fixture(USIR_OP_ASHR);
     stateful_narrow_alu_fixture(USIR_OP_ISUB);
     stateful_narrow_alu_fixture(USIR_OP_IADD);
     stateful_narrow_xor_fixture();

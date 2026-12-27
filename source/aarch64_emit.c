@@ -444,13 +444,17 @@ static SkrAarch64EmitStatus preflight_machine(
             break;
         case USIR_OP_SHL:
         case USIR_OP_LSHR:
-        case USIR_OP_ASHR:
-            if (!scalar_width(instruction->type))
+        case USIR_OP_ASHR: {
+            const int narrow16 = instruction->type.kind == USIR_TYPE_INTEGER &&
+                                 instruction->type.lanes == 1 && instruction->type.bits == 16;
+            if (!scalar_width(instruction->type) && !narrow16)
                 return unsupported_machine_type(result, index, opcode,
-                                                "stateful shift type is not i32/i64");
-            emitted = 7;
+                                                "stateful shift type is not i16/i32/i64");
+            /* i16 uses a W-register shift bracketed by sign/zero extension and UXTH. */
+            emitted = narrow16 ? 9 : 7;
             plan->has_undefined_exit = 1;
             break;
+        }
         case USIR_OP_GET_FLAG:
             if (!machine_i1(instruction->type))
                 return unsupported_machine_type(
@@ -960,6 +964,11 @@ static void emit_machine_shift(uint8_t *output, size_t *offset,
     const unsigned bits = instruction->type.bits;
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
     emit_spill_load(output, offset, 10, instruction->inputs[1]);
+    if (bits == 16) {
+        const uint32_t extend = instruction->opcode == USIR_OP_ASHR
+            ? UINT32_C(0x13003c00) : UINT32_C(0x53003c00); /* SXTH/UXTH w9,w9 */
+        emit_word(output, offset, extend | UINT32_C(9) << 5 | UINT32_C(9));
+    }
     emit_word(output, offset, UINT32_C(0xf100015f) | bits << 10); /* cmp x10,#bits */
     emit_valid_or_fault(output, offset, 3, plan->undefined_error_offset); /* b.lo */
     const uint32_t base = bits == 64 ? UINT32_C(0x9ac02000) : UINT32_C(0x1ac02000);
@@ -967,6 +976,8 @@ static void emit_machine_shift(uint8_t *output, size_t *offset,
     if (instruction->opcode == USIR_OP_LSHR) operation |= UINT32_C(0x400); /* LSRV */
     if (instruction->opcode == USIR_OP_ASHR) operation |= UINT32_C(0x800); /* ASRV */
     emit_word(output, offset, operation | UINT32_C(10) << 16 | UINT32_C(9) << 5 | 9u);
+    if (bits == 16)
+        emit_word(output, offset, UINT32_C(0x53003c00) | UINT32_C(9) << 5 | UINT32_C(9)); /* uxth w9,w9 */
     emit_spill_store(output, offset, 9, instruction->result);
 }
 
