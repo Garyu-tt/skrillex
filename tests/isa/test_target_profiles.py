@@ -248,7 +248,7 @@ rejected("bidi-format-probe-evidence", lambda p: p["hardware_probe"].update(evid
 rejected("unicode-space-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe\u2009log"]))
 raw = json.dumps(BASE)
 rejected_raw("duplicate-top-level-key", raw.replace('"schema_version": 1,', '"schema_version": 1, "schema_version": 1,', 1))
-rejected_raw("escaped-equivalent-duplicate", raw.replace('"profile_id":', '"profile_id": "shadow", "profile\\u005fid":', 1))
+rejected_raw("escaped-equivalent-duplicate", raw.replace('"profile_id":', '"profile_id": "shadow", "profile\u005fid":', 1))
 rejected_raw("nan-at-root", raw.replace('"schema_version": 1', '"schema_version": NaN', 1))
 rejected_raw("positive-infinity-nested", raw.replace('"evidence": []', '"evidence": [Infinity]', 1))
 rejected_raw("negative-infinity-nested", raw.replace('"evidence": []', '"evidence": [-Infinity]', 1))
@@ -266,7 +266,7 @@ rejected_nesting_scan("unmatched-closing-delimiter", "}]")
 rejected_nesting_scan("unterminated-nesting", "[{")
 rejected_nesting_scan("unterminated-string", '"unfinished')
 for extension_field in ("required_extensions", "enabled_optional_extensions", "excluded_extensions"):
-    for invalid_extension in ("embedded\\u00a0space", "thin\\u2009space", "line\\u2028separator", "hidden\\u200b", "control\\nvalue"):
+    for invalid_extension in ("embedded\u00a0space", "thin\u2009space", "line\u2028separator", "hidden\u200b", "control\nvalue"):
         rejected("non-canonical-extension-" + extension_field, lambda p, field=extension_field, invalid=invalid_extension: p["target_cpu"].update({field: [invalid]}))
 
 for target_field in ("vendor", "microarchitecture", "soc", "architecture", "execution_state"):
