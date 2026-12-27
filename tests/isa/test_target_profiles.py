@@ -261,7 +261,7 @@ rejected_nesting_scan("unmatched-closing-delimiter", "}]")
 rejected_nesting_scan("unterminated-nesting", "[{")
 rejected_nesting_scan("unterminated-string", '"unfinished')
 for target_field in ("vendor", "microarchitecture", "soc", "architecture", "execution_state"):
-    for invalid_target_id in ("line\u2028separator", "paragraph\u2029separator", " padded ", "hidden\u200b", "bidi\u202e", "control\nvalue"):
+    for invalid_target_id in ("line\u2028separator", "paragraph\u2029separator", "embedded\u00a0space", "thin\u2009space", " padded ", "hidden\u200b", "bidi\u202e", "control\nvalue"):
         rejected("non-canonical-target-" + target_field, lambda p, field=target_field, invalid=invalid_target_id: p["target_cpu"].update({field: invalid}))
 
 symlink_test_passed = rejected_symlink()
