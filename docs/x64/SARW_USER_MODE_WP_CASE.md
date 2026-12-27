@@ -1,6 +1,6 @@
 # System-mode SARW: user-mode protection control
 
-This supplement adds the user/supervisor permission control for the [System-mode SARW acceptance matrix](SARW_ACCEPTANCE_MATRIX.md).
+This supplement adds the user/supervisor permission control for the [System-mode SARW acceptance matrix](../x64-system-sarw-acceptance.md).
 
 ## Required case
 
