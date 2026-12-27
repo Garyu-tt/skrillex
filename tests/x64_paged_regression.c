@@ -3236,6 +3236,7 @@ static void verify_system_shr_word_memory_rejected(SkrX64RunMode mode) {
 }
 
 static void verify_system_memory_sarw_by_one(SkrX64RunMode mode) {
+    /* Issue #218: SARW word ptr [r12+0x1c], 1. */
     const uint8_t code[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
     const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED |
                                SKR_X64_INTERRUPT_RFLAGS_IF | UINT64_C(0x400);
