@@ -90,7 +90,13 @@ def main():
     value["profile_id"] = composed
     value["source_isa"]["catalog"] = composed
     value["source_isa"]["catalog_revision"] = composed
-    value["target_cpu"]["excluded_extensions"] = [composed]
+    value["target_cpu"]["required_extensions"] = [composed + "-required"]
+    value["target_cpu"]["enabled_optional_extensions"] = [composed + "-optional"]
+    value["target_cpu"]["excluded_extensions"] = [composed + "-excluded"]
+    value["hardware_probe"]["status"] = "passed"
+    value["hardware_probe"]["device"] = composed + "-device"
+    value["hardware_probe"]["evidence"] = [composed + "-evidence"]
+    value["policy"]["physical_support_claim"] = True
     validate(value)
     cases += 1
 
