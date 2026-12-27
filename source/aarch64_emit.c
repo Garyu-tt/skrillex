@@ -28,7 +28,7 @@ enum {
     AARCH64_MACHINE_SCRATCH_OFFSET = 400,
 #ifdef SKR_X64_CHAIN_LINKS
     AARCH64_CHAIN_COUNT_WORDS = 3,
-    AARCH64_CHAIN_LINK_WORDS = 10, /* on top of the counting words */
+    AARCH64_CHAIN_LINK_WORDS = 11, /* on top of the counting words */
 #else
     AARCH64_CHAIN_COUNT_WORDS = 0,
     AARCH64_CHAIN_LINK_WORDS = 0,
@@ -489,6 +489,18 @@ static size_t guest_exit_words(const UsirInstruction *instruction, const Machine
            AARCH64_CHAIN_COUNT_WORDS;
 }
 
+#if defined(SKR_X64_FLAG_ELIDE) && defined(SKR_X64_CHAIN_LINKS)
+#define AARCH64_FLAG_ELIDE 1
+#else
+#define AARCH64_FLAG_ELIDE 0
+#endif
+
+/* The exit to a block that overwrites every arithmetic flag before anything can
+ * read one, ahead of the exit that writes the waiting flags. */
+static size_t elided_exit_words(size_t pc_words, const MachinePlan *plan) {
+    return AARCH64_FLAG_ELIDE ? pc_words + plan->adjust_words + 15 : 0;
+}
+
 /* Unconditional flag writes wait until something can see the flags, so that one
  * ldp/stp of flags and defined_flags carries all of them. Only the operations
  * listed here neither read the flags nor leave the block. */
@@ -526,6 +538,7 @@ static int flags_wait_for_exit(unsigned opcode) {
     case USIR_OP_XMM_LOAD: case USIR_OP_XMM_STORE:
     case USIR_OP_XMM_FLOAT: case USIR_OP_XMM_FLOAT_VALUE:
     case USIR_OP_SIDE_EXIT_IF:
+    case USIR_OP_DISPATCH: case USIR_OP_DISPATCH_IF:
         return 1;
     default:
         return 0;
@@ -623,6 +636,8 @@ static SkrAarch64EmitStatus preflight_machine(
         }
         const size_t exit_flush =
             flags_wait_for_exit(opcode) ? flag_flush_words(&pending, plan) : 0;
+        /* A dispatch ends the block: it writes the flags on the paths that need them. */
+        if (opcode == USIR_OP_DISPATCH || opcode == USIR_OP_DISPATCH_IF) pending.mask = 0;
 
         switch (opcode) {
         case USIR_OP_CONSTANT:
@@ -881,7 +896,9 @@ static SkrAarch64EmitStatus preflight_machine(
             const size_t exit_words =
                 guest_exit_words(instruction, plan) + exit_flush +
                 ((instruction->auxiliary & 0xffffu) == SKR_X64_FIRST_SITE
-                     ? 0 : AARCH64_CHAIN_LINK_WORDS);
+                     ? 0 : AARCH64_CHAIN_LINK_WORDS +
+                           (exit_flush ? elided_exit_words(
+                                constant_word_count(instruction->immediate, 64), plan) : 0));
             emitted = 2 + exit_words;
             plan->cold_words += exit_words;
             break;
@@ -892,7 +909,8 @@ static SkrAarch64EmitStatus preflight_machine(
                 return unsupported_machine_type(
                     result, index, opcode,
                     "stateful dispatch target type is not i32/i64");
-            emitted = 6 + plan->adjust_words + AARCH64_CHAIN_COUNT_WORDS + AARCH64_CHAIN_LINK_WORDS;
+            emitted = 6 + plan->adjust_words + AARCH64_CHAIN_COUNT_WORDS + AARCH64_CHAIN_LINK_WORDS +
+                      (exit_flush ? exit_flush + elided_exit_words(1, plan) : 0);
             break;
         case USIR_OP_DISPATCH_IF:
             if (!machine_i1(
@@ -902,7 +920,8 @@ static SkrAarch64EmitStatus preflight_machine(
                 return unsupported_machine_type(
                     result, index, opcode,
                     "stateful conditional dispatch types are invalid");
-            emitted = 10 + plan->adjust_words + AARCH64_CHAIN_COUNT_WORDS + AARCH64_CHAIN_LINK_WORDS;
+            emitted = 10 + plan->adjust_words + AARCH64_CHAIN_COUNT_WORDS + AARCH64_CHAIN_LINK_WORDS +
+                      (exit_flush ? exit_flush + elided_exit_words(5, plan) : 0);
             break;
         default:
             return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE,
@@ -1467,6 +1486,7 @@ static void emit_machine_exit(uint8_t *output, size_t *offset, const MachinePlan
         emit_word(output, offset, UINT32_C(0xa94041ae)); /* ldp x14,x16,[x13] */
         emit_word(output, offset, UINT32_C(0xeb0001df) | pc << 16); /* cmp x14,x<pc> */
         emit_word(output, offset, skr_tlb_probe_branch(1u, *offset / 4, done)); /* b.ne */
+        emit_word(output, offset, UINT32_C(0x927ffa10)); /* and x16,x16,#~1 */
         emit_word(output, offset, UINT32_C(0xd61f0200)); /* br x16 */
     }
     emit_word(output, offset, UINT32_C(0x52800000)); /* movz w0,#OK */
@@ -1480,10 +1500,53 @@ static void emit_machine_exit(uint8_t *output, size_t *offset, const MachinePlan
 #endif
 }
 
+#if AARCH64_FLAG_ELIDE
+/* With the next PC in x<pc>: go straight to its block if that one does not need
+ * the flags and the span lasts; otherwise fall past, having changed nothing. */
+static void emit_machine_elided_exit(uint8_t *output, size_t *offset, const MachinePlan *plan,
+                                     unsigned retired, unsigned pc) {
+    /* From the word after the pc to the end of this path. */
+    const size_t done = *offset / 4 + 15 + plan->adjust_words;
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 11, 17,
+                                   AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
+    emit_word(output, offset, UINT32_C(0xd100016b) | (retired & 0xfffu) << 10);
+    emit_word(output, offset, UINT32_C(0xf100017f) | USIR_CHAIN_MARGIN << 10);
+    emit_word(output, offset, skr_tlb_probe_branch(11u, *offset / 4, done)); /* b.lt */
+    emit_word(output, offset, UINT32_C(0xca40300c) | pc << 16 | pc << 5);
+    emit_word(output, offset, UINT32_C(0x92402d8c));
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9400000), 13, 17,
+                                   AARCH64_MACHINE_CHAIN_TABLE_OFFSET, 3));
+    emit_word(output, offset, UINT32_C(0x8b0c11ad)); /* add x13,x13,x12,lsl #4 */
+    emit_word(output, offset, UINT32_C(0xa94041ae)); /* ldp x14,x16,[x13] */
+    emit_word(output, offset, UINT32_C(0xeb0001df) | pc << 16);
+    emit_word(output, offset, skr_tlb_probe_branch(1u, *offset / 4, done)); /* b.ne */
+    emit_word(output, offset, UINT32_C(0x36000000) | /* tbz x16,#0 */
+                                  (uint32_t)(done - *offset / 4) << 5 | 16u);
+    emit_word(output, offset,
+              memory_unsigned_word(UINT32_C(0xf9000000), 11, 17,
+                                   AARCH64_MACHINE_CHAIN_LEFT_OFFSET, 3));
+    emit_stack_adjust(output, offset, plan->frame_size, 0);
+    emit_word(output, offset, UINT32_C(0x927ffa10)); /* and x16,x16,#~1 */
+    emit_word(output, offset, UINT32_C(0xd61f0200)); /* br x16 */
+}
+#endif
+
 /* Leave before the instruction at guest address `immediate`. */
 static void emit_machine_guest_exit(uint8_t *output, size_t *offset,
                                     const UsirInstruction *instruction,
                                     const MachinePlan *plan, int linkable) {
+#if AARCH64_FLAG_ELIDE
+    if (linkable && plan->waiting && plan->waiting->mask &&
+        (instruction->auxiliary & 0xffffu) != SKR_X64_FIRST_SITE) {
+        UsirInstruction target = *instruction;
+        target.result = 9;
+        target.type = usir_type_integer(64);
+        emit_constant(output, offset, &target);
+        emit_machine_elided_exit(output, offset, plan, instruction->auxiliary & 0xfffu, 9u);
+    }
+#endif
     if (plan->waiting && plan->waiting->mask) {
         PendingFlags written = *plan->waiting;
         emit_flag_flush(output, offset, &written, plan->program, plan);
@@ -2179,6 +2242,14 @@ static void emit_machine_xmm_float(uint8_t *output, size_t *offset,
 static void emit_machine_dispatch(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction,
     const MachinePlan *plan) {
+    if (plan->waiting && plan->waiting->mask) {
+#if AARCH64_FLAG_ELIDE
+        emit_spill_load(output, offset, 9, instruction->inputs[0]);
+        emit_machine_elided_exit(output, offset, plan, instruction->auxiliary & 0xfffu, 9u);
+#endif
+        PendingFlags written = *plan->waiting;
+        emit_flag_flush(output, offset, &written, plan->program, plan);
+    }
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9000000), 9, 17,
@@ -2190,9 +2261,9 @@ static void emit_machine_dispatch(
     emit_machine_exit(output, offset, plan, instruction->auxiliary & 0xfffu, 9u);
 }
 
-static void emit_machine_dispatch_if(
-    uint8_t *output, size_t *offset, const UsirInstruction *instruction,
-    const MachinePlan *plan, unsigned bits) {
+/* w10 = the taken or the fall-through address. */
+static void emit_dispatch_target(uint8_t *output, size_t *offset,
+                                 const UsirInstruction *instruction, unsigned bits) {
     emit_spill_load(output, offset, 9, instruction->inputs[0]);
     emit_spill_load(output, offset, 10, instruction->inputs[1]);
     emit_spill_load(output, offset, 11, instruction->inputs[2]);
@@ -2204,6 +2275,20 @@ static void emit_machine_dispatch_if(
                   UINT32_C(11) << 16 |
                   UINT32_C(1) << 12 | UINT32_C(10) << 5 |
                   UINT32_C(10)); /* csel w10,w10,w11,ne */
+}
+
+static void emit_machine_dispatch_if(
+    uint8_t *output, size_t *offset, const UsirInstruction *instruction,
+    const MachinePlan *plan, unsigned bits) {
+    if (plan->waiting && plan->waiting->mask) {
+#if AARCH64_FLAG_ELIDE
+        emit_dispatch_target(output, offset, instruction, bits);
+        emit_machine_elided_exit(output, offset, plan, instruction->auxiliary & 0xfffu, 10u);
+#endif
+        PendingFlags written = *plan->waiting;
+        emit_flag_flush(output, offset, &written, plan->program, plan);
+    }
+    emit_dispatch_target(output, offset, instruction, bits);
     emit_word(output, offset,
               memory_unsigned_word(UINT32_C(0xf9000000), 10, 17,
                                    AARCH64_MACHINE_NEXT_PC_OFFSET, 3));
@@ -2296,6 +2381,33 @@ static int constant_below(const UsirProgram *program, size_t use, UsirValue valu
     return 0;
 }
 #endif
+
+/* Whether the block overwrites every arithmetic flag before it reads one that it
+ * has not, and before any way out other than back to the same instructions. */
+static int overwrites_flags(const UsirProgram *program) {
+    uint32_t written = 0;
+    for (size_t index = 0; index < program->instruction_count; ++index) {
+        const UsirInstruction *instruction = &program->instructions[index];
+        const uint32_t bit = UINT32_C(1) << (instruction->auxiliary & 31u);
+        switch ((UsirOpcode)instruction->opcode) {
+        case USIR_OP_SET_FLAG:
+        case USIR_OP_UNDEFINE_FLAG:
+            written |= bit;
+            if ((written & 0x3fu) == 0x3fu) return 1;
+            break;
+        case USIR_OP_GET_FLAG:
+            if (!(written & bit)) return 0;
+            break;
+        case USIR_OP_SIDE_EXIT_IF:
+        case USIR_OP_DISPATCH:
+        case USIR_OP_DISPATCH_IF:
+            return 0;
+        default:
+            break;
+        }
+    }
+    return 0;
+}
 
 static void classify_failure(const UsirProgram *program, const MachinePlan *plan,
                              SkrAarch64EmitResult *result) {
@@ -2704,6 +2816,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         preflight_machine(program, result, &plan);
     if (status != SKR_AARCH64_EMIT_OK) return status;
     classify_failure(program, &plan, result);
+    result->overwrites_flags = overwrites_flags(program);
     if (!output) return SKR_AARCH64_EMIT_OK;
     if (output_capacity < result->code_size)
         return fail_emit(result, SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL, SIZE_MAX,
@@ -2869,10 +2982,12 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_DISPATCH:
             emit_machine_dispatch(output, &offset, instruction, &plan);
+            pending.mask = 0;
             break;
         case USIR_OP_DISPATCH_IF:
             emit_machine_dispatch_if(output, &offset, instruction, &plan,
                                      value_type(program, instruction->inputs[1]).bits);
+            pending.mask = 0;
             break;
         default:
             return fail_emit(result, SKR_AARCH64_EMIT_UNSUPPORTED_OPCODE,

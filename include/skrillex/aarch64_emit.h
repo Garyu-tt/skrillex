@@ -42,6 +42,9 @@ typedef struct SkrAarch64EmitResult {
      * returns an error status, so no copy is needed to roll the block back. */
     int cannot_fail;
     uint32_t needs_defined;
+    /* Machine emission only: every arithmetic flag is written before anything can
+     * read it, so a predecessor need not write them. */
+    int overwrites_flags;
 } SkrAarch64EmitResult;
 
 /*

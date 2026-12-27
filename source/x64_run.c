@@ -4655,7 +4655,9 @@ static __attribute__((noinline)) int run_resident_block(
         const uint64_t head_now = *skr_x64_packed_head(scratch);
         armed = chain_arm(next, head_now, instruction_budget - result->instructions);
         const size_t link = (size_t)(pc ^ pc >> 12) & (USIR_CHAIN_ENTRIES - 1u);
-        if ((chain_table[link].pc != pc || chain_table[link].entry != (uintptr_t)slot + 4) &&
+        /* Past `mov x17,x0`; bit 0 tells exits they may leave the flags unwritten. */
+        const uint64_t entry = ((uintptr_t)slot + 4) | (be->overwrites_flags != 0);
+        if ((chain_table[link].pc != pc || chain_table[link].entry != entry) &&
             be->cannot_fail && !be->needs_defined &&
             head_now - be->code_pos <= SKR_X64_PACKED_RING_BYTES / 4 * 3 &&
             chain_immutable(space, pc, size)) {
@@ -4663,7 +4665,7 @@ static __attribute__((noinline)) int run_resident_block(
                 chain_count < sizeof chain_used / sizeof *chain_used)
                 chain_used[chain_count++] = (uint16_t)link;
             chain_table[link].pc = pc;
-            chain_table[link].entry = (uintptr_t)slot + 4; /* past `mov x17,x0` */
+            chain_table[link].entry = entry;
         }
 #endif
 #if SKR_X64_CHAIN_BLOCKS > 1 && defined(SKR_NATIVE_CODE_BARE_METAL_TEST) && \
@@ -5583,6 +5585,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     be->published_pe = pe;
                     be->cannot_fail = emission.cannot_fail != 0;
                     be->needs_defined = (uint8_t)emission.needs_defined;
+                    be->overwrites_flags = emission.overwrites_flags != 0;
 #ifdef SKR_X64_FIXED_CACHE_PACKED
                     be->code_pos = position;
                     be->guest = slot + emission.code_size;
