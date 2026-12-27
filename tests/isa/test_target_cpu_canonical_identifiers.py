@@ -91,6 +91,10 @@ def main():
     value["source_isa"]["catalog"] = composed
     value["source_isa"]["catalog_revision"] = composed
     value["target_cpu"]["excluded_extensions"] = [composed]
+    value["hardware_probe"]["status"] = "passed"
+    value["hardware_probe"]["device"] = composed
+    value["hardware_probe"]["evidence"] = [composed]
+    value["policy"]["physical_support_claim"] = True
     validate(value)
     cases += 1
 
