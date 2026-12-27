@@ -95,8 +95,8 @@ def load(path: Path):
             raise ValueError(f"{path}: target_cpu.{key} is required")
     for key in ("required_extensions", "enabled_optional_extensions", "excluded_extensions"):
         items = target.get(key)
-        if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() or item != item.strip() for item in items):
-            raise ValueError(f"{path}: target_cpu.{key} must be a string list")
+        if not isinstance(items, list) or any(not _canonical_identifier(item) for item in items):
+            raise ValueError(f"{path}: target_cpu.{key} must be a list of canonical non-empty identifiers")
         if len(items) != len(set(items)):
             raise ValueError(f"{path}: duplicate target_cpu.{key} entries")
     required_extensions = set(target["required_extensions"])
