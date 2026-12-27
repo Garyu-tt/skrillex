@@ -2653,9 +2653,21 @@ static void verify_system_adc_qword_immediate(SkrX64RunMode mode) {
         memcpy(expected, state.registers, sizeof expected);
         expected[reg] = v;
         SkrX64RunResult result;
-        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
-                                  sizeof code, &state, 1, mode, &result) ==
-               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        const SkrX64RunStatus actual_status =
+            skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                               sizeof code, &state, 1, mode, &result);
+        if (actual_status != SKR_X64_RUN_BUDGET_EXHAUSTED) {
+            fprintf(stderr,
+                    "SARW diagnostic: status=%d instructions=%zu ir=%d memory=%d mmu=%d "
+                    "stop=%02x offset=%zu width=%u address=%llx rip=%llx guest_pc=%llx\\n",
+                    (int)actual_status, result.instructions, (int)result.ir_status,
+                    (int)result.memory_status, (int)result.mmu_status, result.stop_opcode,
+                    result.stop_offset, result.memory_width,
+                    (unsigned long long)result.memory_address,
+                    (unsigned long long)state.rip,
+                    (unsigned long long)result.guest_pc);
+        }
+        assert(actual_status == SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
         assert(!memcmp(expected, state.registers, sizeof expected));
         assert(state.rflags == flags && state.defined_flags == SKR_X64_SYSTEM_DEFINED_FLAGS);
