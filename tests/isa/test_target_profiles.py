@@ -89,6 +89,7 @@ def accepted_visible_unicode_probe_labels():
         "device": "Nintendo Switch – テスト",
         "evidence": ["probe-log: CPU features — 正常"]
     }
+    value["policy"]["physical_support_claim"] = True
     accepted("visible-unicode-probe-labels", value)
 
 
