@@ -3236,8 +3236,16 @@ static void verify_system_shr_word_memory_rejected(SkrX64RunMode mode) {
 }
 
 static void verify_system_memory_sarw_by_one(SkrX64RunMode mode) {
-    /* Issue #218: SARW word ptr [r12+0x1c], 1. */
-    const uint8_t code[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    /* Issue #218: exercise both SIB [r12+disp8] and REX.B [r13+disp8]. */
+    const struct {
+        uint8_t code[6];
+        size_t size;
+        unsigned base_register;
+        size_t data_offset;
+    } addresses[] = {
+        {{0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 6, 12, 0x1c},
+        {{0x66, 0x41, 0xd1, 0x7d, 0x00, 0x00}, 5, 13, 0x00}
+    };
     const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED |
                                SKR_X64_INTERRUPT_RFLAGS_IF | UINT64_C(0x400);
     const uint64_t defined = CMP_DF | CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF;
@@ -3252,28 +3260,34 @@ static void verify_system_memory_sarw_by_one(SkrX64RunMode mode) {
     SkrX64Lapic lapic = {0};
     assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
     const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
-    memcpy(fixture.code[0], code, sizeof code);
-    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
-        memcpy(fixture.data[1] + 0x1c, &cases[sample].input, sizeof cases[sample].input);
-        SkrX64SystemState state = {
-            .registers = {[4] = DATA_VA + PAGE, [12] = DATA_VA + PAGE},
-            .rip = CODE_VA, .rflags = preserved | UINT64_C(0x8d5),
-            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
-        };
-        SkrX64RunResult result;
-        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
-                                  sizeof code, &state, 1, mode, &result) ==
-               SKR_X64_RUN_BUDGET_EXHAUSTED);
-        assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
-        assert(result.memory_width == 2);
-        uint16_t actual;
-        memcpy(&actual, fixture.data[1] + 0x1c, sizeof actual);
-        assert(actual == cases[sample].output);
-        assert((state.rflags & UINT64_C(0x8c5)) == cases[sample].flags);
-        assert((state.defined_flags & (CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF)) ==
-               (defined & (CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF)));
-        assert(!(state.defined_flags & CMP_AF));
-        assert((state.rflags & ~UINT64_C(0x8c5)) == ((preserved | UINT64_C(0x8d5)) & ~UINT64_C(0x8c5)));
+    for (size_t address = 0; address < sizeof addresses / sizeof addresses[0]; ++address) {
+        memcpy(fixture.code[0], addresses[address].code, addresses[address].size);
+        for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+            memcpy(fixture.data[1] + addresses[address].data_offset,
+                   &cases[sample].input, sizeof cases[sample].input);
+            SkrX64SystemState state = {
+                .registers = {[4] = DATA_VA + PAGE},
+                .rip = CODE_VA, .rflags = preserved | UINT64_C(0x8d5),
+                .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+            };
+            state.registers[addresses[address].base_register] = DATA_VA + PAGE;
+            SkrX64RunResult result;
+            assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                      addresses[address].size, &state, 1, mode, &result) ==
+                   SKR_X64_RUN_BUDGET_EXHAUSTED);
+            assert(result.instructions == 1 &&
+                   state.rip == CODE_VA + addresses[address].size);
+            assert(result.memory_width == 2);
+            uint16_t actual;
+            memcpy(&actual, fixture.data[1] + addresses[address].data_offset, sizeof actual);
+            assert(actual == cases[sample].output);
+            assert((state.rflags & UINT64_C(0x8c5)) == cases[sample].flags);
+            assert((state.defined_flags & (CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF)) ==
+                   (defined & (CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF)));
+            assert(!(state.defined_flags & CMP_AF));
+            assert((state.rflags & ~UINT64_C(0x8c5)) ==
+                   ((preserved | UINT64_C(0x8d5)) & ~UINT64_C(0x8c5)));
+        }
     }
 }
 
