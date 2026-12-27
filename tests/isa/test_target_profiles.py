@@ -183,6 +183,10 @@ rejected("padded-excluded-extension", lambda p: p["target_cpu"].update(excluded_
 rejected("unicode-space-required-extension", lambda p: p["target_cpu"].update(required_extensions=["\u00a0"]))
 rejected("unicode-space-enabled-extension", lambda p: p["target_cpu"].update(enabled_optional_extensions=["\u2003"]))
 rejected("unicode-space-excluded-extension", lambda p: p["target_cpu"].update(excluded_extensions=["\u2028"]))
+for field in ("required_extensions", "enabled_optional_extensions", "excluded_extensions"):
+    rejected("zero-width-"+field, lambda p, field=field: p["target_cpu"].update({field: ["SSE2\\u200b"]}))
+    rejected("bidi-control-"+field, lambda p, field=field: p["target_cpu"].update({field: ["SSE2\\u202e"]}))
+    rejected("newline-"+field, lambda p, field=field: p["target_cpu"].update({field: ["SSE2\\n"]}))
 rejected("enabled-and-excluded-feature", lambda p: p["target_cpu"].update(enabled_optional_extensions=["SVE"]))
 rejected("required-and-optional-feature", lambda p: p["target_cpu"].update(required_extensions=["BASE"], enabled_optional_extensions=["BASE"]))
 rejected("required-and-excluded-feature", lambda p: p["target_cpu"].update(required_extensions=["BASE"], excluded_extensions=["BASE"]))
