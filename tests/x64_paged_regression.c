@@ -2346,6 +2346,38 @@ static void verify_system_word_sar_rejects_mmio(SkrX64RunMode mode) {
     assert(get_entry(&fixture, 3, DATA_VA) == mmio_leaf);
 }
 
+static void verify_system_word_sar_rejects_mmio_with_wp_disabled(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    fixture.config.write_protect = 0;
+    const uint8_t code[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    memcpy(fixture.code[0], code, sizeof code);
+    unsigned calls = 0;
+    assert(skr_machine_map_mmio(&fixture.machine, MMIO_PA, PAGE,
+                                SKR_MACHINE_READ | SKR_MACHINE_WRITE, &calls,
+                                observed_read, observed_write) == SKR_MACHINE_OK);
+    const uint64_t mmio_leaf = MMIO_PA | PTE_PRESENT | PTE_WRITE | PTE_NX;
+    put_entry(&fixture, 3, DATA_VA, mmio_leaf);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    SkrX64SystemState state = {
+        .registers = {[4] = DATA_VA + PAGE, [12] = DATA_VA},
+        .rip = CODE_VA, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x8d5),
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    const SkrX64SystemState before = state;
+    SkrX64RunResult result;
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                              sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
+    assert(!result.instructions && !calls && !result.mmio_accesses);
+    assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_address == DATA_VA + 0x1c);
+    assert(result.memory_width == 2 && state.rip == before.rip);
+    assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(get_entry(&fixture, 3, DATA_VA) == mmio_leaf);
+}
+
 static void verify_system_word_xor(SkrX64RunMode mode) {
     const uint64_t upper_a = UINT64_C(0x1122334455660000);
     const uint64_t upper_b = UINT64_C(0xfedcba9876540000);
@@ -5136,6 +5168,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_word_sar_write_protect(mode);
     verify_system_word_sar_write_protect_disabled(mode);
     verify_system_word_sar_rejects_mmio(mode);
+    verify_system_word_sar_rejects_mmio_with_wp_disabled(mode);
     verify_system_word_xor(mode);
     verify_system_register_xor_immediate_byte(mode);
     verify_system_register_or_immediate_byte(mode);
