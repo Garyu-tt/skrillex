@@ -82,6 +82,18 @@ def accepted_disjoint_extension_classes():
     accepted("disjoint-extension-classes", value)
 
 
+
+def accepted_unicode_probe_evidence():
+    value = copy.deepcopy(BASE)
+    value["hardware_probe"] = {
+        "status": "passed",
+        "device": "Nintendo Switch — test fixture",
+        "evidence": ["probe-log: A57 — vérifié", "source: 日本語の検証記録"]
+    }
+    value["policy"]["physical_support_claim"] = True
+    accepted("unicode-probe-evidence-positive-control", value)
+
+
 def rejected_raw(name, raw):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / (name + ".json")
@@ -171,6 +183,7 @@ def rejected_oversized():
 
 accepted("baseline", BASE)
 accepted_disjoint_extension_classes()
+accepted_unicode_probe_evidence()
 failed_probe = copy.deepcopy(BASE)
 failed_probe["hardware_probe"] = {"status": "failed", "device": "Nintendo Switch", "evidence": ["probe-log:cpu-features"]}
 accepted("failed-probe-with-evidence", failed_probe)
