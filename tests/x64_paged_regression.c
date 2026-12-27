@@ -2335,10 +2335,13 @@ static void verify_system_word_sar_rejects_mmio(SkrX64RunMode mode) {
         .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
     };
     const SkrX64SystemState before = state;
+    uint8_t before_data[PAGE];
+    memcpy(before_data, fixture.data[0], sizeof before_data);
     SkrX64RunResult result;
     assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
                               sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
     assert(!result.instructions && !calls && !result.mmio_accesses);
+    assert(!memcmp(fixture.data[0], before_data, sizeof before_data));
     assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_address == DATA_VA + 0x1c);
     assert(result.memory_width == 2 && state.rip == before.rip);
     assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
