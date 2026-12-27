@@ -130,7 +130,7 @@ def accepted_brackets_inside_string():
 
 def accepted_escaped_quote_and_brackets_inside_string():
     value = copy.deepcopy(BASE)
-    value["profile_id"] = 'brackets [ { ] } and quote " safely'
+    value["profile_id"] = 'brackets[{]}and"quote"safely'
     accepted("escaped-quote-and-brackets-inside-string", value)
 
 def accepted_even_backslash_run_before_quote():
