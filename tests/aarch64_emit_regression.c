@@ -123,6 +123,11 @@ static uint8_t *emit_machine_code(const UsirProgram *program,
     SkrAarch64EmitResult result;
     assert(skr_aarch64_emit_machine(program, NULL, 0, &result) ==
            SKR_AARCH64_EMIT_OK);
+    assert(result.code_size > 0 && result.instruction_count > 0);
+    SkrAarch64EmitResult invalid_argument;
+    assert(skr_aarch64_emit_machine(program, NULL, 1, &invalid_argument) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(invalid_argument.status == SKR_AARCH64_EMIT_INVALID_ARGUMENT);
     uint8_t *code = malloc(result.code_size);
     assert(code);
     assert(skr_aarch64_emit_machine(program, code, result.code_size,
