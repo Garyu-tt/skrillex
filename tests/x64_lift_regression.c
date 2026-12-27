@@ -830,12 +830,15 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     fault_machine.exited = false;
     fault_machine.memory = memory;
     fault_machine.memory_size = 0x1d;
+    const uint64_t fault_pc_sentinel = UINT64_C(0xfeedfacecafebeef);
+    fault_machine.next_pc = fault_pc_sentinel;
     uint64_t before_fault_registers[32];
     memcpy(before_fault_registers, fault_machine.registers, sizeof before_fault_registers);
     const uint64_t before_fault_flags = fault_machine.flags;
     const uint64_t before_fault_defined = fault_machine.defined_flags;
     assert(usir_execute(program, &fault_machine, NULL) == USIR_STATUS_MEMORY_FAULT);
-    assert(!fault_machine.exited && !memcmp(memory, before_fault, sizeof memory));
+    assert(!fault_machine.exited && fault_machine.next_pc == fault_pc_sentinel &&
+           !memcmp(memory, before_fault, sizeof memory));
     assert(!memcmp(fault_machine.registers, before_fault_registers, sizeof before_fault_registers));
     assert(fault_machine.flags == before_fault_flags &&
            fault_machine.defined_flags == before_fault_defined);
