@@ -37,5 +37,7 @@ int main(void) {
     LOOP("mul", "mov %[i], %%rax; mulq %[o]");
     LOOP("div", "mov %[i], %%rax; xor %%edx, %%edx; divq %[o]");
     LOOP("idiv32", "mov %k[i], %%eax; cltd; idivl %[o]");
+    LOOP("call-ret", "call 1f; jmp 2f; 1: ret; 2:");
+    LOOP("call-ind", "lea 1f(%%rip), %%rcx; call *%%rcx; jmp 2f; 1: ret; 2:");
     return 0;
 }
