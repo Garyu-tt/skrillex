@@ -2276,6 +2276,7 @@ static void verify_system_word_sar_write_protect(SkrX64RunMode mode) {
     assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
                               sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_INTERRUPT_FAULT);
     assert(!result.instructions && !result.exception_entries && state.rip == before.rip);
+    assert(!result.interrupt_entries && !result.interrupt_returns);
     assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT && state.cr2 == address);
     assert(result.memory_address == address && result.memory_width == 2);
     assert(result.mmu.page_fault_error == (SKR_X64_MMU_PF_WRITE | SKR_X64_MMU_PF_PRESENT));
