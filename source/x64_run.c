@@ -5475,6 +5475,14 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
                     status = SKR_X64_RUN_TRANSLATION_FAILED;
                     goto finish;
                 }
+#ifdef SKR_X64_DEAD_STATE
+                if (skr_usir_forward_registers(&program, NULL) != USIR_STATUS_OK ||
+                    skr_usir_eliminate_dead_state(&program, NULL) != USIR_STATUS_OK ||
+                    skr_usir_eliminate_dead_values(&program, NULL) != USIR_STATUS_OK) {
+                    status = SKR_X64_RUN_TRANSLATION_FAILED;
+                    goto finish;
+                }
+#endif
 #endif
                 FIXED_DIAG_INC(emit_attempts);
 #if defined(SKR_X64_FIXED_CACHE_PACKED)

@@ -313,6 +313,146 @@ UsirStatus skr_usir_eliminate_dead_values(UsirProgram *program, size_t *removed)
     return USIR_STATUS_OK;
 }
 
+/* A guest register read after the program itself wrote or read it needs no
+ * second read. full[] names a value equal to the whole register, low[] one
+ * equal to its low 32 bits. Nothing but these operations changes a register. */
+UsirStatus skr_usir_forward_registers(UsirProgram *program, size_t *forwarded) {
+    if (forwarded) *forwarded = 0;
+    UsirStatus status = usir_validate(program, NULL, 0);
+    if (status != USIR_STATUS_OK || !program->value_count) return status;
+
+    UsirValue *renamed = calloc((program->value_count + 1) * 2, sizeof *renamed);
+    if (!renamed) return USIR_STATUS_OUT_OF_MEMORY;
+    /* For a 64-bit value that widens a 32-bit one: the 32-bit one. */
+    UsirValue *narrow = renamed + program->value_count + 1;
+    UsirValue full[32] = {0}, low[32] = {0};
+    size_t kept = 0, value_count = 0;
+    for (size_t i = 0; i < program->instruction_count; ++i) {
+        UsirInstruction insn = program->instructions[i];
+        for (unsigned j = 0; j < insn.input_count; ++j)
+            insn.inputs[j] = renamed[insn.inputs[j]];
+        const unsigned reg = insn.auxiliary & 31u;
+        if (insn.opcode == USIR_OP_GET_REGISTER) {
+            const UsirValue held = insn.type.bits == 64 ? full[reg]
+                                   : insn.type.bits == 32 ? low[reg] : 0;
+            if (held) {
+                renamed[insn.result] = held;
+                continue;
+            }
+        }
+        UsirValue source32 = 0;
+        if (insn.opcode == USIR_OP_ZERO_EXTEND && insn.type.bits == 64 &&
+            program->value_types[insn.inputs[0] - 1].bits == 32)
+            source32 = insn.inputs[0];
+        if (insn.result) {
+            const UsirValue next = (UsirValue)++value_count;
+            renamed[insn.result] = next;
+            program->value_types[next - 1] = insn.type;
+            insn.result = next;
+            narrow[next] = source32;
+        }
+        if (insn.opcode == USIR_OP_GET_REGISTER) {
+            if (insn.type.bits == 64) full[reg] = insn.result;
+            else if (insn.type.bits == 32) low[reg] = insn.result;
+        } else if (insn.opcode == USIR_OP_SET_REGISTER) {
+            const UsirValue value = insn.inputs[0];
+            const unsigned bits = program->value_types[value - 1].bits;
+            full[reg] = bits == 64 ? value : 0;
+            low[reg] = bits == 32 ? value : bits == 64 ? narrow[value] : 0;
+        } else if (insn.opcode == USIR_OP_SET_REGISTER_SLICE) {
+            full[reg] = low[reg] = 0;
+        }
+        program->instructions[kept++] = insn;
+    }
+    if (forwarded) *forwarded = program->instruction_count - kept;
+    program->instruction_count = kept;
+    program->value_count = value_count;
+    free(renamed);
+    return USIR_STATUS_OK;
+}
+
+/* The count of a shift is a constant below the width, so it cannot trap. */
+static int shift_cannot_trap(const UsirProgram *program, size_t use) {
+    const UsirInstruction *shift = &program->instructions[use];
+    while (use--) {
+        const UsirInstruction *definition = &program->instructions[use];
+        if (definition->result == shift->inputs[1])
+            return definition->opcode == USIR_OP_CONSTANT &&
+                   definition->immediate < shift->type.bits;
+    }
+    return 0;
+}
+
+/* Whether this instruction cannot leave the program or raise, so that nothing
+ * outside can see the registers or flags here. Anything not listed counts as
+ * seeing all of them. */
+static int blind_to_state(const UsirProgram *program, size_t index) {
+    switch ((UsirOpcode)program->instructions[index].opcode) {
+    case USIR_OP_CONSTANT: case USIR_OP_SEGMENT_BASE:
+    case USIR_OP_ZERO_EXTEND: case USIR_OP_SIGN_EXTEND:
+    case USIR_OP_IADD: case USIR_OP_ISUB: case USIR_OP_IMUL:
+    case USIR_OP_IAND: case USIR_OP_IOR: case USIR_OP_IXOR:
+    case USIR_OP_ICMP_EQ: case USIR_OP_ICMP_ULT: case USIR_OP_ICMP_SLT:
+    case USIR_OP_SELECT: case USIR_OP_CARRY_ADD:
+    case USIR_OP_OVERFLOW_ADD: case USIR_OP_OVERFLOW_SUB:
+    case USIR_OP_AUX_CARRY: case USIR_OP_PARITY8: case USIR_OP_EXTRACT_BIT:
+    case USIR_OP_XMM_OP: case USIR_OP_XMM_GET: case USIR_OP_XMM_SET:
+        return 1;
+    case USIR_OP_SHL: case USIR_OP_LSHR: case USIR_OP_ASHR:
+        return shift_cannot_trap(program, index);
+    default:
+        return 0;
+    }
+}
+
+UsirStatus skr_usir_eliminate_dead_state(UsirProgram *program, size_t *removed) {
+    if (removed) *removed = 0;
+    UsirStatus status = usir_validate(program, NULL, 0);
+    if (status != USIR_STATUS_OK) return status;
+
+    /* Backwards: a flag or register is wanted until a whole write is passed. */
+    uint32_t flags = ~0u, registers = ~0u;
+    const size_t count = program->instruction_count;
+    size_t first = count;
+    for (size_t i = count; i; --i) {
+        const UsirInstruction insn = program->instructions[i - 1];
+        const uint32_t bit = UINT32_C(1) << (insn.auxiliary & 31u);
+        switch ((UsirOpcode)insn.opcode) {
+        case USIR_OP_SET_FLAG:
+        case USIR_OP_UNDEFINE_FLAG:
+            if (!(flags & bit)) continue;
+            flags &= ~bit;
+            break;
+        case USIR_OP_SET_FLAG_IF:
+        case USIR_OP_UNDEFINE_FLAG_IF:
+            if (!(flags & bit)) continue;
+            break;
+        case USIR_OP_SET_REGISTER:
+            if (!(registers & bit)) continue;
+            registers &= ~bit;
+            break;
+        case USIR_OP_GET_REGISTER:
+        case USIR_OP_GET_REGISTER_SLICE:
+        case USIR_OP_SET_REGISTER_SLICE:
+            registers |= bit;
+            break;
+        default:
+            /* shift_cannot_trap looks only below i - 1, not yet overwritten.
+             * A flag read can raise, so it sees everything too. */
+            if (!blind_to_state(program, i - 1)) flags = registers = ~0u;
+            break;
+        }
+        program->instructions[--first] = insn;
+    }
+    if (first) {
+        memmove(program->instructions, program->instructions + first,
+                (count - first) * sizeof *program->instructions);
+        program->instruction_count = count - first;
+    }
+    if (removed) *removed = first;
+    return USIR_STATUS_OK;
+}
+
 UsirStatus skr_usir_forward_flags(UsirProgram *program, size_t *forwarded) {
     if (forwarded) *forwarded = 0;
     UsirStatus status = usir_validate(program, NULL, 0);

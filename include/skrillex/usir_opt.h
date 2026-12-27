@@ -34,6 +34,14 @@ UsirStatus skr_usir_fold_constants(UsirProgram *program,
  * write or an undefinition ends it. The SET_FLAG stays. */
 UsirStatus skr_usir_forward_flags(UsirProgram *program, size_t *forwarded);
 
+/* A guest register read after the program wrote or read that register uses the
+ * value it already has, where the widths allow. The writes stay. */
+UsirStatus skr_usir_forward_registers(UsirProgram *program, size_t *forwarded);
+
+/* Removes flag and register writes that are overwritten before anything can see
+ * them: a read, a memory access or anything else that can leave the program. */
+UsirStatus skr_usir_eliminate_dead_state(UsirProgram *program, size_t *removed);
+
 UsirStatus skr_usir_eliminate_dead_values(UsirProgram *program, size_t *removed);
 
 #ifdef __cplusplus
