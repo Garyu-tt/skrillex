@@ -218,8 +218,10 @@ static _Noreturn void finish(Guest *g) {
     _exit(g->status);
 }
 
-/* Instructions a thread may run before it looks whether another is waiting. */
-#define TURN 200000u
+/* Instructions a thread may run before it looks whether another is waiting.
+ * Each handover wakes a thread on a sleeping core: on a Switch Lite 200k made
+ * four threads take 5.0 s for what one does in 3.2; 1M takes 3.7. */
+#define TURN 1000000u
 
 _Noreturn void guest_run(Guest *g) {
     static _Thread_local SkrX64RunResult result;
