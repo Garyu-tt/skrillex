@@ -531,7 +531,9 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
          !byte_or && !word_memory_alu && !byte_register_immediate && !extend_accumulator &&
          !sign_accumulator_pair &&
          !(opcode == 0x90 && !rex) && opcode != 0xc1 &&
-         !(system_mode && opcode == 0xd1 && (rex & 8u)) &&
+         !(system_mode && opcode == 0xd1 && ((rex & 8u) ||
+           (position < size && segment == SKR_X64_ADDRESS_FLAT &&
+            (code[position] >> 6) != 3u && (code[position] & 0x38u) == 0x38u))) &&
          !((multiply_immediate || multiply_register) && (rex & 8u))))
         return DECODE_UNSUPPORTED;
 
