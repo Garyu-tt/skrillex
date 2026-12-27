@@ -34,10 +34,11 @@ runtime: $(BUILD_DIR)/aarch64/skrillex-run
 runtime-dev: $(BUILD_DIR)/aarch64/skrillex-run-dev $(BUILD_DIR)/aarch64/skrillex-engine.so
 
 # The translator alone, as an image with nothing left to resolve (core.h). The
-# x86 loaders are not part of it.
+# x86 loaders are not part of it. Not -ffreestanding: that would turn every
+# fixed-size memcpy and memcmp into a call; --no-undefined still holds.
 RUNTIME_CORE = tools/runtime/core.c tools/runtime/engine.c source/machine.c \
 	$(filter-out source/x64_aot.c source/pe64_image.c source/elf64_image.c,$(X64_TEST))
-CORE_CFLAGS = -ffreestanding -fPIE -fvisibility=hidden -fno-stack-protector \
+CORE_CFLAGS = -fPIE -fvisibility=hidden -fno-stack-protector \
 	-U_FORTIFY_SOURCE -D_FORTIFY_SOURCE=0 -fno-unwind-tables -fno-asynchronous-unwind-tables \
 	-DSKR_CORE_IMAGE=1
 $(BUILD_DIR)/aarch64/core_string.o: tools/runtime/core_string.c | $(BUILD_DIR)/aarch64
