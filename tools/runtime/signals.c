@@ -9,6 +9,7 @@
 #include <stddef.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/prctl.h>
 #include <sys/syscall.h>
 #include <sys/time.h>
 #include <ucontext.h>
@@ -265,6 +266,9 @@ static void restore_fp(SkrX64SystemState *s, const uint8_t image[512]) {
 _Noreturn void signals_die(int signal) {
     const KernelAction fatal = {.handler = X_SIG_DFL};
     host_action(signal, &fatal, NULL);
+    /* A core of the runtime is not a core of the program, and writing one
+     * takes seconds: the console's systemd-coredump spent 5 s on each. */
+    prctl(PR_SET_DUMPABLE, 0);
     set_host_mask(host_mask() & ~BIT(signal));
     syscall(SYS_tgkill, getpid(), syscall(SYS_gettid), signal);
     _exit(128 + signal);
