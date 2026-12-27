@@ -275,6 +275,41 @@ for target_field in ("vendor", "microarchitecture", "soc", "architecture", "exec
     for invalid_target_id in ("line\u2028separator", "paragraph\u2029separator", "embedded\u00a0space", "thin\u2009space", " padded ", "hidden\u200b", "bidi\u202e", "control\nvalue"):
         rejected("non-canonical-target-" + target_field, lambda p, field=target_field, invalid=invalid_target_id: p["target_cpu"].update({field: invalid}))
 
+def accepted_nfc_across_all_identifier_locations():
+    value = copy.deepcopy(BASE)
+    composed = "Caf" + chr(0x00e9)
+    for field in ("vendor", "microarchitecture", "soc", "architecture", "execution_state"):
+        value["target_cpu"][field] = composed
+    value["profile_id"] = composed + "-profile"
+    value["source_isa"]["catalog"] = composed + "-catalog"
+    value["source_isa"]["catalog_revision"] = composed + "-revision"
+    value["target_cpu"]["required_extensions"] = [composed + "-required"]
+    value["target_cpu"]["enabled_optional_extensions"] = [composed + "-optional"]
+    value["target_cpu"]["excluded_extensions"] = [composed + "-excluded"]
+    value["hardware_probe"] = {
+        "status": "passed",
+        "device": composed + "-device",
+        "evidence": [composed + "-evidence"],
+    }
+    value["policy"]["physical_support_claim"] = True
+    accepted("nfc-across-all-identifier-locations", value)
+
+
+accepted_nfc_across_all_identifier_locations()
+def accepted_json_nesting_preserves_whitespace_in_strings():
+    samples = (
+        "spaces [ and { nested } brackets ] stay inside the JSON string",
+        "two backslashes \\\\ then quote \" and more spaces",
+    )
+    for sample in samples:
+        value = {"profile_id": sample}
+        raw = json.dumps(value)
+        MODULE._validate_json_nesting(raw)
+        if json.loads(raw) != value:
+            raise AssertionError("JSON nesting scan changed a string containing whitespace")
+
+
+accepted_json_nesting_preserves_whitespace_in_strings()
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
 print("93 target-profile validation cases passed")
