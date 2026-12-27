@@ -1209,18 +1209,13 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
             program, USIR_OP_LOAD, usir_type_integer(access->width * 8u),
             &address, 1, 0, 0);
         if (instruction->memory_shift) {
-            const UsirType i64 = usir_type_integer(64);
-            const UsirValue signed_prior = usir_emit_value(
-                program, USIR_OP_SIGN_EXTEND, i64, &prior, 1, 0, 0);
-            const UsirValue shifted = binary(program, USIR_OP_ASHR, 64, signed_prior,
-                                             constant(program, 64, 1));
-            const UsirValue value = binary(program, USIR_OP_IAND, 16, shifted,
-                                            constant(program, 16, 0xffff));
+            const UsirValue one = constant(program, 16, 1);
+            const UsirValue value = binary(program, USIR_OP_ASHR, 16, prior, one);
             const UsirValue carry = usir_emit_value(
                 program, USIR_OP_EXTRACT_BIT, usir_type_integer(1), &prior, 1, 0, 0);
             const UsirValue zero = constant(program, 1, 0);
             const UsirValue store[] = {address, value};
-            if (!signed_prior || !shifted || !value || !carry || !zero ||
+            if (!one || !value || !carry || !zero ||
                 !set_common_flags(program, 16, value, 0) ||
                 !set_flag(program, USIR_FLAG_CARRY, carry) ||
                 !set_flag(program, USIR_FLAG_OVERFLOW, zero) ||
