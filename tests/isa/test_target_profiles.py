@@ -68,15 +68,7 @@ def rejected(name, mutate):
         return
     raise AssertionError(f"{name}: invalid profile was accepted")
 
-def def accepted_nfc_probe_identifiers():
-    value = copy.deepcopy(BASE)
-    value["hardware_probe"]["device"] = "Nintendo Switch – café"
-    value["hardware_probe"]["evidence"] = ["probe-log: café"]
-    accepted("nfc-probe-identifiers", value)
-
-
-accepted_disjoint_extension_classes()
-accepted_nfc_probe_identifiers():
+def accepted_disjoint_extension_classes():
     value = copy.deepcopy(BASE)
     value["target_cpu"]["required_extensions"] = ["SSE2"]
     value["target_cpu"]["enabled_optional_extensions"] = ["CRC32"]
@@ -287,3 +279,13 @@ parent_symlink_test_passed = rejected_parent_symlink()
 print("60 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
+
+
+def accepted_nfc_probe_identifiers():
+    value = copy.deepcopy(BASE)
+    value["hardware_probe"]["device"] = "Nintendo Switch – café"
+    value["hardware_probe"]["evidence"] = ["probe-log: café"]
+    accepted("nfc-probe-identifiers", value)
+
+
+accepted_nfc_probe_identifiers()
