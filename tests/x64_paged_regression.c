@@ -2245,6 +2245,7 @@ static void verify_paged_memory_sub_immediate_byte_faults(SkrX64RunMode mode) {
                               sizeof byte_memory_sub, &state, 1, mode, &result) ==
            SKR_X64_RUN_MEMORY_FAULT);
     assert(!result.instructions && !calls && !result.mmio_accesses);
+    assert(!result.interrupt_entries && !result.interrupt_returns);
     assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_width == 1);
     assert(result.memory_address == address && state.rip == before.rip);
     assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
@@ -2341,6 +2342,7 @@ static void verify_system_word_sar_rejects_mmio(SkrX64RunMode mode) {
     assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
                               sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
     assert(!result.instructions && !calls && !result.mmio_accesses);
+    assert(!result.interrupt_entries && !result.interrupt_returns);
     assert(!memcmp(fixture.data[0], before_data, sizeof before_data));
     assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_address == DATA_VA + 0x1c);
     assert(result.memory_width == 2 && state.rip == before.rip);
@@ -2376,6 +2378,7 @@ static void verify_system_word_sar_rejects_mmio_with_wp_disabled(SkrX64RunMode m
     assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
                               sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_MEMORY_FAULT);
     assert(!result.instructions && !calls && !result.mmio_accesses);
+    assert(!result.interrupt_entries && !result.interrupt_returns);
     assert(!memcmp(fixture.data[0], before_data, sizeof before_data));
     assert(result.memory_status == SKR_MACHINE_NOT_RAM && result.memory_address == DATA_VA + 0x1c);
     assert(result.memory_width == 2 && state.rip == before.rip);
