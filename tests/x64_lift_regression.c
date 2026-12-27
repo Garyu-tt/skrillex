@@ -821,6 +821,15 @@ static void check_system_word_memory_sar(UsirProgram *program) {
             FLAG(ZERO) | FLAG(OVERFLOW)));
     assert(!(machine.defined_flags & FLAG(AUXILIARY)));
 
+    /* Every strict prefix of the replay instruction must remain incomplete, not partially lifted. */
+    for (size_t length = 1; length < sizeof bytes; ++length) {
+        assert(skr_x64_lift_system_block(bytes, length, pc, 1, program, &result) ==
+               USIR_STATUS_UNSUPPORTED);
+        assert(result.needs_more && result.stop_opcode == bytes[0] &&
+               !result.instruction_count && !result.bytes_consumed &&
+               !result.memory_access.width && !program->instruction_count);
+    }
+
     /* Independent native x86-64 SARW/PUSHFQ oracle vectors from issue #218. */
     static const struct { uint16_t input, output; } oracle[] = {
         {0x0000, 0x0000}, {0x0001, 0x0000}, {0x8001, 0xc000},
