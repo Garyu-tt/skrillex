@@ -95,7 +95,7 @@ def load(path: Path):
             raise ValueError(f"{path}: target_cpu.{key} must be a canonical non-empty identifier")
     for key in ("required_extensions", "enabled_optional_extensions", "excluded_extensions"):
         items = target.get(key)
-        if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() or item != item.strip() for item in items):
+        if not isinstance(items, list) or any(not _canonical_identifier(item) for item in items):
             raise ValueError(f"{path}: target_cpu.{key} must be a string list")
         if len(items) != len(set(items)):
             raise ValueError(f"{path}: duplicate target_cpu.{key} entries")
@@ -114,12 +114,9 @@ def load(path: Path):
     evidence = probe.get("evidence")
     if not isinstance(probe_status, str) or probe_status not in {"not-performed", "passed", "failed"}:
         raise ValueError(f"{path}: invalid hardware probe status")
-    if (not isinstance(device, str) or not device.strip() or device != device.strip() or
-            any(unicodedata.category(char) in {"Cc", "Cf"} for char in device)):
+    if not _canonical_identifier(device):
         raise ValueError(f"{path}: hardware probe device must be a canonical non-empty string")
-    if (not isinstance(evidence, list) or
-            any(not isinstance(item, str) or not item.strip() or item != item.strip() or
-                any(unicodedata.category(char) in {"Cc", "Cf"} for char in item) for item in evidence)):
+    if not isinstance(evidence, list) or any(not _canonical_identifier(item) for item in evidence):
         raise ValueError(f"{path}: hardware probe evidence must contain canonical non-empty strings")
     policy = value["policy"]
     if not isinstance(policy, dict):

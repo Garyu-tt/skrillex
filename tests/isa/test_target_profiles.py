@@ -183,6 +183,9 @@ rejected("padded-excluded-extension", lambda p: p["target_cpu"].update(excluded_
 rejected("unicode-space-required-extension", lambda p: p["target_cpu"].update(required_extensions=["\u00a0"]))
 rejected("unicode-space-enabled-extension", lambda p: p["target_cpu"].update(enabled_optional_extensions=["\u2003"]))
 rejected("unicode-space-excluded-extension", lambda p: p["target_cpu"].update(excluded_extensions=["\u2028"]))
+rejected("embedded-unicode-space-required-extension", lambda p: p["target_cpu"].update(required_extensions=["SVE\u2009x"]))
+rejected("embedded-unicode-space-optional-extension", lambda p: p["target_cpu"].update(enabled_optional_extensions=["CRC\u00a0x"]))
+rejected("embedded-unicode-space-excluded-extension", lambda p: p["target_cpu"].update(excluded_extensions=["LSE\u2003x"]))
 rejected("enabled-and-excluded-feature", lambda p: p["target_cpu"].update(enabled_optional_extensions=["SVE"]))
 rejected("required-and-optional-feature", lambda p: p["target_cpu"].update(required_extensions=["BASE"], enabled_optional_extensions=["BASE"]))
 rejected("required-and-excluded-feature", lambda p: p["target_cpu"].update(required_extensions=["BASE"], excluded_extensions=["BASE"]))
@@ -271,6 +274,6 @@ for target_field in ("vendor", "microarchitecture", "soc", "architecture", "exec
 
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("87 target-profile validation cases passed")
+print("90 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
