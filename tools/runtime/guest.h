@@ -13,6 +13,13 @@
 enum { GUEST_R = 1, GUEST_W = 2, GUEST_X = 4, GUEST_MAPPED = 8,
        GUEST_SHARED = 16 }; /* another mapping may change these bytes */
 
+typedef struct GuestThread {
+    SkrX64SystemState state;
+    uint64_t clear_child_tid; /* zeroed and woken when the thread exits */
+    int tid;
+    int allocated;
+} GuestThread;
+
 typedef struct Guest {
     uint8_t *ram;         /* guest address 0 */
     uint64_t size;        /* bytes of guest user space */
@@ -26,7 +33,9 @@ typedef struct Guest {
     SkrMachine machine;
     SkrX64MmuConfig paging;
     SkrX64SystemConfig config;
-    SkrX64SystemState state;
+    SkrX64SystemState *state; /* of the thread that has the turn */
+    unsigned multi;           /* more than one thread has existed: take turns */
+    unsigned live_threads;
 
     const char *root;     /* prefix for guest absolute paths, or NULL */
     char exe[4096];       /* guest path of the running program */
@@ -49,6 +58,18 @@ int guest_load(Guest *g, const char *path, char *const argv[], char *const envp[
 /* Host path for a guest path: under the root when it exists there. */
 const char *guest_path(const Guest *g, const char *path, char *buffer, size_t size);
 void guest_syscall(Guest *g);
+
+/* threads.c */
+extern _Thread_local GuestThread *guest_self;
+void guest_lock(Guest *g); /* wait for the turn; g->state becomes this thread's */
+void guest_unlock(Guest *g);
+int guest_contended(void); /* for the holder: is somebody waiting? */
+void guest_forked(Guest *g);
+int64_t guest_thread_create(Guest *g, uint64_t flags, uint64_t stack, uint64_t parent_tid,
+                            uint64_t child_tid, uint64_t tls);
+_Noreturn void guest_thread_exit(Guest *g); /* not the last one */
+/* main.c: run the current thread until the program ends. */
+_Noreturn void guest_run(Guest *g);
 /* SkrX64SystemConfig.host_system_call: the calls that leave mappings and
  * segment bases alone. */
 int guest_syscall_in_run(void *context, uint64_t *registers);

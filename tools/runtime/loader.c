@@ -273,7 +273,7 @@ int guest_load(Guest *g, const char *path, char *const argv[], char *const envp[
     memcpy(g->ram + sp + 8 + n * 8, auxv, sizeof auxv);
     free(pointers);
 
-    g->state = (SkrX64SystemState){
+    *g->state = (SkrX64SystemState){
         .rip = program.interpreter[0] ? interpreter.entry : program.entry,
         .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF,
         .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS,
@@ -286,6 +286,7 @@ int guest_load(Guest *g, const char *path, char *const argv[], char *const envp[
                     .lstar = KERNEL_BASE + SYS_STUB, .sce = 1,
                     .fmask = SKR_X64_INTERRUPT_RFLAGS_IF | 0x400},
     };
-    g->state.registers[4] = sp;
+    g->state->registers[4] = sp;
+    guest_self->clear_child_tid = 0; /* a new program has registered none */
     return 0;
 }

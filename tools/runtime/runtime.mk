@@ -13,21 +13,21 @@ RUNTIME_INCLUDE = -Iinclude -Isource -Itools/linux -Itools/runtime -D_GNU_SOURCE
 	-include tests/x64_native_fixed_cache_config.h
 RUNTIME_LIBS = $(BUILD_DIR)/aarch64/libskrillex-x87-softfloat.a $(BUILD_DIR)/aarch64/libskrillex-softfloat.a
 RUNTIME_ENGINE = tools/runtime/engine.c tools/runtime/arena.c source/machine.c $(X64_TEST)
-RUNTIME_HOST = tools/runtime/main.c tools/runtime/loader.c tools/runtime/syscalls.c
+RUNTIME_HOST = tools/runtime/main.c tools/runtime/loader.c tools/runtime/syscalls.c tools/runtime/threads.c
 RUNTIME_LOADER = tools/runtime/core_load.c
 RUNTIME_DEPS = tools/runtime/engine.h tools/runtime/core.h tools/runtime/guest.h source/x64_native_fixed_cache.h $(HEADERS)
 RUNTIME_CC = $(CROSS_CC) $(RUNTIME_INCLUDE) $(RUNTIME_CPU) $(RUNTIME_CFLAGS) $(RUNTIME_EXTRA)
 
 # One static file, for systems without an ARM64 userland (the console's L4T shell).
 $(BUILD_DIR)/aarch64/skrillex-run: $(RUNTIME_HOST) $(RUNTIME_LOADER) $(RUNTIME_ENGINE) $(RUNTIME_DEPS) $(RUNTIME_LIBS) | $(BUILD_DIR)/aarch64
-	$(RUNTIME_CC) -static -flto $(filter %.c,$^) $(RUNTIME_LIBS) -Wl,--gc-sections -o "$@"
+	$(RUNTIME_CC) -static -pthread -flto $(filter %.c,$^) $(RUNTIME_LIBS) -Wl,--gc-sections -o "$@"
 # The launcher plus a replaceable engine, for development. Build the softfloat
 # libraries with -fPIC: give this BUILD_DIR its own CFLAGS=-fPIC.
 $(BUILD_DIR)/aarch64/skrillex-engine.so: $(RUNTIME_ENGINE) $(RUNTIME_DEPS) $(RUNTIME_LIBS) | $(BUILD_DIR)/aarch64
 	$(RUNTIME_CC) -fPIC -shared -fvisibility=hidden $(filter %.c,$^) $(RUNTIME_LIBS) -Wl,--gc-sections,-z,defs -o "$@.new"
 	mv "$@.new" "$@"
 $(BUILD_DIR)/aarch64/skrillex-run-dev: $(RUNTIME_HOST) source/x64_cpuid.c source/x64_mmu.c $(RUNTIME_DEPS) | $(BUILD_DIR)/aarch64
-	$(RUNTIME_CC) -DSKR_RUNTIME_DYNAMIC $(filter %.c,$^) -Wl,--gc-sections -ldl -o "$@"
+	$(RUNTIME_CC) -pthread -DSKR_RUNTIME_DYNAMIC $(filter %.c,$^) -Wl,--gc-sections -ldl -o "$@"
 
 .PHONY: runtime runtime-dev
 runtime: $(BUILD_DIR)/aarch64/skrillex-run

@@ -242,7 +242,10 @@ static int64_t sys_fork(Guest *g, uint64_t flags, uint64_t stack, uint64_t paren
                         uint64_t child_tid, uint64_t tls) {
     enum { VM = 0x100, VFORK = 0x4000, THREAD = 0x10000, SETTLS = 0x80000,
            PARENT_SETTID = 0x100000, CHILD_CLEARTID = 0x200000, CHILD_SETTID = 0x1000000 };
-    if ((flags & THREAD) || ((flags & VM) && !(flags & VFORK))) return -ENOSYS;
+    if (flags & THREAD)
+        return flags & VM ? guest_thread_create(g, flags, stack, parent_tid, child_tid, tls)
+                          : -EINVAL;
+    if ((flags & VM) && !(flags & VFORK)) return -ENOSYS;
     int *parent = NULL, *child = NULL;
     if (flags & PARENT_SETTID) NEED(parent = OUT(parent_tid, 4));
     if (flags & CHILD_SETTID) NEED(child = OUT(child_tid, 4));
@@ -250,8 +253,9 @@ static int64_t sys_fork(Guest *g, uint64_t flags, uint64_t stack, uint64_t paren
     const pid_t pid = fork();
     if (pid < 0) return -errno;
     if (!pid) {
-        if (stack) g->state.registers[RSP] = stack;
-        if (flags & SETTLS) g->state.segment_bases.fs = tls;
+        guest_forked(g);
+        if (stack) g->state->registers[RSP] = stack;
+        if (flags & SETTLS) g->state->segment_bases.fs = tls;
         if (child) *child = getpid();
     } else if (parent) {
         *parent = pid;
@@ -467,7 +471,10 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
     case 57: return sys_fork(g, SIGCHLD, 0, 0, 0, 0);
     case 58: return sys_fork(g, 0x4000 | SIGCHLD, 0, 0, 0, 0);
     case 59: return sys_execve(g, a[0], a[1], a[2]);
-    case 60: case 231: /* one thread, so both end the program */
+    case 60: /* exit: this thread; the last one takes the program with it */
+        if (g->live_threads > 1) guest_thread_exit(g);
+        __attribute__((fallthrough));
+    case 231:
         g->exited = 1;
         g->status = (int)(a[0] & 0xff);
         return 0;
@@ -558,11 +565,11 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
         return HOST(SYS_statfs, s, m);
     case 138: m = OUT(a[1], 120); NEED(m); return HOST(SYS_fstatfs, a[0], m);
     case 158: /* arch_prctl */
-        if (a[0] == 0x1002) g->state.segment_bases.fs = a[1];
-        else if (a[0] == 0x1001) g->state.segment_bases.gs = a[1];
+        if (a[0] == 0x1002) g->state->segment_bases.fs = a[1];
+        else if (a[0] == 0x1001) g->state->segment_bases.gs = a[1];
         else if (a[0] == 0x1003 || a[0] == 0x1004) {
             uint64_t *out = OUT(a[1], 8); NEED(out);
-            *out = a[0] == 0x1003 ? g->state.segment_bases.fs : g->state.segment_bases.gs;
+            *out = a[0] == 0x1003 ? g->state->segment_bases.fs : g->state->segment_bases.gs;
         } else return -EINVAL;
         return 0;
     case 186: return HOST(SYS_gettid);
@@ -593,11 +600,17 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
         }
         if (operation == 1 || operation == 10) /* WAKE, WAKE_BITSET */
             return HOST(SYS_futex, word, a[1], a[2], NULL, NULL, a[5]);
+        if (operation >= 3 && operation <= 5) { /* REQUEUE, CMP_REQUEUE, WAKE_OP */
+            uint32_t *other = OUT(a[4], 4); NEED(other);
+            return HOST(SYS_futex, word, a[1], a[2], a[3], other, a[5]);
+        }
         break;
     }
     case 204: m = OUT(a[2], a[1]); NEED(m); return HOST(SYS_sched_getaffinity, a[0], a[1], m);
     case 213: case 291: return HOST(SYS_epoll_create1, nr == 291 ? a[0] : 0);
-    case 218: return getpid(); /* set_tid_address */
+    case 218: /* set_tid_address */
+        guest_self->clear_child_tid = a[0];
+        return HOST(SYS_gettid);
     case 221: return HOST(SYS_fadvise64, a[0], a[1], a[2], a[3]);
     case 228: case 229: m = OUT(a[1], 16); NEED_OPTIONAL(a[1], m);
         return HOST(nr == 228 ? SYS_clock_gettime : SYS_clock_getres, a[0], m);
@@ -677,21 +690,39 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
     return -ENOSYS;
 }
 
+/* Calls that can sleep: the thread gives up its turn around them. None of them
+ * changes the mappings or the CPU state. */
+static int may_block(uint64_t nr, uint64_t a1) {
+    switch (nr) {
+    case 0: case 1: case 7: case 17: case 18: case 19: case 20: case 23: case 24:
+    case 35: case 42: case 43: case 44: case 45: case 46: case 47: case 61: case 73:
+    case 74: case 75: case 230: case 232: case 270: case 271: case 281: case 288:
+        return 1;
+    case 202: return (a1 & 127) == 0 || (a1 & 127) == 9; /* futex waits */
+    default: return 0;
+    }
+}
+
 void guest_syscall(Guest *g) {
     static uint8_t reported[512];
-    uint64_t *r = g->state.registers;
+    uint64_t *r = g->state->registers;
     const uint64_t nr = r[RAX];
     const uint64_t a[6] = {r[RDI], r[RSI], r[RDX], r[R10], r[R8], r[R9]};
     /* SYSCALL left the return address and flags in RCX and R11. */
-    g->state.rip = r[RCX];
-    g->state.rflags = (r[R11] & SKR_X64_SYSTEM_RFLAGS_MASK) |
+    g->state->rip = r[RCX];
+    g->state->rflags = (r[R11] & SKR_X64_SYSTEM_RFLAGS_MASK) |
                       SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF;
-    g->state.cs = 40 | 3;
-    g->state.ss = 32 | 3;
-    g->state.halted = 0;
+    g->state->cs = 40 | 3;
+    g->state->ss = 32 | 3;
+    g->state->halted = 0;
     ++g->syscalls;
     int known = 1;
-    const int64_t result = dispatch(g, nr, a, &known);
+    const int release = g->multi && may_block(nr, a[1]);
+    if (release) guest_unlock(g);
+    const int64_t result = nr == 59 && g->live_threads > 1
+                               ? -ENOSYS /* would have to end the other threads */
+                               : dispatch(g, nr, a, &known);
+    if (release) guest_lock(g);
     /* A successful execve replaced the whole state. */
     if (!(nr == 59 && !result)) r[RAX] = (uint64_t)result;
     if (!known && nr < 512 && !reported[nr]) {
@@ -718,7 +749,7 @@ int guest_syscall_in_run(void *context, uint64_t *r) {
     default:
         return 0;
     }
-    if (g->trace == 2) return 0;
+    if (g->trace == 2 || (g->multi && may_block(nr, r[RSI]))) return 0;
     const uint64_t a[6] = {r[RDI], r[RSI], r[RDX], r[R10], r[R8], r[R9]};
     int known = 1;
     ++g->syscalls;

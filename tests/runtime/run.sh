@@ -15,6 +15,8 @@ cc -O2 -static -Wall -Werror "$here/sse_float.c" -o "$work/sse_float"
 cc -O2 -static -Wall -Werror "$here/sse_packed.c" -o "$work/sse_packed"
 cc -O2 -static -Wall -Werror "$here/flags.c" -o "$work/flags"
 cc -O2 -static -Wall -Werror "$here/regflags.c" -o "$work/regflags"
+cc -O2 -static -pthread -Wall -Werror "$here/threads.c" -o "$work/threads"
+cc -O2 -pthread -Wall -Werror "$here/threads.c" -o "$work/threads_dynamic"
 # SKRILLEX_RUN_ARGS=--core=<build>/aarch64/skrillex-core.elf tests the image.
 run="${QEMU_AARCH64:-qemu-aarch64} $build/aarch64/skrillex-run ${SKRILLEX_RUN_ARGS:-}"
 failed=0
@@ -41,6 +43,8 @@ check "SSE arithmetic, comparisons and conversions" "$work/sse_float"
 check "SSE integer operations, shuffles and packed memory operands" "$work/sse_packed"
 check "flags written and read in one block" "$work/flags"
 check "registers and flags after random integer sequences" "$work/regflags"
+check "threads: create, join, mutex, condition, TLS, detach" "$work/threads"
+check "threads in a dynamically linked program" "$work/threads_dynamic"
 check "exec of a dynamic program" "$work/process" first exec
 check "dynamic shell pipeline" /bin/sh -c 'echo hi | tr a-z A-Z; for i in 1 2 3; do echo n=$i; done'
 exit $failed

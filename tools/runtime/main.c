@@ -175,12 +175,12 @@ static int engine_reload_if_changed(Engine *e, int verbose) {
 static void report_fault(const Guest *g, const Engine *e, SkrX64RunStatus status,
                          const SkrX64RunResult *r) {
     fprintf(stderr, "skrillex-run: %s at guest rip=%#" PRIx64,
-            e->api->status_name(status), g->state.rip);
+            e->api->status_name(status), g->state->rip);
     if (status == SKR_X64_RUN_PAGE_FAULT || status == SKR_X64_RUN_INTERRUPT_FAULT ||
         status == SKR_X64_RUN_MEMORY_FAULT)
         fprintf(stderr, " address=%#" PRIx64 " error=%#x", r->mmu.linear_address,
                 r->mmu.page_fault_error);
-    const uint8_t *code = guest_ptr(g, g->state.rip, 8, GUEST_X);
+    const uint8_t *code = guest_ptr(g, g->state->rip, 8, GUEST_X);
     if (code) {
         fprintf(stderr, " bytes=");
         for (int i = 0; i < 8; ++i) fprintf(stderr, "%02x", code[i]);
@@ -199,13 +199,68 @@ static int usage(void) {
     return 2;
 }
 
+static Engine engine;
+static int stats, watch;
+static const char *sample_path;
+static uint64_t started;
+
+/* One thread ending the program ends the process, whatever the others do. */
+static _Noreturn void finish(Guest *g) {
+    if (sample_path) sample_write(sample_path);
+    if (stats) {
+        const double seconds = (double)(now_ns() - started) * 1e-9;
+        fprintf(stderr, "skrillex-run: %.3f s, %" PRIu64 " guest instructions, "
+                "%.1f million/s, %" PRIu64 " system calls\n", seconds, g->instructions,
+                seconds > 0 ? (double)g->instructions / seconds * 1e-6 : 0.0, g->syscalls);
+    }
+    if (!g->multi) engine_close(&engine);
+    fflush(NULL);
+    _exit(g->status);
+}
+
+/* Instructions a thread may run before it looks whether another is waiting. */
+#define TURN 200000u
+
+_Noreturn void guest_run(Guest *g) {
+    static _Thread_local SkrX64RunResult result;
+    uint64_t next_watch = 0;
+    while (!g->exited) {
+        if (watch && !g->multi && now_ns() >= next_watch) {
+            if (!engine_reload_if_changed(&engine, 1)) _exit(126);
+            next_watch = now_ns() + 200000000;
+        }
+        const uint64_t rip = g->state->rip, rcx = g->state->registers[1];
+        const SkrX64RunStatus status = engine.api->run(engine.session, &g->machine,
+            &g->paging, &g->config, g->state,
+            g->multi ? TURN : watch ? 4000000 : (size_t)1 << 30, &result);
+        ++g->runs;
+        g->instructions += result.instructions;
+        if (status == SKR_X64_RUN_SYSTEM_CALL) {
+            guest_syscall(g);
+        } else if (!(status == SKR_X64_RUN_BUDGET_EXHAUSTED &&
+                     (result.instructions ||
+                      (g->state->rip == rip && g->state->registers[1] < rcx)))) {
+            report_fault(g, &engine, status, &result);
+            g->status = 128 + 11;
+            break;
+        }
+        if (g->multi && guest_contended()) {
+            guest_unlock(g);
+            guest_lock(g);
+        }
+    }
+    finish(g);
+}
+
 int main(int argc, char **argv) {
     static Guest guest;
+    static GuestThread first;
     Guest *g = &guest;
-    Engine engine = {0};
+    guest_self = &first;
+    g->state = &first.state;
+    g->live_threads = 1;
     uint64_t memory = UINT64_C(2048) << 20;
-    int stats = 0, watch = 0, i = 1;
-    const char *sample_path = NULL;
+    int i = 1;
 #ifdef SKR_RUNTIME_DYNAMIC
     static char default_engine[4096];
     const ssize_t self = readlink("/proc/self/exe", default_engine, sizeof default_engine - 32);
@@ -257,39 +312,6 @@ int main(int argc, char **argv) {
         .host_system_call = guest_syscall_in_run, .host_context = g};
 
     if (sample_path && !sample_start()) return 126;
-    const uint64_t start = now_ns();
-    uint64_t next_watch = 0;
-    static SkrX64RunResult result;
-    while (!g->exited) {
-        if (watch && now_ns() >= next_watch) {
-            if (!engine_reload_if_changed(&engine, 1)) return 126;
-            next_watch = now_ns() + 200000000;
-        }
-        const uint64_t rip = g->state.rip, rcx = g->state.registers[1];
-        const SkrX64RunStatus status = engine.api->run(engine.session, &g->machine,
-            &g->paging, &g->config, &g->state, watch ? 4000000 : (size_t)1 << 30, &result);
-        ++g->runs;
-        g->instructions += result.instructions;
-        if (status == SKR_X64_RUN_SYSTEM_CALL) {
-            guest_syscall(g);
-            continue;
-        }
-        if (status == SKR_X64_RUN_BUDGET_EXHAUSTED &&
-            (result.instructions ||
-             (g->state.rip == rip && g->state.registers[1] < rcx)))
-            continue;
-        report_fault(g, &engine, status, &result);
-        g->status = 128 + 11;
-        break;
-    }
-    if (sample_path) sample_write(sample_path);
-    if (stats) {
-        const double seconds = (double)(now_ns() - start) * 1e-9;
-        fprintf(stderr, "skrillex-run: %.3f s, %" PRIu64 " guest instructions, "
-                "%.1f million/s, %" PRIu64 " system calls\n", seconds, g->instructions,
-                seconds > 0 ? (double)g->instructions / seconds * 1e-6 : 0.0, g->syscalls);
-    }
-    engine_close(&engine);
-    fflush(NULL);
-    return g->status;
+    started = now_ns();
+    guest_run(g);
 }
