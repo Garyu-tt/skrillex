@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* skrillex-run: execute an x86-64 Linux program on an ARM64 Linux system. */
 #include "guest.h"
+#include "core.h"
 #include <errno.h>
 #include <inttypes.h>
 #include <signal.h>
@@ -123,7 +124,16 @@ static int engine_open(Engine *e) {
     e->api = entry ? entry() : NULL;
     e->stamp = st.st_mtim;
 #else
-    e->api = skr_engine_entry();
+    if (e->path) {
+        char error[128];
+        e->api = skr_core_load(e->path, error, sizeof error);
+        if (!e->api) {
+            fprintf(stderr, "skrillex-run: %s: %s\n", e->path, error);
+            return 0;
+        }
+    } else {
+        e->api = skr_engine_entry();
+    }
 #endif
     if (!e->api || e->api->abi != SKR_ENGINE_ABI ||
         e->api->state_size != sizeof(SkrX64SystemState) ||
@@ -182,6 +192,8 @@ static int usage(void) {
     fprintf(stderr, "usage: skrillex-run [--root=DIR] [--mem=MiB] [--stats] [--trace] [--sample=FILE]"
 #ifdef SKR_RUNTIME_DYNAMIC
             " [--engine=FILE] [--watch]"
+#else
+            " [--core=FILE]"
 #endif
             " program [arguments]\n");
     return 2;
@@ -213,6 +225,8 @@ int main(int argc, char **argv) {
 #ifdef SKR_RUNTIME_DYNAMIC
         else if (!strncmp(a, "--engine=", 9)) engine.path = a + 9;
         else if (!strcmp(a, "--watch")) watch = 1;
+#else
+        else if (!strncmp(a, "--core=", 7)) engine.path = a + 7;
 #endif
         else return usage();
     }

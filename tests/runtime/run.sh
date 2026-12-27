@@ -15,7 +15,8 @@ cc -O2 -static -Wall -Werror "$here/sse_float.c" -o "$work/sse_float"
 cc -O2 -static -Wall -Werror "$here/sse_packed.c" -o "$work/sse_packed"
 cc -O2 -static -Wall -Werror "$here/flags.c" -o "$work/flags"
 cc -O2 -static -Wall -Werror "$here/regflags.c" -o "$work/regflags"
-run="${QEMU_AARCH64:-qemu-aarch64} $build/aarch64/skrillex-run"
+# SKRILLEX_RUN_ARGS=--core=<build>/aarch64/skrillex-core.elf tests the image.
+run="${QEMU_AARCH64:-qemu-aarch64} $build/aarch64/skrillex-run ${SKRILLEX_RUN_ARGS:-}"
 failed=0
 check() { # name, command...
     name=$1; shift

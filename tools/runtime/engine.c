@@ -3,11 +3,22 @@
 #include "x64_native_fixed_cache.h"
 #include <stdlib.h>
 
+#ifdef SKR_CORE_IMAGE
+/* The core has no allocator, and only one session can own the arena anyway. */
+static SkrX64FixedCacheSession core_session;
+
+static void *engine_begin(void) {
+    return skr_x64_fixed_session_begin(&core_session) ? &core_session : NULL;
+}
+#define engine_release(session) ((void)(session))
+#else
 static void *engine_begin(void) {
     SkrX64FixedCacheSession *s = calloc(1, sizeof *s);
     if (s && !skr_x64_fixed_session_begin(s)) { free(s); return NULL; }
     return s;
 }
+#define engine_release(session) free(session)
+#endif
 
 static SkrX64RunStatus engine_run(void *session, const SkrMachine *machine,
                                   const SkrX64MmuConfig *paging,
@@ -21,7 +32,7 @@ static SkrX64RunStatus engine_run(void *session, const SkrMachine *machine,
 
 static int engine_end(void *session) {
     const int ok = skr_x64_fixed_session_end(session);
-    free(session);
+    engine_release(session);
     return ok;
 }
 
