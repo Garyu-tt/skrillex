@@ -272,6 +272,9 @@ typedef struct SkrX64Tlb {
     uint16_t marked[SKR_X64_TLB_MARKED];
     unsigned marked_count;
     unsigned dirty;
+    /* One bit per slot that may hold a tag, so that a new run clears those and
+     * a new table page looks at those, not at all of them. A superset. */
+    uint64_t filled[3][(SKR_X64_TLB_ENTRIES + 63) / 64];
     /* What each entry[][] was walked from, for precise invalidation. */
     struct { uint64_t table[4]; uint8_t levels, large; } source[3][SKR_X64_TLB_ENTRIES];
     /* Guest-physical ranges stored into marked pages since the last boundary;
@@ -331,8 +334,20 @@ static void tlb_check_host(const SkrX64Tlb *tlb, const SkrMachine *machine) {
  * mean nothing until their entry's tag is set again. */
 static void tlb_reset(SkrX64Tlb *tlb) {
     if (!tlb) return;
-    tlb_drop_host(tlb);
-    memset(tlb->entry, 0, sizeof tlb->entry);
+    for (unsigned access = 0; access < 3; ++access)
+        for (unsigned word = 0; word < sizeof tlb->filled[0] / 8; ++word) {
+            for (uint64_t bits = tlb->filled[access][word]; bits; bits &= bits - 1) {
+                const size_t slot = word * 64u + (size_t)__builtin_ctzll(bits);
+                tlb->entry[access][slot].tag = 0;
+#if SKR_X64_INLINE_MEMORY
+                if (access == SKR_X64_MMU_READ)
+                    tlb->host_read[0][slot].tag = tlb->host_read[1][slot].tag = 0;
+                if (access == SKR_X64_MMU_WRITE)
+                    tlb->host_write[0][slot].tag = tlb->host_write[1][slot].tag = 0;
+#endif
+            }
+            tlb->filled[access][word] = 0;
+        }
     if (tlb->marked_count > SKR_X64_TLB_MARKED)
         memset(tlb->tables, 0, sizeof tlb->tables);
     else
@@ -418,14 +433,18 @@ static void tlb_fill(SkrX64Tlb *tlb, const SkrMachine *machine, const SkrX64MmuR
         }
         tlb->tables[word] |= UINT64_C(1) << (page & 63);
         /* Write entries made before the page was known to be a table. */
-        for (size_t other = 0; other < SKR_X64_TLB_ENTRIES; ++other)
-            if (tlb->entry[SKR_X64_MMU_WRITE][other].tag &&
-                tlb_is_table(tlb, tlb->entry[SKR_X64_MMU_WRITE][other].physical >> 12))
-                tlb_drop_slot(tlb, SKR_X64_MMU_WRITE, other);
+        for (unsigned at = 0; at < sizeof tlb->filled[0] / 8; ++at)
+            for (uint64_t bits = tlb->filled[SKR_X64_MMU_WRITE][at]; bits; bits &= bits - 1) {
+                const size_t other = at * 64u + (size_t)__builtin_ctzll(bits);
+                if (tlb->entry[SKR_X64_MMU_WRITE][other].tag &&
+                    tlb_is_table(tlb, tlb->entry[SKR_X64_MMU_WRITE][other].physical >> 12))
+                    tlb_drop_slot(tlb, SKR_X64_MMU_WRITE, other);
+            }
     }
     if (access == SKR_X64_MMU_WRITE && tlb_is_table(tlb, walk->physical_address >> 12)) return;
     tlb->entry[access][slot].physical = walk->physical_address & ~UINT64_C(0xfff);
     tlb->entry[access][slot].tag = tag;
+    tlb->filled[access][slot / 64] |= UINT64_C(1) << (slot % 64);
     for (unsigned i = 0; i < walk->table_levels; ++i)
         tlb->source[access][slot].table[i] = walk->table_pages[i];
     tlb->source[access][slot].levels = (uint8_t)walk->table_levels;
