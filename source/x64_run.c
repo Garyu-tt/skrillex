@@ -544,6 +544,31 @@ typedef struct SystemCpu {
     unsigned clock_polls_remaining;
 } SystemCpu;
 
+#ifdef SKR_X64_XMM_FLOAT_BLOCKS
+#ifndef __aarch64__
+#error "SKR_X64_XMM_FLOAT_BLOCKS runs SSE arithmetic on the AArch64 FPU"
+#endif
+/* The exception flags of the SSE operations that blocks run natively stay in
+ * FPSR until something can look at MXCSR: the interpreter or the caller.
+ * Underflow is left out, because an operation that would raise it on x86 is
+ * never completed natively. */
+static inline void float_flags_clear(void) {
+    __asm__ volatile("msr fpsr, %0" : : "r"(UINT64_C(0)));
+}
+
+static inline void float_flags_sync(SystemCpu *cpu) {
+    uint64_t fpsr;
+    __asm__ volatile("mrs %0, fpsr" : "=r"(fpsr));
+    if (!(fpsr & 0x1fu)) return;
+    /* IOC to IE, DZC to ZE, OFC to OE, IXC to PE. */
+    cpu->fx.mxcsr |= (uint32_t)((fpsr & 1u) | (fpsr & 6u) << 1 | (fpsr & 0x10u) << 1);
+    float_flags_clear();
+}
+#else
+#define float_flags_clear() ((void)0)
+#define float_flags_sync(cpu) ((void)(cpu))
+#endif
+
 typedef struct AccessFault {
     uint64_t linear;
     SkrMachineStatus backing;
@@ -4822,6 +4847,8 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
 #endif
 #ifdef SKR_X64_XMM_BLOCKS
     result->machine.xmm = &cpu.fx.xmm[0][0]; /* Cleared again before returning. */
+    result->machine.mxcsr = &cpu.fx.mxcsr;
+    float_flags_clear();
 #endif
     if (space->state) {
         import_rflags(&result->machine, space->state->rflags, space->state->defined_flags);
@@ -5252,6 +5279,7 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
             size_t unfinished_string_steps = 0;
             SKR_PROF(++skr_prof.system_opcode[(unsigned)system_instruction.opcode & 511u]);
             SKR_PROF_START(prof_interp);
+            float_flags_sync(&cpu);
             status = execute_system(space, &system_instruction, &cpu, &cache, result,
                 X64_STRING_ITERATION_QUANTUM - pending_string_steps, &unfinished_string_steps);
             SKR_PROF_STOP(SKR_PROF_INTERP, prof_interp);
@@ -5699,7 +5727,9 @@ memory_fault:
 
 finish:
 #ifdef SKR_X64_XMM_BLOCKS
+    float_flags_sync(&cpu);
     result->machine.xmm = NULL;
+    result->machine.mxcsr = NULL;
 #endif
     SKR_PROF_STOP(SKR_PROF_RUN, prof_run);
     if (space->state) {

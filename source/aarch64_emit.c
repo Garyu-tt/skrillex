@@ -24,6 +24,7 @@ enum {
     AARCH64_MACHINE_XMM_OFFSET = 368,
     AARCH64_MACHINE_CHAIN_LEFT_OFFSET = 376,
     AARCH64_MACHINE_CHAIN_TABLE_OFFSET = 384,
+    AARCH64_MACHINE_MXCSR_OFFSET = 392,
 #ifdef SKR_X64_CHAIN_LINKS
     AARCH64_CHAIN_COUNT_WORDS = 3,
     AARCH64_CHAIN_LINK_WORDS = 10, /* on top of the counting words */
@@ -207,6 +208,8 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_XMM_OP:
     case USIR_OP_XMM_GET:
     case USIR_OP_XMM_SET:
+    case USIR_OP_XMM_FLOAT:
+    case USIR_OP_XMM_FLOAT_VALUE:
     case USIR_OP_SIDE_EXIT_IF:
     case USIR_OP_DISPATCH:
     case USIR_OP_DISPATCH_IF:
@@ -419,6 +422,8 @@ _Static_assert(USIR_CHAIN_ENTRIES == 4096u && USIR_CHAIN_MARGIN == 64,
                "chain lookup encodings");
 _Static_assert(offsetof(UsirMachine, xmm) == AARCH64_MACHINE_XMM_OFFSET,
                "UsirMachine.xmm offset");
+_Static_assert(offsetof(UsirMachine, mxcsr) == AARCH64_MACHINE_MXCSR_OFFSET,
+               "UsirMachine.mxcsr offset");
 
 static int machine_i1(UsirType type) {
     return usir_type_equal(type, usir_type_integer(1));
@@ -534,6 +539,13 @@ static void plan_late_flag_values(const UsirProgram *program, MachinePlan *plan)
     for (size_t value = 0; value < count; ++value)
         if (uses[value] != 1) plan->late_def[value] = 0;
 }
+
+typedef struct FloatCode {
+    uint32_t words[64];
+    unsigned count;
+    uint64_t exits;
+} FloatCode;
+static FloatCode float_code(const UsirInstruction *instruction);
 
 static SkrAarch64EmitStatus preflight_machine(
     const UsirProgram *program, SkrAarch64EmitResult *result,
@@ -784,6 +796,14 @@ static SkrAarch64EmitStatus preflight_machine(
             const unsigned kind = instruction->auxiliary >> 16;
             emitted = kind == USIR_XMM_XOR || kind == USIR_XMM_OR || kind == USIR_XMM_AND
                           ? 5 : 3;
+            break;
+        }
+        case USIR_OP_XMM_FLOAT:
+        case USIR_OP_XMM_FLOAT_VALUE: {
+            const FloatCode code = float_code(instruction);
+            const size_t cold = guest_exit_words(instruction, plan);
+            emitted = code.count + cold;
+            plan->cold_words += cold;
             break;
         }
         case USIR_OP_XMM_GET:
@@ -1669,6 +1689,277 @@ static void emit_machine_xmm_op(uint8_t *output, size_t *offset,
     }
 }
 
+/* SSE arithmetic on the guest's register file with the host's FPU: v0 and v1
+ * are the operands, v2 the result, v3-v7 and x9-x11 scratch. The words are
+ * built apart from their place so that sizing and emission cannot disagree;
+ * `exits` marks the branches to the side exit, emitted with offset zero. */
+
+static void float_word(FloatCode *c, uint32_t word) { c->words[c->count++] = word; }
+
+/* cbz, cbnz or b.cond to the side exit. */
+static void float_exit(FloatCode *c, uint32_t branch) {
+    c->exits |= UINT64_C(1) << c->count;
+    float_word(c, branch);
+}
+
+/* Leave if the low lane of v0 or v1 (from = 0 or 1) is denormal; x86 reports
+ * that with its own exception flag, the host does not. */
+static void float_denormal_exit(FloatCode *c, unsigned from, int wide) {
+    float_word(c, (wide ? UINT32_C(0x9e660009) : UINT32_C(0x1e260009)) | from << 5); /* fmov */
+    if (wide) {
+        float_word(c, UINT32_C(0xd37ff929)); /* lsl x9,x9,#1 */
+        float_word(c, UINT32_C(0xd1000529)); /* sub x9,x9,#1 */
+        float_word(c, UINT32_C(0xd375fd29)); /* lsr x9,x9,#53 */
+        float_exit(c, UINT32_C(0xb4000009)); /* cbz x9 */
+    } else {
+        float_word(c, UINT32_C(0x531f7929)); /* lsl w9,w9,#1 */
+        float_word(c, UINT32_C(0x51000529)); /* sub w9,w9,#1 */
+        float_word(c, UINT32_C(0x53187d29)); /* lsr w9,w9,#24 */
+        float_exit(c, UINT32_C(0x34000009)); /* cbz w9 */
+    }
+}
+
+/* Leave for a result at or below the smallest normal, apart from exact zeros.
+ * x86 finds a product or quotient tiny after rounding, the host before it, and
+ * under FTZ x86 also flushes the exact denormal sum or difference. A zero from
+ * add or subtract is exact; one from multiply, divide or narrowing is exact only
+ * for a zero operand. */
+static void float_tiny_exit(FloatCode *c, int wide, unsigned kind) {
+    float_word(c, wide ? UINT32_C(0x9e660049) : UINT32_C(0x1e260049)); /* fmov ,d2 */
+    float_word(c, wide ? UINT32_C(0xd37ff929) : UINT32_C(0x531f7929)); /* lsl #1 */
+    float_word(c, wide ? UINT32_C(0xd100052b) : UINT32_C(0x5100052b)); /* sub 11,9,#1 */
+    float_word(c, wide ? UINT32_C(0xd375fd6b) : UINT32_C(0x53187d6b)); /* lsr 11 */
+    float_exit(c, wide ? UINT32_C(0xb400000b) : UINT32_C(0x3400000b)); /* cbz 11 */
+    if (kind == USIR_FLOAT_ADD || kind == USIR_FLOAT_SUB) return;
+    const uint32_t lsl = wide ? UINT32_C(0xd37ff929) : UINT32_C(0x531f7929);
+    const uint32_t nonzero = wide ? UINT32_C(0xb5000009) : UINT32_C(0x35000009);
+    const uint32_t first = wide ? UINT32_C(0x9e660009) : UINT32_C(0x1e260009); /* fmov ,d0 */
+    if (kind == USIR_FLOAT_MUL) {
+        float_word(c, nonzero | 7u << 5); /* done */
+        float_word(c, first);
+        float_word(c, lsl);
+        float_word(c, (wide ? UINT32_C(0xb4000009) : UINT32_C(0x34000009)) | 4u << 5); /* done */
+        float_word(c, first | 1u << 5);
+        float_word(c, lsl);
+        float_exit(c, nonzero);
+    } else { /* a zero dividend, or narrowing a zero */
+        float_word(c, nonzero | 4u << 5); /* done */
+        if (kind == USIR_FLOAT_NARROW) {
+            float_word(c, UINT32_C(0x9e660029)); /* fmov x9,d1 */
+            float_word(c, UINT32_C(0xd37ff929)); /* lsl x9,x9,#1 */
+            float_exit(c, UINT32_C(0xb5000009)); /* cbnz x9 */
+        } else {
+            float_word(c, first);
+            float_word(c, lsl);
+            float_exit(c, nonzero);
+        }
+    }
+}
+
+/* Scalar and packed add, subtract, multiply, divide, minimum, maximum and square
+ * root; comparisons; conversions. */
+static FloatCode float_code(const UsirInstruction *instruction) {
+    FloatCode code = {{0}, 0, 0};
+    FloatCode *const c = &code;
+    const unsigned kind = instruction->auxiliary >> 24;
+    const unsigned flags = instruction->reserved;
+    const unsigned to = ((instruction->auxiliary >> 16) & 15u) * 16;
+    const unsigned from = ((instruction->auxiliary >> 20) & 15u) * 16;
+    const int wide = (flags & USIR_FLOAT_DOUBLE) != 0; /* floating operand width */
+    const int wide_int = (flags & USIR_FLOAT_WIDE) != 0;
+    const unsigned scale = wide ? 3 : 2;
+    const uint32_t load = wide ? UINT32_C(0xfd400000) : UINT32_C(0xbd400000);
+    const uint32_t save = wide ? UINT32_C(0xfd000000) : UINT32_C(0xbd000000);
+    if (flags & USIR_FLOAT_CHECK_MXCSR) {
+        float_word(c, memory_unsigned_word(UINT32_C(0xf9400000), 9, 17,
+                                           AARCH64_MACHINE_MXCSR_OFFSET, 3));
+        float_word(c, UINT32_C(0xb9400129)); /* ldr w9,[x9] */
+        /* FTZ and DAZ are left out: every denormal in or out leaves the block. */
+        float_word(c, UINT32_C(0x12191d29)); /* and w9,w9,#0x7f80 */
+        float_word(c, UINT32_C(0x52191529)); /* eor w9,w9,#0x1f80 */
+        float_exit(c, UINT32_C(0x35000009)); /* cbnz w9 */
+    }
+    float_word(c, memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                       AARCH64_MACHINE_XMM_OFFSET, 3));
+    if (flags & USIR_FLOAT_PACKED) {
+        const uint32_t q = wide ? UINT32_C(0x00400000) : 0; /* .2d over .4s */
+        const uint32_t exponent = wide ? UINT32_C(0x6f4b0400) : UINT32_C(0x6f280400);
+        const int unary = kind == USIR_FLOAT_SQRT;
+        if (!unary) float_word(c, memory_unsigned_word(UINT32_C(0x3dc00000), 0, 10, to, 4));
+        float_word(c, memory_unsigned_word(UINT32_C(0x3dc00000), 1, 10, from, 4));
+        /* Denormal lanes: a zero exponent and a nonzero magnitude, in v4. */
+        for (unsigned operand = unary; operand < 2; ++operand) {
+            const unsigned t = operand ? 6 : 3, m = operand ? 7 : 4;
+            float_word(c, (wide ? UINT32_C(0x4f415400) : UINT32_C(0x4f215400)) |
+                              operand << 5 | t);                  /* shl t,v,#1 */
+            float_word(c, exponent | t << 5 | m);                 /* ushr m,t,#exp */
+            float_word(c, UINT32_C(0x4ea09800) | q | m << 5 | m); /* cmeq m,m,#0 */
+            float_word(c, UINT32_C(0x4ea08c00) | q | t << 16 | t << 5 | (operand ? 6 : 5));
+            float_word(c, UINT32_C(0x4e201c00) | (operand ? 6u : 5u) << 16 | m << 5 | m);
+        }
+        if (!unary) float_word(c, UINT32_C(0x4ea71c84)); /* orr v4,v4,v7 */
+        else float_word(c, UINT32_C(0x4ea71ce4));        /* mov v4,v7 */
+        float_word(c, UINT32_C(0x6e30a884));             /* umaxv b4,v4 */
+        float_word(c, UINT32_C(0x1e260089));             /* fmov w9,s4 */
+        float_exit(c, UINT32_C(0x35000009));
+        if (kind == USIR_FLOAT_MIN || kind == USIR_FLOAT_MAX) {
+            /* NaN operands decide which operand x86 returns: leave. */
+            float_word(c, UINT32_C(0x4e20e403) | q); /* fcmeq v3,v0,v0 */
+            float_word(c, UINT32_C(0x4e21e424) | q); /* fcmeq v4,v1,v1 */
+            float_word(c, UINT32_C(0x4e241c63));     /* and v3,v3,v4 */
+            float_word(c, UINT32_C(0x6e31a863));     /* uminv b3,v3 */
+            float_word(c, UINT32_C(0x1e260069));     /* fmov w9,s3 */
+            float_exit(c, UINT32_C(0x34000009));
+            float_word(c, (kind == USIR_FLOAT_MIN ? UINT32_C(0x6ea0e424)
+                                                  : UINT32_C(0x6ea1e404)) | q); /* fcmgt v4 */
+            float_word(c, UINT32_C(0x6e611c04));     /* bsl v4,v0,v1 */
+            float_word(c, UINT32_C(0x4ea41c82));     /* mov v2,v4 */
+        } else {
+            static const uint32_t operation[] = {0x4e21d402u, 0x4ea1d402u, 0x6e21dc02u,
+                                                 0x6e21fc02u, 0x6ea1f822u};
+            float_word(c, operation[kind] | q);
+            float_word(c, UINT32_C(0x4e22e443) | q); /* fcmeq v3,v2,v2 */
+            float_word(c, UINT32_C(0x6e31a863));
+            float_word(c, UINT32_C(0x1e260069));
+            float_exit(c, UINT32_C(0x34000009));
+        }
+        if (kind == USIR_FLOAT_ADD || kind == USIR_FLOAT_SUB) {
+            /* Denormal result lanes, which FTZ would flush. */
+            float_word(c, (wide ? UINT32_C(0x4f415446) : UINT32_C(0x4f215446))); /* shl v6,v2 */
+            float_word(c, exponent | 6u << 5 | 7u);                 /* ushr v7,v6 */
+            float_word(c, UINT32_C(0x4ea09800) | q | 7u << 5 | 7u); /* cmeq v7,v7,#0 */
+            float_word(c, UINT32_C(0x4ea08c00) | q | 6u << 16 | 6u << 5 | 6u);
+            float_word(c, UINT32_C(0x4e261ce7));                    /* and v7,v7,v6 */
+            float_word(c, UINT32_C(0x6e30a8e4));                    /* umaxv b4,v7 */
+            float_word(c, UINT32_C(0x1e260089));
+            float_exit(c, UINT32_C(0x35000009));
+        }
+        if (kind == USIR_FLOAT_MUL || kind == USIR_FLOAT_DIV) {
+            float_word(c, (wide ? UINT32_C(0x4f415443) : UINT32_C(0x4f215443))); /* shl v3,v2 */
+            if (wide) {
+                float_word(c, UINT32_C(0xd2e00409)); /* mov x9,#1<<53 */
+                float_word(c, UINT32_C(0x4e080d26)); /* dup v6.2d,x9 */
+            } else {
+                float_word(c, UINT32_C(0x52a02009)); /* mov w9,#1<<24 */
+                float_word(c, UINT32_C(0x4e040d26)); /* dup v6.4s,w9 */
+            }
+            float_word(c, UINT32_C(0x6ea33cc4) | q); /* cmhs v4,v6,v3: tiny */
+            float_word(c, UINT32_C(0x4ea0d805) | q); /* fcmeq v5,v0,#0 */
+            if (kind == USIR_FLOAT_MUL) {
+                float_word(c, UINT32_C(0x4ea0d827) | q); /* fcmeq v7,v1,#0 */
+                float_word(c, UINT32_C(0x4ea71ca5));     /* orr v5,v5,v7 */
+            }
+            float_word(c, UINT32_C(0x4e651c84)); /* bic v4,v4,v5 */
+            float_word(c, UINT32_C(0x6e30a884));
+            float_word(c, UINT32_C(0x1e260089));
+            float_exit(c, UINT32_C(0x35000009));
+        }
+        float_word(c, memory_unsigned_word(UINT32_C(0x3d800000), 2, 10, to, 4));
+        return code;
+    }
+    if (kind == USIR_FLOAT_FROM_INT) {
+        float_word(c, memory_unsigned_word(UINT32_C(0xf9400000), 9, 31,
+                                           spill_offset(instruction->inputs[0]), 3));
+        float_word(c, UINT32_C(0x1e220122) | (wide_int ? UINT32_C(0x80000000) : 0) |
+                          (wide ? UINT32_C(0x00400000) : 0)); /* scvtf v2,9 */
+        float_word(c, memory_unsigned_word(save, 2, 10, to, scale));
+        return code;
+    }
+    const int binary = kind != USIR_FLOAT_SQRT && kind != USIR_FLOAT_TO_INT &&
+                       kind != USIR_FLOAT_TRUNCATE && kind != USIR_FLOAT_WIDEN &&
+                       kind != USIR_FLOAT_NARROW;
+    if (binary) float_word(c, memory_unsigned_word(load, 0, 10, to, scale));
+    if (flags & USIR_FLOAT_VALUE) {
+        float_word(c, memory_unsigned_word(UINT32_C(0xf9400000), 9, 31,
+                                           spill_offset(instruction->inputs[0]), 3));
+        float_word(c, wide ? UINT32_C(0x9e670121) : UINT32_C(0x1e270121)); /* fmov v1,9 */
+    } else
+        float_word(c, memory_unsigned_word(load, 1, 10, from, scale));
+    if (kind == USIR_FLOAT_TO_INT || kind == USIR_FLOAT_TRUNCATE) {
+        float_denormal_exit(c, 1, wide); /* exact zero under DAZ, inexact without */
+        float_word(c, wide ? UINT32_C(0x1e612020) : UINT32_C(0x1e212020)); /* fcmp v1,v1 */
+        float_exit(c, UINT32_C(0x54000006));                              /* b.vs */
+        float_word(c, (kind == USIR_FLOAT_TRUNCATE ? UINT32_C(0x1e380029) : UINT32_C(0x1e200029)) |
+                          (wide_int ? UINT32_C(0x80000000) : 0) |
+                          (wide ? UINT32_C(0x00400000) : 0)); /* fcvtzs or fcvtns 9,v1 */
+        /* The host saturates where x86 gives the indefinite integer: leave on
+         * either end of the range, the two exact values included. */
+        if (wide_int) {
+            float_word(c, UINT32_C(0xca89fd2b)); /* eor x11,x9,x9,asr #63 */
+            float_word(c, UINT32_C(0x9100056b)); /* add x11,x11,#1 */
+            float_word(c, UINT32_C(0xd37ffd6b)); /* lsr x11,x11,#63 */
+        } else {
+            float_word(c, UINT32_C(0x4a897d2b));
+            float_word(c, UINT32_C(0x1100056b));
+            float_word(c, UINT32_C(0x531f7d6b));
+        }
+        float_exit(c, UINT32_C(0x3500000b)); /* cbnz w11 */
+        float_word(c, memory_unsigned_word(UINT32_C(0xf9000000), 9, 31,
+                                           spill_offset(instruction->result), 3));
+        return code;
+    }
+    if (binary) float_denormal_exit(c, 0, wide);
+    float_denormal_exit(c, 1, wide);
+    if (kind == USIR_FLOAT_COMPARE) {
+        float_word(c, wide ? UINT32_C(0x1e612000) : UINT32_C(0x1e212000)); /* fcmp v0,v1 */
+        float_exit(c, UINT32_C(0x54000006));
+        float_word(c, UINT32_C(0x1a9f57e9)); /* cset w9,mi */
+        float_word(c, UINT32_C(0x1a9f17eb)); /* cset w11,eq */
+        float_word(c, UINT32_C(0x2a0b1929)); /* orr w9,w9,w11,lsl #6 */
+        float_word(c, memory_unsigned_word(UINT32_C(0xf9000000), 9, 31,
+                                           spill_offset(instruction->result), 3));
+        return code;
+    }
+    const uint32_t d = wide ? UINT32_C(0x00400000) : 0;
+    switch (kind) {
+    case USIR_FLOAT_MIN:
+    case USIR_FLOAT_MAX:
+        float_word(c, UINT32_C(0x1e212000) | d); /* fcmp v0,v1 */
+        float_exit(c, UINT32_C(0x54000006));
+        float_word(c, (kind == USIR_FLOAT_MIN ? UINT32_C(0x1e214c02) : UINT32_C(0x1e21cc02)) | d);
+        break;
+    case USIR_FLOAT_WIDEN:
+        float_word(c, UINT32_C(0x1e22c022)); /* fcvt d2,s1 */
+        break;
+    case USIR_FLOAT_NARROW:
+        float_word(c, UINT32_C(0x1e624022)); /* fcvt s2,d1 */
+        break;
+    case USIR_FLOAT_SQRT:
+        float_word(c, UINT32_C(0x1e21c022) | d);
+        break;
+    default: {
+        static const uint32_t operation[] = {0x1e212802u, 0x1e213802u, 0x1e210802u, 0x1e211802u};
+        float_word(c, operation[kind] | d);
+        break;
+    }
+    }
+    const int out_wide = kind == USIR_FLOAT_WIDEN || (wide && kind != USIR_FLOAT_NARROW);
+    if (kind != USIR_FLOAT_MIN && kind != USIR_FLOAT_MAX) {
+        float_word(c, out_wide ? UINT32_C(0x1e622040) : UINT32_C(0x1e222040)); /* fcmp v2,v2 */
+        float_exit(c, UINT32_C(0x54000006));
+    }
+    if (kind == USIR_FLOAT_ADD || kind == USIR_FLOAT_SUB || kind == USIR_FLOAT_MUL ||
+        kind == USIR_FLOAT_DIV || kind == USIR_FLOAT_NARROW)
+        float_tiny_exit(c, out_wide, kind);
+    float_word(c, memory_unsigned_word(out_wide ? UINT32_C(0xfd000000) : UINT32_C(0xbd000000), 2,
+                                       10, to, out_wide ? 3 : 2));
+    return code;
+}
+
+static void emit_machine_xmm_float(uint8_t *output, size_t *offset,
+                                   const UsirInstruction *instruction, const MachinePlan *plan,
+                                   size_t *cold) {
+    const FloatCode code = float_code(instruction);
+    for (unsigned i = 0; i < code.count; ++i) {
+        uint32_t word = code.words[i];
+        if (code.exits >> i & 1u)
+            word |= (uint32_t)(((*cold - *offset) / 4) & 0x7ffffu) << 5;
+        emit_word(output, offset, word);
+    }
+    emit_machine_guest_exit(output, cold, instruction, plan, 0);
+}
+
+
 static void emit_machine_dispatch(
     uint8_t *output, size_t *offset, const UsirInstruction *instruction,
     const MachinePlan *plan) {
@@ -2288,6 +2579,10 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
             break;
         case USIR_OP_XMM_OP:
             emit_machine_xmm_op(output, &offset, instruction);
+            break;
+        case USIR_OP_XMM_FLOAT:
+        case USIR_OP_XMM_FLOAT_VALUE:
+            emit_machine_xmm_float(output, &offset, instruction, &plan, &cold);
             break;
         case USIR_OP_XMM_GET: {
             const unsigned bytes = machine_memory_bytes(instruction->type);

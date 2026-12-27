@@ -152,6 +152,17 @@ typedef enum UsirOpcode {
     USIR_OP_XMM_GET,
     /* XMM register `auxiliary` becomes the zero-extended i32 or i64 input. */
     USIR_OP_XMM_SET,
+    /* SSE arithmetic, comparison and conversion on UsirMachine.xmm with the
+     * host's FPU. The block leaves before the instruction (immediate = its
+     * address, low 16 bits of auxiliary as for GUEST_LOAD) unless the MXCSR at
+     * UsirMachine.mxcsr rounds to nearest with every exception masked (FTZ and
+     * DAZ may be set), and whenever x86 and the host differ: a NaN, a denormal
+     * operand or result, a result that may underflow, an out-of-range integer.
+     * auxiliary also holds USIR_FLOAT(destination, source, kind); reserved the
+     * USIR_FLOAT_* bits. Host exception flags collect in FPSR. */
+    USIR_OP_XMM_FLOAT,
+    /* The same for the kinds that give an integer: COMPARE, TO_INT, TRUNCATE. */
+    USIR_OP_XMM_FLOAT_VALUE,
     USIR_OP_COUNT
 } UsirOpcode;
 
@@ -180,6 +191,32 @@ typedef enum UsirXmmKind {
     USIR_XMM_UNPACK_LOW64,
     USIR_XMM_KINDS
 } UsirXmmKind;
+
+/* auxiliary of USIR_OP_XMM_FLOAT above the site: registers and UsirFloatKind. */
+#define USIR_FLOAT(destination, source, kind) \
+    ((uint32_t)(destination) << 16 | (uint32_t)(source) << 20 | (uint32_t)(kind) << 24)
+#define USIR_FLOAT_DOUBLE 1u      /* 64-bit lanes */
+#define USIR_FLOAT_PACKED 2u      /* every lane, not only the low one */
+#define USIR_FLOAT_CHECK_MXCSR 4u /* set on the first such operation of a block */
+#define USIR_FLOAT_VALUE 8u       /* the source is inputs[0], not a register */
+#define USIR_FLOAT_WIDE 16u       /* the integer of a conversion has 64 bits */
+
+typedef enum UsirFloatKind {
+    USIR_FLOAT_ADD = 0,
+    USIR_FLOAT_SUB,
+    USIR_FLOAT_MUL,
+    USIR_FLOAT_DIV,
+    USIR_FLOAT_SQRT,
+    USIR_FLOAT_MIN,
+    USIR_FLOAT_MAX,
+    USIR_FLOAT_COMPARE,  /* result: CF in bit 0 and ZF in bit 6 */
+    USIR_FLOAT_FROM_INT, /* integer input, floating destination */
+    USIR_FLOAT_TO_INT,   /* result: rounded to nearest */
+    USIR_FLOAT_TRUNCATE, /* result: rounded toward zero */
+    USIR_FLOAT_WIDEN,    /* single source, double destination */
+    USIR_FLOAT_NARROW,   /* double source, single destination */
+    USIR_FLOAT_KINDS
+} UsirFloatKind;
 
 typedef struct UsirInstruction {
     uint16_t opcode;
@@ -235,6 +272,8 @@ typedef struct UsirMachine {
      * next PC looks it up in chain_table and enters that block directly. */
     int64_t chain_left;
     const void *chain_table;
+    /* The guest's MXCSR, read by USIR_OP_XMM_FLOAT. */
+    const uint32_t *mxcsr;
 } UsirMachine;
 
 /* USIR_OP_GUEST_LOAD auxiliary: low 16 bits are the retired count; this bit also

@@ -3236,10 +3236,72 @@ static int lift_register_transfer(UsirProgram *program, const SkrX64SystemInstru
  * those of a plain access. CR0 and CR4 must allow SSE, which the define's user,
  * a runtime for user programs, guarantees. */
 typedef struct XmmPlan {
-    enum { XMM_NONE, XMM_LOAD, XMM_STORE, XMM_REGISTERS, XMM_TO_GPR, XMM_FROM_GPR } kind;
+    enum { XMM_NONE, XMM_LOAD, XMM_STORE, XMM_REGISTERS, XMM_TO_GPR, XMM_FROM_GPR, XMM_FLOAT } kind;
     unsigned bytes, reg, source, operation;
     int aligned, high;
+    /* XMM_FLOAT: operation is a UsirFloatKind, flags its USIR_FLOAT_* bits.
+     * from_memory reads `bytes` of the source there; integer_register means
+     * the source is a general register. */
+    unsigned flags;
+    int from_memory, integer_register;
 } XmmPlan;
+
+#ifdef SKR_X64_XMM_FLOAT_BLOCKS
+/* SSE arithmetic, comparison and conversion the host's FPU can do. MXCSR and
+ * every operand on which x86 differs are checked when the block runs. Packed
+ * memory operands, CMPps and the reciprocals stay with the interpreter. */
+static void float_plan(const SkrX64SystemInstruction *in, XmmPlan *p) {
+    const int memory = in->opcode == SKR_X64_SYSTEM_SSE_FLOAT_MEMORY ||
+                       in->opcode == SKR_X64_SYSTEM_SSE_CONVERT_MEMORY;
+    const unsigned operation = (unsigned)(in->immediate >> 8);
+    p->from_memory = memory;
+    if (in->opcode == SKR_X64_SYSTEM_SSE_CONVERT_REGISTER ||
+        in->opcode == SKR_X64_SYSTEM_SSE_CONVERT_MEMORY) {
+        if (in->immediate & 0x80u) return; /* packed */
+        if (operation <= SKR_X86_CONVERT_I64_F64) {
+            p->operation = USIR_FLOAT_FROM_INT;
+            p->flags = (operation >= SKR_X86_CONVERT_I32_F64 ? USIR_FLOAT_DOUBLE : 0) |
+                       (operation & 1u ? USIR_FLOAT_WIDE : 0);
+            p->bytes = operation & 1u ? 8 : 4;
+            p->integer_register = !memory;
+        } else if (operation <= SKR_X86_CONVERT_TRUNC_F64_I64) {
+            const unsigned within = operation - SKR_X86_CONVERT_F32_I32;
+            p->operation = operation >= SKR_X86_CONVERT_TRUNC_F32_I32 ? USIR_FLOAT_TRUNCATE
+                                                                     : USIR_FLOAT_TO_INT;
+            p->flags = (within & 2u ? USIR_FLOAT_DOUBLE : 0) | (within & 1u ? USIR_FLOAT_WIDE : 0);
+            p->bytes = within & 2u ? 8 : 4;
+        } else if (operation == SKR_X86_CONVERT_F32_F64) {
+            p->operation = USIR_FLOAT_WIDEN;
+            p->bytes = 4;
+        } else {
+            p->operation = USIR_FLOAT_NARROW;
+            p->flags = USIR_FLOAT_DOUBLE;
+            p->bytes = 8;
+        }
+    } else {
+        switch ((SkrX86FloatOperation)operation) {
+        case SKR_X86_FLOAT_ADD: p->operation = USIR_FLOAT_ADD; break;
+        case SKR_X86_FLOAT_SUBTRACT: p->operation = USIR_FLOAT_SUB; break;
+        case SKR_X86_FLOAT_MULTIPLY: p->operation = USIR_FLOAT_MUL; break;
+        case SKR_X86_FLOAT_DIVIDE: p->operation = USIR_FLOAT_DIV; break;
+        case SKR_X86_FLOAT_SQRT: p->operation = USIR_FLOAT_SQRT; break;
+        case SKR_X86_FLOAT_MINIMUM: p->operation = USIR_FLOAT_MIN; break;
+        case SKR_X86_FLOAT_MAXIMUM: p->operation = USIR_FLOAT_MAX; break;
+        case SKR_X86_FLOAT_COMI:
+        case SKR_X86_FLOAT_UCOMI: p->operation = USIR_FLOAT_COMPARE; break;
+        default: return;
+        }
+        p->flags = in->width == 8 ? USIR_FLOAT_DOUBLE : 0;
+        p->bytes = in->width;
+        if (!in->repeat) {
+            if (memory) return;
+            p->flags |= USIR_FLOAT_PACKED;
+        }
+    }
+    if (memory && (in->address32 || in->address.address32)) return;
+    p->kind = XMM_FLOAT;
+}
+#endif
 
 static XmmPlan xmm_plan(const SkrX64SystemInstruction *in) {
     XmmPlan p = {.kind = XMM_NONE, .bytes = 16, .reg = in->register_index & 15u,
@@ -3277,6 +3339,14 @@ static XmmPlan xmm_plan(const SkrX64SystemInstruction *in) {
     case SKR_X64_SYSTEM_MOVD_XMM_REGISTER:
     case SKR_X64_SYSTEM_MOVQ_XMM_GPR:
         p.kind = XMM_FROM_GPR; p.bytes = in->opcode == SKR_X64_SYSTEM_MOVQ_XMM_GPR ? 8 : 4; break;
+#ifdef SKR_X64_XMM_FLOAT_BLOCKS
+    case SKR_X64_SYSTEM_SSE_FLOAT_REGISTER:
+    case SKR_X64_SYSTEM_SSE_FLOAT_MEMORY:
+    case SKR_X64_SYSTEM_SSE_CONVERT_REGISTER:
+    case SKR_X64_SYSTEM_SSE_CONVERT_MEMORY:
+        float_plan(in, &p);
+        break;
+#endif
     default: break;
     }
     if ((p.kind == XMM_LOAD || p.kind == XMM_STORE) &&
@@ -3289,6 +3359,77 @@ static XmmPlan xmm_plan(const SkrX64SystemInstruction *in) {
 int skr_x64_xmm_liftable(const SkrX64SystemInstruction *instruction) {
     return xmm_plan(instruction).kind != XMM_NONE;
 }
+
+static UsirValue xmm_address(UsirProgram *program, const SkrX64SystemInstruction *in) {
+    UsirValue address = emit_effective_address(program, &in->address, 64);
+    const int fs = in->source_segment == SKR_X64_ADDRESS_FS ||
+                   in->address.segment == SKR_X64_ADDRESS_FS;
+    const int gs = !fs && (in->source_segment == SKR_X64_ADDRESS_GS ||
+                           in->address.segment == SKR_X64_ADDRESS_GS);
+    if (address && (fs || gs)) {
+        UsirValue base = usir_emit_value(program, USIR_OP_SEGMENT_BASE, usir_type_integer(64),
+                                         NULL, 0, 0, (uint32_t)gs);
+        address = base ? binary(program, USIR_OP_IADD, 64, address, base) : 0;
+    }
+    return address;
+}
+
+#ifdef SKR_X64_XMM_FLOAT_BLOCKS
+static int lift_float(UsirProgram *program, const SkrX64SystemInstruction *in, const XmmPlan *p,
+                      uint64_t site_pc, uint32_t site_index) {
+    unsigned flags = p->flags;
+    /* MXCSR cannot change inside a block: the first operation checks it. */
+    int checked = 0;
+    for (size_t i = 0; i < program->instruction_count && !checked; ++i)
+        checked = program->instructions[i].opcode == USIR_OP_XMM_FLOAT ||
+                  program->instructions[i].opcode == USIR_OP_XMM_FLOAT_VALUE;
+    if (!checked) flags |= USIR_FLOAT_CHECK_MXCSR;
+
+    UsirValue source = 0;
+    const UsirType integer = usir_type_integer(p->bytes * 8);
+    if (p->from_memory) {
+        UsirValue address = xmm_address(program, in);
+        if (!address) return 0;
+        source = usir_emit_value(program, USIR_OP_GUEST_LOAD, integer, &address, 1, site_pc,
+                                 site_index);
+        if (!source) return 0;
+    } else if (p->integer_register) {
+        source = read_move_register(program, p->bytes * 8, (unsigned)(in->immediate & 15u), 0);
+        if (!source) return 0;
+    }
+    if (source) flags |= USIR_FLOAT_VALUE;
+
+    const unsigned kind = p->operation;
+    const int value = kind == USIR_FLOAT_COMPARE || kind == USIR_FLOAT_TO_INT ||
+                      kind == USIR_FLOAT_TRUNCATE;
+    const unsigned destination = kind == USIR_FLOAT_TO_INT || kind == USIR_FLOAT_TRUNCATE
+                                     ? 0 : p->reg;
+    const uint32_t auxiliary =
+        site_index | USIR_FLOAT(destination, source ? 0 : (unsigned)(in->immediate & 15u), kind);
+    const unsigned width = kind == USIR_FLOAT_COMPARE ? 32 : p->flags & USIR_FLOAT_WIDE ? 64 : 32;
+    UsirValue result = 0;
+    if (value) {
+        result = usir_emit_value(program, USIR_OP_XMM_FLOAT_VALUE, usir_type_integer(width),
+                                 &source, source ? 1u : 0u, site_pc, auxiliary);
+        if (!result) return 0;
+    } else if (usir_emit_effect(program, USIR_OP_XMM_FLOAT, &source, source ? 1u : 0u, site_pc,
+                                auxiliary) != USIR_STATUS_OK)
+        return 0;
+    program->instructions[program->instruction_count - 1].reserved = (uint8_t)flags;
+
+    if (kind == USIR_FLOAT_TO_INT || kind == USIR_FLOAT_TRUNCATE)
+        return write_move_register(program, width, p->reg, 0, result);
+    if (kind != USIR_FLOAT_COMPARE) return 1;
+    const UsirType bit = usir_type_integer(1);
+    UsirValue carry = usir_emit_value(program, USIR_OP_EXTRACT_BIT, bit, &result, 1, 0, 0);
+    UsirValue zero = usir_emit_value(program, USIR_OP_EXTRACT_BIT, bit, &result, 1, 6, 0);
+    UsirValue clear = constant(program, 1, 0);
+    return set_flag(program, USIR_FLAG_CARRY, carry) && set_flag(program, USIR_FLAG_ZERO, zero) &&
+           set_flag(program, USIR_FLAG_PARITY, clear) &&
+           set_flag(program, USIR_FLAG_AUXILIARY, clear) &&
+           set_flag(program, USIR_FLAG_SIGN, clear) && set_flag(program, USIR_FLAG_OVERFLOW, clear);
+}
+#endif
 
 static int lift_xmm(UsirProgram *program, const SkrX64SystemInstruction *in,
                     uint64_t site_pc, uint32_t site_index, uint32_t position) {
@@ -3308,16 +3449,11 @@ static int lift_xmm(UsirProgram *program, const SkrX64SystemInstruction *in,
         return value && usir_emit_effect(program, USIR_OP_XMM_SET, &value, 1, 0, p.reg) ==
                             USIR_STATUS_OK;
     }
-    UsirValue address = emit_effective_address(program, &in->address, 64);
-    const int fs = in->source_segment == SKR_X64_ADDRESS_FS ||
-                   in->address.segment == SKR_X64_ADDRESS_FS;
-    const int gs = !fs && (in->source_segment == SKR_X64_ADDRESS_GS ||
-                           in->address.segment == SKR_X64_ADDRESS_GS);
-    if (address && (fs || gs)) {
-        UsirValue base = usir_emit_value(program, USIR_OP_SEGMENT_BASE, usir_type_integer(64),
-                                         NULL, 0, 0, (uint32_t)gs);
-        address = base ? binary(program, USIR_OP_IADD, 64, address, base) : 0;
-    }
+#ifdef SKR_X64_XMM_FLOAT_BLOCKS
+    if (p.kind == XMM_FLOAT)
+        return lift_float(program, in, &p, site_pc, site_index);
+#endif
+    UsirValue address = xmm_address(program, in);
     const int store = p.kind == XMM_STORE;
     if (!address ||
         usir_emit_effect(program, store ? USIR_OP_XMM_STORE : USIR_OP_XMM_LOAD, &address, 1,

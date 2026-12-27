@@ -338,6 +338,7 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_GUEST_LOAD:
     case USIR_OP_SEGMENT_BASE:
     case USIR_OP_XMM_GET:
+    case USIR_OP_XMM_FLOAT_VALUE:
     case USIR_OP_ATOMIC_RMW:
     case USIR_OP_FADD:
     case USIR_OP_FSUB:
@@ -363,6 +364,7 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_XMM_STORE:
     case USIR_OP_XMM_OP:
     case USIR_OP_XMM_SET:
+    case USIR_OP_XMM_FLOAT:
     case USIR_OP_SIDE_EXIT_IF:
     case USIR_OP_FENCE:
     case USIR_OP_DISPATCH:
@@ -596,6 +598,24 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
                     ((instruction->auxiliary >> 8) & 0xffu) < 16u &&
                     (instruction->auxiliary >> 16) < USIR_XMM_KINDS;
             break;
+        case USIR_OP_XMM_FLOAT:
+        case USIR_OP_XMM_FLOAT_VALUE: {
+            const unsigned kind = instruction->auxiliary >> 24;
+            const unsigned flags = instruction->reserved;
+            const int value = kind == USIR_FLOAT_COMPARE || kind == USIR_FLOAT_TO_INT ||
+                              kind == USIR_FLOAT_TRUNCATE;
+            valid = kind < USIR_FLOAT_KINDS && (instruction->auxiliary & 0xffffu) &&
+                    instruction->input_count == ((flags & USIR_FLOAT_VALUE) ? 1u : 0u) &&
+                    (!(flags & USIR_FLOAT_PACKED) ||
+                     (kind <= USIR_FLOAT_MAX && !(flags & USIR_FLOAT_VALUE))) &&
+                    value == (opcode == USIR_OP_XMM_FLOAT_VALUE) &&
+                    (!value || usir_type_equal(instruction->type, usir_type_integer(32)) ||
+                     usir_type_equal(instruction->type, usir_type_integer(64))) &&
+                    (!(flags & USIR_FLOAT_VALUE) ||
+                     usir_type_equal(input_type(program, instruction, 0), usir_type_integer(32)) ||
+                     usir_type_equal(input_type(program, instruction, 0), usir_type_integer(64)));
+            break;
+        }
         case USIR_OP_XMM_GET:
             valid = !instruction->input_count && instruction->auxiliary < 16u &&
                     (usir_type_equal(instruction->type, usir_type_integer(32)) ||
@@ -1142,7 +1162,7 @@ const char *usir_opcode_name(UsirOpcode opcode) {
         "set_register_slice", "set_flag_if", "undefine_flag_if",
         "zero_extend", "sign_extend", "guest_load", "guest_store",
         "side_exit_if", "segment_base", "xmm_load", "xmm_store", "xmm_op",
-        "xmm_get", "xmm_set",
+        "xmm_get", "xmm_set", "xmm_float", "xmm_float_value",
     };
     return opcode >= 0 && opcode < USIR_OP_COUNT ? names[opcode] : "invalid";
 }
