@@ -1738,6 +1738,9 @@ static SkrX64SystemInstruction decode_system_forms(const uint8_t *code, size_t s
 
 SkrX64SystemInstruction skr_x64_decode_system(const uint8_t *code, size_t size,
                                              uint64_t pc) {
+    /* A process host decodes this on every system call: not through every form. */
+    if (size >= 2 && code[0] == 0x0f && code[1] == 0x05)
+        return (SkrX64SystemInstruction){.opcode = SKR_X64_SYSTEM_SYSCALL, .length = 2};
     SkrX64SystemInstruction decoded = decode_system_forms(code, size, pc);
     if (decoded.opcode != SKR_X64_SYSTEM_NONE || decoded.incomplete) return decoded;
     static const unsigned overrides[] = {0x67, 0x64};
