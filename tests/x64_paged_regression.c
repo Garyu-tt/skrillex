@@ -3273,7 +3273,7 @@ static void verify_system_memory_sarw_by_one(SkrX64RunMode mode) {
         assert((state.defined_flags & (CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF)) ==
                (defined & (CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF)));
         assert(!(state.defined_flags & CMP_AF));
-        assert((state.rflags & ~UINT64_C(0x8c5)) == ((preserved | UINT64_C(0x8d5)) & ~UINT64_C(0x8c5)));
+        assert((state.rflags & ~UINT64_C(0x8d5)) == ((preserved | UINT64_C(0x8d5)) & ~UINT64_C(0x8d5)));
     }
 }
 
