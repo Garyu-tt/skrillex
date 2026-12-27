@@ -827,6 +827,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     uint8_t before_fault[sizeof memory];
     memcpy(before_fault, memory, sizeof before_fault);
     UsirMachine fault_machine = machine;
+    fault_machine.exited = false;
     fault_machine.memory = memory;
     fault_machine.memory_size = 0x1d;
     uint64_t before_fault_registers[32];
