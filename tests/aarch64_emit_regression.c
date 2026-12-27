@@ -426,6 +426,13 @@ static void rejection_fixture(void) {
     for (size_t index = 0; index < sizeof short_buffer; ++index)
         assert(short_buffer[index] == 0xa5);
 
+    /* A NULL output is sizing-only only when capacity is also zero. */
+    assert(skr_aarch64_emit(&program, NULL, 1, &result) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(result.code_size == 0 &&
+           result.failing_instruction == SIZE_MAX &&
+           result.failing_opcode == USIR_OP_INVALID);
+
     usir_program_reset(&program);
     for (unsigned index = 0; index <= SKR_AARCH64_MAX_SSA_VALUES; ++index) {
         value = constant(&program, i32, index);
@@ -543,6 +550,13 @@ static void stateful_rejection_fixture(void) {
            result.failing_opcode == USIR_OP_GPU_THREAD_ID);
     for (size_t index = 0; index < sizeof output; ++index)
         assert(output[index] == 0x5a);
+
+    /* Invalid buffer arguments are rejected before program preflight. */
+    assert(skr_aarch64_emit_machine(&program, NULL, 1, &result) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(result.code_size == 0 &&
+           result.failing_instruction == SIZE_MAX &&
+           result.failing_opcode == USIR_OP_INVALID);
 
     for (int opcode = USIR_OP_INVALID; opcode < USIR_OP_COUNT; ++opcode) {
         int expected = opcode == USIR_OP_CONSTANT ||
