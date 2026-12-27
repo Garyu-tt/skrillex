@@ -825,9 +825,11 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     for (size_t length = 1; length < sizeof bytes; ++length) {
         assert(skr_x64_lift_system_block(bytes, length, pc, 1, program, &result) ==
                USIR_STATUS_UNSUPPORTED);
-        assert(result.needs_more && result.stop_opcode == bytes[0] &&
-               !result.instruction_count && !result.bytes_consumed &&
-               !result.memory_access.width && !program->instruction_count);
+        assert(result.status == USIR_STATUS_UNSUPPORTED &&
+               result.end == SKR_X64_LIFT_UNSUPPORTED && result.needs_more &&
+               result.stop_opcode == bytes[0] && !result.instruction_count &&
+               !result.bytes_consumed && !result.memory_access.width &&
+               !program->instruction_count && !program->value_count);
     }
 
     /* Independent native x86-64 SARW/PUSHFQ oracle vectors from issue #218. */
