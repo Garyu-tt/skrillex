@@ -2289,6 +2289,32 @@ static void verify_system_word_sar_write_protect(SkrX64RunMode mode) {
     assert(fixture.data[0][0x1c] == 0x00 && fixture.data[0][0x1d] == 0xc0);
     assert(get_entry(&fixture, 3, DATA_VA) == (leaf | PTE_ACCESSED | PTE_DIRTY));
 }
+static void verify_system_word_sar_write_protect_disabled(SkrX64RunMode mode) {
+    Fixture fixture;
+    init_fixture(&fixture);
+    fixture.config.write_protect = 0;
+    const uint8_t code[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    memcpy(fixture.code[0], code, sizeof code);
+    const uint64_t leaf = get_entry(&fixture, 3, DATA_VA);
+    fixture.data[0][0x1c] = 0x01;
+    fixture.data[0][0x1d] = 0x80;
+    put_entry(&fixture, 3, DATA_VA, leaf & ~PTE_WRITE);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    SkrX64SystemState state = {
+        .registers = {[4] = DATA_VA + PAGE, [12] = DATA_VA},
+        .rip = CODE_VA, .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | UINT64_C(0x8d5),
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    SkrX64RunResult result;
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                              sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
+    assert(fixture.data[0][0x1c] == 0x00 && fixture.data[0][0x1d] == 0xc0);
+    assert(get_entry(&fixture, 3, DATA_VA) == ((leaf & ~PTE_WRITE) | PTE_ACCESSED | PTE_DIRTY));
+}
+
 static void verify_system_word_xor(SkrX64RunMode mode) {
     const uint64_t upper_a = UINT64_C(0x1122334455660000);
     const uint64_t upper_b = UINT64_C(0xfedcba9876540000);
@@ -5077,6 +5103,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_narrow_mmio(mode);
     verify_immediate_stores(mode);
     verify_system_word_sar_write_protect(mode);
+    verify_system_word_sar_write_protect_disabled(mode);
     verify_system_word_xor(mode);
     verify_system_register_xor_immediate_byte(mode);
     verify_system_register_or_immediate_byte(mode);
