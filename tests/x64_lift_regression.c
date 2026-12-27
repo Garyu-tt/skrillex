@@ -857,6 +857,28 @@ static void check_system_word_memory_sar(UsirProgram *program) {
                vector_machine.next_pc == pc + sizeof bytes);
     }
 
+    /* A split two-byte RMW crossing the end of RAM must fault without a partial write. */
+    memset(memory, 0xa5, sizeof memory);
+    memory[0x1c] = 0x01;
+    memory[0x1d] = 0x80;
+    uint8_t before_fault[sizeof memory];
+    memcpy(before_fault, memory, sizeof memory);
+    UsirMachine fault_machine = {
+        .registers = {[12] = 0},
+        .flags = FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(OVERFLOW),
+        .defined_flags = FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(CARRY) |
+                         FLAG(PARITY) | FLAG(ZERO) | FLAG(SIGN) | FLAG(OVERFLOW),
+        .memory = memory,
+        .memory_size = 0x1d
+    };
+    assert(usir_execute(program, &fault_machine, NULL) == USIR_STATUS_MEMORY_FAULT);
+    assert(!fault_machine.exited && fault_machine.next_pc == 0 &&
+           fault_machine.registers[12] == 0);
+    assert(fault_machine.flags == (FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(OVERFLOW)));
+    assert(fault_machine.defined_flags == (FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(CARRY) |
+                                           FLAG(PARITY) | FLAG(ZERO) | FLAG(SIGN) | FLAG(OVERFLOW)));
+    assert(!memcmp(before_fault, memory, sizeof memory));
+
     /* The narrow implementation must not widen into LOCK, segment, C1 or register forms. */
     static const struct { uint8_t bytes[7]; size_t size; } unsupported[] = {
         {{0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
