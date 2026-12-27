@@ -821,6 +821,42 @@ static void check_system_word_memory_sar(UsirProgram *program) {
             FLAG(ZERO) | FLAG(OVERFLOW)));
     assert(!(machine.defined_flags & FLAG(AUXILIARY)));
 
+    /* Independent native x86-64 SARW/PUSHFQ oracle vectors from issue #218. */
+    static const struct { uint16_t input, output; } oracle[] = {
+        {0x0000, 0x0000}, {0x0001, 0x0000}, {0x8001, 0xc000},
+        {0x8000, 0xc000}, {0xffff, 0xffff}, {0x7fff, 0x3fff},
+        {0x0002, 0x0001}
+    };
+    for (size_t i = 0; i < sizeof oracle / sizeof oracle[0]; ++i) {
+        memset(memory, 0xa5, sizeof memory);
+        memory[0x1c] = (uint8_t)oracle[i].input;
+        memory[0x1d] = (uint8_t)(oracle[i].input >> 8);
+        UsirMachine vector_machine = {
+            .registers = {[12] = 0},
+            .flags = FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(OVERFLOW),
+            .defined_flags = FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(CARRY) |
+                             FLAG(PARITY) | FLAG(ZERO) | FLAG(SIGN) | FLAG(OVERFLOW),
+            .memory = memory,
+            .memory_size = sizeof memory
+        };
+        assert(usir_execute(program, &vector_machine, NULL) == USIR_STATUS_OK);
+        assert(memory[0x1c] == (uint8_t)oracle[i].output &&
+               memory[0x1d] == (uint8_t)(oracle[i].output >> 8));
+        unsigned parity = 1;
+        for (unsigned bit = 0; bit < 8; ++bit)
+            parity ^= (oracle[i].output >> bit) & 1u;
+        uint64_t expected = FLAG(DIRECTION) |
+            ((oracle[i].input & 1u) ? FLAG(CARRY) : 0) |
+            (parity ? FLAG(PARITY) : 0) |
+            (oracle[i].output == 0 ? FLAG(ZERO) : 0) |
+            ((oracle[i].output & 0x8000u) ? FLAG(SIGN) : 0);
+        assert((vector_machine.flags & (FLAG(DIRECTION) | FLAG(CARRY) | FLAG(PARITY) |
+                                        FLAG(ZERO) | FLAG(SIGN) | FLAG(OVERFLOW))) == expected);
+        assert(!(vector_machine.defined_flags & FLAG(AUXILIARY)));
+        assert(vector_machine.registers[12] == 0 &&
+               vector_machine.next_pc == pc + sizeof bytes);
+    }
+
     /* A truncated RAM span faults before a staged word store can change memory. */
     memory[0x1c] = 0x01;
     memory[0x1d] = 0x80;
