@@ -782,6 +782,97 @@ static void check_segment_overrides(UsirProgram *program) {
            result.stop_opcode == 0x64 && !result.memory_access.width);
 }
 
+static void check_system_word_memory_sar(UsirProgram *program) {
+    /* Exact Linux replay form: sar word ptr [r12 + 0x1c], 1. */
+    const uint8_t bytes[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    const uint64_t pc = UINT64_C(0xffffffff81462c14);
+    uint8_t memory[64];
+    memset(memory, 0xa5, sizeof memory);
+    memory[0x1c] = 0x01;
+    memory[0x1d] = 0x80; /* 0x8001 -> 0xc000, CF=1, OF=0. */
+    UsirMachine machine = {
+        .registers = {[12] = 0},
+        .flags = FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(OVERFLOW),
+        .defined_flags = FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(CARRY) |
+                         FLAG(PARITY) | FLAG(ZERO) | FLAG(SIGN) | FLAG(OVERFLOW),
+        .memory = memory,
+        .memory_size = sizeof memory
+    };
+    SkrX64LiftResult result;
+    assert(skr_x64_lift_system_block(bytes, sizeof bytes, pc, 1, program, &result) ==
+           USIR_STATUS_OK);
+    assert(result.end == SKR_X64_LIFT_MEMORY_INSTRUCTION &&
+           result.bytes_consumed == sizeof bytes && result.instruction_count == 1);
+    assert(result.memory_access.width == 2 && result.memory_access.is_store &&
+           result.memory_access.is_read_modify_write && result.memory_access.is_ram_only &&
+           result.memory_access.base_register == 12 &&
+           result.memory_access.displacement == 0x1c);
+    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_OK);
+    assert(memory[0x1c] == 0x00 && memory[0x1d] == 0xc0);
+    assert(memory[0x1b] == 0xa5 && memory[0x1e] == 0xa5);
+    assert(machine.registers[12] == 0 && machine.next_pc == pc + sizeof bytes);
+    assert((machine.flags & (FLAG(DIRECTION) | FLAG(CARRY) | FLAG(SIGN) |
+                             FLAG(PARITY) | FLAG(OVERFLOW))) ==
+           (FLAG(DIRECTION) | FLAG(CARRY) | FLAG(SIGN) | FLAG(PARITY)));
+    assert(!(machine.flags & FLAG(ZERO)));
+    assert((machine.defined_flags & (FLAG(DIRECTION) | FLAG(CARRY) | FLAG(SIGN) |
+                                     FLAG(PARITY) | FLAG(ZERO) | FLAG(OVERFLOW))) ==
+           (FLAG(DIRECTION) | FLAG(CARRY) | FLAG(SIGN) | FLAG(PARITY) |
+            FLAG(ZERO) | FLAG(OVERFLOW)));
+    assert(!(machine.defined_flags & FLAG(AUXILIARY)));
+
+    /* Independent native x86-64 SARW/PUSHFQ oracle vectors from issue #218. */
+    static const struct { uint16_t input, output; } oracle[] = {
+        {0x0000, 0x0000}, {0x0001, 0x0000}, {0x8001, 0xc000},
+        {0x8000, 0xc000}, {0xffff, 0xffff}, {0x7fff, 0x3fff},
+        {0x0002, 0x0001}
+    };
+    for (size_t i = 0; i < sizeof oracle / sizeof oracle[0]; ++i) {
+        memset(memory, 0xa5, sizeof memory);
+        memory[0x1c] = (uint8_t)oracle[i].input;
+        memory[0x1d] = (uint8_t)(oracle[i].input >> 8);
+        UsirMachine vector_machine = {
+            .registers = {[12] = 0},
+            .flags = FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(OVERFLOW),
+            .defined_flags = FLAG(DIRECTION) | FLAG(AUXILIARY) | FLAG(CARRY) |
+                             FLAG(PARITY) | FLAG(ZERO) | FLAG(SIGN) | FLAG(OVERFLOW),
+            .memory = memory,
+            .memory_size = sizeof memory
+        };
+        assert(usir_execute(program, &vector_machine, NULL) == USIR_STATUS_OK);
+        assert(memory[0x1c] == (uint8_t)oracle[i].output &&
+               memory[0x1d] == (uint8_t)(oracle[i].output >> 8));
+        unsigned parity = 1;
+        for (unsigned bit = 0; bit < 8; ++bit)
+            parity ^= (oracle[i].output >> bit) & 1u;
+        uint64_t expected = FLAG(DIRECTION) |
+            ((oracle[i].input & 1u) ? FLAG(CARRY) : 0) |
+            (parity ? FLAG(PARITY) : 0) |
+            (oracle[i].output == 0 ? FLAG(ZERO) : 0) |
+            ((oracle[i].output & 0x8000u) ? FLAG(SIGN) : 0);
+        assert((vector_machine.flags & (FLAG(DIRECTION) | FLAG(CARRY) | FLAG(PARITY) |
+                                        FLAG(ZERO) | FLAG(SIGN) | FLAG(OVERFLOW))) == expected);
+        assert(!(vector_machine.defined_flags & FLAG(AUXILIARY)));
+        assert(vector_machine.registers[12] == 0 &&
+               vector_machine.next_pc == pc + sizeof bytes);
+    }
+
+    /* The narrow implementation must not widen into LOCK, segment, C1 or register forms. */
+    static const struct { uint8_t bytes[7]; size_t size; } unsupported[] = {
+        {{0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
+        {{0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c}, 7},
+        {{0x66, 0x41, 0xc1, 0x7c, 0x24, 0x1c, 0x01}, 7},
+        {{0x66, 0x41, 0xd1, 0xfc, 0, 0, 0}, 4}
+    };
+    for (size_t i = 0; i < sizeof unsupported / sizeof unsupported[0]; ++i) {
+        assert(skr_x64_lift_system_block(unsupported[i].bytes, unsupported[i].size,
+                                         pc, 1, program, &result) == USIR_STATUS_UNSUPPORTED);
+        assert(result.end == SKR_X64_LIFT_UNSUPPORTED && !result.instruction_count &&
+               !result.memory_access.width && !program->instruction_count);
+    }
+
+}
+
 static void check_system_instruction_decode(UsirProgram *program) {
     const uint8_t swapgs[] = {0x0f, 0x01, 0xf8};
     const uint8_t rex_swapgs[] = {0x48, 0x0f, 0x01, 0xf8};
@@ -994,6 +1085,7 @@ int main(void) {
     check_byte_register_moves(&program);
     check_narrow_register_immediates(&program);
     check_segment_overrides(&program);
+    check_system_word_memory_sar(&program);
     check_system_instruction_decode(&program);
     check_string_move_decode(&program);
     check_endbr64_decode(&program);
@@ -1002,6 +1094,7 @@ int main(void) {
     usir_program_free(&program);
     puts("x86-64 register, flags, isolated memory and high-PC dispatch: PASS");
     puts("AMD64 System Mode FS/GS memory overrides and SWAPGS decode: PASS");
+    puts("AMD64 System Mode 16-bit memory SAR with checked RMW and flags: PASS");
     puts("AMD64 System Mode MOVS and REP decode, prefix limits and incomplete fetch: PASS");
     puts("AMD64 System Mode qword POP register decoding: PASS");
     puts("AMD64 immediate MOV to registers and memory, including RIP-relative: PASS");
