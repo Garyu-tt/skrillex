@@ -71,6 +71,11 @@ def main():
         ("probe device", lambda value: value["hardware_probe"].__setitem__("device", decomposed), "hardware probe device"),
         ("probe evidence", lambda value: value["hardware_probe"].__setitem__("evidence", [decomposed]), "hardware probe evidence"),
     )
+    ascii_space_device = copy.deepcopy(BASE)
+    ascii_space_device["hardware_probe"]["device"] = "Nintendo Switch"
+    assert_rejected(ascii_space_device, "hardware probe device")
+    cases += 1
+
     for label, mutate, expected_error in shared_cases:
         value = copy.deepcopy(BASE)
         mutate(value)
