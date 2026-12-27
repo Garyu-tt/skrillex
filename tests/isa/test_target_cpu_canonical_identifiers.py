@@ -43,6 +43,7 @@ def main():
         "embedded" + chr(0x00a0) + "space",
         "thin" + chr(0x2009) + "space",
         " padded ",
+        "embedded space",
         "hidden" + chr(0x200b),
         "bidi" + chr(0x202e),
         "control" + chr(0x0a) + "value",
@@ -62,7 +63,6 @@ def main():
         assert_rejected(value, f"target_cpu.{field}")
         cases += 1
 
-    # NFC is shared by all identifier-bearing profile locations.
     shared_cases = (
         ("profile id", lambda value: value.__setitem__("profile_id", decomposed), "profile id"),
         ("source catalog", lambda value: value["source_isa"].__setitem__("catalog", decomposed), "source catalog name and revision"),
@@ -71,11 +71,28 @@ def main():
         ("probe device", lambda value: value["hardware_probe"].__setitem__("device", decomposed), "hardware probe device"),
         ("probe evidence", lambda value: value["hardware_probe"].__setitem__("evidence", [decomposed]), "hardware probe evidence"),
     )
+    ascii_space_device = copy.deepcopy(BASE)
+    ascii_space_device["hardware_probe"]["device"] = "Nintendo Switch"
+    assert_rejected(ascii_space_device, "hardware probe device")
+    cases += 1
+
     for label, mutate, expected_error in shared_cases:
         value = copy.deepcopy(BASE)
         mutate(value)
         assert_rejected(value, expected_error)
         cases += 1
+
+    # NFC is a canonical form, not an ASCII-only policy.
+    composed = "Caf" + chr(0x00e9)
+    value = copy.deepcopy(BASE)
+    for field in fields:
+        value["target_cpu"][field] = composed
+    value["profile_id"] = composed
+    value["source_isa"]["catalog"] = composed
+    value["source_isa"]["catalog_revision"] = composed
+    value["target_cpu"]["excluded_extensions"] = [composed]
+    validate(value)
+    cases += 1
 
     print(f"PASS canonical target and shared identifiers: {cases} cases")
 

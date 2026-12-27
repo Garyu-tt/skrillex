@@ -12,7 +12,7 @@
   "target_cpu": {
     "vendor": "Arm",
     "microarchitecture": "Cortex-A57",
-    "soc": "NVIDIA Tegra X1",
+    "soc": "NVIDIA-Tegra-X1",
     "architecture": "ARMv8-A",
     "execution_state": "A64",
     "required_extensions": [],
@@ -24,7 +24,7 @@
   },
   "hardware_probe": {
     "status": "not-performed",
-    "device": "Nintendo Switch",
+    "device": "Nintendo-Switch",
     "evidence": []
   },
   "policy": {

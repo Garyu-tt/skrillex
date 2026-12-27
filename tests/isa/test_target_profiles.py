@@ -75,7 +75,7 @@ def accepted_disjoint_extension_classes():
     value["target_cpu"]["excluded_extensions"] = ["SVE", "LSE"]
     value["hardware_probe"] = {
         "status": "passed",
-        "device": "synthetic test fixture",
+        "device": "synthetic-test-fixture",
         "evidence": ["fixture:disjoint-extension-classes"]
     }
     value["policy"]["physical_support_claim"] = True
@@ -118,12 +118,12 @@ def accepted_brackets_inside_string():
 
 def accepted_escaped_quote_and_brackets_inside_string():
     value = copy.deepcopy(BASE)
-    value["profile_id"] = 'brackets [ { ] } and quote " safely'
+    value["profile_id"] = 'brackets-[{]}-and-quote-"-safely'
     accepted("escaped-quote-and-brackets-inside-string", value)
 
 def accepted_even_backslash_run_before_quote():
     value = copy.deepcopy(BASE)
-    value["profile_id"] = 'two backslashes \\\\ then quote " and brackets [ { ] }'
+    value["profile_id"] = 'two-backslashes-\\\\-then-quote-"-and-brackets-[{]}'
     accepted("even-backslash-run-before-quote", value)
 
 
@@ -141,7 +141,7 @@ def accepted_mixed_nesting():
 
 def accepted_backslash_parity_matrix():
     for count in range(9):
-        value = {"profile_id": ("\\" * count) + '" [ { ] }'}
+        value = {"profile_id": ("\\" * count) + '" [{]}'}
         raw = json.dumps(value)
         MODULE._validate_json_nesting(raw)
         if json.loads(raw) != value:
@@ -172,7 +172,7 @@ def rejected_oversized():
 accepted("baseline", BASE)
 accepted_disjoint_extension_classes()
 failed_probe = copy.deepcopy(BASE)
-failed_probe["hardware_probe"] = {"status": "failed", "device": "Nintendo Switch", "evidence": ["probe-log:cpu-features"]}
+failed_probe["hardware_probe"] = {"status": "failed", "device": "Nintendo-Switch", "evidence": ["probe-log:cpu-features"]}
 accepted("failed-probe-with-evidence", failed_probe)
 rejected("duplicate-excluded-feature", lambda p: p["target_cpu"].update(excluded_extensions=["SVE", "SVE"]))
 rejected("duplicate-required-feature", lambda p: p["target_cpu"].update(required_extensions=["BASE", "BASE"]))
@@ -227,7 +227,7 @@ rejected("list-probe-status", lambda p: p["hardware_probe"].update(status=[]))
 rejected("missing-probe-device", lambda p: p["hardware_probe"].pop("device"))
 rejected("non-string-probe-device", lambda p: p["hardware_probe"].update(device=[]))
 rejected("blank-probe-device", lambda p: p["hardware_probe"].update(device="  "))
-rejected("padded-probe-device", lambda p: p["hardware_probe"].update(device=" Nintendo Switch "))
+rejected("padded-probe-device", lambda p: p["hardware_probe"].update(device=" Nintendo-Switch "))
 rejected("control-character-probe-device", lambda p: p["hardware_probe"].update(device="Nintendo\nSwitch"))
 rejected("c1-control-probe-device", lambda p: p["hardware_probe"].update(device="Nintendo\u0085Switch"))
 rejected("c1-delete-probe-device", lambda p: p["hardware_probe"].update(device="Nintendo\u009fSwitch"))
