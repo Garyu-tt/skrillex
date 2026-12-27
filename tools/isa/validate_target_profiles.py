@@ -114,7 +114,7 @@ def load(path: Path):
         raise ValueError(f"{path}: hardware probe device must be a canonical non-empty string")
     if (not isinstance(evidence, list) or
             any(not isinstance(item, str) or not item.strip() or item != item.strip() or
-                any(unicodedata.category(char) == "Cc" for char in item) for item in evidence)):
+                any(unicodedata.category(char) in {"Cc", "Cf"} for char in item) for item in evidence)):
         raise ValueError(f"{path}: hardware probe evidence must contain canonical non-empty strings")
     policy = value["policy"]
     if not isinstance(policy, dict):

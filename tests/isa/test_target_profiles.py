@@ -231,6 +231,8 @@ rejected("blank-probe-evidence", lambda p: p["hardware_probe"].update(evidence=[
 rejected("padded-probe-evidence", lambda p: p["hardware_probe"].update(evidence=[" probe-log "]))
 rejected("control-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe\nlog"]))
 rejected("c1-control-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe\u0085log"]))
+rejected("zero-width-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe\u200blog"]))
+rejected("bidi-format-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe\u202elog"]))
 raw = json.dumps(BASE)
 rejected_raw("duplicate-top-level-key", raw.replace('"schema_version": 1,', '"schema_version": 1, "schema_version": 1,', 1))
 rejected_raw("escaped-equivalent-duplicate", raw.replace('"profile_id":', '"profile_id": "shadow", "profile\\u005fid":', 1))
