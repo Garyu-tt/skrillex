@@ -821,6 +821,24 @@ static void check_system_word_memory_sar(UsirProgram *program) {
             FLAG(ZERO) | FLAG(OVERFLOW)));
     assert(!(machine.defined_flags & FLAG(AUXILIARY)));
 
+    /* A word SAR crossing the RAM boundary must fault without a partial write. */
+    memory[0x1c] = 0x01;
+    memory[0x1d] = 0x80;
+    uint8_t before_fault[sizeof memory];
+    memcpy(before_fault, memory, sizeof before_fault);
+    UsirMachine fault_machine = machine;
+    fault_machine.memory = memory;
+    fault_machine.memory_size = 0x1d;
+    uint64_t before_fault_registers[32];
+    memcpy(before_fault_registers, fault_machine.registers, sizeof before_fault_registers);
+    const uint64_t before_fault_flags = fault_machine.flags;
+    const uint64_t before_fault_defined = fault_machine.defined_flags;
+    assert(usir_execute(program, &fault_machine, NULL) == USIR_STATUS_MEMORY_FAULT);
+    assert(!fault_machine.exited && !memcmp(memory, before_fault, sizeof memory));
+    assert(!memcmp(fault_machine.registers, before_fault_registers, sizeof before_fault_registers));
+    assert(fault_machine.flags == before_fault_flags &&
+           fault_machine.defined_flags == before_fault_defined);
+
     /* Every strict prefix of the replay instruction must remain incomplete, not partially lifted. */
     for (size_t length = 1; length < sizeof bytes; ++length) {
         assert(skr_x64_lift_system_block(bytes, length, pc, 1, program, &result) ==
