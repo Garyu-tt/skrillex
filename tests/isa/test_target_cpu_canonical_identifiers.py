@@ -43,6 +43,7 @@ def main():
         "embedded" + chr(0x00a0) + "space",
         "thin" + chr(0x2009) + "space",
         " padded ",
+        "embedded space",
         "hidden" + chr(0x200b),
         "bidi" + chr(0x202e),
         "control" + chr(0x0a) + "value",
