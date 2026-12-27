@@ -755,6 +755,17 @@ static void stateful_narrow_shift_fixture(UsirOpcode opcode) {
             size_t code_size;
             uint8_t *code = emit_machine_code(&program, &code_size);
             assert(code_size > 1);
+            uint8_t *exact_output = malloc(code_size + 1);
+            assert(exact_output);
+            memset(exact_output, 0xa5, code_size + 1);
+            SkrAarch64EmitResult exact_result;
+            assert(skr_aarch64_emit_machine(
+                       &program, exact_output, code_size, &exact_result) ==
+                   SKR_AARCH64_EMIT_OK);
+            assert(exact_result.code_size == code_size);
+            assert(!memcmp(exact_output, code, code_size));
+            assert(exact_output[code_size] == 0xa5);
+            free(exact_output);
             uint8_t *short_output = malloc(code_size - 1);
             assert(short_output);
             memset(short_output, 0xa5, code_size - 1);
