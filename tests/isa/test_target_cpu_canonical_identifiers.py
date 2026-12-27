@@ -39,7 +39,18 @@ def main():
                     raise
             else:
                 raise AssertionError(f"accepted non-canonical target_cpu.{field}: {invalid!r}")
-    print(f"PASS canonical target CPU identifiers: {1 + len(fields) * len(invalid_values)} cases")
+    decomposed = "Cafe\u0301"
+    for field in fields:
+        value = copy.deepcopy(BASE)
+        value["target_cpu"][field] = decomposed
+        try:
+            validate(value)
+        except ValueError as error:
+            if f"target_cpu.{field}" not in str(error):
+                raise
+        else:
+            raise AssertionError(f"accepted non-NFC target_cpu.{field}: {decomposed!r}")
+    print(f"PASS canonical target CPU identifiers: {1 + len(fields) * (len(invalid_values) + 1)} cases")
 
 
 if __name__ == "__main__":
