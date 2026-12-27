@@ -396,6 +396,9 @@ typedef struct MachinePlan {
     int has_undefined_exit;
     int has_memory_fault_exit;
     size_t cold_words; /* side paths of guest accesses, placed after the block */
+    /* While emitting: the flags not yet written, for the exits to write. */
+    const struct PendingFlags *waiting;
+    const UsirProgram *program;
     /* A value read only by one unconditional SET_FLAG is computed inside the
      * flag flush, without a trip through its stack slot. Per value: index of
      * the defining instruction + 1 (0: not deferred) and its size there. */
@@ -473,7 +476,7 @@ static size_t guest_exit_words(const UsirInstruction *instruction, const Machine
 /* Unconditional flag writes wait until something can see the flags, so that one
  * ldp/stp of flags and defined_flags carries all of them. Only the operations
  * listed here neither read the flags nor leave the block. */
-typedef struct {
+typedef struct PendingFlags {
     unsigned mask;
     UsirValue value[USIR_FLAG_COUNT];
 } PendingFlags;
@@ -492,6 +495,20 @@ static int keeps_flags_pending(unsigned opcode) {
     case USIR_OP_XMM_OP:
     case USIR_OP_XMM_GET:
     case USIR_OP_XMM_SET:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+/* These leave the block only through emit_machine_guest_exit, which writes the
+ * waiting flags there: the path that stays in the block need not. */
+static int flags_wait_for_exit(unsigned opcode) {
+    switch ((UsirOpcode)opcode) {
+    case USIR_OP_GUEST_LOAD: case USIR_OP_GUEST_STORE:
+    case USIR_OP_XMM_LOAD: case USIR_OP_XMM_STORE:
+    case USIR_OP_XMM_FLOAT: case USIR_OP_XMM_FLOAT_VALUE:
+    case USIR_OP_SIDE_EXIT_IF:
         return 1;
     default:
         return 0;
@@ -582,10 +599,13 @@ static SkrAarch64EmitStatus preflight_machine(
                                     SIZE_MAX);
         }
 
-        if (opcode != USIR_OP_SET_FLAG && !keeps_flags_pending(opcode)) {
+        if (opcode != USIR_OP_SET_FLAG && !keeps_flags_pending(opcode) &&
+            !flags_wait_for_exit(opcode)) {
             words += flag_flush_words(&pending, plan);
             pending.mask = 0;
         }
+        const size_t exit_flush =
+            flags_wait_for_exit(opcode) ? flag_flush_words(&pending, plan) : 0;
 
         switch (opcode) {
         case USIR_OP_CONSTANT:
@@ -760,7 +780,7 @@ static SkrAarch64EmitStatus preflight_machine(
             /* address, table, probe, load, result; out of line: refill and the
              * side exit (pc, store pc, count, store count, exited, store,
              * epilogue). */
-            const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan);
+            const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan) + exit_flush;
             emitted = 2 + (bytes > 1 ? 11 : 8) + 2 + AARCH64_GUEST_ORDER_WORDS +
                       (instruction->auxiliary & USIR_GUEST_LOAD_CANONICAL ? 3 : 0) + cold;
             if (instruction->auxiliary & USIR_GUEST_LOAD_WRITE)
@@ -778,7 +798,7 @@ static SkrAarch64EmitStatus preflight_machine(
                     "guest store requires i64 address and i8/i16/i32/i64 value");
             /* address, guard constant, sub, cmp, branch, table, probe, value,
              * store; out of line: refill and the side exit. */
-            const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan);
+            const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan) + exit_flush;
             emitted = 1 + constant_word_count(guest_store_guarded(instruction), 64) + 3 +
                       1 + (bytes > 1 ? 11 : 8) + 2 + AARCH64_GUEST_ORDER_WORDS + cold;
             plan->cold_words += cold;
@@ -787,7 +807,7 @@ static SkrAarch64EmitStatus preflight_machine(
         case USIR_OP_XMM_LOAD:
         case USIR_OP_XMM_STORE: {
             const int store = opcode == USIR_OP_XMM_STORE;
-            const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan);
+            const size_t cold = AARCH64_GUEST_REFILL_WORDS + guest_exit_words(instruction, plan) + exit_flush;
             const size_t align = instruction->reserved & USIR_XMM_ALIGNED ? 2 : 0;
             /* address, table, probe, [order], then pointer and two moves. */
             emitted = 1 + align + 1 + 11 + AARCH64_GUEST_ORDER_WORDS + 3 + cold;
@@ -802,7 +822,7 @@ static SkrAarch64EmitStatus preflight_machine(
         case USIR_OP_XMM_FLOAT:
         case USIR_OP_XMM_FLOAT_VALUE: {
             const FloatCode code = float_code(instruction);
-            const size_t cold = guest_exit_words(instruction, plan);
+            const size_t cold = guest_exit_words(instruction, plan) + exit_flush;
             emitted = code.count + cold;
             plan->cold_words += cold;
             break;
@@ -833,7 +853,7 @@ static SkrAarch64EmitStatus preflight_machine(
         {
             /* Condition and branch; the exit is a side path. */
             const size_t exit_words =
-                guest_exit_words(instruction, plan) +
+                guest_exit_words(instruction, plan) + exit_flush +
                 ((instruction->auxiliary & 0xffffu) == SKR_X64_FIRST_SITE
                      ? 0 : AARCH64_CHAIN_LINK_WORDS);
             emitted = 2 + exit_words;
@@ -1438,6 +1458,10 @@ static void emit_machine_exit(uint8_t *output, size_t *offset, const MachinePlan
 static void emit_machine_guest_exit(uint8_t *output, size_t *offset,
                                     const UsirInstruction *instruction,
                                     const MachinePlan *plan, int linkable) {
+    if (plan->waiting && plan->waiting->mask) {
+        PendingFlags written = *plan->waiting;
+        emit_flag_flush(output, offset, &written, plan->program, plan);
+    }
     UsirInstruction pc = *instruction;
     pc.result = 9;
     pc.type = usir_type_integer(64);
@@ -2287,8 +2311,11 @@ static void classify_failure(const UsirProgram *program, const MachinePlan *plan
  * before its first use, and the only backward branch (a refill returning to its
  * access) defines nothing, so a slot's textual span is its live range. Each
  * access to a slot that gets a register becomes a move in place; the rest stay
- * in the frame. Nothing else in a block uses x3-x8 or x15. */
-static void keep_in_registers(uint8_t *code, size_t size) {
+ * in the frame. Nothing else in a block uses x3-x8 or x15.
+ * The words from `hot` on are side paths, reached only by branches from the
+ * code before. A slot read there is live up to the branch, not to the side
+ * path's place in the text; side paths follow the order of their branches. */
+static void keep_in_registers(uint8_t *code, size_t hot, size_t size) {
 #ifndef SKR_AARCH64_NO_REGALLOC
     static const uint8_t pool[] = {3, 4, 5, 6, 7, 8, 15};
     enum { SLOTS = 512, POOL = sizeof pool };
@@ -2296,7 +2323,30 @@ static void keep_in_registers(uint8_t *code, size_t size) {
     uint8_t home[SLOTS];
     unsigned held[POOL];
     const size_t words = size / 4;
-    if (words > UINT16_MAX) return;
+    const size_t body = hot / 4;
+    enum { COLD = 8192 };
+    uint16_t from_word[COLD]; /* side path word: the branch that leads to it */
+    if (words > UINT16_MAX || words - body > COLD) return;
+    memset(from_word, 0, (words - body) * sizeof from_word[0]);
+    for (size_t at = 0; at < body; ++at) {
+        uint32_t word;
+        memcpy(&word, code + at * 4, 4);
+        int64_t offset;
+        if ((word & UINT32_C(0x7e000000)) == UINT32_C(0x34000000) || /* cbz, cbnz */
+            (word & UINT32_C(0xff000010)) == UINT32_C(0x54000000))   /* b.cond */
+            offset = (int32_t)(word << 8) >> 13;
+        else if ((word & UINT32_C(0x7e000000)) == UINT32_C(0x36000000)) /* tbz, tbnz */
+            offset = (int32_t)(word << 13) >> 18;
+        else if ((word & UINT32_C(0xfc000000)) == UINT32_C(0x14000000)) /* b */
+            offset = (int32_t)(word << 6) >> 6;
+        else continue;
+        const size_t target = at + (size_t)offset;
+        if (target >= body && target < words && from_word[target - body] < at)
+            from_word[target - body] = (uint16_t)at;
+    }
+    /* A side path also falls through into its later parts. */
+    for (size_t side = 1; side < words - body; ++side)
+        if (from_word[side] < from_word[side - 1]) from_word[side] = from_word[side - 1];
     memset(last, 0, sizeof last);
     memset(home, 0, sizeof home);
     for (unsigned i = 0; i < POOL; ++i) held[i] = SLOTS;
@@ -2304,8 +2354,12 @@ static void keep_in_registers(uint8_t *code, size_t size) {
         uint32_t word;
         memcpy(&word, code + at * 4, 4);
         if ((word & UINT32_C(0xff8003e0)) == UINT32_C(0xf90003e0) &&
-            ((word >> 10) & 0xfffu) < SLOTS)
-            last[(word >> 10) & 0xfffu] = (uint16_t)at;
+            ((word >> 10) & 0xfffu) < SLOTS) {
+            uint16_t *use = &last[(word >> 10) & 0xfffu];
+            uint16_t here = (uint16_t)at;
+            if (at >= body && from_word[at - body]) here = from_word[at - body];
+            if (here > *use) *use = here;
+        }
     }
     for (size_t at = 0; at < words; ++at) {
         uint32_t word;
@@ -2333,6 +2387,7 @@ static void keep_in_registers(uint8_t *code, size_t size) {
     }
 #else
     (void)code;
+    (void)hot;
     (void)size;
 #endif
 }
@@ -2631,10 +2686,13 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
     size_t cold = cold_start;
     emit_machine_prologue(output, &offset, &plan);
     PendingFlags pending = {0, {0}};
+    plan.waiting = &pending;
+    plan.program = program;
     for (size_t index = 0; index < program->instruction_count; ++index) {
         const UsirInstruction *instruction = &program->instructions[index];
         if (instruction->opcode != USIR_OP_SET_FLAG &&
-            !keeps_flags_pending(instruction->opcode))
+            !keeps_flags_pending(instruction->opcode) &&
+            !flags_wait_for_exit(instruction->opcode))
             emit_flag_flush(output, &offset, &pending, program, &plan);
         if (flag_value_register(instruction->opcode) >= 0 &&
             plan.late_def[instruction->result])
@@ -2799,7 +2857,7 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         return fail_emit(result, SKR_AARCH64_EMIT_INVALID_PROGRAM, SIZE_MAX,
                          USIR_OP_INVALID,
                          "internal stateful code size mismatch");
-    keep_in_registers(output, offset);
+    keep_in_registers(output, offset, result->code_size);
     result->status = SKR_AARCH64_EMIT_OK;
     result->error[0] = '\0';
     return result->status;
