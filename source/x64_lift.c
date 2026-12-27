@@ -2944,7 +2944,7 @@ static int write_compare_exchange_accumulator(UsirProgram *program, unsigned wid
 
 static int lift_compare_exchange(UsirProgram *program, UsirValue address,
                                  UsirValue prior, unsigned width, unsigned source_register,
-                                 unsigned source_shift) {
+                                 unsigned source_shift, uint64_t site_pc, uint32_t site) {
     UsirValue stored = 0, next_accumulator = 0;
     if (!emit_compare_exchange(program, prior, width,
                                read_move_register(program, width, source_register, source_shift),
@@ -2952,7 +2952,8 @@ static int lift_compare_exchange(UsirProgram *program, UsirValue address,
         return 0;
     /* A failed comparison also writes the checked destination. */
     const UsirValue store[] = {address, stored};
-    return usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0) == USIR_STATUS_OK &&
+    return (site ? usir_emit_effect(program, USIR_OP_GUEST_STORE, store, 2, site_pc, site)
+                 : usir_emit_effect(program, USIR_OP_STORE, store, 2, 0, 0)) == USIR_STATUS_OK &&
            write_compare_exchange_accumulator(program, width, next_accumulator);
 }
 
@@ -3098,14 +3099,25 @@ static int locked_encoding(const uint8_t *code, size_t length) {
     return 0;
 }
 
-/* An unlocked read-modify-write of one operand: add, inc, btr and the like. A
- * block never reaches MMIO, so the RAM-only forms qualify too. */
+/* A read-modify-write of one operand: add, inc, btr and the like. A block never
+ * reaches MMIO, so the RAM-only forms qualify too.
+ *
+ * LOCK, XCHG and CMPXCHG join them where the guest is serialized: its threads
+ * take turns between blocks, so a whole block is atomic to them and a plain
+ * load and store suffice. That is not atomic against another process sharing
+ * the page, and neither is the path they take otherwise without vCPU threads. */
 static int guest_rmw_candidate(const DecodedInstruction *instruction, const uint8_t *code) {
     const SkrX64MemoryAccess *access = &instruction->memory_access;
-    return access->is_store && access->is_read_modify_write && !access->is_bit_string &&
-           !instruction->exchange && !instruction->memory_bit_scan &&
-           !instruction->compare_exchange && !instruction->compare_exchange_pair &&
+    if (!access->is_store || !access->is_read_modify_write || access->is_bit_string ||
+        instruction->memory_bit_scan || instruction->compare_exchange_pair)
+        return 0;
+#if defined(SKR_X64_SERIALIZED_GUEST) && !defined(SKR_X64_VCPU_THREADS)
+    (void)code;
+    return 1;
+#else
+    return !instruction->exchange && !instruction->compare_exchange &&
            !locked_encoding(code, instruction->length);
+#endif
 }
 
 /* PUSH r64, CALL rel32, POP r64, LEAVE and near RET in 64-bit mode touch only the
@@ -3607,7 +3619,8 @@ static int lift_memory(UsirProgram *program, const DecodedInstruction *instructi
             return prior && lift_bit_scan(program, instruction, prior);
         if (instruction->compare_exchange)
             return lift_compare_exchange(program, address, prior, width, instruction->source,
-                                         instruction->source_shift);
+                                         instruction->source_shift, site_pc,
+                                         site_index ? site_index | position << 16 : 0);
         if (instruction->compare_exchange_pair)
             return lift_compare_exchange_pair(program, address, prior);
         if (access->is_bit_string || instruction->memory_bit_immediate)
