@@ -3261,21 +3261,9 @@ static void verify_system_memory_sarw_by_one(SkrX64RunMode mode) {
             .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
         };
         SkrX64RunResult result;
-        const SkrX64RunStatus actual_status =
-            skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
-                               sizeof code, &state, 1, mode, &result);
-        if (actual_status != SKR_X64_RUN_BUDGET_EXHAUSTED) {
-            fprintf(stderr,
-                    "SARW diagnostic: mode=%d status=%d instructions=%zu ir=%d memory=%d mmu=%d "
-                    "stop=%02x width=%u address=%llx rip=%llx guest_pc=%llx\\n",
-                    (int)mode, (int)actual_status, result.instructions, (int)result.ir_status,
-                    (int)result.memory_status, (int)result.mmu_status, result.stop_opcode,
-                    result.memory_width,
-                    (unsigned long long)result.memory_address,
-                    (unsigned long long)state.rip,
-                    (unsigned long long)result.guest_pc);
-        }
-        assert(actual_status == SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  sizeof code, &state, 1, mode, &result) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
         assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
         assert(result.memory_width == 2);
         uint16_t actual;
