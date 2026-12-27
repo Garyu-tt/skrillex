@@ -2312,7 +2312,7 @@ static void verify_system_word_sar_write_protect_disabled(SkrX64RunMode mode) {
                               sizeof code, &state, 1, mode, &result) == SKR_X64_RUN_BUDGET_EXHAUSTED);
     assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
     assert(fixture.data[0][0x1c] == 0x00 && fixture.data[0][0x1d] == 0xc0);
-    assert(get_entry(&fixture, 3, DATA_VA) == (leaf & ~PTE_WRITE) | PTE_ACCESSED | PTE_DIRTY);
+    assert(get_entry(&fixture, 3, DATA_VA) == ((leaf & ~PTE_WRITE) | PTE_ACCESSED | PTE_DIRTY));
 }
 
 static void verify_system_word_xor(SkrX64RunMode mode) {
