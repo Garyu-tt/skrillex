@@ -123,7 +123,7 @@ def accepted_escaped_quote_and_brackets_inside_string():
 
 def accepted_even_backslash_run_before_quote():
     value = copy.deepcopy(BASE)
-    value["profile_id"] = 'two-backslashes-\\\\-then-quote-"-and-brackets-[ { ] }'
+    value["profile_id"] = 'two-backslashes-\\\\-then-quote-"-and-brackets-[{]}'
     accepted("even-backslash-run-before-quote", value)
 
 
@@ -141,7 +141,7 @@ def accepted_mixed_nesting():
 
 def accepted_backslash_parity_matrix():
     for count in range(9):
-        value = {"profile_id": ("\\" * count) + '" [ { ] }'}
+        value = {"profile_id": ("\\" * count) + '" [{]}'}
         raw = json.dumps(value)
         MODULE._validate_json_nesting(raw)
         if json.loads(raw) != value:
