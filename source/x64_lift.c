@@ -687,7 +687,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
     } else if (opcode == 0xc1 || opcode == 0xd1 || opcode == 0xd3) {
         if (position == size) return DECODE_INCOMPLETE;
         unsigned modrm = code[position++];
-        const unsigned operation = (modrm & 0xf8u);
+        const unsigned operation = 0xc0u | (modrm & 0x38u);
         const int word_memory_sar = system_mode && decoded.width == 16 && opcode == 0xd1 &&
                                     (modrm >> 6) != 3u && operation == 0xf8u &&
                                     segment == SKR_X64_ADDRESS_FLAT;
