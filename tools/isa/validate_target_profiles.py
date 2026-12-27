@@ -8,6 +8,11 @@ from pathlib import Path
 MAX_PROFILE_BYTES = 1_048_576
 
 
+def _canonical_identifier(value):
+    return (isinstance(value, str) and bool(value.strip()) and value == value.strip() and
+            not any(unicodedata.category(char) in {"Cc", "Cf"} for char in value))
+
+
 def _unique_object(pairs):
     result = {}
     for key, value in pairs:
@@ -66,7 +71,7 @@ def load(path: Path):
     required = {"schema_version", "profile_id", "status", "source_isa", "target_cpu", "hardware_probe", "policy"}
     if set(value) != required:
         raise ValueError(f"{path}: top-level keys differ: missing={sorted(required-set(value))}, extra={sorted(set(value)-required)}")
-    if (type(value["schema_version"]) is not int or value["schema_version"] != 1 or not isinstance(value["profile_id"], str) or not value["profile_id"].strip() or value["profile_id"] != value["profile_id"].strip() or any(unicodedata.category(char) in {"Cc", "Cf"} for char in value["profile_id"])):
+    if (type(value["schema_version"]) is not int or value["schema_version"] != 1 or not _canonical_identifier(value["profile_id"]):
         raise ValueError(f"{path}: invalid schema version or profile id")
     if not isinstance(value["status"], str) or not value["status"].strip():
         raise ValueError(f"{path}: status must be a non-empty string")
@@ -77,8 +82,8 @@ def load(path: Path):
     if (source.get("architecture") != "x86-64" or
             not isinstance(catalog_scope, str) or catalog_scope not in {"base", "all"}):
         raise ValueError(f"{path}: unsupported source ISA declaration")
-    if (not isinstance(source.get("catalog"), str) or not source["catalog"].strip() or
-            not isinstance(source.get("catalog_revision"), str) or not source["catalog_revision"].strip()):
+    if (not _canonical_identifier(source.get("catalog")) or
+            not _canonical_identifier(source.get("catalog_revision"))):
         raise ValueError(f"{path}: source catalog name and revision must be non-empty strings")
     if not isinstance(source.get("coverage_complete"), bool):
         raise ValueError(f"{path}: source catalog completeness must be explicit")
