@@ -265,12 +265,16 @@ rejected_nesting_scan("mismatched-nesting-delimiters", "[{]}")
 rejected_nesting_scan("unmatched-closing-delimiter", "}]")
 rejected_nesting_scan("unterminated-nesting", "[{")
 rejected_nesting_scan("unterminated-string", '"unfinished')
+for extension_field in ("required_extensions", "enabled_optional_extensions", "excluded_extensions"):
+    for invalid_extension in ("embedded\\u00a0space", "thin\\u2009space", "line\\u2028separator", "hidden\\u200b", "control\\nvalue"):
+        rejected("non-canonical-extension-" + extension_field, lambda p, field=extension_field, invalid=invalid_extension: p["target_cpu"].update({field: [invalid]}))
+
 for target_field in ("vendor", "microarchitecture", "soc", "architecture", "execution_state"):
     for invalid_target_id in ("line\u2028separator", "paragraph\u2029separator", "embedded\u00a0space", "thin\u2009space", " padded ", "hidden\u200b", "bidi\u202e", "control\nvalue"):
         rejected("non-canonical-target-" + target_field, lambda p, field=target_field, invalid=invalid_target_id: p["target_cpu"].update({field: invalid}))
 
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("87 target-profile validation cases passed")
+print("102 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
