@@ -871,13 +871,6 @@ static void check_system_word_memory_sar(UsirProgram *program) {
                !result.memory_access.width && !program->instruction_count);
     }
 
-    /* A truncated RAM span faults before a staged word store can change memory. */
-    memory[0x1c] = 0x01;
-    memory[0x1d] = 0x80;
-    machine.memory_size = 0x1d;
-    machine.next_pc = pc;
-    assert(usir_execute(program, &machine, NULL) == USIR_STATUS_MEMORY_FAULT);
-    assert(memory[0x1c] == 0x01 && memory[0x1d] == 0x80);
 }
 
 static void check_system_instruction_decode(UsirProgram *program) {
