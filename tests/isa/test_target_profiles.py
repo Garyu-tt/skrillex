@@ -68,6 +68,12 @@ def rejected(name, mutate):
         return
     raise AssertionError(f"{name}: invalid profile was accepted")
 
+def accepted_device_label_with_ascii_spaces():
+    value = copy.deepcopy(BASE)
+    value["hardware_probe"]["device"] = "Synthetic Test Fixture"
+    accepted("device-label-with-ascii-spaces", value)
+
+
 def accepted_disjoint_extension_classes():
     value = copy.deepcopy(BASE)
     value["target_cpu"]["required_extensions"] = ["SSE2"]
@@ -274,6 +280,6 @@ for target_field in ("vendor", "microarchitecture", "soc", "architecture", "exec
 
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("90 target-profile validation cases passed")
+print("91 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
