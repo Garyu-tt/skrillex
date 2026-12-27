@@ -82,6 +82,16 @@ def accepted_disjoint_extension_classes():
     accepted("disjoint-extension-classes", value)
 
 
+def accepted_visible_unicode_probe_labels():
+    value = copy.deepcopy(BASE)
+    value["hardware_probe"] = {
+        "status": "passed",
+        "device": "Nintendo Switch – テスト",
+        "evidence": ["probe-log: CPU features — 正常"]
+    }
+    accepted("visible-unicode-probe-labels", value)
+
+
 def rejected_raw(name, raw):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / (name + ".json")
@@ -139,7 +149,8 @@ def accepted_mixed_nesting():
     MODULE._validate_json_nesting('{"outer":[{"inner":[]}]}')
     
 
-def accepted_backslash_parity_matrix():
+def accepted_backslash_parity_matrix()
+accepted_visible_unicode_probe_labels():
     for count in range(9):
         value = {"profile_id": ("\\" * count) + '" [ { ] }'}
         raw = json.dumps(value)
