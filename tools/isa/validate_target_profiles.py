@@ -66,7 +66,7 @@ def load(path: Path):
     required = {"schema_version", "profile_id", "status", "source_isa", "target_cpu", "hardware_probe", "policy"}
     if set(value) != required:
         raise ValueError(f"{path}: top-level keys differ: missing={sorted(required-set(value))}, extra={sorted(set(value)-required)}")
-    if type(value["schema_version"]) is not int or value["schema_version"] != 1 or not isinstance(value["profile_id"], str) or not value["profile_id"].strip():
+    if (type(value["schema_version"]) is not int or value["schema_version"] != 1 or not isinstance(value["profile_id"], str) or not value["profile_id"].strip() or value["profile_id"] != value["profile_id"].strip() or any(unicodedata.category(char) in {"Cc", "Cf"} for char in value["profile_id"])):
         raise ValueError(f"{path}: invalid schema version or profile id")
     if not isinstance(value["status"], str) or not value["status"].strip():
         raise ValueError(f"{path}: status must be a non-empty string")
