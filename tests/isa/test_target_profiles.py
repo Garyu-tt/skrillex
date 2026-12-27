@@ -183,6 +183,12 @@ rejected("padded-excluded-extension", lambda p: p["target_cpu"].update(excluded_
 rejected("unicode-space-required-extension", lambda p: p["target_cpu"].update(required_extensions=["\u00a0"]))
 rejected("unicode-space-enabled-extension", lambda p: p["target_cpu"].update(enabled_optional_extensions=["\u2003"]))
 rejected("unicode-space-excluded-extension", lambda p: p["target_cpu"].update(excluded_extensions=["\u2028"]))
+for extension_key in ("required_extensions", "enabled_optional_extensions", "excluded_extensions"):
+    for control_name, control in (("lf", "\n"), ("nel", "\u0085"), ("zero-width", "\u200b"), ("bidi", "\u202e")):
+        rejected(
+            f"noncanonical-{extension_key}-{control_name}",
+            lambda p, key=extension_key, value=control: p["target_cpu"].update({key: [value]}),
+        )
 rejected("enabled-and-excluded-feature", lambda p: p["target_cpu"].update(enabled_optional_extensions=["SVE"]))
 rejected("required-and-optional-feature", lambda p: p["target_cpu"].update(required_extensions=["BASE"], enabled_optional_extensions=["BASE"]))
 rejected("required-and-excluded-feature", lambda p: p["target_cpu"].update(required_extensions=["BASE"], excluded_extensions=["BASE"]))
@@ -262,6 +268,6 @@ rejected_nesting_scan("unterminated-nesting", "[{")
 rejected_nesting_scan("unterminated-string", '"unfinished')
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("53 target-profile validation cases passed")
+print("65 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
