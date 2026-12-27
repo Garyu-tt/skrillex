@@ -4457,6 +4457,7 @@ static inline int run_direct_transfer(const AddressSpace *space, SkrX64RunResult
  * while younger than 3/4 of the ring, and the table is emptied before the head
  * has moved another 1/8, so a linked block is never older than 7/8. */
 static struct { uint64_t pc, entry; } chain_table[USIR_CHAIN_ENTRIES];
+static uint64_t chain_asked[256]; /* see chain_wants */
 static uint16_t chain_used[USIR_CHAIN_ENTRIES / 4];
 static size_t chain_count;
 static uint64_t chain_head;
@@ -4471,6 +4472,23 @@ static void chain_clear(void) {
     }
     chain_count = 0;
     chain_table[0].pc = 1; /* hashes elsewhere, so no empty slot can match */
+    memset(chain_asked, 0, sizeof chain_asked);
+}
+
+/* Whether the next chain to reach pc should find a block there and cannot yet.
+ * The C shortcut for transfers leaves nothing behind to jump to, so taking it
+ * would end every such chain at pc for as long as this lasts. A cached block is
+ * run once, which links it; a missing one (only ever jumped to, it ages out of
+ * the ring unused) is asked for once between two clearings of the table. */
+static inline int chain_wants(const SkrX64FixedCacheEntry *be, uint64_t pc) {
+    if (chain_table[(size_t)(pc ^ pc >> 12) & (USIR_CHAIN_ENTRIES - 1u)].pc == pc) return 0;
+    if (be)
+        return be->cannot_fail && !be->needs_defined && !be->has_access &&
+               be->lift.end != SKR_X64_LIFT_RETURN;
+    uint64_t *const asked = &chain_asked[(size_t)(pc ^ pc >> 8) & 255u];
+    if (*asked == pc) return 0;
+    *asked = pc;
+    return 1;
 }
 
 /* Called just before each execution that may follow links. */
@@ -4510,13 +4528,6 @@ static __attribute__((noinline)) int run_resident_block(
     const int system = space->system != NULL;
     int taken = -1; /* What to report if the next block is not for this path. */
     for (;;) {
-#if SKR_X64_DIRECT_TRANSFERS && SKR_X64_INLINE_MEMORY && SKR_X64_TLB_ENTRIES
-    if (system && space->tlb && !space->tlb->dirty && run_direct_transfer(space, result, pc)) {
-        *stalled = 0;
-        taken = SKR_X64_RUN_OK;
-        goto advance;
-    }
-#endif
 #ifdef SKR_X64_FIXED_CACHE_PACKED
     const uint64_t head = *skr_x64_packed_head(scratch);
 #endif
@@ -4533,6 +4544,17 @@ static __attribute__((noinline)) int run_resident_block(
         size = skr_x64_fixed_cache_prefix_size(slots + first + way, pc, available, limit, system);
         if (size) break;
     }
+#if SKR_X64_DIRECT_TRANSFERS && SKR_X64_INLINE_MEMORY && SKR_X64_TLB_ENTRIES
+    if (system && space->tlb && !space->tlb->dirty &&
+#if defined(SKR_X64_CHAIN_LINKS) && SKR_X64_CHAIN_BLOCKS > 1
+        !chain_wants(size ? slots + first + way : NULL, pc) &&
+#endif
+        run_direct_transfer(space, result, pc)) {
+        *stalled = 0;
+        taken = SKR_X64_RUN_OK;
+        goto advance;
+    }
+#endif
     if (!size) return taken;
     SkrX64FixedCacheEntry *be = slots + first + way;
     if (be->has_access || be->lift.end == SKR_X64_LIFT_RETURN ||
