@@ -32,6 +32,7 @@ static uint8_t *pte(Guest *g, uint64_t address) {
 }
 
 void guest_set_prot(Guest *g, uint64_t address, uint64_t length, unsigned prot) {
+    ++g->mapping_generation;
     for (uint64_t a = address; a < address + length; a += GUEST_PAGE) {
         g->prot[a >> 12] = (uint8_t)prot;
         uint64_t entry = 0;
@@ -119,6 +120,7 @@ void guest_reset(Guest *g) {
     void *p = mmap(g->ram, g->size, PROT_READ | PROT_WRITE,
                    MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE | MAP_FIXED, -1, 0);
     if (p == MAP_FAILED) abort();
+    ++g->mapping_generation;
     memset(g->system + SYS_PT, 0, (g->size >> 12) * 8);
     memset(g->prot, 0, g->size >> 12);
 }

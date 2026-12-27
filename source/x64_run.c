@@ -137,6 +137,7 @@ _Static_assert((size_t)(SKR_NATIVE_CODE_BARE_METAL_BYTES) >= X64_CODE_CAPACITY,
 #define SKR_X64_VCPU_LOCAL
 #endif
 
+static unsigned long sessions_begun; /* a new one starts with an empty ring */
 #ifdef SKR_X64_NATIVE_FIXED_CACHE
 #ifndef SKR_X64_NATIVE_BORROWED
 #error SKR_X64_NATIVE_FIXED_CACHE requires SKR_X64_NATIVE_BORROWED
@@ -192,6 +193,7 @@ int skr_x64_fixed_session_begin(SkrX64FixedCacheSession *session)
 #endif
     session->arena = arena;
     session->call.busy = 0;
+    ++sessions_begun;
     __atomic_store_n(&borrowed_owner, session, __ATOMIC_RELEASE);
     return 1;
 }
@@ -483,13 +485,35 @@ static void tlb_fill(SkrX64Tlb *tlb, const SkrMachine *machine, const SkrX64MmuR
  * gets no TLB and walks. */
 static SKR_X64_VCPU_LOCAL SkrX64Tlb tlb_storage;
 static SKR_X64_VCPU_LOCAL unsigned char tlb_busy;
+/* What the entries were walked under, when the host says when that changes. */
+static struct {
+    const uint64_t *generation;
+    uint64_t value;
+    const SkrMachine *machine;
+    SkrX64MmuConfig paging;
+    unsigned long session;
+} tlb_under;
 /* Inline exclusives: freestanding images link no libgcc atomic helpers. */
 #if defined(__aarch64__)
 __attribute__((noinline, target("no-outline-atomics")))
 #endif
-static SkrX64Tlb *tlb_acquire(void) {
+/* `kept`: the translations, and so what was linked under them, still hold. */
+static SkrX64Tlb *tlb_acquire(const SkrMachine *machine, const SkrX64MmuConfig *paging,
+                              const uint64_t *generation, int *kept) {
+    *kept = 0;
     if (__atomic_exchange_n(&tlb_busy, 1, __ATOMIC_ACQUIRE)) return NULL;
-    tlb_reset(&tlb_storage);
+    *kept = generation && generation == tlb_under.generation && *generation == tlb_under.value &&
+            machine == tlb_under.machine && tlb_under.session == sessions_begun &&
+            !memcmp(paging, &tlb_under.paging, sizeof *paging) &&
+            !tlb_storage.dirty && !tlb_storage.full && !tlb_storage.written_count;
+    if (!*kept) tlb_reset(&tlb_storage);
+    tlb_under.generation = generation;
+    if (generation) {
+        tlb_under.value = *generation;
+        tlb_under.machine = machine;
+        memcpy(&tlb_under.paging, paging, sizeof *paging);
+        tlb_under.session = sessions_begun;
+    }
     return &tlb_storage;
 }
 static void tlb_release(SkrX64Tlb **tlb) {
@@ -2487,6 +2511,18 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         return SKR_X64_RUN_OK;
     }
 #endif
+    if (opcode == SKR_X64_SYSTEM_SYSCALL && space->system && space->system->host_syscalls &&
+        space->cpl == 3 && cpu->syscall.sce) {
+        result->machine.registers[1] = arch.rip + instruction->length;
+        result->machine.registers[11] = arch.rflags & ~SKR_X64_INTERRUPT_RFLAGS_RF;
+        arch.rip += instruction->length;
+        publish_interrupt_state(&arch, result, cpu);
+        cpu->shadow = 0;
+        result->ir_status = USIR_STATUS_OK;
+        ++result->syscall_entries;
+        ++result->instructions;
+        return SKR_X64_RUN_SYSTEM_CALL;
+    }
     if (opcode == SKR_X64_SYSTEM_SYSCALL) {
         uint64_t *registers = result->machine.registers;
         result->syscall_status = skr_x64_syscall_enter(
@@ -4716,17 +4752,24 @@ static SkrX64RunStatus run_code(const uint8_t *code, size_t code_size,
     if (!result) return SKR_X64_RUN_INVALID_ARGUMENT;
     AddressSpace active_space = *mapping;
     const AddressSpace *space = &active_space;
+    int kept = 0;
 #if SKR_X64_TLB_ENTRIES
     /* Optional: without it every access simply walks. */
     __attribute__((cleanup(tlb_release))) SkrX64Tlb *tlb = NULL;
-    if (active_space.paging) tlb = tlb_acquire();
+    if (active_space.paging)
+        tlb = tlb_acquire(active_space.machine, active_space.paging,
+                          active_space.system && active_space.system->host_syscalls
+                              ? active_space.system->mapping_generation : NULL, &kept);
     active_space.tlb = tlb;
 #endif
     *result = (SkrX64RunResult){.guest_pc = entry};
 #if defined(SKR_X64_CHAIN_LINKS) && SKR_X64_CHAIN_BLOCKS > 1
-    chain_clear(); /* mappings and permissions may have changed */
-    chain_head = 0;
+    if (!kept) {
+        chain_clear(); /* mappings and permissions may have changed */
+        chain_head = 0;
+    }
 #endif
+    (void)kept;
     if ((!code && !space->paging) || !canonical_span(code_start, code_size) ||
         !instruction_budget)
         return SKR_X64_RUN_INVALID_ARGUMENT;
@@ -6020,7 +6063,7 @@ const char *skr_x64_run_status_name(SkrX64RunStatus status) {
         "guest memory fault", "guest page fault", "guest interrupt or segment fault",
         "guest halted until an eligible interrupt", "guest privilege fault",
         "guest system call or MSR fault", "guest divide error recurred without retirement",
-        "guest port I/O fault", "host clock failure"
+        "guest port I/O fault", "host clock failure", "guest system call"
     };
     return (unsigned)status < sizeof names / sizeof names[0] ? names[status]
                                                               : "unknown";

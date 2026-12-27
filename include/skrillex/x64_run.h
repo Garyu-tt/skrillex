@@ -39,7 +39,8 @@ typedef enum SkrX64RunStatus {
     SKR_X64_RUN_SYSCALL_FAULT,
     SKR_X64_RUN_DIVIDE_FAULT, /* Divide error recurred without retiring an instruction. */
     SKR_X64_RUN_PORT_IO_FAULT,
-    SKR_X64_RUN_CLOCK_FAULT /* External time provider failed; no guest exception. */
+    SKR_X64_RUN_CLOCK_FAULT, /* External time provider failed; no guest exception. */
+    SKR_X64_RUN_SYSTEM_CALL /* Only with SkrX64SystemConfig.host_syscalls. */
 } SkrX64RunStatus;
 
 typedef struct SkrX64RunResult {
@@ -246,6 +247,15 @@ typedef struct SkrX64SystemConfig {
     size_t progress_instruction_interval;
     size_t progress_loop_interval;
 #endif
+    /* For a host that runs one CPL3 program and is its operating system:
+     * SYSCALL ends the run with SKR_X64_RUN_SYSTEM_CALL, RIP past it and RCX
+     * and R11 as the instruction leaves them. No supervisor code is entered. */
+    unsigned host_syscalls;
+    /* With host_syscalls: the host changes the value whenever page tables or
+     * RAM mappings change, or bytes of a page the guest cannot write. A run
+     * that finds the value and the paging controls of the previous one keeps
+     * its translations and block links. NULL: every run starts without them. */
+    const uint64_t *mapping_generation;
 } SkrX64SystemConfig;
 
 /*

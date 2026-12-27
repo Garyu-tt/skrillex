@@ -238,7 +238,8 @@ int main(int argc, char **argv) {
                                            .accept = no_interrupt_accept};
     static const SkrX64TscClock clock = {.read = tsc_read, .write = tsc_write};
     g->config = (SkrX64SystemConfig){
-        .idt = {.cs = 16, .ss = 24}, .interrupt_source = &source, .tsc_clock = &clock};
+        .idt = {.cs = 16, .ss = 24}, .interrupt_source = &source, .tsc_clock = &clock,
+        .host_syscalls = 1, .mapping_generation = &g->mapping_generation};
 
     if (sample_path && !sample_start()) return 126;
     const uint64_t start = now_ns();
@@ -254,7 +255,7 @@ int main(int argc, char **argv) {
             &g->paging, &g->config, &g->state, watch ? 4000000 : (size_t)1 << 30, &result);
         ++g->runs;
         g->instructions += result.instructions;
-        if (status == SKR_X64_RUN_HALTED && g->state.cs == 16) {
+        if (status == SKR_X64_RUN_SYSTEM_CALL) {
             guest_syscall(g);
             continue;
         }

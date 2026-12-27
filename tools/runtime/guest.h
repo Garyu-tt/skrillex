@@ -19,6 +19,7 @@ typedef struct Guest {
     uint8_t *system;      /* GDT, system-call stub and page tables */
     uint64_t system_size;
     uint8_t *prot;        /* one byte per user page */
+    uint64_t mapping_generation; /* changes with the guest page tables */
     uint64_t brk_base, brk_end, brk_limit;
     uint64_t mmap_low, mmap_top; /* allocation window, searched downwards */
 

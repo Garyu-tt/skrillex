@@ -418,6 +418,7 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
         if (a[2] != MADV_DONTNEED) return 0;
         if (a[0] & (GUEST_PAGE - 1)) return -EINVAL;
         m = guest_ptr(g, a[0], a[1], GUEST_MAPPED); NEED(m);
+        ++g->mapping_generation; /* read-only pages return to their file */
         return HOST(SYS_madvise, m, a[1], MADV_DONTNEED);
     case 32: return HOST(SYS_dup, a[0]);
     case 33:
