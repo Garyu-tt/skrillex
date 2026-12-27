@@ -767,6 +767,15 @@ static void stateful_narrow_shift_fixture(UsirOpcode opcode) {
                 assert(short_output[byte] == 0xa5);
             free(short_output);
 
+            uint8_t zero_capacity_sentinel = 0xa5;
+            SkrAarch64EmitResult zero_capacity_result;
+            assert(skr_aarch64_emit_machine(
+                       &program, &zero_capacity_sentinel, 0,
+                       &zero_capacity_result) ==
+                   SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+            assert(zero_capacity_result.code_size == code_size);
+            assert(zero_capacity_sentinel == 0xa5);
+
             const uint32_t operation = opcode == USIR_OP_SHL
                 ? UINT32_C(0x1aca2129)
                 : opcode == USIR_OP_LSHR ? UINT32_C(0x1aca2529)
