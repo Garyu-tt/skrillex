@@ -77,6 +77,10 @@ experiments require their exact source and input identities.
 retains the previous README as an immutable historical source; use the status
 ledger above for the current scoped claims.
 
+## Focused acceptance contracts
+
+[System-mode 16-bit memory SAR](system-sar-acceptance.md) records the supported encoding, atomic fault behavior and host/AArch64/Switch evidence gates. It does not claim Linux boot.
+
 ## Ukrainian documentation
 
 [Українська версія README](../README.uk.md) · [English](../README.md) · [Русский](../README.ru.md).
