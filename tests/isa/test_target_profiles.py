@@ -135,7 +135,7 @@ def accepted_escaped_quote_and_brackets_inside_string():
 
 def accepted_even_backslash_run_before_quote():
     value = copy.deepcopy(BASE)
-    value["profile_id"] = 'two backslashes \\\\ then quote " and brackets [ { ] }'
+    value["profile_id"] = 'twobackslashes\\\\thenquote"andbrackets[{}]'
     accepted("even-backslash-run-before-quote", value)
 
 
