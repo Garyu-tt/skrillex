@@ -68,7 +68,15 @@ def rejected(name, mutate):
         return
     raise AssertionError(f"{name}: invalid profile was accepted")
 
-def accepted_disjoint_extension_classes():
+def def accepted_nfc_probe_identifiers():
+    value = copy.deepcopy(BASE)
+    value["hardware_probe"]["device"] = "Nintendo Switch – café"
+    value["hardware_probe"]["evidence"] = ["probe-log: café"]
+    accepted("nfc-probe-identifiers", value)
+
+
+accepted_disjoint_extension_classes()
+accepted_nfc_probe_identifiers():
     value = copy.deepcopy(BASE)
     value["target_cpu"]["required_extensions"] = ["SSE2"]
     value["target_cpu"]["enabled_optional_extensions"] = ["CRC32"]
@@ -238,6 +246,7 @@ rejected("c1-control-probe-device", lambda p: p["hardware_probe"].update(device=
 rejected("c1-delete-probe-device", lambda p: p["hardware_probe"].update(device="Nintendo\u009fSwitch"))
 rejected("format-control-probe-device", lambda p: p["hardware_probe"].update(device="Nintendo\u200bSwitch"))
 rejected("bidi-format-probe-device", lambda p: p["hardware_probe"].update(device="Nintendo\u202eSwitch"))
+rejected("non-nfc-probe-device", lambda p: p["hardware_probe"].update(device="Nintendo Cafe\u0301 Switch"))
 rejected("null-probe-status", lambda p: p["hardware_probe"].update(status=None))
 rejected("boolean-probe-status", lambda p: p["hardware_probe"].update(status=True))
 rejected("empty-probe-status", lambda p: p["hardware_probe"].update(status=""))
@@ -253,6 +262,7 @@ rejected("control-probe-evidence", lambda p: p["hardware_probe"].update(evidence
 rejected("c1-control-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe\u0085log"]))
 rejected("format-control-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe\u200blog"]))
 rejected("bidi-format-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe\u202elog"]))
+rejected("non-nfc-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["probe Cafe\u0301"]))
 raw = json.dumps(BASE)
 rejected_raw("duplicate-top-level-key", raw.replace('"schema_version": 1,', '"schema_version": 1, "schema_version": 1,', 1))
 rejected_raw("escaped-equivalent-duplicate", raw.replace('"profile_id":', '"profile_id": "shadow", "profile\\u005fid":', 1))
