@@ -260,6 +260,10 @@ rejected_nesting_scan("mismatched-nesting-delimiters", "[{]}")
 rejected_nesting_scan("unmatched-closing-delimiter", "}]")
 rejected_nesting_scan("unterminated-nesting", "[{")
 rejected_nesting_scan("unterminated-string", '"unfinished')
+for target_field in ("vendor", "microarchitecture", "soc", "architecture", "execution_state"):
+    for invalid_target_id in (" padded ", "hidden\\u200b", "bidi\\u202e", "control\\nvalue"):
+        rejected("non-canonical-target-" + target_field, lambda p, field=target_field, invalid=invalid_target_id: p["target_cpu"].update({field: invalid}))
+
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
 print("53 target-profile validation cases passed")
