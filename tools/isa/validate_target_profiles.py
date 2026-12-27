@@ -91,8 +91,8 @@ def load(path: Path):
     if not isinstance(target, dict):
         raise ValueError(f"{path}: target_cpu must be an object")
     for key in ("vendor", "microarchitecture", "soc", "architecture", "execution_state"):
-        if not isinstance(target.get(key), str) or not target[key].strip():
-            raise ValueError(f"{path}: target_cpu.{key} is required")
+        if not _canonical_identifier(target.get(key)):
+            raise ValueError(f"{path}: target_cpu.{key} must be a canonical non-empty identifier")
     for key in ("required_extensions", "enabled_optional_extensions", "excluded_extensions"):
         items = target.get(key)
         if not isinstance(items, list) or any(not isinstance(item, str) or not item.strip() or item != item.strip() for item in items):
