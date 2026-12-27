@@ -48,11 +48,13 @@ void guest_forked(Guest *g) {
     g->multi = 0;
     g->live_threads = 1;
     next_ticket = serving = 0;
+    guest_self->queued = 0; /* pending signals stay with the parent */
 }
 
 typedef struct Start {
     Guest *g;
     GuestThread *thread;
+    sigset_t mask; /* the creator's, which the new thread inherits */
     sem_t ready;
 } Start;
 
@@ -61,6 +63,7 @@ static void *thread_start(void *argument) {
     Guest *g = start->g;
     guest_self = start->thread;
     guest_self->tid = (int)syscall(SYS_gettid);
+    pthread_sigmask(SIG_SETMASK, &start->mask, NULL); /* now there is a queue */
     sem_post(&start->ready); /* `start` is the creator's from here on */
     guest_lock(g);
     guest_run(g);
@@ -95,7 +98,11 @@ int64_t guest_thread_create(Guest *g, uint64_t flags, uint64_t stack, uint64_t p
     pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
     pthread_t host;
     ++g->live_threads;
+    sigset_t all;
+    sigfillset(&all);
+    pthread_sigmask(SIG_SETMASK, &all, &start.mask);
     const int rc = pthread_create(&host, &attributes, thread_start, &start);
+    pthread_sigmask(SIG_SETMASK, &start.mask, NULL);
     pthread_attr_destroy(&attributes);
     if (rc) {
         --g->live_threads;

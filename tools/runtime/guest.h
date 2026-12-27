@@ -6,6 +6,7 @@
 #define SKR_RUNTIME_GUEST_H
 
 #include "engine.h"
+#include <signal.h>
 #include <stdio.h>
 
 #define GUEST_PAGE UINT64_C(4096)
@@ -13,12 +14,25 @@
 enum { GUEST_R = 1, GUEST_W = 2, GUEST_X = 4, GUEST_MAPPED = 8,
        GUEST_SHARED = 16 }; /* another mapping may change these bytes */
 
+#define GUEST_SIGNAL_QUEUE 32
+
 typedef struct GuestThread {
     SkrX64SystemState state;
     uint64_t clear_child_tid; /* zeroed and woken when the thread exits */
     int tid;
     int allocated;
+    /* Signals the host has delivered here and the guest has not handled yet.
+     * Written by the host handler: change it only with signals blocked. */
+    siginfo_t queue[GUEST_SIGNAL_QUEUE];
+    volatile unsigned queued;
+    uint64_t saved_mask; /* what to block again after a masked wait */
+    int restore_mask;
+    uint64_t alt_sp, alt_size; /* sigaltstack */
+    uint32_t alt_flags;
 } GuestThread;
+
+/* The x86-64 kernel's struct sigaction. */
+typedef struct GuestAction { uint64_t handler, flags, restorer, mask; } GuestAction;
 
 typedef struct Guest {
     uint8_t *ram;         /* guest address 0 */
@@ -36,6 +50,9 @@ typedef struct Guest {
     SkrX64SystemState *state; /* of the thread that has the turn */
     unsigned multi;           /* more than one thread has existed: take turns */
     unsigned live_threads;
+
+    GuestAction action[65];
+    unsigned caught;      /* signals with a handler: runs must be bounded */
 
     const char *root;     /* prefix for guest absolute paths, or NULL */
     char exe[4096];       /* guest path of the running program */
@@ -58,6 +75,23 @@ int guest_load(Guest *g, const char *path, char *const argv[], char *const envp[
 /* Host path for a guest path: under the root when it exists there. */
 const char *guest_path(const Guest *g, const char *path, char *buffer, size_t size);
 void guest_syscall(Guest *g);
+
+/* signals.c */
+void signals_init(Guest *g);
+void signals_exec(Guest *g);
+int64_t signals_action(Guest *g, uint64_t signal, uint64_t act, uint64_t old, uint64_t size);
+int64_t signals_altstack(Guest *g, uint64_t next, uint64_t old);
+int64_t signals_alarm(uint64_t seconds);
+int64_t signals_suspend(uint64_t temporary);
+int64_t signals_pending(uint64_t *set);
+void signals_after_wait(uint64_t temporary, uint64_t old);
+int signals_deliverable(void);
+int signals_restart(Guest *g); /* the next one to run asks for SA_RESTART */
+void signals_deliver(Guest *g); /* enter the handlers of what is queued */
+int signals_return(Guest *g);   /* rt_sigreturn; 0: the frame is not readable */
+/* A guest fault: 0 when a handler was entered, else the signal that kills. */
+int signals_fault(Guest *g, SkrX64RunStatus status, const SkrX64RunResult *result);
+_Noreturn void signals_die(int signal);
 
 /* threads.c */
 extern _Thread_local GuestThread *guest_self;

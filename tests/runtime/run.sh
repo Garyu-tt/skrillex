@@ -19,6 +19,7 @@ cc -O2 -static -Wall -Werror "$here/atomics.c" -o "$work/atomics"
 cc -O2 -static -Wall -Werror "$here/muldiv.c" -o "$work/muldiv"
 cc -O2 -static -Wall -Werror "$here/crossflags.c" -o "$work/crossflags"
 cc -O2 -static -pthread -Wall -Werror "$here/threads.c" -o "$work/threads"
+cc -O2 -static -pthread -Wall -Werror "$here/signals.c" -o "$work/signals"
 cc -O2 -pthread -Wall -Werror "$here/threads.c" -o "$work/threads_dynamic"
 # SKRILLEX_RUN_ARGS=--core=<build>/aarch64/skrillex-core.elf tests the image.
 run="${QEMU_AARCH64:-qemu-aarch64} $build/aarch64/skrillex-run ${SKRILLEX_RUN_ARGS:-}"
@@ -51,6 +52,7 @@ check "multiply and divide" "$work/muldiv"
 check "flags carried between blocks" "$work/crossflags"
 check "threads: create, join, mutex, condition, TLS, detach" "$work/threads"
 check "threads in a dynamically linked program" "$work/threads_dynamic"
+check "signals: delivery, frames, faults, masks, waits, processes" "$work/signals"
 check "exec of a dynamic program" "$work/process" first exec
 check "dynamic shell pipeline" /bin/sh -c 'echo hi | tr a-z A-Z; for i in 1 2 3; do echo n=$i; done'
 exit $failed

@@ -204,8 +204,7 @@ static int stats, watch;
 static const char *sample_path;
 static uint64_t started;
 
-/* One thread ending the program ends the process, whatever the others do. */
-static _Noreturn void finish(Guest *g) {
+static void write_reports(const Guest *g) {
     if (sample_path) sample_write(sample_path);
     if (stats) {
         const double seconds = (double)(now_ns() - started) * 1e-9;
@@ -213,8 +212,13 @@ static _Noreturn void finish(Guest *g) {
                 "%.1f million/s, %" PRIu64 " system calls\n", seconds, g->instructions,
                 seconds > 0 ? (double)g->instructions / seconds * 1e-6 : 0.0, g->syscalls);
     }
-    if (!g->multi) engine_close(&engine);
     fflush(NULL);
+}
+
+/* One thread ending the program ends the process, whatever the others do. */
+static _Noreturn void finish(Guest *g) {
+    write_reports(g);
+    if (!g->multi) engine_close(&engine);
     _exit(g->status);
 }
 
@@ -231,10 +235,12 @@ _Noreturn void guest_run(Guest *g) {
             if (!engine_reload_if_changed(&engine, 1)) _exit(126);
             next_watch = now_ns() + 200000000;
         }
+        if (guest_self->queued) signals_deliver(g);
+        /* A caught signal waits for the run to end: keep runs short then. */
         const uint64_t rip = g->state->rip, rcx = g->state->registers[1];
         const SkrX64RunStatus status = engine.api->run(engine.session, &g->machine,
             &g->paging, &g->config, g->state,
-            g->multi ? TURN : watch ? 4000000 : (size_t)1 << 30, &result);
+            g->multi || g->caught ? TURN : watch ? 4000000 : (size_t)1 << 30, &result);
         ++g->runs;
         g->instructions += result.instructions;
         if (status == SKR_X64_RUN_SYSTEM_CALL) {
@@ -242,9 +248,12 @@ _Noreturn void guest_run(Guest *g) {
         } else if (!(status == SKR_X64_RUN_BUDGET_EXHAUSTED &&
                      (result.instructions ||
                       (g->state->rip == rip && g->state->registers[1] < rcx)))) {
-            report_fault(g, &engine, status, &result);
-            g->status = 128 + 11;
-            break;
+            const int fatal = signals_fault(g, status, &result);
+            if (fatal) { /* no handler: die of it, as the parent expects */
+                report_fault(g, &engine, status, &result);
+                write_reports(g);
+                signals_die(fatal);
+            }
         }
         if (g->multi && guest_contended()) {
             guest_unlock(g);
@@ -294,6 +303,7 @@ int main(int argc, char **argv) {
         return 126;
     }
     if (!engine_open(&engine)) return 126;
+    signals_init(g);
     const int rc = guest_load(g, argv[i], argv + i, environ);
     if (rc) {
         fprintf(stderr, "skrillex-run: %s: %s\n", argv[i], strerror(-rc));

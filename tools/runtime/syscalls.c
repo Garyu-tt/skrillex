@@ -342,6 +342,7 @@ static int64_t sys_execve(Guest *g, uint64_t path_address, uint64_t argv_address
         const int flags = fcntl(f, F_GETFD);
         if (flags >= 0 && (flags & FD_CLOEXEC)) close(f);
     }
+    signals_exec(g);
     rc = guest_load(g, name, argv, envp);
     if (rc) {
         fprintf(stderr, "skrillex-run: %s: %s\n", name, strerror(-rc));
@@ -383,13 +384,40 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
     case 10: return sys_mprotect(g, a[0], a[1], a[2]);
     case 11: return sys_munmap(g, a[0], a[1]);
     case 12: return sys_brk(g, a[0]);
-    case 13: { /* rt_sigaction: recorded nowhere; signals are not delivered yet. */
-        m = OUT(a[2], 32); NEED_OPTIONAL(a[2], m);
-        if (m) memset(m, 0, 32);
-        if (a[1] && !IN(a[1], 32)) return -EFAULT;
-        return 0;
+    case 13: return signals_action(g, a[0], a[1], a[2], a[3]);
+    case 14: { /* rt_sigprocmask: the host thread's mask is the guest's */
+        const void *in = IN(a[1], 8); NEED_OPTIONAL(a[1], in);
+        m = OUT(a[2], 8); NEED_OPTIONAL(a[2], m);
+        return HOST(SYS_rt_sigprocmask, a[0], in, m, a[3]);
     }
-    case 14: m = OUT(a[2], 8); NEED_OPTIONAL(a[2], m); if (m) memset(m, 0, 8); return 0;
+    case 34: return HOST(SYS_ppoll, NULL, 0, NULL, NULL, 8); /* pause */
+    case 36: m = OUT(a[1], 32); NEED(m); return HOST(SYS_getitimer, a[0], m);
+    case 37: return signals_alarm(a[0]);
+    case 38: {
+        const void *in = IN(a[1], 32); NEED_OPTIONAL(a[1], in);
+        m = OUT(a[2], 32); NEED_OPTIONAL(a[2], m);
+        return HOST(SYS_setitimer, a[0], in, m);
+    }
+    case 127: {
+        if (a[1] != 8) return -EINVAL;
+        uint64_t *out = OUT(a[0], 8); NEED(out);
+        return signals_pending(out);
+    }
+    case 128: { /* rt_sigtimedwait; siginfo is the same everywhere */
+        const void *set = IN(a[0], 8); NEED(set);
+        m = OUT(a[1], 128); NEED_OPTIONAL(a[1], m);
+        const void *timeout = IN(a[2], 16); NEED_OPTIONAL(a[2], timeout);
+        return HOST(SYS_rt_sigtimedwait, set, m, timeout, a[3]);
+    }
+    case 129: m = IN(a[2], 128); NEED(m); return HOST(SYS_rt_sigqueueinfo, a[0], a[1], m);
+    case 130: {
+        if (a[1] != 8) return -EINVAL;
+        const uint64_t *set = IN(a[0], 8); NEED(set);
+        return signals_suspend(*set);
+    }
+    case 200: return HOST(SYS_tkill, a[0], a[1]);
+    case 282: case 289: m = IN(a[1], 8); NEED(m);
+        return HOST(SYS_signalfd4, a[0], m, a[2], nr == 289 ? a[3] : 0);
     case 16: return sys_ioctl(g, (int)a[0], a[1], a[2]);
     case 17: m = OUT(a[1], a[2]); NEED(m); return HOST(SYS_pread64, a[0], m, a[2], a[3]);
     case 18: m = IN(a[1], a[2]); NEED(m); return HOST(SYS_pwrite64, a[0], m, a[2], a[3]);
@@ -414,7 +442,22 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
             ts.tv_nsec = nr == 23 ? tv[1] * 1000 : tv[1];
             timeout = &ts;
         }
-        return HOST(SYS_pselect6, a[0], r, w, x, timeout, NULL);
+        /* pselect6 passes { const sigset_t *, size_t } by address. */
+        const uint64_t *mask = NULL;
+        if (nr == 270 && a[5]) {
+            const uint64_t *pair = IN(a[5], 16); NEED(pair);
+            if (pair[0]) {
+                if (pair[1] != 8) return -EINVAL;
+                mask = IN(pair[0], 8); NEED(mask);
+            }
+        }
+        const uint64_t temporary = mask ? *mask : 0;
+        const struct { const uint64_t *set; size_t size; } wait = {mask ? &temporary : NULL, 8};
+        uint64_t old = 0;
+        syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &old, 8);
+        const int64_t n = HOST(SYS_pselect6, a[0], r, w, x, timeout, &wait);
+        if (n == -EINTR && mask) signals_after_wait(temporary, old);
+        return n;
     }
     case 24: return HOST(SYS_sched_yield);
     case 25: return sys_mremap(g, a[0], a[1], a[2], a[3]);
@@ -558,9 +601,7 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
     case 115: m = OUT(a[1], a[0] * 4); NEED_OPTIONAL(a[0], m); return HOST(SYS_getgroups, a[0], m);
     case 121: return HOST(SYS_getpgid, a[0]);
     case 124: return HOST(SYS_getsid, a[0]);
-    case 131: m = OUT(a[1], 24); NEED_OPTIONAL(a[1], m); /* sigaltstack */
-        if (m) memset(m, 0, 24);
-        return 0;
+    case 131: return signals_altstack(g, a[0], a[1]);
     case 137: s = path_at(g, a[0], p1, sizeof p1); NEED(s); m = OUT(a[1], 120); NEED(m);
         return HOST(SYS_statfs, s, m);
     case 138: m = OUT(a[1], 120); NEED(m); return HOST(SYS_fstatfs, a[0], m);
@@ -612,14 +653,40 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
         guest_self->clear_child_tid = a[0];
         return HOST(SYS_gettid);
     case 221: return HOST(SYS_fadvise64, a[0], a[1], a[2], a[3]);
+    case 222: { /* timer_create: struct sigevent is the same everywhere */
+        const void *event = IN(a[1], 64); NEED_OPTIONAL(a[1], event);
+        m = OUT(a[2], 4); NEED(m);
+        return HOST(SYS_timer_create, a[0], event, m);
+    }
+    case 223: {
+        const void *in = IN(a[2], 32); NEED(in);
+        m = OUT(a[3], 32); NEED_OPTIONAL(a[3], m);
+        return HOST(SYS_timer_settime, a[0], a[1], in, m);
+    }
+    case 224: m = OUT(a[1], 32); NEED(m); return HOST(SYS_timer_gettime, a[0], m);
+    case 225: return HOST(SYS_timer_getoverrun, a[0]);
+    case 226: return HOST(SYS_timer_delete, a[0]);
     case 228: case 229: m = OUT(a[1], 16); NEED_OPTIONAL(a[1], m);
         return HOST(nr == 228 ? SYS_clock_gettime : SYS_clock_getres, a[0], m);
     case 232: case 281: {
         if ((int)a[2] <= 0 || a[2] > 4096) return -EINVAL;
         X64EpollEvent *out = OUT(a[1], a[2] * sizeof *out); NEED(out);
         struct epoll_event events[4096];
-        const int n = epoll_wait((int)a[0], events, (int)a[2], (int)a[3]);
-        if (n < 0) return -errno;
+        const uint64_t *mask = NULL;
+        if (nr == 281 && a[4]) {
+            if (a[5] != 8) return -EINVAL;
+            mask = IN(a[4], 8); NEED(mask);
+        }
+        const uint64_t temporary = mask ? *mask : 0;
+        uint64_t old = 0;
+        syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &old, 8);
+        const int n = (int)syscall(SYS_epoll_pwait, (int)a[0], events, (int)a[2], (int)a[3],
+                                   mask ? &temporary : NULL, 8);
+        if (n < 0) {
+            const int error = errno;
+            if (error == EINTR && mask) signals_after_wait(temporary, old);
+            return -error;
+        }
         for (int i = 0; i < n; ++i) out[i] = (X64EpollEvent){events[i].events, events[i].data.u64};
         return n;
     }
@@ -660,7 +727,17 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
         m = OUT(a[0], a[1] * sizeof(struct pollfd)); if (a[1] && !m) return -EFAULT;
         struct timespec ts, *timeout = NULL;
         if (a[2]) { const struct timespec *in = IN(a[2], 16); NEED(in); ts = *in; timeout = &ts; }
-        return HOST(SYS_ppoll, m, a[1], timeout, NULL, 8);
+        const uint64_t *mask = NULL;
+        if (a[3]) {
+            if (a[4] != 8) return -EINVAL;
+            mask = IN(a[3], 8); NEED(mask);
+        }
+        const uint64_t temporary = mask ? *mask : 0;
+        uint64_t old = 0;
+        syscall(SYS_rt_sigprocmask, SIG_BLOCK, NULL, &old, 8);
+        const int64_t n = HOST(SYS_ppoll, m, a[1], timeout, mask ? &temporary : NULL, 8);
+        if (n == -EINTR && mask) signals_after_wait(temporary, old);
+        return n;
     }
     case 273: return 0; /* set_robust_list: no other thread can observe it */
     case 280: {
@@ -695,10 +772,23 @@ static int64_t dispatch(Guest *g, uint64_t nr, const uint64_t a[6], int *known) 
 static int may_block(uint64_t nr, uint64_t a1) {
     switch (nr) {
     case 0: case 1: case 7: case 17: case 18: case 19: case 20: case 23: case 24:
+    case 34: case 128: case 130:
     case 35: case 42: case 43: case 44: case 45: case 46: case 47: case 61: case 73:
     case 74: case 75: case 230: case 232: case 270: case 271: case 281: case 288:
         return 1;
     case 202: return (a1 & 127) == 0 || (a1 & 127) == 9; /* futex waits */
+    default: return 0;
+    }
+}
+
+/* What Linux restarts after a handler with SA_RESTART. The sleeps and the
+ * poll family return -EINTR whatever the handler says. */
+static int restartable(uint64_t nr, const uint64_t a[6]) {
+    switch (nr) {
+    case 0: case 1: case 2: case 16: case 17: case 18: case 19: case 20: case 42: case 43:
+    case 44: case 45: case 46: case 47: case 61: case 72: case 73: case 257: case 288:
+        return 1;
+    case 202: return !a[3] && ((a[1] & 127) == 0 || (a[1] & 127) == 9);
     default: return 0;
     }
 }
@@ -715,7 +805,17 @@ void guest_syscall(Guest *g) {
     g->state->cs = 40 | 3;
     g->state->ss = 32 | 3;
     g->state->halted = 0;
+    /* A signal that arrived before the call runs before it: the call is made
+     * again when the handler returns. */
+    if (signals_deliverable()) {
+        g->state->rip -= 2;
+        return;
+    }
     ++g->syscalls;
+    if (nr == 15) {
+        if (!signals_return(g)) signals_die(SIGSEGV);
+        return;
+    }
     int known = 1;
     const int release = g->multi && may_block(nr, a[1]);
     if (release) guest_unlock(g);
@@ -725,6 +825,10 @@ void guest_syscall(Guest *g) {
     if (release) guest_lock(g);
     /* A successful execve replaced the whole state. */
     if (!(nr == 59 && !result)) r[RAX] = (uint64_t)result;
+    if (result == -EINTR && restartable(nr, a) && signals_restart(g)) {
+        r[RAX] = nr;
+        g->state->rip -= 2;
+    }
     if (!known && nr < 512 && !reported[nr]) {
         reported[nr] = 1;
         fprintf(stderr, "skrillex-run: system call %" PRIu64 " is not implemented\n", nr);
@@ -749,7 +853,9 @@ int guest_syscall_in_run(void *context, uint64_t *r) {
     default:
         return 0;
     }
-    if (g->trace == 2 || (g->multi && may_block(nr, r[RSI]))) return 0;
+    /* Out of the run for a signal, or for a wait that one may interrupt. */
+    if (g->trace == 2 || guest_self->queued || ((g->multi || g->caught) && may_block(nr, r[RSI])))
+        return 0;
     const uint64_t a[6] = {r[RDI], r[RSI], r[RDX], r[R10], r[R8], r[R9]};
     int known = 1;
     ++g->syscalls;

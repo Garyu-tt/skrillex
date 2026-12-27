@@ -13,7 +13,7 @@ RUNTIME_INCLUDE = -Iinclude -Isource -Itools/linux -Itools/runtime -D_GNU_SOURCE
 	-include tests/x64_native_fixed_cache_config.h
 RUNTIME_LIBS = $(BUILD_DIR)/aarch64/libskrillex-x87-softfloat.a $(BUILD_DIR)/aarch64/libskrillex-softfloat.a
 RUNTIME_ENGINE = tools/runtime/engine.c tools/runtime/arena.c source/machine.c $(X64_TEST)
-RUNTIME_HOST = tools/runtime/main.c tools/runtime/loader.c tools/runtime/syscalls.c tools/runtime/threads.c
+RUNTIME_HOST = tools/runtime/main.c tools/runtime/loader.c tools/runtime/syscalls.c tools/runtime/threads.c tools/runtime/signals.c
 RUNTIME_LOADER = tools/runtime/core_load.c
 RUNTIME_DEPS = tools/runtime/engine.h tools/runtime/core.h tools/runtime/guest.h source/x64_native_fixed_cache.h $(HEADERS)
 RUNTIME_CC = $(CROSS_CC) $(RUNTIME_INCLUDE) $(RUNTIME_CPU) $(RUNTIME_CFLAGS) $(RUNTIME_EXTRA)
