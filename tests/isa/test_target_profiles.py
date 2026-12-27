@@ -246,6 +246,10 @@ rejected("leading-space-probe-status", lambda p: p["hardware_probe"].update(stat
 rejected("trailing-space-probe-status", lambda p: p["hardware_probe"].update(status="passed "))
 rejected("uppercase-probe-status", lambda p: p["hardware_probe"].update(status="PASSED"))
 rejected("unicode-hyphen-probe-status", lambda p: p["hardware_probe"].update(status="not‐performed"))
+rejected("duplicate-probe-evidence", lambda p: (
+    p["hardware_probe"].update(status="passed", evidence=["fixture:probe-log", "fixture:probe-log"]),
+    p["policy"].update(physical_support_claim=True)
+))
 rejected("non-string-probe-evidence", lambda p: p["hardware_probe"].update(evidence=[{"source": "probe"}]))
 rejected("blank-probe-evidence", lambda p: p["hardware_probe"].update(evidence=["  "]))
 rejected("padded-probe-evidence", lambda p: p["hardware_probe"].update(evidence=[" probe-log "]))
