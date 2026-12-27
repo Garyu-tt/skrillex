@@ -728,6 +728,46 @@ static void stateful_shift_fixture(UsirOpcode opcode) {
     }
 }
 
+static void stateful_i16_arithmetic_shift_fixture(void) {
+    const uint16_t inputs[] = {0x8001, 0x8000, 0xffff, 0x7fff, 0x0001, 0x0000};
+    const uint16_t expected[] = {0xc000, 0xc000, 0xffff, 0x3fff, 0x0000, 0x0000};
+    for (size_t sample = 0; sample < sizeof inputs / sizeof inputs[0]; ++sample) {
+        UsirProgram program;
+        usir_program_init(&program);
+        const UsirType i16 = usir_type_integer(16);
+        const UsirType i32 = usir_type_integer(32);
+        UsirValue input = constant(&program, i16, inputs[sample]);
+        UsirValue count = constant(&program, i16, 1);
+        UsirValue shifted = binary(&program, USIR_OP_ASHR, i16, input, count);
+        UsirValue widened = usir_emit_value(&program, USIR_OP_ZERO_EXTEND,
+                                             i32, &shifted, 1, 0, 0);
+        assert(input && count && shifted && widened);
+        assert(usir_emit_effect(&program, USIR_OP_SET_REGISTER,
+                                &widened, 1, 0, 0) == USIR_STATUS_OK);
+        dispatch_to(&program, UINT32_C(0x2000));
+
+        size_t code_size;
+        uint8_t *code = emit_machine_code(&program, &code_size);
+        const uint32_t narrow_sequence[] = {
+            UINT32_C(0x13003d29), /* sxth w9,w9 */
+            UINT32_C(0x1aca2929), /* asrv w9,w9,w10 */
+            UINT32_C(0x53003d29)  /* uxth w9,w9 */
+        };
+        expect_word_sequence(code, code_size, narrow_sequence,
+                             sizeof narrow_sequence / sizeof narrow_sequence[0]);
+
+        UsirMachine reference = {0};
+        assert(usir_execute(&program, &reference, NULL) == USIR_STATUS_OK);
+        assert(reference.registers[0] == expected[sample]);
+#if defined(__aarch64__) && defined(__linux__)
+        assert(execute_generated_machine(code, code_size, &reference) == USIR_STATUS_OK);
+        assert(reference.registers[0] == expected[sample]);
+#endif
+        free(code);
+        usir_program_free(&program);
+    }
+}
+
 static void stateful_narrow_alu_fixture(UsirOpcode operation) {
     enum {
         CF = 1u << USIR_FLAG_CARRY, PF = 1u << USIR_FLAG_PARITY, AF = 1u << USIR_FLAG_AUXILIARY,
@@ -1540,6 +1580,7 @@ int main(void) {
     stateful_shift_fixture(USIR_OP_LSHR);
     stateful_shift_fixture(USIR_OP_SHL);
     stateful_shift_fixture(USIR_OP_ASHR);
+    stateful_i16_arithmetic_shift_fixture();
     stateful_narrow_alu_fixture(USIR_OP_ISUB);
     stateful_narrow_alu_fixture(USIR_OP_IADD);
     stateful_narrow_xor_fixture();
