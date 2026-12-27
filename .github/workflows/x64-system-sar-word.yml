@@ -17,6 +17,7 @@ on:
     paths:
       - 'source/x64_lift.c'
       - 'tests/x64_paged_regression.c'
+      - 'tests/aarch64_emit_regression.c'
       - 'include/skrillex/**'
       - 'source/usir.c'
       - 'source/aarch64_emit.c'
