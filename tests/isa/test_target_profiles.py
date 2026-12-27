@@ -283,6 +283,8 @@ print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP p
 
 def accepted_nfc_probe_identifiers():
     value = copy.deepcopy(BASE)
+    value["hardware_probe"]["status"] = "passed"
+    value["policy"]["physical_support_claim"] = True
     value["hardware_probe"]["device"] = "Nintendo Switch – café"
     value["hardware_probe"]["evidence"] = ["probe-log: café"]
     accepted("nfc-probe-identifiers", value)
