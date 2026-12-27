@@ -25,6 +25,7 @@ enum {
     AARCH64_MACHINE_CHAIN_LEFT_OFFSET = 376,
     AARCH64_MACHINE_CHAIN_TABLE_OFFSET = 384,
     AARCH64_MACHINE_MXCSR_OFFSET = 392,
+    AARCH64_MACHINE_SCRATCH_OFFSET = 400,
 #ifdef SKR_X64_CHAIN_LINKS
     AARCH64_CHAIN_COUNT_WORDS = 3,
     AARCH64_CHAIN_LINK_WORDS = 10, /* on top of the counting words */
@@ -424,6 +425,8 @@ _Static_assert(offsetof(UsirMachine, xmm) == AARCH64_MACHINE_XMM_OFFSET,
                "UsirMachine.xmm offset");
 _Static_assert(offsetof(UsirMachine, mxcsr) == AARCH64_MACHINE_MXCSR_OFFSET,
                "UsirMachine.mxcsr offset");
+_Static_assert(offsetof(UsirMachine, xmm_scratch) == AARCH64_MACHINE_SCRATCH_OFFSET,
+               "AArch64 emitter XMM scratch offset");
 
 static int machine_i1(UsirType type) {
     return usir_type_equal(type, usir_type_integer(1));
@@ -546,6 +549,7 @@ typedef struct FloatCode {
     uint64_t exits;
 } FloatCode;
 static FloatCode float_code(const UsirInstruction *instruction);
+static FloatCode xmm_code(const UsirInstruction *instruction);
 
 static SkrAarch64EmitStatus preflight_machine(
     const UsirProgram *program, SkrAarch64EmitResult *result,
@@ -792,12 +796,9 @@ static SkrAarch64EmitStatus preflight_machine(
             plan->cold_words += cold;
             break;
         }
-        case USIR_OP_XMM_OP: {
-            const unsigned kind = instruction->auxiliary >> 16;
-            emitted = kind == USIR_XMM_XOR || kind == USIR_XMM_OR || kind == USIR_XMM_AND
-                          ? 5 : 3;
+        case USIR_OP_XMM_OP:
+            emitted = xmm_code(instruction).count;
             break;
-        }
         case USIR_OP_XMM_FLOAT:
         case USIR_OP_XMM_FLOAT_VALUE: {
             const FloatCode code = float_code(instruction);
@@ -1643,50 +1644,214 @@ static void emit_machine_xmm_access(uint8_t *output, size_t *offset,
         emit_word(output, offset, memory_unsigned_word(load, 0, 12, 0, scale));
         if (AARCH64_GUEST_ORDER_WORDS)
             emit_word(output, offset, UINT32_C(0xd50339bf)); /* dmb ishld */
-        emit_xmm_base(output, offset);
         /* The shorter loads cleared the rest of q0. */
-        emit_word(output, offset,
-                  memory_unsigned_word(UINT32_C(0x3d800000), 0, 10, reg * 16, 4));
+        if (instruction->auxiliary & USIR_XMM_LOAD_SCRATCH) {
+            emit_word(output, offset, memory_unsigned_word(UINT32_C(0x3d800000), 0, 17,
+                                                           AARCH64_MACHINE_SCRATCH_OFFSET, 4));
+            emit_word(output, offset, UINT32_C(0xd503201f)); /* nop: the sized length */
+        } else {
+            emit_xmm_base(output, offset);
+            emit_word(output, offset,
+                      memory_unsigned_word(UINT32_C(0x3d800000), 0, 10, reg * 16, 4));
+        }
     }
     emit_guest_refill(output, cold, bytes | (store ? 256u : 0u), hit);
     emit_machine_guest_exit(output, cold, instruction, plan, 0);
 }
 
-static void emit_machine_xmm_op(uint8_t *output, size_t *offset,
-                                const UsirInstruction *instruction) {
+static void float_word(FloatCode *c, uint32_t word) { c->words[c->count++] = word; }
+
+/* v1 = the source register, or the memory operand. x10 is the register file. */
+static void xmm_source(FloatCode *c, unsigned from) {
+    float_word(c, from == USIR_XMM_SCRATCH
+                      ? memory_unsigned_word(UINT32_C(0x3dc00000), 1, 17,
+                                             AARCH64_MACHINE_SCRATCH_OFFSET, 4)
+                      : memory_unsigned_word(UINT32_C(0x3dc00000), 1, 10, from * 16, 4));
+}
+
+/* mov v(to).T[i], v(from).T[j] for 2-, 4- and 8-byte lanes. */
+static void xmm_lane(FloatCode *c, unsigned bytes, unsigned to, unsigned i,
+                     unsigned from, unsigned j) {
+    const unsigned log = bytes == 8 ? 3 : bytes == 4 ? 2 : 1;
+    const unsigned imm5 = i << (log + 1) | 1u << log, imm4 = j << log;
+    float_word(c, UINT32_C(0x6e000400) | imm5 << 16 | imm4 << 11 | from << 5 | to);
+}
+
+/* The one-instruction integer operations, encoded for v0 = v0 op v1. */
+static uint32_t xmm_integer_word(unsigned op) {
+    switch (op) {
+    case 0xfc: return UINT32_C(0x4e218400); case 0xfd: return UINT32_C(0x4e618400);
+    case 0xfe: return UINT32_C(0x4ea18400); case 0xd4: return UINT32_C(0x4ee18400);
+    case 0xf8: return UINT32_C(0x6e218400); case 0xf9: return UINT32_C(0x6e618400);
+    case 0xfa: return UINT32_C(0x6ea18400); case 0xfb: return UINT32_C(0x6ee18400);
+    case 0xdb: return UINT32_C(0x4e211c00); case 0xdf: return UINT32_C(0x4e601c20);
+    case 0xeb: return UINT32_C(0x4ea11c00); case 0xef: return UINT32_C(0x6e211c00);
+    case 0x74: return UINT32_C(0x6e218c00); case 0x75: return UINT32_C(0x6e618c00);
+    case 0x76: return UINT32_C(0x6ea18c00); case 0x64: return UINT32_C(0x4e213400);
+    case 0x65: return UINT32_C(0x4e613400); case 0x66: return UINT32_C(0x4ea13400);
+    case 0xda: return UINT32_C(0x6e216c00); case 0xde: return UINT32_C(0x6e216400);
+    case 0xea: return UINT32_C(0x4e616c00); case 0xee: return UINT32_C(0x4e616400);
+    case 0xe0: return UINT32_C(0x6e211400); case 0xe3: return UINT32_C(0x6e611400);
+    case 0xd5: return UINT32_C(0x4e619c00);
+    case 0xec: return UINT32_C(0x4e210c00); case 0xed: return UINT32_C(0x4e610c00);
+    case 0xdc: return UINT32_C(0x6e210c00); case 0xdd: return UINT32_C(0x6e610c00);
+    case 0xe8: return UINT32_C(0x4e212c00); case 0xe9: return UINT32_C(0x4e612c00);
+    case 0xd8: return UINT32_C(0x6e212c00); case 0xd9: return UINT32_C(0x6e612c00);
+    case 0x60: return UINT32_C(0x4e013800); case 0x61: return UINT32_C(0x4e413800);
+    case 0x62: return UINT32_C(0x4e813800); case 0x6c: return UINT32_C(0x4ec13800);
+    case 0x68: return UINT32_C(0x4e017800); case 0x69: return UINT32_C(0x4e417800);
+    case 0x6a: return UINT32_C(0x4e817800); case 0x6d: return UINT32_C(0x4ec17800);
+    default: return 0;
+    }
+}
+
+static FloatCode xmm_code(const UsirInstruction *instruction) {
+    FloatCode code = {.count = 0, .exits = 0};
+    FloatCode *const c = &code;
     const unsigned to = (instruction->auxiliary & 0xffu) * 16;
-    const unsigned from = ((instruction->auxiliary >> 8) & 0xffu) * 16;
-    const unsigned kind = instruction->auxiliary >> 16;
-    emit_xmm_base(output, offset);
+    const unsigned source = (instruction->auxiliary >> 8) & 0xffu;
+    const unsigned kind = (instruction->auxiliary >> 16) & 0xffu;
+    const unsigned immediate = instruction->auxiliary >> 24;
+    const unsigned from = source * 16;
+    unsigned result = 0; /* the vector stored to the destination */
+    const uint32_t load_to = memory_unsigned_word(UINT32_C(0x3dc00000), 0, 10, to, 4);
+    float_word(c, memory_unsigned_word(UINT32_C(0xf9400000), 10, 17,
+                                       AARCH64_MACHINE_XMM_OFFSET, 3));
     switch (kind) {
     case USIR_XMM_MOVE_LOW32:
-        emit_word(output, offset, memory_unsigned_word(UINT32_C(0xb9400000), 11, 10, from, 2));
-        emit_word(output, offset, memory_unsigned_word(UINT32_C(0xb9000000), 11, 10, to, 2));
-        break;
     case USIR_XMM_MOVE_LOW64:
     case USIR_XMM_UNPACK_LOW64:
-        emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9400000), 11, 10, from, 3));
-        emit_word(output, offset, memory_unsigned_word(UINT32_C(0xf9000000), 11, 10,
-                                      to + (kind == USIR_XMM_UNPACK_LOW64 ? 8 : 0), 3));
-        break;
+    case USIR_XMM_HIGH_TO_LOW: {
+        const unsigned low32 = kind == USIR_XMM_MOVE_LOW32;
+        const uint32_t load = low32 ? UINT32_C(0xb9400000) : UINT32_C(0xf9400000);
+        const uint32_t save = low32 ? UINT32_C(0xb9000000) : UINT32_C(0xf9000000);
+        const unsigned scale = low32 ? 2 : 3;
+        const unsigned high = kind == USIR_XMM_HIGH_TO_LOW ? 8 : 0;
+        float_word(c, source == USIR_XMM_SCRATCH
+                          ? memory_unsigned_word(load, 11, 17,
+                                                 AARCH64_MACHINE_SCRATCH_OFFSET + high, scale)
+                          : memory_unsigned_word(load, 11, 10, from + high, scale));
+        float_word(c, memory_unsigned_word(save, 11, 10,
+                                           to + (kind == USIR_XMM_UNPACK_LOW64 ? 8 : 0), scale));
+        return code;
+    }
     case USIR_XMM_MOVE:
-    case USIR_XMM_MOVQ:
-        emit_word(output, offset,
-                  memory_unsigned_word(kind == USIR_XMM_MOVQ ? UINT32_C(0xfd400000)
-                                                             : UINT32_C(0x3dc00000),
-                                       0, 10, from, kind == USIR_XMM_MOVQ ? 3 : 4));
-        emit_word(output, offset, memory_unsigned_word(UINT32_C(0x3d800000), 0, 10, to, 4));
+        xmm_source(c, source);
+        result = 1;
         break;
-    default:
-        emit_word(output, offset, memory_unsigned_word(UINT32_C(0x3dc00000), 0, 10, to, 4));
-        emit_word(output, offset, memory_unsigned_word(UINT32_C(0x3dc00000), 1, 10, from, 4));
-        /* eor, orr, and v0.16b,v0.16b,v1.16b */
-        emit_word(output, offset, kind == USIR_XMM_XOR ? UINT32_C(0x6e211c00)
-                                  : kind == USIR_XMM_OR ? UINT32_C(0x4ea11c00)
-                                                        : UINT32_C(0x4e211c00));
-        emit_word(output, offset, memory_unsigned_word(UINT32_C(0x3d800000), 0, 10, to, 4));
+    case USIR_XMM_MOVQ: /* ldr d clears the upper half */
+        float_word(c, memory_unsigned_word(UINT32_C(0xfd400000), 0, 10, from, 3));
+        break;
+    case USIR_XMM_XOR:
+    case USIR_XMM_OR:
+    case USIR_XMM_AND:
+        float_word(c, load_to);
+        xmm_source(c, source);
+        float_word(c, xmm_integer_word(kind == USIR_XMM_XOR ? 0xef
+                                       : kind == USIR_XMM_OR ? 0xeb : 0xdb));
+        break;
+    case USIR_XMM_INTEGER:
+        float_word(c, load_to);
+        xmm_source(c, source);
+        switch (immediate) {
+        case 0xe4: case 0xe5: { /* high halves of the 16-bit products */
+            const uint32_t u = immediate == 0xe4 ? UINT32_C(0x20000000) : 0;
+            float_word(c, UINT32_C(0x0e61c002) | u); /* [su]mull v2.4s */
+            float_word(c, UINT32_C(0x4e61c003) | u); /* [su]mull2 v3.4s */
+            float_word(c, UINT32_C(0x0f108440));     /* shrn v0.4h,v2.4s,#16 */
+            float_word(c, UINT32_C(0x4f108460));     /* shrn2 v0.8h,v3.4s,#16 */
+            break;
+        }
+        case 0xf4: /* PMULUDQ: the even 32-bit lanes */
+            float_word(c, UINT32_C(0x0ea12800)); /* xtn v0.2s,v0.2d */
+            float_word(c, UINT32_C(0x0ea12821)); /* xtn v1.2s,v1.2d */
+            float_word(c, UINT32_C(0x2ea1c000)); /* umull v0.2d,v0.2s,v1.2s */
+            break;
+        case 0xf5: /* PMADDWD */
+            float_word(c, UINT32_C(0x0e61c002));
+            float_word(c, UINT32_C(0x4e61c003));
+            float_word(c, UINT32_C(0x4ea3bc40)); /* addp v0.4s,v2.4s,v3.4s */
+            break;
+        case 0x63: case 0x67: case 0x6b: { /* packs */
+            const uint32_t narrow = immediate == 0x63 ? UINT32_C(0x0e214802)
+                                  : immediate == 0x67 ? UINT32_C(0x2e212802)
+                                                      : UINT32_C(0x0e614802);
+            float_word(c, narrow);
+            float_word(c, narrow | UINT32_C(0x40000000) | 1u << 5); /* ...2 from v1 */
+            result = 2;
+            break;
+        }
+        default:
+            float_word(c, xmm_integer_word(immediate));
+            break;
+        }
+        break;
+    case USIR_XMM_SHIFT: {
+        const unsigned count = source;
+        if (immediate <= 1u) { /* bytes */
+            float_word(c, load_to);
+            if (!count) break;
+            float_word(c, UINT32_C(0x4f00e402)); /* movi v2.16b,#0 */
+            if (count >= 16) { result = 2; break; }
+            float_word(c, immediate == 0
+                              ? UINT32_C(0x6e020000) | count << 11          /* ext v0,v0,v2 */
+                              : UINT32_C(0x6e000040) | (16 - count) << 11); /* ext v0,v2,v0 */
+            break;
+        }
+        const unsigned lane = (immediate & 3u) == 1 ? 16 : (immediate & 3u) == 2 ? 32 : 64;
+        const int left = immediate >= 0xf0, arithmetic = immediate >= 0xe0 && immediate < 0xf0;
+        unsigned amount = count;
+        float_word(c, load_to);
+        if (!amount) break;
+        if (amount >= lane) {
+            if (arithmetic) amount = lane - 1;
+            else { float_word(c, UINT32_C(0x4f00e400)); break; } /* movi v0.16b,#0 */
+        }
+        const uint32_t base = left ? UINT32_C(0x4f005400)
+                            : arithmetic ? UINT32_C(0x4f000400) : UINT32_C(0x6f000400);
+        float_word(c, base | (left ? lane + amount : 2 * lane - amount) << 16);
         break;
     }
+    case USIR_XMM_SHUFFLE32:
+        xmm_source(c, source);
+        for (unsigned i = 0; i < 4; ++i) xmm_lane(c, 4, 2, i, 1, immediate >> (2 * i) & 3u);
+        result = 2;
+        break;
+    case USIR_XMM_SHUFPS:
+        float_word(c, load_to);
+        xmm_source(c, source);
+        for (unsigned i = 0; i < 4; ++i)
+            xmm_lane(c, 4, 2, i, i < 2 ? 0 : 1, immediate >> (2 * i) & 3u);
+        result = 2;
+        break;
+    case USIR_XMM_SHUFPD:
+        float_word(c, load_to);
+        xmm_source(c, source);
+        xmm_lane(c, 8, 2, 0, 0, immediate & 1u);
+        xmm_lane(c, 8, 2, 1, 1, immediate >> 1 & 1u);
+        result = 2;
+        break;
+    case USIR_XMM_SHUFFLE_LOW16:
+    case USIR_XMM_SHUFFLE_HIGH16: {
+        const unsigned start = kind == USIR_XMM_SHUFFLE_HIGH16 ? 4 : 0;
+        xmm_source(c, source);
+        float_word(c, UINT32_C(0x4ea11c22)); /* mov v2.16b,v1.16b */
+        for (unsigned i = 0; i < 4; ++i)
+            xmm_lane(c, 2, 2, start + i, 1, start + (immediate >> (2 * i) & 3u));
+        result = 2;
+        break;
+    }
+    default:
+        break;
+    }
+    float_word(c, memory_unsigned_word(UINT32_C(0x3d800000), result, 10, to, 4));
+    return code;
+}
+
+static void emit_machine_xmm_op(uint8_t *output, size_t *offset,
+                                const UsirInstruction *instruction) {
+    const FloatCode code = xmm_code(instruction);
+    for (unsigned i = 0; i < code.count; ++i) emit_word(output, offset, code.words[i]);
 }
 
 /* SSE arithmetic on the guest's register file with the host's FPU: v0 and v1
@@ -1694,7 +1859,7 @@ static void emit_machine_xmm_op(uint8_t *output, size_t *offset,
  * built apart from their place so that sizing and emission cannot disagree;
  * `exits` marks the branches to the side exit, emitted with offset zero. */
 
-static void float_word(FloatCode *c, uint32_t word) { c->words[c->count++] = word; }
+
 
 /* cbz, cbnz or b.cond to the side exit. */
 static void float_exit(FloatCode *c, uint32_t branch) {
@@ -1786,7 +1951,8 @@ static FloatCode float_code(const UsirInstruction *instruction) {
         const uint32_t exponent = wide ? UINT32_C(0x6f4b0400) : UINT32_C(0x6f280400);
         const int unary = kind == USIR_FLOAT_SQRT;
         if (!unary) float_word(c, memory_unsigned_word(UINT32_C(0x3dc00000), 0, 10, to, 4));
-        float_word(c, memory_unsigned_word(UINT32_C(0x3dc00000), 1, 10, from, 4));
+        if (flags & USIR_FLOAT_SCRATCH) xmm_source(c, USIR_XMM_SCRATCH);
+        else xmm_source(c, from / 16);
         /* Denormal lanes: a zero exponent and a nonzero magnitude, in v4. */
         for (unsigned operand = unary; operand < 2; ++operand) {
             const unsigned t = operand ? 6 : 3, m = operand ? 7 : 4;

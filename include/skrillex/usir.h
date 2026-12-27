@@ -146,7 +146,9 @@ typedef enum UsirOpcode {
      * USIR_OP_GUEST_LOAD/STORE. A load zero-extends to 128 bits. */
     USIR_OP_XMM_LOAD,
     USIR_OP_XMM_STORE,
-    /* auxiliary: destination | source << 8 | UsirXmmKind << 16. */
+    /* auxiliary: destination | source << 8 | UsirXmmKind << 16 | imm8 << 24.
+     * Source USIR_XMM_SCRATCH names the memory operand a GUEST-form XMM_LOAD
+     * with USIR_XMM_LOAD_SCRATCH left in UsirMachine.xmm_scratch. */
     USIR_OP_XMM_OP,
     /* The low i32 or i64 of XMM register `auxiliary`. */
     USIR_OP_XMM_GET,
@@ -179,6 +181,10 @@ typedef enum UsirOpcode {
 #define USIR_XMM_BYTES(x) (4u << (((x) >> 4) & 3u))
 #define USIR_XMM_ALIGNED 0x40u  /* leave unless the address is 16-byte aligned */
 #define USIR_XMM_HIGH 0x80u     /* store the upper eight bytes */
+/* auxiliary of USIR_OP_XMM_LOAD, above the site: the value is a memory operand
+ * for the next operation, not a register write. */
+#define USIR_XMM_LOAD_SCRATCH UINT32_C(0x10000)
+#define USIR_XMM_SCRATCH 16u
 
 typedef enum UsirXmmKind {
     USIR_XMM_MOVE = 0, /* all 128 bits */
@@ -189,8 +195,41 @@ typedef enum UsirXmmKind {
     USIR_XMM_OR,
     USIR_XMM_AND,
     USIR_XMM_UNPACK_LOW64,
+    USIR_XMM_HIGH_TO_LOW, /* low half of the destination = high half of the source */
+    /* imm8 is the second opcode byte of the legacy 66 0F instruction. */
+    USIR_XMM_INTEGER,
+    /* A shift by a constant: the source field holds the count, imm8 the opcode
+     * byte, with 0 for PSRLDQ and 1 for PSLLDQ. */
+    USIR_XMM_SHIFT,
+    /* imm8 selects the lanes. */
+    USIR_XMM_SHUFFLE32,
+    USIR_XMM_SHUFPS,
+    USIR_XMM_SHUFPD,
+    USIR_XMM_SHUFFLE_LOW16,
+    USIR_XMM_SHUFFLE_HIGH16,
     USIR_XMM_KINDS
 } UsirXmmKind;
+
+/* The integer operations a block can hold: 66 0F opcode bytes. */
+static inline int usir_xmm_integer_supported(unsigned op) {
+    switch (op) {
+    case 0x60: case 0x61: case 0x62: case 0x63: case 0x64: case 0x65: case 0x66:
+    case 0x67: case 0x68: case 0x69: case 0x6a: case 0x6b: case 0x6c: case 0x6d:
+    case 0x74: case 0x75: case 0x76: case 0xd4: case 0xd5: case 0xd8: case 0xd9:
+    case 0xda: case 0xdb: case 0xdc: case 0xdd: case 0xde: case 0xdf: case 0xe0:
+    case 0xe3: case 0xe4: case 0xe5: case 0xe8: case 0xe9: case 0xea: case 0xeb:
+    case 0xec: case 0xed: case 0xee: case 0xef: case 0xf4: case 0xf5: case 0xf8:
+    case 0xf9: case 0xfa: case 0xfb: case 0xfc: case 0xfd: case 0xfe:
+        return 1;
+    default:
+        return 0;
+    }
+}
+
+static inline int usir_xmm_shift_supported(unsigned op) {
+    return op <= 1u || (op >= 0xd1 && op <= 0xd3) || op == 0xe1 || op == 0xe2 ||
+           (op >= 0xf1 && op <= 0xf3);
+}
 
 /* auxiliary of USIR_OP_XMM_FLOAT above the site: registers and UsirFloatKind. */
 #define USIR_FLOAT(destination, source, kind) \
@@ -199,6 +238,7 @@ typedef enum UsirXmmKind {
 #define USIR_FLOAT_PACKED 2u      /* every lane, not only the low one */
 #define USIR_FLOAT_CHECK_MXCSR 4u /* set on the first such operation of a block */
 #define USIR_FLOAT_VALUE 8u       /* the source is inputs[0], not a register */
+#define USIR_FLOAT_SCRATCH 32u /* packed source is the memory operand */
 #define USIR_FLOAT_WIDE 16u       /* the integer of a conversion has 64 bits */
 
 typedef enum UsirFloatKind {
@@ -274,6 +314,8 @@ typedef struct UsirMachine {
     const void *chain_table;
     /* The guest's MXCSR, read by USIR_OP_XMM_FLOAT. */
     const uint32_t *mxcsr;
+    /* A 128-bit memory operand between XMM_LOAD and the operation using it. */
+    uint64_t xmm_scratch[2];
 } UsirMachine;
 
 /* USIR_OP_GUEST_LOAD auxiliary: low 16 bits are the retired count; this bit also

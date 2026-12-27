@@ -12,6 +12,7 @@ cc -O2 -static -Wall -Werror "$here/process.c" -o "$work/process" -lm
 cc -O2 -static -Wall -Werror "$here/code.c" -o "$work/code"
 cc -O2 -static -Wall -Werror "$here/sse.c" -o "$work/sse"
 cc -O2 -static -Wall -Werror "$here/sse_float.c" -o "$work/sse_float"
+cc -O2 -static -Wall -Werror "$here/sse_packed.c" -o "$work/sse_packed"
 cc -O2 -static -Wall -Werror "$here/flags.c" -o "$work/flags"
 run="${QEMU_AARCH64:-qemu-aarch64} $build/aarch64/skrillex-run"
 failed=0
@@ -35,6 +36,7 @@ check "static program: memory, files, processes" "$work/process" first
 check "patched code and register transfers" "$work/code"
 check "XMM moves and bitwise operations" "$work/sse"
 check "SSE arithmetic, comparisons and conversions" "$work/sse_float"
+check "SSE integer operations, shuffles and packed memory operands" "$work/sse_packed"
 check "flags written and read in one block" "$work/flags"
 check "exec of a dynamic program" "$work/process" first exec
 check "dynamic shell pipeline" /bin/sh -c 'echo hi | tr a-z A-Z; for i in 1 2 3; do echo n=$i; done'

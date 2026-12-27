@@ -3237,6 +3237,9 @@ static int lift_register_transfer(UsirProgram *program, const SkrX64SystemInstru
  * a runtime for user programs, guarantees. */
 typedef struct XmmPlan {
     enum { XMM_NONE, XMM_LOAD, XMM_STORE, XMM_REGISTERS, XMM_TO_GPR, XMM_FROM_GPR, XMM_FLOAT } kind;
+    /* XMM_REGISTERS: operation is a UsirXmmKind with imm8; from_memory reads
+     * `bytes` of the source into the scratch vector first. */
+    unsigned immediate;
     unsigned bytes, reg, source, operation;
     int aligned, high;
     /* XMM_FLOAT: operation is a UsirFloatKind, flags its USIR_FLOAT_* bits.
@@ -3248,8 +3251,8 @@ typedef struct XmmPlan {
 
 #ifdef SKR_X64_XMM_FLOAT_BLOCKS
 /* SSE arithmetic, comparison and conversion the host's FPU can do. MXCSR and
- * every operand on which x86 differs are checked when the block runs. Packed
- * memory operands, CMPps and the reciprocals stay with the interpreter. */
+ * every operand on which x86 differs are checked when the block runs. CMPps
+ * and the reciprocals stay with the interpreter. */
 static void float_plan(const SkrX64SystemInstruction *in, XmmPlan *p) {
     const int memory = in->opcode == SKR_X64_SYSTEM_SSE_FLOAT_MEMORY ||
                        in->opcode == SKR_X64_SYSTEM_SSE_CONVERT_MEMORY;
@@ -3294,14 +3297,94 @@ static void float_plan(const SkrX64SystemInstruction *in, XmmPlan *p) {
         p->flags = in->width == 8 ? USIR_FLOAT_DOUBLE : 0;
         p->bytes = in->width;
         if (!in->repeat) {
-            if (memory) return;
             p->flags |= USIR_FLOAT_PACKED;
+            if (memory) p->bytes = 16;
         }
     }
     if (memory && (in->address32 || in->address.address32)) return;
     p->kind = XMM_FLOAT;
 }
 #endif
+
+/* A register or 128-bit memory source of one of the operations in UsirXmmKind. */
+static void packed_plan(XmmPlan *p, unsigned kind, unsigned immediate, int memory) {
+    p->kind = XMM_REGISTERS;
+    p->operation = kind;
+    p->immediate = immediate;
+    p->from_memory = memory;
+    if (memory) p->aligned = 1;
+}
+
+static void integer_plan(XmmPlan *p, unsigned opcode_byte, int memory) {
+    if (usir_xmm_integer_supported(opcode_byte))
+        packed_plan(p, USIR_XMM_INTEGER, opcode_byte, memory);
+}
+
+static void shift_plan(XmmPlan *p, unsigned opcode_byte, unsigned count) {
+    if (!usir_xmm_shift_supported(opcode_byte)) return;
+    packed_plan(p, USIR_XMM_SHIFT, opcode_byte, 0);
+    p->source = count > 255u ? 255u : count;
+}
+
+/* The integer, shuffle and half-register moves, all without MXCSR or flags. */
+static void vector_plan(const SkrX64SystemInstruction *in, XmmPlan *p) {
+    const unsigned select = (unsigned)(in->immediate >> 8) & 0xffu;
+    const unsigned operation = (unsigned)(in->immediate >> 8);
+    switch (in->opcode) {
+    case SKR_X64_SYSTEM_SSE_INTEGER_REGISTER: integer_plan(p, operation, 0); break;
+    case SKR_X64_SYSTEM_SSE_INTEGER_MEMORY: integer_plan(p, operation, 1); break;
+    case SKR_X64_SYSTEM_SSE_INTEGER_SHIFT_IMMEDIATE:
+        shift_plan(p, operation >= 0x100u ? operation - 0x100u : operation,
+                   (unsigned)in->immediate & 0xffu);
+        break;
+    case SKR_X64_SYSTEM_PSLLD_REGISTER: shift_plan(p, 0xf2, (unsigned)in->immediate); break;
+    case SKR_X64_SYSTEM_PSRLD_REGISTER: shift_plan(p, 0xd2, (unsigned)in->immediate); break;
+    case SKR_X64_SYSTEM_PSLLQ_REGISTER: shift_plan(p, 0xf3, (unsigned)in->immediate); break;
+    case SKR_X64_SYSTEM_PSRLQ_REGISTER: shift_plan(p, 0xd3, (unsigned)in->immediate); break;
+    case SKR_X64_SYSTEM_PSRLDQ_REGISTER: shift_plan(p, 0, (unsigned)in->immediate); break;
+    case SKR_X64_SYSTEM_PSLLDQ_REGISTER: shift_plan(p, 1, (unsigned)in->immediate); break;
+    case SKR_X64_SYSTEM_PUNPCKLBW_REGISTER: integer_plan(p, 0x60, 0); break;
+    case SKR_X64_SYSTEM_PUNPCKLWD_REGISTER: integer_plan(p, 0x61, 0); break;
+    case SKR_X64_SYSTEM_PUNPCKLDQ_REGISTER: integer_plan(p, 0x62, 0); break;
+    case SKR_X64_SYSTEM_PADDQ_REGISTER: integer_plan(p, 0xd4, 0); break;
+    case SKR_X64_SYSTEM_PSUBB_REGISTER: integer_plan(p, 0xf8, 0); break;
+    case SKR_X64_SYSTEM_PCMPEQB_REGISTER: integer_plan(p, 0x74, 0); break;
+    case SKR_X64_SYSTEM_PCMPEQD_REGISTER: integer_plan(p, 0x76, 0); break;
+    case SKR_X64_SYSTEM_PCMPEQB_XMM_MEMORY: integer_plan(p, 0x74, 1); break;
+    case SKR_X64_SYSTEM_PMINUB_REGISTER: integer_plan(p, 0xda, 0); break;
+    case SKR_X64_SYSTEM_PMINUB_XMM_MEMORY: integer_plan(p, 0xda, 1); break;
+    case SKR_X64_SYSTEM_ORPS_XMM_MEMORY: integer_plan(p, 0xeb, 1); break;
+    case SKR_X64_SYSTEM_XORPS_XMM_MEMORY: integer_plan(p, 0xef, 1); break;
+    case SKR_X64_SYSTEM_PSHUFD_REGISTER:
+        packed_plan(p, USIR_XMM_SHUFFLE32, select, 0); break;
+    case SKR_X64_SYSTEM_SHUFPS_REGISTER: packed_plan(p, USIR_XMM_SHUFPS, select, 0); break;
+    case SKR_X64_SYSTEM_SHUFPD_REGISTER: packed_plan(p, USIR_XMM_SHUFPD, select, 0); break;
+    case SKR_X64_SYSTEM_SHUFPD_XMM_MEMORY: packed_plan(p, USIR_XMM_SHUFPD, select, 1); break;
+    case SKR_X64_SYSTEM_SSE_PERMUTE_REGISTER:
+    case SKR_X64_SYSTEM_SSE_PERMUTE_MEMORY: {
+        const int memory = in->opcode == SKR_X64_SYSTEM_SSE_PERMUTE_MEMORY;
+        if (memory && in->width != 16) break;
+        if (in->repeat == SKR_X64_PERMUTE_PACKED_SINGLE)
+            packed_plan(p, USIR_XMM_SHUFPS, select, memory);
+        else if (in->repeat == SKR_X64_PERMUTE_DWORDS)
+            packed_plan(p, USIR_XMM_SHUFFLE32, select, memory);
+        else if (in->repeat == SKR_X64_PERMUTE_LOW_WORDS)
+            packed_plan(p, USIR_XMM_SHUFFLE_LOW16, select, memory);
+        else if (in->repeat == SKR_X64_PERMUTE_HIGH_WORDS)
+            packed_plan(p, USIR_XMM_SHUFFLE_HIGH16, select, memory);
+        break;
+    }
+    case SKR_X64_SYSTEM_MOVLHPS_REGISTER: packed_plan(p, USIR_XMM_UNPACK_LOW64, 0, 0); break;
+    case SKR_X64_SYSTEM_MOVHLPS_REGISTER: packed_plan(p, USIR_XMM_HIGH_TO_LOW, 0, 0); break;
+    case SKR_X64_SYSTEM_MOVLPD_XMM_MEMORY:
+    case SKR_X64_SYSTEM_MOVLPS_XMM_MEMORY:
+        packed_plan(p, USIR_XMM_MOVE_LOW64, 0, 1); p->bytes = 8; p->aligned = 0; break;
+    case SKR_X64_SYSTEM_MOVHPD_XMM_MEMORY:
+    case SKR_X64_SYSTEM_MOVHPS_XMM_MEMORY:
+        packed_plan(p, USIR_XMM_UNPACK_LOW64, 0, 1); p->bytes = 8; p->aligned = 0; break;
+    default: break;
+    }
+}
 
 static XmmPlan xmm_plan(const SkrX64SystemInstruction *in) {
     XmmPlan p = {.kind = XMM_NONE, .bytes = 16, .reg = in->register_index & 15u,
@@ -3347,9 +3430,10 @@ static XmmPlan xmm_plan(const SkrX64SystemInstruction *in) {
         float_plan(in, &p);
         break;
 #endif
-    default: break;
+    default: vector_plan(in, &p); break;
     }
-    if ((p.kind == XMM_LOAD || p.kind == XMM_STORE) &&
+    if ((p.kind == XMM_LOAD || p.kind == XMM_STORE ||
+         (p.kind == XMM_REGISTERS && p.from_memory)) &&
         (in->address32 || in->address.address32 ||
          (p.bytes != 4 && p.bytes != 8 && p.bytes != 16)))
         p.kind = XMM_NONE;
@@ -3374,6 +3458,18 @@ static UsirValue xmm_address(UsirProgram *program, const SkrX64SystemInstruction
     return address;
 }
 
+/* The memory operand of the next operation, into UsirMachine.xmm_scratch. */
+static int lift_scratch(UsirProgram *program, const SkrX64SystemInstruction *in,
+                        unsigned bytes, int aligned, uint64_t site_pc, uint32_t site_index) {
+    UsirValue address = xmm_address(program, in);
+    if (!address || usir_emit_effect(program, USIR_OP_XMM_LOAD, &address, 1, site_pc,
+                                     site_index | USIR_XMM_LOAD_SCRATCH) != USIR_STATUS_OK)
+        return 0;
+    program->instructions[program->instruction_count - 1].reserved =
+        (uint8_t)(USIR_XMM(0, bytes) | (aligned ? USIR_XMM_ALIGNED : 0));
+    return 1;
+}
+
 #ifdef SKR_X64_XMM_FLOAT_BLOCKS
 static int lift_float(UsirProgram *program, const SkrX64SystemInstruction *in, const XmmPlan *p,
                       uint64_t site_pc, uint32_t site_index) {
@@ -3387,7 +3483,10 @@ static int lift_float(UsirProgram *program, const SkrX64SystemInstruction *in, c
 
     UsirValue source = 0;
     const UsirType integer = usir_type_integer(p->bytes * 8);
-    if (p->from_memory) {
+    if (p->from_memory && (flags & USIR_FLOAT_PACKED)) {
+        if (!lift_scratch(program, in, 16, 1, site_pc, site_index)) return 0;
+        flags |= USIR_FLOAT_SCRATCH;
+    } else if (p->from_memory) {
         UsirValue address = xmm_address(program, in);
         if (!address) return 0;
         source = usir_emit_value(program, USIR_OP_GUEST_LOAD, integer, &address, 1, site_pc,
@@ -3405,7 +3504,8 @@ static int lift_float(UsirProgram *program, const SkrX64SystemInstruction *in, c
     const unsigned destination = kind == USIR_FLOAT_TO_INT || kind == USIR_FLOAT_TRUNCATE
                                      ? 0 : p->reg;
     const uint32_t auxiliary =
-        site_index | USIR_FLOAT(destination, source ? 0 : (unsigned)(in->immediate & 15u), kind);
+        site_index | USIR_FLOAT(destination, source || p->from_memory
+                                                 ? 0 : (unsigned)(in->immediate & 15u), kind);
     const unsigned width = kind == USIR_FLOAT_COMPARE ? 32 : p->flags & USIR_FLOAT_WIDE ? 64 : 32;
     UsirValue result = 0;
     if (value) {
@@ -3434,9 +3534,16 @@ static int lift_float(UsirProgram *program, const SkrX64SystemInstruction *in, c
 static int lift_xmm(UsirProgram *program, const SkrX64SystemInstruction *in,
                     uint64_t site_pc, uint32_t site_index, uint32_t position) {
     const XmmPlan p = xmm_plan(in);
-    if (p.kind == XMM_REGISTERS)
+    if (p.kind == XMM_REGISTERS) {
+        unsigned source = p.source;
+        if (p.from_memory) {
+            if (!lift_scratch(program, in, p.bytes, p.aligned, site_pc, site_index)) return 0;
+            source = USIR_XMM_SCRATCH;
+        }
         return usir_emit_effect(program, USIR_OP_XMM_OP, NULL, 0, 0,
-                                p.reg | p.source << 8 | p.operation << 16) == USIR_STATUS_OK;
+                                p.reg | source << 8 | p.operation << 16 |
+                                    p.immediate << 24) == USIR_STATUS_OK;
+    }
     if (p.kind == XMM_TO_GPR) {
         UsirValue value = usir_emit_value(program, USIR_OP_XMM_GET,
                                           usir_type_integer(p.bytes * 8), NULL, 0, 0, p.reg);

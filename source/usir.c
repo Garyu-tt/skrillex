@@ -593,11 +593,17 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
                                     usir_type_integer(64));
             break;
         case USIR_OP_XMM_OP:
+        {
+            const unsigned from = (instruction->auxiliary >> 8) & 0xffu;
+            const unsigned kind = (instruction->auxiliary >> 16) & 0xffu;
+            const unsigned immediate = instruction->auxiliary >> 24;
             valid = !instruction->result && !instruction->input_count &&
-                    (instruction->auxiliary & 0xffu) < 16u &&
-                    ((instruction->auxiliary >> 8) & 0xffu) < 16u &&
-                    (instruction->auxiliary >> 16) < USIR_XMM_KINDS;
+                    (instruction->auxiliary & 0xffu) < 16u && kind < USIR_XMM_KINDS &&
+                    (kind == USIR_XMM_SHIFT ? usir_xmm_shift_supported(immediate)
+                                            : from <= USIR_XMM_SCRATCH) &&
+                    (kind != USIR_XMM_INTEGER || usir_xmm_integer_supported(immediate));
             break;
+        }
         case USIR_OP_XMM_FLOAT:
         case USIR_OP_XMM_FLOAT_VALUE: {
             const unsigned kind = instruction->auxiliary >> 24;
