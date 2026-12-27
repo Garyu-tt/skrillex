@@ -24,7 +24,7 @@
   },
   "hardware_probe": {
     "status": "not-performed",
-    "device": "Nintendo Switch",
+    "device": "Nintendo-Switch",
     "evidence": []
   },
   "policy": {
