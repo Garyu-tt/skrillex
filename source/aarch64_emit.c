@@ -155,6 +155,10 @@ int skr_aarch64_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_IADD:
     case USIR_OP_ISUB:
     case USIR_OP_IMUL:
+    case USIR_OP_UMULH:
+    case USIR_OP_SMULH:
+    case USIR_OP_UDIV:
+    case USIR_OP_SDIV:
     case USIR_OP_IAND:
     case USIR_OP_IOR:
     case USIR_OP_IXOR:
@@ -182,6 +186,10 @@ int skr_aarch64_machine_opcode_is_supported(UsirOpcode opcode) {
     case USIR_OP_IADD:
     case USIR_OP_ISUB:
     case USIR_OP_IMUL:
+    case USIR_OP_UMULH:
+    case USIR_OP_SMULH:
+    case USIR_OP_UDIV:
+    case USIR_OP_SDIV:
     case USIR_OP_IAND:
     case USIR_OP_IOR:
     case USIR_OP_IXOR:
@@ -258,6 +266,10 @@ static SkrAarch64EmitStatus preflight(const UsirProgram *program,
         case USIR_OP_IADD:
         case USIR_OP_ISUB:
         case USIR_OP_IMUL:
+        case USIR_OP_UMULH:
+        case USIR_OP_SMULH:
+        case USIR_OP_UDIV:
+        case USIR_OP_SDIV:
         case USIR_OP_IAND:
         case USIR_OP_IOR:
         case USIR_OP_IXOR:
@@ -345,6 +357,10 @@ static uint32_t binary_base(UsirOpcode opcode, unsigned bits) {
     case USIR_OP_IMUL:
         return bits == 64 ? UINT32_C(0x9b007c00)
                           : UINT32_C(0x1b007c00);
+    case USIR_OP_UMULH: return bits == 64 ? UINT32_C(0x9bc07c00) : 0;
+    case USIR_OP_SMULH: return bits == 64 ? UINT32_C(0x9b407c00) : 0;
+    case USIR_OP_UDIV: return bits == 64 ? UINT32_C(0x9ac00800) : 0;
+    case USIR_OP_SDIV: return bits == 64 ? UINT32_C(0x9ac00c00) : 0;
     case USIR_OP_IAND:
         return bits == 64 ? UINT32_C(0x8a000000)
                           : UINT32_C(0x0a000000);
@@ -487,6 +503,7 @@ static int keeps_flags_pending(unsigned opcode) {
     case USIR_OP_GET_REGISTER_SLICE: case USIR_OP_SET_REGISTER_SLICE:
     case USIR_OP_ZERO_EXTEND: case USIR_OP_SIGN_EXTEND:
     case USIR_OP_IADD: case USIR_OP_ISUB: case USIR_OP_IMUL:
+    case USIR_OP_UMULH: case USIR_OP_SMULH: case USIR_OP_UDIV: case USIR_OP_SDIV:
     case USIR_OP_IAND: case USIR_OP_IOR: case USIR_OP_IXOR:
     case USIR_OP_ICMP_EQ: case USIR_OP_ICMP_ULT: case USIR_OP_CARRY_ADD:
     case USIR_OP_SELECT: case USIR_OP_OVERFLOW_ADD: case USIR_OP_OVERFLOW_SUB:
@@ -688,6 +705,15 @@ static SkrAarch64EmitStatus preflight_machine(
                     result, index, opcode,
                     "stateful arithmetic type is not i8/i16/i32/i64");
             emitted = 4 + (instruction->type.bits < 32);
+            break;
+        case USIR_OP_UMULH:
+        case USIR_OP_SMULH:
+        case USIR_OP_UDIV:
+        case USIR_OP_SDIV:
+            if (instruction->type.bits != 64)
+                return unsupported_machine_type(result, index, opcode,
+                                                "multiply-high and divide are i64 only");
+            emitted = 4;
             break;
         case USIR_OP_IMUL:
             if (!scalar_width(instruction->type) && machine_memory_bytes(instruction->type) != 2)
@@ -2227,6 +2253,10 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
         case USIR_OP_IADD:
         case USIR_OP_ISUB:
         case USIR_OP_IMUL:
+        case USIR_OP_UMULH:
+        case USIR_OP_SMULH:
+        case USIR_OP_UDIV:
+        case USIR_OP_SDIV:
         case USIR_OP_IAND:
         case USIR_OP_IOR:
         case USIR_OP_IXOR:
@@ -2750,6 +2780,10 @@ SkrAarch64EmitStatus skr_aarch64_emit_machine(
         case USIR_OP_IADD:
         case USIR_OP_ISUB:
         case USIR_OP_IMUL:
+        case USIR_OP_UMULH:
+        case USIR_OP_SMULH:
+        case USIR_OP_UDIV:
+        case USIR_OP_SDIV:
         case USIR_OP_IAND:
         case USIR_OP_IOR:
         case USIR_OP_IXOR:

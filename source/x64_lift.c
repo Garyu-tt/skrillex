@@ -3586,6 +3586,148 @@ static int lift_xmm(UsirProgram *program, const SkrX64SystemInstruction *in,
                   (p.high ? USIR_XMM_HIGH : 0));
     return 1;
 }
+
+/* One-operand MUL, IMUL, DIV and IDIV of 32 and 64 bits. The 8- and 16-bit
+ * forms write parts of registers and are rare: the interpreter keeps them. */
+static int multiply_divide_liftable(const SkrX64SystemInstruction *in, int opens_block) {
+    if (in->opcode == SKR_X64_SYSTEM_MULTIPLY) return in->width >= 4;
+    /* A division that the block cannot do leaves before itself, so the block it
+     * leaves for starts there and must go to the interpreter. */
+    return in->opcode == SKR_X64_SYSTEM_DIVIDE && in->width >= 4 && !opens_block;
+}
+
+static UsirValue extend_to_qword(UsirProgram *program, int is_signed, UsirValue value) {
+    return value ? usir_emit_value(program, is_signed ? USIR_OP_SIGN_EXTEND : USIR_OP_ZERO_EXTEND,
+                                   usir_type_integer(64), &value, 1, 0, 0)
+                 : 0;
+}
+
+static UsirValue negated(UsirProgram *program, UsirValue flag) {
+    return flag ? binary(program, USIR_OP_IXOR, 1, flag, constant(program, 1, 1)) : 0;
+}
+
+/* The low 32 bits of a qword, zero-extended: a 32-bit register write. */
+static UsirValue low_dword(UsirProgram *program, UsirValue value) {
+    return binary(program, USIR_OP_IAND, 64, value, constant(program, 64, UINT32_MAX));
+}
+
+static int lift_multiply_divide(UsirProgram *program, const SkrX64SystemInstruction *in,
+                                uint64_t site_pc, uint32_t site_index) {
+    const unsigned width = in->width * 8u;
+    const int is_signed = in->signed_operand != 0;
+    UsirValue operand;
+    if (in->address.width) {
+        const UsirValue address = xmm_address(program, in);
+        operand = address ? usir_emit_value(program, USIR_OP_GUEST_LOAD, usir_type_integer(width),
+                                            &address, 1, site_pc, site_index)
+                          : 0;
+    } else {
+        operand = read_move_register(program, width, in->register_index & 15u, 0);
+    }
+    const UsirValue rax = read_move_register(program, width, 0, 0);
+    if (!operand || !rax) return 0;
+
+    if (in->opcode == SKR_X64_SYSTEM_MULTIPLY) {
+        UsirValue low, high, overflow;
+        if (width == 64) {
+            low = binary(program, USIR_OP_IMUL, 64, rax, operand);
+            high = binary(program, is_signed ? USIR_OP_SMULH : USIR_OP_UMULH, 64, rax, operand);
+            if (!low || !high) return 0;
+            overflow = negated(program, binary(program, USIR_OP_ICMP_EQ, 1, high,
+                is_signed ? binary(program, USIR_OP_ASHR, 64, low, constant(program, 64, 63))
+                          : constant(program, 64, 0)));
+        } else {
+            const UsirValue product = binary(program, USIR_OP_IMUL, 64,
+                extend_to_qword(program, is_signed, rax),
+                extend_to_qword(program, is_signed, operand));
+            if (!product) return 0;
+            low = low_dword(program, product);
+            high = binary(program, USIR_OP_LSHR, 64, product, constant(program, 64, 32));
+            overflow = negated(program, binary(program, USIR_OP_ICMP_EQ, 1,
+                is_signed ? product : high,
+                is_signed ? binary(program, USIR_OP_ASHR, 64,
+                                   binary(program, USIR_OP_SHL, 64, product,
+                                          constant(program, 64, 32)),
+                                   constant(program, 64, 32))
+                          : constant(program, 64, 0)));
+        }
+        if (!low || !high || !overflow ||
+            !set_register(program, 0, low) || !set_register(program, 2, high) ||
+            !set_flag(program, USIR_FLAG_CARRY, overflow) ||
+            !set_flag(program, USIR_FLAG_OVERFLOW, overflow))
+            return 0;
+    } else {
+        const UsirValue rdx = read_move_register(program, width, 2, 0);
+        if (!rdx) return 0;
+        UsirValue dividend, divisor, quotient, remainder, leave;
+        if (width == 64) {
+            /* Only a dividend that fits in 64 bits: CQO or a cleared RDX. */
+            dividend = rax;
+            divisor = operand;
+            UsirValue fits = binary(program, USIR_OP_ICMP_EQ, 1, rdx,
+                is_signed ? binary(program, USIR_OP_ASHR, 64, rax, constant(program, 64, 63))
+                          : constant(program, 64, 0));
+            fits = binary(program, USIR_OP_IAND, 1, fits, negated(program,
+                binary(program, USIR_OP_ICMP_EQ, 1, divisor, constant(program, 64, 0))));
+            if (is_signed) /* INT64_MIN / -1 */
+                fits = binary(program, USIR_OP_IAND, 1, fits, negated(program,
+                    binary(program, USIR_OP_IAND, 1,
+                        binary(program, USIR_OP_ICMP_EQ, 1, rax,
+                               constant(program, 64, UINT64_C(1) << 63)),
+                        binary(program, USIR_OP_ICMP_EQ, 1, divisor,
+                               constant(program, 64, UINT64_MAX)))));
+            leave = negated(program, fits);
+        } else {
+            dividend = binary(program, USIR_OP_IOR, 64,
+                binary(program, USIR_OP_SHL, 64, extend_to_qword(program, 0, rdx),
+                       constant(program, 64, 32)),
+                extend_to_qword(program, 0, rax));
+            divisor = extend_to_qword(program, is_signed, operand);
+            const UsirValue zero = divisor ? binary(program, USIR_OP_ICMP_EQ, 1, divisor,
+                                                    constant(program, 64, 0))
+                                           : 0;
+            if (is_signed) {
+                /* The quotient has to survive truncation to 32 bits. */
+                const UsirValue q = binary(program, USIR_OP_SDIV, 64, dividend, divisor);
+                const UsirValue back = binary(program, USIR_OP_ASHR, 64,
+                    binary(program, USIR_OP_SHL, 64, q, constant(program, 64, 32)),
+                    constant(program, 64, 32));
+                leave = binary(program, USIR_OP_IOR, 1, zero,
+                    negated(program, binary(program, USIR_OP_ICMP_EQ, 1, q, back)));
+            } else {
+                /* EDX < divisor, which a zero divisor also fails. */
+                leave = negated(program, binary(program, USIR_OP_ICMP_ULT, 1,
+                                                extend_to_qword(program, 0, rdx), divisor));
+            }
+        }
+        if (!dividend || !divisor || !leave ||
+            usir_emit_effect(program, USIR_OP_SIDE_EXIT_IF, &leave, 1, site_pc, site_index) !=
+                USIR_STATUS_OK)
+            return 0;
+        quotient = binary(program, is_signed ? USIR_OP_SDIV : USIR_OP_UDIV, 64, dividend, divisor);
+        remainder = binary(program, USIR_OP_ISUB, 64, dividend,
+                           binary(program, USIR_OP_IMUL, 64, quotient, divisor));
+        if (width == 32) {
+            quotient = low_dword(program, quotient);
+            remainder = low_dword(program, remainder);
+        }
+        if (!quotient || !remainder || !set_register(program, 0, quotient) ||
+            !set_register(program, 2, remainder) ||
+            usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0, USIR_FLAG_CARRY) !=
+                USIR_STATUS_OK ||
+            usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0, USIR_FLAG_OVERFLOW) !=
+                USIR_STATUS_OK)
+            return 0;
+    }
+    static const UsirFlag undefined[] = {
+        USIR_FLAG_SIGN, USIR_FLAG_ZERO, USIR_FLAG_AUXILIARY, USIR_FLAG_PARITY
+    };
+    for (size_t i = 0; i < sizeof undefined / sizeof undefined[0]; ++i)
+        if (usir_emit_effect(program, USIR_OP_UNDEFINE_FLAG, NULL, 0, 0, undefined[i]) !=
+            USIR_STATUS_OK)
+            return 0;
+    return 1;
+}
 #endif
 
 /* site_index nonzero selects USIR_OP_GUEST_LOAD for a candidate. */
@@ -4573,6 +4715,19 @@ static UsirStatus lift_block_limit(const uint8_t *code, size_t code_size,
             }
 #endif
 #ifdef SKR_X64_XMM_BLOCKS
+            if (transfer.length &&
+                multiply_divide_liftable(&transfer, !result->instruction_count)) {
+                if (!lift_multiply_divide(program, &transfer, guest_pc + (uint64_t)position,
+                                          result->instruction_count
+                                              ? (uint32_t)result->instruction_count
+                                              : SKR_X64_FIRST_SITE))
+                    goto emit_failed;
+                position += transfer.length;
+                ++result->instruction_count;
+                result->fallthrough_pc = guest_pc + (uint64_t)position;
+                result->branch_pc = result->fallthrough_pc;
+                continue;
+            }
             if (transfer.length && skr_x64_xmm_liftable(&transfer)) {
                 if (!lift_xmm(program, &transfer, guest_pc + (uint64_t)position,
                               result->instruction_count ? (uint32_t)result->instruction_count

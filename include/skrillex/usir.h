@@ -165,6 +165,14 @@ typedef enum UsirOpcode {
     USIR_OP_XMM_FLOAT,
     /* The same for the kinds that give an integer: COMPARE, TO_INT, TRUNCATE. */
     USIR_OP_XMM_FLOAT_VALUE,
+    /* The high i64 of the unsigned or signed 128-bit product of two i64. */
+    USIR_OP_UMULH,
+    USIR_OP_SMULH,
+    /* i64 quotient, truncated towards zero. As on AArch64, a zero divisor gives
+     * zero and INT64_MIN / -1 gives INT64_MIN: a program that must trap on
+     * these has to leave before the division. */
+    USIR_OP_UDIV,
+    USIR_OP_SDIV,
     USIR_OP_COUNT
 } UsirOpcode;
 

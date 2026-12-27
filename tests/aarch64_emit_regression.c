@@ -560,6 +560,7 @@ static void stateful_rejection_fixture(void) {
                        opcode == USIR_OP_IADD ||
                        opcode == USIR_OP_ISUB ||
                        opcode == USIR_OP_IMUL ||
+                       (opcode >= USIR_OP_UMULH && opcode <= USIR_OP_SDIV) ||
                        opcode == USIR_OP_IAND ||
                        opcode == USIR_OP_IOR ||
                        opcode == USIR_OP_IXOR ||

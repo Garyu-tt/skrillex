@@ -252,6 +252,10 @@ static int removable_value(UsirOpcode opcode) {
     case USIR_OP_IADD:
     case USIR_OP_ISUB:
     case USIR_OP_IMUL:
+    case USIR_OP_UMULH:
+    case USIR_OP_SMULH:
+    case USIR_OP_UDIV:
+    case USIR_OP_SDIV:
     case USIR_OP_IAND:
     case USIR_OP_IOR:
     case USIR_OP_IXOR:
@@ -391,6 +395,7 @@ static int blind_to_state(const UsirProgram *program, size_t index) {
     case USIR_OP_CONSTANT: case USIR_OP_SEGMENT_BASE:
     case USIR_OP_ZERO_EXTEND: case USIR_OP_SIGN_EXTEND:
     case USIR_OP_IADD: case USIR_OP_ISUB: case USIR_OP_IMUL:
+    case USIR_OP_UMULH: case USIR_OP_SMULH: case USIR_OP_UDIV: case USIR_OP_SDIV:
     case USIR_OP_IAND: case USIR_OP_IOR: case USIR_OP_IXOR:
     case USIR_OP_ICMP_EQ: case USIR_OP_ICMP_ULT: case USIR_OP_ICMP_SLT:
     case USIR_OP_SELECT: case USIR_OP_CARRY_ADD:

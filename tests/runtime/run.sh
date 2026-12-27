@@ -16,6 +16,7 @@ cc -O2 -static -Wall -Werror "$here/sse_packed.c" -o "$work/sse_packed"
 cc -O2 -static -Wall -Werror "$here/flags.c" -o "$work/flags"
 cc -O2 -static -Wall -Werror "$here/regflags.c" -o "$work/regflags"
 cc -O2 -static -Wall -Werror "$here/atomics.c" -o "$work/atomics"
+cc -O2 -static -Wall -Werror "$here/muldiv.c" -o "$work/muldiv"
 cc -O2 -static -pthread -Wall -Werror "$here/threads.c" -o "$work/threads"
 cc -O2 -pthread -Wall -Werror "$here/threads.c" -o "$work/threads_dynamic"
 # SKRILLEX_RUN_ARGS=--core=<build>/aarch64/skrillex-core.elf tests the image.
@@ -45,6 +46,7 @@ check "SSE integer operations, shuffles and packed memory operands" "$work/sse_p
 check "flags written and read in one block" "$work/flags"
 check "registers and flags after random integer sequences" "$work/regflags"
 check "locked and exchange memory operations" "$work/atomics"
+check "multiply and divide" "$work/muldiv"
 check "threads: create, join, mutex, condition, TLS, detach" "$work/threads"
 check "threads in a dynamically linked program" "$work/threads_dynamic"
 check "exec of a dynamic program" "$work/process" first exec

@@ -316,6 +316,10 @@ static int opcode_produces_value(UsirOpcode opcode) {
     case USIR_OP_IADD:
     case USIR_OP_ISUB:
     case USIR_OP_IMUL:
+    case USIR_OP_UMULH:
+    case USIR_OP_SMULH:
+    case USIR_OP_UDIV:
+    case USIR_OP_SDIV:
     case USIR_OP_IAND:
     case USIR_OP_IOR:
     case USIR_OP_IXOR:
@@ -498,6 +502,10 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
         case USIR_OP_IADD:
         case USIR_OP_ISUB:
         case USIR_OP_IMUL:
+        case USIR_OP_UMULH:
+        case USIR_OP_SMULH:
+        case USIR_OP_UDIV:
+        case USIR_OP_SDIV:
         case USIR_OP_IAND:
         case USIR_OP_IOR:
         case USIR_OP_IXOR:
@@ -747,6 +755,10 @@ int usir_opcode_is_executable(UsirOpcode opcode) {
     case USIR_OP_IADD:
     case USIR_OP_ISUB:
     case USIR_OP_IMUL:
+    case USIR_OP_UMULH:
+    case USIR_OP_SMULH:
+    case USIR_OP_UDIV:
+    case USIR_OP_SDIV:
     case USIR_OP_IAND:
     case USIR_OP_IOR:
     case USIR_OP_IXOR:
@@ -877,6 +889,20 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
             break;
         case USIR_OP_IMUL:
             result = (input[0] * input[1]) & mask;
+            break;
+        case USIR_OP_UMULH:
+            result = __extension__ (uint64_t)(((unsigned __int128)input[0] * input[1]) >> 64);
+            break;
+        case USIR_OP_SMULH:
+            result = __extension__ (uint64_t)((__int128)(int64_t)input[0] * (int64_t)input[1] >> 64);
+            break;
+        case USIR_OP_UDIV:
+            result = input[1] ? input[0] / input[1] : 0;
+            break;
+        case USIR_OP_SDIV:
+            result = !input[1] ? 0
+                     : (int64_t)input[1] == -1 ? 0 - input[0]
+                     : (uint64_t)((int64_t)input[0] / (int64_t)input[1]);
             break;
         case USIR_OP_IAND:
             result = input[0] & input[1];
@@ -1169,6 +1195,7 @@ const char *usir_opcode_name(UsirOpcode opcode) {
         "zero_extend", "sign_extend", "guest_load", "guest_store",
         "side_exit_if", "segment_base", "xmm_load", "xmm_store", "xmm_op",
         "xmm_get", "xmm_set", "xmm_float", "xmm_float_value",
+        "umulh", "smulh", "udiv", "sdiv",
     };
     return opcode >= 0 && opcode < USIR_OP_COUNT ? names[opcode] : "invalid";
 }
@@ -1194,6 +1221,10 @@ static int usir_pure_value(UsirOpcode opcode) {
     case USIR_OP_IADD:
     case USIR_OP_ISUB:
     case USIR_OP_IMUL:
+    case USIR_OP_UMULH:
+    case USIR_OP_SMULH:
+    case USIR_OP_UDIV:
+    case USIR_OP_SDIV:
     case USIR_OP_IAND:
     case USIR_OP_IOR:
     case USIR_OP_IXOR:
