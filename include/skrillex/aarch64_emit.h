@@ -68,6 +68,7 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
  */
 typedef UsirStatus (*SkrAarch64MachineFunction)(UsirMachine *machine);
 
+/* The result pointer is optional; a NULL value discards diagnostics. */
 SkrAarch64EmitStatus skr_aarch64_emit_machine(
     const UsirProgram *program,
     uint8_t *output,
