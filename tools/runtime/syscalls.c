@@ -702,3 +702,26 @@ void guest_syscall(Guest *g) {
         fprintf(stderr, "skrillex-run: [%d] syscall %" PRIu64 "(%#" PRIx64 ", %#" PRIx64
                 ", %#" PRIx64 ") = %" PRId64 "\n", (int)getpid(), nr, a[0], a[1], a[2], result);
 }
+
+int guest_syscall_in_run(void *context, uint64_t *r) {
+    Guest *g = context;
+    const uint64_t nr = r[RAX];
+    switch (nr) {
+    case 0: case 1:                     /* read, write */
+    case 5: case 8:                     /* fstat, lseek */
+    case 17: case 18:                   /* pread64, pwrite64 */
+    case 24: case 39: case 96:          /* sched_yield, getpid, gettimeofday */
+    case 102: case 104: case 107:       /* getuid, getgid, geteuid */
+    case 108: case 110: case 186:       /* getegid, getppid, gettid */
+    case 201: case 228: case 318:       /* time, clock_gettime, getrandom */
+        break;
+    default:
+        return 0;
+    }
+    if (g->trace == 2) return 0;
+    const uint64_t a[6] = {r[RDI], r[RSI], r[RDX], r[R10], r[R8], r[R9]};
+    int known = 1;
+    ++g->syscalls;
+    r[RAX] = (uint64_t)dispatch(g, nr, a, &known);
+    return 1;
+}

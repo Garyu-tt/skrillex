@@ -2521,6 +2521,10 @@ static SkrX64RunStatus execute_system(const AddressSpace *space,
         result->ir_status = USIR_STATUS_OK;
         ++result->syscall_entries;
         ++result->instructions;
+        if (space->system->host_system_call &&
+            space->system->host_system_call(space->system->host_context,
+                                            result->machine.registers))
+            return SKR_X64_RUN_OK;
         return SKR_X64_RUN_SYSTEM_CALL;
     }
     if (opcode == SKR_X64_SYSTEM_SYSCALL) {

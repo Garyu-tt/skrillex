@@ -256,6 +256,13 @@ typedef struct SkrX64SystemConfig {
      * that finds the value and the paging controls of the previous one keeps
      * its translations and block links. NULL: every run starts without them. */
     const uint64_t *mapping_generation;
+    /* With host_syscalls: answer a call without ending the run. `registers` are
+     * the sixteen as SYSCALL leaves them; write the result to registers[0] and
+     * return nonzero. Return 0 to end the run as above instead. A call that is
+     * answered here must not change anything else the run depends on: page
+     * tables, mappings, bytes of pages the guest cannot write, segment bases. */
+    int (*host_system_call)(void *context, uint64_t *registers);
+    void *host_context;
 } SkrX64SystemConfig;
 
 /*

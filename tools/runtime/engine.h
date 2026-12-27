@@ -7,7 +7,7 @@
 
 #include "skrillex/x64_run.h"
 
-#define SKR_ENGINE_ABI 2u
+#define SKR_ENGINE_ABI 3u
 
 typedef struct SkrEngine {
     uint32_t abi;

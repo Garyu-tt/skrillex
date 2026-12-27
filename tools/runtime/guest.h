@@ -49,5 +49,8 @@ int guest_load(Guest *g, const char *path, char *const argv[], char *const envp[
 /* Host path for a guest path: under the root when it exists there. */
 const char *guest_path(const Guest *g, const char *path, char *buffer, size_t size);
 void guest_syscall(Guest *g);
+/* SkrX64SystemConfig.host_system_call: the calls that leave mappings and
+ * segment bases alone. */
+int guest_syscall_in_run(void *context, uint64_t *registers);
 
 #endif

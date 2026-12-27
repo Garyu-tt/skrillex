@@ -239,7 +239,8 @@ int main(int argc, char **argv) {
     static const SkrX64TscClock clock = {.read = tsc_read, .write = tsc_write};
     g->config = (SkrX64SystemConfig){
         .idt = {.cs = 16, .ss = 24}, .interrupt_source = &source, .tsc_clock = &clock,
-        .host_syscalls = 1, .mapping_generation = &g->mapping_generation};
+        .host_syscalls = 1, .mapping_generation = &g->mapping_generation,
+        .host_system_call = guest_syscall_in_run, .host_context = g};
 
     if (sample_path && !sample_start()) return 126;
     const uint64_t start = now_ns();
