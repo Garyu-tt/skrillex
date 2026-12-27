@@ -843,6 +843,12 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     assert(fault_machine.flags == before_fault_flags &&
            fault_machine.defined_flags == before_fault_defined);
 
+    /* A faulted RMW can be retried after the missing RAM byte becomes accessible. */
+    fault_machine.memory_size = sizeof memory;
+    assert(usir_execute(program, &fault_machine, NULL) == USIR_STATUS_OK);
+    assert(memory[0x1c] == 0x00 && memory[0x1d] == 0xc0);
+    assert(fault_machine.next_pc == pc + sizeof bytes && !fault_machine.exited);
+
     /* Every strict prefix of the replay instruction must remain incomplete, not partially lifted. */
     for (size_t length = 1; length < sizeof bytes; ++length) {
         assert(skr_x64_lift_system_block(bytes, length, pc, 1, program, &result) ==
