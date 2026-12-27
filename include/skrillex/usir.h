@@ -180,6 +180,9 @@ typedef enum UsirOpcode {
 
 /* Entries of UsirMachine.chain_table: {uint64_t pc; uint64_t entry}, indexed by
  * (pc ^ pc >> 12) & (size - 1). */
+/* SIDE_EXIT_IF auxiliary: the low half counts retired instructions. This bit marks
+ * a guard, which leaves to the instruction it guards rather than to a branch target. */
+#define USIR_SIDE_EXIT_REPEATS 0x10000u
 #define USIR_CHAIN_ENTRIES 4096u
 #define USIR_CHAIN_MARGIN 64 /* never less than a block retires */
 

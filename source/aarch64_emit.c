@@ -2399,6 +2399,9 @@ static int overwrites_flags(const UsirProgram *program) {
             if (!(written & bit)) return 0;
             break;
         case USIR_OP_SIDE_EXIT_IF:
+            /* A guard goes on with the same instructions; a branch does not. */
+            if (instruction->auxiliary & USIR_SIDE_EXIT_REPEATS) break;
+            return 0;
         case USIR_OP_DISPATCH:
         case USIR_OP_DISPATCH_IF:
             return 0;

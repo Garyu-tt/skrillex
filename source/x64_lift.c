@@ -3225,7 +3225,7 @@ static int lift_register_transfer(UsirProgram *program, const SkrX64SystemInstru
     UsirValue outside = high ? usir_emit_value(program, USIR_OP_ICMP_ULT, usir_type_integer(1),
                                                inputs, 2, 0, 0) : 0;
     if (!outside || usir_emit_effect(program, USIR_OP_SIDE_EXIT_IF, &outside, 1, site_pc,
-                                     site_index) != USIR_STATUS_OK)
+                                     site_index | USIR_SIDE_EXIT_REPEATS) != USIR_STATUS_OK)
         return 0;
     if (instruction->opcode == SKR_X64_SYSTEM_CALL_NEAR_REGISTER) {
         /* The target was read before the push, as CALL RSP needs. */
@@ -3701,8 +3701,8 @@ static int lift_multiply_divide(UsirProgram *program, const SkrX64SystemInstruct
             }
         }
         if (!dividend || !divisor || !leave ||
-            usir_emit_effect(program, USIR_OP_SIDE_EXIT_IF, &leave, 1, site_pc, site_index) !=
-                USIR_STATUS_OK)
+            usir_emit_effect(program, USIR_OP_SIDE_EXIT_IF, &leave, 1, site_pc,
+                             site_index | USIR_SIDE_EXIT_REPEATS) != USIR_STATUS_OK)
             return 0;
         quotient = binary(program, is_signed ? USIR_OP_SDIV : USIR_OP_UDIV, 64, dividend, divisor);
         remainder = binary(program, USIR_OP_ISUB, 64, dividend,

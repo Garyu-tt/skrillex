@@ -658,7 +658,8 @@ UsirStatus usir_validate(const UsirProgram *program, char *error,
             break;
         case USIR_OP_SIDE_EXIT_IF:
             valid = !instruction->result && instruction->input_count == 1 &&
-                    instruction->auxiliary && instruction->auxiliary <= 0xffffu &&
+                    (instruction->auxiliary & 0xffffu) &&
+                    !(instruction->auxiliary & ~(0xffffu | USIR_SIDE_EXIT_REPEATS)) &&
                     usir_type_equal(input_type(program, instruction, 0),
                                     usir_type_integer(1));
             break;
@@ -1063,7 +1064,7 @@ static UsirStatus execute_scalar(const UsirProgram *program, UsirMachine *machin
         case USIR_OP_SIDE_EXIT_IF:
             if (input[0]) {
                 machine->next_pc = instruction->immediate;
-                machine->side_exit_retired = instruction->auxiliary;
+                machine->side_exit_retired = instruction->auxiliary & 0xffffu;
                 machine->exited = 1;
                 goto done;
             }
