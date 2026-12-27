@@ -82,6 +82,12 @@ def accepted_disjoint_extension_classes():
     accepted("disjoint-extension-classes", value)
 
 
+
+def accepted_visible_unicode_profile_id():
+    value = copy.deepcopy(BASE)
+    value["profile_id"] = "tegra-测试"
+    accepted("visible-unicode-profile-id", value)
+
 def rejected_raw(name, raw):
     with tempfile.TemporaryDirectory() as directory:
         path = Path(directory) / (name + ".json")
@@ -171,6 +177,7 @@ def rejected_oversized():
 
 accepted("baseline", BASE)
 accepted_disjoint_extension_classes()
+accepted_visible_unicode_profile_id()
 failed_probe = copy.deepcopy(BASE)
 failed_probe["hardware_probe"] = {"status": "failed", "device": "Nintendo Switch", "evidence": ["probe-log:cpu-features"]}
 accepted("failed-probe-with-evidence", failed_probe)
@@ -259,6 +266,6 @@ rejected_nesting_scan("unterminated-nesting", "[{")
 rejected_nesting_scan("unterminated-string", '"unfinished')
 symlink_test_passed = rejected_symlink()
 parent_symlink_test_passed = rejected_parent_symlink()
-print("53 target-profile validation cases passed")
+print("54 target-profile validation cases passed")
 print("PASS symlink target-profile rejection" if symlink_test_passed else "SKIP symlink target-profile rejection")
 print("PASS parent symlink rejection" if parent_symlink_test_passed else "SKIP parent symlink rejection")
