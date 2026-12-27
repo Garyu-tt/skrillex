@@ -3277,6 +3277,61 @@ static void verify_system_memory_sarw_by_one(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_memory_sarw_cross_page_write_fault_retry(SkrX64RunMode mode) {
+    /* The 16-bit operand straddles two guest pages; a denied second-page write
+       must not commit the first byte, and retry must execute the same RIP once. */
+    const uint8_t code[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    memcpy(fixture.code[0], code, sizeof code);
+    fixture.data[0][PAGE - 1] = 0x01;
+    fixture.data[1][0] = 0x80;
+    put_entry(&fixture, 3, DATA_VA + PAGE,
+              DATA_PA1 | PTE_PRESENT | PTE_USER | PTE_NX); /* Present, read-only. */
+    const uint8_t first_before = fixture.data[0][PAGE - 1];
+    const uint8_t second_before = fixture.data[1][0];
+    SkrX64SystemState state = {
+        .registers = {[4] = DATA_VA + PAGE, [12] = DATA_VA + PAGE - 0x1d},
+        .rip = CODE_VA,
+        .rflags = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
+                  UINT64_C(0x400) | UINT64_C(0x8d5),
+        .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+    };
+    const SkrX64SystemState before = state;
+    SkrX64RunResult result;
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                              sizeof code, &state, 1, mode, &result) ==
+           SKR_X64_RUN_PAGE_FAULT);
+    assert(result.mmu_status == SKR_X64_MMU_PAGE_FAULT);
+    assert(result.mmu.linear_address == DATA_VA + PAGE);
+    assert(result.mmu.page_fault_error & SKR_X64_MMU_PF_WRITE);
+    assert(!result.instructions && state.rip == CODE_VA);
+    assert(!memcmp(state.registers, before.registers, sizeof state.registers));
+    assert(state.rflags == before.rflags && state.defined_flags == before.defined_flags);
+    assert(fixture.data[0][PAGE - 1] == first_before);
+    assert(fixture.data[1][0] == second_before);
+    assert(!(leaf_ad(&fixture, DATA_VA) & PTE_DIRTY));
+    assert(!(leaf_ad(&fixture, DATA_VA + PAGE) & PTE_DIRTY));
+
+    put_entry(&fixture, 3, DATA_VA + PAGE,
+              DATA_PA1 | PTE_PRESENT | PTE_WRITE | PTE_USER | PTE_NX);
+    assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                              sizeof code, &state, 1, mode, &result) ==
+           SKR_X64_RUN_BUDGET_EXHAUSTED);
+    assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
+    assert(result.memory_width == 2);
+    assert(fixture.data[0][PAGE - 1] == 0x00);
+    assert(fixture.data[1][0] == 0xc0);
+    assert((state.rflags & UINT64_C(0x8c5)) == UINT64_C(0x085));
+    assert(!(state.defined_flags & CMP_AF));
+    assert(leaf_ad(&fixture, DATA_VA) == (PTE_ACCESSED | PTE_DIRTY));
+    assert(leaf_ad(&fixture, DATA_VA + PAGE) == (PTE_ACCESSED | PTE_DIRTY));
+    if (mode == SKR_X64_RUN_NATIVE) assert(result.native_blocks == 1);
+}
+
 static void verify_system_sarw_unsupported_neighbors(SkrX64RunMode mode) {
     /* Keep the initial SARW support deliberately limited to flat, checked-RAM, count-one. */
     static const struct {
@@ -5135,6 +5190,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_system_register_rotate_immediate(mode);
     verify_system_rotate_qword_one(mode);
     verify_system_memory_sarw_by_one(mode);
+    verify_system_memory_sarw_cross_page_write_fault_retry(mode);
     verify_system_sarw_unsupported_neighbors(mode);
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_shr_word_immediate(mode);
