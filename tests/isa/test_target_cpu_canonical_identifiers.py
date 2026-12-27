@@ -27,7 +27,7 @@ def validate(value):
 def main():
     validate(copy.deepcopy(BASE))
     fields = ("vendor", "microarchitecture", "soc", "architecture", "execution_state")
-    invalid_values = (" padded ", "hidden\u200b", "bidi\u202e", "control\nvalue")
+    invalid_values = ("line\u2028separator", "paragraph\u2029separator", " padded ", "hidden\u200b", "bidi\u202e", "control\nvalue")
     for field in fields:
         for invalid in invalid_values:
             value = copy.deepcopy(BASE)
