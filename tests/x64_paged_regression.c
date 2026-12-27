@@ -3235,6 +3235,49 @@ static void verify_system_shr_word_memory_rejected(SkrX64RunMode mode) {
     }
 }
 
+static void verify_system_memory_sarw_by_one(SkrX64RunMode mode) {
+    const uint8_t code[] = {0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
+    const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED |
+                               SKR_X64_INTERRUPT_RFLAGS_IF | UINT64_C(0x400);
+    const uint64_t defined = CMP_DF | CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF;
+    const struct { uint16_t input, output; uint64_t flags; } cases[] = {
+        {0x0000, 0x0000, 0x044}, {0x0001, 0x0000, 0x045},
+        {0x8001, 0xc000, 0x085}, {0x8000, 0xc000, 0x084},
+        {0xffff, 0xffff, 0x085}, {0x7fff, 0x3fff, 0x005},
+        {0x0002, 0x0001, 0x000}
+    };
+    Fixture fixture;
+    init_fixture(&fixture);
+    SkrX64Lapic lapic = {0};
+    assert(skr_x64_lapic_map(&lapic, &fixture.machine, SKR_X64_LAPIC_BASE) == SKR_MACHINE_OK);
+    const SkrX64SystemConfig config = {.idt = {.cs = 8, .ss = 16}, .lapic = &lapic};
+    memcpy(fixture.code[0], code, sizeof code);
+    for (size_t sample = 0; sample < sizeof cases / sizeof cases[0]; ++sample) {
+        const uint64_t target = DATA_VA + PAGE + 0x1c;
+        memcpy(fixture.data[1] + 0x1c, &cases[sample].input, sizeof cases[sample].input);
+        SkrX64SystemState state = {
+            .registers = {[4] = DATA_VA + PAGE, [12] = DATA_VA + PAGE},
+            .rip = CODE_VA, .rflags = preserved | UINT64_C(0x8d5),
+            .defined_flags = SKR_X64_SYSTEM_DEFINED_FLAGS
+        };
+        SkrX64RunResult result;
+        assert(skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
+                                  sizeof code, &state, 1, mode, &result) ==
+               SKR_X64_RUN_BUDGET_EXHAUSTED);
+        assert(result.instructions == 1 && state.rip == CODE_VA + sizeof code);
+        assert(result.memory_width == 2);
+        uint16_t actual;
+        memcpy(&actual, fixture.data[1] + 0x1c, sizeof actual);
+        assert(actual == cases[sample].output);
+        assert((state.rflags & UINT64_C(0x8c5)) == cases[sample].flags);
+        assert((state.defined_flags & (CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF)) ==
+               (defined & (CMP_CF | CMP_PF | CMP_ZF | CMP_SF | CMP_OF)));
+        assert(!(state.defined_flags & CMP_AF));
+        assert((state.rflags & ~UINT64_C(0x8c5)) == (preserved | UINT64_C(0x8d5)) & ~UINT64_C(0x8c5));
+        (void)target;
+    }
+}
+
 static void verify_system_register_shr_byte_immediate(SkrX64RunMode mode) {
     const uint64_t upper = UINT64_C(0xffeeddcc45670000);
     const uint64_t preserved = SKR_X64_INTERRUPT_RFLAGS_FIXED | SKR_X64_INTERRUPT_RFLAGS_IF |
@@ -5051,6 +5094,7 @@ static void verify_all(SkrX64RunMode mode) {
     verify_cs_nop_overlength_truncated(mode);
     verify_system_register_rotate_immediate(mode);
     verify_system_rotate_qword_one(mode);
+    verify_system_memory_sarw_by_one(mode);
     verify_system_register_shr_byte_immediate(mode);
     verify_system_register_shr_word_immediate(mode);
     verify_system_prefetch_hint(mode);
