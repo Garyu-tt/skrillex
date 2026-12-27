@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: GPL-3.0-or-later */
 /* Cost of single x86-64 instruction forms: nanoseconds per loop iteration. */
+#include <fcntl.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <time.h>
@@ -25,6 +26,18 @@ static uint64_t now(void) {
                (unsigned long long)(a ^ d ^ cell));                               \
     } while (0)
 
+/* A system call: nanoseconds, and whether every one succeeded. */
+static void calls(const char *name, long number, long a0, const void *a1, long a2) {
+    const uint64_t start = now();
+    int good = 1;
+    for (int i = 0; i < N; ++i) {
+        long rax = number;
+        __asm__ volatile("syscall" : "+a"(rax) : "D"(a0), "S"(a1), "d"(a2) : "rcx", "r11", "memory");
+        good &= rax >= 0;
+    }
+    printf("%-12s %7.2f ns  %d\n", name, (double)(now() - start) / N, good);
+}
+
 int main(void) {
     LOOP("register", "add %[i], %%rax");
     LOOP("load", "add %[m], %%rax");
@@ -39,5 +52,7 @@ int main(void) {
     LOOP("idiv32", "mov %k[i], %%eax; cltd; idivl %[o]");
     LOOP("call-ret", "call 1f; jmp 2f; 1: ret; 2:");
     LOOP("call-ind", "lea 1f(%%rip), %%rcx; call *%%rcx; jmp 2f; 1: ret; 2:");
+    calls("getpid", 39, 0, 0, 0);
+    calls("write-null", 1, open("/dev/null", O_WRONLY), &cell, 4);
     return 0;
 }
