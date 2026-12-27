@@ -3305,7 +3305,7 @@ static void verify_system_memory_sarw_cross_page_write_fault_retry(SkrX64RunMode
     const SkrX64RunStatus denied_status =
         skr_x64_run_system(&fixture.machine, &fixture.config, &config, CODE_VA,
                            sizeof code, &state, 1, mode, &result);
-    fprintf(stderr, "SARW cross-page denied: status=%d mmu=%d memory=%d linear=%llx address=%llx width=%u instructions=%u\\n",
+    fprintf(stderr, "SARW cross-page denied: status=%d mmu=%d memory=%d linear=%llx address=%llx width=%u instructions=%zu\n",
             (int)denied_status, (int)result.mmu_status, (int)result.memory_status,
             (unsigned long long)result.mmu.linear_address,
             (unsigned long long)result.memory_address, result.memory_width, result.instructions);
