@@ -42,7 +42,8 @@ typedef struct SkrAarch64EmitResult {
 /*
  * With output == NULL and output_capacity == 0 this is a sizing-only pass.
  * If the supplied output is too small, no bytes are written and code_size
- * reports the required capacity.
+ * reports the required capacity. The result pointer is optional; when it is
+ * NULL, the status is still returned and diagnostics are discarded.
  */
 SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
                                       uint8_t *output,
@@ -67,6 +68,7 @@ SkrAarch64EmitStatus skr_aarch64_emit(const UsirProgram *program,
  */
 typedef UsirStatus (*SkrAarch64MachineFunction)(UsirMachine *machine);
 
+/* The result pointer is optional; a NULL value discards diagnostics. */
 SkrAarch64EmitStatus skr_aarch64_emit_machine(
     const UsirProgram *program,
     uint8_t *output,
