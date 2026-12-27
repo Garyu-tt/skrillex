@@ -132,6 +132,38 @@ static uint8_t *emit_machine_code(const UsirProgram *program,
     return code;
 }
 
+static void emitter_null_buffer_contract_fixture(void) {
+    UsirProgram program;
+    usir_program_init(&program);
+    UsirValue value = constant(&program, usir_type_integer(32),
+                               UINT32_C(0x12345678));
+    assert(value);
+    finish(&program, value);
+
+    /* NULL/zero is the documented sizing-only form, even without diagnostics. */
+    assert(skr_aarch64_emit(&program, NULL, 0, NULL) ==
+           SKR_AARCH64_EMIT_OK);
+    assert(skr_aarch64_emit_machine(&program, NULL, 0, NULL) ==
+           SKR_AARCH64_EMIT_OK);
+
+    /* A NULL output with nonzero capacity is always an invalid argument. */
+    assert(skr_aarch64_emit(&program, NULL, 1, NULL) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+    assert(skr_aarch64_emit_machine(&program, NULL, 1, NULL) ==
+           SKR_AARCH64_EMIT_INVALID_ARGUMENT);
+
+    /* A present but zero-capacity buffer is too small and remains untouched. */
+    uint8_t sentinel = 0xa5;
+    assert(skr_aarch64_emit(&program, &sentinel, 0, NULL) ==
+           SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    assert(sentinel == 0xa5);
+    assert(skr_aarch64_emit_machine(&program, &sentinel, 0, NULL) ==
+           SKR_AARCH64_EMIT_OUTPUT_TOO_SMALL);
+    assert(sentinel == 0xa5);
+
+    usir_program_free(&program);
+}
+
 static void dispatch_to(UsirProgram *program, uint32_t target) {
     UsirValue target_value =
         constant(program, usir_type_integer(32), target);
@@ -1639,6 +1671,7 @@ static void undefined_flag_fixture(void) {
 #endif
 
 int main(void) {
+    emitter_null_buffer_contract_fixture();
     scalar_i32_fixture();
     scalar_i64_fixture();
     integer_extension_fixture(USIR_OP_ZERO_EXTEND);
