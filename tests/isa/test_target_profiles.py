@@ -184,6 +184,7 @@ rejected("unicode-space-required-extension", lambda p: p["target_cpu"].update(re
 rejected("unicode-space-enabled-extension", lambda p: p["target_cpu"].update(enabled_optional_extensions=["\u2003"]))
 rejected("unicode-space-excluded-extension", lambda p: p["target_cpu"].update(excluded_extensions=["\u2028"]))
 for field in ("required_extensions", "enabled_optional_extensions", "excluded_extensions"):
+    rejected("non-nfc-"+field, lambda p, field=field: p["target_cpu"].update({field: ["Cafe\u0301"]}))
     rejected("zero-width-"+field, lambda p, field=field: p["target_cpu"].update({field: ["SSE2\u200b"]}))
     rejected("bidi-control-"+field, lambda p, field=field: p["target_cpu"].update({field: ["SSE2\u202e"]}))
     rejected("newline-"+field, lambda p, field=field: p["target_cpu"].update({field: ["SSE2\n"]}))
