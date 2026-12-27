@@ -351,6 +351,10 @@ static void integer_extension_fixture(UsirOpcode opcode) {
 
             size_t code_size;
             uint8_t *code = emit_machine_code(&program, &code_size);
+            SkrAarch64EmitResult sizing_result;
+            assert(skr_aarch64_emit_machine(&program, NULL, 0, &sizing_result) ==
+                   SKR_AARCH64_EMIT_OK);
+            assert(sizing_result.code_size == code_size);
             uint32_t base = !is_signed ? UINT32_C(0x53000129) :
                             widths[out] == 64 ? UINT32_C(0x93400129) : UINT32_C(0x13000129);
             const uint32_t words[] = {base | (widths[in] - 1u) << 10, UINT32_C(0x53003d29)};
