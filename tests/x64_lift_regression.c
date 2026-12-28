@@ -1047,11 +1047,19 @@ static void check_system_word_memory_sar(UsirProgram *program) {
         crossing_fault_machine.registers[13] -= 1;
         crossing_fault_machine.memory_size = 32;
         uint8_t before_crossing_fault[sizeof ram];
+        uint64_t before_crossing_registers[sizeof crossing_fault_machine.registers /
+                                           sizeof crossing_fault_machine.registers[0]];
         memcpy(before_crossing_fault, ram, sizeof ram);
+        memcpy(before_crossing_registers, crossing_fault_machine.registers,
+               sizeof before_crossing_registers);
+        const uint64_t before_crossing_pc = crossing_fault_machine.next_pc;
         assert(skr_x64_memory_address(&lift.memory_access, &crossing_fault_machine) == 31);
         assert(usir_execute(program, &crossing_fault_machine, NULL) == USIR_STATUS_MEMORY_FAULT);
         assert(crossing_fault_machine.flags == machine.flags &&
                crossing_fault_machine.defined_flags == machine.defined_flags);
+        assert(crossing_fault_machine.next_pc == before_crossing_pc);
+        assert(!memcmp(before_crossing_registers, crossing_fault_machine.registers,
+                       sizeof before_crossing_registers));
         assert(!memcmp(before_crossing_fault, ram, sizeof ram));
 
         assert(skr_x64_memory_address(&lift.memory_access, &machine) == 32);
