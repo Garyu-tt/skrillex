@@ -765,7 +765,7 @@ static DecodeStatus decode(const uint8_t *code, size_t size, uint64_t instructio
         /* Narrow memory SAR-by-one is the first admitted System RMW shift.
          * Keep LOCK, FS/GS, register and other group forms outside this path. */
         if (system_mode && opcode == 0xd1 && operand16 && to_memory &&
-            operation == 0xf8u && !locked && !(rex & 8u) && segment == SKR_X64_ADDRESS_FLAT) {
+            (modrm & 0x38u) == 0x38u && !locked && !(rex & 8u) && segment == SKR_X64_ADDRESS_FLAT) {
             if (!decode_memory_address(code, size, &position, modrm, rex,
                                        instruction_pc, 0, &decoded.memory_access))
                 return DECODE_INCOMPLETE;
