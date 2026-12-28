@@ -888,7 +888,7 @@ static void check_system_word_memory_sar(UsirProgram *program) {
 
     /* REX.X/B + SIB exercises R12*4 + R13 + disp8, with both registers extended. */
     static const uint8_t r13_r12_scaled_sarw[] = {
-        0x66, 0x43, 0xd1, 0xbc, 0xa5, 0x04
+        0x66, 0x43, 0xd1, 0x7c, 0xa5, 0x04
     };
     assert(skr_x64_lift_system_block(r13_r12_scaled_sarw,
                                     sizeof r13_r12_scaled_sarw, pc, 1,
