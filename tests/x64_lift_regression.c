@@ -989,6 +989,40 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            r12_scale8_machine.registers[12] == 12);
     assert(r12_scale8_machine.flags & FLAG(DIRECTION));
 
+    /* REX.X+B select R9*8 + R13 with a positive disp8. */
+    static const uint8_t r9_scale8_r13_disp4_sarw[] = {
+        0x66, 0x43, 0xd1, 0x7c, 0xcd, 0x04
+    };
+    assert(skr_x64_lift_system_block(r9_scale8_r13_disp4_sarw,
+                                    sizeof r9_scale8_r13_disp4_sarw, pc, 1,
+                                    program, &lift) == USIR_STATUS_OK);
+    assert(lift.bytes_consumed == sizeof r9_scale8_r13_disp4_sarw &&
+           lift.memory_access.base_register == 13 &&
+           lift.memory_access.index_register == 9 &&
+           lift.memory_access.scale_shift == 3 &&
+           lift.memory_access.displacement == 4 &&
+           lift.memory_access.width == 2 &&
+           lift.memory_access.is_read_modify_write &&
+           lift.memory_access.is_ram_only);
+    uint8_t r9_scale8_ram[64];
+    memset(r9_scale8_ram, 0x3c, sizeof r9_scale8_ram);
+    r9_scale8_ram[52] = 0x01;
+    r9_scale8_ram[53] = 0x80;
+    UsirMachine r9_scale8_machine = {
+        .registers = {[13] = 8, [9] = 5},
+        .flags = FLAG(DIRECTION),
+        .defined_flags = ALL_FLAGS,
+        .memory = r9_scale8_ram,
+        .memory_size = sizeof r9_scale8_ram
+    };
+    assert(skr_x64_memory_address(&lift.memory_access, &r9_scale8_machine) == 52);
+    assert(usir_execute(program, &r9_scale8_machine, NULL) == USIR_STATUS_OK);
+    assert(r9_scale8_ram[52] == 0x00 && r9_scale8_ram[53] == 0xc0);
+    assert(r9_scale8_ram[51] == 0x3c && r9_scale8_ram[54] == 0x3c);
+    assert(r9_scale8_machine.registers[13] == 8 &&
+           r9_scale8_machine.registers[9] == 5);
+    assert(r9_scale8_machine.flags & FLAG(DIRECTION));
+
     /* Unsupported LOCK and FS-prefixed variants must fail closed. */
     const uint8_t locked[] = {0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
     const uint8_t fs_override[] = {0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
