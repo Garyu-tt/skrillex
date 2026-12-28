@@ -4566,15 +4566,19 @@ static void chain_clear(void) {
  * The C shortcut for transfers leaves nothing behind to jump to, so taking it
  * would end every such chain at pc for as long as this lasts. A cached block is
  * run once, which links it; a missing one (only ever jumped to, it ages out of
- * the ring unused) is asked for once between two clearings of the table. */
-static inline int chain_wants(const SkrX64FixedCacheEntry *be, uint64_t pc) {
+ * the ring unused) is asked for once between two clearings of the table.
+ * translating: the caller returns without a block, so one is made now. */
+static inline int chain_wants(const SkrX64FixedCacheEntry *be, uint64_t pc,
+                              int translating) {
     if (chain_table[(size_t)(pc ^ pc >> 12) & (USIR_CHAIN_ENTRIES - 1u)].pc == pc) return 0;
     if (be)
         return be->cannot_fail && !be->needs_defined && !be->has_access &&
                be->lift.end != SKR_X64_LIFT_RETURN;
     uint64_t *const asked = &chain_asked[(size_t)(pc ^ pc >> 8) & 255u];
     if (*asked == pc) return 0;
-    *asked = pc;
+    /* Only the visit that leads to a translation uses the request up: one that
+     * is part-way through a run goes back to the caller first. */
+    if (translating) *asked = pc;
     return 1;
 }
 
@@ -4638,7 +4642,7 @@ static __attribute__((noinline)) int run_resident_block(
 #if SKR_X64_DIRECT_TRANSFERS && SKR_X64_INLINE_MEMORY && SKR_X64_TLB_ENTRIES
     if (system && space->tlb && !space->tlb->dirty &&
 #if defined(SKR_X64_CHAIN_LINKS) && SKR_X64_CHAIN_BLOCKS > 1
-        !chain_wants(size ? slots + first + way : NULL, pc) &&
+        !chain_wants(size ? slots + first + way : NULL, pc, taken < 0) &&
 #endif
 #ifdef SKR_X64_DIRECT_LINKS
         !(from_site && size) && /* run it, so that the branch here can be linked */
