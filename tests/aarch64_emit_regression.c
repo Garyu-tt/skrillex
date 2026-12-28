@@ -390,7 +390,7 @@ static void xmm_reference(uint8_t (*file)[16], unsigned to, unsigned from,
                           unsigned kind, unsigned op) {
     uint8_t a[16], b[16];
     memcpy(a, file[to], 16);
-    memcpy(b, file[from], 16);
+    memcpy(b, file[kind == USIR_XMM_SHIFT ? to : from], 16); /* a count there */
     switch (kind) {
     case USIR_XMM_MOVE: memcpy(a, b, 16); break;
     case USIR_XMM_MOVE_LOW32: memcpy(a, b, 4); break;
@@ -401,8 +401,42 @@ static void xmm_reference(uint8_t (*file)[16], unsigned to, unsigned from,
     case USIR_XMM_XOR: for (unsigned i = 0; i < 16; ++i) a[i] ^= b[i]; break;
     case USIR_XMM_OR: for (unsigned i = 0; i < 16; ++i) a[i] |= b[i]; break;
     case USIR_XMM_AND: for (unsigned i = 0; i < 16; ++i) a[i] &= b[i]; break;
-    default: /* PADDB or PADDQ */
-        if (op == 0xfc) {
+    case USIR_XMM_SHUFFLE32: { /* the immediate is the lane order */
+        uint32_t in[4], out[4];
+        memcpy(in, b, 16);
+        for (unsigned i = 0; i < 4; ++i) out[i] = in[op >> (2 * i) & 3u];
+        memcpy(a, out, 16);
+        break;
+    }
+    case USIR_XMM_SHIFT: { /* `from` is the count, `op` the lane and direction */
+        const unsigned bytes = 1u << (op & 3u), count = from;
+        for (unsigned i = 0; i < 16; i += bytes) {
+            uint64_t x = 0;
+            memcpy(&x, a + i, bytes);
+            const unsigned bits = bytes * 8;
+            if (op >= 0xf0)
+                x = count >= bits ? 0 : x << count;
+            else if (op >= 0xe0) {
+                const int64_t wide = (int64_t)(x << (64 - bits)) >> (64 - bits);
+                x = (uint64_t)(wide >> (count >= bits ? bits - 1 : count));
+            } else
+                x = count >= bits ? 0 : x >> count;
+            memcpy(a + i, &x, bytes);
+        }
+        break;
+    }
+    default: /* PADDB, PADDQ, PCMPEQB, PANDN, PMINUB or PUNPCKLBW */
+        if (op == 0x74) {
+            for (unsigned i = 0; i < 16; ++i) a[i] = a[i] == b[i] ? 0xff : 0;
+        } else if (op == 0xdf) {
+            for (unsigned i = 0; i < 16; ++i) a[i] = (uint8_t)(~a[i] & b[i]);
+        } else if (op == 0xda) {
+            for (unsigned i = 0; i < 16; ++i) a[i] = a[i] < b[i] ? a[i] : b[i];
+        } else if (op == 0x60) {
+            uint8_t out[16];
+            for (unsigned i = 0; i < 8; ++i) out[2 * i] = a[i], out[2 * i + 1] = b[i];
+            memcpy(a, out, 16);
+        } else if (op == 0xfc) {
             for (unsigned i = 0; i < 16; ++i) a[i] = (uint8_t)(a[i] + b[i]);
         } else {
             for (unsigned i = 0; i < 16; i += 8) {
@@ -431,8 +465,9 @@ static UsirStatus execute_keeping_registers(const uint8_t *code, size_t code_siz
                      :
                      : "x1", "x2", "x3", "x4", "x5", "x6", "x7", "x8", "x9", "x10",
                        "x11", "x12", "x13", "x14", "x15", "x17", "x19", "x20", "x21",
-                       "x22", "x23", "x24", "x25", "x26", "x27", "x28", "v0", "v1",
-                       "cc", "memory");
+                       "x22", "x23", "x24", "x25", "x26", "x27", "x28", "v0", "v1", "v2",
+                       "v3", "v16", "v17", "v18", "v19", "v20", "v21", "v22", "v23", "v24",
+                       "v25", "v26", "v27", "v28", "v29", "v30", "v31", "cc", "memory");
     assert(munmap(memory, code_size) == 0);
     return (UsirStatus)x0;
 }
@@ -442,7 +477,9 @@ static void xmm_forwarding_fixture(void) {
     static const unsigned kinds[] = {
         USIR_XMM_MOVE, USIR_XMM_MOVE_LOW32, USIR_XMM_MOVE_LOW64, USIR_XMM_MOVQ,
         USIR_XMM_UNPACK_LOW64, USIR_XMM_HIGH_TO_LOW, USIR_XMM_XOR, USIR_XMM_OR,
-        USIR_XMM_AND, USIR_XMM_INTEGER};
+        USIR_XMM_AND, USIR_XMM_INTEGER, USIR_XMM_INTEGER, USIR_XMM_SHIFT, USIR_XMM_SHUFFLE32};
+    static const unsigned integers[] = {0xfc, 0xd4, 0x74, 0xdf, 0xda, 0x60};
+    static const unsigned shifts[] = {0xf1, 0xf2, 0xf3, 0xe1, 0xe2, 0xd1, 0xd2, 0xd3};
     uint32_t random = 0x5eed;
     for (unsigned round = 0; round < 500; ++round) {
         UsirProgram program;
@@ -456,10 +493,16 @@ static void xmm_forwarding_fixture(void) {
             const uint32_t r = random_word(&random) >> 7;
             const unsigned to = r & 3, from = r >> 2 & 3;
             const unsigned kind = kinds[(r >> 4) % (sizeof kinds / sizeof kinds[0])];
-            const unsigned op = kind != USIR_XMM_INTEGER ? 0 : (r >> 9 & 1) ? 0xfc : 0xd4;
+            const unsigned pick = r >> 9 & 0x3ffu;
+            const unsigned op =
+                kind == USIR_XMM_INTEGER ? integers[pick % (sizeof integers / sizeof integers[0])]
+                : kind == USIR_XMM_SHIFT ? shifts[pick % (sizeof shifts / sizeof shifts[0])]
+                : kind == USIR_XMM_SHUFFLE32 ? pick & 0xffu : 0;
+            /* A shift has its count where the others name the source. */
+            const unsigned second = kind == USIR_XMM_SHIFT ? (pick >> 3) % 70u : from;
             assert(usir_emit_effect(&program, USIR_OP_XMM_OP, NULL, 0, 0,
-                                    to | from << 8 | kind << 16 | op << 24) == USIR_STATUS_OK);
-            xmm_reference(expected, to, from, kind, op);
+                                    to | second << 8 | kind << 16 | op << 24) == USIR_STATUS_OK);
+            xmm_reference(expected, to, second, kind, op);
             if (step % 5 == 2) { /* sign bits to a register and back */
                 const unsigned lane = 1u << ((r >> 10) % 3u == 0 ? 0 : (r >> 10) % 3u + 1u);
                 const uint32_t addend = r >> 12 & 0xfffu;
