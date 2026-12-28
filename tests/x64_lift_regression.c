@@ -1076,6 +1076,9 @@ static void check_system_word_memory_sar(UsirProgram *program) {
     const uint8_t fs_override[] = {0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
     assert(skr_x64_lift_system_block(locked, sizeof locked, pc, 1, program, &lift) ==
            USIR_STATUS_UNSUPPORTED);
+    assert(lift.end == SKR_X64_LIFT_UNSUPPORTED && !lift.needs_more &&
+           !lift.instruction_count && !lift.bytes_consumed &&
+           lift.stop_offset == 0 && lift.stop_opcode == 0xf0);
     assert(program->instruction_count == 0);
     assert(program->value_count == 0);
     assert(skr_x64_lift_system_block(fs_override, sizeof fs_override, pc, 1, program, &lift) ==
