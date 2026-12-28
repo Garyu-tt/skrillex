@@ -921,6 +921,40 @@ static void check_system_word_memory_sar(UsirProgram *program) {
            r13_indexed_sib_machine.registers[9] == 5);
     assert(r13_indexed_sib_machine.flags & FLAG(DIRECTION));
 
+    /* REX.X turns SIB index=4 from the no-index sentinel into R12. */
+    static const uint8_t r12_index_r13_base_sarw[] = {
+        0x66, 0x43, 0xd1, 0xbc, 0x65, 0x00, 0x00, 0x00, 0x00
+    };
+    assert(skr_x64_lift_system_block(r12_index_r13_base_sarw,
+                                    sizeof r12_index_r13_base_sarw, pc, 1,
+                                    program, &lift) == USIR_STATUS_OK);
+    assert(lift.bytes_consumed == sizeof r12_index_r13_base_sarw &&
+           lift.memory_access.base_register == 13 &&
+           lift.memory_access.index_register == 12 &&
+           lift.memory_access.scale_shift == 1 &&
+           lift.memory_access.displacement == 0 &&
+           lift.memory_access.width == 2 &&
+           lift.memory_access.is_read_modify_write &&
+           lift.memory_access.is_ram_only);
+    uint8_t r12_index_ram[48];
+    memset(r12_index_ram, 0x91, sizeof r12_index_ram);
+    r12_index_ram[32] = 0x01;
+    r12_index_ram[33] = 0x80;
+    UsirMachine r12_index_machine = {
+        .registers = {[13] = 8, [12] = 12},
+        .flags = FLAG(DIRECTION),
+        .defined_flags = ALL_FLAGS,
+        .memory = r12_index_ram,
+        .memory_size = sizeof r12_index_ram
+    };
+    assert(skr_x64_memory_address(&lift.memory_access, &r12_index_machine) == 32);
+    assert(usir_execute(program, &r12_index_machine, NULL) == USIR_STATUS_OK);
+    assert(r12_index_ram[32] == 0x00 && r12_index_ram[33] == 0xc0);
+    assert(r12_index_ram[31] == 0x91 && r12_index_ram[34] == 0x91);
+    assert(r12_index_machine.registers[13] == 8 &&
+           r12_index_machine.registers[12] == 12);
+    assert(r12_index_machine.flags & FLAG(DIRECTION));
+
     /* Unsupported LOCK and FS-prefixed variants must fail closed. */
     const uint8_t locked[] = {0xf0, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
     const uint8_t fs_override[] = {0x64, 0x66, 0x41, 0xd1, 0x7c, 0x24, 0x1c};
